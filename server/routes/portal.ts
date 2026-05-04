@@ -8,7 +8,7 @@ import {
   automationRuns, fronts,
   PORTAL_MODULES,
 } from "@shared/schema";
-import { eq, and, desc, inArray, gte, lte, sql, count } from "drizzle-orm";
+import { eq, and, desc, inArray, gte, lte, sql, count, or, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 
@@ -866,7 +866,9 @@ export function registerPortalRoutes(app: Express) {
       const requestedFrontId = typeof req.query.frontId === "string" ? req.query.frontId.trim() : "";
       const fromRaw = typeof req.query.from === "string" ? req.query.from.trim() : "";
       const toRaw = typeof req.query.to === "string" ? req.query.to.trim() : "";
+      const qRaw = typeof req.query.q === "string" ? req.query.q.trim() : "";
       const limit = Math.min(Math.max(parseInt((req.query.limit as string) ?? "30", 10) || 30, 1), 200);
+      const offset = Math.max(parseInt((req.query.offset as string) ?? "0", 10) || 0, 0);
 
       // Partner-admin (med frontId) overstyrer ev. forespurt frontId — vi
       // tillater ikke at en partner ser andre fronters historikk.
@@ -890,12 +892,27 @@ export function registerPortalRoutes(app: Express) {
         toDate.setHours(23, 59, 59, 999);
       }
 
+      // Fritekst-søk over subject (ligger i details JSONB) og errorMessage.
+      // Vi unngår SQL-injection ved å bruke parameterisert ${pattern}.
+      const searchCond = qRaw
+        ? or(
+            sql`(${automationRuns.details}->>'subject') ILIKE ${"%" + qRaw + "%"}`,
+            ilike(automationRuns.errorMessage, `%${qRaw}%`),
+          )
+        : undefined;
+
       const cond = and(
         eq(automationRuns.kind, "daily_night_report"),
         scopedFrontId ? eq(automationRuns.frontId, scopedFrontId) : undefined,
         fromDate ? gte(automationRuns.startedAt, fromDate) : undefined,
         toDate ? lte(automationRuns.startedAt, toDate) : undefined,
+        searchCond,
       );
+
+      const [{ total }] = await db
+        .select({ total: count() })
+        .from(automationRuns)
+        .where(cond);
 
       const rows = await db
         .select({
@@ -912,7 +929,8 @@ export function registerPortalRoutes(app: Express) {
         .leftJoin(fronts, eq(fronts.id, automationRuns.frontId))
         .where(cond)
         .orderBy(desc(automationRuns.startedAt))
-        .limit(limit);
+        .limit(limit)
+        .offset(offset);
 
       // Pakk ut bare de aggregat-feltene UI trenger — slipp den tunge
       // HTML-en så listen forblir lett å laste. HTML hentes per rad.
@@ -948,10 +966,70 @@ export function registerPortalRoutes(app: Express) {
         };
       });
 
-      res.json({ rows: result, total: result.length });
+      res.json({ rows: result, total, limit, offset });
     } catch (error) {
       console.error("[Portal] Night reports list error:", error);
       res.status(500).json({ error: "Kunne ikke hente natt-rapporter" });
+    }
+  });
+
+  // Mini-statistikk for sparkline-graf: status pr dag (Oslo-tid) siste 30
+  // dager pr front. Brukes til å se mønstre som "ad_jobs feiler hver
+  // mandag". Respekterer samme tilgangskontroll som listen.
+  app.get("/api/admin/night-reports-stats", requireAdmin, async (req, res) => {
+    try {
+      const sessionFrontId = currentSessionFrontId(req);
+      const requestedFrontId = typeof req.query.frontId === "string" ? req.query.frontId.trim() : "";
+      const days = Math.min(Math.max(parseInt((req.query.days as string) ?? "30", 10) || 30, 1), 90);
+
+      let scopedFrontId: string | null = null;
+      if (sessionFrontId) {
+        scopedFrontId = sessionFrontId;
+      } else if (requestedFrontId) {
+        scopedFrontId = requestedFrontId;
+      }
+
+      const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+      const cond = and(
+        eq(automationRuns.kind, "daily_night_report"),
+        scopedFrontId ? eq(automationRuns.frontId, scopedFrontId) : undefined,
+        gte(automationRuns.startedAt, sinceDate),
+      );
+
+      const dayExpr = sql<string>`to_char(${automationRuns.startedAt} AT TIME ZONE 'Europe/Oslo', 'YYYY-MM-DD')`;
+
+      const rows = await db
+        .select({
+          day: dayExpr,
+          frontId: automationRuns.frontId,
+          frontName: fronts.name,
+          okCount: sql<number>`count(*) FILTER (WHERE ${automationRuns.status} = 'completed')::int`,
+          failedCount: sql<number>`count(*) FILTER (WHERE ${automationRuns.status} = 'failed')::int`,
+          runningCount: sql<number>`count(*) FILTER (WHERE ${automationRuns.status} = 'running')::int`,
+          total: sql<number>`count(*)::int`,
+        })
+        .from(automationRuns)
+        .leftJoin(fronts, eq(fronts.id, automationRuns.frontId))
+        .where(cond)
+        .groupBy(dayExpr, automationRuns.frontId, fronts.name)
+        .orderBy(dayExpr);
+
+      res.json({
+        days,
+        buckets: rows.map((r) => ({
+          day: r.day,
+          frontId: r.frontId,
+          frontName: r.frontName ?? "(ukjent front)",
+          ok: Number(r.okCount) || 0,
+          failed: Number(r.failedCount) || 0,
+          running: Number(r.runningCount) || 0,
+          total: Number(r.total) || 0,
+        })),
+      });
+    } catch (error) {
+      console.error("[Portal] Night reports stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
     }
   });
 

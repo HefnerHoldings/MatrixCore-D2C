@@ -64,6 +64,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "regnskap-rapport": "RegnskapsRapport",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Task #1090 — Felles oversikt over alle butikk-import-jobber på
+      // tvers av fronter (drift-konsoll). Erstatter behovet for å åpne
+      // hver front-wizard når en re-import feiler.
+      "store-imports": "StoreImports",
       // Task #753 — Vipps Checkout → Kustom-migrasjon (helsesjekk + roll-back-bryter per front).
       "checkout-migrasjon": "CheckoutMigrasjon",
       // Task #484 — Visuell workflow-builder (iPaaS-motor)
@@ -92,6 +96,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #821 — Multi-valuta og multi-locale per front.
       "valuta-sprak": "ValutaSprak",
       backup:              "Backup",
+      // Task #1060 — In-memory cache-statistikk (rating-aggregat).
+      "cache-stats":       "CacheStatistikk",
       "innboks-makroer":   "InnboksMakroer",
       kunnskapsbase:       "Kunnskapsbase",
       // Task #449 — GDPR-saker (DSAR) kø
@@ -165,6 +171,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere stub.
       bnpl: "DelbetalingOgSenere",
       "tomt-snart": "TomtSnart",
+      // Task #808 — Re-bestillings-invitasjoner: admin-oversikt + manuell utsending.
+      "rebestillings-invitasjoner": "RebestillingsInvitasjoner",
     },
   },
   innhold: {

@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { ACCENTS, NerveShell, matrixcoreNav } from "./_shell";
 import { MerkevareInfoBanner, MerkevareCrossLinks } from "./_MerkevareKontekst";
+import { KapteinSisteSvarPanel } from "./_KapteinSiteSvarPanel";
 import {
   EMPTY_KAPTEIN_VOICE_OVERRIDE,
   type KapteinVoiceOverride,
@@ -284,6 +285,7 @@ export default function AiStemme() {
       <div className="bg-stone-50 -m-6 p-6 min-h-full" data-testid="container-ai-stemme">
         <MerkevareInfoBanner />
         <VoiceConfigEditor />
+        <KapteinSisteSvarPanel />
         <MerkevareCrossLinks currentSlug="ai-stemme" />
       </div>
     </NerveShell>

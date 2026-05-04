@@ -17,6 +17,15 @@ export interface CartLine {
   fromBundleId: string | null;
   /** Unik per "Legg alle i kurv"-trykk; brukes for re-prising på server. */
   fromBundleInstanceId: string | null;
+  /**
+   * Task #572 — markerer at linjen er en abonnements-linje (recurring
+   * purchase). Kassen bruker flagget til å vise FeatureOffBanner med
+   * butikkens egen `disabledMessages.subscriptions`-tekst når fronten
+   * har slått av "subscriptions"-featuren, slik at kunden får en
+   * forklaring i stedet for et stille submit-feil. Eldre/uten-flagg-
+   * linjer behandles som engangs-ordre (default = false).
+   */
+  isSubscription?: boolean;
 }
 
 export interface CartSnapshot {
@@ -90,6 +99,7 @@ export function addProductToCart(p: {
   unitPriceMinor: number | null;
   qty?: number;
   note?: string | null;
+  isSubscription?: boolean;
 }): void {
   const lines = read();
   const ts = Date.now().toString(36);
@@ -104,6 +114,7 @@ export function addProductToCart(p: {
     fromBundleSku: null,
     fromBundleId: null,
     fromBundleInstanceId: null,
+    isSubscription: p.isSubscription === true ? true : undefined,
   });
   write(lines);
 }

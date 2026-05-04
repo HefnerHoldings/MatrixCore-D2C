@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { Redirect } from "wouter";
 import { ACCENTS, AiInsightRow, Card, KpiCard, StatusPill } from "./_shell";
 import { ApiNokkelDetaljDrawerOverlay, ApiNokkelRecord } from "./ApiNokkelDetaljDrawer";
+import { AdminEmptyState } from "./_states";
 import { useOverlayParam } from "./useOverlayParam";
 import {
   AdminApiKeyRow,
@@ -230,11 +231,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
             </div>
           )}
           {!isLoading && !error && rows.length === 0 && (
-            <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-apikeys">
-              <div className="text-[13px] font-semibold text-slate-700">Ingen API-nøkler konfigurert</div>
-              <div className="text-[12px] text-slate-500 mt-1">Generer en ny nøkkel for å gi eksterne tjenester tilgang.</div>
-              <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
-            </div>
+            <AdminEmptyState pageKey="ApiNokler" testIdPrefix="empty-apikeys" />
           )}
           {!isLoading && !error && rows.length > 0 && (
             <div className="overflow-x-auto">

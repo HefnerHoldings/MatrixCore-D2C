@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRoute, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
+import { ProductStars } from "@/components/ProductStars";
 import { TryOnModal } from "@/components/TryOnModal";
 import { useBundles } from "@/hooks/useBundles";
 import { useTracking } from "@/hooks/useTracking";
@@ -30,6 +31,12 @@ export default function Product() {
   const [, setLocation] = useLocation();
   const { track } = useTracking();
   const { formatPrice } = useI18n();
+  // Task #887 — view_item skal fyre én gang per produkt-side-mount når
+  // produktet er lastet. Vi gater på `${slug}|${productId}` slik at
+  // re-render ikke duplikerer kallet, men en faktisk navigasjon til et
+  // annet produkt (samme komponent-instans, ny slug) sender et nytt
+  // event. `useTracking` håndterer tracking_pixels-feature-gaten.
+  const viewItemSentForRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -54,6 +61,31 @@ export default function Product() {
       });
     return () => { cancelled = true; };
   }, [slug]);
+
+  // view_item — fyrer én gang per produkt-side-mount, så snart produktet
+  // er lastet. Guard på `${slug}|${product.id}` så re-render ikke
+  // duplikerer kallet, samtidig som faktisk produktbytte (samme komponent
+  // re-brukt med ny slug) sender et nytt event. Vi krever også at
+  // `product.slug === slug` for å unngå at en mellom-render under
+  // route-bytte (ny slug, men `product` peker fortsatt på forrige
+  // produkt) fyrer et event med utdatert payload.
+  useEffect(() => {
+    if (!product || !slug) return;
+    if (product.slug !== slug) return;
+    const key = `${slug}|${product.id}`;
+    if (viewItemSentForRef.current === key) return;
+    viewItemSentForRef.current = key;
+    void track({
+      eventName: "view_item",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      valueMinor: product.priceMinor,
+      currency: product.currency,
+      payload: {
+        productId: product.id,
+        productSlug: product.slug,
+      },
+    });
+  }, [product, slug, track]);
 
   if (error) return <div data-testid="text-product-error">Fant ikke produktet ({error}).</div>;
   if (!product) return <div data-testid="text-product-loading">Laster …</div>;
@@ -85,6 +117,14 @@ export default function Product() {
         <h1 data-testid="text-product-name">{product.name}</h1>
         <p data-testid="text-product-description">{product.shortDescription}</p>
         <p><strong data-testid="text-product-price">{formatPrice(product.priceMinor, product.currency)}</strong></p>
+
+        {/* Task #622 — stjerne-visning per produkt. Server returnerer
+            null når det ikke finnes godkjente anmeldelser; vi skiller
+            "ingen data" fra "0/5" ved å rett og slett ikke rendre
+            blokken når raten mangler. */}
+        {product.rating && (
+          <ProductStars average={product.rating.average} count={product.rating.count} />
+        )}
 
         {/* "Se på meg"-knapp gated på try_on-feature. */}
         {caps?.features.try_on === true && (

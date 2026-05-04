@@ -3,6 +3,7 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPil
 import { AnmeldelseDetaljDrawerOverlay, AnmeldelseRecord } from "./AnmeldelseDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useAdminReviews, useAdminReviewStats, formatRelative, type ReviewRow } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
 
@@ -162,9 +163,7 @@ export default function Anmeldelser() {
           {reviewsQ.isLoading && <StateNote testId="state-anm-loading">Henter anmeldelser…</StateNote>}
           {reviewsQ.isError && <StateNote testId="state-anm-error">Kunne ikke hente anmeldelser: {(reviewsQ.error as Error).message}</StateNote>}
           {reviewsQ.isSuccess && visibleReviews.length === 0 && (
-            <StateNote testId="state-anm-empty">
-              {filter === "flagged" ? "Ingen flaggede anmeldelser akkurat nå." : "Ingen anmeldelser i databasen ennå."}
-            </StateNote>
+            <AdminEmptyState />
           )}
           {visibleReviews.length > 0 && (
             <ul className="space-y-3" data-testid={`list-anmeldelser-${filter}`}>

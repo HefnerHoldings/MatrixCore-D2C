@@ -17,6 +17,8 @@ import type { WidgetSuggestion, NoveltyReport, NoveltyStatus } from "@shared/sch
 import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
 import { runFullCritic, type CriticInput, type CriticResult } from "../engines/critic-engine";
 import { logger } from "../logger";
+import { sql } from "drizzle-orm";
+import { ensureOrbTables, acknowledgeOrbNotification } from "../orb-memory";
 
 function stripHtml(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -588,6 +590,151 @@ export function registerArticleHubRoutes(app: Express): void {
     } catch (error) {
       logger.error("ArticleHub", "Widget articles drill-down error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente artikkel-listen" });
+    }
+  });
+
+  // Task #666 — Vis varsel-historikk og cooldown-status for kvalitets-
+  // overvåkeren (`processNoveltyQualityAlerts`). Returnerer de siste N
+  // varslene av typene `novelty_red_high` og `auto_regen_low` med
+  // metadata (observed/threshold), samt en "cooldown"-blokk per type
+  // som forteller når neste varsel tidligst kan fyres. Tersklene
+  // (`noveltyRedAlertPct`, `autoRegenSuccessFloor`, `noveltyAlertCooldownHours`)
+  // hentes fra `pipelineSettings` slik at UI-en speiler de samme
+  // verdiene scheduleren faktisk bruker. Må registreres FØR
+  // `/:articleId`-ruten, ellers fanger den "quality-alerts" som articleId.
+  app.get("/api/admin/article-hub/quality-alerts", requireAdmin, async (req, res) => {
+    try {
+      await ensureOrbTables();
+
+      const limitRaw = Number.parseInt(String(req.query.limit ?? "20"), 10);
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 20;
+
+      const [settings] = await db.select().from(pipelineSettings).limit(1);
+      const cooldownHoursRaw = settings?.noveltyAlertCooldownHours ?? 24;
+      const cooldownHours = Number.isFinite(cooldownHoursRaw) && cooldownHoursRaw > 0
+        ? Math.min(Math.max(1, Math.floor(cooldownHoursRaw)), 24 * 30)
+        : 24;
+      const redAlertPct = Number(settings?.noveltyRedAlertPct ?? 0.30);
+      const autoRegenFloor = Number(settings?.autoRegenSuccessFloor ?? 0.50);
+
+      const alertRows = (await db.execute(sql`
+        SELECT id, type, title, message, severity, read, metadata,
+               created_at, acknowledged_at
+        FROM orb_notifications
+        WHERE type IN ('novelty_red_high', 'auto_regen_low')
+        ORDER BY created_at DESC
+        LIMIT ${limit}
+      `)).rows as Array<{
+        id: string;
+        type: string;
+        title: string;
+        message: string;
+        severity: string;
+        read: boolean;
+        metadata: unknown;
+        created_at: Date | string;
+        acknowledged_at: Date | string | null;
+      }>;
+
+      const cooldownRows = (await db.execute(sql`
+        SELECT type, MAX(created_at) AS last_at
+        FROM orb_notifications
+        WHERE type IN ('novelty_red_high', 'auto_regen_low')
+          AND acknowledged_at IS NULL
+          AND created_at > NOW() - (${cooldownHours} || ' hours')::interval
+        GROUP BY type
+      `)).rows as Array<{ type: string; last_at: Date | string }>;
+
+      const cooldownByType = new Map<string, Date>();
+      for (const row of cooldownRows) {
+        const lastAt = row.last_at instanceof Date ? row.last_at : new Date(row.last_at);
+        if (!Number.isNaN(lastAt.getTime())) cooldownByType.set(row.type, lastAt);
+      }
+
+      const buildCooldown = (type: "novelty_red_high" | "auto_regen_low") => {
+        const lastAt = cooldownByType.get(type) ?? null;
+        if (!lastAt) {
+          return { active: false, lastTriggeredAt: null, nextEligibleAt: null, cooldownHours };
+        }
+        const next = new Date(lastAt.getTime() + cooldownHours * 60 * 60 * 1000);
+        return {
+          active: next.getTime() > Date.now(),
+          lastTriggeredAt: lastAt.toISOString(),
+          nextEligibleAt: next.toISOString(),
+          cooldownHours,
+        };
+      };
+
+      const alerts = alertRows.map(row => {
+        const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
+        const observedRaw = typeof meta.observed === "number" ? meta.observed : null;
+        const thresholdRaw = typeof meta.threshold === "number" ? meta.threshold : null;
+        const createdAt = row.created_at instanceof Date ? row.created_at : new Date(row.created_at);
+        const ackAt = row.acknowledged_at
+          ? (row.acknowledged_at instanceof Date ? row.acknowledged_at : new Date(row.acknowledged_at))
+          : null;
+        return {
+          id: row.id,
+          type: row.type as "novelty_red_high" | "auto_regen_low",
+          title: row.title,
+          message: row.message,
+          severity: row.severity,
+          read: !!row.read,
+          observed: observedRaw,
+          threshold: thresholdRaw,
+          createdAt: Number.isNaN(createdAt.getTime()) ? null : createdAt.toISOString(),
+          acknowledgedAt: ackAt && !Number.isNaN(ackAt.getTime()) ? ackAt.toISOString() : null,
+        };
+      });
+
+      res.json({
+        alerts,
+        cooldown: {
+          novelty_red_high: buildCooldown("novelty_red_high"),
+          auto_regen_low: buildCooldown("auto_regen_low"),
+        },
+        thresholds: {
+          redAlertPct,
+          autoRegenFloor,
+          cooldownHours,
+        },
+      });
+    } catch (error) {
+      logger.error("ArticleHub", "Quality alerts fetch error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kvalitets-varsler" });
+    }
+  });
+
+  // Task #666 — Manuell ack av et kvalitets-varsel. Markerer raden som
+  // lest OG nullstiller cooldown for varsel-typen (se `isInCooldown` +
+  // `acknowledgeOrbNotification`). Brukes når admin har håndtert årsaken
+  // og vil at scheduleren skal kunne re-armere varselet umiddelbart hvis
+  // problemet vedvarer. Idempotent: returnerer 200 også når raden
+  // allerede er ack'et, men 404 hvis ID-en ikke finnes.
+  app.post("/api/admin/article-hub/quality-alerts/:id/acknowledge", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig varsel-ID" });
+
+      await ensureOrbTables();
+
+      const [existing] = (await db.execute(sql`
+        SELECT id, type, acknowledged_at
+        FROM orb_notifications
+        WHERE id = ${id}
+        LIMIT 1
+      `)).rows as Array<{ id: string; type: string; acknowledged_at: Date | string | null }>;
+
+      if (!existing) return res.status(404).json({ error: "Varsel ikke funnet" });
+      if (existing.type !== "novelty_red_high" && existing.type !== "auto_regen_low") {
+        return res.status(400).json({ error: "Varsel-typen kan ikke kvitteres ut her" });
+      }
+
+      const updated = await acknowledgeOrbNotification(id);
+      res.json({ success: true, alreadyAcknowledged: updated === 0, id });
+    } catch (error) {
+      logger.error("ArticleHub", "Quality alert acknowledge error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke kvittere ut varselet" });
     }
   });
 

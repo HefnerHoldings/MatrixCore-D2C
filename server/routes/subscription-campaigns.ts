@@ -15,6 +15,7 @@ import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
 import * as campaigns from "../storage/subscription-campaigns";
 import * as subStorage from "../storage/subscriptions";
+import { CAMPAIGN_LANDING_BLOCK_KINDS } from "@shared/schema";
 import { storage } from "../storage";
 import { resolveOfferForRequest, serializeOffer } from "../services/subscription-campaign-resolver";
 import { logger } from "../logger";
@@ -41,6 +42,23 @@ const upsertSchema = z.object({
   utmCampaign: z.string().max(120).nullish(),
   notes: z.string().max(2000).nullish(),
   pages: z.array(z.string().min(1).max(255)).default([]),
+  // Task #623 — SEO-meta brukt av storefront i `/landing/:slug`-responsen.
+  metaTitle: z.string().max(200).nullish(),
+  metaDescription: z.string().max(500).nullish(),
+  ogImage: z.string().max(2048).url("ogImage må være en gyldig URL").nullish(),
+});
+
+// Task #623 — Payload til `/blocks`-endepunktet. Hver blokk har en
+// kjent `kind`, fri-form `props`, valgfri `styling` og valgfri eksplisitt
+// posisjon. Vi tar tom array som "fjern alle blokker" → fronten faller
+// tilbake på auto-bygd hero.
+const blocksReplaceSchema = z.object({
+  blocks: z.array(z.object({
+    kind: z.enum(CAMPAIGN_LANDING_BLOCK_KINDS),
+    position: z.number().int().min(0).max(1000).optional(),
+    props: z.record(z.string(), z.unknown()).optional().nullable(),
+    styling: z.record(z.string(), z.unknown()).optional().nullable(),
+  })).max(50, "Maks 50 blokker per landings-side"),
 });
 
 const testOrderSchema = z.object({
@@ -143,6 +161,9 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
       ctaLabel: parsed.data.ctaLabel ?? null,
       utmCampaign: parsed.data.utmCampaign ?? null,
       notes: parsed.data.notes ?? null,
+      metaTitle: parsed.data.metaTitle ?? null,
+      metaDescription: parsed.data.metaDescription ?? null,
+      ogImage: parsed.data.ogImage ?? null,
     });
 
     const pages = await campaigns.replaceCampaignPages(created.id, parsed.data.pages);
@@ -191,11 +212,57 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
       ctaLabel: parsed.data.ctaLabel ?? null,
       utmCampaign: parsed.data.utmCampaign ?? null,
       notes: parsed.data.notes ?? null,
+      metaTitle: parsed.data.metaTitle ?? null,
+      metaDescription: parsed.data.metaDescription ?? null,
+      ogImage: parsed.data.ogImage ?? null,
     });
 
     const pages = await campaigns.replaceCampaignPages(existing.id, parsed.data.pages);
     res.json({ campaign: { ...updated!, pages, stats: await campaigns.getCampaignStats(existing.id) } });
   }));
+
+  // -------------------------------------------------------------------
+  // Task #623 — Landings-side-blokker (admin-authoring).
+  // -------------------------------------------------------------------
+  app.get(
+    "/api/admin/subscription-campaigns/:id/blocks",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const existing = await campaigns.getSubscriptionCampaign(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Campaign not found" });
+      const blocks = await campaigns.listCampaignLandingBlocks(existing.id);
+      res.json({ blocks });
+    }),
+  );
+
+  app.put(
+    "/api/admin/subscription-campaigns/:id/blocks",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const existing = await campaigns.getSubscriptionCampaign(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Campaign not found" });
+      const parsed = blocksReplaceSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
+      }
+      try {
+        const blocks = await campaigns.replaceCampaignLandingBlocks(
+          existing.id,
+          parsed.data.blocks.map((b) => ({
+            kind: b.kind,
+            position: b.position,
+            props: (b.props ?? null) as Record<string, unknown> | null,
+            styling: (b.styling ?? null) as Record<string, unknown> | null,
+          })),
+        );
+        res.json({ blocks });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger.error("SubCampaignBlocks", "Kunne ikke lagre blokker", { error: message, campaignId: existing.id });
+        res.status(400).json({ error: message });
+      }
+    }),
+  );
 
   app.delete("/api/admin/subscription-campaigns/:id", requireAdmin, asyncHandler(async (req, res) => {
     const existing = await campaigns.getSubscriptionCampaign(req.params.id);

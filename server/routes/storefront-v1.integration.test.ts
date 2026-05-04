@@ -28,14 +28,14 @@ import http from "node:http";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
 
-import { registerStorefrontV1Routes } from "./storefront-v1";
+import { registerStorefrontV1Routes, __testInternals as v1TestInternals } from "./storefront-v1";
 import { registerOrderRoutes } from "./orders";
 import { registerCustomerPortalRoutes } from "./customer-portal";
 import { registerReviewRoutes } from "./reviews";
-import { deprecationWarning } from "../middleware/deprecation";
+import { deprecationWarning, legacyGone } from "../middleware/deprecation";
 import { storage } from "../storage";
 import { db, pool } from "../db";
-import { customers, subscriptions } from "@shared/schema";
+import { customers, subscriptions, orderItems, orders, productReviews } from "@shared/schema";
 import {
   checkoutSubmitResponse,
   portalCustomer,
@@ -85,6 +85,11 @@ function resetCaptures(): void {
 // (som er det forwarding-handleren har oversatt til) og kaller next() så
 // prod-handleren kjører som normalt. Dette gir oss både translation- og
 // kontrakt-bekreftelse uten å kortslutte den ekte stacken.
+//
+// Brukes kun for portal/auth-stiene som fortsatt går gjennom callLegacy
+// (URL-roundtrip). For /checkout/submit og /reviews — som etter Task #570
+// kaller den uthevede handler-funksjonen direkte — installerer testen
+// `installHandlerSpy` mot `__testInternals` i stedet.
 function spyMiddleware(name: string) {
   return (req: Request, _res: Response, next: NextFunction) => {
     captured[name] = {
@@ -95,6 +100,27 @@ function spyMiddleware(name: string) {
     };
     next();
   };
+}
+
+// Task #570 — Hooker `__testInternals.orderHandler` / `.reviewHandler`
+// (mutable holdere som v1 leser hver gang) til en wrapper som fanger den
+// oversatte legacy-shape-body-en før den delegerer til den ekte handler-
+// funksjonen. Returnerer en `restore` som tester må kalle i `after()` så
+// vi ikke lekker spy-er på tvers av suiter.
+type SpyKey = "orderHandler" | "reviewHandler";
+function installHandlerSpy(key: SpyKey, captureName: string): () => void {
+  const original = v1TestInternals[key];
+  v1TestInternals[key] = async (req: Request, res: Response) => {
+    captured[captureName] = {
+      url: req.originalUrl,
+      method: req.method,
+      // Body er allerede mutated til legacy-shape av callExtractedHandler.
+      body: req.body,
+      headers: req.headers,
+    };
+    return Promise.resolve(original(req, res));
+  };
+  return () => { v1TestInternals[key] = original; };
 }
 
 // ---------------------------------------------------------------------------
@@ -318,31 +344,45 @@ function makeApp(opts: AppOpts = {}): express.Express {
   });
 
   // Mount deprecation-middleware på samme paths som prod gjør (se
-  // server/routes.ts ~linje 269-279). Vi må mounte FØR legacy-handleren
-  // slik at headerne blir satt før respons sendes.
-  app.use("/api/order/create", deprecationWarning({
+  // server/routes.ts ~linje 487-501).
+  //
+  // Task #570: legacy POST-stiene som KUN Royal Tan-fronten brukte
+  // (`/api/order/create`, `/api/reviews`, `/api/consent`) er fjernet og
+  // mountes nå med `legacyGone` (hard 410 Gone). De andre — read-paths som
+  // /api/articles og portal-stiene — er fortsatt deprecation-merket fordi
+  // andre fronter/admin bruker dem.
+  app.use("/api/order/create", legacyGone({
     successor: `${STOREFRONT_API_BASE}/checkout/submit`,
     methods: ["POST"],
   }));
-  app.use("/api/reviews", deprecationWarning({
+  app.use("/api/reviews", legacyGone({
     successor: `${STOREFRONT_API_BASE}/reviews`,
+    methods: ["POST"],
+  }));
+  app.use("/api/consent", legacyGone({
+    successor: `${STOREFRONT_API_BASE}/consent`,
     methods: ["POST"],
   }));
   app.use("/api/articles", deprecationWarning({
     successor: `${STOREFRONT_API_BASE}/articles`,
   }));
 
-  // Spy-middleware kjøres FØR de ekte handlerne — den fanger den oversatte
-  // body-en uten å kortslutte handler-stacken.
-  app.use("/api/order/create", spyMiddleware("orderCreate"));
+  // Spy-middleware kjøres FØR de ekte legacy-handlerne for portal/auth-
+  // stiene som FORTSATT går gjennom callLegacy (URL-roundtrip). For
+  // /checkout/submit og /reviews — som etter Task #570 kaller den uthevede
+  // handler-funksjonen direkte — installerer suiten en handler-hook spy
+  // mot `__testInternals` i `before()`.
   app.use("/api/customer-portal/auth/request-code", spyMiddleware("portalRequest"));
   app.use("/api/customer-portal/auth/verify-code", spyMiddleware("portalVerify"));
   app.use("/api/customer-portal/me", spyMiddleware("portalMe"));
-  app.use("/api/reviews", spyMiddleware("reviews"));
 
   // EKTE prod-registreringer — samme funksjoner som `server/routes.ts`
-  // bruker. Det er det som skiller denne testen fra storefront-v1.test.ts:
-  // forwarding-handlerne kjører mot prod-koden, ikke et stub.
+  // bruker. Etter Task #570 mounter `registerOrderRoutes` og
+  // `registerReviewRoutes` IKKE lenger /api/order/create eller
+  // /api/reviews — POST-logikken eksporteres som `handleStorefrontOrderCreate`
+  // / `handleStorefrontReviewSubmit` og v1 kaller dem direkte. Vi
+  // registrerer dem likevel for å få med admin-/utility-rutene som fortsatt
+  // brukes (f.eks. PUT /api/admin/reviews/:id).
   registerOrderRoutes(app);
   registerCustomerPortalRoutes(app);
   registerReviewRoutes(app);
@@ -427,14 +467,24 @@ async function request(
 // ---------------------------------------------------------------------------
 
 describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation", () => {
+  // Task #570 — Etter at /api/order/create og /api/reviews er fjernet som
+  // ruter må vi spy på den uthevede handler-funksjonen i stedet for på en
+  // URL. Vi installerer en wrapper i `before()` og rydder i `after()`.
+  let restoreOrderSpy: () => void;
+  let restoreReviewSpy: () => void;
+
   before(() => {
     stubStorage();
     stubDb();
+    restoreOrderSpy = installHandlerSpy("orderHandler", "orderCreate");
+    restoreReviewSpy = installHandlerSpy("reviewHandler", "reviews");
   });
 
   after(() => {
     restoreStorage();
     restoreDb();
+    restoreOrderSpy?.();
+    restoreReviewSpy?.();
   });
 
   beforeEach(() => {
@@ -475,10 +525,11 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
     assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
 
     // Body-translasjon — campaignSlug skal mappes til BÅDE planSlug og
-    // subscriptionCampaignSlug. Spy-middleware fanger body-en før den
-    // ekte legacy-handleren leser den.
+    // subscriptionCampaignSlug. Etter Task #570 fanger handler-spy-en
+    // (installert mot `__testInternals.orderHandler`) den oversatte body-en
+    // FØR den ekte `handleStorefrontOrderCreate` leser den.
     const cap = captured.orderCreate;
-    assert.ok(cap, "Forventet at /api/order/create ble truffet via callLegacy");
+    assert.ok(cap, "Forventet at handleStorefrontOrderCreate ble kalt fra v1");
     assert.equal(cap.method, "POST");
     const lb = cap.body as Record<string, unknown>;
     assert.equal(lb.firstName, "Ola");
@@ -551,9 +602,10 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
       assert.equal(res.status, 200, `Body: ${res.rawBody}`);
 
       // 1) Forwarding-handleren har skrevet displayCurrency inn i den
-      //    oversatte legacy-body-en.
+      //    oversatte legacy-body-en (fanget av handler-spy-en mot
+      //    `__testInternals.orderHandler`).
       const cap = captured.orderCreate;
-      assert.ok(cap, "Forventet at /api/order/create ble truffet");
+      assert.ok(cap, "Forventet at handleStorefrontOrderCreate ble kalt fra v1");
       assert.equal((cap.body as Record<string, unknown>).displayCurrency, "EUR");
 
       // 2) Legacy-handleren har sendt videre samme felt til
@@ -772,6 +824,144 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
     assert.equal(body.id, "rev-1");
   });
 
+  // Task #1058 — Multi-linje-ordrer må ha eksplisitt produktvalg.
+  it("POST /reviews returnerer 400 'product_slug_required' når ordren har > 1 distinkt slug og productSlug mangler", async () => {
+    const app = makeApp();
+    // Reviewtoken-flyten: getProductReviewByToken returnerer en pending
+    // review med en orderId, og order_items for samme ordre har to
+    // distinkte slugs. Server skal avvise før raden røres.
+    const PENDING = {
+      id: "rev-pending-1",
+      status: "token_pending",
+      orderId: "order-multi-1",
+      customerName: "Pre",
+      customerEmail: "pre@example.com",
+    };
+    const orig = (storage as unknown as Record<string, unknown>).getProductReviewByToken;
+    (storage as unknown as Record<string, unknown>).getProductReviewByToken = async () => PENDING;
+    dbResults.set(orderItems, [
+      { slug: "betakaroten", name: "Betakaroten" },
+      { slug: "selvbruning", name: "Selvbruning" },
+    ]);
+    try {
+      const res = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
+        customerName: "Anna", customerEmail: "anna@example.com",
+        rating: 5, body: "Bra produkter", orderToken: "tok-multi-aaaaaaaaaa",
+      });
+      assert.equal(res.status, 400, `Body: ${res.rawBody}`);
+      const body = res.body as { error: string; products?: Array<{ productSlug: string }> };
+      assert.equal(body.error, "product_slug_required");
+      assert.ok(Array.isArray(body.products) && body.products.length === 2,
+        "400-svaret skal inneholde de tilgjengelige slug-ene");
+      assert.deepEqual(
+        body.products!.map((p) => p.productSlug).sort(),
+        ["betakaroten", "selvbruning"],
+      );
+    } finally {
+      (storage as unknown as Record<string, unknown>).getProductReviewByToken = orig;
+    }
+  });
+
+  it("POST /reviews aksepterer multi-linje-ordre når productSlug er spesifisert OG persisterer slug på pending-raden", async () => {
+    const app = makeApp();
+    const PENDING = {
+      id: "rev-pending-2",
+      status: "token_pending",
+      orderId: "order-multi-2",
+      customerName: "Pre",
+      customerEmail: "pre@example.com",
+      productSlug: null,
+    };
+    const origGet = (storage as unknown as Record<string, unknown>).getProductReviewByToken;
+    const origUpdate = (storage as unknown as Record<string, unknown>).updateProductReview;
+    let capturedUpdate: { id: string; data: Record<string, unknown> } | null = null;
+    (storage as unknown as Record<string, unknown>).getProductReviewByToken = async () => PENDING;
+    (storage as unknown as Record<string, unknown>).updateProductReview = async (
+      id: string, data: Record<string, unknown>,
+    ) => {
+      capturedUpdate = { id, data };
+      return { id, ...data };
+    };
+    dbResults.set(orderItems, [
+      { slug: "betakaroten", name: "Betakaroten" },
+      { slug: "selvbruning", name: "Selvbruning" },
+    ]);
+    try {
+      const res = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
+        customerName: "Anna", customerEmail: "anna@example.com",
+        rating: 5, body: "Bra produkt", orderToken: "tok-multi-bbbbbbbbbb",
+        productSlug: "betakaroten",
+      });
+      assert.equal(res.status, 201, `Body: ${res.rawBody}`);
+      assert.ok(capturedUpdate, "updateProductReview skulle vært kalt");
+      assert.equal((capturedUpdate as { id: string; data: Record<string, unknown> }).id, "rev-pending-2");
+      assert.equal(
+        (capturedUpdate as { id: string; data: Record<string, unknown> }).data.productSlug,
+        "betakaroten",
+        "Eksplisitt valgt productSlug skal persisteres på pending-raden",
+      );
+    } finally {
+      (storage as unknown as Record<string, unknown>).getProductReviewByToken = origGet;
+      (storage as unknown as Record<string, unknown>).updateProductReview = origUpdate;
+    }
+  });
+
+  it("POST /reviews aksepterer single-linje-ordre uten productSlug (auto-utleding bevart)", async () => {
+    const app = makeApp();
+    const PENDING = {
+      id: "rev-pending-3",
+      status: "token_pending",
+      orderId: "order-single-1",
+      customerName: "Pre",
+      customerEmail: "pre@example.com",
+    };
+    const orig = (storage as unknown as Record<string, unknown>).getProductReviewByToken;
+    (storage as unknown as Record<string, unknown>).getProductReviewByToken = async () => PENDING;
+    dbResults.set(orderItems, [
+      { slug: "betakaroten", name: "Betakaroten" },
+      // Ekstra rad med samme slug skal telles som 1 distinkt:
+      { slug: "betakaroten", name: "Betakaroten" },
+    ]);
+    try {
+      const res = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
+        customerName: "Anna", customerEmail: "anna@example.com",
+        rating: 5, body: "Bra produkt", orderToken: "tok-single-cccccccccc",
+      });
+      assert.equal(res.status, 201, `Body: ${res.rawBody}`);
+    } finally {
+      (storage as unknown as Record<string, unknown>).getProductReviewByToken = orig;
+    }
+  });
+
+  it("GET /api/reviews/verify-token/:token returnerer ordrelinjer", async () => {
+    const app = makeApp();
+    const PENDING = {
+      id: "rev-pending-4",
+      status: "token_pending",
+      orderId: "order-multi-3",
+      customerName: "Anna",
+      customerEmail: "anna@example.com",
+    };
+    const orig = (storage as unknown as Record<string, unknown>).getProductReviewByToken;
+    (storage as unknown as Record<string, unknown>).getProductReviewByToken = async () => PENDING;
+    dbResults.set(orderItems, [
+      { slug: "betakaroten", name: "Betakaroten" },
+      { slug: "selvbruning", name: "Selvbruning" },
+    ]);
+    try {
+      const res = await request(app, "GET", "/api/reviews/verify-token/tok-verify-dddddddddd");
+      assert.equal(res.status, 200, `Body: ${res.rawBody}`);
+      const body = res.body as { products?: Array<{ productSlug: string; productName: string }> };
+      assert.ok(Array.isArray(body.products) && body.products.length === 2);
+      assert.deepEqual(
+        body.products!.map((p) => p.productSlug).sort(),
+        ["betakaroten", "selvbruning"],
+      );
+    } finally {
+      (storage as unknown as Record<string, unknown>).getProductReviewByToken = orig;
+    }
+  });
+
   it("POST /reviews returnerer 400 ved ugyldig rating (v1-validering før forwarding)", async () => {
     const app = makeApp();
     const res = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
@@ -781,7 +971,8 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
       body: "Hei",
     });
     assert.equal(res.status, 400);
-    assert.equal(captured.reviews, undefined, "Legacy /api/reviews skal IKKE være truffet");
+    assert.equal(captured.reviews, undefined,
+      "v1-validering skal kortslutte før handleStorefrontReviewSubmit kalles");
   });
 
   // ---- (e) /consent --------------------------------------------------------
@@ -831,32 +1022,37 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
     assert.equal(dbInsertCalls.length, 0);
   });
 
-  // ---- Deprecation-headere på legacy-respons -------------------------------
+  // ---- 410 Gone på fjernede legacy-POSTs (Task #570) -----------------------
 
-  it("POST /api/order/create setter Deprecation/Sunset/Link på respons", async () => {
-    const app = makeApp();
-    // Ugyldig body — den ekte handleren svarer 400, men deprecation-
-    // middleware kjører UAVHENGIG av status fordi den setter headerne
-    // før respons sendes.
-    const res = await request(app, "POST", "/api/order/create", { firstName: "T" });
-    assert.equal(res.headers["deprecation"], "true");
-    assert.ok(res.headers["sunset"], "Sunset-header skulle vært satt");
-    assert.ok(/^[A-Z][a-z]{2}, /.test(String(res.headers["sunset"])), "Sunset skal være IMF-fixdate");
-    const link = String(res.headers["link"] ?? "");
-    assert.ok(link.includes(`${STOREFRONT_API_BASE}/checkout/submit`), `Link manglet successor: ${link}`);
-    assert.ok(link.includes('rel="successor-version"'), `Link manglet rel: ${link}`);
-  });
-
-  it("POST /api/reviews setter Deprecation/Sunset/Link og peker på v1-reviews", async () => {
-    const app = makeApp();
-    // Ugyldig body → 400, men headerne settes uansett.
-    const res = await request(app, "POST", "/api/reviews", { name: "X" });
-    assert.equal(res.headers["deprecation"], "true");
-    assert.ok(res.headers["sunset"], "Sunset-header skulle vært satt");
-    const link = String(res.headers["link"] ?? "");
-    assert.ok(link.includes(`${STOREFRONT_API_BASE}/reviews`), `Link manglet successor: ${link}`);
-    assert.ok(link.includes('rel="successor-version"'), `Link manglet rel: ${link}`);
-  });
+  // De tre legacy POST-ene som KUN Royal Tan-fronten brukte er fjernet og
+  // skal returnere hard 410 Gone — ingen handler kjøres, ingen body
+  // valideres. Headerne fra `legacyGone` peker klienten på successor.
+  for (const [path, successor] of [
+    ["/api/order/create", `${STOREFRONT_API_BASE}/checkout/submit`],
+    ["/api/reviews", `${STOREFRONT_API_BASE}/reviews`],
+    ["/api/consent", `${STOREFRONT_API_BASE}/consent`],
+  ] as const) {
+    it(`POST ${path} returnerer 410 Gone og peker på ${successor}`, async () => {
+      const app = makeApp();
+      // Body irrelevant — legacyGone short-circuiter før noen validering.
+      const res = await request(app, "POST", path, { whatever: true });
+      assert.equal(res.status, 410, `Forventet 410 Gone, fikk ${res.status}`);
+      assert.equal(res.headers["deprecation"], "true",
+        "legacyGone skal sette Deprecation: true");
+      assert.ok(res.headers["sunset"], "legacyGone skal sette Sunset-header");
+      assert.equal(res.headers["cache-control"], "no-store",
+        "410-svar skal ikke caches");
+      const link = String(res.headers["link"] ?? "");
+      assert.ok(link.includes(successor), `Link manglet successor: ${link}`);
+      assert.ok(link.includes('rel="successor-version"'),
+        `Link manglet rel="successor-version": ${link}`);
+      // Verifiser at handler-en IKKE ble kjørt — 410 er en hard kortslutning.
+      assert.equal(captured.orderCreate, undefined,
+        "handleStorefrontOrderCreate skal ikke kalles ved 410 Gone");
+      assert.equal(captured.reviews, undefined,
+        "handleStorefrontReviewSubmit skal ikke kalles ved 410 Gone");
+    });
+  }
 
   it("GET /api/articles (read-path) setter Deprecation/Sunset/Link", async () => {
     const app = makeApp();
@@ -869,23 +1065,15 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
 
   // ---- Task #566: Forwarding-signal og strip av legacy-headere -------------
 
-  it("v1 forwarding-handlere setter X-Storefront-Forwarded-Through-Legacy: true på respons", async () => {
+  it("v1 portal/auth-handlere setter X-Storefront-Forwarded-Through-Legacy: true på respons", async () => {
     const app = makeApp({ authenticated: true });
     dbResults.set(customers, [TEST_CUSTOMER]);
     dbResults.set(subscriptions, []);
 
-    // Hver av de fem forwarding-stiene skal markere svaret. Vi sjekker
-    // alle for å unngå at en regresjon i én handler glipper.
-    const checkoutRes = await request(app, "POST", `${STOREFRONT_API_BASE}/checkout/submit`, {
-      lines: [{ productId: "44444444-4444-4444-4444-444444444444", qty: 1, unitPriceMinor: 9900 }],
-      customer: {
-        firstName: "M", lastName: "M", address: "A", zipCode: "0150",
-        city: "Oslo", email: "m@example.com", phone: "99887766",
-      },
-    });
-    assert.equal(checkoutRes.headers[FORWARDED_HEADER_LC], "true",
-      `checkout/submit: forventet marker, fikk ${JSON.stringify(checkoutRes.headers[FORWARDED_HEADER_LC])}`);
-
+    // Etter Task #570 forwarder KUN portal/auth-stiene fortsatt via
+    // callLegacy mot URL — /checkout/submit og /reviews kaller den
+    // uthevede handler-funksjonen direkte og setter IKKE markeren lenger
+    // (verifisert i en egen test under).
     const portalReqRes = await request(app, "POST", `${STOREFRONT_API_BASE}/portal/auth/request`, {
       channel: "sms", identifier: "+4799887766",
     });
@@ -900,36 +1088,31 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
 
     const portalMeRes = await request(app, "GET", `${STOREFRONT_API_BASE}/portal/me`);
     assert.equal(portalMeRes.headers[FORWARDED_HEADER_LC], "true");
+  });
+
+  it("v1 /checkout/submit og /reviews setter IKKE X-Storefront-Forwarded-Through-Legacy (Task #570)", async () => {
+    // Disse stiene kaller `handleStorefrontOrderCreate` /
+    // `handleStorefrontReviewSubmit` direkte (ingen URL-roundtrip), så
+    // markeren skal ikke settes. SDK ser dette som "v1 er
+    // implementasjonen, ikke en proxy".
+    const app = makeApp();
+    const checkoutRes = await request(app, "POST", `${STOREFRONT_API_BASE}/checkout/submit`, {
+      lines: [{ productId: "44444444-4444-4444-4444-444444444444", qty: 1, unitPriceMinor: 9900 }],
+      customer: {
+        firstName: "M", lastName: "M", address: "A", zipCode: "0150",
+        city: "Oslo", email: "m@example.com", phone: "99887766",
+      },
+    });
+    assert.equal(checkoutRes.headers[FORWARDED_HEADER_LC], undefined,
+      "/checkout/submit skal ikke markeres etter Task #570 (direkte handler-kall)");
 
     const reviewsRes = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
       productId: "55555555-5555-5555-5555-555555555555",
       customerName: "Anmelder", customerEmail: "a@example.com",
       rating: 5, body: "Bra",
     });
-    assert.equal(reviewsRes.headers[FORWARDED_HEADER_LC], "true");
-  });
-
-  it("v1 forwarding lekker IKKE legacy Deprecation/Sunset/Link til klienten", async () => {
-    // Selv om /api/order/create er mountet med deprecationWarning og
-    // headerne fanges av buildFakeResponse, skal de ikke følge med
-    // tilbake på v1-svaret. v1 ER successor — å si at v1 er deprecated
-    // ville være misvisende.
-    const app = makeApp();
-    const res = await request(app, "POST", `${STOREFRONT_API_BASE}/checkout/submit`, {
-      lines: [{ productId: "66666666-6666-6666-6666-666666666666", qty: 1, unitPriceMinor: 9900 }],
-      customer: {
-        firstName: "L", lastName: "L", address: "A", zipCode: "0150",
-        city: "Oslo", email: "l@example.com", phone: "99887766",
-      },
-    });
-    assert.equal(res.headers["deprecation"], undefined,
-      "v1-svaret skal ikke ha lekket Deprecation-header fra legacy");
-    assert.equal(res.headers["sunset"], undefined,
-      "v1-svaret skal ikke ha lekket Sunset-header fra legacy");
-    assert.equal(res.headers["link"], undefined,
-      "v1-svaret skal ikke ha lekket Link-header fra legacy");
-    // Men marker-headeren skal være på plass.
-    assert.equal(res.headers[FORWARDED_HEADER_LC], "true");
+    assert.equal(reviewsRes.headers[FORWARDED_HEADER_LC], undefined,
+      "/reviews skal ikke markeres etter Task #570 (direkte handler-kall)");
   });
 
   it("v1 ikke-forwarding-handlere setter IKKE X-Storefront-Forwarded-Through-Legacy", async () => {

@@ -196,6 +196,35 @@ function buildFrontUrl(domain: string | null, path: string): string | null {
   return `https://${cleanDomain}${cleanPath}`;
 }
 
+// Task #723 — kritisk vs valgfri-merking propageres fra serveren slik at
+// drift kan filtrere drawer-en og tabellen på prioritet uten å åpne hver
+// rad. Eldre svar uten feltet behandles som "optional" (sikker default —
+// ikke eskaler hvis serveren ikke vet bedre).
+type FeatureSeverity = "required" | "recommended" | "optional";
+const SEVERITY_META: Record<FeatureSeverity, { label: string; chip: string; badge: string }> = {
+  required: {
+    label: "Kritisk",
+    chip:
+      "border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100",
+    badge:
+      "border-rose-200 bg-rose-50 text-rose-700",
+  },
+  recommended: {
+    label: "Anbefalt",
+    chip:
+      "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100",
+    badge:
+      "border-amber-200 bg-amber-50 text-amber-700",
+  },
+  optional: {
+    label: "Valgfri",
+    chip:
+      "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100",
+    badge:
+      "border-slate-200 bg-slate-50 text-slate-600",
+  },
+};
+
 interface FeatureRow {
   key: string;
   label: string;
@@ -206,6 +235,8 @@ interface FeatureRow {
   // Task #537 — butikk-spesifikk tekst som vises på fronten når featuren
   // er av. Null = bruk default-banner.
   disabledMessage: string | null;
+  // Task #723 — kritisk-/valgfri-merking fra katalog-en.
+  severity?: FeatureSeverity;
 }
 
 interface FeaturesResponse {
@@ -308,6 +339,14 @@ export default function FunksjonerPerFront() {
   // re-aktivere filteret. Tømmes manuelt med "Vis alle"-knappen i
   // tabell-headeren.
   const [laggingFilterActive, setLaggingFilterActive] = useState(false);
+
+  // Task #723 — severity-filter. `null` = vis alle. Verdiene matcher
+  // katalog-feltet `severity` ("required" | "recommended" | "optional"),
+  // og brukes både til å snevre tabellen og til å snevre fronter-listen
+  // i utrullings-drawer-en (slik at drift kan jobbe ned kritiske gap
+  // først). Persisterer mellom front-bytter på samme måte som
+  // halter-filteret over.
+  const [severityFilter, setSeverityFilter] = useState<FeatureSeverity | null>(null);
 
   // Lokal state per feature-key → valg. Reset når data lastes på nytt.
   const [draft, setDraft] = useState<Record<string, Choice>>({});
@@ -461,7 +500,28 @@ export default function FunksjonerPerFront() {
     });
   }, [rows, coverageByKey, selectedFrontId]);
 
-  const visibleRows = laggingFilterActive ? laggingRows : rows;
+  // Task #723 — anvend severity-filteret etter halter-filteret slik at
+  // de stables (admin kan f.eks. se "kritiske features denne fronten
+  // halter etter på"). Severity som mangler i payload behandles som
+  // "optional" — samme default som SEVERITY_META.
+  const visibleRows = useMemo(() => {
+    const base = laggingFilterActive ? laggingRows : rows;
+    if (!severityFilter) return base;
+    return base.filter((r) => (r.severity ?? "optional") === severityFilter);
+  }, [laggingFilterActive, laggingRows, rows, severityFilter]);
+
+  // Task #723 — antall features pr. severity for filter-chipsenes counters.
+  const severityCounts = useMemo(() => {
+    const counts: Record<FeatureSeverity, number> = {
+      required: 0,
+      recommended: 0,
+      optional: 0,
+    };
+    for (const r of rows) {
+      counts[r.severity ?? "optional"] += 1;
+    }
+    return counts;
+  }, [rows]);
 
   // Task #707 — bulk-utrull-mutasjon. Itererer over de fronter admin
   // bekrefter, og kaller PATCH per front med en update for den valgte
@@ -732,6 +792,73 @@ export default function FunksjonerPerFront() {
           {!selectedFrontId && (
             <div className="text-sm text-slate-500" data-testid="text-no-selection">Velg en front for å se funksjonene.</div>
           )}
+          {/* Task #723 — severity-filter-chips. Lar drift jobbe ned listen
+              i prioritert rekkefølge: «kritiske» (cookie_banner,
+              tracking_pixels, customer_portal …) → «anbefalte» → «valgfri».
+              Filteret påvirker både tabellen under og fronter-listen i
+              utrullings-drawer-en (kun fronter som mangler en feature i
+              valgt severity vises). */}
+          {selectedFrontId && rows.length > 0 && (
+            <div
+              className="mb-3 flex items-center gap-2 flex-wrap"
+              data-testid="severity-filter-bar"
+            >
+              <span className="text-[11px] uppercase tracking-wider text-slate-500">
+                Filtrer:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSeverityFilter(null)}
+                className={[
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium transition",
+                  severityFilter === null
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
+                ].join(" ")}
+                data-testid="chip-severity-all"
+              >
+                Alle
+                <span className="tabular-nums opacity-70">{rows.length}</span>
+              </button>
+              {(["required", "recommended", "optional"] as FeatureSeverity[]).map((sev) => {
+                const meta = SEVERITY_META[sev];
+                const active = severityFilter === sev;
+                const count = severityCounts[sev];
+                return (
+                  <button
+                    key={sev}
+                    type="button"
+                    onClick={() => setSeverityFilter(active ? null : sev)}
+                    className={[
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium transition",
+                      active
+                        ? sev === "required"
+                          ? "border-rose-500 bg-rose-600 text-white"
+                          : sev === "recommended"
+                            ? "border-amber-500 bg-amber-600 text-white"
+                            : "border-slate-700 bg-slate-700 text-white"
+                        : meta.chip,
+                    ].join(" ")}
+                    aria-pressed={active}
+                    data-testid={`chip-severity-${sev}`}
+                  >
+                    {meta.label}
+                    <span className="tabular-nums opacity-80">{count}</span>
+                  </button>
+                );
+              })}
+              {severityFilter !== null && (
+                <button
+                  type="button"
+                  onClick={() => setSeverityFilter(null)}
+                  className="text-[11px] text-slate-500 underline hover:text-slate-700 ml-1"
+                  data-testid="button-clear-severity-filter"
+                >
+                  Tøm filter
+                </button>
+              )}
+            </div>
+          )}
           {/* Task #722 — banner som viser at halter-filteret er aktivt
               (med "Vis alle"-knapp for å gå tilbake til hele tabellen).
               Vises bare når filteret faktisk er på, slik at default-vyen
@@ -764,6 +891,29 @@ export default function FunksjonerPerFront() {
               data-testid="text-lagging-filter-empty"
             >
               Denne fronten halter ikke etter på noen features — alle features andre fronter har på er allerede aktivert her.
+            </div>
+          )}
+          {/* Task #723 — eget tomstate når severity-filteret skjuler alt
+              (f.eks. "Kritisk" valgt sammen med halter-filteret som ikke
+              har noen kritiske rader). Vises bare når filteret er aktivt
+              og ingen rader treffer, slik at admin vet at filteret kappet
+              listen — ikke at det ikke finnes data. */}
+          {selectedFrontId && severityFilter !== null && visibleRows.length === 0 && rows.length > 0 && (
+            <div
+              className="text-[13px] text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-3 py-2"
+              data-testid="text-severity-filter-empty"
+            >
+              Ingen funksjoner i kategorien «{SEVERITY_META[severityFilter].label}»
+              {laggingFilterActive ? " som denne fronten halter etter på" : ""}.
+              {" "}
+              <button
+                type="button"
+                onClick={() => setSeverityFilter(null)}
+                className="underline hover:text-slate-900"
+                data-testid="button-clear-severity-filter-empty"
+              >
+                Vis alle severity-kategorier
+              </button>
             </div>
           )}
           {selectedFrontId && rows.length > 0 && visibleRows.length > 0 && (
@@ -811,11 +961,30 @@ export default function FunksjonerPerFront() {
                     unknownN === 0 &&
                     missingN === 0 &&
                     totalN > 0;
+                  // Task #723 — severity-merking. Vises som liten badge ved
+                  // siden av label, og row-en får et `data-severity`-attr
+                  // slik at testene kan asserte sortering/filtrering uten
+                  // å lese DOM-tekst.
+                  const sev: FeatureSeverity = r.severity ?? "optional";
+                  const sevMeta = SEVERITY_META[sev];
                   return (
-                    <tr key={r.key} className={`border-b border-slate-100 ${isDirty ? "bg-amber-50" : ""}`} data-testid={`row-feature-${r.key}`}>
+                    <tr
+                      key={r.key}
+                      className={`border-b border-slate-100 ${isDirty ? "bg-amber-50" : ""}`}
+                      data-testid={`row-feature-${r.key}`}
+                      data-severity={sev}
+                    >
                       <td className="py-2 align-top">
                         <div className="font-mono text-[12px]" data-testid={`text-feature-key-${r.key}`}>{r.key}</div>
-                        <div className="text-sm font-semibold text-slate-900">{r.label}</div>
+                        <div className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                          <span>{r.label}</span>
+                          <span
+                            className={`inline-flex items-center rounded border px-1 py-0 text-[10px] font-semibold uppercase tracking-wider ${sevMeta.badge}`}
+                            data-testid={`badge-severity-${r.key}`}
+                          >
+                            {sevMeta.label}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => setRolloutKey(r.key)}
@@ -1006,6 +1175,7 @@ export default function FunksjonerPerFront() {
             featureKey={rolloutKey}
             featureLabel={meta.label}
             featureDescription={meta.description}
+            featureSeverity={meta.severity ?? "optional"}
             coverage={cov}
             isPending={rolloutMutation.isPending}
             result={rolloutMutation.data ?? null}
@@ -1047,6 +1217,10 @@ interface RolloutDrawerProps {
   featureKey: string;
   featureLabel: string;
   featureDescription: string;
+  // Task #723 — så drawer-en kan vise samme severity-badge som tabellen
+  // og gjøre "kritisk vs valgfri" tydelig før admin trykker "Aktiver
+  // på alle". Brukes også til å eskalere fargen på CTA-en under.
+  featureSeverity: FeatureSeverity;
   coverage: RolloutCoverage;
   isPending: boolean;
   result: { okCount: number; errors: string[] } | null;
@@ -1060,6 +1234,7 @@ function RolloutDrawer({
   featureKey,
   featureLabel,
   featureDescription,
+  featureSeverity,
   coverage,
   isPending,
   result,
@@ -1101,10 +1276,20 @@ function RolloutDrawer({
               Utrullings-status
             </div>
             <div
-              className="text-base font-semibold text-slate-900"
+              className="text-base font-semibold text-slate-900 flex items-center gap-2 flex-wrap"
               data-testid="text-rollout-title"
             >
-              {featureLabel}
+              <span>{featureLabel}</span>
+              {/* Task #723 — severity-badge i drawer-headeren slik at admin
+                  ser umiddelbart om dette er en kritisk eller valgfri
+                  feature før de bekrefter en bulk-utrulling. */}
+              <span
+                className={`inline-flex items-center rounded border px-1.5 py-0 text-[10px] font-semibold uppercase tracking-wider ${SEVERITY_META[featureSeverity].badge}`}
+                data-testid="badge-rollout-severity"
+                data-severity={featureSeverity}
+              >
+                {SEVERITY_META[featureSeverity].label}
+              </span>
             </div>
             <div
               className="font-mono text-[11px] text-slate-500"

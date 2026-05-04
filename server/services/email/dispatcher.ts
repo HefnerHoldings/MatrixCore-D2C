@@ -45,6 +45,11 @@ export const DEFAULT_ENGINE_POLICIES: Record<string, "always" | "never" | "if_wo
   refund_receipt: "always",
   shipping_label_ready: "always",
   return_label_ready: "always",
+  // Task #631 — proaktive sporings-varsler. Sendes uavhengig av engine
+  // siden Woo ikke har tilsvarende live-sporings-trigger.
+  shipment_out_for_delivery: "always",
+  shipment_delivered: "always",
+  withdrawal_returned_at_warehouse: "always",
 };
 
 export interface EmailAttachment {
@@ -66,6 +71,11 @@ export interface SendOrderEmailArgs {
   variables?: Record<string, string>;
   // Overstyr mottaker (admin-tester osv.).
   recipientOverride?: string;
+  // Task #628 — admin-handling «Send på nytt» når kunden har mistet
+  // e-posten. Sletter eksisterende outbox-rad uansett status før vi
+  // sender på nytt, slik at idempotens-låsen på (orderId, kind) kan
+  // overstyres bevisst.
+  forceResend?: boolean;
 }
 
 export interface SendCustomerEmailArgs {
@@ -360,7 +370,7 @@ export async function sendOrderEmail(args: SendOrderEmailArgs): Promise<EmailDis
     ))
     .limit(1);
   if (existing) {
-    if (existing.status === "sent" || existing.status === "sending") {
+    if (!args.forceResend && (existing.status === "sent" || existing.status === "sending")) {
       return {
         outboxId: existing.id,
         messageId: existing.messageId ?? null,
@@ -369,8 +379,9 @@ export async function sendOrderEmail(args: SendOrderEmailArgs): Promise<EmailDis
         attachmentDocumentIds: existing.attachmentRefs ?? [],
       };
     }
-    // Hvis raden er failed, lar vi en ny send overskrive nedenfor (slettes
-    // og opprettes på nytt slik at attempt-spor ikke blandes).
+    // Hvis raden er failed, eller forceResend (Task #628 — admin-«Send
+    // på nytt»), sletter vi raden så ny insert med UNIQUE-constraint
+    // går gjennom uten attempt-spor-blanding.
     await db.delete(emailOutbox).where(eq(emailOutbox.id, existing.id));
   }
 

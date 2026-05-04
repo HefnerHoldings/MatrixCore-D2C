@@ -21,6 +21,7 @@ import {
   History,
   Truck,
   Download,
+  Send,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
@@ -258,6 +259,34 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
     queryKey: shipmentQueryKey,
     queryFn: () => apiRequest<ShipmentInfo>(`/api/admin/orders/${order.id}/shipment`),
     enabled: open,
+  });
+
+  // Task #628 — «Send på nytt» av fraktlapp-e-posten når kunden har
+  // mistet eller slettet bekreftelsen. Overstyrer dispatcher-en sin
+  // idempotens-lås på server. Audit-loggføres automatisk.
+  const resendLabelMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest<{ ok: boolean; recipient: string; attachmentIncluded: boolean }>(
+        `/api/admin/orders/${order.id}/shipping-label/resend`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+    },
+    onSuccess: (data) => {
+      const parts: string[] = [];
+      if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
+      if (data.attachmentIncluded === false) parts.push("uten PDF-vedlegg (PDF kunne ikke hentes)");
+      toast({
+        title: "Fraktlapp-e-post sendt på nytt",
+        description: parts.join(" · ") || undefined,
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke sende på nytt",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
   });
 
   const generateLabelMutation = useMutation({
@@ -824,6 +853,25 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       <Download size={12} /> Last ned fraktlapp (PDF)
                     </a>
                   )}
+                  {/* Task #628 — «Send på nytt» når kunden har mistet e-posten. */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Send fraktlapp-e-posten til ${order.email} på nytt? Audit-loggføres.`)) {
+                        resendLabelMutation.mutate();
+                      }
+                    }}
+                    disabled={resendLabelMutation.isPending}
+                    className="inline-flex items-center gap-1.5 text-[12px] text-stone-700 border border-stone-300 px-2 py-1 hover:bg-stone-100 disabled:opacity-50"
+                    data-testid="button-resend-shipping-label"
+                  >
+                    {resendLabelMutation.isPending ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Send size={12} />
+                    )}
+                    Send på nytt
+                  </button>
                 </div>
                 {shipmentInfo.shipment.weightGrams !== null && (
                   <div className="text-[11px] text-stone-500" data-testid="text-shipment-weight">

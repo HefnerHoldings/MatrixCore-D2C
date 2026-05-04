@@ -7,7 +7,7 @@
     "artifacts/mockup-sandbox/src/components/mockups/matrixcore-logos/**/*",
     "artifacts/mockup-sandbox/src/lib/**/*"
   ],
-  "exclude": ["node_modules", "build", "dist", "**/*.test.ts"],
+  "exclude": ["node_modules", "build", "dist", "**/*.test.ts", "**/*.test.tsx"],
   "compilerOptions": {
     "incremental": true,
     "tsBuildInfoFile": "./node_modules/typescript/tsbuildinfo",

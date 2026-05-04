@@ -29,6 +29,8 @@ import { Textarea } from "@/components/ui/textarea";
 interface ProductReview {
   id: string;
   orderId: string | null;
+  productSlug: string | null;
+  productLinkReviewed: boolean;
   customerEmail: string;
   customerName: string;
   rating: number;
@@ -50,6 +52,20 @@ interface ProductReview {
   rewardSentAt: string | null;
   createdAt: string;
   approvedAt: string | null;
+}
+
+interface ReviewProductOption {
+  slug: string;
+  name: string;
+}
+
+interface ReviewProductOptionsResponse {
+  reviewId: string;
+  currentProductSlug: string | null;
+  productLinkReviewed: boolean;
+  orderId: string | null;
+  orderProducts: ReviewProductOption[];
+  allProducts: ReviewProductOption[];
 }
 
 interface VideoReview {
@@ -217,23 +233,44 @@ function VideoStoryModal({
 export function ReviewsTab() {
   const [activeSubTab, setActiveSubTab] = useState<"written" | "video">("written");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  // Task #1057 — Eget filter for "anmeldelser uten produkt-tilknytning".
+  // Holdes som egen state ved siden av status-filteret slik at en
+  // moderator kan kombinere "venter" + "mangler produkt", eller bare
+  // se hele restansen på tvers av status.
+  const [missingProductOnly, setMissingProductOnly] = useState(false);
   const [selectedReview, setSelectedReview] = useState<ProductReview | null>(null);
   const [selectedVideoReview, setSelectedVideoReview] = useState<VideoReview | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [showRejectionDialog, setShowRejectionDialog] = useState(false);
   const [videoPlayerOpen, setVideoPlayerOpen] = useState(false);
   const [videoPlayerIndex, setVideoPlayerIndex] = useState(0);
+  // Task #1057 — Lokal state for "Knytt til produkt"-dialogen.
+  const [linkDialogReview, setLinkDialogReview] = useState<ProductReview | null>(null);
+  const [linkSlugChoice, setLinkSlugChoice] = useState<string>("");
 
   const queryClient = useQueryClient();
 
   const { data: reviews = [], isLoading: reviewsLoading } = useQuery<ProductReview[]>({
-    queryKey: ["admin-reviews", statusFilter],
+    queryKey: ["admin-reviews", statusFilter, missingProductOnly],
     queryFn: async () => {
-      const url = statusFilter === "all" ? "/api/admin/reviews" : `/api/admin/reviews?status=${statusFilter}`;
+      const params = new URLSearchParams();
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (missingProductOnly) params.set("missingProductLink", "1");
+      const qs = params.toString();
+      const url = qs ? `/api/admin/reviews?${qs}` : "/api/admin/reviews";
       const res = await fetch(url);
       return res.json();
     },
   });
+
+  const { data: missingCountData } = useQuery<{ count: number }>({
+    queryKey: ["admin-reviews-missing-product-count"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/reviews/missing-product-link/count");
+      return res.json();
+    },
+  });
+  const missingProductCount = missingCountData?.count ?? 0;
 
   const { data: videoReviews = [], isLoading: videoLoading } = useQuery<VideoReview[]>({
     queryKey: ["admin-video-reviews", statusFilter],
@@ -299,6 +336,40 @@ export function ReviewsTab() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-reviews"] });
+    },
+  });
+
+  // Task #1057 — Henter produkt-valg når link-dialogen åpnes for en
+  // konkret anmeldelse. `enabled` slår av spørringen når dialogen er
+  // lukket så vi ikke fyrer av et kall ved hver render.
+  const { data: linkOptions, isLoading: linkOptionsLoading } = useQuery<ReviewProductOptionsResponse>({
+    queryKey: ["admin-review-product-options", linkDialogReview?.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/admin/reviews/${linkDialogReview!.id}/product-options`);
+      if (!res.ok) throw new Error("Kunne ikke hente produkter");
+      return res.json();
+    },
+    enabled: !!linkDialogReview,
+  });
+
+  const linkProductMutation = useMutation({
+    mutationFn: async ({ id, productSlug }: { id: string; productSlug: string | null }) => {
+      const res = await fetch(`/api/admin/reviews/${id}/link-product`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productSlug }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error || "Kunne ikke lenke");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-reviews"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-reviews-missing-product-count"] });
+      setLinkDialogReview(null);
+      setLinkSlugChoice("");
     },
   });
 
@@ -440,7 +511,7 @@ export function ReviewsTab() {
       )}
 
       {/* Status Filter */}
-      <div className="flex items-center gap-2 mb-6">
+      <div className="flex items-center gap-2 mb-6 flex-wrap">
         <span className="text-sm text-stone-500">Status:</span>
         {["all", "pending", "approved", "rejected"].map((status) => (
           <button
@@ -456,6 +527,32 @@ export function ReviewsTab() {
             {status === "all" ? "Alle" : status === "pending" ? "Venter" : status === "approved" ? "Godkjent" : "Avvist"}
           </button>
         ))}
+        {/* Task #1057 — toggle for å se anmeldelser uten produkt-link.
+            Badge-tallet kommer fra det dedikerte count-endepunktet
+            (uavhengig av status-filter) så moderator alltid ser hvor
+            stor køen er, selv når den ikke er valgt. */}
+        <span className="text-sm text-stone-500 ml-3">Produkt:</span>
+        <button
+          type="button"
+          onClick={() => setMissingProductOnly((v) => !v)}
+          className={`px-3 py-1.5 text-sm rounded-lg transition-colors flex items-center gap-1.5 ${
+            missingProductOnly
+              ? "bg-amber-500 text-black font-medium"
+              : "bg-stone-100 text-stone-600 hover:bg-stone-200"
+          }`}
+          data-testid="filter-missing-product"
+          aria-pressed={missingProductOnly}
+        >
+          Mangler produkt
+          <span
+            className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
+              missingProductOnly ? "bg-amber-700/30 text-black" : "bg-amber-100 text-amber-700"
+            }`}
+            data-testid="badge-missing-product-count"
+          >
+            {missingProductCount}
+          </span>
+        </button>
       </div>
 
       {/* Written Reviews Tab */}
@@ -480,13 +577,38 @@ export function ReviewsTab() {
               <div key={review.id} className="bg-white border border-stone-200 p-6" data-testid={`review-card-${review.id}`}>
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
-                    <div className="flex items-center gap-3 mb-2">
+                    <div className="flex items-center gap-3 mb-2 flex-wrap">
                       <span className="font-medium text-[#1C1C1C]">{review.customerName}</span>
                       <StarRating rating={review.rating} />
                       {getStatusBadge(review.status)}
                       {review.verifiedPurchase && (
                         <span className="px-2 py-0.5 text-xs bg-stone-100 text-stone-700 flex items-center gap-1">
                           <CheckCircle size={10} /> Verifisert kjøp
+                        </span>
+                      )}
+                      {/* Task #1057 — Visuell indikator for produkt-tilknytning.
+                          Tre tilstander: lenket (grønn), bekreftet ingen
+                          tilknytning (grå), eller fortsatt uavklart (gul). */}
+                      {review.productSlug ? (
+                        <span
+                          className="px-2 py-0.5 text-xs bg-green-50 text-green-700 flex items-center gap-1"
+                          data-testid={`badge-product-linked-${review.id}`}
+                        >
+                          <CheckCircle size={10} /> Produkt: {review.productSlug}
+                        </span>
+                      ) : review.productLinkReviewed ? (
+                        <span
+                          className="px-2 py-0.5 text-xs bg-stone-100 text-stone-600"
+                          data-testid={`badge-product-none-${review.id}`}
+                        >
+                          Ingen produkt-tilknytning
+                        </span>
+                      ) : (
+                        <span
+                          className="px-2 py-0.5 text-xs bg-amber-100 text-amber-800 flex items-center gap-1"
+                          data-testid={`badge-product-missing-${review.id}`}
+                        >
+                          Mangler produkt
                         </span>
                       )}
                     </div>
@@ -574,6 +696,24 @@ export function ReviewsTab() {
                       <span className="text-xs text-green-600 flex items-center gap-1">
                         <CheckCircle size={12} /> Sendt: {review.rewardCode}
                       </span>
+                    )}
+                    {/* Task #1057 — Knapp for å åpne produkt-link-dialogen.
+                        Vises på alle anmeldelser uten slug, slik at en
+                        moderator kan rette opp historiske rader hvor
+                        backfill-jobben ikke fant en match. */}
+                    {!review.productSlug && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setLinkDialogReview(review);
+                          setLinkSlugChoice("");
+                        }}
+                        className="border-amber-400 text-amber-700 hover:bg-amber-50"
+                        data-testid={`link-product-${review.id}`}
+                      >
+                        Knytt til produkt
+                      </Button>
                     )}
                     <Button
                       size="sm"
@@ -786,6 +926,139 @@ export function ReviewsTab() {
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Task #1057 — Dialog for manuell produkt-tilknytning. Viser
+          ordrelinjer som primære valg (klikk for å lenke direkte),
+          deretter en katalog-velger for fri-pick, og til sist en
+          "Ingen tilknytning"-knapp som markerer raden som vurdert
+          uten å sette en slug. */}
+      <Dialog
+        open={!!linkDialogReview}
+        onOpenChange={(open) => {
+          if (!open) {
+            setLinkDialogReview(null);
+            setLinkSlugChoice("");
+          }
+        }}
+      >
+        <DialogContent data-testid="dialog-link-product">
+          <DialogHeader>
+            <DialogTitle>Knytt anmeldelse til produkt</DialogTitle>
+          </DialogHeader>
+          {linkDialogReview && (
+            <div className="space-y-4">
+              <div className="text-sm text-stone-600">
+                <div className="font-medium text-[#1C1C1C]">{linkDialogReview.title}</div>
+                <div className="text-xs text-stone-500">
+                  {linkDialogReview.customerName} · {linkDialogReview.customerEmail}
+                </div>
+              </div>
+
+              {linkOptionsLoading && (
+                <div className="text-sm text-stone-500">Laster produkter…</div>
+              )}
+
+              {linkOptions && (
+                <>
+                  {linkOptions.orderProducts.length > 0 ? (
+                    <div className="space-y-2">
+                      <div className="text-xs font-medium text-stone-500 uppercase tracking-wide">
+                        Produkter på ordren
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        {linkOptions.orderProducts.map((p) => (
+                          <Button
+                            key={p.slug}
+                            variant="outline"
+                            disabled={linkProductMutation.isPending}
+                            onClick={() => linkProductMutation.mutate({
+                              id: linkDialogReview.id,
+                              productSlug: p.slug,
+                            })}
+                            className="justify-between"
+                            data-testid={`link-order-product-${p.slug}`}
+                          >
+                            <span className="text-left">{p.name}</span>
+                            <span className="text-xs text-stone-400">{p.slug}</span>
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-stone-500">
+                      {linkOptions.orderId
+                        ? "Fant ingen produkt-linjer på ordren — velg fra katalogen under."
+                        : "Anmeldelsen er ikke knyttet til en ordre — velg fra katalogen under."}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-stone-500 uppercase tracking-wide">
+                      Velg fra katalog
+                    </div>
+                    <div className="flex gap-2">
+                      <select
+                        value={linkSlugChoice}
+                        onChange={(e) => setLinkSlugChoice(e.target.value)}
+                        className="flex-1 px-3 py-2 text-sm border border-stone-300 rounded-md bg-white"
+                        data-testid="select-catalog-product"
+                      >
+                        <option value="">— Velg produkt —</option>
+                        {linkOptions.allProducts.map((p) => (
+                          <option key={p.slug} value={p.slug}>
+                            {p.name} ({p.slug})
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        onClick={() => linkProductMutation.mutate({
+                          id: linkDialogReview.id,
+                          productSlug: linkSlugChoice,
+                        })}
+                        disabled={!linkSlugChoice || linkProductMutation.isPending}
+                        className="bg-[#D4AF37] hover:bg-[#C9A432] text-black"
+                        data-testid="confirm-link-catalog"
+                      >
+                        Lenke
+                      </Button>
+                    </div>
+                  </div>
+
+                  {linkProductMutation.isError && (
+                    <div className="text-xs text-red-600" data-testid="link-error">
+                      {(linkProductMutation.error as Error)?.message ?? "Noe gikk galt"}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2 border-t border-stone-200">
+                    <Button
+                      variant="ghost"
+                      disabled={linkProductMutation.isPending}
+                      onClick={() => linkProductMutation.mutate({
+                        id: linkDialogReview.id,
+                        productSlug: null,
+                      })}
+                      className="text-stone-600"
+                      data-testid="confirm-link-none"
+                    >
+                      Bekreft "ingen tilknytning"
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setLinkDialogReview(null);
+                        setLinkSlugChoice("");
+                      }}
+                    >
+                      Avbryt
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 

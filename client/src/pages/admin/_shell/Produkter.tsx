@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
+import { AdminEmptyState } from "./_states";
 import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, formatRelative, type ProductRow } from "@/hooks/useAdminApi";
@@ -149,7 +150,7 @@ export default function Produkter() {
         {productsQ.isLoading && <StateNote testId="state-prod-loading">Henter produktkatalog…</StateNote>}
         {productsQ.error && <StateNote testId="state-prod-error">Kunne ikke hente produkter: {String((productsQ.error as Error).message)}</StateNote>}
         {!productsQ.isLoading && !productsQ.error && visible.length === 0 && (
-          <StateNote testId="state-prod-empty">Ingen produkter funnet i databasen ennå.</StateNote>
+          <AdminEmptyState />
         )}
         {visible.length > 0 && (
           <div className="grid grid-cols-4 gap-3">

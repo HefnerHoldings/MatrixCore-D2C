@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
+import { InboxSignalInfoButton } from "./InboxSignalInfo";
 import {
   useOrderStats,
   useDailySnapshot,
@@ -582,6 +583,7 @@ interface InboxSignalDto {
   body: string;
   suggestionId: string | null;
   context: Record<string, unknown>;
+  generatedBy?: string;
   createdAt: string;
   dismissedAt: string | null;
   snoozedUntil: string | null;
@@ -680,6 +682,7 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
                 <div className="text-[13px] font-semibold text-slate-800" data-testid={`text-signal-title-${s.id}`}>{s.title}</div>
                 <div className="text-[12px] text-slate-600 mt-0.5">{s.body}</div>
               </div>
+              <InboxSignalInfoButton signal={s} />
             </div>
             <div className="flex items-center gap-2 mt-2">
               {s.suggestionId ? (

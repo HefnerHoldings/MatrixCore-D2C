@@ -3,6 +3,7 @@ import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, mar
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.pink;
 
@@ -255,7 +256,7 @@ export default function Annonser() {
         {isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-creatives-error">Kunne ikke hente kreative.</div>}
         {isReady && (
           filtrert.length === 0 ? (
-            <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-creatives-empty">Ingen kreative matcher filteret.</div>
+            <AdminEmptyState />
           ) : (
             <div className="grid grid-cols-4 gap-3">
               {filtrert.map((e, i) => {

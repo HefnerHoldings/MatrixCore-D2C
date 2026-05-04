@@ -24,9 +24,23 @@ export interface PortalTheme {
   primaryColor: string;
   /** Logo-URL, eller null hvis fronten ikke har en logo satt. */
   logoUrl: string | null;
+  /**
+   * Task #710 — Per-tenant portal-shell-farger. Server-validert hex
+   * (`#RRGGBB`) eller null hvis fronten ikke har overstyrt. Når null
+   * brukes default-mørk i `applyThemeVariables`.
+   */
+  portalBg: string | null;
+  portalCard: string | null;
+  portalCardDeep: string | null;
   /** Sant så lenge første theme-fetch ikke har returnert. */
   isLoading: boolean;
 }
+
+// Default-fargene for shell-en (det som var hardkodet før Task #710).
+// Disse brukes når fronten ikke har overstyrt sine egne shell-farger.
+export const DEFAULT_PORTAL_BG = "#0C0C0C";
+export const DEFAULT_PORTAL_CARD = "#242424";
+export const DEFAULT_PORTAL_CARD_DEEP = "#1A1A1A";
 
 // Default-fargene er bevisst nøytrale grå-toner — ikke knyttet til noen
 // spesifikk partner. Portalen ser fortsatt riktig ut hvis theme-kallet
@@ -37,6 +51,9 @@ export const DEFAULT_THEME: PortalTheme = {
   frontName: "Partner Portal",
   primaryColor: "#D4AF37",
   logoUrl: null,
+  portalBg: null,
+  portalCard: null,
+  portalCardDeep: null,
   isLoading: true,
 };
 
@@ -46,6 +63,9 @@ interface ThemeApiResponse {
   frontName: string;
   primaryColor: string | null;
   logoUrl: string | null;
+  portalBg?: string | null;
+  portalCard?: string | null;
+  portalCardDeep?: string | null;
 }
 
 // Modul-cache: holder responsen mellom mounts/re-renders. Vi laster
@@ -73,6 +93,9 @@ async function fetchTheme(): Promise<PortalTheme> {
         frontName: data.frontName || DEFAULT_THEME.frontName,
         primaryColor: data.primaryColor || DEFAULT_THEME.primaryColor,
         logoUrl: data.logoUrl || null,
+        portalBg: data.portalBg ?? null,
+        portalCard: data.portalCard ?? null,
+        portalCardDeep: data.portalCardDeep ?? null,
         isLoading: false,
       };
       cachedTheme = theme;
@@ -118,11 +141,13 @@ function applyThemeVariables(theme: PortalTheme) {
   const root = document.documentElement;
   root.style.setProperty("--portal-accent", theme.primaryColor);
   root.style.setProperty("--portal-accent-hover", darken(theme.primaryColor, 0.1));
-  // Bakgrunns-/kort-fargene holder vi konstante (mørk shell). Vi kan
-  // gjøre dem konfigurerbare via brandingExtra senere uten å bryte noe.
-  root.style.setProperty("--portal-bg", "#0C0C0C");
-  root.style.setProperty("--portal-card", "#242424");
-  root.style.setProperty("--portal-card-deep", "#1A1A1A");
+  // Task #710 — Bakgrunns-/kort-fargene er nå per-tenant via
+  // `brandingExtra.portalBg/portalCard/portalCardDeep`. Når server
+  // returnerer null faller vi tilbake til default-mørk så portalen
+  // ser riktig ut uten konfigurasjon.
+  root.style.setProperty("--portal-bg",        theme.portalBg        ?? DEFAULT_PORTAL_BG);
+  root.style.setProperty("--portal-card",      theme.portalCard      ?? DEFAULT_PORTAL_CARD);
+  root.style.setProperty("--portal-card-deep", theme.portalCardDeep  ?? DEFAULT_PORTAL_CARD_DEEP);
   if (theme.frontName) {
     document.title = `${theme.frontName} Portal`;
   }

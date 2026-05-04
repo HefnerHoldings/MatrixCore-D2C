@@ -563,10 +563,24 @@ interface RolloutGapFront {
   isActive: boolean;
 }
 
+// Task #723 — severity-rangering så gaps kan sorteres "kritiske først".
+// Lavere tall = høyere prioritet. Holdes som ren konstant her i UI-laget
+// (klienten trenger ikke importere `STOREFRONT_FEATURE_SEVERITIES` for å
+// sortere ett enum med tre verdier).
+type GapSeverity = "required" | "recommended" | "optional";
+const SEVERITY_RANK: Record<GapSeverity, number> = {
+  required: 0,
+  recommended: 1,
+  optional: 2,
+};
+
 interface RolloutGapFeatureRow {
   key: string;
   label: string;
   isEnabled: boolean;
+  // Task #723 — propageres fra serveren (`ResolvedFeatureRow.severity`).
+  // Eldre svar uten feltet behandles som "optional" så vi ikke krasjer.
+  severity?: GapSeverity;
 }
 
 interface RolloutGapFeaturesResponse {
@@ -596,10 +610,14 @@ function RolloutGapCard() {
 
   // Bygg liste over features med minst én front som mangler dem.
   // Vi bruker first-loaded response til å lære katalog-radene (label +
-  // key) — alle fronter får samme katalog fra samme storefront-katalog,
-  // så det er trygt å plukke fra hvilken som helst respons.
+  // key + severity) — alle fronter får samme katalog fra samme storefront-
+  // katalog, så det er trygt å plukke fra hvilken som helst respons.
+  //
+  // Task #723 — sorter kritiske gap først (required → recommended →
+  // optional), så flest-mangler innenfor samme severity. Drift skal
+  // se "dette må fikses" øverst uten å åpne drawer-en.
   const gaps = useMemo(() => {
-    type Gap = { key: string; label: string; missing: number };
+    type Gap = { key: string; label: string; missing: number; severity: GapSeverity };
     const loaded = featuresQs
       .map((q) => q.data)
       .filter((d): d is RolloutGapFeaturesResponse => !!d);
@@ -612,10 +630,20 @@ function RolloutGapCard() {
         const row = resp.rows.find((r) => r.key === meta.key);
         if (!row || !row.isEnabled) missing += 1;
       }
-      if (missing > 0) out.push({ key: meta.key, label: meta.label, missing });
+      if (missing > 0) {
+        out.push({
+          key: meta.key,
+          label: meta.label,
+          missing,
+          severity: meta.severity ?? "optional",
+        });
+      }
     }
-    // Sorter etter "verst først" — flest fronter som mangler først.
-    out.sort((a, b) => b.missing - a.missing);
+    out.sort((a, b) => {
+      const sev = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
+      if (sev !== 0) return sev;
+      return b.missing - a.missing;
+    });
     return out;
   }, [featuresQs]);
 
@@ -640,24 +668,47 @@ function RolloutGapCard() {
   const totalFronts = fronts.length;
   const target = `/admin/matrixcore/funksjoner-per-front?rollout=${encodeURIComponent(first.key)}`;
 
+  // Task #723 — del gap-tellerne pr. severity slik at admin ser
+  // umiddelbart hvor mange av "mangler"-tallet som faktisk er kritiske.
+  const requiredCount = gaps.filter((g) => g.severity === "required").length;
+  const recommendedCount = gaps.filter((g) => g.severity === "recommended").length;
+  const optionalCount = gaps.filter((g) => g.severity === "optional").length;
+  const hasCritical = requiredCount > 0;
+
+  // Task #723 — eskaler farge til rød (rose) når minst én kritisk feature
+  // mangler. Amber brukes fortsatt når kun anbefalte/valgfrie gjenstår,
+  // slik at amber beholdes som "drift bør se på" og rose blir "drift må
+  // fikse nå".
+  const cardCls = hasCritical
+    ? "w-full text-left bg-white rounded-xl border border-rose-300 p-4 hover:shadow-md hover:border-rose-400 transition flex items-center gap-4"
+    : "w-full text-left bg-white rounded-xl border border-amber-200 p-4 hover:shadow-md hover:border-amber-300 transition flex items-center gap-4";
+  const cardStyle = { boxShadow: hasCritical ? "inset 4px 0 0 #BE123C" : "inset 4px 0 0 #D97706" };
+  const iconCls = hasCritical
+    ? "w-10 h-10 rounded-md bg-rose-50 text-rose-700 grid place-items-center text-lg shrink-0"
+    : "w-10 h-10 rounded-md bg-amber-50 text-amber-700 grid place-items-center text-lg shrink-0";
+  const labelCls = hasCritical
+    ? "text-[10px] tracking-[0.2em] uppercase font-mono text-rose-700"
+    : "text-[10px] tracking-[0.2em] uppercase font-mono text-amber-700";
+  const ctaCls = hasCritical
+    ? "text-[11px] font-mono uppercase tracking-wider text-rose-700 shrink-0"
+    : "text-[11px] font-mono uppercase tracking-wider text-amber-700 shrink-0";
+
   return (
     <div>
       <button
         type="button"
         onClick={() => setLocation(target)}
         data-testid="card-rollout-gap"
-        className="w-full text-left bg-white rounded-xl border border-amber-200 p-4 hover:shadow-md hover:border-amber-300 transition flex items-center gap-4"
-        style={{ boxShadow: "inset 4px 0 0 #D97706" }}
+        data-severity={hasCritical ? "required" : recommendedCount > 0 ? "recommended" : "optional"}
+        className={cardCls}
+        style={cardStyle}
       >
-        <div
-          className="w-10 h-10 rounded-md bg-amber-50 text-amber-700 grid place-items-center text-lg shrink-0"
-          aria-hidden="true"
-        >
-          ⚠
+        <div className={iconCls} aria-hidden="true">
+          {hasCritical ? "■" : "⚠"}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-amber-700">
-            Utrullings-gap
+          <div className={labelCls}>
+            {hasCritical ? "Utrullings-gap · kritisk" : "Utrullings-gap"}
           </div>
           <div
             className="text-sm font-semibold text-slate-900"
@@ -671,15 +722,61 @@ function RolloutGapCard() {
           </div>
           <div
             className="text-[11px] text-slate-500 truncate mt-0.5"
+            data-testid="text-rollout-gap-breakdown"
+          >
+            <span
+              className={
+                requiredCount > 0
+                  ? "font-semibold text-rose-700"
+                  : "text-slate-400"
+              }
+              data-testid="text-rollout-gap-required"
+            >
+              {requiredCount} kritisk{requiredCount === 1 ? "" : "e"}
+            </span>
+            <span className="mx-1.5 text-slate-300">·</span>
+            <span data-testid="text-rollout-gap-recommended">
+              {recommendedCount} anbefalt{recommendedCount === 1 ? "" : "e"}
+            </span>
+            <span className="mx-1.5 text-slate-300">·</span>
+            <span data-testid="text-rollout-gap-optional">
+              {optionalCount} valgfri{optionalCount === 1 ? "" : "e"}
+            </span>
+          </div>
+          <div
+            className="text-[11px] text-slate-500 truncate mt-0.5"
             data-testid="text-rollout-gap-first"
           >
-            Først ut: {first.label} — mangler på {first.missing}{" "}
+            Først ut: {first.label}
+            {first.severity === "required" && (
+              <span
+                className="ml-1.5 inline-flex items-center rounded border border-rose-200 bg-rose-50 px-1 py-0 text-[10px] font-semibold uppercase tracking-wider text-rose-700"
+                data-testid="badge-rollout-gap-first-severity"
+              >
+                Kritisk
+              </span>
+            )}
+            {first.severity === "recommended" && (
+              <span
+                className="ml-1.5 inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[10px] font-semibold uppercase tracking-wider text-amber-700"
+                data-testid="badge-rollout-gap-first-severity"
+              >
+                Anbefalt
+              </span>
+            )}
+            {first.severity === "optional" && (
+              <span
+                className="ml-1.5 inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1 py-0 text-[10px] font-semibold uppercase tracking-wider text-slate-600"
+                data-testid="badge-rollout-gap-first-severity"
+              >
+                Valgfri
+              </span>
+            )}
+            {" "}— mangler på {first.missing}{" "}
             {first.missing === 1 ? "front" : "fronter"}
           </div>
         </div>
-        <span className="text-[11px] font-mono uppercase tracking-wider text-amber-700 shrink-0">
-          Se gap →
-        </span>
+        <span className={ctaCls}>Se gap →</span>
       </button>
     </div>
   );

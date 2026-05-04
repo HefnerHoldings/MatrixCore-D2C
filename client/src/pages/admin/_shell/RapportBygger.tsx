@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStatusPill } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
+import { AdminEmptyState } from "./_states";
 import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok,
   useReportDefinitions, useAutomationRuns, adminModulesApi,
@@ -18,12 +19,18 @@ const HUB_CRUMB: Record<HubName, string> = {
   matrixcore: "MatrixCore", nettbutikk: "Nettbutikk", innhold: "Innhold & SEO", marked: "Marked & vekst", koblinger: "Koblinger",
 };
 
-type FieldGroup = { label: string; color: string; soft: string; fields: string[] };
+type FieldGroup = { label: string; color: string; soft: string; fields: string[]; badge?: string };
+// Task #674 — SEO og AI-PULSE speiler kolonnene som
+// `server/scheduler/report-definitions-runner.ts` eksponerer for de samme
+// datakildene, slik at felt-biblioteket viser hva som faktisk havner i
+// rapporten når admin velger "SEO" eller "AI-pulse" i drawer-en.
 const fieldGroups: FieldGroup[] = [
   { label: "ORDRE",     color: "text-blue-700",    soft: "bg-blue-50",    fields: ["ordrenummer", "beløp", "kunde", "status", "kanal", "dato"] },
   { label: "PRODUKT",   color: "text-emerald-700", soft: "bg-emerald-50", fields: ["navn", "SKU", "kategori", "lagerbeholdning", "pris", "kostpris"] },
   { label: "KAMPANJE",  color: "text-pink-700",    soft: "bg-pink-50",    fields: ["navn", "ROAS", "spend", "konverteringer", "CPA", "CTR"] },
   { label: "ARTIKKEL",  color: "text-violet-700",  soft: "bg-violet-50",  fields: ["tittel", "visninger", "CTR", "konvertering", "publisert", "forfatter"] },
+  { label: "SEO",       color: "text-sky-700",     soft: "bg-sky-50",     fields: ["id", "title", "slug", "seoScore", "readabilityScore", "llmScore", "lastScoredAt"] },
+  { label: "AI-PULSE",  color: "text-amber-700",   soft: "bg-amber-50",   fields: ["dateKey", "signalType", "severity", "title", "message", "status", "frontId"], badge: "P" },
 ];
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -43,6 +50,16 @@ function readColumnsFromFilters(filters: unknown): string[] {
   return c.filter((v): v is string => typeof v === "string");
 }
 
+// Task #673 — leser eksisterende enum-filter-verdier (f.eks. filters.severity
+// eller filters.status). Brukes til å forhåndsutfylle multi-select-velgerne
+// i drawer-en. Returnerer kun strenger.
+function readEnumFilterFromFilters(filters: unknown, key: string): string[] {
+  if (!filters || typeof filters !== "object") return [];
+  const v = (filters as Record<string, unknown>)[key];
+  if (!Array.isArray(v)) return [];
+  return v.filter((s): s is string => typeof s === "string");
+}
+
 function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
 }) {
@@ -57,6 +74,23 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   const [columnsByDs, setColumnsByDs] = useState<Record<string, string[]>>(() =>
     editing ? { [editing.dataSource]: readColumnsFromFilters(editing.filters) } : {},
   );
+  // Task #673 — enum-filter-valg pr. dataSource pr. nøkkel
+  // ({ ai_pulse: { severity: ["high"], status: ["pending"] } }). Holdes
+  // separat fra `columnsByDs` slik at bytte av datakilde ikke skraper
+  // valg, og slik at hver enum-filter-multi-select kan toggles uavhengig.
+  const [enumFiltersByDs, setEnumFiltersByDs] = useState<Record<string, Record<string, string[]>>>(() => {
+    if (!editing) return {};
+    // Vi vet ikke hvilke enum-keys som finnes før manifestet er hentet,
+    // men `readEnumFilterFromFilters` plukker opp arbitrære arrays. Vi
+    // forhåndslaster severity/status — dette er de eneste som finnes pr.
+    // Task #673; nye keys vil dukke opp naturlig når brukeren toggler.
+    const sev = readEnumFilterFromFilters(editing.filters, "severity");
+    const sta = readEnumFilterFromFilters(editing.filters, "status");
+    const inner: Record<string, string[]> = {};
+    if (sev.length) inner.severity = sev;
+    if (sta.length) inner.status = sta;
+    return Object.keys(inner).length > 0 ? { [editing.dataSource]: inner } : {};
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Task #655 — Forhåndsvis output før admin lagrer eller venter på
@@ -83,6 +117,52 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   const selectAllColumns = () => {
     if (!manifestRow) return;
     setColumnsByDs((prev) => ({ ...prev, [dataSource]: [...manifestRow.columns] }));
+  };
+
+  // Task #673 — enum-filter-helpers. Selected = aktive valg pr. nøkkel
+  // for valgt dataSource. Toggle = legg til/fjern enkelt-verdi.
+  const selectedEnumValues = (key: string): string[] =>
+    enumFiltersByDs[dataSource]?.[key] ?? [];
+  const toggleEnumValue = (key: string, value: string) => {
+    setEnumFiltersByDs((prev) => {
+      const dsBucket = { ...(prev[dataSource] ?? {}) };
+      const cur = dsBucket[key] ?? [];
+      const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value];
+      if (next.length === 0) delete dsBucket[key];
+      else dsBucket[key] = next;
+      return { ...prev, [dataSource]: dsBucket };
+    });
+  };
+  const clearEnumValues = (key: string) => {
+    setEnumFiltersByDs((prev) => {
+      const dsBucket = { ...(prev[dataSource] ?? {}) };
+      delete dsBucket[key];
+      return { ...prev, [dataSource]: dsBucket };
+    });
+  };
+
+  // Task #673 — Bygg den endelige `filters`-jsonb fra drawer-state. Brukes
+  // både på lagre-stien og på preview-stien slik at admin ser nøyaktig de
+  // radene rapporten vil sende. Bevarer ukjente nøkler i `editing.filters`
+  // (forward-compat) og fjerner enum-keys vi ikke har valg for.
+  const buildFiltersForSubmit = (): Record<string, unknown> => {
+    const base = (editing?.filters && typeof editing.filters === "object")
+      ? { ...(editing.filters as Record<string, unknown>) }
+      : {};
+    if (selectedColumns.length > 0) base.columns = selectedColumns;
+    else delete base.columns;
+    // Skriv enum-filtre for ALLE keys manifestet kjenner til. Tom liste
+    // fjernes slik at runneren ser «ikke valgt» i stedet for «ingen
+    // matcher» (sistnevnte ville returnert null rader i query-en).
+    if (manifestRow?.enumFilters) {
+      const dsBucket = enumFiltersByDs[dataSource] ?? {};
+      for (const ef of manifestRow.enumFilters) {
+        const sel = dsBucket[ef.key] ?? [];
+        if (sel.length > 0) base[ef.key] = sel;
+        else delete base[ef.key];
+      }
+    }
+    return base;
   };
 
   if (!open) return null;
@@ -202,6 +282,56 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
             )}
           </div>
 
+          {/* Task #673 — enum-filter-velgere (severity/status osv.). En seksjon
+              pr. nøkkel manifestet eksponerer for valgt dataSource. Tom liste
+              = ingen filter (alle verdier inkluderes). */}
+          {manifestRow?.enumFilters?.map((ef) => {
+            const sel = selectedEnumValues(ef.key);
+            return (
+              <div key={ef.key} data-testid={`section-enum-filter-${ef.key}`}>
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] tracking-wider uppercase text-slate-500">{ef.label}</label>
+                  <button
+                    type="button"
+                    onClick={() => clearEnumValues(ef.key)}
+                    className="text-[11px] text-slate-600 hover:underline"
+                    data-testid={`btn-enum-filter-clear-${ef.key}`}
+                  >Vis alle</button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`list-enum-filter-${ef.key}`}>
+                  {ef.allowed.map((value) => {
+                    const checked = sel.includes(value);
+                    return (
+                      <label
+                        key={value}
+                        className={`text-[11px] font-mono px-2 py-1 rounded border cursor-pointer ${
+                          checked
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        }`}
+                        data-testid={`label-enum-filter-${ef.key}-${value}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleEnumValue(ef.key, value)}
+                          className="hidden"
+                          data-testid={`checkbox-enum-filter-${ef.key}-${value}`}
+                        />
+                        {value}
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500" data-testid={`text-enum-filter-summary-${ef.key}`}>
+                  {sel.length === 0
+                    ? `Ingen valg — viser alle ${ef.label.toLowerCase()}-verdier`
+                    : `${sel.length} valgt`}
+                </div>
+              </div>
+            );
+          })}
+
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
@@ -211,9 +341,13 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               onClick={async () => {
                 setPreviewing(true); setPreviewError(null);
                 try {
+                  // Task #673 — bruk de aktuelle drawer-valgene (kolonner +
+                  // enum-filtre) i preview-en, ikke bare det som var lagret
+                  // i `editing.filters`. Slik ser admin nøyaktig de radene
+                  // den planlagte rapporten ville sendt.
                   const result = await adminModulesApi.previewReportDefinition({
                     dataSource,
-                    filters: editing?.filters ?? {},
+                    filters: buildFiltersForSubmit(),
                     format,
                     name: name.trim() || undefined,
                     limit: 10,
@@ -234,18 +368,13 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               onClick={async () => {
                 setSaving(true); setError(null);
                 try {
-                  // Task #653 — bygg `filters` ved å bevare evt. eksisterende
-                  // felter i `editing.filters` og overstyre `columns` basert
-                  // på admin-valget. Tom liste = fjern `columns`-nøkkelen
-                  // slik at runneren faller tilbake til default-kolonner.
-                  const baseFilters = (editing?.filters && typeof editing.filters === "object")
-                    ? { ...(editing.filters as Record<string, unknown>) }
-                    : {};
-                  if (selectedColumns.length > 0) {
-                    baseFilters.columns = selectedColumns;
-                  } else {
-                    delete baseFilters.columns;
-                  }
+                  // Task #653 + #673 — bygg `filters` ved å bevare evt.
+                  // eksisterende ukjente felter, overstyre `columns` basert
+                  // på admin-valget, og legge inn enum-filtre (severity,
+                  // status osv.) når admin har valgt verdier. Tom liste
+                  // for en gitt nøkkel = fjern nøkkelen slik at runneren
+                  // faller tilbake til "ingen filter / alle verdier".
+                  const baseFilters = buildFiltersForSubmit();
                   const body = {
                     name: name.trim(), dataSource, visualization, schedule, format,
                     recipients: recipients.split(",").map((r) => r.trim()).filter(Boolean),
@@ -391,11 +520,13 @@ export default function RapportBygger() {
         {reportsQ.isLoading && <StateNote testId="state-rep-loading">Henter rapporter…</StateNote>}
         {reportsQ.isError && <StateNote testId="state-rep-error" tone="warn">Feil: {(reportsQ.error as Error).message}</StateNote>}
         {reportsQ.isSuccess && reports.length === 0 && (
-          <div className="py-10 text-center" data-testid="empty-reports">
-            <div className="text-sm text-slate-700 font-medium">Ingen planlagte rapporter ennå.</div>
-            <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett din første planlagte rapport og få tallene levert automatisk.</div>
-            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-report">Opprett din første rapport</button>
-          </div>
+          <AdminEmptyState
+            primaryAction={{
+              label: "Opprett din første rapport",
+              onClick: () => { setEditing(null); setDrawerOpen(true); },
+              testId: "btn-empty-create-report",
+            }}
+          />
         )}
         {reports.length > 0 && (
           <>
@@ -475,7 +606,7 @@ export default function RapportBygger() {
                     <li key={f} className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50" data-testid={`field-${g.label.toLowerCase()}-${i}`}>
                       <span className="text-slate-400 text-[10px] font-mono select-none">≡</span>
                       <span className="flex-1">{f}</span>
-                      <span className={`text-[9px] tracking-wider px-1 py-0.5 rounded ${g.soft} ${g.color}`}>{g.label.charAt(0)}</span>
+                      <span className={`text-[9px] tracking-wider px-1 py-0.5 rounded ${g.soft} ${g.color}`}>{g.badge ?? g.label.charAt(0)}</span>
                     </li>
                   ))}
                 </ul>

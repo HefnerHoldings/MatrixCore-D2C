@@ -132,6 +132,13 @@ interface CooldownRow {
  *  varsel av samme type innenfor cooldown-vinduet, uavhengig av om
  *  varselet er lest eller ikke. Tidsbasert cooldown forhindrer spam
  *  selv om admin akkurat har kvittert ut forrige varsel.
+ *
+ *  Task #666 — manuell ack via admin (`acknowledged_at IS NOT NULL`)
+ *  nullstiller derimot cooldown bevisst, slik at en operatør kan
+ *  re-armere varselet umiddelbart etter å ha håndtert årsaken. Dette
+ *  bryter ikke regresjonen for `read=true`-varianten (Task #662): bare
+ *  rader som er eksplisitt ack'et fra Article Hub teller som "håndtert".
+ *
  *  Ved DB-feil antar vi "ikke i cooldown" for ikke å skjule alvorlige
  *  alarmer pga. transient feil; vi logger varselen som warning. */
 export async function isInCooldown(
@@ -144,6 +151,7 @@ export async function isInCooldown(
       SELECT COUNT(*)::int AS count
       FROM orb_notifications
       WHERE type = ${type}
+        AND acknowledged_at IS NULL
         AND created_at > NOW() - (${safeHours} || ' hours')::interval
     `)).rows as unknown as CooldownRow[];
     return Number(rows[0]?.count ?? 0) > 0;

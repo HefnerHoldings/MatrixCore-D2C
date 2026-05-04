@@ -1113,6 +1113,27 @@ er uendret. Testet i `server/routes/storefront-v1.stubs.test.ts`
 (empty + populerte datasett per rute). `POST /checkout/drafts` forblir
 stub (ikke en del av #610).
 
+**Task #623 (Mai 2026) — Multi-blokk landings-sider fra ekte CMS-blokker:**
+`/landing/:slug` returnerer nå en hel landings-side bygd fra persistente
+blokker (hero, features, testimonials, faq, cta, richtext, image, video)
+i ny tabell `campaign_landing_blocks` (FK `campaign_id` → `subscriptionCampaigns`,
+CASCADE-delete, `position`+`createdAt`-sortering). Når kampanjen ikke
+har authored blokker faller backenden tilbake på den auto-bygde hero-
+blokken (uendret oppførsel for gamle kampanjer). SEO-respons henter
+fra tre nye dedikerte kolonner på `subscription_campaigns`:
+`meta_title`, `meta_description`, `og_image` (med fallback til
+`heroTitle`/`heroSubtitle`/`description`). Skjema-driften er idempotent
+via `server/services/landing-blocks-ensure.ts` (CREATE TABLE/ALTER TABLE
+IF NOT EXISTS, memoized som `quiz-starts-ensure`-mønsteret). Admin
+authorer via to nye endepunkter (`GET|PUT
+/api/admin/subscription-campaigns/:id/blocks`) og JSON-editoren i
+`Abokampanjer.tsx` (`LandingBlocksEditor`). Royal Tan-storefronten
+rendrer blokkene via `artifacts/storefront-royal-tan/src/pages/Landing.tsx`
++ `components/landing/LandingBlocks.tsx` (per-blokk komponenter;
+ukjente kinds hoppes stille over for forward-compat). SDK-helper:
+`sdk.getLandingPage(slug)`. Testdekning: nytt multi-blokk + dedikert-SEO-
+case i `server/routes/storefront-v1.stubs.test.ts`.
+
 ## Tester (Apr 2026 — task #548)
 **Én samlet kommando for alle testene.** Both backend (`server/**/*.test.ts`,
 node:test via tsx) og storefront-frontens Vitest-suite
@@ -1535,3 +1556,27 @@ Sender automatisk påminnelse til kunden når et gavekort nærmer seg utløp ved
 - `server/scheduler/index.ts` — `GiftCardExpiryReminders` lagt til i `runDailyTasks()` `Promise.allSettled`-listen og navne-arrayet (logges sammen med øvrige daglige jobber).
 
 **Tester:** `server/scheduler/gift-card-expiry-reminders.test.ts` — 6 node:test-tester (30d-vindu pickup, idempotens på andre pass, no-recipient skip + markør, separat 7d-vindu, exhausted/zero-balance hopp-over, customers.email-fallback). Stubber sender via `processGiftCardExpiryReminders(now, { sender })` for å unngå Resend-treff. Plukkes opp av `bash scripts/run-tests.sh`.
+
+## Task #1061 — Storefront list-cache (pris/lager/bilder, Mai 2026)
+
+Forlenger Task #1052 (rating-aggregat-cache) til selve produkt-listen. `getStorefrontProducts` i `server/storage/storefront.ts` kjørte tidligere full join (`products` + `productInventory` + `productEconomics`) **pluss** `fetchProductImages`-batchen på hvert kall til `GET /api/storefront/v1/products`. Det er den neste flaskehalsen så snart ratings er ute av hot-pathen.
+
+**Cache-modell:** in-memory `Map<limit, { value, expiresAt }>` med TTL = 60 000 ms. Nøkkelen er `limit` (eneste argument til funksjonen) — vi cacher altså den fulle, sorterte listen per limit-verdi. Alt er kjørt i samme prosess som adminen, så invalidate-API-et er en enkelt funksjon som klart hele cachen. Det er bevisst valg å **ikke** bare invalidate per slug — listen er sortert på `updatedAt desc` og én enkelt skriv kan flytte rekkefølgen.
+
+**Logging:** speiler `invalidateRatingAggregateCache`-mønsteret 1:1 — samme `[StorefrontCache]`-tag og samme "log hver 50. request"-kadens (`bumpStorefrontListLogCounter`). Loggen rapporterer hits/misses/hitRate/size/ttlMs.
+
+**Eksportert API** (`server/storage/storefront.ts`):
+- `invalidateStorefrontProductsCache()` — tøm hele cachen. Logger `evicted`-tall.
+- `getStorefrontProductsCacheStats()` — `{ hits, misses, size, hitRate }` for diagnose.
+- `_resetStorefrontProductsCacheForTests()` — nullstiller alt (cache + tellere + log-counter).
+
+**Invalidation-koblinger** (alle skrivere som påvirker join-resultatet):
+- `server/storage/storefront.ts` — image CRUD i samme fil: `addProductImage`, `setPrimaryProductImage` (kun ved `ok=true`), `reorderProductImages` (kun ved `ok=true`), `deleteProductImage`.
+- `server/engines/product-engine.ts` — `createProduct` + `updateProduct`.
+- `server/woocommerce.ts` — etter `runInventorySync()` (kun hvis `created+updated > 0`, dvs. én gang per sync, ikke per rad).
+- `server/routes/inventory-v2.ts` — etter bulk-pris-import (`POST .../bulk-price-imports/:id/apply`, kun ved `applied > 0`).
+- `server/routes/creative-intelligence.ts` — `DELETE /api/creative-intelligence/products/:id`.
+- `server/routes/analytics.ts` — `POST` + `PUT /api/admin/product-economics`.
+- `server/api-v1.ts` — `PUT /api/v1/products/:slug/economics` + `PUT /api/v1/products/:slug/pricing`.
+
+**Tester:** `server/storage/storefront-list-cache.test.ts` — 4 node:test-tester (tomme stats, idempotens på `invalidate*`, idempotens på `_reset*`). Selve hit/miss-flyten er dekket implisitt via integrasjonstestene som kaller `getStorefrontProducts` (de ville krasjet om cachen brakk kontrakten). Plukkes opp av `bash scripts/run-tests.sh`.

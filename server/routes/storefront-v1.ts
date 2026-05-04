@@ -22,6 +22,8 @@ import crypto from "crypto";
 // gir kun namespace-eksportene (klassen), ikke selve metodene som er
 // klasse-felter på `DatabaseStorage`-instansen.
 import { storage } from "../storage";
+import { handleStorefrontOrderCreate } from "./orders";
+import { handleStorefrontReviewSubmit } from "./reviews";
 import { recordConsent } from "../services/consent-log";
 import { logger } from "../logger";
 import { requireFrontFeature } from "../middleware/storefront-feature";
@@ -121,6 +123,23 @@ import {
   getTryOnSessionView,
   TryOnError,
 } from "../services/try-on-service";
+
+// Task #570 — Test-hook: integrasjonstester må kunne fange den oversatte
+// legacy-shape-body-en som v1-handlerne sender til de uthevede handler-
+// funksjonene. Tidligere skjedde forwarding via en faktisk HTTP-rute
+// (`/api/order/create`) som tester kunne mounte spy-middleware på, men
+// nå kalles funksjonene direkte fra v1. For å beholde test-dekninga uten
+// å bake en URL-roundtrip inn i prod-koden eksponerer vi en mutable
+// holder som tester kan bytte ut med en wrapper. Produksjonskode skal
+// ALDRI lese eller skrive til denne — den er kun for `*.integration.test.ts`.
+type ExtractedHandler = (req: Request, res: Response) => Promise<void> | void;
+export const __testInternals: {
+  orderHandler: ExtractedHandler;
+  reviewHandler: ExtractedHandler;
+} = {
+  orderHandler: handleStorefrontOrderCreate,
+  reviewHandler: handleStorefrontReviewSubmit,
+};
 
 const DEFAULT_EXIT_INTENT: ExitIntentConfig = {
   enabled: false,
@@ -354,6 +373,36 @@ function buildFakeResponse(): { res: Response; done: Promise<LegacyResponse> } {
   return { res: fake as unknown as Response, done };
 }
 
+// Task #570 — Direkte kall til en uthevet handler-funksjon (f.eks.
+// `handleStorefrontOrderCreate`). Bygger samme fake response som
+// `callLegacy`, mutérer `req.body` til den oversatte legacy-shapen mens
+// handleren kjører, og restorerer body-en etterpå. Vi går IKKE gjennom
+// hele app-pipeline-en: handler-funksjonen lever fri-stående og v1 har
+// allerede kjørt frontMiddleware/session/parse, så det er trygt.
+//
+// Forskjellen fra `callLegacy`:
+//   - Ingen URL-mounted rute trengs (den er 410-mountet utenfor v1).
+//   - Ingen deprecation-headere blir generert som vi må strippe.
+//   - Ingen `markForwardedThroughLegacy` — kontroll-flowen gjennom
+//     legacy-URLer er borte; v1 ER implementasjonen nå.
+async function callExtractedHandler(
+  handler: (req: Request, res: Response) => Promise<void> | void,
+  req: Request,
+  body: unknown,
+): Promise<LegacyResponse> {
+  const { res: fakeRes, done } = buildFakeResponse();
+  const savedBody = req.body;
+  req.body = body;
+  try {
+    await Promise.resolve(handler(req, fakeRes));
+  } catch (err) {
+    return { status: 500, body: { error: "internal_handler_threw", message: String(err) }, headers: {} };
+  } finally {
+    req.body = savedBody;
+  }
+  return done;
+}
+
 async function callLegacy(
   app: Express,
   req: Request,
@@ -436,9 +485,12 @@ export function registerStorefrontV1Routes(app: Express): void {
   // Task #621: imageUrl/imageAlt populeres fra `product_images` (primær
   // eller første sortOrder). Relative paths (`/objects/...`) konverteres
   // til absolutt URL slik at zod `.url()`-validatoren godtar dem også
-  // når storefronten ligger på et eget domene. Rating settes null på
-  // listen for å unngå dyrt aggregat per request (kontrakten tillater
-  // det, og /reviews-endepunktet eksponerer det globale snittet).
+  // når storefronten ligger på et eget domene.
+  //
+  // Task #622: rating populeres nå per produkt fra godkjente anmeldelser
+  // (slug-basert aggregat i én ekstra spørring per request — ikke N+1).
+  // Når et produkt ikke har anmeldelser er feltet null så fronten kan
+  // skille "ingen data" fra "0/5 stjerner".
   app.get(`${base}/products`, async (req, res) => {
     try {
       const limitRaw = Number(req.query.limit ?? 100);
@@ -468,7 +520,7 @@ export function registerStorefrontV1Routes(app: Express): void {
           }))
           .filter((img): img is { url: string; alt: string | null } => img.url !== null),
         inStock: p.inStock,
-        rating: null,
+        rating: p.rating ?? null,
       }));
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productListResponse, { products: productsOut, total: productsOut.length });
@@ -506,7 +558,8 @@ export function registerStorefrontV1Routes(app: Express): void {
           }))
           .filter((img): img is { url: string; alt: string | null } => img.url !== null),
         inStock: product.inStock,
-        rating: null,
+        // Task #622 — per-produkt stjerne-aggregat (godkjente anmeldelser).
+        rating: product.rating ?? null,
       };
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productSchema, data);
@@ -570,6 +623,15 @@ export function registerStorefrontV1Routes(app: Express): void {
   });
 
   // GET /theme — frontens branding (logo, farge, fonter).
+  //
+  // Task #710 — Plukker også ut `portalBg`/`portalCard`/`portalCardDeep`
+  // fra `brandingExtra` (alle hex). Portal-bundlen setter dem som CSS-
+  // variabler hvis de finnes; ellers brukes default-mørk shell.
+  // Vi validerer hex-formatet her så portal-koden aldri trenger å
+  // forsvare seg mot rotete data.
+  const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+  const pickHex = (v: unknown): string | null =>
+    typeof v === "string" && HEX_RE.test(v) ? v : null;
   app.get(`${base}/theme`, async (req, res) => {
     const f = req.front?.front;
     if (!f) return notFound(res, "front_not_resolved");
@@ -582,6 +644,9 @@ export function registerStorefrontV1Routes(app: Express): void {
       logoUrl: f.logoUrl ?? null,
       faviconUrl: (branding.faviconUrl as string | undefined) ?? null,
       fonts: (branding.fonts as { heading: string; body: string } | undefined) ?? null,
+      portalBg:       pickHex(branding.portalBg),
+      portalCard:     pickHex(branding.portalCard),
+      portalCardDeep: pickHex(branding.portalCardDeep),
       brandingExtra: branding,
     };
     res.set("Cache-Control", "public, max-age=300");
@@ -957,10 +1022,14 @@ export function registerStorefrontV1Routes(app: Express): void {
   app.post(`${base}/checkout/submit`, async (req, res) => {
     const parsed = checkoutSubmitRequest.safeParse(req.body);
     if (!parsed.success) return badRequest(res, "Ugyldig checkout-submit", parsed.error.issues);
-    // Task #527 — kall legacy /api/order/create internt med den oversatte
-    // body-en. Vi får tilbake `{ localOrderId, fraudHeld, status, ... }`
-    // og slår opp ordren i etterkant for å fylle ut kontrakt-feltene
-    // (orderNumber, totalMinor, currency).
+    // Task #570 — Vi kaller `handleStorefrontOrderCreate` (eks-`/api/order/create`-
+    // handler-en, eksportert fra orders.ts) DIREKTE med en oversatt body.
+    // Tidligere gikk vi gjennom callLegacy + URL-mountet legacy-rute, men siden
+    // Royal Tan kun bruker SDK + v1 har vi droppet legacy-URL-en helt og 410-
+    // mountet den. Logikken i `handleStorefrontOrderCreate` er identisk; vi
+    // bygger samme legacy-shape body og ser på `{ localOrderId, fraudHeld,
+    // status, ... }` for å fylle ut kontrakt-feltene (orderNumber, totalMinor,
+    // currency) i v1-svaret.
     const v = parsed.data;
     const legacyBody = {
       firstName: v.customer.firstName,
@@ -1009,16 +1078,15 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `display_locale` så kvitteringer/admin kan vise dem.
       displayCurrency: v.displayCurrency ?? null,
       displayLocale: v.displayLocale ?? null,
+      // Task #758 — innloggede kunder kan innløse lojalitets-poeng på
+      // engangskjøp. Klienten har allerede sett en live-preview mot
+      // /api/customer-portal/loyalty/preview-redemption; legacy
+      // /api/order/create re-validerer saldo, max-prosent og at
+      // ordren ikke er en abo-fornyelse atomisk i samme tx.
+      redeemPoints: v.redeemPoints ?? undefined,
     };
 
-    const legacy = await callLegacy(app, req, {
-      url: "/api/order/create",
-      method: "POST",
-      body: legacyBody,
-    });
-    // Task #566 — markér uansett utfall: forwarding fant sted, og SDK
-    // kan logge migrerings-advarsel selv om legacy svarte 4xx/5xx.
-    markForwardedThroughLegacy(res);
+    const legacy = await callExtractedHandler(__testInternals.orderHandler, req, legacyBody);
 
     if (legacy.status >= 400 || !legacy.body || typeof legacy.body !== "object") {
       const body = (legacy.body && typeof legacy.body === "object")
@@ -1033,6 +1101,10 @@ export function registerStorefrontV1Routes(app: Express): void {
       fraudHeld?: boolean;
       status?: string;
       subscriptionId?: string | null;
+      // Task #758 — legacy returnerer faktisk innløst poeng-rabatt så
+      // kvitterings-kontrakten kan vise verdien uten ekstra DB-kall.
+      loyaltyPointsRedeemed?: number;
+      loyaltyDiscountKr?: number;
     };
     if (!lb.localOrderId) {
       logger.error("StorefrontV1", "checkout/submit: legacy returnerte ingen localOrderId", { body: lb });
@@ -1109,6 +1181,10 @@ export function registerStorefrontV1Routes(app: Express): void {
       currency: "NOK",
       displayCurrency: displayCurrencyForRes,
       receiptUrl: null,
+      // Task #758 — pass-through fra legacy. Konvertér kr→øre for
+      // kontrakten. Default 0 når ingen poeng ble brukt.
+      loyaltyDiscountMinor: Math.round((lb.loyaltyDiscountKr ?? 0) * 100),
+      loyaltyPointsRedeemed: lb.loyaltyPointsRedeemed ?? 0,
     });
   });
 
@@ -1163,6 +1239,27 @@ export function registerStorefrontV1Routes(app: Express): void {
           qty: Number(it.quantity ?? 1),
           unitPriceMinor: Math.round(Number(it.unitPrice ?? 0) * 100),
         })),
+        // Task #758 — slå opp om ordren hadde poeng-innløsning. Best-
+        // effort: hvis loyalty-tabellen er tom eller programmet ikke er
+        // konfigurert returnerer vi udefinert og kvitteringen viser
+        // ingen ekstra rabatt-linje.
+        ...(await (async () => {
+          try {
+            const { getRedemptionForOrder } = await import("../services/loyalty-service");
+            const redemption = await getRedemptionForOrder(order.id);
+            if (!redemption) return {};
+            return {
+              loyaltyPointsRedeemed: redemption.pointsRedeemed,
+              loyaltyDiscountMinor: redemption.discountOre,
+            };
+          } catch (err) {
+            logger.warn("StorefrontV1", "Kunne ikke hente lojalitets-innløsning for ordrebekreftelse", {
+              orderId: order.id,
+              error: String(err),
+            });
+            return {};
+          }
+        })()),
       };
       ok(res, orderConfirmationResponse, data);
     } catch (err) {
@@ -1303,14 +1400,18 @@ export function registerStorefrontV1Routes(app: Express): void {
         title: v.title ?? "",
         content: v.body,
         productId: v.productId ?? null,
+        // Task #622 — videresend slug så product_reviews.product_slug
+        // populeres ved innsending. Aggregatoren faller tilbake på
+        // order_items.product_slug hvis denne mangler, men direkte
+        // attribuering blir mer presis.
+        productSlug: v.productSlug ?? undefined,
         reviewToken: v.orderToken ?? undefined,
       };
-      const legacy = await callLegacy(app, req, {
-        url: "/api/reviews",
-        method: "POST",
-        body: legacyBody,
-      });
-      markForwardedThroughLegacy(res);
+      // Task #570 — Vi kaller `handleStorefrontReviewSubmit` (eks-`/api/reviews`-
+      // handler-en) direkte. Legacy-URL-en finnes ikke lenger som rute (den er
+      // 410-mountet i `server/routes.ts`); v1 bruker funksjonen som er
+      // eksportert fra reviews.ts uten å gå gjennom callLegacy.
+      const legacy = await callExtractedHandler(__testInternals.reviewHandler, req, legacyBody);
       res.status(legacy.status).json(legacy.body ?? { ok: true });
     },
   );

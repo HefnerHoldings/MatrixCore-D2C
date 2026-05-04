@@ -3,6 +3,7 @@ import { Redirect } from "wouter";
 import { ACCENTS, AiInsightRow, Card, KpiCard, StatusPill } from "./_shell";
 import { WebhookSkaperModalOverlay } from "./WebhookSkaperModal";
 import { WebhookDetaljDrawerOverlay, WebhookRecord } from "./WebhookDetaljDrawer";
+import { AdminEmptyState } from "./_states";
 import { useOverlayParam } from "./useOverlayParam";
 import {
   AdminWebhookRow,
@@ -250,11 +251,7 @@ function WebhooksPanelBody({
             </div>
           )}
           {!isLoading && !errorMessage && rows.length === 0 && (
-            <EmptyState
-              title="Ingen webhooks konfigurert"
-              body="Når du kobler til Shopify, WooCommerce, Klaviyo eller andre plattformer vil endepunkter dukke opp her."
-              testId="empty-webhooks"
-            />
+            <AdminEmptyState pageKey="Webhooks" testIdPrefix="empty-webhooks" />
           )}
           {!isLoading && !errorMessage && rows.length > 0 && (
             <div className="overflow-x-auto">

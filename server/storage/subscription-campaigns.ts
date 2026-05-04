@@ -10,13 +10,18 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import {
   subscriptionCampaigns,
   subscriptionCampaignPages,
+  campaignLandingBlocks,
   subscriptions,
   orders,
   type SubscriptionCampaign,
   type InsertSubscriptionCampaign,
   type UpdateSubscriptionCampaign,
   type SubscriptionCampaignPage,
+  type CampaignLandingBlock,
+  CAMPAIGN_LANDING_BLOCK_KINDS,
+  type CampaignLandingBlockKind,
 } from "@shared/schema";
+import { ensureCampaignLandingBlocksTable } from "../services/landing-blocks-ensure";
 
 // ----- Path helpers -----
 
@@ -135,6 +140,60 @@ export async function replaceCampaignPages(campaignId: string, paths: string[]):
     return tx.insert(subscriptionCampaignPages).values(
       normalized.map((p, i) => ({ campaignId, pagePath: p, isDefault: i === 0 }))
     ).returning();
+  });
+}
+
+// ----- Landing-side-blokker (task #623) -----
+
+/**
+ * Hent alle blokker for en kampanje, sortert på `position` (lavest først)
+ * og deretter `createdAt` for stabil rekkefølge når posisjoner kolliderer.
+ */
+export async function listCampaignLandingBlocks(campaignId: string): Promise<CampaignLandingBlock[]> {
+  await ensureCampaignLandingBlocksTable();
+  return db.select().from(campaignLandingBlocks)
+    .where(eq(campaignLandingBlocks.campaignId, campaignId))
+    .orderBy(asc(campaignLandingBlocks.position), asc(campaignLandingBlocks.createdAt));
+}
+
+export interface ReplaceLandingBlockInput {
+  kind: string;
+  position?: number;
+  props?: Record<string, unknown> | null;
+  styling?: Record<string, unknown> | null;
+}
+
+function isAllowedKind(kind: string): kind is CampaignLandingBlockKind {
+  return (CAMPAIGN_LANDING_BLOCK_KINDS as readonly string[]).includes(kind);
+}
+
+/**
+ * Erstatter alle blokker for en kampanje atomisk. Kjører validering
+ * på `kind` slik at en lekk admin-payload ikke kan smugle inn en
+ * blokk-type storefront ikke kjenner. Posisjon settes implisitt etter
+ * input-rekkefølgen hvis ikke eksplisitt angitt.
+ */
+export async function replaceCampaignLandingBlocks(
+  campaignId: string,
+  blocks: ReplaceLandingBlockInput[],
+): Promise<CampaignLandingBlock[]> {
+  await ensureCampaignLandingBlocksTable();
+  for (const b of blocks) {
+    if (!isAllowedKind(b.kind)) {
+      throw new Error(`Ukjent blokk-type: "${b.kind}". Tillatte typer: ${CAMPAIGN_LANDING_BLOCK_KINDS.join(", ")}`);
+    }
+  }
+  return db.transaction(async (tx) => {
+    await tx.delete(campaignLandingBlocks).where(eq(campaignLandingBlocks.campaignId, campaignId));
+    if (blocks.length === 0) return [];
+    const rows = blocks.map((b, i) => ({
+      campaignId,
+      kind: b.kind,
+      position: typeof b.position === "number" ? b.position : i,
+      props: (b.props ?? {}) as Record<string, unknown>,
+      styling: (b.styling ?? null) as Record<string, unknown> | null,
+    }));
+    return tx.insert(campaignLandingBlocks).values(rows).returning();
   });
 }
 

@@ -1,6 +1,21 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRoute, Link } from "wouter";
 import { sdk } from "@/lib/sdk";
+
+interface OrderProduct {
+  productSlug: string;
+  productName: string;
+}
+
+interface VerifyTokenResponse {
+  valid: boolean;
+  alreadySubmitted: boolean;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  orderId?: string | null;
+  reviewId?: string | null;
+  products?: OrderProduct[];
+}
 
 export default function Anmeldelse() {
   const [, params] = useRoute<{ token: string }>("/anmeldelse/:token");
@@ -13,9 +28,49 @@ export default function Anmeldelse() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [products, setProducts] = useState<OrderProduct[]>([]);
+  const [productSlug, setProductSlug] = useState<string>("");
+  const [tokenLoading, setTokenLoading] = useState(true);
+
+  // Task #1058 — Hent ordrelinjene koblet til token-en så vi vet om
+  // anmelderen må velge hvilket produkt anmeldelsen gjelder. Server-
+  // siden krever uansett `productSlug` ved POST når ordren har > 1
+  // distinkt slug; vi gjør det også synlig i UI så bruker ikke får
+  // 400 etter å ha trykket "Send".
+  useEffect(() => {
+    let cancelled = false;
+    if (!token) { setTokenLoading(false); return; }
+    (async () => {
+      try {
+        const res = await fetch(`/api/reviews/verify-token/${encodeURIComponent(token)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as VerifyTokenResponse;
+        if (cancelled) return;
+        if (data.customerName && !name) setName(data.customerName);
+        if (data.customerEmail && !email) setEmail(data.customerEmail);
+        const list = Array.isArray(data.products) ? data.products : [];
+        setProducts(list);
+        if (list.length === 1) setProductSlug(list[0].productSlug);
+      } catch {
+        // Stille fallback — formet vil fortsatt fungere for single-
+        // produkt-ordrer (auto-utleding på server).
+      } finally {
+        if (!cancelled) setTokenLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  const needsProductChoice = products.length > 1;
+  const productChoiceMissing = needsProductChoice && !productSlug;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (productChoiceMissing) {
+      setError("Velg hvilket produkt anmeldelsen gjelder.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -26,6 +81,7 @@ export default function Anmeldelse() {
         title: title || null,
         body,
         orderToken: token ?? null,
+        productSlug: productSlug || undefined,
       });
       setDone(true);
     } catch (e) {
@@ -51,6 +107,28 @@ export default function Anmeldelse() {
       <p className="rt-muted">Hjelp andre med ærlige tilbakemeldinger om Royal Tan.</p>
 
       <form onSubmit={submit} className="rt-card">
+        {needsProductChoice && (
+          <div className="rt-form-row" data-testid="group-product-choice">
+            <label>Hvilket produkt gjelder anmeldelsen?</label>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {products.map((p) => (
+                <label key={p.productSlug} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input
+                    type="radio"
+                    name="productSlug"
+                    value={p.productSlug}
+                    checked={productSlug === p.productSlug}
+                    onChange={() => setProductSlug(p.productSlug)}
+                    data-testid={`radio-product-${p.productSlug}`}
+                    required
+                  />
+                  <span data-testid={`text-product-name-${p.productSlug}`}>{p.productName}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="rt-form-row">
           <label>Vurdering</label>
           <div style={{ display: "flex", gap: 8 }}>
@@ -99,7 +177,9 @@ export default function Anmeldelse() {
 
         {error && <div className="rt-error" data-testid="text-anmeldelse-error">{error}</div>}
 
-        <button type="submit" disabled={busy || body.length < 2 || !name || !email} className="rt-button"
+        <button type="submit"
+          disabled={busy || tokenLoading || body.length < 2 || !name || !email || productChoiceMissing}
+          className="rt-button"
           data-testid="button-submit-review">
           {busy ? "Sender …" : "Send anmeldelse"}
         </button>

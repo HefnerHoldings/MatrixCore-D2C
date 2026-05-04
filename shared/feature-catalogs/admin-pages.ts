@@ -104,6 +104,14 @@ export const ADMIN_PAGE_CATALOG: ReadonlyArray<AdminPageMeta> = [
     menuId: "tomt-snart",
     defaultEnabled: false,
   },
+  // Task #808 — Re-bestillings-invitasjoner (admin-oversikt + manuell utsending).
+  {
+    key: "page:rebestillings-invitasjoner",
+    label: "Re-bestillings-invitasjoner",
+    description: "Liste over én-klikk-rebestillingslenker + knapp for å sende manuelt.",
+    menuId: "rebestillings-invitasjoner",
+    defaultEnabled: false,
+  },
   // Task #843 — AI-prompts redaktør (versjonering, rollback, statistikk).
   {
     key: "page:ai-prompts",

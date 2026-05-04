@@ -152,6 +152,10 @@ export function registerI18nRoutes(app: Express): void {
       return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     }
     const row = await store.upsertRate(parsed.data);
+    // Task #936 — invalider rates-cachen så neste kvittering / faktura
+    // ser den manuelle overriden umiddelbart.
+    const { invalidateRatesCache } = await import("../services/currency/rates-cache");
+    invalidateRatesCache();
     await logAudit(req, "manual_rate", "currency_rates", row.id, {
       base: row.baseCurrency, quote: row.quoteCurrency, rate: row.rate, date: row.effectiveDate,
     }).catch(() => undefined);

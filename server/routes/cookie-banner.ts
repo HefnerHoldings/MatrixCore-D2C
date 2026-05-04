@@ -8,8 +8,10 @@
 // Offentlige endepunkt:
 //   GET  /api/cookie-banner          — Aktiv config for default front
 //                                      (eller ?frontId=X for spesifikk).
-//   POST /api/consent                — Logg samtykke (innlogget eller
-//                                      anonym via visitorHash).
+//
+// Task #570: Legacy `POST /api/consent` er fjernet. Samtykke skrives nå via
+// `/api/storefront/v1/consent` (samme `recordConsent`-helper). Den gamle
+// URL-en mountes som hard 410 Gone i `server/routes.ts`.
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
@@ -18,8 +20,6 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { cookieBannerConfig, consentLog } from "@shared/schema";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
-import { recordConsent } from "../services/consent-log";
-import crypto from "crypto";
 
 const TAG = "CookieBanner";
 
@@ -382,53 +382,8 @@ export function registerCookieBannerRoutes(app: Express): void {
     }
   });
 
-  // POST /api/consent — logg samtykke (anonymt eller for innlogget kunde).
-  const consentSchema = z.object({
-    purposes: z.record(z.string(), z.boolean()),
-    bannerVersion: z.number().int().nullable().optional(),
-    frontId: z.string().nullable().optional(),
-    source: z.enum(["banner", "preferences_modal", "admin_override", "api"]).default("banner"),
-  });
-  app.post("/api/consent", async (req: Request, res: Response) => {
-    try {
-      const parsed = consentSchema.safeParse(req.body ?? {});
-      if (!parsed.success) {
-        res.status(400).json({ error: "Ugyldig samtykke" });
-        return;
-      }
-      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
-      const ua = req.headers["user-agent"]?.slice(0, 1000) ?? null;
-      const ipRaw = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
-        || req.ip || req.socket.remoteAddress || "";
-      // Anonymiser IP til /24 for personvern (kun til audit, ikke ID).
-      const ip = ipRaw.replace(/(\d+\.\d+\.\d+)\.\d+/, "$1.0");
-      // Stabil visitor-hash når kunde ikke er innlogget.
-      const visitorHash = customerId
-        ? null
-        : crypto.createHash("sha256")
-            .update(`${ip}|${ua ?? ""}|${parsed.data.frontId ?? ""}`)
-            .digest("hex").slice(0, 32);
-
-      // Task #565 — bruker felles `recordConsent`-helper. Banneret
-      // sender et komplett purposes-map, men helperen håndterer det
-      // identisk med SDKs partial-shape: nye nøkler vinner over
-      // eksisterende, og en ny rad med isCurrent=true skrives mens
-      // forrige rad markeres som ikke-gjeldende. Dette gir et felles
-      // skjema for begge skrivekildene.
-      const logged = await recordConsent({
-        customerId,
-        visitorHash,
-        frontId: parsed.data.frontId ?? null,
-        purposes: parsed.data.purposes,
-        bannerVersion: parsed.data.bannerVersion ?? null,
-        source: parsed.data.source,
-        ip,
-        userAgent: ua,
-      });
-      res.json({ id: logged.id, createdAt: logged.createdAt });
-    } catch (err) {
-      logger.error(TAG, "consent log failed", { error: String(err) });
-      res.status(500).json({ error: String(err) });
-    }
-  });
+  // Task #570 — Legacy POST /api/consent er fjernet. Royal Tan-fronten er
+  // migrert til SDK + /api/storefront/v1/consent (som skriver direkte til
+  // `consent_log` via samme `recordConsent`-helper). Den gamle URL-en
+  // mountes som hard 410 Gone i server/routes.ts via `legacyGone`-middleware.
 }

@@ -68,6 +68,19 @@ function fmtDisplayParens(
   displayCurrency: string | null | undefined,
   rates: RatesTable | undefined,
 ): string {
+  const inner = fmtDisplayOnly(ore, baseCurrency, displayCurrency, rates);
+  return inner ? ` (${inner})` : "";
+}
+
+// Task #934 — render kun «≈ €39,90» (uten parens), brukes på linjenivå
+// i tabellen og MVA-spes der vi vil ha NOK-tallet på én rad og
+// visningsvalutaen på rad to under, for å holde kolonnebredden.
+function fmtDisplayOnly(
+  ore: number,
+  baseCurrency: string,
+  displayCurrency: string | null | undefined,
+  rates: RatesTable | undefined,
+): string {
   if (!displayCurrency || displayCurrency === baseCurrency) return "";
   const baseFmt = formatPrice({ amountMinor: ore, currency: baseCurrency, locale: "nb-NO" });
   const displayFmt = formatPrice({
@@ -77,8 +90,8 @@ function fmtDisplayParens(
     displayCurrency,
     rates,
   });
-  if (displayFmt === baseFmt) return ""; // konvertering feilet
-  return ` (≈ ${displayFmt})`;
+  if (displayFmt === baseFmt) return ""; // konvertering feilet / mangler kurs
+  return `≈ ${displayFmt}`;
 }
 
 function fmtDate(d: Date): string {
@@ -166,14 +179,33 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Buffer
       doc.text("Sum", 460, tableTop, { width: 85, align: "right" });
       doc.moveTo(50, tableTop + 14).lineTo(545, tableTop + 14).stroke();
 
+      // Task #934 — vis displayCurrency-ekvivalenten på en andre rad
+      // under hver pris-celle når den avviker fra regnskapsvalutaen.
+      const baseCurrency = input.invoice.currency || "NOK";
+      const showLineDisplay = !!input.displayCurrency
+        && input.displayCurrency !== baseCurrency;
+
       doc.font("Helvetica").fontSize(9);
       let y = tableTop + 22;
       for (const line of input.lines) {
+        doc.font("Helvetica").fontSize(9).fillColor("#000000");
         doc.text(line.description, 50, y, { width: 220 });
         doc.text(String(line.qty), 280, y, { width: 50, align: "right" });
         doc.text(fmtNok(line.unitPrice), 340, y, { width: 70, align: "right" });
         doc.text(`${line.vatRate}%`, 415, y, { width: 40, align: "right" });
         doc.text(fmtNok(line.sum), 460, y, { width: 85, align: "right" });
+        if (showLineDisplay) {
+          const unitDisp = fmtDisplayOnly(line.unitPrice, baseCurrency, input.displayCurrency, input.rates);
+          const sumDisp = fmtDisplayOnly(line.sum, baseCurrency, input.displayCurrency, input.rates);
+          if (unitDisp || sumDisp) {
+            doc.font("Helvetica-Oblique").fontSize(8).fillColor("#666666");
+            if (unitDisp) doc.text(unitDisp, 340, y + 11, { width: 70, align: "right" });
+            if (sumDisp) doc.text(sumDisp, 460, y + 11, { width: 85, align: "right" });
+            doc.fillColor("#000000").font("Helvetica").fontSize(9);
+            y += 28;
+            continue;
+          }
+        }
         y += 18;
       }
 
@@ -191,11 +223,24 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Buffer
       let totalBase = 0;
       let totalVat = 0;
       for (const v of input.vatBreakdown) {
+        doc.font("Helvetica").fontSize(9).fillColor("#000000");
         doc.text(`${v.rate}%`, 50, y, { width: 60 });
         doc.text(fmtNok(v.base), 110, y, { width: 100, align: "right" });
         doc.text(fmtNok(v.vat), 215, y, { width: 100, align: "right" });
         totalBase += v.base;
         totalVat += v.vat;
+        if (showLineDisplay) {
+          const baseDisp = fmtDisplayOnly(v.base, baseCurrency, input.displayCurrency, input.rates);
+          const vatDisp = fmtDisplayOnly(v.vat, baseCurrency, input.displayCurrency, input.rates);
+          if (baseDisp || vatDisp) {
+            doc.font("Helvetica-Oblique").fontSize(8).fillColor("#666666");
+            if (baseDisp) doc.text(baseDisp, 110, y + 10, { width: 100, align: "right" });
+            if (vatDisp) doc.text(vatDisp, 215, y + 10, { width: 100, align: "right" });
+            doc.fillColor("#000000").font("Helvetica").fontSize(9);
+            y += 22;
+            continue;
+          }
+        }
         y += 12;
       }
       doc.font("Helvetica-Bold").fontSize(11);

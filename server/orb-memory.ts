@@ -183,10 +183,40 @@ export async function ensureOrbTables(): Promise<void> {
         created_at TIMESTAMP DEFAULT NOW() NOT NULL
       )
     `);
+    // Task #666 — `acknowledged_at` lar admin manuelt kvittere ut et
+    // varsel og samtidig nullstille tidsbasert cooldown for varsel-typen
+    // (se `isInCooldown` i scheduler/novelty-quality-alerts.ts). Vi
+    // bruker ALTER TABLE ADD COLUMN IF NOT EXISTS slik at eksisterende
+    // miljøer migreres uten å kreve egne migrasjons-skript.
+    await db.execute(sql`
+      ALTER TABLE orb_notifications
+        ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP
+    `);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_memory_key_idx ON orb_memory(key)`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_conversations_session_idx ON orb_conversations(session_id)`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_notifications_read_idx ON orb_notifications(read)`);
   } catch (err: unknown) {
     logger.error("OrbMemory", `ensureOrbTables error: ${errMsg(err)}`);
+  }
+}
+
+/** Task #666 — Manuell ack av et orb-varsel. Setter både `read=true`
+ *  (slik at varselet forsvinner fra unread-feeden) og
+ *  `acknowledged_at = NOW()` slik at tidsbasert cooldown for samme type
+ *  blir nullstilt (se `isInCooldown`). Returnerer antallet rader som
+ *  faktisk ble oppdatert (0 hvis ID-en ikke fantes eller allerede var
+ *  ack'et) — det lar API-et returnere 404/no-op-info til UI-en. */
+export async function acknowledgeOrbNotification(id: string): Promise<number> {
+  try {
+    const res = await db.execute(sql`
+      UPDATE orb_notifications
+      SET read = true, acknowledged_at = COALESCE(acknowledged_at, NOW())
+      WHERE id = ${id}
+        AND acknowledged_at IS NULL
+    `);
+    return Number((res as unknown as { rowCount?: number }).rowCount ?? 0);
+  } catch (err: unknown) {
+    logger.error("OrbMemory", `acknowledgeOrbNotification error: ${errMsg(err)}`);
+    return 0;
   }
 }

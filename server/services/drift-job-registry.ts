@@ -187,6 +187,32 @@ register({
 });
 
 register({
+  key: "store-import.process-pending",
+  label: "Import: kjør neste pending butikk-import",
+  description: "Plukker neste `pending` rad i store_import_jobs og kjører den (Woo eller Shopify). Failed jobber retries automatisk inntil 3 ganger; deretter må admin trykke 'Prøv på nytt' i wizarden eller drift-konsollen.",
+  schedule: "Hver 60. sekund (auto via scheduler)",
+  category: "integrasjon",
+  async run() {
+    const { processPendingImportJobs, purgeExpiredPreviews } = await import("./store-import");
+    const purged = await purgeExpiredPreviews();
+    const r = await processPendingImportJobs();
+    if (r.status === "noop") {
+      return { summary: purged > 0 ? `Ingen ventende import. ${purged} utløpte preview-rader ryddet.` : "Ingen ventende import." };
+    }
+    if (r.status === "failed") {
+      return {
+        summary: `Import-jobb ${r.startedJobId} feilet: ${r.errorMessage ?? "ukjent feil"}`,
+        detail: { jobId: r.startedJobId, error: r.errorMessage, purgedPreviews: purged },
+      };
+    }
+    return {
+      summary: `Import-jobb ${r.startedJobId} fullført.`,
+      detail: { jobId: r.startedJobId, purgedPreviews: purged },
+    };
+  },
+});
+
+register({
   key: "inbox.sla-monitor",
   label: "Innboks: SLA-overvåkning",
   description: "Skanner åpne innboks-saker mot konfigurerte SLA-er. Saker som har brutt første-svar eller løsningsfrist (og som har escalateOnBreach=true) får et drift-varsel slik at vakthavende kan plukke dem opp.",

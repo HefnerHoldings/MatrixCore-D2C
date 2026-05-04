@@ -22,7 +22,7 @@
 //   - Brukes-én-gang via atomisk `UPDATE ... WHERE used_at IS NULL`.
 
 import crypto from "crypto";
-import { and, eq, gte, isNull, sql, desc } from "drizzle-orm";
+import { and, eq, gte, isNull, sql, desc, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
   reorderInvitations,
@@ -591,4 +591,339 @@ export async function confirmReorder(
 
   if (outcome.kind === "race") return { ok: false, error: "already_used_race" };
   return { ok: true, data: { orderId: outcome.orderId, orderNumber: outcome.orderNumber } };
+}
+
+// ---------------------------------------------------------------------
+// 4) Admin-API: liste + manuell (re-)utsending.
+//
+// Brukes av `/api/admin/reorder-invitations` for å gi support innsyn i
+// hvilke kunder som har fått hvilke én-klikk-lenker, og for å trigge en
+// helt ny invitasjon når en kunde ringer inn fordi e-posten manglet.
+// ---------------------------------------------------------------------
+
+export type AdminInvitationStatus = "active" | "used" | "expired";
+
+export interface AdminInvitationRow {
+  id: string;
+  customerId: string;
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  productId: string;
+  productName: string | null;
+  productSlug: string | null;
+  intervalDays: number;
+  createdAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+  status: AdminInvitationStatus;
+  /**
+   * Task #1104 — for "brukt"-rader: ordren som confirmReorder opprettet.
+   * Vi linker invitasjonen til en order-rad ved å matche customerId,
+   * sourceKind='reorder' og produkt fra orderItems, og velge den ordren
+   * som ble opprettet nærmest invitasjonens usedAt-tidspunkt (samme tx).
+   */
+  order: {
+    id: string;
+    orderNumber: string | null;
+    orderValue: number | null;
+    currency: string | null;
+  } | null;
+}
+
+export interface AdminInvitationsList {
+  rows: AdminInvitationRow[];
+  /**
+   * Konverteringsrate for det filtrerte vinduet.
+   * `sent` = totalt antall invitasjoner i vinduet (alle statuser).
+   * `used` = antall som er løst inn (status = 'used').
+   * `rate` = used / sent (0 hvis sent=0).
+   */
+  conversion: { sent: number; used: number; rate: number };
+}
+
+export interface ListAdminInvitationsArgs {
+  status?: AdminInvitationStatus | "all";
+  search?: string;
+  limit?: number;
+  now?: Date;
+}
+
+export async function listAdminInvitations(
+  args: ListAdminInvitationsArgs = {},
+): Promise<AdminInvitationsList> {
+  const limit = Math.max(1, Math.min(500, args.limit ?? 200));
+  const rows = await db
+    .select({
+      id: reorderInvitations.id,
+      customerId: reorderInvitations.customerId,
+      productId: reorderInvitations.productId,
+      intervalDays: reorderInvitations.intervalDays,
+      createdAt: reorderInvitations.createdAt,
+      expiresAt: reorderInvitations.expiresAt,
+      usedAt: reorderInvitations.usedAt,
+      customerEmail: customers.email,
+      customerPhone: customers.phone,
+      customerFirst: customers.firstName,
+      customerLast: customers.lastName,
+      productName: products.name,
+      productSlug: products.slug,
+    })
+    .from(reorderInvitations)
+    .leftJoin(customers, eq(customers.id, reorderInvitations.customerId))
+    .leftJoin(products, eq(products.id, reorderInvitations.productId))
+    .orderBy(desc(reorderInvitations.createdAt))
+    .limit(limit);
+
+  const now = args.now ?? new Date();
+  const search = (args.search ?? "").trim().toLowerCase();
+  const wantStatus = args.status && args.status !== "all" ? args.status : null;
+
+  // Bygg pre-listen uten å bruke status-filteret ennå; vi bruker dette
+  // settet til å regne konverteringsraten slik at den reflekterer
+  // perioden (rad-vinduet + søk), ikke hvilken status admin filtrerer
+  // på. Hvis vi ikke gjorde dette ville `status=used` alltid gi 100 %.
+  type Pre = {
+    id: string;
+    customerId: string;
+    productId: string;
+    intervalDays: number;
+    createdAt: Date;
+    expiresAt: Date;
+    usedAt: Date | null;
+    fullName: string | null;
+    customerEmail: string | null;
+    customerPhone: string | null;
+    productName: string | null;
+    productSlug: string | null;
+    status: AdminInvitationStatus;
+  };
+  const preAll: Pre[] = [];
+  for (const r of rows) {
+    const status: AdminInvitationStatus = r.usedAt
+      ? "used"
+      : r.expiresAt.getTime() < now.getTime()
+        ? "expired"
+        : "active";
+    const fullName = [r.customerFirst, r.customerLast].filter(Boolean).join(" ").trim() || null;
+    if (search) {
+      const hay = [
+        fullName ?? "",
+        r.customerEmail ?? "",
+        r.customerPhone ?? "",
+        r.productName ?? "",
+        r.productSlug ?? "",
+        r.customerId,
+        r.productId,
+      ].join(" ").toLowerCase();
+      if (!hay.includes(search)) continue;
+    }
+    preAll.push({
+      id: r.id,
+      customerId: r.customerId,
+      productId: r.productId,
+      intervalDays: r.intervalDays,
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+      usedAt: r.usedAt,
+      fullName,
+      customerEmail: r.customerEmail,
+      customerPhone: r.customerPhone,
+      productName: r.productName,
+      productSlug: r.productSlug,
+      status,
+    });
+  }
+
+  // Match brukte invitasjoner til ordren confirmReorder opprettet.
+  // Det finnes ingen eksplisitt FK, men i samme transaksjon settes
+  // `orders.sourceKind='reorder'` og `usedAt` på invitasjonen, så vi
+  // matcher på (customerId, productId, sourceKind='reorder') og velger
+  // ordren med createdAt nærmest usedAt.
+  // Anvend status-filteret på listen som vises (men IKKE på conversion-
+   // beregningen lenger ned, der vi bruker preAll).
+  const pre = wantStatus ? preAll.filter((p) => p.status === wantStatus) : preAll;
+  const usedRows = pre.filter((p) => p.usedAt && p.status === "used");
+  const orderByInv = new Map<string, AdminInvitationRow["order"]>();
+  if (usedRows.length > 0) {
+    const customerIds = Array.from(new Set(usedRows.map((p) => p.customerId)));
+    const productIds = Array.from(new Set(usedRows.map((p) => p.productId)));
+    const reorderRows = await db
+      .select({
+        id: orders.id,
+        customerId: orders.customerId,
+        productId: orderItems.productId,
+        wooOrderId: orders.wooOrderId,
+        orderValue: orders.orderValue,
+        currency: orders.currency,
+        createdAt: orders.createdAt,
+      })
+      .from(orders)
+      .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+      .where(
+        and(
+          eq(orders.sourceKind, "reorder"),
+          inArray(orders.customerId, customerIds),
+          inArray(orderItems.productId, productIds),
+        ),
+      );
+
+    // Index ordre-radene per (customerId, productId) for raskt oppslag.
+    const ordersByKey = new Map<string, typeof reorderRows>();
+    for (const o of reorderRows) {
+      if (!o.customerId || !o.productId) continue;
+      const key = `${o.customerId}::${o.productId}`;
+      const arr = ordersByKey.get(key) ?? [];
+      arr.push(o);
+      ordersByKey.set(key, arr);
+    }
+
+    for (const inv of usedRows) {
+      const key = `${inv.customerId}::${inv.productId}`;
+      const candidates = ordersByKey.get(key);
+      if (!candidates || candidates.length === 0) {
+        orderByInv.set(inv.id, null);
+        continue;
+      }
+      const usedTs = inv.usedAt!.getTime();
+      let best = candidates[0];
+      let bestDelta = Math.abs(best.createdAt.getTime() - usedTs);
+      for (let i = 1; i < candidates.length; i++) {
+        const c = candidates[i];
+        const d = Math.abs(c.createdAt.getTime() - usedTs);
+        if (d < bestDelta) {
+          best = c;
+          bestDelta = d;
+        }
+      }
+      orderByInv.set(inv.id, {
+        id: best.id,
+        orderNumber: best.wooOrderId ?? null,
+        orderValue: best.orderValue ?? null,
+        currency: best.currency ?? null,
+      });
+    }
+  }
+
+  const out: AdminInvitationRow[] = pre.map((p) => ({
+    id: p.id,
+    customerId: p.customerId,
+    customerName: p.fullName,
+    customerEmail: p.customerEmail,
+    customerPhone: p.customerPhone,
+    productId: p.productId,
+    productName: p.productName,
+    productSlug: p.productSlug,
+    intervalDays: p.intervalDays,
+    createdAt: p.createdAt.toISOString(),
+    expiresAt: p.expiresAt.toISOString(),
+    usedAt: p.usedAt ? p.usedAt.toISOString() : null,
+    status: p.status,
+    order: orderByInv.get(p.id) ?? null,
+  }));
+
+  // Konvertering regnes på preAll (uavhengig av status-filteret) slik at
+  // tallet ikke forfalskes når admin filtrerer på «brukt».
+  const sent = preAll.length;
+  const used = preAll.filter((r) => r.status === "used").length;
+  const rate = sent > 0 ? used / sent : 0;
+
+  return { rows: out, conversion: { sent, used, rate } };
+}
+
+export type ManualSendErrorCode = "customer_missing" | "product_missing" | "send_failed";
+
+export interface ManualSendDeps {
+  sendInvitation?: GenerateInvitationsDeps["sendInvitation"];
+  now?: Date;
+}
+
+/**
+ * Admin-utløst manuell utsending. Lager en ny invitasjon (uavhengig av
+ * 14-dagers throttle) og sender e-post + SMS via vanlig dispatcher.
+ * Estimerer `intervalDays` fra siste to ordre dersom mulig — faller
+ * tilbake til 30 dager.
+ */
+export async function manuallySendInvitation(
+  args: { customerId: string; productId: string },
+  deps: ManualSendDeps = {},
+): Promise<
+  | { ok: true; data: { invitationId: string; expiresAt: string } }
+  | { ok: false; error: ManualSendErrorCode }
+> {
+  const now = deps.now ?? new Date();
+
+  const [customer] = await db
+    .select({ id: customers.id })
+    .from(customers)
+    .where(eq(customers.id, args.customerId))
+    .limit(1);
+  if (!customer) return { ok: false, error: "customer_missing" };
+
+  const [product] = await db
+    .select({ id: products.id })
+    .from(products)
+    .where(eq(products.id, args.productId))
+    .limit(1);
+  if (!product) return { ok: false, error: "product_missing" };
+
+  // Estimer intervall fra siste 2 ordre på (kunde, produkt) hvis vi har
+  // dem; ellers default 30. Manuell utsending skal gå selv om vi ikke
+  // ser et mønster.
+  const previous = await db
+    .select({ createdAt: orders.createdAt })
+    .from(orders)
+    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .where(
+      and(
+        eq(orders.customerId, args.customerId),
+        eq(orderItems.productId, args.productId),
+      ),
+    )
+    .orderBy(desc(orders.createdAt))
+    .limit(2);
+  let intervalDays = 30;
+  if (previous.length === 2) {
+    const diffMs = previous[0].createdAt.getTime() - previous[1].createdAt.getTime();
+    const days = Math.round(diffMs / DAY_MS);
+    if (days >= 7 && days <= 180) intervalDays = days;
+  }
+
+  const rawNonce = generateNonce();
+  const expiresAt = new Date(now.getTime() + INVITE_TTL_DAYS * DAY_MS);
+  const [inserted] = await db
+    .insert(reorderInvitations)
+    .values({
+      customerId: args.customerId,
+      productId: args.productId,
+      nonce: hashNonce(rawNonce),
+      intervalDays,
+      expiresAt,
+    })
+    .returning();
+
+  const sender = deps.sendInvitation ?? defaultSendInvitation;
+  try {
+    await sender({
+      invitation: inserted,
+      rawNonce,
+      customerId: args.customerId,
+      productId: args.productId,
+    });
+  } catch (err) {
+    logger.warn(TAG, "Manuell utsending feilet — invitasjonen er likevel opprettet", {
+      error: String(err),
+      customerId: args.customerId,
+      productId: args.productId,
+    });
+    return { ok: false, error: "send_failed" };
+  }
+
+  return {
+    ok: true,
+    data: {
+      invitationId: inserted.id,
+      expiresAt: inserted.expiresAt.toISOString(),
+    },
+  };
 }

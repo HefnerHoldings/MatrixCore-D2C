@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
-import { Loader2, AlertTriangle } from "lucide-react";
+import { Loader2, AlertTriangle, ArrowDown, ArrowUp, Minus } from "lucide-react";
+import type { NoveltyReport, NoveltyStatus } from "@shared/schema";
+import { QualityAlertsWidget } from "./QualityAlertsWidget";
 
 // Task #661 — Vis kvalitets-dashbordet (Task #639) i Article Hub-oversikten.
 // Henter aggregert novelty/widget-statistikk fra
 // /api/admin/article-hub/quality-stats og lar redaksjonen filtrere på
 // klynge, kategori og 7/30-dagers vindu uten å forlate Article Hub-en.
-
-type NoveltyStatus = "green" | "yellow" | "red";
 
 interface QualityStats {
   filters: { days: number; clusterId: string | null; categoryId: string | null };
@@ -42,7 +42,24 @@ interface CategoryRow {
 interface Props {
   articleClusterId: string | null;
   articleCategoryId: string | null;
+  /** Task #667 — den åpne artikkelens egen novelty-rapport. Brukes til å
+   *  vise et lite "Denne artikkelen vs. klyngen"-panel øverst slik at
+   *  redaksjonen ser om artikkelen drar snittet opp eller ned. Faller
+   *  stille tilbake hvis rapporten mangler. */
+  articleNoveltyReport?: NoveltyReport | null;
 }
+
+const STATUS_LABEL: Record<NoveltyStatus, string> = {
+  green: "Unik",
+  yellow: "Noe likhet",
+  red: "Høy likhet",
+};
+
+const STATUS_BADGE: Record<NoveltyStatus, string> = {
+  green: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  yellow: "bg-amber-50 text-amber-800 border-amber-200",
+  red: "bg-rose-50 text-rose-800 border-rose-200",
+};
 
 const WIDGET_LABEL: Record<string, string> = {
   "toc-widget": "Innholdsfortegnelse",
@@ -131,7 +148,133 @@ function KpiTile({
   );
 }
 
-export function QualityDashboardTab({ articleClusterId, articleCategoryId }: Props) {
+// Task #667 — Lite panel som sammenligner den åpne artikkelens
+// novelty-score mot klynge-aggregatet (snitt + bøtte-fordeling). Lavere
+// score = mer unik, så vi behandler `article < cluster` som "bedre" og
+// snur pilen tilsvarende. Faller stille tilbake hvis enten artikkelen
+// mangler novelty-rapport eller aggregatet ikke har en avgScore.
+function ArticleVsClusterCard({
+  article,
+  clusterAvgScore,
+  clusterPercentages,
+  clusterTotal,
+  scopeLabel,
+  isLoading,
+}: {
+  article: NoveltyReport;
+  clusterAvgScore: number | null;
+  clusterPercentages: Record<NoveltyStatus, number>;
+  clusterTotal: number;
+  scopeLabel: string;
+  isLoading: boolean;
+}) {
+  const articleScore = typeof article.score === "number" && Number.isFinite(article.score)
+    ? article.score
+    : null;
+  const hasComparison = articleScore !== null && clusterAvgScore !== null && clusterTotal > 0;
+  const delta = hasComparison ? articleScore! - clusterAvgScore! : null;
+  // Vi regner |delta| < 0.02 som "på linje" — under måle-støy for cosine
+  // similarity-snitt på små klynger.
+  const direction: "better" | "worse" | "equal" | null =
+    delta === null ? null : delta < -0.02 ? "better" : delta > 0.02 ? "worse" : "equal";
+
+  const ArrowIcon = direction === "better" ? ArrowDown : direction === "worse" ? ArrowUp : Minus;
+  const arrowTone =
+    direction === "better"
+      ? "text-emerald-700"
+      : direction === "worse"
+        ? "text-rose-700"
+        : "text-stone-500";
+  const deltaLabel =
+    delta === null
+      ? "—"
+      : `${delta > 0 ? "+" : ""}${delta.toFixed(2)}`;
+  const directionLabel =
+    direction === "better"
+      ? "Bedre enn klyngen (mer unik)"
+      : direction === "worse"
+        ? "Drar snittet opp (mindre unik)"
+        : direction === "equal"
+          ? "På linje med klyngen"
+          : isLoading
+            ? "Henter klynge-snitt…"
+            : "Ingen klynge-data å sammenligne mot";
+
+  const articleStatus = article.status;
+  const sameBucketPct = clusterTotal > 0 ? clusterPercentages[articleStatus] : 0;
+
+  return (
+    <div
+      className="border border-stone-200 bg-white p-4"
+      data-testid="hub-article-vs-cluster"
+    >
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <div>
+          <h3 className="text-sm font-semibold text-stone-900">Denne artikkelen vs. klyngen</h3>
+          <p className="text-[11px] text-stone-500 mt-0.5">{scopeLabel}</p>
+        </div>
+        <span
+          className={`text-[10px] uppercase tracking-wider px-2 py-0.5 border ${STATUS_BADGE[articleStatus]}`}
+          data-testid={`hub-article-status-${articleStatus}`}
+        >
+          {STATUS_LABEL[articleStatus]}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="border border-stone-200 bg-stone-50/40 p-3" data-testid="hub-article-score">
+          <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold">
+            Artikkelens score
+          </div>
+          <div className="text-2xl font-semibold text-stone-900 mt-1 tabular-nums">
+            {articleScore !== null ? articleScore.toFixed(2) : "—"}
+          </div>
+          <div className="text-[11px] text-stone-500 mt-1">0 = unik · 1 = identisk</div>
+        </div>
+
+        <div className="border border-stone-200 bg-stone-50/40 p-3" data-testid="hub-cluster-avg">
+          <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold">
+            Klynge-snitt
+          </div>
+          <div className="text-2xl font-semibold text-stone-900 mt-1 tabular-nums">
+            {clusterAvgScore !== null ? clusterAvgScore.toFixed(2) : "—"}
+          </div>
+          <div className="text-[11px] text-stone-500 mt-1">
+            {clusterTotal > 0
+              ? `${clusterTotal} artikler i utvalget`
+              : isLoading
+                ? "Henter…"
+                : "Ingen artikler i utvalget"}
+          </div>
+        </div>
+
+        <div className="border border-stone-200 bg-stone-50/40 p-3" data-testid="hub-article-delta">
+          <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold">
+            Differanse
+          </div>
+          <div className="flex items-center gap-1.5 mt-1">
+            <ArrowIcon size={18} className={arrowTone} data-testid={`hub-article-arrow-${direction ?? "none"}`} />
+            <span className="text-2xl font-semibold text-stone-900 tabular-nums" data-testid="hub-article-delta-value">
+              {deltaLabel}
+            </span>
+          </div>
+          <div className="text-[11px] text-stone-500 mt-1" data-testid="hub-article-delta-label">
+            {directionLabel}
+          </div>
+        </div>
+      </div>
+
+      {clusterTotal > 0 && (
+        <div className="text-[11px] text-stone-500 mt-3" data-testid="hub-article-bucket-share">
+          Artikkelen havner i bøtten <span className="font-medium text-stone-700">{STATUS_LABEL[articleStatus]}</span>
+          {" "}— {sameBucketPct} % av klyngen er i samme bøtte.
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function QualityDashboardTab({ articleClusterId, articleCategoryId, articleNoveltyReport }: Props) {
   const [days, setDays] = useState<7 | 30>(7);
   const [clusterId, setClusterId] = useState<string>(articleClusterId ?? "");
   const [categoryId, setCategoryId] = useState<string>(articleCategoryId ?? "");
@@ -179,6 +322,23 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId }: Pro
   const widgetTopTypes = stats?.widgets.topTypes ?? [];
   const maxWidgetCount = widgetTopTypes.reduce((m, t) => Math.max(m, t.suggested), 0) || 1;
 
+  // Task #667 — beskriv hvilket utvalg klynge-snittet beregnes mot, slik
+  // at brukeren forstår at filtrene over påvirker sammenligningen.
+  const articleVsClusterScopeLabel = useMemo(() => {
+    const parts: string[] = [`siste ${days} dager`];
+    if (clusterId) {
+      const name = clustersQ.data?.find((c) => c.id === clusterId)?.name;
+      parts.push(name ? `klyngen "${name}"` : "valgt klynge");
+    } else {
+      parts.push("alle klynger");
+    }
+    if (categoryId) {
+      const name = categoriesQ.data?.find((c) => c.id === categoryId)?.name;
+      if (name) parts.push(`kategori "${name}"`);
+    }
+    return `Sammenligner mot ${parts.join(" · ")}`;
+  }, [days, clusterId, categoryId, clustersQ.data, categoriesQ.data]);
+
   const headerRange = (
     <div className="inline-flex items-center border border-stone-300" data-testid="hub-quality-range">
       <button
@@ -208,7 +368,11 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId }: Pro
     <div className="space-y-5" data-testid="hub-quality-tab">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-serif text-stone-900" data-testid="hub-quality-heading">
+          <h2
+            id="hub-quality-heading"
+            className="text-lg font-serif text-stone-900"
+            data-testid="hub-quality-heading"
+          >
             Kvalitets-dashbord
           </h2>
           <p className="text-[12px] text-stone-500 mt-0.5" data-testid="hub-quality-sub">
@@ -221,6 +385,17 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId }: Pro
         </div>
         {headerRange}
       </div>
+
+      {articleNoveltyReport && (
+        <ArticleVsClusterCard
+          article={articleNoveltyReport}
+          clusterAvgScore={stats?.novelty.avgScore ?? null}
+          clusterPercentages={noveltyPct}
+          clusterTotal={noveltyTotal}
+          scopeLabel={articleVsClusterScopeLabel}
+          isLoading={statsQ.isLoading}
+        />
+      )}
 
       <div className="border border-stone-200 bg-white p-4 space-y-3" data-testid="hub-quality-filters">
         <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold">Filter</div>
@@ -306,6 +481,8 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId }: Pro
           Kunne ikke hente kvalitets-data: {(statsQ.error as Error).message}
         </div>
       )}
+
+      <QualityAlertsWidget />
 
       {statsQ.isSuccess && (
         <>

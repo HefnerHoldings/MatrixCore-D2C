@@ -19,6 +19,7 @@ import {
 } from "@shared/schema";
 import { appendTrackingEvents, buildTrackingEventFingerprint } from "./shipment-service";
 import { shippingService, type CarrierId } from "../shipping";
+import { sendOrderEmail } from "../email/dispatcher";
 import { logger } from "../../logger";
 
 const TAG = "TrackingPoller";
@@ -130,8 +131,14 @@ async function pollWithdrawals(): Promise<number> {
         }),
       }));
 
+      // .returning() gir oss kun rader som faktisk ble satt inn
+      // (onConflictDoNothing ekskluderer dupes). Det er sannheten for
+      // hva som er "nytt" i denne polle-runden — brukes både til å
+      // unngå doble kunde-varsler (Task #631) og til å bestemme om vi
+      // faktisk skal rapportere updated++.
+      let insertedTypes: string[] = [];
       try {
-        await db.insert(shipmentTrackingEvents).values(normalized.map((ev) => ({
+        const inserted = await db.insert(shipmentTrackingEvents).values(normalized.map((ev) => ({
           subjectType: "withdrawal",
           subjectId: w.id,
           carrier,
@@ -142,7 +149,8 @@ async function pollWithdrawals(): Promise<number> {
           description: ev.description ?? null,
           rawId: ev.rawId,
           raw: ev as unknown,
-        }))).onConflictDoNothing();
+        }))).onConflictDoNothing().returning({ type: shipmentTrackingEvents.type });
+        insertedTypes = inserted.map((r) => r.type);
       } catch (err: unknown) {
         logger.warn(TAG, "withdrawal tracking_events insert failed", { withdrawalId: w.id, error: String(err) });
         continue;
@@ -152,6 +160,7 @@ async function pollWithdrawals(): Promise<number> {
       const sorted = [...resp.events].sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
       const latest = sorted[0];
       const wasDelivered = resp.events.some((e) => e.type === "delivered");
+      const newlyDelivered = insertedTypes.includes("delivered");
 
       const wdUpdates: Record<string, unknown> = {
         carrierState: latest?.description ?? latest?.type ?? resp.status,
@@ -173,6 +182,25 @@ async function pollWithdrawals(): Promise<number> {
       }
 
       await db.update(withdrawalRequests).set(wdUpdates).where(eq(withdrawalRequests.id, w.id));
+
+      // Task #631 — varsle kunden når returpakken er ankommet lager
+      // slik at de vet at refusjon vil bli behandlet. Vi binder e-
+      // posten til ordren (ikke withdrawalId) for å gjenbruke
+      // emailOutbox UNIQUE(orderId, kind) som idempotens-nøkkel.
+      // Sender kun når delivered-event er ny i denne polle-runden,
+      // ellers ville hver poll mens raden er "received" trigge på nytt.
+      if (newlyDelivered && w.orderId) {
+        try {
+          await sendOrderEmail({
+            kind: "withdrawal_returned_at_warehouse",
+            orderId: w.orderId,
+          });
+        } catch (err: unknown) {
+          logger.warn(TAG, "withdrawal_returned_at_warehouse email failed", {
+            withdrawalId: w.id, orderId: w.orderId, error: String(err),
+          });
+        }
+      }
       updated++;
     } catch (err: unknown) {
       logger.warn(TAG, "withdrawal tracking fetch failed", {

@@ -73,6 +73,9 @@ const seeded: {
   // Task #654 — egne fixtures for SEO og AI-pulse.
   seoArticleId?: string;
   aiPulseId?: string;
+  // Task #673 — ekstra pulse-rader brukt av severity/status-filter-testene.
+  aiPulseWarnId?: string;
+  aiPulseInfoActedId?: string;
 } = {};
 
 before(async () => {
@@ -184,13 +187,48 @@ before(async () => {
     .values({
       dateKey: new Date().toISOString().slice(0, 10),
       signalType: `t654_${RUN_TAG.slice(-8)}`,
-      severity: "high",
+      // Task #673 — bruk schema-kanoniske severity-verdier (info/warn/
+      // alert) slik at fixturene kan brukes både til den eksisterende
+      // happy-path-testen og til de nye severity/status-filter-testene.
+      severity: "alert",
       title: `Pulse ${RUN_TAG}`,
       message: "Integration-test fixture.",
       status: "pending",
     })
     .returning({ id: aiPulseInsights.id });
   seeded.aiPulseId = pulse?.id;
+
+  // Task #673 — to ekstra pulse-rader som dekker andre severity/status-
+  // kombinasjoner. Disse brukes av filtertestene under for å verifisere
+  // at WHERE-betingelsene faktisk inkluderer/ekskluderer rader. Vi tagger
+  // alle med `t673_${RUN_TAG.slice(-8)}` så de kan plukkes ut og ryddes
+  // opp uavhengig av den eksisterende fixturen over.
+  const t673Tag = `t673_${RUN_TAG.slice(-8)}`;
+  const [warnInsight] = await db
+    .insert(aiPulseInsights)
+    .values({
+      dateKey: new Date().toISOString().slice(0, 10),
+      signalType: t673Tag,
+      severity: "warn",
+      title: `Pulse warn ${RUN_TAG}`,
+      message: "warn-fixture for severity-filter.",
+      status: "shown",
+    })
+    .returning({ id: aiPulseInsights.id });
+  seeded.aiPulseWarnId = warnInsight?.id;
+
+  const [actedInsight] = await db
+    .insert(aiPulseInsights)
+    .values({
+      dateKey: new Date().toISOString().slice(0, 10),
+      signalType: t673Tag,
+      severity: "info",
+      title: `Pulse info ${RUN_TAG}`,
+      message: "info/acted-fixture for status-filter.",
+      status: "acted",
+    })
+    .returning({ id: aiPulseInsights.id });
+  seeded.aiPulseInfoActedId = actedInsight?.id;
 });
 
 after(async () => {
@@ -201,7 +239,9 @@ after(async () => {
   if (seeded.seoArticleId)   await db.delete(articles).where(eq(articles.id, seeded.seoArticleId)).catch(() => {});
   if (seeded.productId)      await db.delete(products).where(eq(products.id, seeded.productId)).catch(() => {});
   if (seeded.campaignId)     await db.delete(adCampaigns).where(eq(adCampaigns.id, seeded.campaignId)).catch(() => {});
-  if (seeded.aiPulseId)      await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseId)).catch(() => {});
+  if (seeded.aiPulseId)          await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseId)).catch(() => {});
+  if (seeded.aiPulseWarnId)      await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseWarnId)).catch(() => {});
+  if (seeded.aiPulseInfoActedId) await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseInfoActedId)).catch(() => {});
 });
 
 function makeDef(dataSource: ReportDataSource, columns?: string[]): ReportDefinition {
@@ -351,4 +391,136 @@ test("generateReportPreview: PDF-preview returnerer base64-buffer som starter me
   assert.ok(typeof preview.pdfBase64 === "string" && preview.pdfBase64.length > 0);
   const head = Buffer.from(preview.pdfBase64 ?? "", "base64").subarray(0, 4).toString("ascii");
   assert.equal(head, "%PDF", "PDF-header skal være første 4 bytes");
+});
+
+// ---------------------------------------------------------------------
+// Task #673 — `filters.severity` / `filters.status` styrer WHERE-klausulen
+// for ai_pulse-rapporten. Vi seeder tre rader med ulike severity/status-
+// kombinasjoner (alert/pending, warn/shown, info/acted) og verifiserer
+// både inkludering (vår rad er med) og ekskludering (de andre filtreres
+// bort) avhengig av filter-valgene.
+// ---------------------------------------------------------------------
+
+function makeAiPulseDef(filters: Record<string, unknown>): ReportDefinition {
+  return {
+    id: `def-${RUN_TAG}-ai_pulse-filters`,
+    frontId: null,
+    name: "AI-pulse filtertest",
+    dataSource: "ai_pulse",
+    visualization: "table",
+    // Inkluder signalType i kolonnene så vi kan plukke ut våre seedete
+    // rader uavhengig av default-kolonne-listen.
+    filters: { columns: ["signalType", "severity", "status", "title"], ...filters },
+    schedule: "weekly",
+    recipients: [],
+    format: "csv",
+    isActive: true,
+    nextRunAt: null,
+    lastSentAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+}
+
+// Hjelper: filtrer rapport-radene ned til kun de tre vi seedet, slik at
+// vi ikke blir påvirket av historiske rader fra andre kjøringer.
+function ourRows(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const t654 = `t654_${RUN_TAG.slice(-8)}`;
+  const t673 = `t673_${RUN_TAG.slice(-8)}`;
+  return rows.filter((r) => r.signalType === t654 || r.signalType === t673);
+}
+
+test("generateReportRows: ai_pulse uten severity/status-filter returnerer alle tre seedete rader", async () => {
+  // Sanity check — uten filter skal alle våre tre fixtures være med.
+  const report = await __testApi.generateReportRows(makeAiPulseDef({}));
+  const ours = ourRows(report.rows);
+  assert.equal(ours.length, 3, "alle tre seedete pulse-rader skal være med uten filter");
+  const severities = ours.map((r) => r.severity).sort();
+  assert.deepEqual(severities, ["alert", "info", "warn"], "alle severity-verdier representert");
+  const statuses = ours.map((r) => r.status).sort();
+  assert.deepEqual(statuses, ["acted", "pending", "shown"], "alle status-verdier representert");
+});
+
+test("generateReportRows: filters.severity=['alert'] inkluderer alert-raden, ekskluderer warn/info", async () => {
+  const report = await __testApi.generateReportRows(makeAiPulseDef({ severity: ["alert"] }));
+  const ours = ourRows(report.rows);
+  // Kun alert-raden (t654) skal være igjen.
+  assert.equal(ours.length, 1, `forventet 1 rad, fikk ${ours.length}: ${JSON.stringify(ours)}`);
+  assert.equal(ours[0].severity, "alert");
+  assert.equal(ours[0].signalType, `t654_${RUN_TAG.slice(-8)}`);
+  // Verifiser at de andre IKKE er med.
+  for (const r of ours) {
+    assert.notEqual(r.severity, "warn", "warn-raden skal være ekskludert");
+    assert.notEqual(r.severity, "info", "info-raden skal være ekskludert");
+  }
+});
+
+test("generateReportRows: filters.severity=['warn','alert'] inkluderer begge, ekskluderer info", async () => {
+  const report = await __testApi.generateReportRows(makeAiPulseDef({ severity: ["warn", "alert"] }));
+  const ours = ourRows(report.rows);
+  assert.equal(ours.length, 2, `forventet 2 rader, fikk ${ours.length}`);
+  const sevs = ours.map((r) => r.severity).sort();
+  assert.deepEqual(sevs, ["alert", "warn"]);
+  assert.ok(!ours.some((r) => r.severity === "info"), "info-raden skal være ekskludert");
+});
+
+test("generateReportRows: filters.status=['pending'] returnerer kun pending-raden", async () => {
+  const report = await __testApi.generateReportRows(makeAiPulseDef({ status: ["pending"] }));
+  const ours = ourRows(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].status, "pending");
+});
+
+test("generateReportRows: filters.status=['acted'] returnerer kun acted-raden (ekskluderer pending/shown)", async () => {
+  const report = await __testApi.generateReportRows(makeAiPulseDef({ status: ["acted"] }));
+  const ours = ourRows(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].status, "acted");
+  assert.equal(ours[0].severity, "info");
+});
+
+test("generateReportRows: severity OG status kombineres som AND (ukentlig pending+alert/warn)", async () => {
+  // Speiler den ukentlige rapporten task-beskrivelsen nevner: høye signaler
+  // som ikke er actet på ennå. Bare alert/pending-fixturen skal matche.
+  const report = await __testApi.generateReportRows(makeAiPulseDef({
+    severity: ["alert", "warn"],
+    status: ["pending"],
+  }));
+  const ours = ourRows(report.rows);
+  assert.equal(ours.length, 1, `forventet 1 rad (alert+pending), fikk ${ours.length}`);
+  assert.equal(ours[0].severity, "alert");
+  assert.equal(ours[0].status, "pending");
+});
+
+test("generateReportRows: månedlig acted-rapport (status=['acted']) returnerer kun acted-raden", async () => {
+  // Speiler den månedlige rapporten task-beskrivelsen nevner: oppsummering
+  // av acted insights for å måle effekten.
+  const report = await __testApi.generateReportRows(makeAiPulseDef({ status: ["acted"] }));
+  const ours = ourRows(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].status, "acted");
+  // De andre to (pending, shown) skal være filtrert bort.
+  assert.ok(!ours.some((r) => r.status === "pending"));
+  assert.ok(!ours.some((r) => r.status === "shown"));
+});
+
+test("generateReportRows: ugyldige severity-verdier ignoreres (whitelist-validering)", async () => {
+  // Bare ugyldige verdier → skal oppføre seg som ingen filter (vi kan
+  // ikke `IN ('TOTALLY_FAKE')` mot en text-kolonne uten å skjule alle
+  // rader bak en ubrukelig WHERE-betingelse).
+  const report = await __testApi.generateReportRows(makeAiPulseDef({
+    severity: ["TOTALLY_FAKE", "another_bogus"],
+  }));
+  const ours = ourRows(report.rows);
+  assert.equal(ours.length, 3, "ugyldige severity-verdier filtreres bort → ingen WHERE → alle rader");
+});
+
+test("generateReportRows: blandet input — gyldige verdier brukes, ugyldige ignoreres", async () => {
+  const report = await __testApi.generateReportRows(makeAiPulseDef({
+    severity: ["alert", "TOTALLY_FAKE"],
+  }));
+  const ours = ourRows(report.rows);
+  // Bare den gyldige "alert" skal regne som filter-input.
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].severity, "alert");
 });

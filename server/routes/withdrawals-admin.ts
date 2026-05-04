@@ -14,6 +14,7 @@ import {
 import { asc } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { sendOrderEmail } from "../services/email/dispatcher";
+import { buildSingleAmountVar } from "../email";
 import { logger } from "../logger";
 
 const TAG = "WithdrawalsAdmin";
@@ -107,12 +108,17 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
       const updates: Record<string, unknown> = { adminNote: parsed.data.adminNote ?? row.adminNote, updatedAt: new Date() };
       let emailKind: "withdrawal_approved" | "withdrawal_rejected" | "refund_receipt" | null = null;
       let extraVars: Record<string, string> = {};
+      // Refusjons-beløp i øre (minor units). Brukes nedenfor til å bygge
+      // både den gamle `refundAmount`-strengen og — Task #935 — den
+      // valuta-aware `refundAmountFormatted` etter at vi har lastet ordren.
+      let refundAmountMinor: number | null = null;
 
       if (parsed.data.action === "approve") {
         if (row.status === "pending") updates.status = "approved";
         emailKind = "withdrawal_approved";
-        extraVars.refundAmount = parsed.data.refundAmount
-          ? (parsed.data.refundAmount / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        refundAmountMinor = parsed.data.refundAmount ?? null;
+        extraVars.refundAmount = refundAmountMinor !== null
+          ? (refundAmountMinor / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
           : "";
       } else if (parsed.data.action === "reject") {
         if (row.status === "pending") updates.status = "rejected";
@@ -124,15 +130,43 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         if (parsed.data.refundAmount) updates.refundAmount = parsed.data.refundAmount;
         if (parsed.data.refundReference) updates.refundReference = parsed.data.refundReference;
         emailKind = "refund_receipt";
-        extraVars.refundAmount = parsed.data.refundAmount
-          ? (parsed.data.refundAmount / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-          : "0,00";
+        refundAmountMinor = parsed.data.refundAmount ?? 0;
+        extraVars.refundAmount = (refundAmountMinor / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         extraVars.refundReference = parsed.data.refundReference ?? "";
       }
 
       const [updated] = await db.update(withdrawalRequests).set(updates).where(eq(withdrawalRequests.id, row.id)).returning();
 
       if (emailKind) {
+        // Task #935 — bygg valuta-aware `refundAmountFormatted` ved å
+        // lese ordrens displayCurrency / displayLocale. Dette speiler
+        // hva kunden så i kassen så kvitterings-eposten matcher
+        // takk-siden og order_confirmation. Vi setter alltid feltet for
+        // approved/receipt-kindene (selv om refundAmount mangler — da
+        // til tom streng) så defaultmalens {{refundAmountFormatted}}
+        // aldri rendres uinterpolert.
+        if (emailKind === "withdrawal_approved" || emailKind === "refund_receipt") {
+          if (refundAmountMinor !== null) {
+            try {
+              const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId)).limit(1);
+              const baseCcy = order?.currency ?? "NOK";
+              const displayCcy = order?.displayCurrency ?? null;
+              const displayLocale = order?.displayLocale ?? "nb-NO";
+              extraVars.refundAmountFormatted = await buildSingleAmountVar({
+                amountMinor: refundAmountMinor,
+                orderCurrency: baseCcy,
+                displayCurrency: displayCcy,
+                locale: displayLocale,
+              });
+            } catch (err: unknown) {
+              logger.warn(TAG, "refundAmountFormatted build failed", { withdrawalId: row.id, error: String(err) });
+              extraVars.refundAmountFormatted = extraVars.refundAmount ? `kr ${extraVars.refundAmount}` : "";
+            }
+          } else {
+            extraVars.refundAmountFormatted = "";
+          }
+        }
+
         try {
           await sendOrderEmail({
             kind: emailKind,
@@ -147,6 +181,105 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
       res.json({ withdrawal: updated });
     } catch (err: unknown) {
       logger.error(TAG, "patch failed", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/withdrawals/:id/return-label/resend — Task #628.
+  // «Send på nytt» av returlapp-e-post når kunden har mistet
+  // bekreftelsen. Overstyrer dispatcher-en sin idempotens-lås på
+  // (orderId, kind=return_label_ready) og kjører sendOrderEmail på
+  // nytt med PDF-vedlegget hentet fra eksisterende withdrawal-rad.
+  // Audit-loggføres.
+  app.post("/api/admin/withdrawals/:id/return-label/resend", requireAdmin, async (req, res) => {
+    try {
+      const [row] = await db.select().from(withdrawalRequests).where(eq(withdrawalRequests.id, req.params.id)).limit(1);
+      if (!row) { res.status(404).json({ error: "not found" }); return; }
+      if (!row.trackingNumber || !row.shippingLabelUrl) {
+        res.status(409).json({ error: "Returlappen er ikke bestilt ennå — bruk «Hent ny fraktlapp» først" });
+        return;
+      }
+      const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId)).limit(1);
+      if (!order) { res.status(409).json({ error: "Tilknyttet ordre finnes ikke" }); return; }
+      if (!order.email && !req.body?.recipientOverride) {
+        res.status(409).json({ error: "Ordren mangler e-post" });
+        return;
+      }
+
+      const { fetchLabelPdfBytes, carrierDisplayName, shippingLabelFilename } =
+        await import("../services/email/shipping-label-attachment");
+      const { shippingService } = await import("../services/shipping");
+
+      const pdfBytes = await fetchLabelPdfBytes(row.shippingLabelUrl);
+      const trackingUrl = row.carrier && row.trackingNumber
+        ? shippingService.buildTrackingUrl(row.carrier as "postnord" | "bring", row.trackingNumber)
+        : null;
+
+      const recipientOverride = typeof req.body?.recipientOverride === "string" && req.body.recipientOverride.trim()
+        ? req.body.recipientOverride.trim()
+        : undefined;
+
+      const result = await sendOrderEmail({
+        kind: "return_label_ready",
+        orderId: row.orderId,
+        forceResend: true,
+        recipientOverride,
+        variables: {
+          trackingNumber: row.trackingNumber ?? "",
+          trackingUrl: trackingUrl ?? "",
+          carrierName: carrierDisplayName(row.carrier),
+        },
+        attachments: pdfBytes
+          ? [{
+              kind: "shipping_label",
+              pdf: pdfBytes,
+              filename: shippingLabelFilename({ trackingNumber: row.trackingNumber, prefix: "returlapp" }),
+              metadata: {
+                carrier: row.carrier,
+                trackingNumber: row.trackingNumber,
+                labelId: row.shippingLabelId,
+                returnRequestId: row.id,
+                resend: true,
+              },
+            }]
+          : undefined,
+      });
+
+      try {
+        const { logAudit } = await import("../audit");
+        await logAudit(req, "return_label.resend", "withdrawal_request", row.id, {
+          kind: "return_label_ready",
+          orderId: row.orderId,
+          trackingNumber: row.trackingNumber,
+          carrier: row.carrier,
+          recipient: recipientOverride ?? order.email,
+          dispatchStatus: result.status,
+          messageId: result.messageId,
+          hadAttachment: !!pdfBytes,
+        });
+      } catch (auditErr) {
+        logger.warn(TAG, "return-label resend audit log failed", { withdrawalId: row.id, error: String(auditErr) });
+      }
+
+      if (result.status === "failed") {
+        res.status(502).json({
+          error: "Kunne ikke sende e-post på nytt",
+          reason: result.reason ?? "send_failed",
+          dispatch: result,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        dispatch: result,
+        recipient: recipientOverride ?? order.email,
+        trackingNumber: row.trackingNumber,
+        trackingUrl,
+        attachmentIncluded: !!pdfBytes,
+      });
+    } catch (err: unknown) {
+      logger.error(TAG, "return-label resend handler error", { error: String(err) });
       res.status(500).json({ error: String(err) });
     }
   });

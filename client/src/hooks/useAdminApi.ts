@@ -2899,6 +2899,140 @@ export function useWithdrawals(opts?: { status?: string; limit?: number }) {
   });
 }
 
+// =====================================================================
+// Task #739 — Refusjoner / RMA
+// =====================================================================
+export type RefundStatus = "open" | "approved" | "rejected" | "received" | "done";
+export type RefundReason =
+  | "damaged"
+  | "wrong_item"
+  | "not_as_described"
+  | "late_delivery"
+  | "duplicate"
+  | "fraudulent"
+  | "requested_by_customer"
+  | "other";
+export type RefundType = "full" | "partial";
+
+export interface RefundRow {
+  id: string;
+  orderId: string;
+  frontId: string | null;
+  customerId: string | null;
+  type: RefundType;
+  amountOre: number;
+  currency: string;
+  reason: RefundReason;
+  reasonText: string | null;
+  status: RefundStatus;
+  createdBy: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  rejectedAt: string | null;
+  rejectionReason: string | null;
+  receivedAt: string | null;
+  restocked: boolean;
+  pspRefundReference: string | null;
+  pspRefundedAt: string | null;
+  adminNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RefundListItem {
+  refund: RefundRow;
+  order: {
+    id: string;
+    orderNumber: string | null;
+    orderValue: number;
+    status: string;
+    source: string | null;
+    firstName: string | null;
+    lastName: string | null;
+    phone: string | null;
+    email: string | null;
+  } | null;
+  customer: { id: string; firstName: string | null; lastName: string | null; phone: string; email: string | null } | null;
+  front: { id: string; name: string; slug: string } | null;
+}
+
+export interface RefundStats {
+  totalCount: number;
+  totalOre: number;
+  byStatus: Record<string, { count: number; sumOre: number }>;
+  byReason: Record<string, { count: number; sumOre: number }>;
+}
+
+export function useRefunds(opts?: { status?: RefundStatus[]; reason?: RefundReason[]; frontId?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status?.length) params.set("status", opts.status.join(","));
+  if (opts?.reason?.length) params.set("reason", opts.reason.join(","));
+  if (opts?.frontId) params.set("frontId", opts.frontId);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/refunds${qs ? `?${qs}` : ""}`;
+  return useQuery<{ refunds: RefundListItem[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ refunds: RefundListItem[] }>(url),
+  });
+}
+
+export function useRefundStats() {
+  return useQuery<RefundStats>({
+    queryKey: ["/api/admin/refunds/stats"],
+    queryFn: () => fetchJson<RefundStats>("/api/admin/refunds/stats"),
+  });
+}
+
+export interface CreateRefundInput {
+  orderId: string;
+  type: RefundType;
+  amountOre?: number;
+  reason: RefundReason;
+  reasonText?: string | null;
+  adminNote?: string | null;
+  lines?: Array<{ orderItemId: string; quantity: number; warehouseId?: string | null }>;
+}
+
+export function useCreateRefund() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: CreateRefundInput) => {
+      const res = await apiRequest("POST", "/api/admin/refunds", body);
+      return res.json() as Promise<{ refund: RefundRow }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/refunds"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/refunds/stats"] });
+    },
+  });
+}
+
+export type RefundPatchAction = "approve" | "reject" | "receive_restock" | "mark_done" | "set_psp_reference";
+
+export function usePatchRefund() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      action: RefundPatchAction;
+      rejectionReason?: string;
+      adminNote?: string;
+      pspRefundReference?: string;
+      defaultWarehouseId?: string | null;
+      restock?: boolean;
+    }) => {
+      const { id, ...body } = input;
+      const res = await apiRequest("PATCH", `/api/admin/refunds/${id}`, body);
+      return res.json() as Promise<{ refund: RefundRow }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/refunds"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/refunds/stats"] });
+    },
+  });
+}
+
 export interface FrontSummary {
   id: string;
   slug: string;
@@ -3209,6 +3343,17 @@ export const adminModulesApi = {
   updateLoyaltyTierConfig: (id: string, body: Record<string, unknown>) => patchJson<LoyaltyTierConfigRow>(`/api/admin/loyalty/tier-configs/${id}`, body),
   deleteLoyaltyTierConfig: (id: string) => deleteRequest(`/api/admin/loyalty/tier-configs/${id}`),
 
+  // Task #757 — kunde-snapshot + ledger + manuell justering for admin-UI.
+  loyaltyCustomerLedger: (customerId: string, limit = 100) =>
+    fetchJson<LoyaltyCustomerLedgerResponse>(
+      `/api/admin/loyalty/customers/${encodeURIComponent(customerId)}/ledger?limit=${limit}`,
+    ),
+  loyaltyAdjustCustomer: (customerId: string, body: { points: number; note: string }) =>
+    postJson<{ success: boolean; balanceAfter: number; ledgerId: string }>(
+      `/api/admin/loyalty/customers/${encodeURIComponent(customerId)}/adjust`,
+      body,
+    ),
+
   // Task #453 — affiliate admin.
   affiliatePartners: () => fetchJson<{ rows: AffiliatePartnerWithConfig[] }>("/api/admin/affiliates/partners"),
   updateAffiliateConfig: (partnerId: string, body: Record<string, unknown>) =>
@@ -3480,6 +3625,38 @@ export interface LoyaltyTierConfigRow {
   pointsRequired: number; rewardMultiplierBps: number; perksJson: Record<string, unknown> | null;
   badgeColor: string | null; createdAt: string; updatedAt: string;
 }
+
+// Task #757 — kunde-snapshot + ledger-rader fra
+// `GET /api/admin/loyalty/customers/:id/ledger`. Server-en returnerer
+// snapshot øverst og ledger-historikk i `history`.
+export type LoyaltyLedgerEventKind =
+  | "purchase" | "review" | "referral_signup" | "referral_completed"
+  | "redeem" | "manual_adjust" | "expire";
+export interface LoyaltyLedgerRow {
+  id: string;
+  programId: string;
+  customerId: string;
+  eventKind: LoyaltyLedgerEventKind;
+  points: number;
+  balanceAfter: number;
+  orderId: string | null;
+  referralId: string | null;
+  rewardId: string | null;
+  note: string | null;
+  createdAt: string;
+}
+export interface LoyaltyResolvedTier {
+  id: string; sequence: number; name: string; threshold: number;
+  discountMode: string; discountValue: number; perkText: string | null;
+  isCurrent?: boolean; isNext?: boolean;
+}
+export interface LoyaltyCustomerLedgerResponse {
+  balance: number;
+  lifetimePoints: number;
+  currentTier: LoyaltyResolvedTier | null;
+  nextTier: LoyaltyResolvedTier | null;
+  history: LoyaltyLedgerRow[];
+}
 export interface AffiliatePartnerConfigRow {
   id: string; partnerId: string;
   commissionRateBps: number; payoutKind: "company" | "individual" | "external";
@@ -3537,6 +3714,9 @@ export interface ReportColumnsManifestRow {
   dataSource: string;
   columns: string[];
   defaultColumns: string[];
+  // Task #673 — enum-filtre (severity/status osv.) som drawer-en eksponerer
+  // som multi-select. Tom liste når dataSource ikke har enum-filtre.
+  enumFilters?: Array<{ key: string; label: string; allowed: string[] }>;
 }
 // Task #655 — Forhåndsvisnings-respons fra
 // POST /api/admin/report-definitions/preview.
@@ -3608,6 +3788,17 @@ export function useLoyaltyRewards(programId?: string) {
   return useQuery<{ rows: LoyaltyRewardRow[] }>({
     queryKey: ["/api/admin/loyalty/rewards", programId ?? null],
     queryFn: () => adminModulesApi.loyaltyRewards(programId),
+  });
+}
+
+// Task #757 — kunde-ledger + snapshot. Brukes av MedlemDetaljDrawer for å
+// vise saldo, livstidspoeng og siste 100 ledger-rader, og for å invalidere
+// cache etter en manuell justering.
+export function useLoyaltyCustomerLedger(customerId: string | null | undefined, limit = 100) {
+  return useQuery<LoyaltyCustomerLedgerResponse>({
+    queryKey: ["/api/admin/loyalty/customers/ledger", customerId, limit],
+    queryFn: () => adminModulesApi.loyaltyCustomerLedger(customerId as string, limit),
+    enabled: !!customerId,
   });
 }
 export function useContentPipelines(opts: { page?: number; search?: string } = {}) {

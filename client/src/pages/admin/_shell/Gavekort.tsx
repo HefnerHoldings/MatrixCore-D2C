@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, RABATT_HUB_TABS } from "./HubTabs";
 import { useOrderStats, useGiftCardDesigns, adminModulesApi, type GiftCardDesignRow } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
 // Task #966 — Gavekort er nå en fane i Rabatter & gavekort-hub-en. Sidebaren
@@ -147,11 +148,13 @@ export default function Gavekort() {
         {designsQ.isLoading && <StateNote testId="state-design-loading">Henter designs…</StateNote>}
         {designsQ.isError && <StateNote testId="state-design-error" tone="warn">Feil: {(designsQ.error as Error).message}</StateNote>}
         {designsQ.isSuccess && designs.length === 0 && (
-          <div className="py-10 text-center" data-testid="empty-designs">
-            <div className="text-sm text-slate-700 font-medium">Ingen gavekort-design ennå.</div>
-            <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett ditt første design for å aktivere gavekort-salg.</div>
-            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-design">Opprett ditt første gavekort-design</button>
-          </div>
+          <AdminEmptyState
+            primaryAction={{
+              label: "Opprett ditt første gavekort-design",
+              onClick: () => { setEditing(null); setDrawerOpen(true); },
+              testId: "btn-empty-create-design",
+            }}
+          />
         )}
         {designs.length > 0 && (
           <>

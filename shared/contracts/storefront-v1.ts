@@ -138,6 +138,10 @@ export const articleListResponse = z.object({
 export type ArticleListResponse = z.infer<typeof articleListResponse>;
 
 // Tema for fronten — frontend slår opp logo, farge og typografi her.
+//
+// Task #710 — `portalBg`/`portalCard`/`portalCardDeep` lar tenant
+// overstyre portalens shell-farger (lys/mørk/egendefinert). Alle tre er
+// nullable; portalen faller tilbake til default-mørk hvis de mangler.
 export const theme = z.object({
   frontId: uuid,
   frontSlug: slug,
@@ -149,6 +153,9 @@ export const theme = z.object({
     heading: z.string(),
     body: z.string(),
   }).nullable(),
+  portalBg: z.string().nullable().default(null),
+  portalCard: z.string().nullable().default(null),
+  portalCardDeep: z.string().nullable().default(null),
   brandingExtra: z.record(z.unknown()).default({}),
 });
 export type Theme = z.infer<typeof theme>;
@@ -284,6 +291,12 @@ export const checkoutSubmitRequest = z.object({
   // revaliderer alltid mot `front_bnpl_config` + `bnpl_methods`-feature
   // før det brukes — ukjente verdier blir ignorert i pipelinen.
   bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
+  // Task #758 — antall lojalitets-poeng kunden ønsker å innløse på
+  // engangskjøpet. Klient sender hele tallet etter live-preview mot
+  // /api/customer-portal/loyalty/preview-redemption. Server re-validerer
+  // saldo + max-prosent, og avviser dersom kunden ikke har gyldig
+  // session eller ordren er en abo-fornyelse.
+  redeemPoints: z.number().int().min(0).max(1_000_000).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 
@@ -298,6 +311,11 @@ export const checkoutSubmitResponse = z.object({
   // når ordren ble lagt inn, uavhengig av bokført currency.
   displayCurrency: z.string().length(3).nullable().optional(),
   receiptUrl: z.string().url().nullable().optional(),
+  // Task #758 — surfacer faktisk innløst rabatt så kvitterings-siden
+  // kan vise verdien uten å kalle /orders/:id på nytt. 0 når ingen
+  // poeng ble brukt; positivt tall (i øre) når innløsning lyktes.
+  loyaltyDiscountMinor: moneyMinor.optional(),
+  loyaltyPointsRedeemed: z.number().int().nonnegative().optional(),
 });
 export type CheckoutSubmitResponse = z.infer<typeof checkoutSubmitResponse>;
 
@@ -328,6 +346,11 @@ export const orderConfirmationResponse = z.object({
     qty: z.number().int().positive(),
     unitPriceMinor: moneyMinor,
   })),
+  // Task #758 — kvitterings-siden viser brukt lojalitets-rabatt slik at
+  // kunden ser sammenhengen mellom poeng-innløsning og betalt total.
+  // 0/undefined betyr at ingen poeng ble innløst på ordren.
+  loyaltyDiscountMinor: moneyMinor.optional(),
+  loyaltyPointsRedeemed: z.number().int().nonnegative().optional(),
 });
 export type OrderConfirmationResponse = z.infer<typeof orderConfirmationResponse>;
 
@@ -375,6 +398,10 @@ export type ReviewListResponse = z.infer<typeof reviewListResponse>;
 
 export const reviewSubmitRequest = z.object({
   productId: uuid.optional(),
+  // Task #622 — Storefronten skal helst sende slug i tillegg til (eller
+  // i stedet for) productId, slik at aggregatoren kan koble på en
+  // stabil nøkkel når katalogen re-importeres med nye id-er.
+  productSlug: slug.optional(),
   customerName: z.string().min(1),
   customerEmail: z.string().email(),
   rating: z.number().int().min(1).max(5),

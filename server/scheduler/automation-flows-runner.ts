@@ -96,6 +96,17 @@ export function visitedNodeOrder(graph: FlowGraph, trigger: FlowNode, ctx: Recor
   return order;
 }
 
+// Task #679 — per-iterasjon entitet-kontekst (ordre/cart) som
+// stamples på hver ExecutedAction slik at logg-detalj-panelet kan vise
+// "Ordre RT-3284 · send_email feilet" og deep-linke til ordre-dialog
+// eller Kunde-Hub. Manuell "Kjør nå" har ingen entitet → undefined.
+export interface EntityContext {
+  entityId: string;
+  entityKind: "order" | "cart";
+  /** Menneskelesbar etikett (wooOrderId for ordre, e-post for cart). */
+  entityLabel?: string | null;
+}
+
 // Traverserer grafen fra trigger-noden i én gitt context. Action-
 // noder utføres i besøks-rekkefølge; branch-noder velger hvilken
 // edge-gren som skal følges. Visited-sett forhindrer løkker.
@@ -107,13 +118,14 @@ async function walkGraph(
   trigger: FlowNode,
   ctx: Record<string, unknown>,
   frontId: string | null,
+  entity?: EntityContext,
 ): Promise<{ executed: ExecutedAction[]; visited: string[] }> {
   const executed: ExecutedAction[] = [];
   const visited = visitedNodeOrder(graph, trigger, ctx);
   for (const id of visited) {
     const node = graph.nodes.find((n) => n.id === id);
     if (node?.type === "action") {
-      executed.push(await executeAction(node, ctx, frontId));
+      executed.push(await executeAction(node, ctx, frontId, entity));
     }
   }
   return { executed, visited };
@@ -124,15 +136,26 @@ interface ExecutedAction {
   kind: string;
   ok: boolean;
   reason?: string;
+  // Task #679 — entitet (ordre/cart) som denne action-en ble kjørt for.
+  // Eldre runs i loggen mangler disse feltene; UI faller tilbake på
+  // gruppefri visning når de er undefined.
+  entityId?: string;
+  entityKind?: "order" | "cart";
+  entityLabel?: string | null;
 }
 
 async function executeAction(
   node: FlowNode,
   context: Record<string, unknown>,
   frontId: string | null,
+  entity?: EntityContext,
 ): Promise<ExecutedAction> {
   const cfg = (node.config ?? {}) as Record<string, string | undefined>;
   const kind = node.kind ?? "log";
+  const stamp = (r: Omit<ExecutedAction, "entityId" | "entityKind" | "entityLabel">): ExecutedAction =>
+    entity
+      ? { ...r, entityId: entity.entityId, entityKind: entity.entityKind, entityLabel: entity.entityLabel ?? null }
+      : r;
   try {
     switch (kind) {
       case "send_email": {
@@ -140,32 +163,32 @@ async function executeAction(
         const subject = interpolate(cfg.subject ?? "", context);
         const body = interpolate(cfg.body ?? "", context);
         if (!to || !subject) {
-          return { actionId: node.id, kind, ok: false, reason: "missing_to_or_subject" };
+          return stamp({ actionId: node.id, kind, ok: false, reason: "missing_to_or_subject" });
         }
         // Bruker eksisterende Resend-integrasjon via lazy import for å
         // unngå sirkulær avhengighet.
         const { sendAutomationEmail } = await import("../services/email/automation-email");
         const r = await sendAutomationEmail({ to, subject, html: body });
-        return { actionId: node.id, kind, ok: r.ok, reason: r.error };
+        return stamp({ actionId: node.id, kind, ok: r.ok, reason: r.error });
       }
       case "send_sms": {
         const to = interpolate(cfg.to ?? "", context);
         const body = interpolate(cfg.body ?? "", context);
-        if (!to || !body) return { actionId: node.id, kind, ok: false, reason: "missing_to_or_body" };
+        if (!to || !body) return stamp({ actionId: node.id, kind, ok: false, reason: "missing_to_or_body" });
         const { sendGenericSms } = await import("../sms");
         const r = await sendGenericSms({
           to, body,
           type: "automation_flow",
           frontId,
         });
-        return { actionId: node.id, kind, ok: r.ok, reason: r.error };
+        return stamp({ actionId: node.id, kind, ok: r.ok, reason: r.error });
       }
       case "log":
       default:
-        return { actionId: node.id, kind, ok: true };
+        return stamp({ actionId: node.id, kind, ok: true });
     }
   } catch (err) {
-    return { actionId: node.id, kind, ok: false, reason: err instanceof Error ? err.message : String(err) };
+    return stamp({ actionId: node.id, kind, ok: false, reason: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -254,7 +277,15 @@ async function runTrigger(
           flowName: flow.name,
         };
         out.processedEntityIds.push(ord.id);
-        const { executed, visited } = await walkGraph(graph, trigger, ctx, flow.frontId);
+        // Task #679 — stample entityId/entityKind/entityLabel på hver
+        // executed action slik at logg-detalj-panelet kan vise hvilken
+        // ordre som feilet og deep-linke til ordre-dialog.
+        const entity: EntityContext = {
+          entityId: ord.id,
+          entityKind: "order",
+          entityLabel: ord.wooOrderId ?? null,
+        };
+        const { executed, visited } = await walkGraph(graph, trigger, ctx, flow.frontId, entity);
         out.executed.push(...executed);
         for (const id of visited) if (!out.visited.includes(id)) out.visited.push(id);
       }
@@ -278,7 +309,14 @@ async function runTrigger(
           firstName: cart.firstName ?? "kunde", flowName: flow.name,
         };
         out.processedEntityIds.push(cart.id);
-        const { executed, visited } = await walkGraph(graph, trigger, ctx, flow.frontId);
+        // Task #679 — stample entitet på hver action; bruker e-post som
+        // menneskelesbar etikett (carts har ingen ordrenummer).
+        const entity: EntityContext = {
+          entityId: cart.id,
+          entityKind: "cart",
+          entityLabel: cart.email ?? cart.phone ?? null,
+        };
+        const { executed, visited } = await walkGraph(graph, trigger, ctx, flow.frontId, entity);
         out.executed.push(...executed);
         for (const id of visited) if (!out.visited.includes(id)) out.visited.push(id);
       }

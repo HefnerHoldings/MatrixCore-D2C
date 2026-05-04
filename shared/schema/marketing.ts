@@ -95,10 +95,17 @@ export const adCampaigns = pgTable("ad_campaigns", {
   // NULL slik at sletting av en front ikke etterlater dangling FK-er;
   // rapporten faller tilbake til default-attribusjon for slike rader.
   frontId: varchar("front_id").references(() => fronts.id, { onDelete: "set null" }),
+  // Task #740 — Cross-front bulk-publishing.
+  // `sourceCampaignId` peker tilbake til original-kampanjen når denne er en
+  // kopi publisert til en annen front. NULL = original / standalone. Self-FK
+  // med ON DELETE SET NULL slik at sletting av kilden ikke etterlater
+  // dangling FK-er; kopiene lever videre uavhengig.
+  sourceCampaignId: varchar("source_campaign_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("ad_campaigns_front_idx").on(table.frontId),
+  index("ad_campaigns_source_campaign_idx").on(table.sourceCampaignId),
 ]);
 
 export const insertAdCampaignSchema = createInsertSchema(adCampaigns).omit({
@@ -181,6 +188,13 @@ export const subscriptionCampaigns = pgTable("subscription_campaigns", {
   // Optional explicit UTM campaign value the resolver can match on.
   utmCampaign: text("utm_campaign"),
   notes: text("notes"),
+  // Task #623 — SEO-meta for landings-side rendret av storefront
+  // (`/landing/:slug`). Faller tilbake på `heroTitle`/`heroSubtitle` i
+  // storage-laget når disse er null så eksisterende kampanjer får
+  // tittel/beskrivelse uten endring.
+  metaTitle: text("meta_title"),
+  metaDescription: text("meta_description"),
+  ogImage: text("og_image"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -189,6 +203,53 @@ export const subscriptionCampaigns = pgTable("subscription_campaigns", {
   index("subscription_campaigns_status_idx").on(table.status),
   index("subscription_campaigns_utm_idx").on(table.utmCampaign),
 ]);
+
+// =====================================================================
+// Task #623 — Landings-side-blokker per kampanje. Hver rad er én blokk
+// (hero, features, testimonials, faq, cta, richtext, …) med fri-form
+// `props` (jsonb) som storefront-komponenten plukker fra. Blokker er
+// sortert med `position`. Når ingen rader finnes for en kampanje
+// genererer storage-laget en auto-hero-blokk fra display-tekstene på
+// `subscriptionCampaigns` slik at gamle kampanjer aldri går tomme.
+// =====================================================================
+
+export const CAMPAIGN_LANDING_BLOCK_KINDS = [
+  "hero",
+  "features",
+  "testimonials",
+  "faq",
+  "cta",
+  "richtext",
+  "image",
+  "video",
+] as const;
+export type CampaignLandingBlockKind = typeof CAMPAIGN_LANDING_BLOCK_KINDS[number];
+
+export const campaignLandingBlocks = pgTable("campaign_landing_blocks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull(),
+  position: integer("position").notNull().default(0),
+  kind: text("kind").notNull(),
+  props: jsonb("props").notNull().default(sql`'{}'::jsonb`),
+  styling: jsonb("styling"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  foreignKey({
+    columns: [table.campaignId],
+    foreignColumns: [subscriptionCampaigns.id],
+    name: "campaign_landing_blocks_campaign_fk",
+  }).onDelete("cascade"),
+  index("campaign_landing_blocks_campaign_pos_idx").on(table.campaignId, table.position),
+]);
+
+export const insertCampaignLandingBlockSchema = createInsertSchema(campaignLandingBlocks).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCampaignLandingBlock = z.infer<typeof insertCampaignLandingBlockSchema>;
+export type CampaignLandingBlock = typeof campaignLandingBlocks.$inferSelect;
 
 export const insertSubscriptionCampaignSchema = createInsertSchema(subscriptionCampaigns).omit({
   id: true,

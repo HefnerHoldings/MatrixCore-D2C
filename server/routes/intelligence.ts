@@ -217,7 +217,14 @@ export function registerIntelligenceRoutes(app: Express) {
   app.get("/api/admin/products", requireAdmin, async (req, res) => {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
-      const rows = await db.select().from(products).orderBy(desc(products.updatedAt)).limit(limit);
+      const search = String(req.query.search ?? "").trim();
+      const baseQuery = db.select().from(products);
+      const rows = search.length > 0
+        ? await baseQuery.where(or(
+            sql`${products.name} ILIKE ${"%" + search + "%"}`,
+            sql`${products.slug} ILIKE ${"%" + search + "%"}`,
+          )).orderBy(desc(products.updatedAt)).limit(limit)
+        : await baseQuery.orderBy(desc(products.updatedAt)).limit(limit);
       res.json(rows);
     } catch (error) {
       console.error("Get products error:", error);
@@ -365,6 +372,13 @@ export function registerIntelligenceRoutes(app: Express) {
           expiresAt: inventory.expiresAt ? inventory.expiresAt.toISOString() : null,
           lastSyncedAt: inventory.lastSyncedAt ? inventory.lastSyncedAt.toISOString() : null,
         } : null,
+        // Task #1098 — `basePrice` (i øre) lagres direkte på produktet ved
+        // store-import slik at admin ser pris uten å først måtte fylle ut
+        // Pris- og Margin-Hub manuelt. `currency` er null når kilden ikke
+        // sender den (Woo/Shopify har valuta på butikk-nivå); UI defaultes
+        // til NOK ved visning.
+        basePrice: product.basePrice ?? null,
+        currency: product.currency ?? null,
         economics: economics ? {
           introPrice: Number(economics.introPrice ?? 0),
           monthlyPrice: Number(economics.monthlyPrice ?? 0),
@@ -1782,6 +1796,10 @@ export function registerIntelligenceRoutes(app: Express) {
       const recipients = [customer.phone, customer.email].filter((v): v is string => !!v);
       if (recipients.length === 0) return res.json([]);
 
+      // Task #915 — eksponerer `textContent` slik at Kunde-Hub-tidslinjen kan
+      // re-poste fritekst-svar (subject/body) mot /reply når et support-svar
+      // har feilet. `htmlContent` utelates fortsatt for å holde payloaden
+      // kompakt — retry bygger nytt HTML-wrappet markup på serversiden.
       const logs = await db.select({
         id: communicationLogs.id,
         channel: communicationLogs.channel,
@@ -1790,6 +1808,7 @@ export function registerIntelligenceRoutes(app: Express) {
         recipientName: communicationLogs.recipientName,
         senderAddress: communicationLogs.senderAddress,
         subject: communicationLogs.subject,
+        textContent: communicationLogs.textContent,
         status: communicationLogs.status,
         errorMessage: communicationLogs.errorMessage,
         relatedEntityType: communicationLogs.relatedEntityType,

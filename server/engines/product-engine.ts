@@ -2,6 +2,7 @@ import { db } from "../db";
 import { products, productProfiles, productEconomics } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import type { InsertProduct, InsertProductProfile, ProductProfile, Product } from "@shared/schema";
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 
 type DbContext = typeof db;
 
@@ -16,6 +17,8 @@ export async function getProductById(id: string): Promise<Product | undefined> {
 
 export async function createProduct(data: InsertProduct): Promise<Product> {
   const [product] = await db.insert(products).values(data).returning();
+  // Task #1061 — nytt produkt kan dukke opp i storefront-listen.
+  invalidateStorefrontProductsCache();
   return product;
 }
 
@@ -24,6 +27,8 @@ export async function updateProduct(id: string, data: Partial<InsertProduct>): P
     .set({ ...data, updatedAt: new Date() })
     .where(eq(products.id, id))
     .returning();
+  // Task #1061 — navn/slug/beskrivelse/status endring må reflekteres i listen.
+  if (product) invalidateStorefrontProductsCache();
   return product;
 }
 

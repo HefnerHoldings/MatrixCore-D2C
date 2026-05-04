@@ -18,6 +18,9 @@ import {
 } from "../middleware/mcp-auth";
 import { createCheckout } from "../services/checkout-pipeline";
 import { resolveProvider } from "../services/payments/registry";
+import { VippsAdapter } from "../services/payments/vipps-adapter";
+import { StripeAdapter } from "../services/payments/stripe-adapter";
+import { payments } from "@shared/schema/payments";
 import { orders } from "@shared/schema/orders";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import { logAudit } from "../audit";
@@ -287,7 +290,7 @@ const TOOL_DEFS = [
   {
     name: "checkout",
     description:
-      "Finalize a cart and return a wallet-payment URL. The customer opens the URL on their phone to authenticate via Vipps / Apple Pay / Stripe Express. No card details are ever collected in the agent conversation.",
+      "Finalize a cart and start a wallet-payment flow. Returns a payment_url that is the actual Vipps deep link / Stripe Express Checkout URL — the customer one-taps on their phone (or scans the URL as a QR code) to approve. Pass `payment_method` to choose the wallet (`vipps` or `stripe`); omit it to auto-pick (Vipps first, Stripe fallback). After this call, poll `checkout_status` until the customer has approved.",
     requiredScope: "checkout.write" as const,
     inputSchema: {
       type: "object",
@@ -307,8 +310,26 @@ const TOOL_DEFS = [
           required: ["first_name", "last_name", "email", "phone", "address", "zip_code", "city"],
         },
         accept_terms: { type: "boolean", description: "Customer has accepted terms in the agent conversation." },
+        payment_method: {
+          type: "string",
+          enum: ["vipps", "stripe"],
+          description: "Optional. Wallet provider to use. Omit to auto-pick (Vipps preferred, Stripe Express fallback).",
+        },
       },
       required: ["cart_id", "customer", "accept_terms"],
+    },
+  },
+  {
+    name: "checkout_status",
+    description:
+      "Poll the live wallet-payment status for an order created with `checkout`. Calls Vipps ePayment / Stripe Checkout directly and returns the current state plus a refreshed payment_url so the agent can re-show the deep link / QR code if the customer needs it again. Recommended polling interval: 2 seconds, with up to 60 seconds total before giving up.",
+    requiredScope: "checkout.write" as const,
+    inputSchema: {
+      type: "object",
+      properties: {
+        order_id: { type: "string" },
+      },
+      required: ["order_id"],
     },
   },
 ] as const;
@@ -330,9 +351,19 @@ async function tool_search_catalog(client: McpClient, params: unknown): Promise<
     return { count: 0, products: [], note: "No products are whitelisted for this client. Ask the admin to allow products in the MCP-klienter panel." };
   }
   const like = `%${args.query.replace(/[%_]/g, "")}%`;
+  // Tenant-katalog-grense (Task #761): join mot front_products på
+  // client.frontId så vi kun returnerer produkter som ER eksponert på
+  // klientens front. Defense-in-depth selv om allowedProductIds normalt
+  // er ⊆ front_products (validert ved create/patch). Hvis admin senere
+  // fjerner et produkt fra fronten skal det forsvinne fra søk uavhengig
+  // av en stale allowlist.
   const rows = await db
     .select({ id: products.id, name: products.name, slug: products.slug, description: products.description, status: products.status })
     .from(products)
+    .innerJoin(frontProducts, and(
+      eq(frontProducts.productId, products.id),
+      eq(frontProducts.frontId, client.frontId),
+    ))
     .where(and(
       eq(products.status, "active"),
       inArray(products.id, allowed),
@@ -381,18 +412,30 @@ async function tool_get_product(client: McpClient, params: unknown): Promise<unk
     e.code = "forbidden";
     throw e;
   }
+  // Tenant-katalog-grense (Task #761): join mot front_products på
+  // client.frontId så vi 404-er for produkter som ikke er eksponert på
+  // klientens front, selv om allowlist-en skulle inneholde id-en. Skjul
+  // også forskjellen mellom "ikke på fronten" og "finnes ikke" — agenten
+  // skal ikke kunne probe katalogen via 404 vs forbidden.
   const [row] = await db
-    .select()
+    .select({
+      id: products.id,
+      slug: products.slug,
+      name: products.name,
+      description: products.description,
+      status: products.status,
+    })
     .from(products)
+    .innerJoin(frontProducts, and(
+      eq(frontProducts.productId, products.id),
+      eq(frontProducts.frontId, client.frontId),
+    ))
     .where(and(
       or(eq(products.id, args.id_or_slug), eq(products.slug, args.id_or_slug)),
       inArray(products.id, allowed),
     ))
     .limit(1);
   if (!row) {
-    // Skjul forskjellen mellom "ikke godkjent for denne tenanten" og
-    // "finnes ikke" — agenten skal ikke kunne probe katalogen via 404
-    // vs forbidden.
     const e: Error & { code?: string } = new Error("Product not found");
     e.code = "not_found";
     throw e;
@@ -556,6 +599,10 @@ async function tool_checkout(client: McpClient, params: unknown, req: Request): 
     cart_id: z.string().min(1).max(200),
     customer: customerSchema,
     accept_terms: z.boolean(),
+    // Task #760 — agenten kan eksplisitt velge "vipps" eller "stripe"
+    // (Stripe Express). Utelates feltet faller vi tilbake til auto-pick:
+    // Vipps først (primær for det norske markedet), så Stripe.
+    payment_method: z.enum(["vipps", "stripe"]).optional(),
   }).parse(params);
 
   if (!args.accept_terms) {
@@ -613,12 +660,16 @@ async function tool_checkout(client: McpClient, params: unknown, req: Request): 
     throw e;
   }
 
-  // Velg express-wallet for fronten — vi prøver Vipps først (primær
+  // Velg express-wallet for fronten. Når agenten har spesifisert
+  // `payment_method` bruker vi kun den (ingen fallback) slik at agenten
+  // får forutsigbar oppførsel og en klar feil hvis ønsket provider ikke
+  // er konfigurert. Uten eksplisitt valg prøver vi Vipps først (primær
   // for det norske markedet), så Stripe (Apple Pay / Google Pay via
-  // PaymentRequest). Den første som er konfigurert for fronten vinner.
-  // Hvis ingen er konfigurert, feiler vi før vi oppretter ordren slik
-  // at agenten kan be admin om å skru på en provider.
-  const walletCandidates = ["vipps", "stripe"] as const;
+  // Express Checkout). Hvis ingen er tilgjengelig feiler vi før ordren
+  // opprettes slik at admin kan skru på en provider.
+  const walletCandidates = args.payment_method
+    ? ([args.payment_method] as const)
+    : (["vipps", "stripe"] as const);
   let chosenProvider: "vipps" | "stripe" | null = null;
   let resolvedAdapter: Awaited<ReturnType<typeof resolveProvider>> | null = null;
   const providerErrors: Record<string, string> = {};
@@ -633,10 +684,12 @@ async function tool_checkout(client: McpClient, params: unknown, req: Request): 
   }
   if (!chosenProvider || !resolvedAdapter) {
     const e: Error & { code?: string; details?: unknown } = new Error(
-      "No express wallet provider is configured for this front. Ask an admin to enable Vipps or Stripe.",
+      args.payment_method
+        ? `Requested payment_method "${args.payment_method}" is not configured for this front.`
+        : "No express wallet provider is configured for this front. Ask an admin to enable Vipps or Stripe.",
     );
-    e.code = "no_wallet_configured";
-    e.details = { tried: walletCandidates, errors: providerErrors };
+    e.code = args.payment_method ? "payment_method_unavailable" : "no_wallet_configured";
+    e.details = { tried: [...walletCandidates], errors: providerErrors };
     throw e;
   }
 
@@ -739,8 +792,114 @@ async function tool_checkout(client: McpClient, params: unknown, req: Request): 
     payment_provider: chosenProvider,
     provider_session_id: session.providerCheckoutSessionId,
     payment_instructions:
-      `Open the payment_url on the customer's phone to authenticate via ${chosenProvider}. The order is held until payment completes.`,
+      chosenProvider === "vipps"
+        ? `Send the payment_url to the customer (deep link or QR code). On a phone they one-tap to open the Vipps app and approve. After sharing it, call \`checkout_status\` with order_id="${outcome.orderId}" every ~2 seconds (up to 60s) until status becomes "succeeded" or "failed".`
+        : `Send the payment_url to the customer to authenticate via Stripe Express Checkout (Apple Pay / Google Pay / card). After sharing it, call \`checkout_status\` with order_id="${outcome.orderId}" every ~2 seconds (up to 60s) until status becomes "succeeded" or "failed".`,
+    polling: {
+      tool: "checkout_status",
+      args: { order_id: outcome.orderId },
+      interval_ms: 2000,
+      max_duration_ms: 60_000,
+    },
     tracking_gate_status: outcome.trackingGateStatus,
+  };
+}
+
+/**
+ * Task #760 — `checkout_status` MCP-verktøy. Lar agenten polle Vipps
+ * ePayment / Stripe Checkout direkte for å se om kunden har godkjent
+ * betalingen i appen, uten å vente på at vår webhook kommer fram.
+ *
+ * Tenant-isolasjon: kun ordre tilhørende klientens egen front returneres;
+ * andre fronts gir `not_found` (vi skiller ikke "feil tenant" fra "finnes
+ * ikke" for å unngå probing).
+ */
+async function tool_checkout_status(client: McpClient, params: unknown, _req: Request): Promise<unknown> {
+  const args = z.object({
+    order_id: z.string().min(1).max(64),
+  }).parse(params);
+
+  // Slå opp ordren og verifiser at den hører til denne klientens front.
+  const [orderRow] = await db.select().from(orders).where(eq(orders.id, args.order_id)).limit(1);
+  if (!orderRow || orderRow.frontId !== client.frontId) {
+    const e: Error & { code?: string } = new Error("Order not found");
+    e.code = "not_found";
+    throw e;
+  }
+
+  // Hent siste payment-rad for ordren. MCP-flyten oppretter alltid én
+  // wallet-session per ordre, men vi ordrer på createdAt DESC for å være
+  // robust mot framtidige re-init.
+  const paymentRows = await db
+    .select()
+    .from(payments)
+    .where(eq(payments.orderId, args.order_id));
+  const paymentRow = paymentRows
+    .filter((p) => p.provider === "vipps" || p.provider === "stripe")
+    .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0))[0];
+  if (!paymentRow) {
+    return {
+      order_id: args.order_id,
+      status: "no_payment_initiated",
+      payment_provider: null,
+      payment_url: null,
+      message: "Order exists but no wallet payment session has been initiated. Re-run `checkout` with this cart.",
+    };
+  }
+
+  // Resolve adapter på nytt og spør live status.
+  let live: { state: string; status: string; redirectUrl: string | null } = {
+    state: "UNKNOWN",
+    status: paymentRow.status,
+    redirectUrl: (paymentRow.metadata as { redirectUrl?: string } | null)?.redirectUrl ?? null,
+  };
+  try {
+    if (paymentRow.provider === "vipps" && paymentRow.providerPaymentIntentId) {
+      const adapter = await resolveProvider(client.frontId, "vipps");
+      if (adapter instanceof VippsAdapter) {
+        const fresh = await adapter.getEpaymentStatus(paymentRow.providerPaymentIntentId);
+        live = { state: fresh.state, status: fresh.status, redirectUrl: fresh.redirectUrl ?? live.redirectUrl };
+      }
+    } else if (paymentRow.provider === "stripe" && paymentRow.providerCheckoutSessionId) {
+      const adapter = await resolveProvider(client.frontId, "stripe");
+      if (adapter instanceof StripeAdapter) {
+        const fresh = await adapter.getCheckoutSessionStatus(paymentRow.providerCheckoutSessionId);
+        live = { state: fresh.state, status: fresh.status, redirectUrl: fresh.redirectUrl ?? live.redirectUrl };
+      }
+    }
+  } catch (err) {
+    // Ikke kast — agenten skal kunne polle videre. Returner siste lagrede
+    // status og en `poll_error`-forklaring.
+    logger.warn("MCP", "checkout_status live fetch failed", {
+      orderId: args.order_id,
+      provider: paymentRow.provider,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return {
+      order_id: args.order_id,
+      payment_provider: paymentRow.provider,
+      status: paymentRow.status,
+      provider_state: "POLL_ERROR",
+      payment_url: live.redirectUrl,
+      poll_error: err instanceof Error ? err.message : String(err),
+      next_poll: { interval_ms: 5000, max_duration_ms: 60_000 },
+    };
+  }
+
+  const terminal = live.status === "succeeded" || live.status === "failed" || live.status === "cancelled";
+  return {
+    order_id: args.order_id,
+    payment_provider: paymentRow.provider,
+    status: live.status,
+    provider_state: live.state,
+    payment_url: live.redirectUrl,
+    is_terminal: terminal,
+    ...(terminal
+      ? { message: `Payment is ${live.status}; stop polling.` }
+      : {
+          message: "Payment still in progress. Keep polling at the suggested interval.",
+          next_poll: { interval_ms: 2000, max_duration_ms: 60_000 },
+        }),
   };
 }
 
@@ -772,6 +931,7 @@ const TOOL_HANDLERS: Record<string, (client: McpClient, params: unknown, req: Re
   add_to_cart: tool_add_to_cart,
   get_cart: tool_get_cart,
   checkout: tool_checkout,
+  checkout_status: tool_checkout_status,
 };
 
 async function handleRpc(rpc: JsonRpcRequest, req: Request): Promise<unknown> {
@@ -883,6 +1043,7 @@ export const __test_only = {
   tool_add_to_cart,
   tool_get_cart,
   tool_checkout,
+  tool_checkout_status,
   hasScope,
   TOOL_DEFS,
 };

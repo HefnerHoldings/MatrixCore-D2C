@@ -1,9 +1,10 @@
 import { useState, useMemo } from "react";
 import { useParams, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Loader2, Network, Sparkles } from "lucide-react";
+import { ArrowLeft, Loader2, Network, Sparkles, Send } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/admin-utils";
+import { CrossFrontPublishDialog, CrossFrontSyncIndicator } from "@/components/admin/CrossFrontPublishDialog";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { ToolsSidepanel, type HubOverrides } from "@/components/admin/article-hub/ToolsSidepanel";
 import {
@@ -74,6 +75,15 @@ export default function ArticleHub() {
   const [criticResult, setCriticResult] = useState<CriticResult | null>(null);
   const [variants, setVariants] = useState<Variant[]>([]);
   const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
+  const [crossFrontDialogOpen, setCrossFrontDialogOpen] = useState(false);
+
+  // Task #740 — fronter brukeren har skrivetilgang til (default + egen).
+  // Brukes både i CrossFrontSyncIndicator (front-navn-mapping) og når
+  // dialogen åpnes.
+  const { data: accessibleFronts } = useQuery<Array<{ id: string; name: string; slug: string; isDefault: boolean | null; isActive: boolean | null }>>({
+    queryKey: ["/api/admin/cross-front/fronts"],
+    queryFn: () => apiRequest("/api/admin/cross-front/fronts"),
+  });
 
   const { data: hub, isLoading, error } = useQuery<HubData>({
     queryKey: ["article-hub", articleId],
@@ -263,6 +273,14 @@ export default function ArticleHub() {
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setCrossFrontDialogOpen(true)}
+              className="shrink-0 inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 border border-stone-300 hover:border-stone-500 text-stone-800"
+              data-testid="button-open-cross-front-publish"
+              title="Publiser denne artikkelen til andre fronter samtidig"
+            >
+              <Send size={11} /> Publiser til flere fronter
+            </button>
             <div className="flex items-center gap-1 text-[10px] text-stone-600 px-2 py-1 border border-stone-200 bg-stone-50" data-testid="hub-cluster-controls">
               <Network size={11} className="text-stone-400" />
               <select
@@ -341,6 +359,7 @@ export default function ArticleHub() {
             <QualityDashboardTab
               articleClusterId={hub.cluster?.id ?? null}
               articleCategoryId={article.categoryId ?? null}
+              articleNoveltyReport={article.noveltyReport ?? null}
             />
           )}
           {activeTab === "ai-historie" && <AiHistoryTab logs={hub.auditLogs} />}
@@ -360,27 +379,52 @@ export default function ArticleHub() {
           )}
         </main>
 
-        <ToolsSidepanel
-          articleId={articleId}
-          hasPlanItem={!!hub.planItem}
-          defaults={hub.defaults}
-          effective={hub.effective}
-          initialOverrides={initialOverrides}
-          onGenerateVariants={() => variantsMutation.mutate()}
-          isGeneratingVariants={variantsMutation.isPending}
-          onRegenerate={() => regenerateMutation.mutate()}
-          isRegenerating={regenerateMutation.isPending}
-          criticResult={criticResult}
-          isCriticRunning={criticMutation.isPending}
-          onRunCritic={() => criticMutation.mutate()}
-          onAfterFix={() => {
-            queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
-            // Task #661 — fix-segment kan endre kvalitets-aggregatene.
-            queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
-            criticMutation.mutate();
-          }}
-        />
+        <div className="space-y-3">
+          {/* Task #740 — Cross-front-publisering: «Synket fra»-merke,
+              kopi-liste og re-push-knapp. */}
+          <CrossFrontSyncIndicator
+            entityType="article"
+            entityId={articleId}
+            currentFrontId={(article as { frontId?: string | null }).frontId ?? null}
+            fronts={accessibleFronts}
+            onOpenPublishDialog={() => setCrossFrontDialogOpen(true)}
+          />
+          <ToolsSidepanel
+            articleId={articleId}
+            hasPlanItem={!!hub.planItem}
+            defaults={hub.defaults}
+            effective={hub.effective}
+            initialOverrides={initialOverrides}
+            onGenerateVariants={() => variantsMutation.mutate()}
+            isGeneratingVariants={variantsMutation.isPending}
+            onRegenerate={() => regenerateMutation.mutate()}
+            isRegenerating={regenerateMutation.isPending}
+            criticResult={criticResult}
+            isCriticRunning={criticMutation.isPending}
+            onRunCritic={() => criticMutation.mutate()}
+            onAfterFix={() => {
+              queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+              // Task #661 — fix-segment kan endre kvalitets-aggregatene.
+              queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
+              criticMutation.mutate();
+            }}
+          />
+        </div>
       </div>
+
+      {/* Task #740 — modal for å velge målfronter + per-front overrides. */}
+      <CrossFrontPublishDialog
+        open={crossFrontDialogOpen}
+        onClose={() => setCrossFrontDialogOpen(false)}
+        entityType="article"
+        entityId={articleId}
+        currentFrontId={(article as { frontId?: string | null }).frontId ?? null}
+        defaults={{
+          title: article.title,
+          slug: article.slug,
+          featuredImageUrl: (article as { featuredImageUrl?: string | null }).featuredImageUrl ?? null,
+        }}
+      />
     </div>
   );
 }

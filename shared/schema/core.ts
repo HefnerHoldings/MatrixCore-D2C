@@ -115,12 +115,25 @@ export const articles = pgTable("articles", {
   // Task #637 — novelty + smart widget recommender
   noveltyReport: jsonb("novelty_report"),
   widgetSuggestions: jsonb("widget_suggestions"),
+  // Task #740 — Cross-front bulk-publishing.
+  // `frontId` knytter en artikkel til en spesifikk front. NULL = global
+  // (legacy / felles innhold). FK settes opp i migrasjonen for å unngå
+  // sirkulær import mellom core.ts og fronts.ts.
+  frontId: varchar("front_id"),
+  // `sourceArticleId` peker tilbake til original-artikkelen når dette er
+  // en kopi publisert til en annen front via «Publiser til flere fronter».
+  // NULL = original / standalone artikkel. Self-FK med ON DELETE SET NULL
+  // slik at sletting av kilden ikke etterlater dangling FK-er; kopiene
+  // lever videre uavhengig.
+  sourceArticleId: varchar("source_article_id"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),
   index("articles_published_at_idx").on(table.publishedAt),
   index("articles_pillar_idx").on(table.pillarArticleId),
   index("articles_cluster_role_idx").on(table.clusterRole),
+  index("articles_front_idx").on(table.frontId),
+  index("articles_source_article_idx").on(table.sourceArticleId),
 ]);
 
 export const insertArticleSchema = createInsertSchema(articles).omit({

@@ -75,6 +75,25 @@ else
   echo "No Vitest config found in $STOREFRONT_DIR, skipping frontend tests."
 fi
 
+# Task #812 — Klient/admin Vitest-suite. Egen config (vitest.config.client.ts)
+# fordi client-en bruker andre alias enn storefront-templatet. Kjøres alltid
+# slik at en feilende admin-test ikke maskerer en feilende storefront-test.
+CLIENT_VITEST_CONFIG="$REPO_ROOT/vitest.config.client.ts"
+if [ -f "$CLIENT_VITEST_CONFIG" ]; then
+  echo
+  echo "Running admin/client Vitest suite ($CLIENT_VITEST_CONFIG)"
+  echo
+  (cd "$REPO_ROOT" && npx vitest --config "$CLIENT_VITEST_CONFIG" run)
+  CLIENT_EXIT=$?
+  if [ "$CLIENT_EXIT" -ne 0 ]; then
+    OVERALL_EXIT=$CLIENT_EXIT
+    echo
+    echo "::: Admin/client tests FAILED (exit $CLIENT_EXIT)."
+  fi
+else
+  echo "No client Vitest config at $CLIENT_VITEST_CONFIG, skipping client tests."
+fi
+
 # Task #638 — Kontrakt-smoke for Hello-Front. Kjøres bare når serveren
 # faktisk er oppe (workflow `Start application` lytter på :5000), ellers
 # ville smoke-en alltid feile i en ren CI-kjøring. Vi pinger /api/health

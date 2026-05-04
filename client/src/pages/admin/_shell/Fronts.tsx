@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { LoadingPanel, ErrorBanner, describeError } from "./_states";
+import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_states";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { FrontUsageHistoryChart } from "@/components/admin/FrontUsageHistoryChart";
@@ -47,6 +47,14 @@ interface FrontFormState {
   hostAliases: string;            // komma-separert i UI
   primaryColor: string;
   logoUrl: string;
+  // Task #710 — Portal-shell-farger lagres på `brandingExtra` i jsonb.
+  // Tom streng = ikke satt (arver default-mørk i portal-bundlen).
+  portalBg: string;
+  portalCard: string;
+  portalCardDeep: string;
+  // Holder hele brandingExtra-objektet så vi ikke mister felt vi ikke
+  // kjenner til (f.eks. headingFont, fonts, faviconUrl) når vi lagrer.
+  brandingExtra: Record<string, unknown>;
   companyProfileId: string;       // "" = arv default
   trackingProfileId: string;
   emailSenderProfileId: string;
@@ -56,9 +64,18 @@ interface FrontFormState {
   isActive: boolean;
 }
 
+// Task #710 — Preset-paletter for portal-shell. Admin kan velge
+// "Mørk"/"Lys" med ett klikk eller skrive inn egne hex-verdier.
+const PORTAL_SHELL_PRESETS: Record<"dark" | "light", { bg: string; card: string; deep: string }> = {
+  dark:  { bg: "#0C0C0C", card: "#242424", deep: "#1A1A1A" },
+  light: { bg: "#F7F6F2", card: "#FFFFFF", deep: "#EFEDE7" },
+};
+
 const EMPTY_FORM: FrontFormState = {
   name: "", slug: "", domain: "", hostAliases: "",
   primaryColor: "#0891B2", logoUrl: "",
+  portalBg: "", portalCard: "", portalCardDeep: "",
+  brandingExtra: {},
   companyProfileId: "", trackingProfileId: "",
   emailSenderProfileId: "", smsSenderProfileId: "",
   allowedPaymentMethods: [],
@@ -66,7 +83,13 @@ const EMPTY_FORM: FrontFormState = {
   isActive: true,
 };
 
+function readHexFromExtra(extra: Record<string, unknown> | null, key: string): string {
+  const v = extra?.[key];
+  return typeof v === "string" ? v : "";
+}
+
 function frontToForm(f: FrontRow): FrontFormState {
+  const extra = (f.brandingExtra ?? {}) as Record<string, unknown>;
   return {
     name: f.name,
     slug: f.slug,
@@ -74,6 +97,10 @@ function frontToForm(f: FrontRow): FrontFormState {
     hostAliases: (f.hostAliases ?? []).join(", "),
     primaryColor: f.primaryColor ?? "#0891B2",
     logoUrl: f.logoUrl ?? "",
+    portalBg: readHexFromExtra(extra, "portalBg"),
+    portalCard: readHexFromExtra(extra, "portalCard"),
+    portalCardDeep: readHexFromExtra(extra, "portalCardDeep"),
+    brandingExtra: extra,
     companyProfileId: f.companyProfileId ?? "",
     trackingProfileId: f.trackingProfileId ?? "",
     emailSenderProfileId: f.emailSenderProfileId ?? "",
@@ -84,6 +111,28 @@ function frontToForm(f: FrontRow): FrontFormState {
   };
 }
 
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+function mergedBrandingExtra(form: FrontFormState): Record<string, unknown> {
+  // Behold alle ukjente brandingExtra-felt og oppdater bare shell-fargene
+  // basert på form-state. Tom streng eller ugyldig hex => fjern feltet
+  // slik at portalen faller tilbake til default-mørk.
+  const out: Record<string, unknown> = { ...(form.brandingExtra ?? {}) };
+  for (const [key, raw] of [
+    ["portalBg", form.portalBg],
+    ["portalCard", form.portalCard],
+    ["portalCardDeep", form.portalCardDeep],
+  ] as const) {
+    const trimmed = raw.trim();
+    if (trimmed && HEX_RE.test(trimmed)) {
+      out[key] = trimmed;
+    } else {
+      delete out[key];
+    }
+  }
+  return out;
+}
+
 function formToBody(form: FrontFormState) {
   return {
     name: form.name,
@@ -92,6 +141,7 @@ function formToBody(form: FrontFormState) {
     hostAliases: form.hostAliases.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
     primaryColor: form.primaryColor || null,
     logoUrl: form.logoUrl.trim() || null,
+    brandingExtra: mergedBrandingExtra(form),
     companyProfileId: form.companyProfileId || null,
     trackingProfileId: form.trackingProfileId || null,
     emailSenderProfileId: form.emailSenderProfileId || null,
@@ -244,9 +294,7 @@ export default function Fronts() {
       {fronts.data && (
         <Card title="Alle fronter" subtitle={`${fronts.data.length} totalt`}>
           {fronts.data.length === 0 ? (
-            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="state-empty-fronts">
-              Ingen fronter ennå. Klikk "+ Ny front" for å starte.
-            </div>
+            <AdminEmptyState />
           ) : (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
@@ -436,6 +484,75 @@ function FrontEditorModal(props: EditorProps) {
                   className="mt-1 w-full rounded border border-slate-200 px-2 py-1 text-sm" data-testid="input-front-logo" />
               </label>
             </div>
+
+            {/* Task #710 — Portal-shell-farger */}
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <div className="text-[12px] font-medium text-slate-700">Portal-shell</div>
+                  <div className="text-[11px] text-slate-500">Bakgrunns- og kort-farger i partner-portalen. La feltene stå tomme for å bruke default-mørk.</div>
+                </div>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({
+                      ...f,
+                      portalBg: PORTAL_SHELL_PRESETS.dark.bg,
+                      portalCard: PORTAL_SHELL_PRESETS.dark.card,
+                      portalCardDeep: PORTAL_SHELL_PRESETS.dark.deep,
+                    }))}
+                    className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                    data-testid="btn-shell-preset-dark"
+                  >
+                    Mørk
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({
+                      ...f,
+                      portalBg: PORTAL_SHELL_PRESETS.light.bg,
+                      portalCard: PORTAL_SHELL_PRESETS.light.card,
+                      portalCardDeep: PORTAL_SHELL_PRESETS.light.deep,
+                    }))}
+                    className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                    data-testid="btn-shell-preset-light"
+                  >
+                    Lys
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, portalBg: "", portalCard: "", portalCardDeep: "" }))}
+                    className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                    data-testid="btn-shell-preset-clear"
+                  >
+                    Tøm
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <ShellColorField
+                  label="Bakgrunn"
+                  value={form.portalBg}
+                  onChange={(v) => setForm((f) => ({ ...f, portalBg: v }))}
+                  placeholder="#0C0C0C"
+                  testId="input-shell-bg"
+                />
+                <ShellColorField
+                  label="Kort"
+                  value={form.portalCard}
+                  onChange={(v) => setForm((f) => ({ ...f, portalCard: v }))}
+                  placeholder="#242424"
+                  testId="input-shell-card"
+                />
+                <ShellColorField
+                  label="Kort (dyp)"
+                  value={form.portalCardDeep}
+                  onChange={(v) => setForm((f) => ({ ...f, portalCardDeep: v }))}
+                  placeholder="#1A1A1A"
+                  testId="input-shell-card-deep"
+                />
+              </div>
+            </div>
           </section>
 
           {/* ----- Profil-bindinger ----- */}
@@ -520,6 +637,47 @@ function FrontEditorModal(props: EditorProps) {
         </form>
       </div>
     </div>
+  );
+}
+
+// Task #710 — Hex-input m/ farge-picker for portal-shell. Tom verdi
+// betyr "ikke satt" — portalen faller tilbake til default-mørk i runtime.
+function ShellColorField(props: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  testId: string;
+}) {
+  const valid = !props.value || HEX_RE.test(props.value);
+  // Color-input krever et gyldig hex; bruk placeholderen som "neutral"
+  // visning når feltet er tomt så vi ikke pusher en falsk verdi inn.
+  const swatch = props.value && valid ? props.value : props.placeholder;
+  return (
+    <label className="text-[11px] text-slate-600 block">
+      {props.label}
+      <div className="flex items-center gap-2 mt-1">
+        <input
+          type="color"
+          value={swatch}
+          onChange={(e) => props.onChange(e.target.value)}
+          className="h-9 w-12 rounded border border-slate-200 shrink-0"
+          data-testid={`${props.testId}-picker`}
+          aria-label={`${props.label} — fargevelger`}
+        />
+        <input
+          type="text"
+          value={props.value}
+          onChange={(e) => props.onChange(e.target.value)}
+          placeholder={props.placeholder}
+          className={`flex-1 rounded border px-2 py-1 text-sm font-mono ${valid ? "border-slate-200" : "border-red-300 text-red-700"}`}
+          data-testid={props.testId}
+        />
+      </div>
+      {!valid && (
+        <div className="text-[10px] text-red-600 mt-1">Forventer hex på formen #RRGGBB</div>
+      )}
+    </label>
   );
 }
 

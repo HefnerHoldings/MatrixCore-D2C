@@ -1,0 +1,293 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Card } from "./ui";
+import {
+  api,
+  type AvailableConnector,
+  type InboxItem,
+  type InstalledConnector,
+  type MappingHealthRow,
+  type SecretSummary,
+  type WebhookMapping,
+} from "./types";
+import { formatJson } from "./formatters";
+import { ConfigFieldInput } from "./ConfigFieldInput";
+import { MappingEditor } from "./MappingEditor";
+
+export function ConnectorDetail({ connector, schema }: { connector: InstalledConnector; schema: AvailableConnector }) {
+  const qc = useQueryClient();
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [configDraft, setConfigDraft] = useState<Record<string, unknown>>(connector.config);
+  const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
+  // Task #511 — utvidet inbox-rad viser rå JSON-payload + headers, og en
+  // copy-knapp slik at admin kan diagnostisere webhook-feil uten å gå via
+  // databasen.
+  const [expandedInboxId, setExpandedInboxId] = useState<string | null>(null);
+  const [inboxCopyState, setInboxCopyState] = useState<Record<string, "copied" | "error">>({});
+
+  async function copyInboxPayload(item: InboxItem) {
+    const text = formatJson(item.rawPayload);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setInboxCopyState((s) => ({ ...s, [item.id]: "copied" }));
+    } catch {
+      setInboxCopyState((s) => ({ ...s, [item.id]: "error" }));
+    }
+    window.setTimeout(() => {
+      setInboxCopyState((s) => {
+        const next = { ...s };
+        delete next[item.id];
+        return next;
+      });
+    }, 1500);
+  }
+
+  const secretsQ = useQuery<{ secrets: SecretSummary[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/secrets`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/secrets`),
+  });
+  const mappingsQ = useQuery<{ mappings: WebhookMapping[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/mappings`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/mappings`),
+  });
+  const mappingHealthQ = useQuery<{ totalInbox: number; health: MappingHealthRow[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/mappings/health`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/mappings/health`),
+    // Drift-tall — refresh hvert 30s slik at admin ser nye webhooks "live".
+    refetchInterval: 30_000,
+  });
+  const inboxQ = useQuery<{ inbox: InboxItem[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/inbox`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/inbox`),
+  });
+
+  const saveConfigM = useMutation({
+    mutationFn: () => api(`/api/admin/connectors/${connector.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ config: configDraft }),
+    }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] }),
+  });
+
+  const saveSecretM = useMutation({
+    mutationFn: ({ key, value }: { key: string; value: string }) =>
+      api(`/api/admin/connectors/${connector.id}/secrets/${encodeURIComponent(key)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ value }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connector.id}/secrets`] }),
+  });
+
+  const testM = useMutation({
+    mutationFn: () => api<{ ok: boolean; message: string }>(`/api/admin/connectors/${connector.id}/test`, { method: "POST" }),
+    onSuccess: (r) => { setTestResult(r); qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] }); },
+    onError: () => setTestResult({ ok: false, message: "Test feilet (uventet)" }),
+  });
+
+  const uninstallM = useMutation({
+    mutationFn: () => api(`/api/admin/connectors/${connector.id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] }),
+  });
+
+  return (
+    <Card title={`Detaljer · ${connector.displayName ?? connector.provider}`}>
+      <div style={{ display: "grid", gap: 12 }} data-testid={`detail-connector-${connector.id}`}>
+        {/* Konfig-form */}
+        <div>
+          <h4 style={{ margin: "0 0 8px" }}>Konfig</h4>
+          {schema.requiredConfigFields.filter((f) => !f.isSecret).map((f) => (
+            <ConfigFieldInput
+              key={f.key}
+              field={f}
+              value={configDraft[f.key]}
+              onChange={(v) => setConfigDraft((d) => ({ ...d, [f.key]: v }))}
+            />
+          ))}
+          <button
+            data-testid="button-save-config"
+            onClick={() => saveConfigM.mutate()}
+            disabled={saveConfigM.isPending}
+            style={{ marginTop: 8, padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
+          >Lagre konfig</button>
+        </div>
+
+        {/* Secrets */}
+        <div>
+          <h4 style={{ margin: "0 0 8px" }}>Hemmeligheter (krypteres)</h4>
+          {schema.requiredConfigFields.filter((f) => f.isSecret).map((f) => {
+            const existing = secretsQ.data?.secrets.find((s) => s.key === f.key);
+            return (
+              <div key={f.key} style={{ display: "grid", gridTemplateColumns: "200px 1fr auto", gap: 8, alignItems: "center", marginBottom: 6 }}>
+                <label>{f.label}</label>
+                <input
+                  type="password"
+                  data-testid={`input-secret-${f.key}`}
+                  placeholder={existing ? existing.preview : "skriv inn ny verdi"}
+                  value={secretDrafts[f.key] ?? ""}
+                  onChange={(e) => setSecretDrafts((d) => ({ ...d, [f.key]: e.target.value }))}
+                  style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4 }}
+                />
+                <button
+                  data-testid={`button-save-secret-${f.key}`}
+                  onClick={() => {
+                    const v = secretDrafts[f.key];
+                    if (v) saveSecretM.mutate({ key: f.key, value: v }, { onSuccess: () => setSecretDrafts((d) => ({ ...d, [f.key]: "" })) });
+                  }}
+                  style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
+                >Lagre</button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Test + uninstall */}
+        <div style={{ display: "flex", gap: 8 }}>
+          {schema.supportsTest ? (
+            <button
+              data-testid="button-test-connection"
+              onClick={() => testM.mutate()}
+              disabled={testM.isPending}
+              style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
+            >Test tilkobling</button>
+          ) : null}
+          <button
+            data-testid="button-uninstall"
+            onClick={() => { if (confirm("Avinstaller denne connectoren?")) uninstallM.mutate(); }}
+            style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #5e2d2d", background: "#3a1414", color: "#eecdcd" }}
+          >Avinstaller</button>
+          {testResult ? (
+            <span data-testid="text-test-result" style={{ color: testResult.ok ? "#7be07b" : "#ef9c9c" }}>
+              {testResult.ok ? "✓" : "✗"} {testResult.message}
+            </span>
+          ) : null}
+        </div>
+
+        {/* Mapping-editor (kun for connectors med webhooks) */}
+        {schema.supportsWebhooks ? (
+          <MappingEditor
+            connectorId={connector.id}
+            mappings={mappingsQ.data?.mappings ?? []}
+            health={mappingHealthQ.data?.health ?? []}
+            totalInbox={mappingHealthQ.data?.totalInbox ?? 0}
+            inbox={inboxQ.data?.inbox ?? []}
+          />
+        ) : null}
+
+        {/* Inbox */}
+        {schema.supportsWebhooks ? (
+          <div>
+            <h4 style={{ margin: "0 0 8px" }}>Webhook-innboks (siste 100)</h4>
+            <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
+              {(inboxQ.data?.inbox ?? []).map((it) => {
+                const isExpanded = expandedInboxId === it.id;
+                const copyState = inboxCopyState[it.id];
+                const hasHeaders = it.rawHeaders && Object.keys(it.rawHeaders).length > 0;
+                return (
+                  <div key={it.id} data-testid={`row-inbox-${it.id}`} style={{ background: "#0e1620", borderRadius: 4 }}>
+                    <div style={{ display: "flex", gap: 12, padding: 6, alignItems: "center" }}>
+                      <button
+                        type="button"
+                        data-testid={`button-inbox-toggle-${it.id}`}
+                        onClick={() => setExpandedInboxId(isExpanded ? null : it.id)}
+                        title={isExpanded ? "Skjul detaljer" : "Vis detaljer"}
+                        style={{
+                          width: 22, height: 22, padding: 0,
+                          border: "1px solid #2d4a5e", background: "#0a1218",
+                          color: "#cde3ee", borderRadius: 3, cursor: "pointer",
+                          fontSize: 11, lineHeight: "20px", textAlign: "center",
+                        }}
+                      >{isExpanded ? "▾" : "▸"}</button>
+                      <span style={{ width: 90 }}>{it.status}</span>
+                      <span style={{ width: 200, opacity: 0.8 }}>{it.eventType ?? "—"}</span>
+                      <span style={{ flex: 1, opacity: 0.6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.lastError ?? undefined}>{it.lastError ?? ""}</span>
+                      <span>retries: {it.retries}</span>
+                    </div>
+                    {isExpanded ? (
+                      <div
+                        data-testid={`detail-inbox-${it.id}`}
+                        style={{ padding: "8px 8px 12px", display: "grid", gap: 8, borderTop: "1px solid #1f2d3d" }}
+                      >
+                        {it.lastError ? (
+                          <div>
+                            <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>Feilmelding</div>
+                            <pre
+                              data-testid={`pre-inbox-error-${it.id}`}
+                              style={{
+                                margin: 0, padding: 8, background: "#1a0e0e", border: "1px solid #3a1414",
+                                color: "#eecdcd", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
+                                maxHeight: 160, overflow: "auto",
+                              }}
+                            >{it.lastError}</pre>
+                          </div>
+                        ) : null}
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
+                            <div style={{ fontSize: 11, opacity: 0.6 }}>
+                              Rå payload {it.externalEventId ? `(external_event_id: ${it.externalEventId})` : ""}
+                            </div>
+                            <button
+                              type="button"
+                              data-testid={`button-copy-inbox-payload-${it.id}`}
+                              onClick={() => copyInboxPayload(it)}
+                              disabled={it.rawPayload === undefined || it.rawPayload === null}
+                              style={{
+                                padding: "3px 8px", border: "1px solid #2d4a5e",
+                                background: copyState === "copied" ? "#143a14" : copyState === "error" ? "#3a1414" : "#143047",
+                                color: "#cde3ee", borderRadius: 3, fontSize: 11, cursor: "pointer",
+                              }}
+                            >
+                              {copyState === "copied" ? "Kopiert ✓" : copyState === "error" ? "Feil ✗" : "Kopier payload"}
+                            </button>
+                          </div>
+                          <pre
+                            data-testid={`pre-inbox-payload-${it.id}`}
+                            style={{
+                              margin: 0, padding: 8, background: "#0a1218", border: "1px solid #1f2d3d",
+                              color: "#cde3ee", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
+                              maxHeight: 320, overflow: "auto", fontFamily: "monospace",
+                            }}
+                          >{formatJson(it.rawPayload)}</pre>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>Headers</div>
+                          {hasHeaders ? (
+                            <pre
+                              data-testid={`pre-inbox-headers-${it.id}`}
+                              style={{
+                                margin: 0, padding: 8, background: "#0a1218", border: "1px solid #1f2d3d",
+                                color: "#cde3ee", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
+                                maxHeight: 160, overflow: "auto", fontFamily: "monospace",
+                              }}
+                            >{formatJson(it.rawHeaders)}</pre>
+                          ) : (
+                            <span data-testid={`text-inbox-headers-empty-${it.id}`} style={{ fontSize: 11, opacity: 0.5 }}>
+                              Ingen headers lagret for denne hendelsen.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {(inboxQ.data?.inbox ?? []).length === 0 ? <span style={{ opacity: 0.6 }}>Ingen mottatte events ennå.</span> : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  );
+}

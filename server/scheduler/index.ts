@@ -334,6 +334,11 @@ async function runHourlyTasks(): Promise<void> {
     // den hver time er trygt og garanterer at vi treffer vinduet uten å
     // være avhengig av når runDailyTasks (UTC-basert) faktisk kjører.
     const { processDailyNightReport } = await import("./daily-night-report");
+    // Task #735 — egen lavt-lager-rapport pr. front, splittet ut fra
+    // natt-rapporten slik at hver partner-front får sine egne SKU-er
+    // (med fallback til default-fronten for warehouses uten front_id).
+    // No-op'er utenfor 06:xx Oslo, samme vindu som natt-rapporten.
+    const { processLowStockReport } = await import("./low-stock-report");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -344,9 +349,10 @@ async function runHourlyTasks(): Promise<void> {
       runAiPulsePrewarm(),
       processDailyNightReport(),
       processEcbRateRefresh(),
+      processLowStockReport(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

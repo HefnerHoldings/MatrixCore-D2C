@@ -22,3 +22,4 @@ export * from "./schema/mcp";
 export * from "./schema/i18n";
 export * from "./schema/live-shopping";
 export * from "./schema/ai-prompts";
+export * from "./schema/store-import";

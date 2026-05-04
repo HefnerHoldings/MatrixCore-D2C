@@ -314,6 +314,68 @@ router.get("/voice-config", requireAdmin, async (_req, res) => {
   }
 });
 
+// Task #624 — Vis siste Kaptein-svar produsert med gjeldende AI-stemme-overstyringer.
+//
+// Returnerer de siste 5 assistant-svarene fra alle Kaptein-sesjoner (sesjoner
+// som starter med "kaptein-"), sammen med tilhørende bruker-prompt slik at
+// admin kan se hva systemet faktisk svarer med dagens overstyringer. Brukes
+// av AI-stemme-flata for å gjøre koblingen mellom konfig og output konkret.
+router.get("/recent-responses", requireAdmin, async (_req, res) => {
+  try {
+    const rows = (await db.execute(sql`
+      WITH recent_assistant AS (
+        SELECT id, session_id, content, active_tab, created_at
+        FROM ai_conversations
+        WHERE role = 'assistant'
+          AND session_id LIKE 'kaptein-%'
+          AND content IS NOT NULL
+          AND length(trim(content)) > 0
+        ORDER BY created_at DESC
+        LIMIT 5
+      )
+      SELECT
+        ra.id,
+        ra.session_id,
+        ra.content AS assistant_content,
+        ra.active_tab,
+        ra.created_at,
+        (
+          SELECT u.content
+          FROM ai_conversations u
+          WHERE u.session_id = ra.session_id
+            AND u.role = 'user'
+            AND u.created_at < ra.created_at
+          ORDER BY u.created_at DESC
+          LIMIT 1
+        ) AS user_prompt
+      FROM recent_assistant ra
+      ORDER BY ra.created_at DESC
+    `)).rows as Array<{
+      id: number;
+      session_id: string;
+      assistant_content: string;
+      active_tab: string | null;
+      created_at: string;
+      user_prompt: string | null;
+    }>;
+
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        sessionId: r.session_id,
+        userPrompt: r.user_prompt,
+        assistantResponse: r.assistant_content,
+        activeTab: r.active_tab,
+        createdAt: r.created_at,
+      })),
+    );
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    logger.error("Kaptein recent-responses error", msg);
+    res.status(500).json({ error: "Feil ved henting av siste Kaptein-svar" });
+  }
+});
+
 router.put("/voice-config", requireAdmin, async (req, res) => {
   try {
     const parsed = kapteinVoiceOverrideSchema.safeParse(req.body);

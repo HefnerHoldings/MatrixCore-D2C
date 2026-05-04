@@ -480,7 +480,11 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "invoice_issued",
     name: "Faktura utstedt",
     subject: "Faktura {{invoiceNumber}} — Royal Tan",
-    variables: ["firstName", "invoiceNumber", "invoiceTotal", "dueDate", "kid", "accountNumber", "minSideUrl"],
+    // Task #935 — `invoiceTotalFormatted` rendrer beløpet i ordrens
+    // displayCurrency med NOK i parens (samme mønster som
+    // order_confirmation). Beholder `invoiceTotal` for bakoverkompat
+    // med admin-tilpassede maler som fortsatt har «kr {{invoiceTotal}}».
+    variables: ["firstName", "invoiceNumber", "invoiceTotal", "invoiceTotalFormatted", "dueDate", "kid", "accountNumber", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
@@ -489,7 +493,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
     <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;color:#333">
       <tr><td style="padding:4px 0;color:#888">Fakturanummer</td><td style="padding:4px 0;text-align:right"><strong>{{invoiceNumber}}</strong></td></tr>
-      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>kr {{invoiceTotal}}</strong></td></tr>
+      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>{{invoiceTotalFormatted}}</strong></td></tr>
       <tr><td style="padding:4px 0;color:#888">Forfall</td><td style="padding:4px 0;text-align:right">{{dueDate}}</td></tr>
       <tr><td style="padding:4px 0;color:#888">KID</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{kid}}</td></tr>
       <tr><td style="padding:4px 0;color:#888">Kontonummer</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{accountNumber}}</td></tr>
@@ -525,12 +529,15 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "withdrawal_approved",
     name: "Angrerett godkjent",
     subject: "Din angremelding er godkjent — Royal Tan",
-    variables: ["firstName", "orderNumber", "refundAmount", "minSideUrl"],
+    // Task #935 — `refundAmountFormatted` rendrer beløpet i ordrens
+    // displayCurrency med NOK i parens. `refundAmount` beholdes for
+    // bakoverkompat med admin-redigerte maler.
+    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
     Din angremelding for ordre <strong>{{orderNumber}}</strong> er godkjent.
-    Vi refunderer <strong>kr {{refundAmount}}</strong> til samme betalingsmiddel du brukte ved kjøp.
+    Vi refunderer <strong>{{refundAmountFormatted}}</strong> til samme betalingsmiddel du brukte ved kjøp.
     Refusjonen kan ta 3–10 virkedager før den er synlig på kontoen din, avhengig av bank.
   </p>
   <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du finner saken på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
@@ -557,7 +564,10 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "refund_receipt",
     name: "Refusjons-kvittering",
     subject: "Refusjon utført — Royal Tan",
-    variables: ["firstName", "orderNumber", "refundAmount", "refundReference", "minSideUrl"],
+    // Task #935 — `refundAmountFormatted` rendrer beløpet i ordrens
+    // displayCurrency med NOK i parens. `refundAmount` beholdes for
+    // bakoverkompat med admin-redigerte maler.
+    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "refundReference", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
@@ -565,7 +575,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   </p>
   <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
     <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;color:#333">
-      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>kr {{refundAmount}}</strong></td></tr>
+      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>{{refundAmountFormatted}}</strong></td></tr>
       <tr><td style="padding:4px 0;color:#888">Referanse</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{refundReference}}</td></tr>
     </table>
   </div>
@@ -921,6 +931,85 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
+// Task #631 — proaktive sporings-varsler. Sendes når carrier-event
+// `out_for_delivery` registreres på en utgående shipment. Idempotent
+// via UNIQUE INDEX (related_order_id, kind) i email_outbox.
+DEFAULT_TEMPLATES.push({
+  type: "shipment_out_for_delivery",
+  name: "Pakken er ute for levering",
+  subject: "Pakken din er ute for levering i dag — Royal Tan",
+  variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "supportEmail", "minSideUrl"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Gode nyheter — pakken din for ordre <strong>{{orderNumber}}</strong> er ute for levering i dag.
+    Sørg gjerne for at noen er tilgjengelig på leveringsadressen.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 6px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Sporing</p>
+    <p style="color:#1C1C1C;margin:0 0 4px;font-size:14px"><strong>Ordre {{orderNumber}}</strong></p>
+    <p style="color:#666;margin:0 0 10px;font-size:13px">{{carrierName}} · {{trackingNumber}}</p>
+    <p style="margin:0"><a href="{{trackingUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:10px 20px;border-radius:6px;text-decoration:none;font-size:13px;letter-spacing:0.05em">Følg pakken live</a></p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du finner alltid status på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>. Spørsmål? Kontakt <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+});
+
+// Task #631 — bekreftelse når carrier rapporterer at pakken er
+// levert. Reduserer "hvor er pakken min?"-henvendelser fordi kunden
+// får aktiv beskjed i stedet for å måtte sjekke selv.
+DEFAULT_TEMPLATES.push({
+  type: "shipment_delivered",
+  name: "Pakken er levert",
+  subject: "Pakken din er levert — Royal Tan",
+  variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "supportEmail", "minSideUrl"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Pakken din for ordre <strong>{{orderNumber}}</strong> er levert. Vi håper du blir fornøyd med Royal Tan!
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 6px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Leveransedetaljer</p>
+    <p style="color:#1C1C1C;margin:0 0 4px;font-size:14px"><strong>Ordre {{orderNumber}}</strong></p>
+    <p style="color:#666;margin:0 0 10px;font-size:13px">{{carrierName}} · {{trackingNumber}}</p>
+    <p style="margin:0"><a href="{{trackingUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:10px 20px;border-radius:6px;text-decoration:none;font-size:13px;letter-spacing:0.05em">Se leveringsbevis</a></p>
+  </div>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#1C1C1C;margin:0 0 4px;font-size:13px;font-weight:600">Mangler du pakken?</p>
+    <p style="color:#666;margin:0;font-size:12px;line-height:1.6">
+      Hvis du ikke har mottatt pakken, sjekk først med naboer og leveringssted. Får du den fortsatt ikke til rette,
+      ta kontakt med oss på <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a> innen 7 dager.
+    </p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du finner ordren på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+});
+
+// Task #631 — bekreftelse til kunden når retur-pakken er ankommet
+// lager. Setter forventning om at refusjon vil bli behandlet.
+DEFAULT_TEMPLATES.push({
+  type: "withdrawal_returned_at_warehouse",
+  name: "Returpakken er mottatt på lager",
+  subject: "Vi har mottatt returen din — Royal Tan",
+  variables: ["firstName", "orderNumber", "supportEmail", "minSideUrl"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Returpakken din for ordre <strong>{{orderNumber}}</strong> er nå ankommet vårt lager.
+    Vi går gjennom innholdet og behandler refusjonen — du får en ny e-post så snart pengene er på vei tilbake.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#1C1C1C;margin:0 0 6px;font-size:13px;font-weight:600">Hva skjer nå?</p>
+    <ol style="color:#666;font-size:12px;line-height:1.7;margin:0;padding-left:18px">
+      <li>Vi kontrollerer returen mot din angremelding (1–2 virkedager).</li>
+      <li>Refusjonen sendes til samme betalingsmiddel du brukte ved kjøp.</li>
+      <li>Du får en bekreftelse på e-post når refusjonen er gjennomført.</li>
+    </ol>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du følger saken på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>. Spørsmål? Kontakt <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+});
+
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
   return DEFAULT_TEMPLATES.find(t => t.type === type);
 }
@@ -957,11 +1046,14 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   shipping_confirmation: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", withdrawalDeadline: "13. mai 2026", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   shipping_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   return_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-RET-123", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-RET-123", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://betakaroten.plus/min-side" },
-  withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", minSideUrl: "https://betakaroten.plus/min-side" },
+  withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
-  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
+  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
   reorder_invitation: { firstName: "Ola", intervalDays: "28", reorderUrl: "https://betakaroten.plus/rebestill/abc123def456" },
   replenishment_prediction: { firstName: "Ola", productName: "Royal Tan 60 kapsler", daysUntilRunout: "7", prefillUrl: "https://betakaroten.plus/forhandsfyll/abc123def456" },
+  shipment_out_for_delivery: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  shipment_delivered: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
 };

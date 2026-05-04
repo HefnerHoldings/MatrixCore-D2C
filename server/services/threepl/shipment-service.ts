@@ -19,12 +19,39 @@ import { logger } from "../../logger";
 import { issueInvoice } from "../billing/invoice-service";
 import { signedArchiveUrl } from "../billing/archive";
 import { sendOrderEmail } from "../email/dispatcher";
+import { buildSingleAmountVar } from "../../email";
 import { generateWithdrawalFormPdf } from "../email/withdrawal-pdf";
 import { resolveFrontById, resolveDefaultFront } from "../front-resolver";
 import { customers, termsVersions } from "@shared/schema";
 import { desc } from "drizzle-orm";
 
 const TAG = "ShipmentService";
+
+/**
+ * Task #631 — fellesnavn for carrier-rendring i kunde-e-poster.
+ * Faller tilbake til "Posten" når carrier er ukjent slik at malene
+ * alltid har en lesbar verdi.
+ */
+export function carrierDisplayName(carrier: string | null | undefined): string {
+  const c = (carrier ?? "").toLowerCase();
+  if (c.includes("postnord")) return "PostNord";
+  if (c.includes("posten")) return "Posten";
+  if (c.includes("bring")) return "Bring";
+  if (c.includes("helthjem")) return "Helthjem";
+  return carrier && carrier.length > 0 ? carrier : "Posten";
+}
+
+/**
+ * Task #631 — bygg en kunde-vennlig sporings-URL basert på carrier.
+ * PostNord/Posten deler tracking-side; Bring har egen.
+ */
+export function buildTrackingUrl(carrier: string | null | undefined, trackingNumber: string): string {
+  const c = (carrier ?? "").toLowerCase();
+  if (c.includes("posten") || c.includes("postnord")) {
+    return `https://sporing.posten.no/sporing?KOLLINUMMER=${encodeURIComponent(trackingNumber)}`;
+  }
+  return `https://tracking.bring.no/tracking/${encodeURIComponent(trackingNumber)}`;
+}
 
 /**
  * Task #615 — deterministisk fingerprint for tracking-events som
@@ -204,11 +231,18 @@ export async function markShipped(args: MarkShippedArgs): Promise<Shipment> {
   const [order] = await db.select().from(orders).where(eq(orders.id, ship.orderId));
   let invoicePdfPath: string | null = null;
   let invoiceNumber: string | null = null;
+  // Task #935 — beholder hele invoice-raden + KID slik at invoice_issued
+  // kan rendre {{invoiceTotalFormatted}}, {{dueDate}} og {{kid}}
+  // (variablene var deklarert i malen men ble ikke fylt inn før).
+  let issuedInvoice: typeof invoices.$inferSelect | null = null;
+  let issuedKid: string | null = null;
   if (order && order.deliveryMethod === "email") {
     try {
       const result = await issueInvoice(order.id);
       invoicePdfPath = result.pdfPath || null;
       invoiceNumber = result.invoiceNumber || null;
+      issuedInvoice = result.invoice ?? null;
+      issuedKid = result.kid ?? null;
     } catch (err: unknown) {
       logger.error(TAG, "Invoice issuance on shipped failed", { orderId: order.id, error: String(err) });
     }
@@ -286,6 +320,39 @@ export async function markShipped(args: MarkShippedArgs): Promise<Shipment> {
       // Hvis e-postlevering, send egen invoice_issued-mail i tillegg
       // (uavhengig kind = idempotent egen rad).
       if (order.deliveryMethod === "email" && invoicePdfPath) {
+        // Task #935 — bygg valuta-aware `invoiceTotalFormatted`,
+        // formater dueDate på nb-NO og fyll {{kid}} fra issueInvoice.
+        // Faktura-amount er i øre (minor units) og bokført i NOK; vi
+        // viser den i ordrens displayCurrency med NOK i parens.
+        const invoiceCurrency = issuedInvoice?.currency ?? "NOK";
+        const displayCcy = order.displayCurrency ?? null;
+        const displayLocale = order.displayLocale ?? "nb-NO";
+        const amountMinor = issuedInvoice?.amount ?? 0;
+        let invoiceTotalFormatted = "";
+        let invoiceTotalLegacy = "";
+        try {
+          invoiceTotalFormatted = await buildSingleAmountVar({
+            amountMinor,
+            orderCurrency: invoiceCurrency,
+            displayCurrency: displayCcy,
+            locale: displayLocale,
+          });
+          invoiceTotalLegacy = (amountMinor / 100).toLocaleString("nb-NO", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+        } catch (err: unknown) {
+          logger.warn(TAG, "invoiceTotalFormatted build failed", { orderId: order.id, error: String(err) });
+          invoiceTotalLegacy = (amountMinor / 100).toLocaleString("nb-NO", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+          invoiceTotalFormatted = `kr ${invoiceTotalLegacy}`;
+        }
+        const dueDateLabel = issuedInvoice?.dueAt
+          ? new Date(issuedInvoice.dueAt).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" })
+          : "";
+
         await sendOrderEmail({
           kind: "invoice_issued",
           orderId: order.id,
@@ -296,6 +363,10 @@ export async function markShipped(args: MarkShippedArgs): Promise<Shipment> {
           }],
           variables: {
             invoiceNumber: invoiceNumber ?? "",
+            invoiceTotal: invoiceTotalLegacy,
+            invoiceTotalFormatted,
+            dueDate: dueDateLabel,
+            kid: issuedKid ?? "",
             accountNumber: ctx?.company?.bankAccount ?? "",
           },
         });
@@ -401,9 +472,10 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
   // Persister normaliserte events (best-effort — feiler vi her må vi
   // ikke rulle tilbake JSONB-oppdateringen, og dedup-uniqueIndex tar
   // race-conditions hvis to pollere kjører samtidig).
+  let persistedNewTypes = new Set<string>();
   if (newEvents.length > 0) {
     try {
-      await db.insert(shipmentTrackingEvents).values(newEvents.map((ev) => ({
+      const inserted = await db.insert(shipmentTrackingEvents).values(newEvents.map((ev) => ({
         subjectType: "shipment",
         subjectId: ship.id,
         carrier,
@@ -414,9 +486,51 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
         description: ev.description ?? null,
         rawId: ev.rawId,
         raw: ev.raw ?? null,
-      }))).onConflictDoNothing();
+      }))).onConflictDoNothing().returning({ type: shipmentTrackingEvents.type });
+      // Bruk DB-bekreftede inserts som sannhet for hva som er "nytt" —
+      // unngår at en JSONB-only ny event (uten DB-insert pga. race med
+      // annen poller) trigger duplikate varsler.
+      persistedNewTypes = new Set(inserted.map((r) => r.type));
     } catch (err: unknown) {
       logger.warn(TAG, "shipment_tracking_events insert failed", { shipmentId: ship.id, error: String(err) });
+    }
+  }
+
+  // Task #631 — proaktive sporings-varsler. Sender e-post til kunden
+  // når carrier rapporterer 'out_for_delivery' eller 'delivered'.
+  // Idempotent via UNIQUE(orderId, kind) i email_outbox så vi kan
+  // trygt kalle igjen uten å duplisere — best-effort, vi feiler ikke
+  // tracking-flyten hvis e-posten ikke går igjennom.
+  if (persistedNewTypes.size > 0) {
+    const trackingNumber = updated.trackingNumber ?? ship.trackingNumber ?? "";
+    const carrierName = carrierDisplayName(carrier);
+    const trackingUrl = trackingNumber ? buildTrackingUrl(carrier, trackingNumber) : "";
+    const baseVars: Record<string, string> = {
+      trackingNumber,
+      trackingUrl,
+      carrierName,
+    };
+    if (persistedNewTypes.has("out_for_delivery")) {
+      try {
+        await sendOrderEmail({
+          kind: "shipment_out_for_delivery",
+          orderId: ship.orderId,
+          variables: baseVars,
+        });
+      } catch (err: unknown) {
+        logger.warn(TAG, "shipment_out_for_delivery email failed", { orderId: ship.orderId, error: String(err) });
+      }
+    }
+    if (persistedNewTypes.has("delivered")) {
+      try {
+        await sendOrderEmail({
+          kind: "shipment_delivered",
+          orderId: ship.orderId,
+          variables: baseVars,
+        });
+      } catch (err: unknown) {
+        logger.warn(TAG, "shipment_delivered email failed", { orderId: ship.orderId, error: String(err) });
+      }
     }
   }
 

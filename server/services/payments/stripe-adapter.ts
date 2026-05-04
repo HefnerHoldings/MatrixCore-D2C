@@ -351,6 +351,44 @@ export class StripeAdapter implements PaymentProvider {
     }
   }
 
+  /**
+   * Task #760 — henter live status for en Checkout Session direkte fra
+   * Stripe. MCP-verktøyet `checkout_status` bruker dette til å la
+   * AI-agenter polle status uten å vente på webhook (Stripe Express Checkout
+   * brukes som alternativ til Vipps i agentic-handel-flyten).
+   */
+  async getCheckoutSessionStatus(sessionId: string): Promise<{
+    state: string;
+    status: PaymentStatus;
+    redirectUrl: string | null;
+  }> {
+    try {
+      const session = await this.client.checkout.sessions.retrieve(sessionId);
+      // `payment_status`: 'paid' | 'unpaid' | 'no_payment_required'.
+      // `status`: 'open' | 'complete' | 'expired'.
+      let mapped: PaymentStatus = "pending";
+      if (session.payment_status === "paid" || session.payment_status === "no_payment_required") {
+        mapped = "succeeded";
+      } else if (session.status === "expired") {
+        mapped = "cancelled";
+      }
+      const stateLabel = `${session.status ?? "open"}:${session.payment_status ?? "unpaid"}`;
+      return {
+        state: stateLabel.toUpperCase(),
+        status: mapped,
+        redirectUrl: session.url ?? null,
+      };
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError) {
+        if (err.code === "resource_missing") {
+          return { state: "NOT_FOUND", status: "failed", redirectUrl: null };
+        }
+        throw new PaymentProviderError(err.message, `stripe_${err.code ?? err.type}`, 400, err);
+      }
+      throw err;
+    }
+  }
+
   verifyWebhook(rawBody: Buffer | string, signature: string): VerifyWebhookResult {
     try {
       const event = this.client.webhooks.constructEvent(rawBody, signature, this.webhookSecret);

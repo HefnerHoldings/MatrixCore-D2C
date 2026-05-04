@@ -27,6 +27,7 @@ import { registerSalesEngineRoutes } from "./routes/sales-engine";
 import { register3PLRoutes } from "./routes/threepl";
 import { registerBillingAdminRoutes } from "./routes/billing-admin";
 import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
+import { registerRefundsAdminRoutes } from "./routes/admin-refunds";
 import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
 import { registerTwilioWebhookRoutes } from "./routes/webhooks-twilio";
 import { registerPaymentRoutes } from "./routes/payments";
@@ -49,6 +50,7 @@ import { registerAdminMeRoutes } from "./routes/admin-me";
 import { registerAdminHomeRoutes } from "./routes/admin-home";
 import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
 import { registerAdminReplenishmentRoutes } from "./routes/admin-replenishment";
+import { registerAdminReorderInvitationsRoutes } from "./routes/admin-reorder-invitations";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
 import { registerReviewRoutes } from "./routes/reviews";
 import { registerPipelineProposalRoutes } from "./routes/pipeline-proposals";
@@ -69,6 +71,7 @@ import { registerChatRoutes } from "./routes/chat";
 import { registerExperimentRoutes } from "./routes/experiments";
 import { registerMarketingCenterRoutes } from "./routes/marketing-center";
 import { registerCampaignHubRoutes } from "./routes/campaign-hub";
+import { registerCrossFrontPublishingRoutes } from "./routes/cross-front-publishing";
 import { registerMarketingAiRoutes } from "./routes/marketing-ai";
 import { registerSupportRoutes } from "./routes/support";
 import { registerContentIntelligenceRoutes } from "./routes/content-intelligence";
@@ -96,6 +99,7 @@ import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
+import { registerAdminCacheStatsRoutes } from "./routes/admin-cache-stats";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerBnplRoutes } from "./routes/bnpl";
@@ -144,6 +148,7 @@ import {
 } from "./routes/admin-storefront-deploy";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
+import { registerStoreImportRoutes } from "./routes/store-import";
 import { frontMiddleware } from "./middleware/front";
 import { tenantRateLimit } from "./middleware/tenant-rate-limit";
 import { ensureDefaultFront } from "./storage/fronts";
@@ -417,6 +422,16 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #741 — sørg for at source_platform/source_id-kolonner finnes på
+  // products/customers/orders + at store_import_jobs-tabellen finnes.
+  try {
+    const { ensureStoreImportColumns } = await import("./services/store-import/ensure-columns");
+    await ensureStoreImportColumns();
+    logger.info("StoreImport", "Source columns + jobs table verified");
+  } catch (err: unknown) {
+    logger.error("StoreImport", "ensureStoreImportColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #537 — Sørg for at `disabled_message`-kolonnen finnes på
   // `front_feature_flags`. Idempotent (ADD COLUMN IF NOT EXISTS).
   try {
@@ -441,6 +456,24 @@ export async function registerRoutes(
     logger.info("Fronts", `Default front ready: ${result.frontId}${result.created ? " (created)" : ""}`);
   } catch (err: unknown) {
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #1050 — Backfill `product_reviews.product_slug` for gamle rader
+  // der ordren entydig peker på ett produkt. Idempotent (UPDATE ... WHERE
+  // product_slug IS NULL), så gjentatte oppstart er no-op etter første
+  // vellykkede kjøring. Lar storefront-aggregatoren lese slugen direkte
+  // i stedet for å COALESCE-e mot `order_items` per request.
+  try {
+    const { backfillReviewProductSlugs } = await import("./services/review-product-slug-backfill");
+    const { updated, remainingNull } = await backfillReviewProductSlugs();
+    if (updated > 0 || remainingNull > 0) {
+      logger.info(
+        "Reviews",
+        `Backfilled product_slug på ${updated} anmeldelse(r); ${remainingNull} rader uten slug gjenstår (multi-produkt-ordre eller mangler order_id)`,
+      );
+    }
+  } catch (err: unknown) {
+    logger.error("Reviews", "backfillReviewProductSlugs failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #480 — EN-GANG backfill av front_users for eksisterende admin/superadmin.
@@ -472,17 +505,28 @@ export async function registerRoutes(
   // (`Deprecation: true`, `Sunset`, `Link: rel="successor-version"`) og
   // logger en throttlet warning per (ip, path). Selve handler-en kjører
   // som før — vi BRYTER ingen klienter, vi bare ber dem migrere.
+  //
+  // Task #570 — De legacy public POST-endepunktene som KUN Royal Tan-fronten
+  // brukte (`POST /api/order/create`, `POST /api/reviews`, `POST /api/consent`)
+  // er fjernet. Royal Tan kjører nå utelukkende mot SDK + /api/storefront/v1/*,
+  // og v1-handlerne kaller den interne logikken direkte (ingen callLegacy-
+  // proxy lenger). Vi mounter `legacyGone` på de gamle URL-ene så eventuelle
+  // glemte klienter får en tydelig 410 Gone med peker mot successor.
   {
-    const { deprecationWarning } = await import("./middleware/deprecation");
+    const { deprecationWarning, legacyGone } = await import("./middleware/deprecation");
     app.use("/api/articles", deprecationWarning({ successor: "/api/storefront/v1/articles" }));
     app.use("/api/categories", deprecationWarning({ successor: "/api/storefront/v1/categories" }));
     app.use("/api/cookie-banner", deprecationWarning({ successor: "/api/storefront/v1/cookie-banner" }));
-    app.use("/api/order/create", deprecationWarning({
+    app.use("/api/order/create", legacyGone({
       successor: "/api/storefront/v1/checkout/submit",
       methods: ["POST"],
     }));
-    app.use("/api/reviews", deprecationWarning({
+    app.use("/api/reviews", legacyGone({
       successor: "/api/storefront/v1/reviews",
+      methods: ["POST"],
+    }));
+    app.use("/api/consent", legacyGone({
+      successor: "/api/storefront/v1/consent",
       methods: ["POST"],
     }));
   }
@@ -861,10 +905,12 @@ export async function registerRoutes(
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
   registerWooConnectionRoutes(app);
+  registerStoreImportRoutes(app);
   registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
   registerAdminReplenishmentRoutes(app);
+  registerAdminReorderInvitationsRoutes(app);
   registerContentCategoryRoutes(app);
   registerContentArticleRoutes(app);
   registerAnalyticsRoutes(app);
@@ -896,6 +942,7 @@ export async function registerRoutes(
   registerExperimentRoutes(app);
   registerMarketingCenterRoutes(app);
   registerCampaignHubRoutes(app);
+  registerCrossFrontPublishingRoutes(app);
   registerMarketingAiRoutes(app);
   registerSupportRoutes(app);
   registerContentIntelligenceRoutes(app);
@@ -952,6 +999,7 @@ export async function registerRoutes(
     }
   })();
   registerDriftKonsollRoutes(app);
+  registerAdminCacheStatsRoutes(app);
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
   registerCheckoutMigrationRoutes(app);
@@ -979,6 +1027,7 @@ export async function registerRoutes(
   register3PLRoutes(app);
   registerBillingAdminRoutes(app);
   registerWithdrawalsAdminRoutes(app);
+  registerRefundsAdminRoutes(app);
   // Task #486 — SaaS-økonomi: tenant-fakturering + per-front rate-limit.
   registerTenantBillingRoutes(app);
   // Task #449 — GDPR/DSAR-køens admin-API + CMP-redaktørens admin/public-API.

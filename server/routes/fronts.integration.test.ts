@@ -366,6 +366,65 @@ describe("Task #504 — fronts wizard ende-til-ende", { skip: SKIP }, () => {
   });
 
   // -------------------------------------------------------------------------
+  // Task #709 — POST /api/admin/fronts trigger auto-DNS-provisjonering.
+  // I default test-konfig er DNS_PROVIDER ikke satt (= "noop"), så vi sjekker
+  // at hooket har kjørt (status="skipped") og at metadata er persistert i
+  // provisioningProgress.dns_subdomain — uten å treffe nettverket.
+  // -------------------------------------------------------------------------
+  it("Task #709 — POST /api/admin/fronts populates dns_subdomain progress (noop)", async () => {
+    const app = makeApp();
+    const slug = `dns-${Date.now()}`;
+    const create = await request(app, "POST", "/api/admin/fronts", {
+      slug, name: "DNS-test", isActive: true, isDefault: false,
+    });
+    assert.equal(create.status, 201);
+    const front = create.body as {
+      id: string;
+      provisioningProgress: Record<string, { done?: boolean; skipped?: boolean; data?: { provider?: string; status?: string; fqdn?: string } }>;
+    };
+    createdFrontIds.push(front.id);
+    const dns = front.provisioningProgress?.dns_subdomain;
+    assert.ok(dns, "dns_subdomain-feltet må finnes etter create");
+    assert.equal(dns.skipped, true, `forventet skipped=true når DNS_PROVIDER=noop, fikk: ${JSON.stringify(dns)}`);
+    assert.equal(dns.data?.provider, "noop");
+    assert.equal(dns.data?.status, "skipped");
+    assert.equal(dns.data?.fqdn, `${slug}.partner.matrixcore.no`);
+  });
+
+  it("Task #709 — GET /api/admin/fronts/dns-provisioner/status rapporterer aktiv konfig", async () => {
+    const app = makeApp();
+    const res = await request(app, "GET", "/api/admin/fronts/dns-provisioner/status");
+    assert.equal(res.status, 200);
+    const body = res.body as { provider: string; configured: boolean; sampleFqdn: string };
+    assert.ok(["noop", "cloudflare", "vercel"].includes(body.provider));
+    assert.equal(typeof body.configured, "boolean");
+    assert.match(body.sampleFqdn, /\.partner\.matrixcore\.no$/);
+  });
+
+  it("Task #709 — POST /api/admin/fronts/:id/dns-provision idempotent re-run", async () => {
+    const app = makeApp();
+    const slug = `dns-rerun-${Date.now()}`;
+    const create = await request(app, "POST", "/api/admin/fronts", {
+      slug, name: "DNS re-run", isActive: true, isDefault: false,
+    });
+    assert.equal(create.status, 201);
+    const front = create.body as { id: string };
+    createdFrontIds.push(front.id);
+
+    const rerun = await request(app, "POST", `/api/admin/fronts/${front.id}/dns-provision`, {});
+    assert.equal(rerun.status, 200);
+    const body = rerun.body as { provider: string; status: string; fqdn: string };
+    assert.equal(body.fqdn, `${slug}.partner.matrixcore.no`);
+    assert.ok(["created", "exists", "skipped", "failed"].includes(body.status));
+  });
+
+  it("Task #709 — POST /api/admin/fronts/:id/dns-provision på ikke-eksisterende → 404", async () => {
+    const app = makeApp();
+    const res = await request(app, "POST", "/api/admin/fronts/00000000-0000-0000-0000-000000000000/dns-provision", {});
+    assert.equal(res.status, 404);
+  });
+
+  // -------------------------------------------------------------------------
   // Ekstra robusthet: 404-er skal komme fra /:id-rutene (ikke shadow).
   // -------------------------------------------------------------------------
   it("PATCH .../provisioning på ikke-eksisterende front → 404", async () => {

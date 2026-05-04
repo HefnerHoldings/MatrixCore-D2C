@@ -1,26 +1,20 @@
 import { Resend } from 'resend';
 import type { InsertCommunicationLog } from '@shared/schema';
 import { getDefaultTemplate, interpolateTemplate } from './email-templates-defaults';
-import { formatPrice, formatPriceWithBase, buildRatesTable, type RatesTable } from '@shared/lib/money';
+import { formatPrice, formatPriceWithBase, type RatesTable } from '@shared/lib/money';
 
 function escapeHtml(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-// Task #895 — last alle valuta-kurser fra DB inn i en flat ratetabell.
-// Cache ikke nødvendig her: én ekstra SELECT per ordrebekreftelse er
-// neglisjerbart, og vi vil alltid ha siste kurs. Kaster aldri — ved
-// feil returnerer vi en tom tabell slik at formatPriceWithBase faller
-// tilbake til regnskapsvalutaen.
+// Task #895 / #936 — last alle valuta-kurser fra DB inn i en flat
+// ratetabell. Bruker `getCachedRatesTable` (TTL ~10 min) så vi unngår
+// ~20 SELECT-er per ordrebekreftelse. Kaster aldri — ved feil returnerer
+// cachen en tom tabell slik at `formatPriceWithBase` faller tilbake til
+// regnskapsvalutaen.
 async function loadCurrencyRatesTable(): Promise<RatesTable> {
-  try {
-    const { listLatestRates } = await import('./storage/i18n');
-    const rows = await listLatestRates();
-    return buildRatesTable(rows);
-  } catch (err) {
-    console.error('[Email] Failed to load currency rates, falling back to base currency only:', err);
-    return {};
-  }
+  const { getCachedRatesTable } = await import('./services/currency/rates-cache');
+  return getCachedRatesTable();
 }
 
 // Task #895 — felles formatter for ordrekvitteringens pris-felter.
@@ -61,6 +55,35 @@ export async function buildOrderPriceVars(input: BuildOrderPriceVarsInput): Prom
     shippingPriceFormatted: fmt(input.shippingPrice),
     totalPriceFormatted: fmt(input.totalPrice),
   };
+}
+
+// Task #935 — variant av `buildOrderPriceVars` for kvitterings-maler som
+// bare har ett beløp (refusjon, faktura-utstedt). Tar minor units (øre)
+// så vi unngår øre→kr-konverteringer i kallere som henter direkte fra
+// `invoices.amount` / `withdrawal_requests.refund_amount`. Returnerer
+// samme «displayCcy (NOK)»-streng som `buildOrderPriceVars` bruker,
+// med samme rates-fallback (tom tabell ⇒ kun base).
+export interface BuildSingleAmountVarInput {
+  /** Beløp i minor units (øre for NOK). */
+  amountMinor: number;
+  orderCurrency: string;
+  displayCurrency: string | null;
+  locale: string;
+  /** Kun for tester — injeksjon av rates-tabell uten å treffe DB. */
+  rates?: RatesTable;
+}
+
+export async function buildSingleAmountVar(input: BuildSingleAmountVarInput): Promise<string> {
+  const orderCcy = (input.orderCurrency || 'NOK').toUpperCase();
+  const displayCcy = input.displayCurrency ? input.displayCurrency.toUpperCase() : null;
+  const rates = input.rates ?? (displayCcy && displayCcy !== orderCcy ? await loadCurrencyRatesTable() : {});
+  return formatPriceWithBase({
+    amountMinor: Math.round(input.amountMinor),
+    baseCurrency: orderCcy,
+    displayCurrency: displayCcy,
+    locale: input.locale,
+    rates,
+  });
 }
 
 async function logCommunication(data: InsertCommunicationLog): Promise<void> {
@@ -794,14 +817,46 @@ export async function sendGenericEmail(params: {
   // Task #486 — front-id for tenant-billing-måling.
   frontId?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
+  const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
+  const type = params.type ?? "marketing_generic";
+  const from = "MatrixCORE <noreply@betakaroten.plus>";
+  // Task #905 — sendGenericEmail er kontrakt-mässig "logger alltid": kallere
+  // (f.eks. /reply-fritekst-grenen) hopper bevisst over å skrive en ekstra
+  // communication_logs-rad fordi vi lover å logge selv. Tidligere bailet vi
+  // ut FØR logAndSend hvis getResendClient kastet (f.eks. ingen Resend-
+  // konfig i test-env), noe som førte til at meldingen "forsvant" fra
+  // Kunde-Hub-tidslinjen. Vi splitter derfor try/catch så vi alltid skriver
+  // én rad — enten "sent", "failed" (Resend-API feilet) eller "failed"
+  // (ingen Resend-klient).
+  let client: Resend;
+  let fromEmail: string;
   try {
-    const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'MatrixCORE <noreply@betakaroten.plus>';
-    const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
+    const r = await getResendClient();
+    client = r.client;
+    fromEmail = r.fromEmail || from;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    await logCommunication({
+      channel: "email",
+      type,
+      recipientAddress: params.to,
+      recipientName: params.recipientName ?? null,
+      senderAddress: from,
+      subject: params.subject,
+      htmlContent: html,
+      status: "failed",
+      errorMessage: msg,
+      relatedEntityType: params.relatedEntityType ?? null,
+      relatedEntityId: params.relatedEntityId ?? null,
+      metadata: params.metadata ?? null,
+    });
+    return { ok: false, error: msg };
+  }
+  try {
     await logAndSend(client, {
-      type: params.type ?? "marketing_generic",
+      type,
       to: params.to,
-      from,
+      from: fromEmail,
       subject: params.subject,
       html,
       recipientName: params.recipientName,

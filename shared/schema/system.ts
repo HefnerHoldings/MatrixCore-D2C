@@ -94,6 +94,24 @@ export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
 export const productReviews = pgTable("product_reviews", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   orderId: varchar("order_id").references(() => orders.id),
+  // Task #622 — Stable join key fra anmeldelse → produkt for storefront-
+  // aggregeringen (stjerne-snitt per produkt). Vi lagrer slug (ikke
+  // productId) fordi review-skjemaet historisk har brukt slug, og
+  // produkter kan endre id ved re-import. Forblir nullable: Task #1050
+  // har backfilt eldre rader der ordren entydig peker på ett produkt,
+  // men anmeldelser knyttet til multi-produkt-ordrer (eller helt uten
+  // orderId) kan fortsatt være NULL og inngår da ikke i per-produkt-
+  // aggregatet.
+  productSlug: text("product_slug"),
+  // Task #1057 — Når en moderator har sett på en anmeldelse uten
+  // `productSlug` og bevisst valgt "ingen tilknytning" (f.eks. fordi
+  // anmeldelsen ikke gjelder et katalog-produkt), settes denne til
+  // true. Det skiller "ikke vurdert ennå" fra "vurdert, ingen kobling"
+  // slik at admin-køen for manglende lenker ikke fortsetter å vise
+  // ferdig-vurderte rader. Når `productSlug` settes (manuelt eller
+  // automatisk) regnes også raden som vurdert, så filteret bare
+  // surfacer rader som faktisk trenger handling.
+  productLinkReviewed: boolean("product_link_reviewed").default(false).notNull(),
   customerEmail: text("customer_email").notNull(),
   customerName: text("customer_name").notNull(),
   rating: integer("rating").notNull(),
@@ -130,6 +148,7 @@ export const insertProductReviewSchema = createInsertSchema(productReviews).omit
   notHelpfulCount: true,
   rewardSent: true,
   rewardSentAt: true,
+  productLinkReviewed: true,
 });
 
 export type InsertProductReview = z.infer<typeof insertProductReviewSchema>;
@@ -870,10 +889,18 @@ export const partners = pgTable("partners", {
   campaignIds: text("campaign_ids").array().default(sql`'{}'::text[]`),
   campaignAccess: jsonb("campaign_access").default(sql`'[]'::jsonb`),
   isActive: boolean("is_active").notNull().default(true),
+  // Task #711 — Hvilken front partneren "tilhører". Brukes av portalen til å
+  // oppdage at en partner har logget inn på feil tenant-subdomene (f.eks.
+  // partner for vita-pura kommer til royal-tan-portalen) og vise en
+  // blokkerende veiviser i stedet for en tom kampanjeliste. Nullable så
+  // eksisterende partnere uten tilhørighet ikke blokkeres før admin har
+  // satt verdien.
+  frontId: varchar("front_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("partners_email_idx").on(table.email),
   index("partners_active_idx").on(table.isActive),
+  index("partners_front_idx").on(table.frontId),
 ]);
 
 export const insertPartnerSchema = createInsertSchema(partners).omit({

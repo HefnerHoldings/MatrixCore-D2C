@@ -1,14 +1,83 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
 import { db } from "../db";
 import { eq, and, sql } from "drizzle-orm";
-import { productEconomics, customers } from "@shared/schema";
+import { productEconomics, customers, orderItems, products } from "@shared/schema";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { logger } from "../logger";
 import { sendVideoApprovedEmail } from "../email";
 import { awardReviewPoints, awardVideoReviewPoints } from "../services/loyalty-service";
+import { invalidateRatingAggregateCache } from "../storage/storefront";
+
+// Task #1052 — Når en anmeldelse skifter status (approve/reject/delete)
+// må vi invalidere stjerne-aggregat-cachen for produktet anmeldelsen
+// gjelder, ellers vil storefront-listen vise utdaterte tall i opp til
+// 60 sekunder. Slugen finnes på `productReviews.product_slug` for nye
+// rader; for eldre rader uten slug må vi slå opp via `order_items`.
+// Hvis vi ikke finner en slug i det hele tatt invaliderer vi hele
+// cachen — bedre enn å feile stille og servere stale data.
+async function invalidateReviewRatingCache(review: {
+  productSlug?: string | null;
+  orderId?: string | null;
+}): Promise<void> {
+  try {
+    if (review.productSlug) {
+      invalidateRatingAggregateCache(review.productSlug);
+      return;
+    }
+    if (review.orderId) {
+      const rows = await db
+        .select({ slug: orderItems.productSlug })
+        .from(orderItems)
+        .where(eq(orderItems.orderId, review.orderId));
+      const slugs = rows.map((r) => r.slug).filter((s): s is string => !!s);
+      if (slugs.length > 0) {
+        for (const slug of slugs) invalidateRatingAggregateCache(slug);
+        return;
+      }
+    }
+    invalidateRatingAggregateCache();
+  } catch (err) {
+    logger.warn("Reviews", "Kunne ikke invalidere rating-cache", { error: String(err) });
+    invalidateRatingAggregateCache();
+  }
+}
+
+// Task #1058 — Henter distinkte (slug, produktnavn)-par fra `order_items`
+// for en gitt ordre. Brukes både av token-verify-endpointet (så fronten
+// kan rendre radio når ordren har flere produkter) og av selve
+// review-submit-handleren (for å avvise innsending der `productSlug`
+// mangler men ordren har > 1 distinkt slug). Linjer uten `product_slug`
+// hoppes over — uten slug kan vi uansett ikke binde anmeldelsen til et
+// produkt på en stabil nøkkel.
+async function getDistinctOrderProducts(
+  orderId: string | null | undefined,
+): Promise<Array<{ productSlug: string; productName: string }>> {
+  if (!orderId) return [];
+  try {
+    const rows = await db
+      .select({ slug: orderItems.productSlug, name: orderItems.productName })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId));
+    const seen = new Map<string, string>();
+    for (const r of rows) {
+      if (!r.slug) continue;
+      if (!seen.has(r.slug)) seen.set(r.slug, r.name ?? r.slug);
+    }
+    return Array.from(seen.entries()).map(([productSlug, productName]) => ({
+      productSlug,
+      productName,
+    }));
+  } catch (err) {
+    logger.warn("Reviews", "Kunne ikke hente distinkte produkter for ordre", {
+      orderId,
+      error: String(err),
+    });
+    return [];
+  }
+}
 
 async function findCustomerIdByEmail(email: string | null | undefined): Promise<string | null> {
   if (!email) return null;
@@ -148,15 +217,108 @@ export function registerReviewRoutes(app: Express) {
 
   app.get("/api/admin/reviews", requireAdmin, async (req, res) => {
     try {
-      const { status, limit } = req.query;
-      const options: { status?: string; limit?: number } = {};
+      const { status, limit, missingProductLink } = req.query;
+      const options: { status?: string; limit?: number; missingProductLink?: boolean } = {};
       if (status && typeof status === "string") options.status = status;
       if (limit && typeof limit === "string") options.limit = parseInt(limit);
+      // Task #1057 — Filter for "anmeldelser uten produkt-tilknytning".
+      // Aksepterer både "1", "true" og "yes" så fronten kan bruke det
+      // som passer enklest med URLSearchParams.
+      if (typeof missingProductLink === "string" && /^(1|true|yes)$/i.test(missingProductLink)) {
+        options.missingProductLink = true;
+      }
       const reviews = await storage.getProductReviews(options);
       res.json(reviews);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke hente anmeldelser", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
+    }
+  });
+
+  // Task #1057 — Tellere for admin-UI: hvor mange anmeldelser venter på
+  // manuell produkt-tilknytning. Endepunktet er bevisst lett (ren
+  // COUNT) så det kan polles uten å trekke hele review-tabellen.
+  app.get("/api/admin/reviews/missing-product-link/count", requireAdmin, async (_req, res) => {
+    try {
+      const count = await storage.countReviewsMissingProductLink();
+      res.json({ count });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke telle anmeldelser uten produkt", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke telle anmeldelser uten produkt" });
+    }
+  });
+
+  // Task #1057 — Henter produkt-valg for manuell tilknytning. Fronten
+  // bruker `orderProducts` som anbefalte valg (dropdown) og faller
+  // tilbake til `allProducts` når ordren mangler eller ikke har
+  // matchende linjer.
+  app.get("/api/admin/reviews/:id/product-options", requireAdmin, async (req, res) => {
+    try {
+      const { review, orderProducts, allProducts } = await storage.getReviewProductOptions(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json({
+        reviewId: review.id,
+        currentProductSlug: review.productSlug,
+        productLinkReviewed: review.productLinkReviewed,
+        orderId: review.orderId,
+        orderProducts,
+        allProducts,
+      });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente produkt-valg", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente produkt-valg" });
+    }
+  });
+
+  // Task #1057 — Setter manuell produkt-tilknytning på en anmeldelse.
+  // `productSlug: null` (eller tom streng) = "ingen tilknytning".
+  // I begge tilfeller markeres raden som vurdert slik at den ikke
+  // dukker opp igjen i "mangler produkt"-køen.
+  app.post("/api/admin/reviews/:id/link-product", requireAdmin, async (req, res) => {
+    try {
+      const raw = req.body?.productSlug;
+      let productSlug: string | null;
+      if (raw === null || raw === undefined || raw === "") {
+        productSlug = null;
+      } else if (typeof raw === "string") {
+        productSlug = raw.trim() || null;
+      } else {
+        return res.status(400).json({ error: "productSlug må være en streng eller null" });
+      }
+      // Hvis en slug er gitt: valider at den faktisk finnes i katalogen
+      // så vi ikke linker mot tomme/typo-slugs som faller ut av
+      // storefront-aggregatet.
+      if (productSlug) {
+        const [hit] = await db.select({ slug: products.slug }).from(products).where(eq(products.slug, productSlug)).limit(1);
+        if (!hit) {
+          return res.status(400).json({ error: "Ukjent produkt-slug", slug: productSlug });
+        }
+      }
+      // Hent gammel slug før oppdatering så vi kan invalidere
+      // rating-cachen for begge produktene (Task #1052-cache).
+      const before = await storage.getProductReviewById(req.params.id);
+      const updated = await storage.linkReviewProduct(req.params.id, productSlug);
+      if (!updated) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      // Cachen i `getRatingAggregates` må refreshes både for det gamle
+      // og det nye produktet, ellers viser storefront stale stjerner i
+      // opp til 60 sekunder etter manuell tilknytning.
+      if (before?.productSlug && before.productSlug !== updated.productSlug) {
+        invalidateRatingAggregateCache(before.productSlug);
+      }
+      if (updated.productSlug) {
+        invalidateRatingAggregateCache(updated.productSlug);
+      } else if (!before?.productSlug) {
+        // Begge er null (bekreftet "ingen tilknytning") — ingenting å
+        // invalidere, raden var og blir utenfor aggregatet.
+      }
+      res.json(updated);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke lenke anmeldelse til produkt", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lenke anmeldelse til produkt" });
     }
   });
 
@@ -238,6 +400,13 @@ export function registerReviewRoutes(app: Express) {
         });
       }
 
+      // Task #1058 — eksponér de distinkte produktene på den koblede
+      // ordren slik at fronten kan vise et radio-valg når ordren har
+      // mer enn én linje. Server-siden krever uansett `productSlug`
+      // ved POST når antallet > 1, men å returnere listen her sparer
+      // klienten et ekstra rundtur og lar UI rendre radio direkte.
+      const products = await getDistinctOrderProducts(pendingReview.orderId);
+
       res.json({
         valid: true,
         alreadySubmitted: false,
@@ -245,6 +414,7 @@ export function registerReviewRoutes(app: Express) {
         customerEmail: pendingReview.customerEmail,
         orderId: pendingReview.orderId,
         reviewId: pendingReview.id,
+        products,
       });
     } catch (error: unknown) {
       logger.error("Reviews", "Token verification error", { error: String(error) });
@@ -252,110 +422,11 @@ export function registerReviewRoutes(app: Express) {
     }
   });
 
-  app.post("/api/reviews", publicLimiter, async (req, res) => {
-    try {
-      const parsed = reviewSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
-      const { name, email, images, gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet, villeAnbefalt, orderId, reviewToken, interviewInterest, interviewPhone, interviewPreferredTime, ...rest } = parsed.data;
 
-      const imageStr = images && images.length > 0 ? JSON.stringify(images) : null;
-
-      if (reviewToken) {
-        const existing = await storage.getProductReviewByToken(reviewToken);
-        if (!existing) {
-          return res.status(400).json({ error: "Ugyldig anmeldelsestoken" });
-        }
-        if (existing.status !== "token_pending") {
-          return res.status(409).json({ error: "Denne anmeldelsen er allerede sendt inn" });
-        }
-        const updated = await storage.updateProductReview(existing.id, {
-          customerName: name,
-          customerEmail: email || existing.customerEmail,
-          rating: rest.rating,
-          title: rest.title || "",
-          content: rest.content,
-          images: imageStr,
-          gyllenGlod: gyllenGlod ?? null,
-          hudkvalitet: hudkvalitet ?? null,
-          opplevdVerdi: opplevdVerdi ?? null,
-          brukervennlighet: brukervennlighet ?? null,
-          villeAnbefalt: villeAnbefalt ?? null,
-          interviewInterest: interviewInterest ?? false,
-          interviewPhone: interviewPhone ?? null,
-          interviewPreferredTime: interviewPreferredTime ?? null,
-          status: "pending",
-          verifiedPurchase: true,
-        });
-        return res.status(201).json(updated);
-      }
-
-      let isVerifiedPurchase = false;
-      let validatedOrderId: string | null = null;
-
-      if (orderId && email) {
-        const { orders } = await import("@shared/schema");
-        const [order] = await db
-          .select()
-          .from(orders)
-          .where(eq(orders.id, orderId))
-          .limit(1);
-        if (order && order.email?.toLowerCase() === email.trim().toLowerCase()) {
-          isVerifiedPurchase = true;
-          validatedOrderId = order.id;
-
-          const { productReviews } = await import("@shared/schema");
-          const [existingPending] = await db
-            .select()
-            .from(productReviews)
-            .where(and(eq(productReviews.orderId, order.id), eq(productReviews.status, "token_pending")))
-            .limit(1);
-          if (existingPending) {
-            const updated = await storage.updateProductReview(existingPending.id, {
-              customerName: name,
-              customerEmail: email,
-              rating: rest.rating,
-              title: rest.title || "",
-              content: rest.content,
-              images: imageStr,
-              gyllenGlod: gyllenGlod ?? null,
-              hudkvalitet: hudkvalitet ?? null,
-              opplevdVerdi: opplevdVerdi ?? null,
-              brukervennlighet: brukervennlighet ?? null,
-              villeAnbefalt: villeAnbefalt ?? null,
-              interviewInterest: interviewInterest ?? false,
-              interviewPhone: interviewPhone ?? null,
-              interviewPreferredTime: interviewPreferredTime ?? null,
-              status: "pending",
-              verifiedPurchase: true,
-            });
-            return res.status(201).json(updated);
-          }
-        }
-      }
-
-      const review = await storage.createProductReview({
-        ...rest,
-        customerName: name,
-        customerEmail: email || "",
-        title: rest.title || "",
-        images: imageStr,
-        gyllenGlod: gyllenGlod ?? null,
-        hudkvalitet: hudkvalitet ?? null,
-        opplevdVerdi: opplevdVerdi ?? null,
-        brukervennlighet: brukervennlighet ?? null,
-        villeAnbefalt: villeAnbefalt ?? null,
-        interviewInterest: interviewInterest ?? false,
-        interviewPhone: interviewPhone ?? null,
-        interviewPreferredTime: interviewPreferredTime ?? null,
-        orderId: validatedOrderId,
-        verifiedPurchase: isVerifiedPurchase,
-      });
-      res.status(201).json(review);
-    } catch (error: unknown) {
-      logger.error("Reviews", "Kunne ikke opprette anmeldelse", { error: String(error) });
-      res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
-    }
-  });
+  // Task #570 — Legacy POST /api/reviews er fjernet. Royal Tan-fronten er
+  // migrert til SDK + /api/storefront/v1/reviews; v1-handler-en kaller
+  // `handleStorefrontReviewSubmit` direkte. Den gamle URL-en mountes som
+  // hard 410 Gone i server/routes.ts via `legacyGone`-middleware.
 
   app.put("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
     try {
@@ -377,6 +448,8 @@ export function registerReviewRoutes(app: Express) {
       if (!review) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
+      // Task #1052 — godkjenning endrer storefront-aggregatet → invalider cache.
+      await invalidateReviewRatingCache(review);
       // Task #748 — utbetal 100 kr i intern kreditt for godkjent tekstanmeldelse.
       try {
         const creditSvc = await import("../services/credit-service");
@@ -421,6 +494,8 @@ export function registerReviewRoutes(app: Express) {
       if (!review) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
+      // Task #1052 — avvisning fjerner anmeldelsen fra aggregatet → invalider cache.
+      await invalidateReviewRatingCache(review);
       res.json(review);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke avvise anmeldelse", { error: String(error) });
@@ -430,7 +505,15 @@ export function registerReviewRoutes(app: Express) {
 
   app.delete("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
     try {
+      // Task #1052 — slå opp slug FØR sletting så vi kan invalidere
+      // riktig cache-entry uten å måtte fall back til full invalidation.
+      const existing = await storage.getProductReviewById(req.params.id);
       await storage.deleteProductReview(req.params.id);
+      if (existing) {
+        await invalidateReviewRatingCache(existing);
+      } else {
+        invalidateRatingAggregateCache();
+      }
       res.json({ success: true });
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke slette anmeldelse", { error: String(error) });
@@ -669,4 +752,155 @@ export function registerReviewRoutes(app: Express) {
       res.status(500).json({ error: "Kunne ikke oppdatere gavekort-status" });
     }
   });
+}
+export async function handleStorefrontReviewSubmit(req: Request, res: Response): Promise<void> {
+    try {
+      const parsed = reviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
+      const { name, email, images, gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet, villeAnbefalt, orderId, reviewToken, interviewInterest, interviewPhone, interviewPreferredTime, ...rest } = parsed.data;
+
+      const imageStr = images && images.length > 0 ? JSON.stringify(images) : null;
+
+      // Task #1058 — Krev `productSlug` når den koblede ordren har > 1
+      // distinkt `order_items.product_slug`. Uten dette ville en
+      // anmeldelse på en multi-linje-ordre måtte velges via
+      // auto-utleding nedstrøms (Task #1050), og rader uten slug
+      // forsvinner fra rating-aggregatet. Vi avviser tidlig (400) her
+      // i stedet for å la rad-en bli skrevet og falle ut senere.
+      // Single-linje-ordrer beholder dagens auto-utleding.
+      async function requireSlugIfMultiProduct(
+        targetOrderId: string | null | undefined,
+      ): Promise<{ ok: true } | { ok: false; products: Array<{ productSlug: string; productName: string }> }> {
+        if (!targetOrderId) return { ok: true };
+        if (rest.productSlug) return { ok: true };
+        const products = await getDistinctOrderProducts(targetOrderId);
+        if (products.length > 1) return { ok: false, products };
+        return { ok: true };
+      }
+
+      if (reviewToken) {
+        const existing = await storage.getProductReviewByToken(reviewToken);
+        if (!existing) {
+          return res.status(400).json({ error: "Ugyldig anmeldelsestoken" });
+        }
+        if (existing.status !== "token_pending") {
+          return res.status(409).json({ error: "Denne anmeldelsen er allerede sendt inn" });
+        }
+        const slugCheck = await requireSlugIfMultiProduct(existing.orderId);
+        if (!slugCheck.ok) {
+          return res.status(400).json({
+            error: "product_slug_required",
+            message: "Ordren har flere produkter — velg hvilket produkt anmeldelsen gjelder.",
+            products: slugCheck.products,
+          });
+        }
+        const updated = await storage.updateProductReview(existing.id, {
+          customerName: name,
+          customerEmail: email || existing.customerEmail,
+          rating: rest.rating,
+          title: rest.title || "",
+          content: rest.content,
+          images: imageStr,
+          gyllenGlod: gyllenGlod ?? null,
+          hudkvalitet: hudkvalitet ?? null,
+          opplevdVerdi: opplevdVerdi ?? null,
+          brukervennlighet: brukervennlighet ?? null,
+          villeAnbefalt: villeAnbefalt ?? null,
+          interviewInterest: interviewInterest ?? false,
+          interviewPhone: interviewPhone ?? null,
+          interviewPreferredTime: interviewPreferredTime ?? null,
+          // Task #1058 — persistér eksplisitt produktvalg på pending-
+          // raden. Uten dette ville radene bli liggende med
+          // `product_slug = NULL` selv etter at kunden har valgt
+          // produkt, og dermed falle ut av per-produkt-aggregatet.
+          // Hvis ingen ny verdi er gitt, beholdes eventuell
+          // pre-utfylt slug fra token-opprettelsen.
+          productSlug: rest.productSlug ?? existing.productSlug ?? null,
+          status: "pending",
+          verifiedPurchase: true,
+        });
+        return res.status(201).json(updated);
+      }
+
+      let isVerifiedPurchase = false;
+      let validatedOrderId: string | null = null;
+
+      if (orderId && email) {
+        const { orders } = await import("@shared/schema");
+        const [order] = await db
+          .select()
+          .from(orders)
+          .where(eq(orders.id, orderId))
+          .limit(1);
+        if (order && order.email?.toLowerCase() === email.trim().toLowerCase()) {
+          // Task #1058 — Multi-linje-ordre må ha eksplisitt
+          // produktvalg. Sjekken kjører ETTER vi har bekreftet at
+          // ordren finnes og e-posten matcher (slik at vi ikke
+          // lekker info om eksistens av ordrer til ukjente).
+          const slugCheck = await requireSlugIfMultiProduct(order.id);
+          if (!slugCheck.ok) {
+            return res.status(400).json({
+              error: "product_slug_required",
+              message: "Ordren har flere produkter — velg hvilket produkt anmeldelsen gjelder.",
+              products: slugCheck.products,
+            });
+          }
+          isVerifiedPurchase = true;
+          validatedOrderId = order.id;
+
+          const { productReviews } = await import("@shared/schema");
+          const [existingPending] = await db
+            .select()
+            .from(productReviews)
+            .where(and(eq(productReviews.orderId, order.id), eq(productReviews.status, "token_pending")))
+            .limit(1);
+          if (existingPending) {
+            const updated = await storage.updateProductReview(existingPending.id, {
+              customerName: name,
+              customerEmail: email,
+              rating: rest.rating,
+              title: rest.title || "",
+              content: rest.content,
+              images: imageStr,
+              gyllenGlod: gyllenGlod ?? null,
+              hudkvalitet: hudkvalitet ?? null,
+              opplevdVerdi: opplevdVerdi ?? null,
+              brukervennlighet: brukervennlighet ?? null,
+              villeAnbefalt: villeAnbefalt ?? null,
+              interviewInterest: interviewInterest ?? false,
+              interviewPhone: interviewPhone ?? null,
+              interviewPreferredTime: interviewPreferredTime ?? null,
+              // Task #1058 — persistér eksplisitt produktvalg (se
+              // tilsvarende kommentar i reviewToken-grenen over).
+              productSlug: rest.productSlug ?? existingPending.productSlug ?? null,
+              status: "pending",
+              verifiedPurchase: true,
+            });
+            return res.status(201).json(updated);
+          }
+        }
+      }
+
+      const review = await storage.createProductReview({
+        ...rest,
+        customerName: name,
+        customerEmail: email || "",
+        title: rest.title || "",
+        images: imageStr,
+        gyllenGlod: gyllenGlod ?? null,
+        hudkvalitet: hudkvalitet ?? null,
+        opplevdVerdi: opplevdVerdi ?? null,
+        brukervennlighet: brukervennlighet ?? null,
+        villeAnbefalt: villeAnbefalt ?? null,
+        interviewInterest: interviewInterest ?? false,
+        interviewPhone: interviewPhone ?? null,
+        interviewPreferredTime: interviewPreferredTime ?? null,
+        orderId: validatedOrderId,
+        verifiedPurchase: isVerifiedPurchase,
+      });
+      res.status(201).json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke opprette anmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
+    }
 }

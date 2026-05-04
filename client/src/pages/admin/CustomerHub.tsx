@@ -175,6 +175,9 @@ interface CommunicationLog {
   recipientName: string | null;
   senderAddress: string | null;
   subject: string | null;
+  // Task #915 — `textContent` brukes til å re-poste fritekst-svar mot
+  // /reply-endepunktet når et support-svar feilet og må prøves på nytt.
+  textContent: string | null;
   status: string;
   errorMessage: string | null;
   relatedEntityType: string | null;
@@ -821,10 +824,85 @@ function TimelineTab({ customerId }: { customerId: string }) {
   );
 }
 
+// Task #915 — bygger payload for re-sending mot
+// /api/admin/survey-approval-queue/:queueId/reply. Returnerer null når
+// raden mangler informasjon vi trenger for retry (f.eks. SMS-rader, eller
+// e-post uten queueId i metadata). Templated-rader sender kun templateType
+// + variables; fritekst-rader (type=support_freeform_reply) sender
+// subjectOverride + bodyOverride hentet fra subject/textContent.
+function buildSupportRetryPayload(log: CommunicationLog): {
+  queueId: string;
+  body: Record<string, unknown>;
+} | null {
+  if (log.channel !== "email") return null;
+  const meta = (log.metadata && typeof log.metadata === "object") ? log.metadata as Record<string, unknown> : null;
+  const queueId = meta && typeof meta.queueId === "string" ? meta.queueId : null;
+  if (!queueId) return null;
+  if (log.type === "support_freeform_reply") {
+    if (!log.subject || !log.textContent) return null;
+    return {
+      queueId,
+      body: {
+        channel: "email",
+        templateType: "support_freeform_reply",
+        subjectOverride: log.subject,
+        bodyOverride: log.textContent,
+      },
+    };
+  }
+  const templateType = meta && typeof meta.templateType === "string" ? meta.templateType : log.type;
+  const variables = meta && meta.variables && typeof meta.variables === "object"
+    ? meta.variables as Record<string, string>
+    : {};
+  return {
+    queueId,
+    body: {
+      channel: "email",
+      templateType,
+      variables,
+    },
+  };
+}
+
 function CommunicationsTab({ customerId }: { customerId: string }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
   const { data, isLoading } = useQuery<CommunicationLog[]>({
     queryKey: ["customer-communications", customerId],
     queryFn: () => apiRequest<CommunicationLog[]>(`/api/admin/customers/${customerId}/communications`),
+  });
+
+  // Task #915 — re-poster mot /reply med samme subject/body/templateType.
+  // Endepunktet logger en ny communication_logs-rad selv (med ny status),
+  // så vi invalider bare query'en når mutationen fullføres.
+  const retryMutation = useMutation({
+    mutationFn: async (log: CommunicationLog) => {
+      const payload = buildSupportRetryPayload(log);
+      if (!payload) throw new Error("Mangler informasjon for å sende på nytt");
+      return apiRequest<{ ok: boolean; sentOk: boolean; error?: string | null }>(
+        `/api/admin/survey-approval-queue/${payload.queueId}/reply`,
+        { method: "POST", body: JSON.stringify(payload.body) },
+      );
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
+      if (res?.sentOk) {
+        toast({ title: "Sendt på nytt", description: "Meldingen ble levert." });
+      } else {
+        toast({
+          title: "Forsøk logget",
+          description: res?.error ? `Utsending feilet igjen: ${res.error}` : "Utsending feilet igjen — se loggen.",
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (e: unknown) => {
+      toast({
+        title: "Kunne ikke sende på nytt",
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      });
+    },
   });
 
   if (isLoading) {
@@ -836,37 +914,114 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
   }
 
   const logs = data || [];
+  const failedCount = logs.filter(l => l.status === "failed").length;
 
   return (
     <div className="border border-stone-200 bg-white" data-testid="panel-communications-tab">
-      <div className="px-5 py-3 border-b border-stone-200">
+      <div className="px-5 py-3 border-b border-stone-200 flex items-center justify-between">
         <h3 className="text-sm font-medium text-stone-800">Kommunikasjonslogg ({logs.length})</h3>
+        {failedCount > 0 && (
+          <span
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded"
+            data-testid="badge-comm-failed-count"
+          >
+            <AlertTriangle size={12} />
+            {failedCount} feilet
+          </span>
+        )}
       </div>
       {logs.length === 0 ? (
         <div className="px-5 py-8 text-center text-stone-500 text-sm">Ingen kommunikasjon registrert</div>
       ) : (
         <div className="divide-y divide-stone-100">
-          {logs.map(log => (
-            <div key={log.id} className="px-5 py-3 text-sm" data-testid={`row-comm-${log.id}`}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 ${log.channel === "email" ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>
-                      {log.channel}
-                    </span>
-                    <span className="text-[10px] text-stone-500">{log.type}</span>
-                    <span className={`text-[10px] font-medium ${log.status === "sent" ? "text-stone-700" : log.status === "failed" ? "text-stone-500" : "text-stone-500"}`}>
-                      {log.status}
-                    </span>
+          {logs.map(log => {
+            const isFailed = log.status === "failed";
+            const retryPayload = isFailed ? buildSupportRetryPayload(log) : null;
+            const isRetrying = retryMutation.isPending && retryMutation.variables?.id === log.id;
+            return (
+              <div
+                key={log.id}
+                className={`px-5 py-3 text-sm ${isFailed ? "bg-red-50/40 border-l-4 border-red-500" : ""}`}
+                data-testid={`row-comm-${log.id}`}
+                data-status={log.status}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                      {isFailed && (
+                        <span
+                          className="inline-flex items-center text-red-600"
+                          title={log.errorMessage ?? "Utsending feilet"}
+                          data-testid={`icon-comm-failed-${log.id}`}
+                          aria-label={`Utsending feilet${log.errorMessage ? `: ${log.errorMessage}` : ""}`}
+                        >
+                          <AlertTriangle size={14} />
+                        </span>
+                      )}
+                      <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 ${log.channel === "email" ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>
+                        {log.channel}
+                      </span>
+                      <span className="text-[10px] text-stone-500">{log.type}</span>
+                      <span
+                        className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
+                          log.status === "sent"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : isFailed
+                              ? "bg-red-100 text-red-700"
+                              : log.status === "queued"
+                                ? "bg-amber-50 text-amber-700"
+                                : "bg-stone-100 text-stone-600"
+                        }`}
+                        data-testid={`status-comm-${log.id}`}
+                      >
+                        {log.status}
+                      </span>
+                    </div>
+                    <p className="text-stone-800 font-medium truncate">{log.subject || "(uten emne)"}</p>
+                    <p className="text-xs text-stone-500 truncate mt-0.5">Til: {log.recipientAddress}</p>
+                    {isFailed && log.errorMessage && (
+                      <div
+                        className="mt-2 flex items-start gap-1.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5"
+                        data-testid={`text-comm-error-${log.id}`}
+                      >
+                        <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                        <span className="break-words">
+                          <span className="font-semibold">Utsending feilet:</span> {log.errorMessage}
+                        </span>
+                      </div>
+                    )}
+                    {isFailed && !log.errorMessage && (
+                      <div
+                        className="mt-2 text-xs text-red-700"
+                        data-testid={`text-comm-error-${log.id}`}
+                      >
+                        Utsending feilet (ingen feilmelding registrert).
+                      </div>
+                    )}
                   </div>
-                  <p className="text-stone-800 font-medium truncate">{log.subject || "(uten emne)"}</p>
-                  <p className="text-xs text-stone-500 truncate mt-0.5">Til: {log.recipientAddress}</p>
-                  {log.errorMessage && <p className="text-xs text-stone-500 mt-1">Feil: {log.errorMessage}</p>}
+                  <div className="flex flex-col items-end gap-2 shrink-0">
+                    <div className="text-[11px] text-stone-500">{formatDateTime(log.createdAt)}</div>
+                    {isFailed && retryPayload && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs border-red-300 text-red-700 hover:bg-red-50 hover:text-red-800"
+                        disabled={retryMutation.isPending}
+                        onClick={() => retryMutation.mutate(log)}
+                        data-testid={`button-comm-retry-${log.id}`}
+                      >
+                        {isRetrying ? (
+                          <><Loader2 size={12} className="mr-1 animate-spin" /> Sender…</>
+                        ) : (
+                          <><RefreshCw size={12} className="mr-1" /> Prøv igjen</>
+                        )}
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <div className="text-[11px] text-stone-500 shrink-0">{formatDateTime(log.createdAt)}</div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
