@@ -44,11 +44,24 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   optimizeDeps: {
-    // @xyflow/react må pre-bundles sammen med react/react-dom så det
-    // ikke ender opp med en separat React-kopi (gir "useState is null"
-    // fra ReactFlowProvider). Listen tvinger Vite til å re-optimalisere
-    // disse som én bundle og dele React med host-appen.
-    include: ["@xyflow/react", "react", "react-dom", "react-dom/client"],
+    // @xyflow/react og @dnd-kit/* må pre-bundles sammen med
+    // react/react-dom så de ikke ender opp med en separat React-kopi
+    // (gir "Invalid hook call / useState is null" fra ReactFlowProvider
+    // og fra @dnd-kit sine SortableContext/DndContext-hooks). Listen
+    // tvinger Vite til å re-optimalisere disse som én bundle og dele
+    // React med host-appen — og hindrer at en *lazy* dep-discovery
+    // (f.eks. når ProduktDetalj-drawer lastes for første gang) trigger
+    // en mid-session reload som etterlater eksisterende sider med en
+    // stale React-referanse.
+    include: [
+      "@xyflow/react",
+      "@dnd-kit/core",
+      "@dnd-kit/sortable",
+      "@dnd-kit/utilities",
+      "react",
+      "react-dom",
+      "react-dom/client",
+    ],
   },
   css: {
     postcss: {
