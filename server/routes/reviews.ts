@@ -4,11 +4,46 @@ import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
 import { db } from "../db";
 import { eq, and, sql } from "drizzle-orm";
-import { productEconomics, customers } from "@shared/schema";
+import { productEconomics, customers, orderItems } from "@shared/schema";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { logger } from "../logger";
 import { sendVideoApprovedEmail } from "../email";
 import { awardReviewPoints, awardVideoReviewPoints } from "../services/loyalty-service";
+import { invalidateRatingAggregateCache } from "../storage/storefront";
+
+// Task #1052 — Når en anmeldelse skifter status (approve/reject/delete)
+// må vi invalidere stjerne-aggregat-cachen for produktet anmeldelsen
+// gjelder, ellers vil storefront-listen vise utdaterte tall i opp til
+// 60 sekunder. Slugen finnes på `productReviews.product_slug` for nye
+// rader; for eldre rader uten slug må vi slå opp via `order_items`.
+// Hvis vi ikke finner en slug i det hele tatt invaliderer vi hele
+// cachen — bedre enn å feile stille og servere stale data.
+async function invalidateReviewRatingCache(review: {
+  productSlug?: string | null;
+  orderId?: string | null;
+}): Promise<void> {
+  try {
+    if (review.productSlug) {
+      invalidateRatingAggregateCache(review.productSlug);
+      return;
+    }
+    if (review.orderId) {
+      const rows = await db
+        .select({ slug: orderItems.productSlug })
+        .from(orderItems)
+        .where(eq(orderItems.orderId, review.orderId));
+      const slugs = rows.map((r) => r.slug).filter((s): s is string => !!s);
+      if (slugs.length > 0) {
+        for (const slug of slugs) invalidateRatingAggregateCache(slug);
+        return;
+      }
+    }
+    invalidateRatingAggregateCache();
+  } catch (err) {
+    logger.warn("Reviews", "Kunne ikke invalidere rating-cache", { error: String(err) });
+    invalidateRatingAggregateCache();
+  }
+}
 
 async function findCustomerIdByEmail(email: string | null | undefined): Promise<string | null> {
   if (!email) return null;
@@ -278,6 +313,8 @@ export function registerReviewRoutes(app: Express) {
       if (!review) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
+      // Task #1052 — godkjenning endrer storefront-aggregatet → invalider cache.
+      await invalidateReviewRatingCache(review);
       // Task #748 — utbetal 100 kr i intern kreditt for godkjent tekstanmeldelse.
       try {
         const creditSvc = await import("../services/credit-service");
@@ -322,6 +359,8 @@ export function registerReviewRoutes(app: Express) {
       if (!review) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
+      // Task #1052 — avvisning fjerner anmeldelsen fra aggregatet → invalider cache.
+      await invalidateReviewRatingCache(review);
       res.json(review);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke avvise anmeldelse", { error: String(error) });
@@ -331,7 +370,15 @@ export function registerReviewRoutes(app: Express) {
 
   app.delete("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
     try {
+      // Task #1052 — slå opp slug FØR sletting så vi kan invalidere
+      // riktig cache-entry uten å måtte fall back til full invalidation.
+      const existing = await storage.getProductReviewById(req.params.id);
       await storage.deleteProductReview(req.params.id);
+      if (existing) {
+        await invalidateReviewRatingCache(existing);
+      } else {
+        invalidateRatingAggregateCache();
+      }
       res.json({ success: true });
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke slette anmeldelse", { error: String(error) });

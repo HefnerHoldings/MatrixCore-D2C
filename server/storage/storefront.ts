@@ -25,6 +25,7 @@ import {
   campaignLandingBlocks,
 } from "@shared/schema";
 import { ensureCampaignLandingBlocksTable } from "../services/landing-blocks-ensure";
+import { logger } from "../logger";
 
 // ---------------------------------------------------------------------
 // Produkter
@@ -151,32 +152,147 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
 // dupliserte samme review på multi-linje-ordrer.
 //
 // Vi bruker SQL-aggregat så vi unngår å pull ned hele review-tabellen
-// per request. Resultatet caches per request via `getRatingAggregates`
-// i samme call-kjede; eventuelle eksterne caching-lag (CDN, redis)
-// håndteres allerede av router-laget via `Cache-Control`-headerne.
+// per request.
+//
+// Task #1052 — Per-slug TTL-cache.
+//
+// `getStorefrontProducts` kjørte denne GROUP BY-en mot `product_reviews`
+// på *hver* /products-request. Med mange SKU-er og høy trafikk drar det
+// ned p95. Vi cacher derfor `{average, count}` per slug i ~60s (matcher
+// `Cache-Control: max-age=60` på /products), og inkluderer "ingen
+// anmeldelser"-svaret (`null`) i cachen så vi ikke replays tomme
+// spørringer. Cachen invalideres eksplisitt fra
+// `server/routes/reviews.ts` når en admin godkjenner, avviser eller
+// sletter en anmeldelse — det er disse handlingene som faktisk endrer
+// hva som telles inn i aggregatet.
+//
+// Hit-rate logges periodisk (info-nivå) så vi kan bekrefte at cachen
+// faktisk slår til i prod uten å spamme loggen per request.
+
+const RATING_CACHE_TTL_MS = 60_000;
+
+interface RatingCacheEntry {
+  value: StorefrontProductRating | null;
+  expiresAt: number;
+}
+
+const ratingCache = new Map<string, RatingCacheEntry>();
+
+let ratingCacheHits = 0;
+let ratingCacheMisses = 0;
+let ratingCacheLogCounter = 0;
+const RATING_CACHE_LOG_EVERY = 50;
+
+export function invalidateRatingAggregateCache(slug?: string | null): void {
+  if (slug == null) {
+    const size = ratingCache.size;
+    ratingCache.clear();
+    logger.info("StorefrontCache", "Rating aggregate cache fully invalidated", { evicted: size });
+    return;
+  }
+  const existed = ratingCache.delete(slug);
+  if (existed) {
+    logger.info("StorefrontCache", "Rating aggregate cache entry invalidated", { slug });
+  }
+}
+
+export function getRatingAggregateCacheStats(): {
+  hits: number;
+  misses: number;
+  size: number;
+  hitRate: number;
+} {
+  const total = ratingCacheHits + ratingCacheMisses;
+  return {
+    hits: ratingCacheHits,
+    misses: ratingCacheMisses,
+    size: ratingCache.size,
+    hitRate: total > 0 ? ratingCacheHits / total : 0,
+  };
+}
+
+export function _resetRatingAggregateCacheForTests(): void {
+  ratingCache.clear();
+  ratingCacheHits = 0;
+  ratingCacheMisses = 0;
+  ratingCacheLogCounter = 0;
+}
+
 async function getRatingAggregates(slugs: string[]): Promise<Map<string, StorefrontProductRating>> {
   const out = new Map<string, StorefrontProductRating>();
   if (slugs.length === 0) return out;
-  const rows = await db
-    .select({
-      slug: productReviews.productSlug,
-      avg: sql<string>`AVG(${productReviews.rating})::text`,
-      cnt: sql<string>`COUNT(*)::text`,
-    })
-    .from(productReviews)
-    .where(and(
-      eq(productReviews.status, "approved"),
-      isNotNull(productReviews.productSlug),
-      inArray(productReviews.productSlug, slugs),
-    ))
-    .groupBy(productReviews.productSlug);
-  for (const r of rows) {
-    if (!r.slug) continue;
-    const count = Number(r.cnt);
-    if (!Number.isFinite(count) || count <= 0) continue;
-    const average = Math.round(Number(r.avg) * 100) / 100;
-    out.set(r.slug, { average, count });
+
+  const now = Date.now();
+  const missing: string[] = [];
+  // Dedup input — caller (storefront-listen) sender alltid unike slugs,
+  // men vi vil ikke dobbel-telle hits/misses hvis noen senere kaller
+  // med duplikater.
+  const requested = new Set<string>();
+  for (const slug of slugs) {
+    if (requested.has(slug)) continue;
+    requested.add(slug);
+    const entry = ratingCache.get(slug);
+    if (entry && entry.expiresAt > now) {
+      ratingCacheHits++;
+      if (entry.value) out.set(slug, entry.value);
+    } else {
+      if (entry) ratingCache.delete(slug);
+      missing.push(slug);
+      ratingCacheMisses++;
+    }
   }
+
+  if (missing.length > 0) {
+    // Task #1050 — leser direkte fra `product_reviews.product_slug`.
+    // Den tidligere COALESCE/LEFT JOIN-grenen mot `order_items` er
+    // fjernet siden gamle rader er backfilt og nye rader alltid setter
+    // slug ved innsending.
+    const rows = await db
+      .select({
+        slug: productReviews.productSlug,
+        avg: sql<string>`AVG(${productReviews.rating})::text`,
+        cnt: sql<string>`COUNT(*)::text`,
+      })
+      .from(productReviews)
+      .where(and(
+        eq(productReviews.status, "approved"),
+        isNotNull(productReviews.productSlug),
+        inArray(productReviews.productSlug, missing),
+      ))
+      .groupBy(productReviews.productSlug);
+    const fetched = new Map<string, StorefrontProductRating>();
+    for (const r of rows) {
+      if (!r.slug) continue;
+      const count = Number(r.cnt);
+      if (!Number.isFinite(count) || count <= 0) continue;
+      const average = Math.round(Number(r.avg) * 100) / 100;
+      fetched.set(r.slug, { average, count });
+    }
+    const expiresAt = now + RATING_CACHE_TTL_MS;
+    // Cache både treff og "ingen anmeldelser" (null) — ellers ville hver
+    // request for en uanmeldt produkt fortsatt slå mot DB selv om svaret
+    // er stabilt.
+    for (const slug of missing) {
+      const value = fetched.get(slug) ?? null;
+      ratingCache.set(slug, { value, expiresAt });
+      if (value) out.set(slug, value);
+    }
+  }
+
+  ratingCacheLogCounter += requested.size;
+  if (ratingCacheLogCounter >= RATING_CACHE_LOG_EVERY) {
+    const total = ratingCacheHits + ratingCacheMisses;
+    const hitRatePct = total > 0 ? Math.round((ratingCacheHits / total) * 1000) / 10 : 0;
+    logger.info("StorefrontCache", "Rating aggregate cache stats", {
+      hits: ratingCacheHits,
+      misses: ratingCacheMisses,
+      hitRate: `${hitRatePct}%`,
+      size: ratingCache.size,
+      ttlMs: RATING_CACHE_TTL_MS,
+    });
+    ratingCacheLogCounter = 0;
+  }
+
   return out;
 }
 
