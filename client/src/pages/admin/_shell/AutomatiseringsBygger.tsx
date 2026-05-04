@@ -2765,7 +2765,14 @@ function FlowRunsPanel({
         )}
         {selectedRun && (() => {
           const det = (selectedRun.details ?? {}) as {
-            executed?: Array<{ actionId?: string; kind?: string; ok?: boolean; reason?: string }>;
+            // Task #679 — executed-entries kan bære entityId/entityKind/
+            // entityLabel slik at vi kan vise "Ordre RT-3284 · send_email
+            // feilet" og deep-linke. Eldre runs mangler disse — UI faller
+            // tilbake til flat visning uten entitets-overskrifter.
+            executed?: Array<{
+              actionId?: string; kind?: string; ok?: boolean; reason?: string;
+              entityId?: string; entityKind?: "order" | "cart" | string; entityLabel?: string | null;
+            }>;
             visited?: string[];
             matched?: number;
             executedCount?: number;
@@ -2775,6 +2782,23 @@ function FlowRunsPanel({
           };
           const executed = det.executed ?? [];
           const visited = Array.isArray(det.visited) ? det.visited : [];
+          // Grupper executed-actions per entitet (ordre/cart). Actions
+          // uten entityId havner i en samle-bøtte ("Uten entitet") slik
+          // at gamle runs eller manuelle kjøringer fortsatt vises.
+          type Exec = NonNullable<typeof det.executed>[number];
+          const groups: Array<{ key: string; entityId?: string; entityKind?: string; entityLabel?: string | null; items: Array<{ ex: Exec; idx: number }> }> = [];
+          const groupIndex = new Map<string, number>();
+          executed.forEach((ex, i) => {
+            const key = ex.entityId ?? "__none__";
+            let gi = groupIndex.get(key);
+            if (gi === undefined) {
+              gi = groups.length;
+              groupIndex.set(key, gi);
+              groups.push({ key, entityId: ex.entityId, entityKind: ex.entityKind, entityLabel: ex.entityLabel, items: [] });
+            }
+            groups[gi].items.push({ ex, idx: i });
+          });
+          const hasAnyEntity = groups.some((g) => g.entityId);
           const totalDuration = selectedRun.finishedAt
             ? new Date(selectedRun.finishedAt).getTime() - new Date(selectedRun.startedAt).getTime()
             : null;
@@ -2807,7 +2831,10 @@ function FlowRunsPanel({
               <div className="bg-white border border-slate-200 rounded-lg">
                 <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
                   <div className="text-[12px] font-semibold text-slate-700">Per-node-resultat</div>
-                  <div className="text-[11px] text-slate-500">{executed.length} action(s) utført · {visited.length} noder besøkt</div>
+                  <div className="text-[11px] text-slate-500">
+                    {executed.length} action(s) utført · {visited.length} noder besøkt
+                    {hasAnyEntity && <> · {groups.filter((g) => g.entityId).length} entitet(er)</>}
+                  </div>
                 </div>
                 {executed.length === 0 && (
                   <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-run-actions-empty">
@@ -2815,42 +2842,92 @@ function FlowRunsPanel({
                   </div>
                 )}
                 {executed.length > 0 && (
-                  <ul className="divide-y divide-slate-100">
-                    {executed.map((ex, i) => {
-                      const node = ex.actionId ? nodes.find((n) => n.id === ex.actionId) : undefined;
-                      const label = node ? nodeLabel(node) : (ex.kind ?? "ukjent");
-                      const ok = !!ex.ok;
+                  <div className="divide-y divide-slate-200">
+                    {groups.map((g, gi) => {
+                      const failedInGroup = g.items.filter(({ ex }) => !ex.ok).length;
+                      // Task #679 — deep-link til ordre-dialog (åpner
+                      // OrdreDetaljDrawer via ?ordre=<id>) eller Kunde-Hub
+                      // (søk på e-post/telefon for cart-entiteter, siden
+                      // abandoned_carts ikke har customerId).
+                      const deepLink = g.entityId
+                        ? g.entityKind === "order"
+                          ? `/admin/salg/ordre?ordre=${encodeURIComponent(g.entityId)}`
+                          : g.entityKind === "cart"
+                            ? `/admin/salg/kunder${g.entityLabel ? `?search=${encodeURIComponent(g.entityLabel)}` : ""}`
+                            : null
+                        : null;
+                      const entityKindLabel =
+                        g.entityKind === "order" ? "Ordre" : g.entityKind === "cart" ? "Kurv" : "Entitet";
+                      const entityDisplay = g.entityLabel || (g.entityId ? g.entityId.slice(0, 8) : "");
                       return (
-                        <li key={`${ex.actionId ?? "x"}-${i}`} className="px-4 py-2.5" data-testid={`row-flow-run-action-${i}`}>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-5 h-5 grid place-items-center rounded text-[11px] ${ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
-                              data-testid={`pill-flow-run-action-status-${i}`}
-                            >{ok ? "✓" : "✕"}</span>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-[12px] font-medium text-slate-800 truncate" data-testid={`text-flow-run-action-label-${i}`}>{label}</div>
-                              <div className="text-[10px] text-slate-500 font-mono">
-                                {ex.kind ?? "ukjent"}{!node && ex.actionId ? " · node ikke lenger i flow" : ""}
-                              </div>
-                            </div>
-                            {node && (
-                              <button
-                                onClick={() => onJumpToNode(node.id)}
-                                className={`text-[11px] rounded px-2 py-0.5 border ${ok ? "border-slate-200 text-slate-600 hover:bg-slate-50" : "border-amber-300 text-amber-700 hover:bg-amber-50"}`}
-                                data-testid={`btn-flow-run-jump-${i}`}
-                              >{ok ? "Vis i canvas" : "Hopp til node"}</button>
-                            )}
-                          </div>
-                          {!ok && ex.reason && (
+                        <div key={g.key} data-testid={`group-flow-run-entity-${gi}`}>
+                          {g.entityId && (
                             <div
-                              className="mt-1.5 ml-7 text-[11px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1 font-mono break-all"
-                              data-testid={`text-flow-run-reason-${i}`}
-                            >{ex.reason}</div>
+                              className={`px-4 py-2 flex items-center gap-2 text-[11px] ${failedInGroup > 0 ? "bg-rose-50/40" : "bg-slate-50"}`}
+                              data-testid={`header-flow-run-entity-${gi}`}
+                            >
+                              <span className="text-[10px] uppercase tracking-wider text-slate-500 w-12 shrink-0">{entityKindLabel}</span>
+                              <span
+                                className="font-mono text-slate-800 truncate flex-1"
+                                title={g.entityId}
+                                data-testid={`text-flow-run-entity-label-${gi}`}
+                              >{entityDisplay}</span>
+                              {failedInGroup > 0 && (
+                                <span className="text-rose-600 font-semibold tabular-nums" data-testid={`text-flow-run-entity-failures-${gi}`}>
+                                  {failedInGroup} feil
+                                </span>
+                              )}
+                              {deepLink && (
+                                <a
+                                  href={deepLink}
+                                  className="text-[11px] rounded px-2 py-0.5 border border-cyan-200 text-cyan-700 hover:bg-cyan-50"
+                                  data-testid={`link-flow-run-entity-${gi}`}
+                                >
+                                  {g.entityKind === "order" ? "Åpne ordre" : "Åpne i Kunde-Hub"}
+                                </a>
+                              )}
+                            </div>
                           )}
-                        </li>
+                          <ul className="divide-y divide-slate-100">
+                            {g.items.map(({ ex, idx: i }) => {
+                              const node = ex.actionId ? nodes.find((n) => n.id === ex.actionId) : undefined;
+                              const label = node ? nodeLabel(node) : (ex.kind ?? "ukjent");
+                              const ok = !!ex.ok;
+                              return (
+                                <li key={`${ex.actionId ?? "x"}-${i}`} className="px-4 py-2.5" data-testid={`row-flow-run-action-${i}`}>
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={`w-5 h-5 grid place-items-center rounded text-[11px] ${ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
+                                      data-testid={`pill-flow-run-action-status-${i}`}
+                                    >{ok ? "✓" : "✕"}</span>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="text-[12px] font-medium text-slate-800 truncate" data-testid={`text-flow-run-action-label-${i}`}>{label}</div>
+                                      <div className="text-[10px] text-slate-500 font-mono">
+                                        {ex.kind ?? "ukjent"}{!node && ex.actionId ? " · node ikke lenger i flow" : ""}
+                                      </div>
+                                    </div>
+                                    {node && (
+                                      <button
+                                        onClick={() => onJumpToNode(node.id)}
+                                        className={`text-[11px] rounded px-2 py-0.5 border ${ok ? "border-slate-200 text-slate-600 hover:bg-slate-50" : "border-amber-300 text-amber-700 hover:bg-amber-50"}`}
+                                        data-testid={`btn-flow-run-jump-${i}`}
+                                      >{ok ? "Vis i canvas" : "Hopp til node"}</button>
+                                    )}
+                                  </div>
+                                  {!ok && ex.reason && (
+                                    <div
+                                      className="mt-1.5 ml-7 text-[11px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1 font-mono break-all"
+                                      data-testid={`text-flow-run-reason-${i}`}
+                                    >{ex.reason}</div>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
                       );
                     })}
-                  </ul>
+                  </div>
                 )}
               </div>
 
