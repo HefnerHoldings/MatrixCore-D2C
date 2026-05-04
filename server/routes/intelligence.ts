@@ -1782,6 +1782,10 @@ export function registerIntelligenceRoutes(app: Express) {
       const recipients = [customer.phone, customer.email].filter((v): v is string => !!v);
       if (recipients.length === 0) return res.json([]);
 
+      // Task #915 — eksponerer `textContent` slik at Kunde-Hub-tidslinjen kan
+      // re-poste fritekst-svar (subject/body) mot /reply når et support-svar
+      // har feilet. `htmlContent` utelates fortsatt for å holde payloaden
+      // kompakt — retry bygger nytt HTML-wrappet markup på serversiden.
       const logs = await db.select({
         id: communicationLogs.id,
         channel: communicationLogs.channel,
@@ -1790,6 +1794,7 @@ export function registerIntelligenceRoutes(app: Express) {
         recipientName: communicationLogs.recipientName,
         senderAddress: communicationLogs.senderAddress,
         subject: communicationLogs.subject,
+        textContent: communicationLogs.textContent,
         status: communicationLogs.status,
         errorMessage: communicationLogs.errorMessage,
         relatedEntityType: communicationLogs.relatedEntityType,
