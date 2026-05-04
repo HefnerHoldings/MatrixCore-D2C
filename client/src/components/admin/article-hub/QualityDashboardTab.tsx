@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { Loader2, AlertTriangle } from "lucide-react";
+import { QualityAlertsWidget } from "./QualityAlertsWidget";
 
 // Task #661 — Vis kvalitets-dashbordet (Task #639) i Article Hub-oversikten.
 // Henter aggregert novelty/widget-statistikk fra
@@ -208,7 +209,11 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId }: Pro
     <div className="space-y-5" data-testid="hub-quality-tab">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-serif text-stone-900" data-testid="hub-quality-heading">
+          <h2
+            id="hub-quality-heading"
+            className="text-lg font-serif text-stone-900"
+            data-testid="hub-quality-heading"
+          >
             Kvalitets-dashbord
           </h2>
           <p className="text-[12px] text-stone-500 mt-0.5" data-testid="hub-quality-sub">
@@ -306,6 +311,8 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId }: Pro
           Kunne ikke hente kvalitets-data: {(statsQ.error as Error).message}
         </div>
       )}
+
+      <QualityAlertsWidget />
 
       {statsQ.isSuccess && (
         <>
