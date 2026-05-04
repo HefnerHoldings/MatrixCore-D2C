@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
@@ -252,110 +252,11 @@ export function registerReviewRoutes(app: Express) {
     }
   });
 
-  app.post("/api/reviews", publicLimiter, async (req, res) => {
-    try {
-      const parsed = reviewSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
-      const { name, email, images, gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet, villeAnbefalt, orderId, reviewToken, interviewInterest, interviewPhone, interviewPreferredTime, ...rest } = parsed.data;
 
-      const imageStr = images && images.length > 0 ? JSON.stringify(images) : null;
-
-      if (reviewToken) {
-        const existing = await storage.getProductReviewByToken(reviewToken);
-        if (!existing) {
-          return res.status(400).json({ error: "Ugyldig anmeldelsestoken" });
-        }
-        if (existing.status !== "token_pending") {
-          return res.status(409).json({ error: "Denne anmeldelsen er allerede sendt inn" });
-        }
-        const updated = await storage.updateProductReview(existing.id, {
-          customerName: name,
-          customerEmail: email || existing.customerEmail,
-          rating: rest.rating,
-          title: rest.title || "",
-          content: rest.content,
-          images: imageStr,
-          gyllenGlod: gyllenGlod ?? null,
-          hudkvalitet: hudkvalitet ?? null,
-          opplevdVerdi: opplevdVerdi ?? null,
-          brukervennlighet: brukervennlighet ?? null,
-          villeAnbefalt: villeAnbefalt ?? null,
-          interviewInterest: interviewInterest ?? false,
-          interviewPhone: interviewPhone ?? null,
-          interviewPreferredTime: interviewPreferredTime ?? null,
-          status: "pending",
-          verifiedPurchase: true,
-        });
-        return res.status(201).json(updated);
-      }
-
-      let isVerifiedPurchase = false;
-      let validatedOrderId: string | null = null;
-
-      if (orderId && email) {
-        const { orders } = await import("@shared/schema");
-        const [order] = await db
-          .select()
-          .from(orders)
-          .where(eq(orders.id, orderId))
-          .limit(1);
-        if (order && order.email?.toLowerCase() === email.trim().toLowerCase()) {
-          isVerifiedPurchase = true;
-          validatedOrderId = order.id;
-
-          const { productReviews } = await import("@shared/schema");
-          const [existingPending] = await db
-            .select()
-            .from(productReviews)
-            .where(and(eq(productReviews.orderId, order.id), eq(productReviews.status, "token_pending")))
-            .limit(1);
-          if (existingPending) {
-            const updated = await storage.updateProductReview(existingPending.id, {
-              customerName: name,
-              customerEmail: email,
-              rating: rest.rating,
-              title: rest.title || "",
-              content: rest.content,
-              images: imageStr,
-              gyllenGlod: gyllenGlod ?? null,
-              hudkvalitet: hudkvalitet ?? null,
-              opplevdVerdi: opplevdVerdi ?? null,
-              brukervennlighet: brukervennlighet ?? null,
-              villeAnbefalt: villeAnbefalt ?? null,
-              interviewInterest: interviewInterest ?? false,
-              interviewPhone: interviewPhone ?? null,
-              interviewPreferredTime: interviewPreferredTime ?? null,
-              status: "pending",
-              verifiedPurchase: true,
-            });
-            return res.status(201).json(updated);
-          }
-        }
-      }
-
-      const review = await storage.createProductReview({
-        ...rest,
-        customerName: name,
-        customerEmail: email || "",
-        title: rest.title || "",
-        images: imageStr,
-        gyllenGlod: gyllenGlod ?? null,
-        hudkvalitet: hudkvalitet ?? null,
-        opplevdVerdi: opplevdVerdi ?? null,
-        brukervennlighet: brukervennlighet ?? null,
-        villeAnbefalt: villeAnbefalt ?? null,
-        interviewInterest: interviewInterest ?? false,
-        interviewPhone: interviewPhone ?? null,
-        interviewPreferredTime: interviewPreferredTime ?? null,
-        orderId: validatedOrderId,
-        verifiedPurchase: isVerifiedPurchase,
-      });
-      res.status(201).json(review);
-    } catch (error: unknown) {
-      logger.error("Reviews", "Kunne ikke opprette anmeldelse", { error: String(error) });
-      res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
-    }
-  });
+  // Task #570 — Legacy POST /api/reviews er fjernet. Royal Tan-fronten er
+  // migrert til SDK + /api/storefront/v1/reviews; v1-handler-en kaller
+  // `handleStorefrontReviewSubmit` direkte. Den gamle URL-en mountes som
+  // hard 410 Gone i server/routes.ts via `legacyGone`-middleware.
 
   app.put("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
     try {
@@ -669,4 +570,108 @@ export function registerReviewRoutes(app: Express) {
       res.status(500).json({ error: "Kunne ikke oppdatere gavekort-status" });
     }
   });
+}
+export async function handleStorefrontReviewSubmit(req: Request, res: Response): Promise<void> {
+    try {
+      const parsed = reviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
+      const { name, email, images, gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet, villeAnbefalt, orderId, reviewToken, interviewInterest, interviewPhone, interviewPreferredTime, ...rest } = parsed.data;
+
+      const imageStr = images && images.length > 0 ? JSON.stringify(images) : null;
+
+      if (reviewToken) {
+        const existing = await storage.getProductReviewByToken(reviewToken);
+        if (!existing) {
+          return res.status(400).json({ error: "Ugyldig anmeldelsestoken" });
+        }
+        if (existing.status !== "token_pending") {
+          return res.status(409).json({ error: "Denne anmeldelsen er allerede sendt inn" });
+        }
+        const updated = await storage.updateProductReview(existing.id, {
+          customerName: name,
+          customerEmail: email || existing.customerEmail,
+          rating: rest.rating,
+          title: rest.title || "",
+          content: rest.content,
+          images: imageStr,
+          gyllenGlod: gyllenGlod ?? null,
+          hudkvalitet: hudkvalitet ?? null,
+          opplevdVerdi: opplevdVerdi ?? null,
+          brukervennlighet: brukervennlighet ?? null,
+          villeAnbefalt: villeAnbefalt ?? null,
+          interviewInterest: interviewInterest ?? false,
+          interviewPhone: interviewPhone ?? null,
+          interviewPreferredTime: interviewPreferredTime ?? null,
+          status: "pending",
+          verifiedPurchase: true,
+        });
+        return res.status(201).json(updated);
+      }
+
+      let isVerifiedPurchase = false;
+      let validatedOrderId: string | null = null;
+
+      if (orderId && email) {
+        const { orders } = await import("@shared/schema");
+        const [order] = await db
+          .select()
+          .from(orders)
+          .where(eq(orders.id, orderId))
+          .limit(1);
+        if (order && order.email?.toLowerCase() === email.trim().toLowerCase()) {
+          isVerifiedPurchase = true;
+          validatedOrderId = order.id;
+
+          const { productReviews } = await import("@shared/schema");
+          const [existingPending] = await db
+            .select()
+            .from(productReviews)
+            .where(and(eq(productReviews.orderId, order.id), eq(productReviews.status, "token_pending")))
+            .limit(1);
+          if (existingPending) {
+            const updated = await storage.updateProductReview(existingPending.id, {
+              customerName: name,
+              customerEmail: email,
+              rating: rest.rating,
+              title: rest.title || "",
+              content: rest.content,
+              images: imageStr,
+              gyllenGlod: gyllenGlod ?? null,
+              hudkvalitet: hudkvalitet ?? null,
+              opplevdVerdi: opplevdVerdi ?? null,
+              brukervennlighet: brukervennlighet ?? null,
+              villeAnbefalt: villeAnbefalt ?? null,
+              interviewInterest: interviewInterest ?? false,
+              interviewPhone: interviewPhone ?? null,
+              interviewPreferredTime: interviewPreferredTime ?? null,
+              status: "pending",
+              verifiedPurchase: true,
+            });
+            return res.status(201).json(updated);
+          }
+        }
+      }
+
+      const review = await storage.createProductReview({
+        ...rest,
+        customerName: name,
+        customerEmail: email || "",
+        title: rest.title || "",
+        images: imageStr,
+        gyllenGlod: gyllenGlod ?? null,
+        hudkvalitet: hudkvalitet ?? null,
+        opplevdVerdi: opplevdVerdi ?? null,
+        brukervennlighet: brukervennlighet ?? null,
+        villeAnbefalt: villeAnbefalt ?? null,
+        interviewInterest: interviewInterest ?? false,
+        interviewPhone: interviewPhone ?? null,
+        interviewPreferredTime: interviewPreferredTime ?? null,
+        orderId: validatedOrderId,
+        verifiedPurchase: isVerifiedPurchase,
+      });
+      res.status(201).json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke opprette anmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
+    }
 }

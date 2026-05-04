@@ -472,17 +472,28 @@ export async function registerRoutes(
   // (`Deprecation: true`, `Sunset`, `Link: rel="successor-version"`) og
   // logger en throttlet warning per (ip, path). Selve handler-en kjører
   // som før — vi BRYTER ingen klienter, vi bare ber dem migrere.
+  //
+  // Task #570 — De legacy public POST-endepunktene som KUN Royal Tan-fronten
+  // brukte (`POST /api/order/create`, `POST /api/reviews`, `POST /api/consent`)
+  // er fjernet. Royal Tan kjører nå utelukkende mot SDK + /api/storefront/v1/*,
+  // og v1-handlerne kaller den interne logikken direkte (ingen callLegacy-
+  // proxy lenger). Vi mounter `legacyGone` på de gamle URL-ene så eventuelle
+  // glemte klienter får en tydelig 410 Gone med peker mot successor.
   {
-    const { deprecationWarning } = await import("./middleware/deprecation");
+    const { deprecationWarning, legacyGone } = await import("./middleware/deprecation");
     app.use("/api/articles", deprecationWarning({ successor: "/api/storefront/v1/articles" }));
     app.use("/api/categories", deprecationWarning({ successor: "/api/storefront/v1/categories" }));
     app.use("/api/cookie-banner", deprecationWarning({ successor: "/api/storefront/v1/cookie-banner" }));
-    app.use("/api/order/create", deprecationWarning({
+    app.use("/api/order/create", legacyGone({
       successor: "/api/storefront/v1/checkout/submit",
       methods: ["POST"],
     }));
-    app.use("/api/reviews", deprecationWarning({
+    app.use("/api/reviews", legacyGone({
       successor: "/api/storefront/v1/reviews",
+      methods: ["POST"],
+    }));
+    app.use("/api/consent", legacyGone({
+      successor: "/api/storefront/v1/consent",
       methods: ["POST"],
     }));
   }

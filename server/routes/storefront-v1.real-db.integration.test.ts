@@ -631,41 +631,52 @@ describe("Task #840 — Quiz-konverterings-trakt ende-til-ende", { skip: SKIP },
   // -------------------------------------------------------------------------
   // 2) Ordre med koden → offer.redeemed_order_id settes.
   // -------------------------------------------------------------------------
-  it("POST /api/order/create med koden setter redeemed_order_id på offer-raden", async () => {
+  // Task #570 — Tidligere postet denne testen til legacy /api/order/create
+  // direkte. Den ruten er fjernet (returnerer nå 410 Gone), så vi går via
+  // /api/storefront/v1/checkout/submit som er den støttede entry-pointen
+  // og som internt kaller `handleStorefrontOrderCreate` (samme
+  // pipeline som før — discountCode redeemes, markQuizOfferRedeemed
+  // settes, alt innenfor samme transaksjon).
+  it("POST /checkout/submit med rabattkoden setter redeemed_order_id på offer-raden", async () => {
     assert.ok(issuedCode, "Forrige test må ha utstedt en kode");
     assert.ok(issuedOfferId);
 
     const app = makeFunnelApp();
     const phone = nextPhone();
     const email = nextEmail("quiz-redeem");
-    const res = await request(app, "POST", "/api/order/create", {
-      firstName: "Per",
-      lastName: "Quiz",
-      address: "Quizveien 2",
-      zipCode: "0151",
-      city: "Oslo",
-      email,
-      phone,
+    const res = await request(app, "POST", `${STOREFRONT_API_BASE}/checkout/submit`, {
+      lines: [{
+        productId: "11111111-1111-1111-1111-111111111111",
+        qty: 1,
+        unitPriceMinor: 22800,
+      }],
+      customer: {
+        firstName: "Per",
+        lastName: "Quiz",
+        address: "Quizveien 2",
+        zipCode: "0151",
+        city: "Oslo",
+        email,
+        phone,
+      },
       discountCode: issuedCode,
     });
     assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
-    const json = res.body as { success: boolean; localOrderId: string };
-    assert.equal(json.success, true);
-    assert.ok(json.localOrderId, "localOrderId skulle vært returnert");
-    orderIdsToClean.push(json.localOrderId);
+    const json = res.body as { orderId: string };
+    assert.ok(json.orderId, "orderId skulle vært returnert");
+    orderIdsToClean.push(json.orderId);
 
-    const [orderRow] = await db.select().from(orders).where(eq(orders.id, json.localOrderId));
+    const [orderRow] = await db.select().from(orders).where(eq(orders.id, json.orderId));
     assert.ok(orderRow, "ordre-rad skulle vært skrevet");
     if (orderRow.customerId) customerIdsToClean.push(orderRow.customerId);
     assert.equal(orderRow.discountCode, issuedCode);
 
-    // Vent kort og les tilbake offer — markQuizOfferRedeemed kalles
-    // synkront i create-handleren før HTTP-responsen, så den skal være
-    // satt umiddelbart etter at vi mottar status 200.
+    // markQuizOfferRedeemed kalles synkront i create-handleren før HTTP-
+    // responsen, så den skal være satt umiddelbart etter at vi mottar 200.
     const [offer] = await db.select()
       .from(quizRecommendationOffers)
       .where(eq(quizRecommendationOffers.id, issuedOfferId!));
-    assert.equal(offer.redeemedOrderId, json.localOrderId, "redeemed_order_id skulle vært satt til ordren");
+    assert.equal(offer.redeemedOrderId, json.orderId, "redeemed_order_id skulle vært satt til ordren");
     assert.ok(offer.redeemedAt instanceof Date, "redeemed_at skulle vært satt");
   });
 

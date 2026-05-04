@@ -86,6 +86,41 @@ function maybeLogWarn(req: Request, successor: string, sunset: boolean): void {
   }
 }
 
+// Task #570 — Hard 410 Gone for legacy paths som er fjernet NÅ (uavhengig
+// av SUNSET_DATE). Brukes for endepunkt der den eneste klienten (Royal Tan
+// fronten) er migrert til SDK + /api/storefront/v1/*, og v1-handler-en er
+// flyttet ut av legacy-stien (ingen callLegacy-proxy lenger).
+//
+// Forskjell fra `deprecationWarning`:
+//  - Returnerer ALLTID 410 (ikke gradvis sunset).
+//  - Setter samme RFC 8594-headere (`Deprecation: true`, `Sunset`, `Link`)
+//    så klienter kan hente successor uten å parse body-en.
+//  - Logger throttlet warning per (ip, path) som "gone".
+export interface LegacyGoneOptions {
+  successor: string;
+  methods?: string[];
+}
+
+export function legacyGone(opts: LegacyGoneOptions) {
+  const methods = (opts.methods ?? ["POST"]).map((m) => m.toUpperCase());
+  const sunsetHeader = SUNSET_DATE.toUTCString();
+  return function legacyGoneMiddleware(req: Request, res: Response, next: NextFunction): void {
+    if (!methods.includes(req.method.toUpperCase())) {
+      return next();
+    }
+    res.setHeader("Deprecation", "true");
+    res.setHeader("Sunset", sunsetHeader);
+    res.setHeader("Link", `<${opts.successor}>; rel="successor-version"`);
+    res.setHeader("Cache-Control", "no-store");
+    maybeLogWarn(req, opts.successor, true);
+    res.status(410).json({
+      error: "endpoint_gone",
+      message: `Dette endepunktet er fjernet. Bruk ${opts.successor} i stedet.`,
+      successor: opts.successor,
+    });
+  };
+}
+
 export function deprecationWarning(opts: DeprecationOptions) {
   const methods = (opts.methods ?? ["GET"]).map((m) => m.toUpperCase());
   const sunsetDate = opts.sunset ?? SUNSET_DATE;
