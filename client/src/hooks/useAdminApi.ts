@@ -4114,6 +4114,8 @@ export interface AdminOrderRow {
   status: string;
   orderValue: number;
   currency: string | null;
+  /** Task #829 — valutaen kunden så i kassen (orders.display_currency). */
+  displayCurrency: string | null;
   phone: string;
   email: string | null;
   firstName: string | null;

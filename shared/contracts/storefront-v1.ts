@@ -251,6 +251,11 @@ export const checkoutSubmitRequest = z.object({
   // verifiserer at det er aktivt og skriver `buy_completed` med
   // verifisert orderId/totalMinor (klienten kan aldri gjøre det selv).
   liveShowSlug: z.string().min(1).max(160).nullable().optional(),
+  // Task #829 — valutaen kunden så i kassen (kan avvike fra
+  // bokført `currency`). Sendes med fra fronten via /capabilities
+  // eller manuelt valg, og lagres på `orders.display_currency` så
+  // kvitteringer/admin kan vise den opprinnelige visningsvalutaen.
+  displayCurrency: z.string().length(3).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 
@@ -260,6 +265,10 @@ export const checkoutSubmitResponse = z.object({
   status: z.enum(["pending", "fraud_held", "confirmed"]),
   totalMinor: moneyMinor,
   currency: z.string().length(3),
+  // Task #829 — valutaen kunden så i kassen (= `orders.display_currency`).
+  // Returneres så takkesiden kan vise samme valuta som var aktiv
+  // når ordren ble lagt inn, uavhengig av bokført currency.
+  displayCurrency: z.string().length(3).nullable().optional(),
   receiptUrl: z.string().url().nullable().optional(),
 });
 export type CheckoutSubmitResponse = z.infer<typeof checkoutSubmitResponse>;
@@ -270,6 +279,9 @@ export const orderConfirmationResponse = z.object({
   status: z.string(),
   totalMinor: moneyMinor,
   currency: z.string().length(3),
+  // Task #829 — valutaen kunden så i kassen (= `orders.display_currency`).
+  // Optional fordi gamle ordrer (før Task #829) ikke har feltet utfylt.
+  displayCurrency: z.string().length(3).nullable().optional(),
   customer: z.object({
     customerId: uuid.nullable(),
     firstName: z.string(),

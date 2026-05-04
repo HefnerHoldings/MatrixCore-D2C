@@ -33,6 +33,10 @@ export type OrdreRecord = {
   belop?: string;
   status?: string;
   initialer?: string;
+  /** Task #829 — bokført regnskapsvaluta (orders.currency). */
+  valuta?: string | null;
+  /** Task #829 — valutaen kunden så i kassen (orders.display_currency). */
+  visningsValuta?: string | null;
 };
 
 export type Linje = { navn: string; antall: number; sum: string };
@@ -513,7 +517,23 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Betaling</div>
               <div className="rounded-md border border-slate-200 p-3 text-sm">
                 <div className="flex justify-between"><span className="text-slate-500">Metode</span><span className="font-medium text-slate-800" data-testid="text-betalingsmetode">{detalj.betaling.metode}</span></div>
-                <div className="flex justify-between mt-1"><span className="text-slate-500">Sum</span><span className="font-semibold tabular-nums" data-testid="text-belop">{r.belop ?? "kr 1 890"}</span></div>
+                <div className="flex justify-between mt-1">
+                  <span className="text-slate-500">Sum</span>
+                  <span className="font-semibold tabular-nums" data-testid="text-belop">
+                    {r.belop ?? "kr 1 890"}
+                    <span className="ml-1 text-[11px] font-normal text-slate-500" data-testid="text-belop-valuta">
+                      {(r.valuta ?? "NOK").toUpperCase()}
+                    </span>
+                  </span>
+                </div>
+                {r.visningsValuta && r.visningsValuta.toUpperCase() !== (r.valuta ?? "NOK").toUpperCase() && (
+                  <div className="flex justify-between mt-1" data-testid="row-belop-visning">
+                    <span className="text-slate-500">Vist i kassen</span>
+                    <span className="text-[12px] text-slate-600 tabular-nums" data-testid="text-belop-visning">
+                      {r.visningsValuta.toUpperCase()}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between mt-1"><span className="text-slate-500">Ref.</span><span className="font-mono text-[12px] text-slate-700" data-testid="text-betalingsref">{detalj.betaling.ref}</span></div>
                 <div className="flex justify-between mt-1 pt-1 border-t border-slate-100">
                   <span className="text-slate-500">Margin</span>

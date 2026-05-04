@@ -948,6 +948,10 @@ export function registerStorefrontV1Routes(app: Express): void {
       // serveren capper alltid mot saldo og ordretotal.
       giftCardCode: v.giftCardCode ?? null,
       appliedAmountOre: v.appliedAmountOre ?? null,
+      // Task #829 — valutaen kunden så i kassen, slik den ble valgt
+      // (eller resolved fra front_locales) på fronten. Forwardes til
+      // legacy så `orders.display_currency` blir satt riktig.
+      displayCurrency: v.displayCurrency ?? null,
     };
 
     const legacy = await callLegacy(app, req, {
@@ -1027,12 +1031,26 @@ export function registerStorefrontV1Routes(app: Express): void {
       }
     }
 
+    // Task #829 — slå opp `display_currency` på den nylig opprettede
+    // ordren slik at klienten kan vise samme valuta som ble vist i
+    // kassen. Falles tilbake til klient-hint hvis oppslaget feiler.
+    let displayCurrencyForRes: string | null = null;
+    try {
+      const order = await storage.getOrderById(lb.localOrderId);
+      const dc = (order as { displayCurrency?: string | null } | undefined)?.displayCurrency;
+      if (typeof dc === "string" && dc.length === 3) displayCurrencyForRes = dc;
+    } catch { /* best-effort */ }
+    if (!displayCurrencyForRes && typeof v.displayCurrency === "string" && v.displayCurrency.length === 3) {
+      displayCurrencyForRes = v.displayCurrency.toUpperCase();
+    }
+
     ok(res, checkoutSubmitResponse, {
       orderId: lb.localOrderId,
       orderNumber,
       status: v1Status,
       totalMinor,
       currency: "NOK",
+      displayCurrency: displayCurrencyForRes,
       receiptUrl: null,
     });
   });
@@ -1051,6 +1069,9 @@ export function registerStorefrontV1Routes(app: Express): void {
         // refererte `order.totalAmount` som ikke finnes på schemaet.
         totalMinor: Math.round(Number(order.orderValue ?? 0) * 100),
         currency: "NOK",
+        // Task #829 — valutaen kunden så i kassen. Lagret på orden
+        // som `display_currency`; kan være null for gamle ordrer.
+        displayCurrency: (order as { displayCurrency?: string | null }).displayCurrency ?? null,
         customer: {
           customerId: order.customerId ?? null,
           firstName: order.firstName ?? "",

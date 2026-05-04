@@ -201,6 +201,8 @@ export interface AdminOrderRow {
   status: string;
   orderValue: number;
   currency: string | null;
+  /** Task #829 — valutaen kunden så i kassen (orders.display_currency). */
+  displayCurrency: string | null;
   phone: string;
   email: string | null;
   firstName: string | null;
@@ -406,6 +408,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       o.status,
       o.order_value,
       o.currency,
+      o.display_currency,
       o.phone,
       o.email,
       o.first_name,
@@ -459,6 +462,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
     status: string | null;
     order_value: number | string | null;
     currency: string | null;
+    display_currency: string | null;
     phone: string;
     email: string | null;
     first_name: string | null;
@@ -512,6 +516,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       status: r.status ?? "pending",
       orderValue: Number(r.order_value ?? 0),
       currency: r.currency,
+      displayCurrency: r.display_currency,
       phone: r.phone,
       email: r.email,
       firstName: r.first_name,

@@ -280,6 +280,19 @@ export function registerOrderRoutes(app: Express) {
       // subscription inside a single DB transaction so the three rows
       // either all commit or all roll back. Non-subscription orders take
       // the simpler `createOrder` + `createOrderItems` path below.
+      // Task #829 — `displayCurrency` er valutaen kunden så i kassen.
+      // Klienten sender den eksplisitt; vi normaliserer til upper-case
+      // og dropper feltet hvis det ikke er en av de støttede 3-bokstavs-
+      // kodene (samme katalog som SUPPORTED_CURRENCIES). Bokført
+      // `orders.currency` forblir NOK (default på kolonnen).
+      const SUPPORTED_DISPLAY_CCY = new Set(["NOK", "SEK", "DKK", "EUR", "USD"]);
+      const rawDisplayCcy = typeof parsed.data.displayCurrency === "string"
+        ? parsed.data.displayCurrency.trim().toUpperCase()
+        : null;
+      const displayCurrencyForOrder = rawDisplayCcy && SUPPORTED_DISPLAY_CCY.has(rawDisplayCcy)
+        ? rawDisplayCcy
+        : null;
+
       const orderInsertValues = {
         wooOrderId: null,
         firstName: parsed.data.firstName,
@@ -290,6 +303,7 @@ export function registerOrderRoutes(app: Express) {
         zipCode: parsed.data.zipCode,
         city: parsed.data.city,
         orderValue: ORDER_TOTAL_KR,
+        displayCurrency: displayCurrencyForOrder,
         status: orderStatus,
         utmSource: utmSource || null,
         utmMedium: utmMedium || null,

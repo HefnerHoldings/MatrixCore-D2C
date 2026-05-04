@@ -22,7 +22,14 @@ export default function Takk() {
         <h1>Takk for bestillingen!</h1>
         <p>Ordrenummer: <strong>{order.orderNumber}</strong></p>
         <p>Status: {order.status}</p>
-        <p>Total: {(order.totalMinor / 100).toFixed(2)} {order.currency}</p>
+        <p data-testid="text-takk-total">
+          Total: {(order.totalMinor / 100).toFixed(2)} {order.currency}
+          {order.displayCurrency && order.displayCurrency !== order.currency && (
+            <span data-testid="text-takk-display-currency" style={{ marginLeft: 6, color: "#666", fontSize: "0.9em" }}>
+              (vist som {order.displayCurrency} i kassen)
+            </span>
+          )}
+        </p>
       </DesignSlot>
 
       <DesignSlot id="takk-next-steps" label="Neste steg" hint="Hva skjer videre — sporing, e-post, kontakt." />
