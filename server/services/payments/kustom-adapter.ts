@@ -28,6 +28,56 @@ const KUSTOM_BASE_URL: Record<PaymentProviderMode, string> = {
   live: "https://api.kustom.co",
 };
 
+/** Maks tillatt avvik mellom Kustom-timestamp og vår klokke for å
+ *  godkjenne en webhook (sekunder). 5 min er samme toleranse som Stripe
+ *  bruker — nok til å tåle reasonable klokke-skew, men kort nok til at
+ *  en lekket signert payload ikke kan replays etter en kort periode. */
+const MAX_TIMESTAMP_SKEW_SECONDS = 300;
+
+/** Parser et Kustom-signaturheader-felt og returnerer hex-digesten +
+ *  evt. timestamp som ble brukt i HMAC-input.
+ *
+ *  Støttede formater:
+ *   - `sha256=<hex>`
+ *   - `t=<unix>,v1=<hex>` (Stripe-stil; flere `vN`-segmenter tillates,
+ *     vi velger første `v1`)
+ *   - `<hex>` (rå)
+ *
+ *  Returnerer `{ hex: "", timestamp: null }` hvis input ikke matcher
+ *  noe gjenkjent format — kalleren validerer hex-formatet etterpå og
+ *  kaster en strukturert feil.
+ */
+export function parseKustomSignatureHeader(header: string): {
+  hex: string;
+  timestamp: number | null;
+} {
+  const trimmed = header.trim();
+  if (!trimmed) return { hex: "", timestamp: null };
+
+  // Stripe-stil: t=...,v1=...,v0=...
+  if (trimmed.includes("=") && trimmed.includes(",")) {
+    const parts = trimmed.split(",").map((p) => p.trim());
+    let ts: number | null = null;
+    let hex = "";
+    for (const p of parts) {
+      const eq = p.indexOf("=");
+      if (eq < 0) continue;
+      const k = p.slice(0, eq).trim().toLowerCase();
+      const v = p.slice(eq + 1).trim();
+      if (k === "t") ts = Number.parseInt(v, 10);
+      else if (k === "v1" && !hex) hex = v;
+    }
+    if (hex || ts !== null) return { hex, timestamp: ts };
+  }
+
+  // GitHub-stil: sha256=<hex>
+  const m = /^sha256=(.+)$/i.exec(trimmed);
+  if (m) return { hex: m[1].trim(), timestamp: null };
+
+  // Rå hex
+  return { hex: trimmed, timestamp: null };
+}
+
 export interface KustomAdapterDeps {
   frontId: string | null;
   providerAccountId: string;
@@ -183,33 +233,99 @@ export class KustomAdapter implements PaymentProvider {
     };
   }
 
+  /**
+   * Verifiserer en innkommende Kustom Checkout webhook. Kustom signerer
+   * rå-bodyen med HMAC-SHA256(merchantSecret, rawBody) og legger hex-
+   * digesten i `X-Kustom-Signature`-headeren (eller `Kustom-Signature`).
+   *
+   * Vi støtter tre header-formater for å være robuste mot mindre
+   * format-endringer fra Kustom og for kompatibilitet med generiske
+   * webhook-leverandør-stiler:
+   *   1. `<hex>`                    — rå hex-digest
+   *   2. `sha256=<hex>`             — GitHub-stil prefix
+   *   3. `t=<unix>,v1=<hex>`        — Stripe-stil med timestamp
+   *
+   * For variant 3 skal `<hex>` matche HMAC over `<unix>.<rawBody>`, og
+   * vi avviser timestamps eldre enn `MAX_TIMESTAMP_SKEW_SECONDS` for å
+   * blokkere replay-angrep.
+   *
+   * Alle feil kaster `PaymentProviderError` med `httpStatus=401` slik at
+   * route-laget kan returnere 401 uten å ha mutert order-state.
+   */
   verifyWebhook(rawBody: Buffer | string, signature: string): VerifyWebhookResult {
     if (!this.webhookSecret) {
       throw new PaymentProviderError("kustom webhook secret missing", "kustom_webhook_secret_missing", 500);
     }
-    if (!signature) {
+    const sig = (signature ?? "").trim();
+    if (!sig) {
       throw new PaymentProviderError("kustom webhook signature missing", "kustom_webhook_unsigned", 401);
     }
-    const body = typeof rawBody === "string" ? rawBody : rawBody.toString("utf8");
-    const expected = crypto
-      .createHmac("sha256", this.webhookSecret)
-      .update(body)
-      .digest("hex");
-    const provided = signature.replace(/^sha256=/i, "").trim();
-    const a = Buffer.from(expected, "hex");
-    const b = Buffer.from(provided, "hex");
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      throw new PaymentProviderError("kustom webhook signature invalid", "webhook_signature_invalid", 401);
+    const bodyBuf = typeof rawBody === "string" ? Buffer.from(rawBody, "utf8") : rawBody;
+    if (bodyBuf.length === 0) {
+      throw new PaymentProviderError("kustom webhook body empty", "kustom_webhook_body_empty", 401);
     }
+
+    const { hex: providedHex, timestamp } = parseKustomSignatureHeader(sig);
+    if (!providedHex || !/^[0-9a-f]+$/i.test(providedHex) || providedHex.length % 2 !== 0) {
+      throw new PaymentProviderError(
+        "kustom webhook signature malformed",
+        "webhook_signature_invalid",
+        401,
+      );
+    }
+
+    if (timestamp !== null) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (!Number.isFinite(timestamp) || Math.abs(nowSec - timestamp) > MAX_TIMESTAMP_SKEW_SECONDS) {
+        throw new PaymentProviderError(
+          "kustom webhook timestamp outside tolerance window (replay protection)",
+          "webhook_signature_invalid",
+          401,
+        );
+      }
+    }
+
+    const hmac = crypto.createHmac("sha256", this.webhookSecret);
+    if (timestamp !== null) {
+      hmac.update(`${timestamp}.`);
+    }
+    hmac.update(bodyBuf);
+    const expectedHex = hmac.digest("hex");
+
+    const expectedBuf = Buffer.from(expectedHex, "hex");
+    const providedBuf = Buffer.from(providedHex, "hex");
+    if (
+      expectedBuf.length === 0
+      || providedBuf.length !== expectedBuf.length
+      || !crypto.timingSafeEqual(providedBuf, expectedBuf)
+    ) {
+      throw new PaymentProviderError(
+        "kustom webhook signature invalid",
+        "webhook_signature_invalid",
+        401,
+      );
+    }
+
     let parsed: unknown;
     try {
-      parsed = JSON.parse(body);
+      parsed = JSON.parse(bodyBuf.toString("utf8"));
     } catch {
       throw new PaymentProviderError("kustom webhook body not JSON", "kustom_webhook_invalid", 400);
     }
     const evt = parsed as { id?: string; type?: string; created?: string; data?: unknown };
+    if (!evt.id || typeof evt.id !== "string") {
+      // Kustom dokumenterer at hver event har en stabil `id`. Uten den
+      // mister vi dedupe-evnen i `payment_events`-UNIQUE-indexet, så vi
+      // avviser heller enn å lage en `Date.now()`-basert id som ville
+      // gjort retries til distinkte rader.
+      throw new PaymentProviderError(
+        "kustom webhook payload missing event id",
+        "kustom_webhook_invalid",
+        401,
+      );
+    }
     return {
-      eventId: evt.id ?? `kustom-${Date.now()}`,
+      eventId: evt.id,
       eventType: evt.type ?? "unknown",
       occurredAt: evt.created ? new Date(evt.created) : new Date(),
       data: evt.data ?? evt,

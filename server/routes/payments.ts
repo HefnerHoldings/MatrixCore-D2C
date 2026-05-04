@@ -275,8 +275,12 @@ export function registerPaymentRoutes(app: Express): void {
       const frontId = frontIdParam === "default" ? null : frontIdParam;
       const signature = (req.headers["kustom-signature"] as string | undefined)
         ?? (req.headers["x-kustom-signature"] as string | undefined);
-      if (!signature) {
-        res.status(400).json({ ok: false, error: "missing kustom-signature header" });
+      if (!signature || !signature.trim()) {
+        // Task #755 — Kustom webhook-verifisering må returnere 401 på
+        // manglende/ugyldige signaturer slik at en angriper aldri kan
+        // trigge state-overganger uten gyldig HMAC-signatur. Vi muterer
+        // ALDRI ordre-state før `verifyWebhook` har returnert OK.
+        res.status(401).json({ ok: false, error: "missing kustom-signature header" });
         return;
       }
       let provider;
@@ -302,8 +306,13 @@ export function registerPaymentRoutes(app: Express): void {
         verified = provider.verifyWebhook(rawBody, signature);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        logger.error(TAG, `kustom webhook signature failed`, { frontId, error: msg });
-        res.status(400).json({ ok: false, error: "signature_invalid" });
+        const status = err instanceof PaymentProviderError ? err.httpStatus : 401;
+        logger.error(TAG, `kustom webhook signature failed`, { frontId, error: msg, status });
+        // Task #755 — alltid returner 401 for signaturfeil (selv om
+        // verifyWebhook teknisk kan kaste 400 for "body not JSON"). En
+        // angriper skal ikke klare å skille mellom "signatur OK, men
+        // body ugyldig" og "signatur ugyldig" via status-koden.
+        res.status(status === 500 ? 500 : 401).json({ ok: false, error: "signature_invalid" });
         return;
       }
 
