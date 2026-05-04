@@ -1614,6 +1614,89 @@ const RECURRING_DAY_PRESETS: Array<{ label: string; days: number }> = [
   { label: "30 dager", days: 30 },
   { label: "90 dager", days: 90 },
 ];
+
+// Task #1011 — CSV-eksport for ukerapport. Drift sender ukentlige
+// oppsummeringer til leverandører om de mest problematiske mapping-
+// reglene, og ønsker å klippe topp-listen rett inn i Excel uten å
+// kopiere fra DOM. Vi bygger CSV-en client-side fra dataene som
+// allerede er hentet av `recurringQ` slik at eksporten alltid speiler
+// det brukeren ser i panelet (samme vindu, samme rangering, samme
+// rad-grense). Norsk locale: BOM så Excel skjønner UTF-8, semikolon
+// som separator og komma som desimal-skille.
+function csvEscapeNb(value: string | number | null | undefined): string {
+  const s = value === null || value === undefined ? "" : String(value);
+  // Sitér når feltet inneholder separator, sitat, linjeskift eller
+  // ledende/etterstilte mellomrom (Excel trimmer ellers).
+  if (/[;"\r\n]/.test(s) || s !== s.trim()) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+function formatSecondsNb(ms: number): string {
+  // Snittvarighet rapporteres i sekunder med én desimal og komma som
+  // desimal-skille — gjør CSV-en sorterbar i Excel uten å miste
+  // presisjon for korte hendelser.
+  const sec = Math.max(0, ms) / 1000;
+  return sec.toFixed(1).replace(".", ",");
+}
+function formatTimestampNb(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return d.toISOString();
+  }
+}
+function buildRecurringCsv(
+  items: RecurringAlertItem[],
+  installedById: Map<string, InstalledConnector>,
+): string {
+  const headers = [
+    "connector",
+    "source_path",
+    "target_event",
+    "antall_alarmer",
+    "snittvarighet_sekunder",
+    "sist_friskmeldt",
+  ];
+  const rows = items.map((r) => {
+    const inst = installedById.get(r.connectorId);
+    const connectorLabel = inst?.displayName?.trim()
+      ? inst.displayName
+      : inst
+        ? `${KIND_LABEL[inst.kind]} · ${inst.provider}`
+        : `Slettet connector (${r.connectorId})`;
+    return [
+      connectorLabel,
+      r.sourcePath ?? "(slettet regel)",
+      r.targetEvent ?? "(ukjent target)",
+      String(r.alertCount),
+      formatSecondsNb(r.avgDurationMs),
+      formatTimestampNb(r.lastResolvedAt),
+    ].map(csvEscapeNb).join(";");
+  });
+  // CRLF-linjeskift gir best Excel-kompatibilitet på tvers av OS.
+  return [headers.join(";"), ...rows].join("\r\n") + "\r\n";
+}
+function downloadRecurringCsv(
+  items: RecurringAlertItem[],
+  installedById: Map<string, InstalledConnector>,
+  days: number,
+): void {
+  const csv = buildRecurringCsv(items, installedById);
+  // BOM så Excel ikke tolker æøå som mojibake.
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  const today = new Date().toISOString().slice(0, 10);
+  a.download = `mapping-toppliste-${days}d-${today}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 function RecurringAlertsSection({
   installedById,
   recurringQ,
@@ -1639,7 +1722,7 @@ function RecurringAlertsSection({
             Mapping-regler rangert etter antall friskmeldte alarmer i perioden — bruk listen til å
             finne regler som alarmerer gjentatte ganger.
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {RECURRING_DAY_PRESETS.map((p) => {
               const active = days === p.days;
               return (
@@ -1657,6 +1740,28 @@ function RecurringAlertsSection({
                 >{p.label}</button>
               );
             })}
+            {/* Task #1011 — CSV-eksport for ukerapport. Disabled når
+                listen er tom (eller fortsatt laster) slik at drift ikke
+                ender opp med tomme vedlegg. Bygger CSV-en av items som
+                allerede er hentet av recurringQ, så eksporten respekterer
+                valgt vindu uten å treffe serveren på nytt. */}
+            <button
+              type="button"
+              data-testid="button-recurring-export-csv"
+              disabled={items.length === 0 || isLoading}
+              onClick={() => downloadRecurringCsv(items, installedById, days)}
+              title={items.length === 0
+                ? "Ingen rader å eksportere i valgt vindu"
+                : `Last ned topp ${items.length} mapping${items.length === 1 ? "" : "er"} som CSV`}
+              style={{
+                padding: "3px 10px", fontSize: 11, borderRadius: 3,
+                marginLeft: 6,
+                border: "1px solid #2d4a5e",
+                background: items.length === 0 || isLoading ? "#0a1218" : "#143047",
+                color: items.length === 0 || isLoading ? "#5a6c7a" : "#cde3ee",
+                cursor: items.length === 0 || isLoading ? "not-allowed" : "pointer",
+              }}
+            >Last ned CSV</button>
           </div>
         </div>
 
