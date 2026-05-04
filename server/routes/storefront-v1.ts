@@ -1078,6 +1078,12 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `display_locale` så kvitteringer/admin kan vise dem.
       displayCurrency: v.displayCurrency ?? null,
       displayLocale: v.displayLocale ?? null,
+      // Task #758 — innloggede kunder kan innløse lojalitets-poeng på
+      // engangskjøp. Klienten har allerede sett en live-preview mot
+      // /api/customer-portal/loyalty/preview-redemption; legacy
+      // /api/order/create re-validerer saldo, max-prosent og at
+      // ordren ikke er en abo-fornyelse atomisk i samme tx.
+      redeemPoints: v.redeemPoints ?? undefined,
     };
 
     const legacy = await callExtractedHandler(__testInternals.orderHandler, req, legacyBody);
@@ -1095,6 +1101,10 @@ export function registerStorefrontV1Routes(app: Express): void {
       fraudHeld?: boolean;
       status?: string;
       subscriptionId?: string | null;
+      // Task #758 — legacy returnerer faktisk innløst poeng-rabatt så
+      // kvitterings-kontrakten kan vise verdien uten ekstra DB-kall.
+      loyaltyPointsRedeemed?: number;
+      loyaltyDiscountKr?: number;
     };
     if (!lb.localOrderId) {
       logger.error("StorefrontV1", "checkout/submit: legacy returnerte ingen localOrderId", { body: lb });
@@ -1171,6 +1181,10 @@ export function registerStorefrontV1Routes(app: Express): void {
       currency: "NOK",
       displayCurrency: displayCurrencyForRes,
       receiptUrl: null,
+      // Task #758 — pass-through fra legacy. Konvertér kr→øre for
+      // kontrakten. Default 0 når ingen poeng ble brukt.
+      loyaltyDiscountMinor: Math.round((lb.loyaltyDiscountKr ?? 0) * 100),
+      loyaltyPointsRedeemed: lb.loyaltyPointsRedeemed ?? 0,
     });
   });
 
@@ -1225,6 +1239,27 @@ export function registerStorefrontV1Routes(app: Express): void {
           qty: Number(it.quantity ?? 1),
           unitPriceMinor: Math.round(Number(it.unitPrice ?? 0) * 100),
         })),
+        // Task #758 — slå opp om ordren hadde poeng-innløsning. Best-
+        // effort: hvis loyalty-tabellen er tom eller programmet ikke er
+        // konfigurert returnerer vi udefinert og kvitteringen viser
+        // ingen ekstra rabatt-linje.
+        ...(await (async () => {
+          try {
+            const { getRedemptionForOrder } = await import("../services/loyalty-service");
+            const redemption = await getRedemptionForOrder(order.id);
+            if (!redemption) return {};
+            return {
+              loyaltyPointsRedeemed: redemption.pointsRedeemed,
+              loyaltyDiscountMinor: redemption.discountOre,
+            };
+          } catch (err) {
+            logger.warn("StorefrontV1", "Kunne ikke hente lojalitets-innløsning for ordrebekreftelse", {
+              orderId: order.id,
+              error: String(err),
+            });
+            return {};
+          }
+        })()),
       };
       ok(res, orderConfirmationResponse, data);
     } catch (err) {

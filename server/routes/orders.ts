@@ -1413,6 +1413,11 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
         // subscription was opened so /takk can render the right block.
         subscriptionId: openedSubscriptionId,
         subscriptionCampaign: openedSubscriptionCampaign,
+        // Task #758 — surfacer faktisk innløst lojalitets-rabatt slik at
+        // checkout/submit-handleren i storefront-v1 kan formidle videre
+        // til klienten uten et ekstra DB-oppslag.
+        loyaltyPointsRedeemed: loyaltyRedeem.pointsToRedeem,
+        loyaltyDiscountKr: loyaltyRedeem.discountKr,
       });
     } catch (error) {
       console.error("Order creation error:", error);

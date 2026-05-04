@@ -464,6 +464,37 @@ export async function linkRedemptionToOrder(ledgerId: string, orderId: string): 
   await db.update(loyaltyPointsLedger).set({ orderId }).where(eq(loyaltyPointsLedger.id, ledgerId));
 }
 
+// Task #758 — slår opp om en ordre hadde lojalitets-poeng innløst på seg
+// (matcher første `redeem`-event linket til orderId). Returnerer null
+// dersom ingen innløsning fant sted. Brukes av storefront-v1
+// `GET /orders/:id` for å vise rabatt på kvitteringen.
+export async function getRedemptionForOrder(
+  orderId: string,
+): Promise<{ pointsRedeemed: number; discountOre: number } | null> {
+  const program = await getActiveProgram();
+  if (!program) return null;
+  const [row] = await db
+    .select({ points: loyaltyPointsLedger.points })
+    .from(loyaltyPointsLedger)
+    .where(
+      and(
+        eq(loyaltyPointsLedger.orderId, orderId),
+        eq(loyaltyPointsLedger.eventKind, "redeem"),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  // Innløsninger lagres som negative point-events (jf. reserveRedemption).
+  // Returnér absoluttverdien + rabatt-summen i øre, beregnet ut fra
+  // programmets nåværende verdi-per-poeng.
+  const pointsRedeemed = Math.abs(Number(row.points ?? 0));
+  if (pointsRedeemed <= 0) return null;
+  return {
+    pointsRedeemed,
+    discountOre: pointsRedeemed * program.redeemValueOrePerPoint,
+  };
+}
+
 export async function refundReservation(args: {
   ledgerId: string;
   customerId: string;
