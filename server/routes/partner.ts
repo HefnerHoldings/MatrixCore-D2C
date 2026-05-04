@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
-import { partners, sessions, pageViews, conversions, orders, funnelEvents, adCampaigns, adSets, adCreativeVariants, adCreatives, campaignLandingPages, brandGalleryAssets, partnerVariantRequests } from "@shared/schema";
+import { partners, sessions, pageViews, conversions, orders, funnelEvents, adCampaigns, adSets, adCreativeVariants, adCreatives, campaignLandingPages, brandGalleryAssets, partnerVariantRequests, fronts } from "@shared/schema";
 import { eq, and, desc, gte, sql, count, inArray } from "drizzle-orm";
 import * as brandResearch from "../engines/brand-research-engine";
 import bcrypt from "bcryptjs";
@@ -9,6 +9,52 @@ import { z } from "zod";
 import { loginLimiter } from "./shared";
 
 const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing_safe_dummy_partner", 12);
+
+// Task #711 — Idempotent kolonne-sjekk så `partners.front_id` finnes selv
+// før neste `drizzle-kit push`. Drives én gang ved server-oppstart fra
+// `registerPartnerRoutes`. Vi bruker `IF NOT EXISTS` slik at det er trygt
+// å kalle gjentatte ganger og i dev/prod uten migrasjons-koreografi.
+let frontIdColumnEnsured: Promise<void> | null = null;
+async function ensurePartnersFrontIdColumn(): Promise<void> {
+  if (frontIdColumnEnsured) return frontIdColumnEnsured;
+  frontIdColumnEnsured = (async () => {
+    try {
+      await db.execute(sql`ALTER TABLE partners ADD COLUMN IF NOT EXISTS front_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS partners_front_idx ON partners (front_id)`);
+    } catch (err) {
+      console.warn("[Partner] Kunne ikke sikre front_id-kolonne (kjører videre):", err);
+      frontIdColumnEnsured = null; // Tillat retry senere.
+    }
+  })();
+  return frontIdColumnEnsured;
+}
+
+// Task #711 — Bygger en "riktig" portal-URL for partneren basert på den
+// fronten de tilhører. Brukes kun i `/api/partner/me`-svaret slik at UI
+// kan vise én klar lenke i stedet for å gjette på subdomene-mønster i
+// frontend-bundlen. Logikken speiler portal-tenant-resolveren:
+//   1. Hvis fronten har et eksplisitt `domain`, bruk det.
+//   2. Ellers swap første label i request-host med front-slug
+//      (`royal-tan.partner.matrixcore.no` → `vita-pura.partner.matrixcore.no`).
+//   3. Som siste utvei: ?tenant-query mot samme host.
+function buildPartnerPortalUrl(req: Request, front: { slug: string; domain: string | null }): string {
+  if (front.domain) {
+    const trimmed = front.domain.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+    return `https://${trimmed}/`;
+  }
+  const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim() || req.protocol || "https";
+  const hostHeader = (req.headers["x-forwarded-host"] as string | undefined) || req.get("host") || "";
+  const host = hostHeader.split(",")[0]?.trim() || "";
+  if (!host) return `/?tenant=${encodeURIComponent(front.slug)}`;
+  // Swap første label hvis det ser ut som en subdomene-tenant. Ellers
+  // legg til ?tenant= så brukeren havner riktig på single-host-deploy.
+  const parts = host.split(".");
+  if (parts.length >= 3 && /^[a-z0-9-]+$/i.test(parts[0] || "")) {
+    parts[0] = front.slug;
+    return `${proto}://${parts.join(".")}/`;
+  }
+  return `${proto}://${host}/?tenant=${encodeURIComponent(front.slug)}`;
+}
 
 async function requirePartnerAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.session.partnerId) {
@@ -41,6 +87,10 @@ function clampDays(val: string | undefined, def: number): number {
 }
 
 export function registerPartnerRoutes(app: Express) {
+  // Sørg for at front_id-kolonnen finnes så snart partner-rutene er
+  // registrert. Asynkront — vi blokkerer ikke server-oppstart på det.
+  void ensurePartnersFrontIdColumn();
+
   app.post("/api/partner/login", loginLimiter, async (req, res) => {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -67,7 +117,12 @@ export function registerPartnerRoutes(app: Express) {
         req.session.partnerUtmSources = partner.utmSources || [];
         return res.json({
           success: true,
-          partner: { id: partner.id, name: partner.name, email: partner.email },
+          partner: {
+            id: partner.id,
+            name: partner.name,
+            email: partner.email,
+            frontId: partner.frontId ?? null,
+          },
         });
       });
     } catch (error) {
@@ -95,12 +150,44 @@ export function registerPartnerRoutes(app: Express) {
         utmSources: partners.utmSources,
         campaignIds: partners.campaignIds,
         campaignAccess: partners.campaignAccess,
+        frontId: partners.frontId,
       }).from(partners).where(and(eq(partners.id, req.session.partnerId), eq(partners.isActive, true))).limit(1);
       if (!partner) {
         req.session.destroy(() => {});
         return res.json({ authenticated: false });
       }
-      return res.json({ authenticated: true, partner });
+
+      // Task #711 — Slå opp partnerens "hjemme-front" så portalen kan vise
+      // tydelig feilmelding ved tenant-mismatch (og bygge en klikkbar
+      // returner-til-riktig-portal-lenke). Vi inkluderer alltid feltene,
+      // også når frontId er null — slik at frontend slipper å fingerlege
+      // gjette på undefined vs. null.
+      let homeFront: { id: string; slug: string; name: string; portalUrl: string } | null = null;
+      if (partner.frontId) {
+        const [front] = await db.select({
+          id: fronts.id,
+          slug: fronts.slug,
+          name: fronts.name,
+          domain: fronts.domain,
+        }).from(fronts).where(eq(fronts.id, partner.frontId)).limit(1);
+        if (front) {
+          homeFront = {
+            id: front.id,
+            slug: front.slug,
+            name: front.name,
+            portalUrl: buildPartnerPortalUrl(req, { slug: front.slug, domain: front.domain }),
+          };
+        }
+      }
+
+      return res.json({
+        authenticated: true,
+        partner: {
+          ...partner,
+          frontId: partner.frontId ?? null,
+          homeFront,
+        },
+      });
     } catch {
       return res.json({ authenticated: false });
     }
@@ -783,6 +870,7 @@ export function registerPartnerRoutes(app: Express) {
         campaignIds: partners.campaignIds,
         campaignAccess: partners.campaignAccess,
         isActive: partners.isActive,
+        frontId: partners.frontId,
         createdAt: partners.createdAt,
       }).from(partners).orderBy(desc(partners.createdAt));
       res.json(allPartners);
@@ -805,6 +893,10 @@ export function registerPartnerRoutes(app: Express) {
           accessLevel: z.enum(["read", "write"]),
         })).default([]),
         isActive: z.boolean().default(true),
+        // Task #711 — Hvilken front partneren tilhører. Valgfri for å
+        // ikke bryte eksisterende admin-skjemaer som ennå ikke sender
+        // feltet, men anbefalt å sette så portal-mismatch kan oppdages.
+        frontId: z.string().nullable().optional(),
       });
       const parsed = schema.parse(req.body);
       const passwordHash = await bcrypt.hash(parsed.password, 12);
@@ -817,6 +909,7 @@ export function registerPartnerRoutes(app: Express) {
         campaignIds: parsed.campaignIds,
         campaignAccess: parsed.campaignAccess,
         isActive: parsed.isActive,
+        frontId: parsed.frontId ?? null,
       }).returning({
         id: partners.id,
         name: partners.name,
@@ -825,6 +918,7 @@ export function registerPartnerRoutes(app: Express) {
         campaignIds: partners.campaignIds,
         campaignAccess: partners.campaignAccess,
         isActive: partners.isActive,
+        frontId: partners.frontId,
         createdAt: partners.createdAt,
       });
 
@@ -855,6 +949,9 @@ export function registerPartnerRoutes(app: Express) {
           accessLevel: z.enum(["read", "write"]),
         })).optional(),
         isActive: z.boolean().optional(),
+        // Task #711 — Tillat at admin justerer eller fjerner frontId
+        // (null tillates eksplisitt for å nullstille tilhørigheten).
+        frontId: z.string().nullable().optional(),
       });
       const parsed = schema.parse(req.body);
 
@@ -865,6 +962,7 @@ export function registerPartnerRoutes(app: Express) {
       if (parsed.campaignIds !== undefined) updateData.campaignIds = parsed.campaignIds;
       if (parsed.campaignAccess !== undefined) updateData.campaignAccess = parsed.campaignAccess;
       if (parsed.isActive !== undefined) updateData.isActive = parsed.isActive;
+      if (parsed.frontId !== undefined) updateData.frontId = parsed.frontId;
       if (parsed.password) {
         updateData.passwordHash = await bcrypt.hash(parsed.password, 12);
       }
@@ -877,6 +975,7 @@ export function registerPartnerRoutes(app: Express) {
         campaignIds: partners.campaignIds,
         campaignAccess: partners.campaignAccess,
         isActive: partners.isActive,
+        frontId: partners.frontId,
         createdAt: partners.createdAt,
       });
 

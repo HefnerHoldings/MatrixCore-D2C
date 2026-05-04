@@ -870,10 +870,18 @@ export const partners = pgTable("partners", {
   campaignIds: text("campaign_ids").array().default(sql`'{}'::text[]`),
   campaignAccess: jsonb("campaign_access").default(sql`'[]'::jsonb`),
   isActive: boolean("is_active").notNull().default(true),
+  // Task #711 — Hvilken front partneren "tilhører". Brukes av portalen til å
+  // oppdage at en partner har logget inn på feil tenant-subdomene (f.eks.
+  // partner for vita-pura kommer til royal-tan-portalen) og vise en
+  // blokkerende veiviser i stedet for en tom kampanjeliste. Nullable så
+  // eksisterende partnere uten tilhørighet ikke blokkeres før admin har
+  // satt verdien.
+  frontId: varchar("front_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("partners_email_idx").on(table.email),
   index("partners_active_idx").on(table.isActive),
+  index("partners_front_idx").on(table.frontId),
 ]);
 
 export const insertPartnerSchema = createInsertSchema(partners).omit({

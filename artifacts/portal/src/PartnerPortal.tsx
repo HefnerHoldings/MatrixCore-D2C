@@ -5,7 +5,8 @@ import { queryClient } from "./lib/queryClient";
 import { useTheme, type PortalTheme } from "./lib/theme";
 import {
   LogIn, LogOut, LayoutDashboard, Megaphone, PlusCircle,
-  Link2, FileBarChart, Brain, Menu, X, ChevronRight, Image, FileText
+  Link2, FileBarChart, Brain, Menu, X, ChevronRight, Image, FileText,
+  AlertTriangle, ExternalLink
 } from "lucide-react";
 import { Oversikt } from "./sections/Oversikt";
 import { Kampanjer } from "./sections/Kampanjer";
@@ -24,6 +25,17 @@ export interface PartnerInfo {
   utmSources: string[];
   campaignIds: string[];
   campaignAccess: Array<{ campaignId: string; accessLevel: string }>;
+  // Task #711 — Hvilken front partneren _faktisk_ tilhører (server-side
+  // sannhet, satt av admin). Hvis denne ikke matcher fronten portalen
+  // viser data for, lander hen på feil tenant og vi blokkerer UI-et med
+  // en tydelig "gå til riktig portal"-skjerm.
+  frontId?: string | null;
+  homeFront?: {
+    id: string;
+    slug: string;
+    name: string;
+    portalUrl: string;
+  } | null;
 }
 
 interface PartnerSession {
@@ -100,6 +112,77 @@ function BrandMark({ theme, size = "md" }: { theme: PortalTheme; size?: "sm" | "
       data-testid="text-brand-initials"
     >
       {initials}
+    </div>
+  );
+}
+
+// Task #711 — Blokkerende skjerm vist når innlogget partner faktisk
+// tilhører en _annen_ front enn den portalen er konfigurert for. Bruker
+// får én klar lenke til riktig portal — i stedet for tom kampanjeliste
+// (som tidligere så ut som en bug). Logout-knapp lar dem teste annen
+// konto uten å måtte gå via DevTools.
+function WrongTenantScreen({
+  partner,
+  currentFrontName,
+  onLogout,
+}: {
+  partner: PartnerInfo;
+  currentFrontName: string;
+  onLogout: () => void;
+}) {
+  const home = partner.homeFront;
+  const targetName = home?.name ?? "et annet merke";
+  const targetUrl = home?.portalUrl ?? null;
+
+  return (
+    <div
+      className="min-h-screen bg-[var(--portal-bg)] flex items-center justify-center px-4"
+      data-testid="screen-wrong-tenant"
+    >
+      <div className="w-full max-w-md bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-6 text-center">
+        <div className="mx-auto mb-4 h-12 w-12 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
+          <AlertTriangle size={24} className="text-amber-400" />
+        </div>
+        <h1
+          className="text-lg font-bold text-white mb-2"
+          data-testid="text-wrong-tenant-title"
+        >
+          Du tilhører {targetName} Portal
+        </h1>
+        <p
+          className="text-sm text-stone-400 mb-5"
+          data-testid="text-wrong-tenant-body"
+        >
+          Du er logget inn på <span className="text-white">{currentFrontName} Portal</span>,
+          men kontoen din ({partner.email}) hører til {targetName}. Bytt til
+          riktig portal for å se kampanjene dine.
+        </p>
+        {targetUrl ? (
+          <a
+            href={targetUrl}
+            className="inline-flex items-center justify-center gap-2 w-full bg-[var(--portal-accent)] hover:bg-[var(--portal-accent-hover)] text-black font-medium py-2.5 rounded text-sm transition-colors"
+            data-testid="link-correct-portal"
+          >
+            <ExternalLink size={16} />
+            Gå til {targetName} Portal
+          </a>
+        ) : (
+          <p
+            className="text-xs text-stone-500 italic"
+            data-testid="text-no-portal-url"
+          >
+            Vi har ikke en lenke til riktig portal — kontakt support.
+          </p>
+        )}
+        <button
+          onClick={onLogout}
+          className="mt-3 inline-flex items-center justify-center gap-1.5 text-xs text-stone-400 hover:text-white transition-colors"
+          data-testid="button-wrong-tenant-logout"
+        >
+          <LogOut size={14} />
+          Logg ut
+        </button>
+      </div>
     </div>
   );
 }
@@ -389,6 +472,39 @@ export default function PartnerPortal() {
 
   if (!session?.authenticated || !session.partner) {
     return <LoginForm onSuccess={() => queryClient.invalidateQueries({ queryKey: ["partner-session"] })} />;
+  }
+
+  // Task #711 — Sammenlign partnerens "hjemme-front" mot fronten portal-
+  // bundelen viser data for. Vi blokkerer KUN når begge sidene er kjent
+  // og forskjellige — slik at gamle partnere uten satt frontId, eller
+  // miljøer hvor theme-kallet feilet, fortsatt fungerer som før i
+  // stedet for å bli låst ute. Logout-knappen i veiviseren går via
+  // samme cookie-rensing som hovedportalen.
+  const partnerFrontId = session.partner.frontId ?? null;
+  const activeFrontId = theme.frontId ?? null;
+  const tenantMismatch =
+    !!partnerFrontId && !!activeFrontId && partnerFrontId !== activeFrontId;
+
+  if (tenantMismatch) {
+    return (
+      <WrongTenantScreen
+        partner={session.partner}
+        currentFrontName={theme.frontName}
+        onLogout={async () => {
+          try {
+            // `credentials: "include"` så cookien faktisk sendes — uten
+            // det vil cross-subdomain-deploys (typisk for portalen) ikke
+            // få servert sesjons-cookien og logout blir en no-op.
+            await fetch("/api/partner/logout", {
+              method: "POST",
+              credentials: "include",
+            });
+          } finally {
+            queryClient.invalidateQueries({ queryKey: ["partner-session"] });
+          }
+        }}
+      />
+    );
   }
 
   return (
