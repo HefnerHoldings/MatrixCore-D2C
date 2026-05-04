@@ -28,7 +28,7 @@ import {
 } from "../services/inventory-service";
 import PDFDocument from "pdfkit";
 import { z } from "zod";
-import { requireAdmin } from "../auth";
+import { requireAdmin, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
 import {
@@ -109,6 +109,46 @@ async function assertFrontExistsOrNull(frontId: string | null | undefined): Prom
   }
 }
 
+// Task #736 — Hent settet med warehouse-id-er som tilhører den innloggede
+// partner-fronten. Returnerer `null` for super-admin (uten frontId), som
+// signaliserer "ingen filtrering — se alt". Returnerer en (potensielt tom)
+// liste for partner-admins så de kun ser sine egne lagre.
+async function ownedWarehouseIds(req: Request): Promise<string[] | null> {
+  const sessionFrontId = currentSessionFrontId(req);
+  if (!sessionFrontId) return null;
+  const rows = await db.select({ id: warehouses.id })
+    .from(warehouses)
+    .where(eq(warehouses.frontId, sessionFrontId));
+  return rows.map((r) => r.id);
+}
+
+// Task #736 — Validerer at en oppgitt warehouseId ligger innenfor partner-
+// fronten sitt scope. Returnerer 403 hvis ikke, eller `null` hvis ok / ingen
+// scope (super-admin). Brukes på write-endepunktene som mottar warehouseId i
+// body (justeringer, transfers) så partner-A ikke kan skrive til partner-B.
+async function ensureWarehouseInScope(
+  req: Request,
+  warehouseId: string | null | undefined,
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const sessionFrontId = currentSessionFrontId(req);
+  if (!sessionFrontId) return { ok: true };
+  if (!warehouseId) {
+    // Partner-admin må alltid være eksplisitt om hvilket lager — vi tillater
+    // ikke "default-fronten"-fallback for å forhindre at man treffer et
+    // lager utenfor egen front via NULL-routing.
+    return { ok: false, status: 400, error: "warehouseId er påkrevd for partner-admin" };
+  }
+  const [row] = await db.select({ frontId: warehouses.frontId })
+    .from(warehouses)
+    .where(eq(warehouses.id, warehouseId))
+    .limit(1);
+  if (!row) return { ok: false, status: 404, error: "Lokasjon ikke funnet" };
+  if (row.frontId !== sessionFrontId) {
+    return { ok: false, status: 403, error: "Lokasjonen tilhører en annen front" };
+  }
+  return { ok: true };
+}
+
 const transferInput = z.object({
   fromWarehouseId: z.string().min(1),
   toWarehouseId: z.string().min(1),
@@ -173,10 +213,18 @@ export function registerInventoryV2Routes(app: Express) {
   // Warehouses
   // -------------------------------------------------------------------------
 
-  app.get("/api/admin/warehouses", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/warehouses", requireAdmin, async (req, res) => {
     try {
       await ensureInventoryExtTables();
-      const rows = await db.select().from(warehouses).orderBy(desc(warehouses.isDefault), warehouses.name);
+      // Task #736 — Partner-admins (frontId i session) ser kun sine egne
+      // lagre. Super-admin (frontId=null) ser alle, slik admin-flaten alltid
+      // har gjort.
+      const sessionFrontId = currentSessionFrontId(req);
+      const baseQuery = db.select().from(warehouses);
+      const rows = sessionFrontId
+        ? await baseQuery.where(eq(warehouses.frontId, sessionFrontId))
+            .orderBy(desc(warehouses.isDefault), warehouses.name)
+        : await baseQuery.orderBy(desc(warehouses.isDefault), warehouses.name);
       res.json({ warehouses: rows });
     } catch (err) {
       logger.error(TAG, "list warehouses failed", { err: String(err) });
@@ -188,7 +236,12 @@ export function registerInventoryV2Routes(app: Express) {
     try {
       const body = warehouseInput.parse(req.body);
       await ensureInventoryExtTables();
-      await assertFrontExistsOrNull(body.frontId ?? null);
+      // Task #736 — Partner-admin kan ikke spoofe `body.frontId` for å lage
+      // et lager hos en annen partner. Vi tvinger frontId = session-front
+      // når sesjonen er front-bundet.
+      const sessionFrontId = currentSessionFrontId(req);
+      const effectiveFrontId = sessionFrontId ?? (body.frontId ?? null);
+      await assertFrontExistsOrNull(effectiveFrontId);
       // Hvis isDefault=true skal alle andre defaultes til false (én default).
       if (body.isDefault) {
         await db.update(warehouses).set({ isDefault: false });
@@ -204,7 +257,7 @@ export function registerInventoryV2Routes(app: Express) {
         isDefault: body.isDefault ?? false,
         isActive: body.isActive ?? true,
         notes: body.notes ?? null,
-        frontId: body.frontId ?? null,
+        frontId: effectiveFrontId,
       }).returning();
       res.status(201).json(created);
     } catch (err) {
@@ -221,10 +274,31 @@ export function registerInventoryV2Routes(app: Express) {
     try {
       const partial = warehouseInput.partial().parse(req.body);
       await ensureInventoryExtTables();
+      // Task #736 — Partner-admin må eie lageret før de får endre det. Vi
+      // returnerer 404 (ikke 403) ved cross-front for å unngå å avsløre at
+      // raden eksisterer i en annen front.
+      const sessionFrontId = currentSessionFrontId(req);
+      const [existing] = await db.select({ frontId: warehouses.frontId })
+        .from(warehouses)
+        .where(eq(warehouses.id, req.params.id))
+        .limit(1);
+      if (!existing) {
+        res.status(404).json({ error: "Lokasjon ikke funnet" });
+        return;
+      }
+      if (sessionFrontId && existing.frontId !== sessionFrontId) {
+        res.status(404).json({ error: "Lokasjon ikke funnet" });
+        return;
+      }
       // Bare valider front-eksistens hvis frontId faktisk er sendt inn (ikke
       // bare partial). Klienten kan eksplisitt sende `null` for å frigjøre
       // koblingen — det skal fortsatt godtas.
       if (Object.prototype.hasOwnProperty.call(partial, "frontId")) {
+        // Partner-admin kan ikke flytte lageret til en annen front via PATCH.
+        if (sessionFrontId && partial.frontId && partial.frontId !== sessionFrontId) {
+          res.status(403).json({ error: "Kan ikke flytte lager til annen front" });
+          return;
+        }
         await assertFrontExistsOrNull(partial.frontId ?? null);
       }
       if (partial.isDefault === true) {
@@ -235,9 +309,15 @@ export function registerInventoryV2Routes(app: Express) {
         updatedAt: new Date(),
       };
       // Normaliser tomme strenger til null så ON DELETE SET NULL-semantikken
-      // fungerer fra UI ("— Default-front —" select option).
+      // fungerer fra UI ("— Default-front —" select option). Partner-admin
+      // får ikke fjerne front-tilhørigheten (ville lekket lageret til
+      // default-fronten).
       if (Object.prototype.hasOwnProperty.call(partial, "frontId")) {
-        updateValues.frontId = partial.frontId ? partial.frontId : null;
+        if (sessionFrontId) {
+          updateValues.frontId = sessionFrontId;
+        } else {
+          updateValues.frontId = partial.frontId ? partial.frontId : null;
+        }
       }
       const [updated] = await db.update(warehouses)
         .set(updateValues)
@@ -262,13 +342,22 @@ export function registerInventoryV2Routes(app: Express) {
   // Lager per warehouse
   // -------------------------------------------------------------------------
 
-  app.get("/api/admin/inventory/by-warehouse", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/inventory/by-warehouse", requireAdmin, async (req, res) => {
     try {
       await ensureInventoryExtTables();
       // Returner matrise: rader = SKU (fra product_inventory), kolonner = warehouses.
       // Stock_per_warehouse kan være tom i nye miljøer; vi bygger matrisen
       // serverside slik at frontend kun trenger å rendere.
-      const wh = await db.select().from(warehouses).orderBy(desc(warehouses.isDefault), warehouses.name);
+      // Task #736 — Begrens kolonner (warehouses) til den innloggede partner-
+      // fronten. Allokeringer filtreres deretter til samme sett, slik at
+      // lavt-lager-tabellen ikke avslører beholdning på andre partneres
+      // lagre.
+      const sessionFrontId = currentSessionFrontId(req);
+      const whBase = db.select().from(warehouses);
+      const wh = sessionFrontId
+        ? await whBase.where(eq(warehouses.frontId, sessionFrontId))
+            .orderBy(desc(warehouses.isDefault), warehouses.name)
+        : await whBase.orderBy(desc(warehouses.isDefault), warehouses.name);
       const inv = await db.select({
         sku: productInventory.sku,
         productName: productInventory.productName,
@@ -277,7 +366,13 @@ export function registerInventoryV2Routes(app: Express) {
         threshold: productInventory.lowStockThreshold,
       }).from(productInventory).orderBy(productInventory.productName);
 
-      const allocations = await db.select().from(stockPerWarehouse);
+      const whIds = wh.map((w) => w.id);
+      const allocations = sessionFrontId
+        ? (whIds.length > 0
+            ? await db.select().from(stockPerWarehouse)
+                .where(inArray(stockPerWarehouse.warehouseId, whIds))
+            : [])
+        : await db.select().from(stockPerWarehouse);
       const allocBy: Record<string, Record<string, { quantity: number; reserved: number }>> = {};
       for (const a of allocations) {
         allocBy[a.sku] ??= {};
@@ -320,6 +415,12 @@ export function registerInventoryV2Routes(app: Express) {
         notes: z.string().nullish(),
       }).parse(req.body);
       await ensureInventoryExtTables();
+      // Task #736 — Partner-admin kan kun justere lager innenfor egen front.
+      const scope = await ensureWarehouseInScope(req, body.warehouseId ?? null);
+      if (!scope.ok) {
+        res.status(scope.status).json({ error: scope.error });
+        return;
+      }
       await applyStockMovement({
         warehouseId: body.warehouseId ?? null,
         sku: body.sku,
@@ -344,9 +445,20 @@ export function registerInventoryV2Routes(app: Express) {
     try {
       await ensureInventoryExtTables();
       const limit = Math.min(Number(req.query.limit) || 100, 500);
-      const rows = await db.select().from(stockAdjustments)
-        .orderBy(desc(stockAdjustments.createdAt))
-        .limit(limit);
+      // Task #736 — Partner-admin ser bare audit-rader for sine egne lagre.
+      const owned = await ownedWarehouseIds(req);
+      const baseQuery = db.select().from(stockAdjustments);
+      let rows: Array<typeof stockAdjustments.$inferSelect>;
+      if (owned === null) {
+        rows = await baseQuery.orderBy(desc(stockAdjustments.createdAt)).limit(limit);
+      } else if (owned.length === 0) {
+        rows = [];
+      } else {
+        rows = await baseQuery
+          .where(inArray(stockAdjustments.warehouseId, owned))
+          .orderBy(desc(stockAdjustments.createdAt))
+          .limit(limit);
+      }
       res.json({ adjustments: rows });
     } catch (err) {
       logger.error(TAG, "list adjustments failed", { err: String(err) });
@@ -358,10 +470,29 @@ export function registerInventoryV2Routes(app: Express) {
   // Stock transfers
   // -------------------------------------------------------------------------
 
-  app.get("/api/admin/inventory/transfers", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/inventory/transfers", requireAdmin, async (req, res) => {
     try {
       await ensureInventoryExtTables();
-      const transfers = await db.select().from(stockTransfers).orderBy(desc(stockTransfers.createdAt)).limit(200);
+      // Task #736 — Partner-admin ser bare overføringer der BÅDE kilde-
+      // og destinasjons-lager tilhører deres front. Kryss-front-overføringer
+      // (bare lovlige som super-admin) må aldri lekke til en partner. Vi
+      // pusher filteret inn i SQL FØR limit, ellers kunne en travel super-
+      // admin-historikk skjule lovlige partner-rader.
+      const owned = await ownedWarehouseIds(req);
+      let transfers: Array<typeof stockTransfers.$inferSelect>;
+      if (owned === null) {
+        transfers = await db.select().from(stockTransfers)
+          .orderBy(desc(stockTransfers.createdAt)).limit(200);
+      } else if (owned.length === 0) {
+        transfers = [];
+      } else {
+        transfers = await db.select().from(stockTransfers)
+          .where(and(
+            inArray(stockTransfers.fromWarehouseId, owned),
+            inArray(stockTransfers.toWarehouseId, owned),
+          ))
+          .orderBy(desc(stockTransfers.createdAt)).limit(200);
+      }
       const ids = transfers.map((t) => t.id);
       const items = ids.length
         ? await db.select().from(stockTransferItems).where(inArray(stockTransferItems.transferId, ids))
@@ -387,6 +518,19 @@ export function registerInventoryV2Routes(app: Express) {
         return;
       }
       await ensureInventoryExtTables();
+      // Task #736 — Partner-admin kan kun overføre mellom lagre i egen front.
+      // Vi sjekker begge endepunktene; en cross-front-overføring ville
+      // effektivt flyttet lager mellom partnere.
+      const fromScope = await ensureWarehouseInScope(req, body.fromWarehouseId);
+      if (!fromScope.ok) {
+        res.status(fromScope.status).json({ error: fromScope.error });
+        return;
+      }
+      const toScope = await ensureWarehouseInScope(req, body.toWarehouseId);
+      if (!toScope.ok) {
+        res.status(toScope.status).json({ error: toScope.error });
+        return;
+      }
       const reference = makeReference("TR");
       const [transfer] = await db.insert(stockTransfers).values({
         reference,
@@ -425,6 +569,19 @@ export function registerInventoryV2Routes(app: Express) {
       if (!transfer) {
         res.status(404).json({ error: "Overføring ikke funnet" });
         return;
+      }
+      // Task #736 — Partner-admin må eie BÅDE kilde- og destinasjons-lageret
+      // for å få endre overføringen. ship/receive flytter faktisk lager, så
+      // hvis bare ett endepunkt eies kunne en partner endret en annen front
+      // sin beholdning. Returnerer 404 ved cross-front for å unngå
+      // eksistens-leak (samme mønster som warehouse-PATCH).
+      const owned = await ownedWarehouseIds(req);
+      if (owned !== null) {
+        const ownedSet = new Set(owned);
+        if (!ownedSet.has(transfer.fromWarehouseId) || !ownedSet.has(transfer.toWarehouseId)) {
+          res.status(404).json({ error: "Overføring ikke funnet" });
+          return;
+        }
       }
       const items = await db.select().from(stockTransferItems).where(eq(stockTransferItems.transferId, transfer.id));
 
