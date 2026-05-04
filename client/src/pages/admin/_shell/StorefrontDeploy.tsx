@@ -25,6 +25,7 @@ import {
   AlertTriangle,
   Info,
   HeartPulse,
+  Zap,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { Input } from "@/components/ui/input";
@@ -76,6 +77,20 @@ interface HealthEffective {
   };
 }
 
+interface RestartResult {
+  ok: boolean;
+  phase: "verified" | "hook" | "poll";
+  hook: { status: number | null; ms: number; error?: string | null; body?: unknown } | null;
+  poll: {
+    matched: boolean;
+    attempts: number;
+    totalMs: number;
+    lastHealth: Record<string, unknown> | null;
+    lastError: string | null;
+  } | null;
+  config: StorefrontDeployConfig;
+}
+
 interface DeployConfigResponse {
   config: StorefrontDeployConfig;
   events: AuditEvent[];
@@ -92,6 +107,13 @@ interface DeployConfigResponse {
     STOREFRONT_HEALTH_INTERVAL_MIN: string | null;
     STOREFRONT_HEALTH_FAILURE_THRESHOLD: string | null;
     STOREFRONT_HEALTH_ENABLED: string | null;
+  };
+  // Task #901 — eksponerer om STOREFRONT_RESTART_HOOK_URL er satt slik at
+  // UI-en kan aktivere/disable "Restart nå"-knappen og forklare hvorfor.
+  restartHook: {
+    configured: boolean;
+    method: string | null;
+    hasToken: boolean;
   };
 }
 
@@ -125,6 +147,7 @@ function StorefrontDeployPanel() {
   const [healthEnabled, setHealthEnabled] = useState<boolean | null>(null);
   const [healthInterval, setHealthInterval] = useState<string | null>(null);
   const [healthThreshold, setHealthThreshold] = useState<string | null>(null);
+  const [restartResult, setRestartResult] = useState<RestartResult | null>(null);
 
   const formAdminBaseUrl = adminBaseUrl ?? initial.adminBaseUrl ?? "";
   const formFrontSlug = frontSlug ?? initial.frontSlug ?? "royal-tan";
@@ -280,6 +303,48 @@ function StorefrontDeployPanel() {
     },
   });
 
+  // Task #901 — auto-restart via konfigurert deploy-hook. Kall trigger på
+  // serveren, server poller deretter /healthz og returnerer endelig status.
+  const restartMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<RestartResult>("/api/admin/storefront-deploy/restart", {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+    onSuccess: (result) => {
+      setRestartResult(result);
+      if (result.ok) {
+        toast({
+          title: "Storefront restartet",
+          description: `Verifisert via /healthz etter ${result.poll?.attempts ?? "?"} forsøk.`,
+        });
+        setShowRestartConfirm(false);
+        qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+      } else if (result.phase === "poll") {
+        toast({
+          title: "Restart trigget — venter på fronten",
+          description:
+            result.poll?.lastError ?? "Storefront rakk ikke å speile ny config før timeout.",
+          variant: "destructive",
+        });
+        qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+      } else {
+        toast({
+          title: "Restart-hook feilet",
+          description: result.hook?.error ?? "Ukjent feil ved kall til deploy-hook.",
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke restarte",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-16" data-testid="loading-storefront-deploy">
@@ -321,14 +386,40 @@ function StorefrontDeployPanel() {
             <div className="text-sm font-semibold text-amber-900">Restart kreves</div>
             <p className="text-xs text-amber-800 mt-1">
               Du har lagret en ny admin-URL, men storefront-prosessen må startes på
-              nytt før endringen får effekt. Restart deploymenten manuelt og bekreft
-              under når storefront-en er oppe igjen.
+              nytt før endringen får effekt.
+              {data.restartHook.configured
+                ? " Trykk \u201cRestart n\u00e5\u201d for at admin skal trigge deploy-hooken og verifisere via /healthz, eller bekreft selv hvis du har gjort det manuelt."
+                : " Restart deploymenten manuelt og bekreft under når storefront-en er oppe igjen."}
             </p>
-            <div className="flex items-center gap-2 mt-3">
+            <div className="flex items-center gap-2 mt-3 flex-wrap">
+              {data.restartHook.configured && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setRestartResult(null);
+                    restartMutation.mutate();
+                  }}
+                  disabled={restartMutation.isPending}
+                  className="bg-amber-700 hover:bg-amber-800 text-white"
+                  data-testid="button-restart-now"
+                >
+                  {restartMutation.isPending ? (
+                    <Loader2 size={14} className="animate-spin mr-2" />
+                  ) : (
+                    <Zap size={14} className="mr-2" />
+                  )}
+                  {restartMutation.isPending ? "Restarter…" : "Restart nå"}
+                </Button>
+              )}
               <Button
                 size="sm"
+                variant={data.restartHook.configured ? "outline" : "default"}
                 onClick={() => setShowRestartConfirm(true)}
-                className="bg-amber-600 hover:bg-amber-700 text-white"
+                className={
+                  data.restartHook.configured
+                    ? "border-amber-300 text-amber-900 hover:bg-amber-100"
+                    : "bg-amber-600 hover:bg-amber-700 text-white"
+                }
                 data-testid="button-open-restart-confirm"
               >
                 Bekreft restart utført
@@ -348,6 +439,54 @@ function StorefrontDeployPanel() {
                 Sjekk live-status på nytt
               </Button>
             </div>
+            {!data.restartHook.configured && (
+              <div
+                className="flex items-start gap-2 text-[11px] text-amber-800 mt-3 pt-2 border-t border-amber-200"
+                data-testid="text-restart-hook-missing"
+              >
+                <Info size={12} className="text-amber-700 mt-0.5" />
+                <div>
+                  Sett <code className="font-mono">STOREFRONT_RESTART_HOOK_URL</code> (og evt.{" "}
+                  <code className="font-mono">STOREFRONT_RESTART_HOOK_TOKEN</code>) på admin-
+                  serveren for å aktivere "Restart nå"-knappen — uten den må drift restarte
+                  storefront-deploymenten manuelt og bekrefte her.
+                </div>
+              </div>
+            )}
+            {restartResult && (
+              <div
+                className={`mt-3 border p-3 text-[11px] ${
+                  restartResult.ok
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-red-200 bg-red-50 text-red-900"
+                }`}
+                data-testid="block-restart-result"
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  {restartResult.ok ? (
+                    <CheckCircle2 size={14} className="text-emerald-700" />
+                  ) : (
+                    <AlertCircle size={14} className="text-red-700" />
+                  )}
+                  {restartResult.ok
+                    ? `Storefront restartet og verifisert (${restartResult.poll?.attempts ?? "?"} polling-forsøk, ${restartResult.poll?.totalMs ?? 0}ms)`
+                    : restartResult.phase === "poll"
+                      ? "Restart-hook OK, men /healthz speilet ikke ny config før timeout"
+                      : "Restart-hook feilet"}
+                </div>
+                {restartResult.hook && (
+                  <div className="mt-1">
+                    Hook: HTTP {restartResult.hook.status ?? "—"} ({restartResult.hook.ms}ms)
+                    {restartResult.hook.error && <> — {restartResult.hook.error}</>}
+                  </div>
+                )}
+                {restartResult.poll && !restartResult.ok && restartResult.poll.lastError && (
+                  <div className="mt-1" data-testid="text-restart-poll-error">
+                    Polling: {restartResult.poll.lastError}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -902,7 +1041,11 @@ function StorefrontDeployPanel() {
       {showRestartConfirm && (
         <div
           className="fixed inset-0 bg-stone-900/50 flex items-center justify-center z-50 p-4"
-          onClick={() => !confirmRestartMutation.isPending && setShowRestartConfirm(false)}
+          onClick={() =>
+            !confirmRestartMutation.isPending &&
+            !restartMutation.isPending &&
+            setShowRestartConfirm(false)
+          }
           data-testid="modal-restart-confirm"
         >
           <div
@@ -912,11 +1055,11 @@ function StorefrontDeployPanel() {
             <div className="flex items-start gap-3 mb-3">
               <RotateCw size={18} className="text-amber-700 mt-0.5" />
               <div>
-                <h3 className="text-sm font-semibold text-stone-900">Bekreft restart utført</h3>
+                <h3 className="text-sm font-semibold text-stone-900">Restart storefront</h3>
                 <p className="text-xs text-stone-600 mt-1">
-                  Bekreft kun hvis du faktisk har restartet storefront-deploymenten og
-                  verifisert at den kjører mot ny admin-URL. Bruk gjerne "Sjekk live-status"
-                  først for å være sikker.
+                  {data.restartHook.configured
+                    ? "Trykk \u201cRestart n\u00e5\u201d for at admin skal kalle deploy-hooken og polle /healthz til den speiler ny config. Eller bekreft selv hvis du har restartet manuelt."
+                    : "Restart-hook er ikke konfigurert p\u00e5 admin-serveren. Restart storefront-deploymenten manuelt og bekreft her n\u00e5r den er oppe igjen."}
                 </p>
               </div>
             </div>
@@ -929,20 +1072,58 @@ function StorefrontDeployPanel() {
                 <span className="text-stone-500">frontSlug:</span>{" "}
                 <span className="font-mono">{cfg.frontSlug}</span>
               </div>
+              {data.restartHook.configured && (
+                <div className="mt-1 text-stone-500">
+                  Hook: {data.restartHook.method}
+                  {data.restartHook.hasToken ? " (Bearer)" : ""}
+                </div>
+              )}
             </div>
-            <div className="flex items-center justify-end gap-2">
+            {restartMutation.isPending && (
+              <div
+                className="border border-amber-200 bg-amber-50 text-amber-900 text-[11px] p-2 mb-3 flex items-center gap-2"
+                data-testid="text-restart-progress"
+              >
+                <Loader2 size={12} className="animate-spin" />
+                Trigger restart-hook og venter på at /healthz speiler ny config…
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 flex-wrap">
               <Button
                 variant="ghost"
                 onClick={() => setShowRestartConfirm(false)}
-                disabled={confirmRestartMutation.isPending}
+                disabled={confirmRestartMutation.isPending || restartMutation.isPending}
                 data-testid="button-cancel-restart"
               >
                 Avbryt
               </Button>
+              {data.restartHook.configured && (
+                <Button
+                  onClick={() => {
+                    setRestartResult(null);
+                    restartMutation.mutate();
+                  }}
+                  disabled={restartMutation.isPending || confirmRestartMutation.isPending}
+                  className="bg-amber-700 hover:bg-amber-800 text-white"
+                  data-testid="button-restart-now-modal"
+                >
+                  {restartMutation.isPending ? (
+                    <Loader2 size={14} className="animate-spin mr-2" />
+                  ) : (
+                    <Zap size={14} className="mr-2" />
+                  )}
+                  {restartMutation.isPending ? "Restarter…" : "Restart nå"}
+                </Button>
+              )}
               <Button
+                variant={data.restartHook.configured ? "outline" : "default"}
                 onClick={() => confirmRestartMutation.mutate()}
-                disabled={confirmRestartMutation.isPending}
-                className="bg-amber-600 hover:bg-amber-700 text-white"
+                disabled={confirmRestartMutation.isPending || restartMutation.isPending}
+                className={
+                  data.restartHook.configured
+                    ? ""
+                    : "bg-amber-600 hover:bg-amber-700 text-white"
+                }
                 data-testid="button-confirm-restart"
               >
                 {confirmRestartMutation.isPending ? (
@@ -950,7 +1131,7 @@ function StorefrontDeployPanel() {
                 ) : (
                   <CheckCircle2 size={14} className="mr-2" />
                 )}
-                Ja, restart er utført
+                {data.restartHook.configured ? "Restart er utført manuelt" : "Ja, restart er utført"}
               </Button>
             </div>
           </div>

@@ -15,8 +15,22 @@
 //   PUT   /api/admin/storefront-deploy            — lagre ny config
 //   POST  /api/admin/storefront-deploy/test       — test-ping admin URL
 //   POST  /api/admin/storefront-deploy/probe      — hent live /config.json
+//   POST  /api/admin/storefront-deploy/restart    — trigger restart via deploy-hook
 //   POST  /api/admin/storefront-deploy/confirm-restart  — bekreft restart utført
 //   GET   /api/storefront/deploy-config           — public bootstrap
+//
+// Task #901 — Restart-hook. For at "Restart nå"-knappen i UI-en skal
+// kunne trigge en faktisk restart av storefront-prosessen uten at drift
+// må SSH-e inn, kaller /restart en ekstern hook (typisk Replit-deploy-
+// API, et webhook-endepunkt på orchestratoren, eller PM2-/systemd-
+// proxy):
+//   STOREFRONT_RESTART_HOOK_URL    — POST hit for å trigge restart
+//   STOREFRONT_RESTART_HOOK_TOKEN  — valgfri Bearer-token i Authorization
+//   STOREFRONT_RESTART_HOOK_METHOD — default POST, kan settes til PUT etc.
+// Etter at hooken er kalt, polles `<STOREFRONT_PUBLIC_URL>/healthz` til
+// den rapporterer ny `adminBaseUrl` + `frontSlug` (eller timeout treffer).
+// Audit-logges som RESTART_TRIGGERED + RESTART_COMPLETED/RESTART_FAILED
+// så selve restart-handlingen er sporbar (ikke bare bekreftelsen).
 //
 // SSRF-guard: alle URL-er som serveren henter fra (test/probe/PUT) må
 // være https:// (med mindre `STOREFRONT_DEPLOY_ALLOW_INSECURE=true`) og
@@ -54,6 +68,10 @@ const ACTIONS = {
   HEALTH_CONFIG: "storefront_deploy.health_config",
   // Manuell "kjør live-sjekk nå"-knapp i StorefrontDeploy-panelet.
   HEALTH_RUN_NOW: "storefront_deploy.health_run_now",
+  // Task #901 — selve restart-handlingen, ikke bare bekreftelsen
+  RESTART_TRIGGERED: "storefront_deploy.restart_triggered",
+  RESTART_COMPLETED: "storefront_deploy.restart_completed",
+  RESTART_FAILED: "storefront_deploy.restart_failed",
 } as const;
 
 // SSRF-guard. Samme idé som woo-credentials: krev https, blokker
@@ -152,6 +170,198 @@ const testSchema = z.object({
 const probeSchema = z.object({
   storefrontUrl: z.string().trim().min(1).max(500).optional(),
 });
+
+// Task #901 — POST /restart kan trigges uten body. Frontend kan sende inn
+// override av storefront-URL hvis env-variabelen ikke er satt på server.
+const restartSchema = z.object({
+  storefrontUrl: z.string().trim().min(1).max(500).optional(),
+  // Maks ventetid for at /healthz skal speile ny config (sek). Default 60s.
+  // Capped server-side så en admin ikke kan låse en request i timesvis.
+  waitSeconds: z.number().int().min(5).max(180).optional(),
+});
+
+interface RestartHookConfig {
+  url: string;
+  method: string;
+  hasToken: boolean;
+}
+
+function readRestartHookConfig(): RestartHookConfig | null {
+  const url = (process.env.STOREFRONT_RESTART_HOOK_URL || "").trim();
+  if (!url) return null;
+  const method = (process.env.STOREFRONT_RESTART_HOOK_METHOD || "POST")
+    .trim()
+    .toUpperCase();
+  return {
+    url,
+    method,
+    hasToken: !!(process.env.STOREFRONT_RESTART_HOOK_TOKEN || "").trim(),
+  };
+}
+
+// Kaller den eksterne restart-hooken (Replit deploy API / orchestrator).
+// Bruker samme SSRF-guard som test/probe — drift kan ikke peke hooken på
+// localhost / privat IP uten å sette `STOREFRONT_DEPLOY_ALLOW_INSECURE`.
+async function triggerRestartHook(
+  hook: RestartHookConfig,
+  payload: Record<string, unknown>,
+): Promise<{ ok: boolean; status: number | null; ms: number; body: unknown; error: string | null }> {
+  try {
+    assertSafeUrl(hook.url);
+  } catch (err) {
+    return {
+      ok: false,
+      status: null,
+      ms: 0,
+      body: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+  const started = Date.now();
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15_000);
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  const token = (process.env.STOREFRONT_RESTART_HOOK_TOKEN || "").trim();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  try {
+    const res = await fetch(hook.url, {
+      method: hook.method,
+      redirect: "manual",
+      signal: ctrl.signal,
+      headers,
+      // Body utelates for GET/HEAD-hooks (sjelden, men noen orkestratorer
+      // bruker GET med token i query). Vi sender body på alt annet.
+      body:
+        hook.method === "GET" || hook.method === "HEAD"
+          ? undefined
+          : JSON.stringify(payload),
+    });
+    clearTimeout(t);
+    const ms = Date.now() - started;
+    if (res.status >= 300 && res.status < 400) {
+      return {
+        ok: false,
+        status: res.status,
+        ms,
+        body: null,
+        error: `Uventet redirect (${res.status}) — avslått av SSRF-guard`,
+      };
+    }
+    const body = await res
+      .json()
+      .catch(async () => ({ raw: await res.text().catch(() => "") }));
+    return {
+      ok: res.ok,
+      status: res.status,
+      ms,
+      body,
+      error: res.ok ? null : `HTTP ${res.status}`,
+    };
+  } catch (err) {
+    clearTimeout(t);
+    return {
+      ok: false,
+      status: null,
+      ms: Date.now() - started,
+      body: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+// Poller `<storefrontUrl>/healthz` til prosessen rapporterer ny adminBaseUrl
+// + frontSlug, eller timeout treffer. Returnerer siste health-blob så UI
+// kan vise hva fronten faktisk sier nå. `expected` matches case-insensitive
+// uten trailing slash for å unngå falske mismatch.
+async function pollHealthForConfig(
+  storefrontUrl: string,
+  expected: { adminBaseUrl: string; frontSlug: string },
+  waitMs: number,
+): Promise<{
+  matched: boolean;
+  attempts: number;
+  totalMs: number;
+  lastHealth: Record<string, unknown> | null;
+  lastError: string | null;
+}> {
+  const deadline = Date.now() + waitMs;
+  const expectedAdmin = (expected.adminBaseUrl || "").replace(/\/+$/, "").toLowerCase();
+  const expectedSlug = expected.frontSlug.trim();
+  let attempts = 0;
+  let lastHealth: Record<string, unknown> | null = null;
+  let lastError: string | null = null;
+  let parsed: URL;
+  try {
+    parsed = assertSafeUrl(storefrontUrl);
+  } catch (err) {
+    return {
+      matched: false,
+      attempts: 0,
+      totalMs: 0,
+      lastHealth: null,
+      lastError: err instanceof Error ? err.message : String(err),
+    };
+  }
+  const base = trimSlash(
+    `${parsed.protocol}//${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`,
+  );
+  const started = Date.now();
+  while (Date.now() < deadline) {
+    attempts += 1;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch(`${base}/healthz`, {
+        redirect: "manual",
+        signal: ctrl.signal,
+      });
+      clearTimeout(t);
+      if (res.ok) {
+        const body = (await res.json().catch(() => null)) as
+          | Record<string, unknown>
+          | null;
+        lastHealth = body;
+        const adminFromHealth =
+          typeof body?.adminBaseUrl === "string"
+            ? body.adminBaseUrl.replace(/\/+$/, "").toLowerCase()
+            : "";
+        const slugFromHealth =
+          typeof body?.frontSlug === "string" ? body.frontSlug.trim() : "";
+        const adminMatches = expectedAdmin
+          ? adminFromHealth === expectedAdmin
+          : true;
+        const slugMatches = slugFromHealth === expectedSlug;
+        if (adminMatches && slugMatches) {
+          return {
+            matched: true,
+            attempts,
+            totalMs: Date.now() - started,
+            lastHealth: body,
+            lastError: null,
+          };
+        }
+        lastError = `healthz svarte med adminBaseUrl=${adminFromHealth || "—"}, frontSlug=${slugFromHealth || "—"} — venter på ny`;
+      } else {
+        lastError = `HTTP ${res.status} fra /healthz`;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+    // Avbryt hvis neste polling-forsøk uansett vil overskride deadline.
+    if (Date.now() + 1500 >= deadline) break;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return {
+    matched: false,
+    attempts,
+    totalMs: Date.now() - started,
+    lastHealth,
+    lastError: lastError ?? "Timeout — storefront rapporterte aldri ny config",
+  };
+}
 
 // Henter live runtime-config fra storefront-prosessen via /config.json + /healthz.
 // Gir UI-en svaret på "hva tror fronten den prater med akkurat nå?".
@@ -285,6 +495,7 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
         enabled: envEnabledRaw !== undefined && envEnabledRaw !== "",
       },
     };
+    const hook = readRestartHookConfig();
     res.json({
       config: cfg,
       events,
@@ -300,6 +511,11 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
         STOREFRONT_HEALTH_FAILURE_THRESHOLD: envThresholdRaw ?? null,
         STOREFRONT_HEALTH_ENABLED: envEnabledRaw ?? null,
       },
+      // Task #901 — UI bruker dette til å aktivere/disable "Restart nå"-knappen.
+      // Eksponerer ikke selve URL-en eller token (kan inneholde hemmeligheter).
+      restartHook: hook
+        ? { configured: true, method: hook.method, hasToken: hook.hasToken }
+        : { configured: false, method: null, hasToken: false },
     });
   }));
 
@@ -486,6 +702,192 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
       // ignorer audit-feil
     }
     res.json({ health });
+  }));
+
+  // POST /restart — Task #901. Trigger faktisk restart av storefront-
+  // prosessen via konfigurert deploy-hook (Replit deploy API / orches-
+  // trator-webhook). Etter at hooken er kalt polles `/healthz` til
+  // prosessen rapporterer ny adminBaseUrl + frontSlug. Hvis det matcher
+  // før timeout treffer, oppdateres lastRestartAt/By og restartPending
+  // settes til false (akkurat som confirm-restart). Audit-logger både
+  // forsøket (RESTART_TRIGGERED) og resultatet (RESTART_COMPLETED /
+  // RESTART_FAILED) — slik at selve restart-handlingen er sporbar i
+  // historikken og ikke bare en menneske-bekreftelse.
+  app.post("/api/admin/storefront-deploy/restart", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = restartSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: "invalid_payload", details: parsed.error.issues });
+      return;
+    }
+    const hook = readRestartHookConfig();
+    if (!hook) {
+      res.status(400).json({
+        error: "no_restart_hook",
+        message:
+          "STOREFRONT_RESTART_HOOK_URL er ikke satt på admin-serveren — kan ikke trigge restart automatisk. Bruk \"Bekreft restart utført\" etter manuell restart.",
+      });
+      return;
+    }
+    const storefrontUrl =
+      parsed.data.storefrontUrl?.trim() || process.env.STOREFRONT_PUBLIC_URL || "";
+    if (!storefrontUrl) {
+      res.status(400).json({
+        error: "no_storefront_url",
+        message:
+          "Ingen storefront-URL — sett STOREFRONT_PUBLIC_URL eller send `storefrontUrl` i body slik at vi kan polle /healthz etter restart.",
+      });
+      return;
+    }
+    const cfg = await loadConfig();
+    const adminUser = adminUserLabel(req);
+    const ip = clientIp(req);
+    const waitMs = (parsed.data.waitSeconds ?? 60) * 1000;
+
+    // Audit-log forsøket FØR vi kaller hooken — slik at vi har spor selv om
+    // selve hook-kallet henger / orchestratoren tar ned admin-prosessen.
+    try {
+      await createAuditLog({
+        adminUser,
+        action: ACTIONS.RESTART_TRIGGERED,
+        entityType: AUDIT_ENTITY,
+        entityId: cfg.frontSlug,
+        details: {
+          adminBaseUrl: cfg.adminBaseUrl,
+          frontSlug: cfg.frontSlug,
+          hookMethod: hook.method,
+          storefrontUrl,
+        },
+        ipAddress: ip,
+      });
+    } catch {
+      // ignore — vi prøver selve restarten uansett
+    }
+
+    const hookResult = await triggerRestartHook(hook, {
+      reason: "storefront_deploy_admin_ui",
+      adminUser,
+      adminBaseUrl: cfg.adminBaseUrl,
+      frontSlug: cfg.frontSlug,
+      requestedAt: new Date().toISOString(),
+    });
+
+    if (!hookResult.ok) {
+      try {
+        await createAuditLog({
+          adminUser,
+          action: ACTIONS.RESTART_FAILED,
+          entityType: AUDIT_ENTITY,
+          entityId: cfg.frontSlug,
+          details: {
+            phase: "hook",
+            status: hookResult.status,
+            error: hookResult.error,
+          },
+          ipAddress: ip,
+        });
+      } catch {
+        // ignore audit-feil
+      }
+      logger.warn(TAG, "Restart-hook feilet", {
+        adminUser,
+        status: hookResult.status,
+        error: hookResult.error,
+      });
+      res.status(502).json({
+        ok: false,
+        phase: "hook",
+        hook: { status: hookResult.status, ms: hookResult.ms, error: hookResult.error },
+        poll: null,
+        config: cfg,
+      });
+      return;
+    }
+
+    const poll = await pollHealthForConfig(
+      storefrontUrl,
+      { adminBaseUrl: cfg.adminBaseUrl, frontSlug: cfg.frontSlug },
+      waitMs,
+    );
+
+    if (!poll.matched) {
+      try {
+        await createAuditLog({
+          adminUser,
+          action: ACTIONS.RESTART_FAILED,
+          entityType: AUDIT_ENTITY,
+          entityId: cfg.frontSlug,
+          details: {
+            phase: "poll",
+            attempts: poll.attempts,
+            totalMs: poll.totalMs,
+            error: poll.lastError,
+            lastHealth: poll.lastHealth,
+          },
+          ipAddress: ip,
+        });
+      } catch {
+        // ignore audit-feil
+      }
+      logger.warn(TAG, "Restart trigget, men /healthz speilet aldri ny config", {
+        adminUser,
+        attempts: poll.attempts,
+        totalMs: poll.totalMs,
+        error: poll.lastError,
+      });
+      // 202 — hook gikk gjennom, men vi rakk ikke verifisere før timeout.
+      // Drift kan polle live-status manuelt eller bekrefte selv via
+      // confirm-restart hvis de vet at den faktisk er oppe.
+      res.status(202).json({
+        ok: false,
+        phase: "poll",
+        hook: { status: hookResult.status, ms: hookResult.ms, body: hookResult.body },
+        poll,
+        config: cfg,
+      });
+      return;
+    }
+
+    // Suksess — speil oppførsel fra /confirm-restart, men loggfør at det
+    // var auto-verifisert (poll matched) ikke et menneskelig OK.
+    const now = new Date().toISOString();
+    const next: StorefrontDeployConfig = {
+      ...cfg,
+      restartPending: false,
+      lastRestartAt: now,
+      lastRestartBy: adminUser,
+    };
+    await setSystemSetting(SYSTEM_SETTING_KEYS.STOREFRONT_DEPLOY_CONFIG, next);
+    try {
+      await createAuditLog({
+        adminUser,
+        action: ACTIONS.RESTART_COMPLETED,
+        entityType: AUDIT_ENTITY,
+        entityId: cfg.frontSlug,
+        details: {
+          adminBaseUrl: cfg.adminBaseUrl,
+          frontSlug: cfg.frontSlug,
+          attempts: poll.attempts,
+          totalMs: poll.totalMs,
+          hookStatus: hookResult.status,
+        },
+        ipAddress: ip,
+      });
+    } catch {
+      // ignore audit-feil — selve restart-statusen er det som teller
+    }
+    logger.info(TAG, "Storefront restartet og verifisert", {
+      adminUser,
+      adminBaseUrl: cfg.adminBaseUrl,
+      attempts: poll.attempts,
+      totalMs: poll.totalMs,
+    });
+    res.json({
+      ok: true,
+      phase: "verified",
+      hook: { status: hookResult.status, ms: hookResult.ms },
+      poll,
+      config: next,
+    });
   }));
 
   // POST /confirm-restart — drift bekrefter at storefront er restartet
