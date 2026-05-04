@@ -503,6 +503,14 @@ export const orders = pgTable("orders", {
   discountCode: text("discount_code"),
   discountAmount: integer("discount_amount").default(0),
   freeShipping: boolean("free_shipping").default(false),
+  // Task #1106 — Direkte FK til den re-bestillings-invitasjonen som
+  // ble brukt i `confirmReorder`. Settes i samme transaksjon som
+  // `sourceKind='reorder'`. Erstatter den tidligere tids-/heuristikk-
+  // baserte koblingen i `listAdminInvitations`. Holdes som plain
+  // varchar (uten Drizzle .references()) for å unngå sirkulære
+  // imports mellom orders.ts og admin-modules.ts; FK-constraint
+  // settes i SQL-migrasjonen og av ensure-hjelperen.
+  reorderInvitationId: varchar("reorder_invitation_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -527,6 +535,7 @@ export const orders = pgTable("orders", {
   index("orders_source_kind_idx").on(table.sourceKind),
   index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
   index("orders_tenant_idx").on(table.tenantId),
+  index("orders_reorder_invitation_idx").on(table.reorderInvitationId),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({

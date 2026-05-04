@@ -189,11 +189,17 @@ describe("Task #786 — reorder-service integrasjon mot ekte Postgres", { skip: 
 
     // Ordren skal nå være merket som reorder i DB.
     const [row] = await db
-      .select({ sourceKind: orders.sourceKind, wooOrderId: orders.wooOrderId })
+      .select({
+        sourceKind: orders.sourceKind,
+        wooOrderId: orders.wooOrderId,
+        reorderInvitationId: orders.reorderInvitationId,
+      })
       .from(orders)
       .where(eq(orders.id, stubOrder.id));
     assert.equal(row?.sourceKind, "reorder");
     assert.match(row?.wooOrderId ?? "", /^RE-/);
+    // Task #1106 — direkte FK skal være satt i samme tx som sourceKind.
+    assert.equal(row?.reorderInvitationId, created.invitation.id);
   });
 
   // -------------------------------------------------------------------

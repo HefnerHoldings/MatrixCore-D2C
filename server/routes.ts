@@ -432,6 +432,16 @@ export async function registerRoutes(
     logger.error("StoreImport", "ensureStoreImportColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #1106 — sørg for at orders.reorder_invitation_id finnes (FK til
+  // reorder_invitations) før noen kjører select() mot orders-tabellen via
+  // schemaet, ellers feiler scheduler-jobber som spør på alle ordre-felt.
+  try {
+    const { ensureReorderOrdersLink } = await import("./services/reorder-orders-ensure");
+    await ensureReorderOrdersLink();
+  } catch (err: unknown) {
+    logger.error("ReorderOrdersEnsure", "ensureReorderOrdersLink failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #537 — Sørg for at `disabled_message`-kolonnen finnes på
   // `front_feature_flags`. Idempotent (ADD COLUMN IF NOT EXISTS).
   try {

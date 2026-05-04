@@ -38,6 +38,7 @@ import {
   type OrderRow,
   type PatternCandidate,
 } from "./reorder-pattern-detector";
+import { ensureReorderOrdersLink } from "./reorder-orders-ensure";
 
 const TAG = "ReorderService";
 
@@ -479,6 +480,9 @@ export async function confirmReorder(
   deps: ConfirmDeps = {},
   now: Date = new Date(),
 ): Promise<{ ok: true; data: ConfirmResult } | { ok: false; error: ConfirmErrorCode }> {
+  // Sørg for at `orders.reorder_invitation_id` finnes før vi setter
+  // den i tx — dev-databaser uten kjørt migrasjon faller tilbake hit.
+  await ensureReorderOrdersLink();
   const lookup = await lookupReorderInvitation(rawNonce, now);
   if (!lookup.ok) return lookup;
 
@@ -571,7 +575,13 @@ export async function confirmReorder(
       const orderNumber = `RE-${Date.now().toString(36).toUpperCase()}`;
       await tx
         .update(orders)
-        .set({ sourceKind: "reorder", wooOrderId: orderNumber })
+        .set({
+          sourceKind: "reorder",
+          wooOrderId: orderNumber,
+          // Task #1106 — direkte FK i samme tx som sourceKind. Erstatter
+          // tids-heuristikken i `listAdminInvitations` med en 1:1-kobling.
+          reorderInvitationId: invitation.id,
+        })
         .where(eq(orders.id, result.orderId));
 
       return { kind: "ok", orderId: result.orderId, orderNumber } as const;
@@ -618,10 +628,11 @@ export interface AdminInvitationRow {
   usedAt: string | null;
   status: AdminInvitationStatus;
   /**
-   * Task #1104 — for "brukt"-rader: ordren som confirmReorder opprettet.
-   * Vi linker invitasjonen til en order-rad ved å matche customerId,
-   * sourceKind='reorder' og produkt fra orderItems, og velge den ordren
-   * som ble opprettet nærmest invitasjonens usedAt-tidspunkt (samme tx).
+   * For "brukt"-rader: ordren som confirmReorder opprettet. Task #1106
+   * lagrer en direkte FK (`orders.reorderInvitationId`) i samme tx
+   * som `sourceKind='reorder'`, så koblingen er nå 1:1. Eldre rader
+   * (før kolonnen fantes) er backfilled av `ensureReorderOrdersLink()`
+   * via samme heuristikk det gamle admin-API-et brukte.
    */
   order: {
     id: string;
@@ -652,6 +663,9 @@ export interface ListAdminInvitationsArgs {
 export async function listAdminInvitations(
   args: ListAdminInvitationsArgs = {},
 ): Promise<AdminInvitationsList> {
+  // Lazy DDL — dekker dev-DB-er der migrasjonen ikke har kjørt og
+  // sikrer at backfillen gjøres før vi spør på FK-en.
+  await ensureReorderOrdersLink();
   const limit = Math.max(1, Math.min(500, args.limit ?? 200));
   const rows = await db
     .select({
@@ -735,72 +749,37 @@ export async function listAdminInvitations(
     });
   }
 
-  // Match brukte invitasjoner til ordren confirmReorder opprettet.
-  // Det finnes ingen eksplisitt FK, men i samme transaksjon settes
-  // `orders.sourceKind='reorder'` og `usedAt` på invitasjonen, så vi
-  // matcher på (customerId, productId, sourceKind='reorder') og velger
-  // ordren med createdAt nærmest usedAt.
+  // Task #1106 — Direkte FK-oppslag. `confirmReorder` lagrer
+  // `orders.reorderInvitationId` i samme tx som `sourceKind='reorder'`,
+  // så vi kan slå opp ordren via FK i stedet for den gamle
+  // tids-heuristikken (customerId+productId+nærmeste createdAt).
+  // Eldre rader (før kolonnen fantes) er backfilled av
+  // `ensureReorderOrdersLink()`.
   // Anvend status-filteret på listen som vises (men IKKE på conversion-
-   // beregningen lenger ned, der vi bruker preAll).
+  // beregningen lenger ned, der vi bruker preAll).
   const pre = wantStatus ? preAll.filter((p) => p.status === wantStatus) : preAll;
   const usedRows = pre.filter((p) => p.usedAt && p.status === "used");
   const orderByInv = new Map<string, AdminInvitationRow["order"]>();
   if (usedRows.length > 0) {
-    const customerIds = Array.from(new Set(usedRows.map((p) => p.customerId)));
-    const productIds = Array.from(new Set(usedRows.map((p) => p.productId)));
-    const reorderRows = await db
+    const invitationIds = usedRows.map((p) => p.id);
+    const linkedOrders = await db
       .select({
         id: orders.id,
-        customerId: orders.customerId,
-        productId: orderItems.productId,
+        reorderInvitationId: orders.reorderInvitationId,
         wooOrderId: orders.wooOrderId,
         orderValue: orders.orderValue,
         currency: orders.currency,
-        createdAt: orders.createdAt,
       })
       .from(orders)
-      .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
-      .where(
-        and(
-          eq(orders.sourceKind, "reorder"),
-          inArray(orders.customerId, customerIds),
-          inArray(orderItems.productId, productIds),
-        ),
-      );
+      .where(inArray(orders.reorderInvitationId, invitationIds));
 
-    // Index ordre-radene per (customerId, productId) for raskt oppslag.
-    const ordersByKey = new Map<string, typeof reorderRows>();
-    for (const o of reorderRows) {
-      if (!o.customerId || !o.productId) continue;
-      const key = `${o.customerId}::${o.productId}`;
-      const arr = ordersByKey.get(key) ?? [];
-      arr.push(o);
-      ordersByKey.set(key, arr);
-    }
-
-    for (const inv of usedRows) {
-      const key = `${inv.customerId}::${inv.productId}`;
-      const candidates = ordersByKey.get(key);
-      if (!candidates || candidates.length === 0) {
-        orderByInv.set(inv.id, null);
-        continue;
-      }
-      const usedTs = inv.usedAt!.getTime();
-      let best = candidates[0];
-      let bestDelta = Math.abs(best.createdAt.getTime() - usedTs);
-      for (let i = 1; i < candidates.length; i++) {
-        const c = candidates[i];
-        const d = Math.abs(c.createdAt.getTime() - usedTs);
-        if (d < bestDelta) {
-          best = c;
-          bestDelta = d;
-        }
-      }
-      orderByInv.set(inv.id, {
-        id: best.id,
-        orderNumber: best.wooOrderId ?? null,
-        orderValue: best.orderValue ?? null,
-        currency: best.currency ?? null,
+    for (const o of linkedOrders) {
+      if (!o.reorderInvitationId) continue;
+      orderByInv.set(o.reorderInvitationId, {
+        id: o.id,
+        orderNumber: o.wooOrderId ?? null,
+        orderValue: o.orderValue ?? null,
+        currency: o.currency ?? null,
       });
     }
   }
