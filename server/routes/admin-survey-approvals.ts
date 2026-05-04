@@ -20,16 +20,23 @@ import {
   surveyUgcSubmissions,
   surveyInterviewIntents,
   surveys,
+  surveyResponses,
+  surveyVersions,
+  surveyInvitations,
+  communicationLogs,
   SURVEY_INTERVIEW_STATUSES,
   SURVEY_REJECTION_REASONS,
   REJECTION_REASON_LABELS,
+  SUPPORT_FOLLOWUP_RESOLUTION_REASONS,
+  SUPPORT_FOLLOWUP_RESOLUTION_LABELS,
 } from "@shared/schema";
-import { sendCustomerPortalEmail } from "../email";
+import { sendCustomerPortalEmail, sendGenericEmail } from "../email";
 import { ensureSurveyOfferTables } from "../services/survey-offers-ensure";
 import { logApprovalAudit } from "../services/survey-offers-service";
 import { issueGiftCard } from "../services/gift-card-balance-service";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { setObjectAclPolicy } from "../replit_integrations/object_storage/objectAcl";
+import { storage } from "../storage";
 
 const TAG = "AdminSurveyApprovals";
 
@@ -48,6 +55,40 @@ const rejectBody = z.object({
 });
 const interviewStatusBody = z.object({
   status: z.enum(SURVEY_INTERVIEW_STATUSES),
+});
+
+// Task #858 — body for support-svar og lukking av support-followup-rader.
+// Allowlist for mal-baserte support-svar for å unngå at admin sender en
+// vilkårlig mal (f.eks. faktura-mal) til kunden ved en feiltakelse.
+// Fritekst-modus identifiseres ved at både subjectOverride og bodyOverride
+// er satt — da hopper vi over template-allowlist-validering siden meldingen
+// går via sendGenericEmail (ingen template-lookup).
+const SUPPORT_REPLY_TEMPLATES = [
+  "survey_followup_negative",
+  "survey_thank_you_satisfaction",
+  "portal_alert",
+  "support_freeform_reply",
+] as const;
+const replyBody = z
+  .object({
+    templateType: z.string().min(1).max(120).default("survey_followup_negative"),
+    variables: z.record(z.string(), z.string().max(2000)).default({}),
+    subjectOverride: z.string().min(1).max(200).optional(),
+    bodyOverride: z.string().min(1).max(8000).optional(),
+  })
+  .superRefine((val, ctx) => {
+    const isFreeform = !!(val.bodyOverride && val.subjectOverride);
+    if (!isFreeform && !SUPPORT_REPLY_TEMPLATES.includes(val.templateType as (typeof SUPPORT_REPLY_TEMPLATES)[number])) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["templateType"],
+        message: `templateType må være én av: ${SUPPORT_REPLY_TEMPLATES.join(", ")}`,
+      });
+    }
+  });
+const resolveBody = z.object({
+  reason: z.enum(SUPPORT_FOLLOWUP_RESOLUTION_REASONS),
+  comment: z.string().max(500).optional(),
 });
 
 async function loadOwnedRow(req: Request, res: Response, id: string) {
@@ -71,17 +112,22 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
       const kindFilter = typeof req.query.kind === "string" ? req.query.kind : null;
       const statusFilter = typeof req.query.status === "string" ? req.query.status : "pending";
       const filters = [eq(surveyApprovalQueue.status, statusFilter)];
-      if (kindFilter && (kindFilter === "ugc" || kindFilter === "interview")) {
+      if (kindFilter && (kindFilter === "ugc" || kindFilter === "interview" || kindFilter === "support_followup")) {
         filters.push(eq(surveyApprovalQueue.kind, kindFilter));
       }
-      // Tab-filter: ugc-image / ugc-video / interview. UGC-rader bruker
+      // Tab-filter: image / video / interview / support. UGC-rader bruker
       // `subjectId` mot survey_ugc_submissions, så vi etterfilterer i JS
       // for å holde SQL enkelt.
       const tabFilter = typeof req.query.tab === "string" ? req.query.tab : null;
       if (session.role !== "superadmin") {
         if (!session.frontId) {
           // Default-deny: en admin uten knyttet front får ikke se noen rader.
-          return res.json({ rows: [], overSla: 0, reasons: REJECTION_REASON_LABELS });
+          return res.json({
+            rows: [],
+            overSla: 0,
+            reasons: REJECTION_REASON_LABELS,
+            supportResolutions: SUPPORT_FOLLOWUP_RESOLUTION_LABELS,
+          });
         }
         filters.push(eq(surveyApprovalQueue.frontId, session.frontId));
       }
@@ -92,9 +138,12 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
         .orderBy(asc(surveyApprovalQueue.slaDueAt))
         .limit(200);
 
-      // Etterfilter for fanene: bilder/videoer/intervju.
+      // Etterfilter for fanene: bilder/videoer/intervju/support.
       if (tabFilter === "interview") {
         rows = rows.filter((r) => r.kind === "interview");
+      } else if (tabFilter === "support") {
+        // Task #858 — egen fane for negativ-svar-køen (support_followup).
+        rows = rows.filter((r) => r.kind === "support_followup");
       } else if (tabFilter === "image" || tabFilter === "video") {
         const ugcRows = rows.filter((r) => r.kind === "ugc");
         if (ugcRows.length > 0) {
@@ -111,7 +160,12 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
 
       const now = Date.now();
       const overSla = rows.filter((r) => new Date(r.slaDueAt).getTime() < now && r.status === "pending").length;
-      res.json({ rows, overSla, reasons: REJECTION_REASON_LABELS });
+      res.json({
+        rows,
+        overSla,
+        reasons: REJECTION_REASON_LABELS,
+        supportResolutions: SUPPORT_FOLLOWUP_RESOLUTION_LABELS,
+      });
     } catch (e) {
       logger.error(TAG, "list feilet", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
@@ -123,14 +177,65 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
       await ensureSurveyOfferTables();
       const row = await loadOwnedRow(req, res, req.params.id);
       if (!row) return;
-      const [offer] = await db.select().from(surveyOpenOffers).where(eq(surveyOpenOffers.id, row.offerId)).limit(1);
+      const [offer] = row.offerId
+        ? await db.select().from(surveyOpenOffers).where(eq(surveyOpenOffers.id, row.offerId)).limit(1)
+        : [undefined as never];
       let subject: unknown = null;
+      // Task #858 — for support_followup-rader peker subjectId på en
+      // survey_responses-rad. Vi laster hele svaret + spørsmåls-etikettene
+      // fra graf-versjonen + invitasjonen (kunde-info) + tidligere
+      // communication_logs-oppføringer slik at panelet viser hele bildet.
+      let response: unknown = null;
+      let survey: unknown = null;
+      let invitation: unknown = null;
+      let questionLabels: Record<string, string> | undefined;
+      let communications: unknown[] = [];
       if (row.kind === "ugc") {
         const [sub] = await db.select().from(surveyUgcSubmissions).where(eq(surveyUgcSubmissions.id, row.subjectId)).limit(1);
         subject = sub ?? null;
       } else if (row.kind === "interview") {
         const [sub] = await db.select().from(surveyInterviewIntents).where(eq(surveyInterviewIntents.id, row.subjectId)).limit(1);
         subject = sub ?? null;
+      } else if (row.kind === "support_followup") {
+        const [resp] = await db.select().from(surveyResponses).where(eq(surveyResponses.id, row.subjectId)).limit(1);
+        response = resp ?? null;
+        if (resp) {
+          const [s] = await db.select().from(surveys).where(eq(surveys.id, resp.surveyId)).limit(1);
+          survey = s ?? null;
+          if (resp.invitationId) {
+            const [inv] = await db.select().from(surveyInvitations).where(eq(surveyInvitations.id, resp.invitationId)).limit(1);
+            invitation = inv ?? null;
+          }
+          const [ver] = await db
+            .select({ graph: surveyVersions.graphJson })
+            .from(surveyVersions)
+            .where(eq(surveyVersions.id, resp.versionId))
+            .limit(1);
+          if (ver?.graph) {
+            const map: Record<string, string> = {};
+            const nodes = ((ver.graph as { nodes?: Array<Record<string, unknown>> }).nodes ?? []);
+            for (const n of nodes) {
+              if (n.kind !== "question") continue;
+              const id = String(n.id ?? "");
+              const cfg = (n.config ?? {}) as Record<string, unknown>;
+              const label = String(cfg.questionText ?? cfg.label ?? cfg.text ?? id);
+              if (id) map[id] = label;
+            }
+            questionLabels = map;
+          }
+          communications = await db
+            .select()
+            .from(communicationLogs)
+            .where(
+              and(
+                eq(communicationLogs.relatedEntityType, "survey_response"),
+                eq(communicationLogs.relatedEntityId, resp.id),
+              ),
+            )
+            .orderBy(desc(communicationLogs.createdAt))
+            .limit(50);
+        }
+        subject = response;
       }
       const audit = await db
         .select()
@@ -138,7 +243,19 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
         .where(eq(surveyApprovalAudit.queueId, row.id))
         .orderBy(desc(surveyApprovalAudit.createdAt))
         .limit(50);
-      res.json({ row, offer: offer ?? null, subject, audit });
+      res.json({
+        row,
+        offer: offer ?? null,
+        subject,
+        audit,
+        // Bare relevant for support_followup-rader; null/undefined for
+        // ugc/intervju.
+        response: response ?? null,
+        survey: survey ?? null,
+        invitation: invitation ?? null,
+        questionLabels: questionLabels ?? null,
+        communications,
+      });
     } catch (e) {
       logger.error(TAG, "detail feilet", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
@@ -365,6 +482,217 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
       logger.error(TAG, "interview-status feilet", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // ===================================================================
+  // Task #858 — La support svare direkte fra negative-svar-køen.
+  // Sender e-post til kunden (mal eller fritekst) og logger til
+  // communication_logs slik at Kunde-Hub-tidslinjen viser tråden.
+  // ===================================================================
+  app.post("/api/admin/survey-approval-queue/:id/reply", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const row = await loadOwnedRow(req, res, req.params.id);
+      if (!row) return;
+      if (row.kind !== "support_followup") return res.status(400).json({ error: "ikke_support_followup" });
+      if (row.status !== "pending") return res.status(409).json({ error: "ikke_pending" });
+      const body = replyBody.parse(req.body);
+
+      // Hent svaret + invitasjon for å finne mottaker-adresse.
+      const [response] = await db
+        .select()
+        .from(surveyResponses)
+        .where(eq(surveyResponses.id, row.subjectId))
+        .limit(1);
+      if (!response) return res.status(404).json({ error: "response_missing" });
+      let recipientEmail: string | null = null;
+      if (response.invitationId) {
+        const [inv] = await db
+          .select({ email: surveyInvitations.customerEmail })
+          .from(surveyInvitations)
+          .where(eq(surveyInvitations.id, response.invitationId))
+          .limit(1);
+        recipientEmail = inv?.email ?? null;
+      }
+      if (!recipientEmail) return res.status(400).json({ error: "mangler_kunde_epost" });
+
+      const session = sessionOf(req);
+      const useFreeText = !!(body.bodyOverride && body.subjectOverride);
+      let sentOk = false;
+
+      if (useFreeText) {
+        // Ad-hoc fritekst-melding: sendGenericEmail logger selv til
+        // communication_logs med riktig relatedEntityType/relatedEntityId,
+        // så vi trenger ikke en ekstra rad her (unngår dobbeltlogging i
+        // Kunde-Hub-tidslinjen).
+        const html = `<!doctype html><html lang="nb"><body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;background:#f8fafc;padding:24px;color:#0f172a"><div style="max-width:560px;margin:0 auto;background:#fff;border-radius:8px;border:1px solid #e2e8f0;padding:24px;white-space:pre-wrap">${body
+          .bodyOverride!.replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")}</div></body></html>`;
+        try {
+          const r = await sendGenericEmail({
+            to: recipientEmail,
+            subject: body.subjectOverride!,
+            html,
+            text: body.bodyOverride!,
+            type: "support_freeform_reply",
+            relatedEntityType: "survey_response",
+            relatedEntityId: response.id,
+            metadata: {
+              queueId: row.id,
+              sentBy: session.userId ?? null,
+              surveyId: response.surveyId,
+              invitationId: response.invitationId,
+              direction: "outbound",
+            },
+            frontId: row.frontId,
+          });
+          sentOk = r.ok;
+        } catch (e) {
+          logger.warn(TAG, "freeform reply send failed", { e: String(e) });
+        }
+      } else {
+        // Mal-svar: bruk valgt template (default = survey_followup_negative).
+        // sendCustomerPortalEmail logger med relatedEntityType="customer_portal",
+        // så vi MÅ skrive en ekstra rad med relatedEntityType="survey_response"
+        // for at meldingen skal dukke opp i tidslinjen til kunden.
+        try {
+          const sent = await sendCustomerPortalEmail({
+            to: recipientEmail,
+            templateType: body.templateType,
+            variables: body.variables,
+          });
+          sentOk = sent;
+        } catch (e) {
+          logger.warn(TAG, "templated reply send failed", { e: String(e) });
+        }
+        try {
+          await storage.createCommunicationLog({
+            channel: "email",
+            type: body.templateType,
+            recipientAddress: recipientEmail,
+            recipientName: null,
+            senderAddress: "support@matrixcore",
+            subject: `Mal: ${body.templateType}`,
+            htmlContent: null,
+            textContent: `Mal-svar sendt med templateType=${body.templateType}`,
+            status: sentOk ? "sent" : "failed",
+            errorMessage: sentOk ? null : "Resend-utsendingen feilet eller fant ikke mal",
+            relatedEntityType: "survey_response",
+            relatedEntityId: response.id,
+            metadata: {
+              queueId: row.id,
+              templateType: body.templateType,
+              variables: body.variables,
+              sentBy: session.userId ?? null,
+              surveyId: response.surveyId,
+              invitationId: response.invitationId,
+              direction: "outbound",
+            },
+          });
+        } catch (logErr) {
+          logger.warn(TAG, "communication log persist feilet", { e: String(logErr) });
+        }
+      }
+
+      await logApprovalAudit({
+        queueId: row.id,
+        actorId: session.userId ?? null,
+        actorName: null,
+        action: "support_reply",
+        details: {
+          templateType: useFreeText ? "support_freeform_reply" : body.templateType,
+          recipientEmail,
+          sentOk,
+        },
+      });
+
+      res.json({ ok: true, sentOk, recipientEmail });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
+      logger.error(TAG, "reply feilet", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Lukker support_followup-raden. Status=approved tolkes som «loop
+  // lukket» og vi lagrer årsaken i `rejectionReason`-feltet (felles tekst-
+  // kolonne for både avvisning og lukking).
+  app.post("/api/admin/survey-approval-queue/:id/resolve", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const row = await loadOwnedRow(req, res, req.params.id);
+      if (!row) return;
+      if (row.kind !== "support_followup") return res.status(400).json({ error: "ikke_support_followup" });
+      if (row.status !== "pending") return res.status(409).json({ error: "ikke_pending" });
+      const body = resolveBody.parse(req.body);
+      const session = sessionOf(req);
+      const fullReason = body.comment ? `${body.reason}: ${body.comment}` : body.reason;
+      await db
+        .update(surveyApprovalQueue)
+        .set({
+          status: "approved",
+          rejectionReason: fullReason,
+          decidedAt: new Date(),
+          decidedBy: session.userId ?? null,
+          updatedAt: new Date(),
+        })
+        .where(eq(surveyApprovalQueue.id, row.id));
+
+      // Speil lukkingen til communication_logs — kort intern-notat slik
+      // at Kunde-Hub-tidslinjen får siste milepæl.
+      try {
+        const [response] = await db
+          .select({ id: surveyResponses.id, surveyId: surveyResponses.surveyId, invitationId: surveyResponses.invitationId })
+          .from(surveyResponses)
+          .where(eq(surveyResponses.id, row.subjectId))
+          .limit(1);
+        let recipient: string | null = null;
+        if (response?.invitationId) {
+          const [inv] = await db
+            .select({ email: surveyInvitations.customerEmail })
+            .from(surveyInvitations)
+            .where(eq(surveyInvitations.id, response.invitationId))
+            .limit(1);
+          recipient = inv?.email ?? null;
+        }
+        if (response) {
+          await storage.createCommunicationLog({
+            channel: "support",
+            type: "survey_negative_followup_resolved",
+            recipientAddress: recipient ?? "intern@matrixcore",
+            recipientName: null,
+            senderAddress: "system@matrixcore",
+            subject: `Negativ-svar-sak lukket — ${SUPPORT_FOLLOWUP_RESOLUTION_LABELS[body.reason]}`,
+            htmlContent: null,
+            textContent: body.comment ?? null,
+            status: "sent",
+            relatedEntityType: "survey_response",
+            relatedEntityId: response.id,
+            metadata: {
+              queueId: row.id,
+              resolutionReason: body.reason,
+              comment: body.comment ?? null,
+              resolvedBy: session.userId ?? null,
+              surveyId: response.surveyId,
+            },
+          });
+        }
+      } catch (logErr) {
+        logger.warn(TAG, "resolve log persist feilet", { e: String(logErr) });
+      }
+
+      await logApprovalAudit({
+        queueId: row.id,
+        actorId: session.userId ?? null,
+        actorName: null,
+        action: "resolve",
+        details: { reason: body.reason, comment: body.comment ?? null },
+      });
+      res.json({ ok: true });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
+      logger.error(TAG, "resolve feilet", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
     }
   });

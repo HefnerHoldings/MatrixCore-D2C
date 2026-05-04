@@ -389,6 +389,34 @@ export const REJECTION_REASON_LABELS: Record<SurveyRejectionReason, string> = {
   duplikat: "Duplikat eller tidligere mottatt",
   annet: "Annet (se kommentar)",
 };
+
+// Task #858 — lukkings-årsaker for support_followup-køen. Brukes når
+// kundeservice har fulgt opp et negativt svar og markerer raden som løst.
+// Status settes til "approved" (= loop lukket) og denne årsaken lagres i
+// `rejectionReason`-feltet (som er fritt tekst-felt) sammen med valgfri
+// kommentar.
+export const SUPPORT_FOLLOWUP_RESOLUTION_REASONS = [
+  "issue_resolved",
+  "customer_responded",
+  "no_response_needed",
+  "escalated_externally",
+  "duplicate",
+  "other",
+] as const;
+export type SupportFollowupResolutionReason =
+  typeof SUPPORT_FOLLOWUP_RESOLUTION_REASONS[number];
+
+export const SUPPORT_FOLLOWUP_RESOLUTION_LABELS: Record<
+  SupportFollowupResolutionReason,
+  string
+> = {
+  issue_resolved: "Saken løst — kunden er ivaretatt",
+  customer_responded: "Kunden har svart / avklart selv",
+  no_response_needed: "Ingen oppfølging nødvendig",
+  escalated_externally: "Eskalert til 3.-part (logistikk, leverandør o.l.)",
+  duplicate: "Duplikat — håndtert i annen kanal",
+  other: "Annet (se kommentar)",
+};
 export const insertSurveyUgcSubmissionSchema = createInsertSchema(surveyUgcSubmissions).omit({
   id: true,
   createdAt: true,

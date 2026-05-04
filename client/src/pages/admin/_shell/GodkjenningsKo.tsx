@@ -1,6 +1,11 @@
-// Admin-godkjennings-kø for survey-tilbud (UGC + intervju).
+// Admin-godkjennings-kø for survey-tilbud (UGC + intervju + support-followup).
 // Liste til venstre, detalj til høyre. 3-checkbox-checklist må være satt
-// før approve aktiveres. SLA-brytere (>7 dager) markeres som "SLA brutt".
+// før approve aktiveres på UGC-rader. SLA-brytere (>7 dager) markeres som
+// "SLA brutt".
+//
+// Task #858 — la fane "Negativ-svar" hvor support kan svare direkte fra
+// køen og lukke saker med en valgt årsak. Bruker eksisterende mal
+// `survey_followup_negative` + `communication_logs` for tråden.
 
 import { useEffect, useMemo, useState } from "react";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, markedNav, type NerveAccent } from "./_shell";
@@ -9,9 +14,9 @@ const ACCENT: NerveAccent = ACCENTS.pink ?? Object.values(ACCENTS)[0];
 
 interface QueueRow {
   id: string;
-  offerId: string;
+  offerId: string | null;
   frontId: string;
-  kind: "ugc" | "interview";
+  kind: "ugc" | "interview" | "support_followup";
   subjectId: string;
   status: "pending" | "approved" | "rejected";
   checkQuality: boolean;
@@ -22,6 +27,30 @@ interface QueueRow {
   slaDueAt: string;
   decidedAt: string | null;
   createdAt: string;
+}
+
+interface CommunicationLogRow {
+  id: string;
+  channel: string;
+  type: string;
+  recipientAddress: string;
+  subject: string | null;
+  textContent: string | null;
+  status: string;
+  createdAt: string;
+  metadata: Record<string, unknown> | null;
+}
+
+interface SurveyResponseRow {
+  id: string;
+  surveyId: string;
+  starScores: Record<string, number>;
+  freeText: Record<string, string>;
+  choices: Record<string, unknown>;
+  aiSentiment: string | null;
+  aiBucket: string | null;
+  completedAt: string;
+  invitationId: string | null;
 }
 
 interface OfferDetail {
@@ -36,6 +65,12 @@ interface OfferDetail {
   } | null;
   subject: Record<string, unknown> | null;
   audit: Array<{ id: string; action: string; createdAt: string; details: Record<string, unknown>; actorName: string | null }>;
+  // Task #858 — kun satt for support_followup-rader.
+  response: SurveyResponseRow | null;
+  survey: { id: string; title?: string } | null;
+  invitation: { customerEmail: string | null; customerName: string | null } | null;
+  questionLabels: Record<string, string> | null;
+  communications: CommunicationLogRow[];
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -62,8 +97,13 @@ function ageDays(iso: string): number {
   return Math.floor((Date.now() - new Date(iso).getTime()) / (24 * 60 * 60 * 1000));
 }
 
-type Tab = "image" | "video" | "interview";
-const TAB_LABELS: Record<Tab, string> = { image: "Bilder", video: "Videoer", interview: "Intervju-kandidater" };
+type Tab = "image" | "video" | "interview" | "support";
+const TAB_LABELS: Record<Tab, string> = {
+  image: "Bilder",
+  video: "Videoer",
+  interview: "Intervju-kandidater",
+  support: "Negativ-svar (support)",
+};
 
 export default function GodkjenningsKo(): JSX.Element {
   const [statusFilter, setStatusFilter] = useState<"pending" | "approved" | "rejected">("pending");
@@ -71,6 +111,7 @@ export default function GodkjenningsKo(): JSX.Element {
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [overSla, setOverSla] = useState(0);
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [supportResolutions, setSupportResolutions] = useState<Record<string, string>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<OfferDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -80,16 +121,36 @@ export default function GodkjenningsKo(): JSX.Element {
   const [rejectReason, setRejectReason] = useState("kvalitet_for_lav");
   const [rejectComment, setRejectComment] = useState("");
 
+  // Task #858 — state for svar-panel og lukkings-skjema (support-fanen).
+  const [replyMode, setReplyMode] = useState<"template" | "freeform">("template");
+  const [replyTemplate, setReplyTemplate] = useState("survey_followup_negative");
+  const [replyFirstName, setReplyFirstName] = useState("");
+  const [replySupportPhone, setReplySupportPhone] = useState("");
+  const [replySupportEmail, setReplySupportEmail] = useState("");
+  const [replySubject, setReplySubject] = useState("");
+  const [replyBody, setReplyBody] = useState("");
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyMessage, setReplyMessage] = useState<string | null>(null);
+  const [resolveOpen, setResolveOpen] = useState(false);
+  const [resolveReason, setResolveReason] = useState("issue_resolved");
+  const [resolveComment, setResolveComment] = useState("");
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({ status: statusFilter, tab });
-    api<{ rows: QueueRow[]; overSla: number; reasons: Record<string, string> }>(`/api/admin/survey-approval-queue?${params.toString()}`)
+    api<{
+      rows: QueueRow[];
+      overSla: number;
+      reasons: Record<string, string>;
+      supportResolutions?: Record<string, string>;
+    }>(`/api/admin/survey-approval-queue?${params.toString()}`)
       .then((d) => {
         if (cancelled) return;
         setRows(d.rows);
         setOverSla(d.overSla);
         if (d.reasons) setReasons(d.reasons);
+        if (d.supportResolutions) setSupportResolutions(d.supportResolutions);
         if (d.rows.length > 0 && !selectedId) setSelectedId(d.rows[0].id);
       })
       .catch((e) => !cancelled && setError(String(e)))
@@ -100,8 +161,20 @@ export default function GodkjenningsKo(): JSX.Element {
   useEffect(() => {
     if (!selectedId) { setDetail(null); return; }
     let cancelled = false;
+    setReplyMessage(null);
     api<OfferDetail>(`/api/admin/survey-approval-queue/${selectedId}`)
-      .then((d) => !cancelled && setDetail(d))
+      .then((d) => {
+        if (cancelled) return;
+        setDetail(d);
+        // Forhåndsfyll mottaker-navnet i mal-variabler hvis mulig.
+        const inv = d.invitation;
+        if (inv?.customerName) {
+          const first = inv.customerName.split(/\s+/)[0] ?? "";
+          setReplyFirstName(first);
+        } else {
+          setReplyFirstName("");
+        }
+      })
       .catch((e) => !cancelled && setError(String(e)));
     return () => { cancelled = true; };
   }, [selectedId, version]);
@@ -157,10 +230,61 @@ export default function GodkjenningsKo(): JSX.Element {
     } catch (e) { setError(String(e)); }
   }
 
+  // Task #858 — send svar til kunden (mal eller fritekst).
+  async function submitReply() {
+    if (!detail) return;
+    setReplyBusy(true);
+    setReplyMessage(null);
+    try {
+      const body = replyMode === "freeform"
+        ? {
+            templateType: "support_freeform_reply",
+            variables: { firstName: replyFirstName },
+            subjectOverride: replySubject,
+            bodyOverride: replyBody,
+          }
+        : {
+            templateType: replyTemplate,
+            variables: {
+              firstName: replyFirstName,
+              supportPhone: replySupportPhone,
+              supportEmail: replySupportEmail,
+            },
+          };
+      const res = await api<{ ok: boolean; sentOk: boolean; recipientEmail: string }>(
+        `/api/admin/survey-approval-queue/${detail.row.id}/reply`,
+        { method: "POST", body: JSON.stringify(body) },
+      );
+      setReplyMessage(
+        res.sentOk
+          ? `Svar sendt til ${res.recipientEmail}.`
+          : `Logget i utboks (Resend rapporterte feil for ${res.recipientEmail}).`,
+      );
+      setReplySubject("");
+      setReplyBody("");
+      setVersion((v) => v + 1);
+    } catch (e) { setError(String(e)); }
+    finally { setReplyBusy(false); }
+  }
+
+  // Task #858 — lukk support-saken med valgt årsak.
+  async function submitResolve() {
+    if (!detail) return;
+    try {
+      await api(`/api/admin/survey-approval-queue/${detail.row.id}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ reason: resolveReason, comment: resolveComment || undefined }),
+      });
+      setResolveOpen(false);
+      setResolveComment("");
+      setVersion((v) => v + 1);
+    } catch (e) { setError(String(e)); }
+  }
+
   const allChecked = !!detail && detail.row.checkQuality && detail.row.checkRepresentable && detail.row.checkRelevant;
 
   return (
-    <NerveShell title="Godkjennings-kø" subtitle="Survey-tilbud — UGC + intervju" accent={ACCENT} nav={markedNav("godkjennings-ko")}>
+    <NerveShell title="Godkjennings-kø" subtitle="Survey-tilbud — UGC + intervju + negativ-svar" accent={ACCENT} nav={markedNav("godkjennings-ko")}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 16 }}>
         <KpiCard label="I kø (pending)" value={String(rows.filter((r) => r.status === "pending").length)} accent={ACCENT} />
         <KpiCard label="Over SLA (>7 d)" value={String(overSla)} accent={ACCENT} tone={overSla > 0 ? "warn" : "ok"} />
@@ -168,7 +292,7 @@ export default function GodkjenningsKo(): JSX.Element {
       </div>
 
       <div style={{ display: "flex", gap: 4, marginBottom: 0, borderBottom: "1px solid #e5e7eb" }}>
-        {(["image", "video", "interview"] as const).map((t) => (
+        {(["image", "video", "interview", "support"] as const).map((t) => (
           <button key={t}
             type="button"
             data-testid={`tab-${t}`}
@@ -192,7 +316,7 @@ export default function GodkjenningsKo(): JSX.Element {
             data-testid={`button-filter-status-${s}`}
             onClick={() => setStatusFilter(s)}
             style={{ padding: "6px 12px", border: statusFilter === s ? "2px solid #111" : "1px solid #ccc", background: statusFilter === s ? "#fce7f3" : "white", borderRadius: 4 }}>
-            {s === "pending" ? "Venter" : s === "approved" ? "Godkjent" : "Avvist"}
+            {s === "pending" ? "Venter" : s === "approved" ? (tab === "support" ? "Løst" : "Godkjent") : "Avvist"}
           </button>
         ))}
       </div>
@@ -220,13 +344,13 @@ export default function GodkjenningsKo(): JSX.Element {
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <strong>{r.kind === "ugc" ? "UGC" : "Intervju"}</strong>
+                  <strong>{r.kind === "ugc" ? "UGC" : r.kind === "interview" ? "Intervju" : "Negativ-svar"}</strong>
                   {isOverSla(r) ? (
                     <StatusPill tone="crit">SLA brutt</StatusPill>
                   ) : r.status === "pending" ? (
                     <StatusPill tone="info">Venter</StatusPill>
                   ) : r.status === "approved" ? (
-                    <StatusPill tone="ok">Godkjent</StatusPill>
+                    <StatusPill tone="ok">{r.kind === "support_followup" ? "Løst" : "Godkjent"}</StatusPill>
                   ) : (
                     <StatusPill tone="neutral">Avvist</StatusPill>
                   )}
@@ -244,7 +368,19 @@ export default function GodkjenningsKo(): JSX.Element {
           {detail && (
             <div data-testid="panel-detail">
               <div style={{ marginBottom: 12, fontSize: "0.85rem", color: "#666" }}>
-                {detail.offer ? (
+                {detail.row.kind === "support_followup" ? (
+                  <>
+                    <div>Type: <strong>Negativ-svar (support_followup)</strong></div>
+                    {detail.invitation?.customerEmail && (
+                      <div data-testid="text-support-recipient">Kunde: {detail.invitation.customerEmail}</div>
+                    )}
+                    {detail.survey?.title && <div>Undersøkelse: {detail.survey.title}</div>}
+                    {detail.response?.aiSentiment && (
+                      <div>AI-sentiment: <strong>{detail.response.aiSentiment}</strong>{detail.response.aiBucket ? ` · ${detail.response.aiBucket}` : ""}</div>
+                    )}
+                    {detail.response?.completedAt && <div>Svar mottatt: {formatDate(detail.response.completedAt)}</div>}
+                  </>
+                ) : detail.offer ? (
                   <>
                     <div>Type: <strong>{detail.offer.offerType}</strong></div>
                     {detail.offer.rewardOre > 0 && <div>Belønning: {Math.round(detail.offer.rewardOre / 100)} kr (gavekort)</div>}
@@ -297,7 +433,153 @@ export default function GodkjenningsKo(): JSX.Element {
                 </div>
               )}
 
-              {detail.row.status === "pending" && (
+              {/* Task #858 — visning av selve survey-svaret + tråden + skjemaer. */}
+              {detail.row.kind === "support_followup" && detail.response && (
+                <div style={{ marginBottom: 16 }} data-testid="panel-support-followup">
+                  <div style={{ marginBottom: 10, padding: 10, background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 6 }}>
+                    <div style={{ fontWeight: 600, marginBottom: 6 }}>Survey-svar</div>
+                    {Object.entries(detail.response.starScores ?? {}).map(([qid, score]) => (
+                      <div key={qid} style={{ fontSize: "0.85rem" }} data-testid={`text-star-${qid}`}>
+                        <strong>{detail.questionLabels?.[qid] ?? qid}:</strong> {String(score)} ★
+                      </div>
+                    ))}
+                    {Object.entries(detail.response.choices ?? {}).map(([qid, val]) => (
+                      <div key={qid} style={{ fontSize: "0.85rem" }} data-testid={`text-choice-${qid}`}>
+                        <strong>{detail.questionLabels?.[qid] ?? qid}:</strong> {Array.isArray(val) ? val.join(", ") : String(val)}
+                      </div>
+                    ))}
+                    {Object.entries(detail.response.freeText ?? {}).map(([qid, txt]) => (
+                      txt ? (
+                        <div key={qid} style={{ marginTop: 6, fontSize: "0.85rem" }} data-testid={`text-freetext-${qid}`}>
+                          <strong>{detail.questionLabels?.[qid] ?? qid}:</strong>
+                          <div style={{ whiteSpace: "pre-wrap", padding: 6, background: "#fff", border: "1px solid #fde68a", borderRadius: 4, marginTop: 4 }}>{txt}</div>
+                        </div>
+                      ) : null
+                    ))}
+                  </div>
+
+                  {detail.communications.length > 0 && (
+                    <div style={{ marginBottom: 10, padding: 10, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 6 }}>
+                      <div style={{ fontWeight: 600, marginBottom: 6 }}>Kommunikasjons-tråd</div>
+                      <div style={{ maxHeight: 220, overflowY: "auto", fontSize: "0.82rem" }}>
+                        {detail.communications.map((c) => (
+                          <div key={c.id} style={{ borderBottom: "1px solid #e2e8f0", padding: "6px 0" }} data-testid={`row-comm-${c.id}`}>
+                            <div style={{ color: "#475569" }}>{formatDate(c.createdAt)} · {c.channel}/{c.type} · <em>{c.status}</em></div>
+                            {c.subject && <div><strong>{c.subject}</strong></div>}
+                            {c.textContent && <div style={{ whiteSpace: "pre-wrap", color: "#334155" }}>{c.textContent}</div>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {detail.row.status === "pending" && (
+                    <div style={{ marginBottom: 12, padding: 12, background: "#eef2ff", border: "1px solid #c7d2fe", borderRadius: 6 }} data-testid="panel-support-reply">
+                      <div style={{ fontWeight: 600, marginBottom: 8 }}>Send svar til kunden</div>
+                      <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                        <label style={{ fontSize: "0.85rem" }}>
+                          <input type="radio" data-testid="radio-reply-template" checked={replyMode === "template"} onChange={() => setReplyMode("template")} /> Mal
+                        </label>
+                        <label style={{ fontSize: "0.85rem" }}>
+                          <input type="radio" data-testid="radio-reply-freeform" checked={replyMode === "freeform"} onChange={() => setReplyMode("freeform")} /> Fritekst
+                        </label>
+                      </div>
+
+                      {replyMode === "template" ? (
+                        <>
+                          <label style={{ display: "block", fontSize: "0.8rem", marginBottom: 4 }}>Mal-type</label>
+                          <select data-testid="select-template-type" value={replyTemplate}
+                            onChange={(e) => setReplyTemplate(e.target.value)}
+                            style={{ width: "100%", padding: 6, marginBottom: 8, border: "1px solid #ccc", borderRadius: 4 }}>
+                            <option value="survey_followup_negative">survey_followup_negative — Standard oppfølging</option>
+                            <option value="survey_thank_you_satisfaction">survey_thank_you_satisfaction — Takk for tilbakemelding</option>
+                            <option value="portal_alert">portal_alert — Generelt portal-varsel</option>
+                          </select>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                            <div>
+                              <label style={{ display: "block", fontSize: "0.8rem", marginBottom: 4 }}>Fornavn</label>
+                              <input type="text" data-testid="input-first-name" value={replyFirstName}
+                                onChange={(e) => setReplyFirstName(e.target.value)}
+                                style={{ width: "100%", padding: 6, marginBottom: 8, border: "1px solid #ccc", borderRadius: 4 }} />
+                            </div>
+                            <div>
+                              <label style={{ display: "block", fontSize: "0.8rem", marginBottom: 4 }}>Support-telefon</label>
+                              <input type="text" data-testid="input-support-phone" value={replySupportPhone}
+                                onChange={(e) => setReplySupportPhone(e.target.value)}
+                                style={{ width: "100%", padding: 6, marginBottom: 8, border: "1px solid #ccc", borderRadius: 4 }} />
+                            </div>
+                          </div>
+                          <label style={{ display: "block", fontSize: "0.8rem", marginBottom: 4 }}>Support-e-post</label>
+                          <input type="text" data-testid="input-support-email" value={replySupportEmail}
+                            onChange={(e) => setReplySupportEmail(e.target.value)}
+                            style={{ width: "100%", padding: 6, marginBottom: 8, border: "1px solid #ccc", borderRadius: 4 }} />
+                        </>
+                      ) : (
+                        <>
+                          <label style={{ display: "block", fontSize: "0.8rem", marginBottom: 4 }}>Emnefelt</label>
+                          <input type="text" data-testid="input-reply-subject" value={replySubject}
+                            onChange={(e) => setReplySubject(e.target.value)}
+                            style={{ width: "100%", padding: 6, marginBottom: 8, border: "1px solid #ccc", borderRadius: 4 }} />
+                          <label style={{ display: "block", fontSize: "0.8rem", marginBottom: 4 }}>Melding</label>
+                          <textarea data-testid="textarea-reply-body" value={replyBody}
+                            onChange={(e) => setReplyBody(e.target.value)} rows={6}
+                            style={{ width: "100%", padding: 6, marginBottom: 8, border: "1px solid #ccc", borderRadius: 4 }} />
+                        </>
+                      )}
+
+                      <button type="button" data-testid="button-send-reply" onClick={submitReply}
+                        disabled={replyBusy || (replyMode === "freeform" && (!replySubject || !replyBody))}
+                        style={{ padding: "8px 16px", background: replyBusy ? "#a3a3a3" : "#1d4ed8", color: "white", border: "none", borderRadius: 4 }}>
+                        {replyBusy ? "Sender …" : "Send svar"}
+                      </button>
+                      {replyMessage && (
+                        <div style={{ marginTop: 8, fontSize: "0.85rem", color: "#1d4ed8" }} data-testid="text-reply-status">
+                          {replyMessage}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {detail.row.status === "pending" && (
+                    <div style={{ padding: 12, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 6 }}>
+                      {!resolveOpen ? (
+                        <button type="button" data-testid="button-open-resolve" onClick={() => setResolveOpen(true)}
+                          style={{ padding: "8px 16px", background: "#15803d", color: "white", border: "none", borderRadius: 4 }}>
+                          Marker som løst
+                        </button>
+                      ) : (
+                        <div data-testid="panel-resolve-form">
+                          <div style={{ fontWeight: 600, marginBottom: 6 }}>Velg lukkings-årsak</div>
+                          <select data-testid="select-resolve-reason" value={resolveReason}
+                            onChange={(e) => setResolveReason(e.target.value)}
+                            style={{ width: "100%", padding: 6, marginBottom: 8 }}>
+                            {Object.entries(supportResolutions).map(([k, label]) => (
+                              <option key={k} value={k}>{label}</option>
+                            ))}
+                          </select>
+                          <textarea data-testid="textarea-resolve-comment" value={resolveComment}
+                            onChange={(e) => setResolveComment(e.target.value)}
+                            placeholder="Valgfri intern kommentar" rows={3}
+                            style={{ width: "100%", padding: 6, marginBottom: 8 }} />
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button type="button" data-testid="button-resolve-confirm" onClick={submitResolve}
+                              style={{ padding: "6px 14px", background: "#15803d", color: "white", border: "none", borderRadius: 4 }}>
+                              Lukk saken
+                            </button>
+                            <button type="button" data-testid="button-resolve-cancel" onClick={() => setResolveOpen(false)}
+                              style={{ padding: "6px 14px", background: "white", border: "1px solid #ccc", borderRadius: 4 }}>
+                              Avbryt
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* UGC + intervju: 3-checklist + approve/reject. Skjules for support_followup. */}
+              {detail.row.kind !== "support_followup" && detail.row.status === "pending" && (
                 <div style={{ marginBottom: 16, padding: 12, background: "#fafafa", borderRadius: 6 }}>
                   <div style={{ fontWeight: 600, marginBottom: 8 }}>Sjekkliste — alle 3 må være krysset</div>
                   {([
@@ -373,6 +655,11 @@ export default function GodkjenningsKo(): JSX.Element {
               {detail.row.status === "approved" && detail.row.issuedGiftCardId && (
                 <div style={{ padding: 12, background: "#dcfce7", borderRadius: 6, marginBottom: 12 }} data-testid="text-approval-result">
                   Godkjent {formatDate(detail.row.decidedAt)} — gavekort utstedt: <code>{detail.row.issuedGiftCardId}</code>
+                </div>
+              )}
+              {detail.row.status === "approved" && detail.row.kind === "support_followup" && (
+                <div style={{ padding: 12, background: "#dcfce7", borderRadius: 6, marginBottom: 12 }} data-testid="text-resolve-result">
+                  Lukket {formatDate(detail.row.decidedAt)}{detail.row.rejectionReason ? ` — ${detail.row.rejectionReason}` : ""}
                 </div>
               )}
               {detail.row.status === "rejected" && detail.row.rejectionReason && (
