@@ -7,7 +7,7 @@
 // `<a href>` på endepunktene.
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, markedNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 
@@ -57,6 +57,10 @@ interface ReportData {
     zScore: number | null;
     pValue: number | null;
     significant: boolean;
+    isWinner: boolean;
+    configuredSubject?: string | null;
+    configuredWeight?: number | null;
+    configuredEnabled?: boolean | null;
   }>;
   questionDistribution: Array<{
     key: string;
@@ -223,6 +227,7 @@ export default function TilfredshetsRapport(): JSX.Element {
                   <thead className="text-slate-500">
                     <tr>
                       <th className="text-left py-1">Variant</th>
+                      <th className="text-left py-1">Emnefelt</th>
                       <th className="text-right py-1">Invitasjoner</th>
                       <th className="text-right py-1">Åpninger</th>
                       <th className="text-right py-1">Åpne-rate</th>
@@ -233,8 +238,29 @@ export default function TilfredshetsRapport(): JSX.Element {
                   </thead>
                   <tbody>
                     {reportQ.data.subjectVariants.map((v) => (
-                      <tr key={v.variantKey} className="border-t" data-testid={`row-variant-${v.variantKey}`}>
-                        <td className="py-1.5 font-mono">{v.variantKey} {v.isBaseline && <span className="text-[10px] text-slate-400">(baseline)</span>}</td>
+                      <tr
+                        key={v.variantKey}
+                        className={`border-t ${v.isWinner ? "bg-emerald-50" : ""}`}
+                        data-testid={`row-variant-${v.variantKey}`}
+                      >
+                        <td className="py-1.5 font-mono">
+                          {v.variantKey}{" "}
+                          {v.isBaseline && <span className="text-[10px] text-slate-400">(baseline)</span>}
+                          {v.isWinner && (
+                            <span
+                              className="ml-1 inline-block px-1.5 py-0.5 rounded text-[10px] bg-emerald-600 text-white"
+                              data-testid={`badge-winner-${v.variantKey}`}
+                            >
+                              vinner
+                            </span>
+                          )}
+                          {v.configuredEnabled === false && (
+                            <span className="ml-1 text-[10px] text-slate-400">(deaktivert)</span>
+                          )}
+                        </td>
+                        <td className="py-1.5 text-slate-600 max-w-[36ch] truncate" title={v.configuredSubject ?? ""}>
+                          {v.configuredSubject ?? <span className="text-slate-300">—</span>}
+                        </td>
                         <td className="py-1.5 text-right tabular-nums">{v.invitations}</td>
                         <td className="py-1.5 text-right tabular-nums">{v.opens}</td>
                         <td className="py-1.5 text-right tabular-nums">{pct(v.openRate)}</td>
@@ -247,6 +273,9 @@ export default function TilfredshetsRapport(): JSX.Element {
                 </table>
               )}
             </Card>
+
+            <SubjectVariantsEditor surveyId={surveyId!} />
+
 
             <Card title="Per-spørsmål-fordeling" subtitle="Stjerner og valg-fordeling per spørsmål, med snitt der relevant">
               {reportQ.data.questionDistribution.length === 0 ? (
@@ -421,6 +450,236 @@ export default function TilfredshetsRapport(): JSX.Element {
         )}
       </div>
     </NerveShell>
+  );
+}
+
+// Task #857 — Eier-styrt admin-skjema for A/B-emnefelt-varianter.
+// Lar admin opprette/redigere/deaktivere varianter og sette vekt-fordeling
+// (f.eks. 50/50 eller 70/30) som styrer hvor ofte hver variant sendes.
+// Konfigen lagres på `surveys.config.subjectVariants` og brukes både av
+// invitations-handleren og Vita-Pura-trigger-en. Deaktiverte varianter
+// beholdes i konfigen så A/B-rapporten viser historikken.
+interface VariantDraft {
+  key: string;
+  subject: string;
+  weight: number;
+  enabled: boolean;
+}
+function SubjectVariantsEditor({ surveyId }: { surveyId: string }): JSX.Element {
+  const queryClient = useQueryClient();
+  const [drafts, setDrafts] = useState<VariantDraft[] | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  const variantsQ = useQuery({
+    queryKey: ["/api/admin/surveys", surveyId, "subject-variants"],
+    queryFn: () =>
+      fetchJson<{ subjectVariants: VariantDraft[] }>(
+        `/api/admin/surveys/${surveyId}/subject-variants`,
+      ),
+  });
+
+  // Speil server-state inn i lokal draft når serveren svarer (bare når vi
+  // ikke allerede har en upublisert draft).
+  useEffect(() => {
+    if (drafts === null && variantsQ.data) {
+      setDrafts(
+        variantsQ.data.subjectVariants.map((v) => ({
+          key: v.key,
+          subject: v.subject,
+          weight: typeof v.weight === "number" ? v.weight : 50,
+          enabled: v.enabled !== false,
+        })),
+      );
+    }
+  }, [variantsQ.data, drafts]);
+
+  const totalActiveWeight = useMemo(
+    () => (drafts ?? []).filter((d) => d.enabled).reduce((a, d) => a + (d.weight || 0), 0),
+    [drafts],
+  );
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const body = { subjectVariants: drafts ?? [] };
+      const res = await fetch(`/api/admin/surveys/${surveyId}/subject-variants`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          data?.error === "duplicate_keys"
+            ? "Variant-nøkler må være unike."
+            : data?.error === "no_active_weight"
+              ? "Minst én aktiv variant må ha vekt > 0."
+              : data?.error === "invalid"
+                ? "Ugyldige verdier — sjekk nøkkel-format og emnefelt-lengde."
+                : data?.error || "Kunne ikke lagre varianter.",
+        );
+      }
+      return data as { subjectVariants: VariantDraft[] };
+    },
+    onSuccess: (data) => {
+      setErrorMsg(null);
+      setSavedAt(Date.now());
+      setDrafts(
+        data.subjectVariants.map((v) => ({
+          key: v.key,
+          subject: v.subject,
+          weight: typeof v.weight === "number" ? v.weight : 50,
+          enabled: v.enabled !== false,
+        })),
+      );
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/surveys", surveyId, "subject-variants"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/surveys", surveyId, "report"] });
+    },
+    onError: (err: Error) => setErrorMsg(err.message),
+  });
+
+  function update(idx: number, patch: Partial<VariantDraft>) {
+    setDrafts((prev) => (prev ?? []).map((d, i) => (i === idx ? { ...d, ...patch } : d)));
+  }
+  function remove(idx: number) {
+    setDrafts((prev) => (prev ?? []).filter((_, i) => i !== idx));
+  }
+  function add() {
+    setDrafts((prev) => [
+      ...(prev ?? []),
+      { key: `variant_${(prev ?? []).length + 1}`, subject: "", weight: 50, enabled: true },
+    ]);
+  }
+
+  return (
+    <Card
+      title="A/B-emnefelt: varianter"
+      subtitle="Opprett, rediger og deaktiver varianter. Vekt styrer hvor ofte hver variant sendes (f.eks. 50/50 eller 70/30)."
+      action={
+        <button
+          onClick={add}
+          className="text-[12px] px-2 py-1 border rounded hover:bg-slate-50"
+          data-testid="btn-variant-add"
+        >
+          + Legg til variant
+        </button>
+      }
+    >
+      <div className="space-y-3" data-testid="subject-variants-editor">
+        {variantsQ.isLoading ? (
+          <div className="text-[12px] text-slate-500">Henter …</div>
+        ) : (drafts ?? []).length === 0 ? (
+          <div className="text-[12px] text-slate-500">
+            Ingen varianter konfigurert. Uten konfig sendes alle invitasjoner med
+            <span className="font-mono"> «default»</span>-emnefeltet fra koden.
+          </div>
+        ) : (
+          <table className="w-full text-[12px]" data-testid="table-variant-editor">
+            <thead className="text-slate-500">
+              <tr>
+                <th className="text-left py-1">Aktiv</th>
+                <th className="text-left py-1">Nøkkel</th>
+                <th className="text-left py-1">Emnefelt</th>
+                <th className="text-right py-1">Vekt</th>
+                <th className="text-right py-1">Andel</th>
+                <th className="py-1"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {(drafts ?? []).map((d, idx) => {
+                const share = d.enabled && totalActiveWeight > 0 ? d.weight / totalActiveWeight : 0;
+                return (
+                  <tr key={idx} className="border-t align-middle" data-testid={`row-variant-edit-${idx}`}>
+                    <td className="py-1.5">
+                      <input
+                        type="checkbox"
+                        checked={d.enabled}
+                        onChange={(e) => update(idx, { enabled: e.target.checked })}
+                        data-testid={`input-variant-enabled-${idx}`}
+                      />
+                    </td>
+                    <td className="py-1.5">
+                      <input
+                        type="text"
+                        value={d.key}
+                        onChange={(e) => update(idx, { key: e.target.value })}
+                        className="border rounded px-1.5 py-1 font-mono text-[11px] w-40"
+                        placeholder="kort_nokkel"
+                        data-testid={`input-variant-key-${idx}`}
+                      />
+                    </td>
+                    <td className="py-1.5">
+                      <input
+                        type="text"
+                        value={d.subject}
+                        onChange={(e) => update(idx, { subject: e.target.value })}
+                        className="border rounded px-1.5 py-1 w-full"
+                        placeholder="Emnefelt-tekst i invitasjons-eposten"
+                        data-testid={`input-variant-subject-${idx}`}
+                      />
+                    </td>
+                    <td className="py-1.5 text-right">
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        step={1}
+                        value={d.weight}
+                        onChange={(e) => update(idx, { weight: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                        className="border rounded px-1.5 py-1 w-20 text-right tabular-nums"
+                        data-testid={`input-variant-weight-${idx}`}
+                      />
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums text-slate-500" data-testid={`text-variant-share-${idx}`}>
+                      {d.enabled ? pct(share) : "—"}
+                    </td>
+                    <td className="py-1.5 text-right">
+                      <button
+                        onClick={() => remove(idx)}
+                        className="text-[11px] text-rose-600 hover:underline"
+                        data-testid={`btn-variant-remove-${idx}`}
+                      >
+                        Slett
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+
+        <div className="flex items-center justify-between gap-3 pt-2 border-t">
+          <div className="text-[11px] text-slate-500" data-testid="text-variants-help">
+            Sum aktiv vekt: <span className="tabular-nums font-medium">{totalActiveWeight}</span>.
+            Variant velges deterministisk per mottaker (samme adresse → alltid samme variant).
+            Deaktiverte varianter vises i rapporten for historikk, men sendes ikke ut nye
+            invitasjoner med dem.
+          </div>
+          <div className="flex items-center gap-2">
+            {errorMsg && (
+              <span className="text-[11px] text-rose-700" data-testid="text-variants-error">
+                {errorMsg}
+              </span>
+            )}
+            {!errorMsg && savedAt && Date.now() - savedAt < 5000 && (
+              <span className="text-[11px] text-emerald-700" data-testid="text-variants-saved">
+                Lagret.
+              </span>
+            )}
+            <button
+              onClick={() => saveMutation.mutate()}
+              disabled={saveMutation.isPending || drafts === null}
+              className="text-[12px] px-3 py-1.5 rounded bg-slate-800 text-white disabled:opacity-50"
+              data-testid="btn-variants-save"
+            >
+              {saveMutation.isPending ? "Lagrer …" : "Lagre"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Card>
   );
 }
 

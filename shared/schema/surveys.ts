@@ -42,6 +42,10 @@ export const surveys = pgTable(
     description: text("description"),
     status: text("status").notNull().default("draft"), // draft|published|archived
     currentVersionId: varchar("current_version_id"),
+    // Task #857 — eier-styrt admin-konfig som lever utenfor den
+    // immutable graf-versjonen. I dag inneholder den `subjectVariants`
+    // (A/B-emnefelt-test) — flere felter kan komme uten ny migrasjon.
+    config: jsonb("config").notNull().default(sql`'{}'::jsonb`),
     createdBy: varchar("created_by"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -60,6 +64,25 @@ export const insertSurveySchema = createInsertSchema(surveys).omit({
 });
 export type InsertSurvey = z.infer<typeof insertSurveySchema>;
 export type Survey = typeof surveys.$inferSelect;
+
+// Task #857 — Zod-skjema for A/B-emnefelt-varianter som eier kan
+// vedlikeholde direkte fra admin (uten utvikler). `key` er stabil over
+// tid (rapport-grupperingen er bygd på den), `subject` er teksten som
+// rendres i invitasjons-eposten, `weight` styrer hvor ofte varianten
+// velges, og `enabled=false` deaktiverer en variant uten å slette
+// historiske rapport-rader.
+export const surveySubjectVariant = z.object({
+  key: z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/i, "kun a-z, 0-9, _ og -"),
+  subject: z.string().min(1).max(200),
+  weight: z.number().int().min(0).max(1000).default(50),
+  enabled: z.boolean().default(true),
+});
+export type SurveySubjectVariant = z.infer<typeof surveySubjectVariant>;
+
+export const surveyConfigSchema = z.object({
+  subjectVariants: z.array(surveySubjectVariant).max(20).optional(),
+}).partial();
+export type SurveyConfig = z.infer<typeof surveyConfigSchema>;
 
 // =====================================================================
 // Survey Versions (immutable snapshot)

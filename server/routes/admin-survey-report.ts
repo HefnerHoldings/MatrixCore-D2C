@@ -98,6 +98,16 @@ export interface SubjectVariantRow {
   zScore: number | null;
   pValue: number | null;
   significant: boolean;
+  // Task #857 — vinneren markeres tydelig i admin: signifikant bedre
+  // åpne-rate enn baseline (p<0.05) OG høyest åpne-rate i utvalget. Hvis
+  // baselinen selv er best og en annen variant er signifikant lavere,
+  // markeres baselinen som vinner. Bare én rad får isWinner=true.
+  isWinner: boolean;
+  // Eier-konfig (fra surveys.config.subjectVariants). Lar admin se hvilken
+  // tekst som hører til hvilken nøkkel direkte i rapporten.
+  configuredSubject?: string | null;
+  configuredWeight?: number | null;
+  configuredEnabled?: boolean | null;
 }
 
 // =====================================================================
@@ -195,6 +205,7 @@ export function aggregateReportTotals(args: {
 // =====================================================================
 export function buildSubjectVariantBreakdown(
   invitations: Array<{ subjectVariantKey: string | null; openedAt: Date | null; status: string }>,
+  configuredVariants: Array<{ key: string; subject: string; weight: number; enabled: boolean }> = [],
 ): SubjectVariantRow[] {
   const grouped = new Map<string, { invitations: number; opens: number }>();
   for (const inv of invitations) {
@@ -206,6 +217,12 @@ export function buildSubjectVariantBreakdown(
     }
     grouped.set(key, slot);
   }
+  // Task #857 — vis også varianter som er konfigurert men ikke har sendt
+  // ut noen invitasjoner ennå (f.eks. nye varianter eier nettopp la til).
+  for (const v of configuredVariants) {
+    if (!grouped.has(v.key)) grouped.set(v.key, { invitations: 0, opens: 0 });
+  }
+  const configByKey = new Map(configuredVariants.map((v) => [v.key, v]));
   const rows = Array.from(grouped.entries())
     .map(([variantKey, v]) => ({
       variantKey,
@@ -216,7 +233,7 @@ export function buildSubjectVariantBreakdown(
     .sort((a, b) => b.invitations - a.invitations || a.variantKey.localeCompare(b.variantKey));
   if (rows.length === 0) return [];
   const baseline = rows[0];
-  return rows.map<SubjectVariantRow>((r) => {
+  const computed = rows.map((r) => {
     const isBaseline = r.variantKey === baseline.variantKey;
     let zScore: number | null = null;
     let pValue: number | null = null;
@@ -225,14 +242,49 @@ export function buildSubjectVariantBreakdown(
       if (z) { zScore = z.z; pValue = z.p; }
     }
     return {
-      variantKey: r.variantKey,
-      invitations: r.invitations,
-      opens: r.opens,
-      openRate: r.openRate,
+      ...r,
       isBaseline,
       zScore,
       pValue,
       significant: pValue !== null && pValue < 0.05,
+    };
+  });
+  // Vinner-bestemmelse: blant rader med minst 1 invitasjon, finn den med
+  // høyest åpne-rate. Den får isWinner=true bare hvis den er signifikant
+  // bedre enn baseline (p<0.05) — eller hvis baselinen selv er best og
+  // det finnes minst én signifikant svakere variant (da er baseline
+  // vinneren). Hvis ingen oppfyller signifikans-kravet får ingen rad
+  // isWinner=true.
+  const candidates = computed.filter((r) => r.invitations > 0);
+  let winnerKey: string | null = null;
+  if (candidates.length > 0) {
+    const best = candidates.reduce((a, b) => (b.openRate > a.openRate ? b : a));
+    if (best.isBaseline) {
+      // Baselinen er best. Vinner bare hvis minst én annen variant er
+      // signifikant svakere (dvs. p<0.05 OG lavere åpne-rate).
+      const anySignificantLower = computed.some(
+        (r) => !r.isBaseline && r.significant && r.openRate < best.openRate,
+      );
+      if (anySignificantLower) winnerKey = best.variantKey;
+    } else if (best.significant && best.openRate > baseline.openRate) {
+      winnerKey = best.variantKey;
+    }
+  }
+  return computed.map<SubjectVariantRow>((r) => {
+    const cfg = configByKey.get(r.variantKey) ?? null;
+    return {
+      variantKey: r.variantKey,
+      invitations: r.invitations,
+      opens: r.opens,
+      openRate: r.openRate,
+      isBaseline: r.isBaseline,
+      zScore: r.zScore,
+      pValue: r.pValue,
+      significant: r.significant,
+      isWinner: winnerKey !== null && r.variantKey === winnerKey,
+      configuredSubject: cfg?.subject ?? null,
+      configuredWeight: cfg?.weight ?? null,
+      configuredEnabled: cfg?.enabled ?? null,
     };
   });
 }
@@ -504,9 +556,17 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         offers: offers.map((o) => ({ offerType: o.offerType, rewardOre: o.rewardOre, status: o.status })),
         approvedGiftCardsOreById: giftCardOreById,
       });
-      const subjectVariants = buildSubjectVariantBreakdown(invs.map((i) => ({
-        subjectVariantKey: i.subjectVariantKey, openedAt: i.openedAt, status: i.status,
-      })));
+      // Task #857 — flett inn eier-konfigurerte varianter slik at
+      // rapporten viser nye varianter (selv uten utsendinger ennå) og
+      // emnefelt-tekst per nøkkel.
+      const { parseSubjectVariants } = await import("../services/survey-subject-variants");
+      const configuredVariants = parseSubjectVariants((survey as { config?: unknown }).config ?? null);
+      const subjectVariants = buildSubjectVariantBreakdown(
+        invs.map((i) => ({
+          subjectVariantKey: i.subjectVariantKey, openedAt: i.openedAt, status: i.status,
+        })),
+        configuredVariants,
+      );
 
       // Task #846 — per-spørsmål-fordeling: aggregér star-scores og choices
       // per spørsmåls-key. Henter spørsmåls-tekstene fra current_version.graph_json

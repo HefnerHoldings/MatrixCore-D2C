@@ -29,6 +29,8 @@ export async function ensureSurveyTables(): Promise<void> {
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS surveys_front_slug_uq ON surveys (front_id, slug)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS surveys_front_idx ON surveys (front_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS surveys_status_idx ON surveys (status)`);
+      // Task #857 — eier-styrt admin-konfig (subjectVariants m.m.).
+      await db.execute(sql`ALTER TABLE surveys ADD COLUMN IF NOT EXISTS config JSONB NOT NULL DEFAULT '{}'::jsonb`);
 
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS survey_versions (

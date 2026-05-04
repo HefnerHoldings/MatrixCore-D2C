@@ -23,6 +23,7 @@ import {
   surveyInvitations,
   surveyResponses,
   surveyChecklist,
+  surveySubjectVariant,
 } from "@shared/schema";
 import { sql as dsql } from "drizzle-orm";
 import { ensureSurveyTables } from "../services/surveys-ensure";
@@ -326,6 +327,69 @@ export function registerAdminSurveysRoutes(app: Express): void {
       res.send(csv);
     } catch (e) {
       logger.error(TAG, "insights csv failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #857 — Eier kan se / sette A/B-emnefelt-varianter direkte fra
+  // admin (uten utvikler). Konfigen lagres på `surveys.config.subjectVariants`
+  // og brukes både av invitations-handleren her og av Vita-Pura-trigger-en.
+  // Variants beholdes (også deaktiverte) for at A/B-rapporten skal kunne
+  // vise historikk. `pickSubjectVariant` filtrerer ut deaktiverte før
+  // bucketing — så å sette enabled=false stopper nye utsendinger umiddelbart.
+  app.get("/api/admin/surveys/:id/subject-variants", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      // Normaliser via parseSubjectVariants slik at evt. gamle/ufullstendige
+      // rader får default-felt (særlig `enabled=true` for legacy konfig)
+      // før de sendes til admin-UIet.
+      const { parseSubjectVariants } = await import("../services/survey-subject-variants");
+      const variants = parseSubjectVariants((survey as { config?: unknown }).config ?? null);
+      res.json({ subjectVariants: variants });
+    } catch (e) {
+      logger.error(TAG, "subject-variants get failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  const subjectVariantsBody = z.object({
+    subjectVariants: z.array(surveySubjectVariant).max(20),
+  });
+  app.put("/api/admin/surveys/:id/subject-variants", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const body = subjectVariantsBody.parse(req.body);
+      // Krev at alle key-er er unike og at minst én aktiv variant har
+      // vekt > 0 (ellers vil ingen invitasjoner sendes ut).
+      const keys = body.subjectVariants.map((v) => v.key);
+      if (new Set(keys).size !== keys.length) {
+        return res.status(400).json({ error: "duplicate_keys" });
+      }
+      const totalActiveWeight = body.subjectVariants
+        .filter((v) => v.enabled)
+        .reduce((a, v) => a + v.weight, 0);
+      if (body.subjectVariants.length > 0 && totalActiveWeight <= 0) {
+        return res.status(400).json({ error: "no_active_weight" });
+      }
+      const existingConfig = ((survey as { config?: unknown }).config ?? {}) as Record<string, unknown>;
+      const nextConfig = { ...existingConfig, subjectVariants: body.subjectVariants };
+      const [updated] = await db
+        .update(surveys)
+        .set({ config: nextConfig, updatedAt: new Date() })
+        .where(eq(surveys.id, survey.id))
+        .returning();
+      res.json({
+        subjectVariants: ((updated as { config?: { subjectVariants?: unknown[] } }).config?.subjectVariants) ?? [],
+      });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
+      logger.error(TAG, "subject-variants put failed", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
     }
   });
