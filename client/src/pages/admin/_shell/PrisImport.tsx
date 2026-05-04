@@ -8,10 +8,11 @@
 import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("pris-import");
+const nav = nettbutikkNav("lager");
 
 interface DiffRow {
   sku: string;
@@ -107,7 +108,7 @@ export default function PrisImport() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Pris-import"]}
+      pageCrumbs={["Nettbutikk", "Lager", "Pris-import"]}
       pageTitle="Bulk pris-import"
       pageSubtitle="Last ned Excel, rediger priser, last opp og bekreft diffen"
       nav={nav}
@@ -120,6 +121,7 @@ export default function PrisImport() {
         >↧ Last ned mal (XLSX)</a>
       }
     >
+      <HubTabs activeId="pris-import" tabs={LAGER_HUB_TABS} />
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="HISTORIKK" value={String(history.length)} sub="alle importer" delta="" deltaTone="neutral" icon="≡" />
         <KpiCard

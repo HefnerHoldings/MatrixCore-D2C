@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
+import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
@@ -253,6 +254,7 @@ export default function Lager() {
         </>
       }
     >
+      <HubTabs activeId="lager" tabs={LAGER_HUB_TABS} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Lager</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">

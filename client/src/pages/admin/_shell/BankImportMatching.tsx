@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, AVSTEMMING_HUB_TABS } from "./HubTabs";
 import { formatNok } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("regnskap-import");
+const nav = nettbutikkNav("avstemming");
 
 interface UnmatchedRow {
   id: string;
@@ -134,12 +135,13 @@ export default function BankImportMatching() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Bank-import & matching"]}
+      pageCrumbs={["Nettbutikk", "Avstemming", "Bank-matching"]}
       pageTitle="Bank-import & matching"
       pageSubtitle="Manuell matching av innbetalinger som ikke ble auto-matchet (KID + ±1 NOK toleranse)."
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="regnskap-import" tabs={AVSTEMMING_HUB_TABS} />
       <div className="grid grid-cols-3 gap-4">
         <KpiCard label="Umatchede" value={String(stats.total)} sub="venter manuell match" accent={ACCENTS.violet} testId="kpi-unmatched" />
         <KpiCard label="Sum" value={formatNok(stats.sumOre / 100)} sub="ukvittert beløp" accent={ACCENTS.blue} testId="kpi-sum" />

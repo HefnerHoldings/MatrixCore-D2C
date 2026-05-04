@@ -6,9 +6,10 @@
 // jobben til å lære nye regler ved neste kjøring.
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("fraud-profiles");
+const nav = nettbutikkNav("svindel");
 
 interface BehaviorProfile {
   id: string;
@@ -228,12 +229,13 @@ export default function FraudProfiles() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Risiko", "Adferds-profiler"]}
+      pageCrumbs={["Nettbutikk", "Svindel & risiko", "Adferds-profiler"]}
       pageTitle="Adferds-profiler"
       pageSubtitle="Composite-score per besøkende — bekreft svindel/trygg for å trene signaturmotoren."
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="fraud-profiles" tabs={SVINDEL_HUB_TABS} />
       <div className="space-y-4" data-testid="page-fraud-profiles">
         {model && (
           <Card title="Supervisert modell">

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
+import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
 import { formatNok } from "@/hooks/useAdminApi";
 import { BehaviorScoreWhyPopover } from "@/components/admin/BehaviorScoreWhyPopover";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("review");
+const nav = nettbutikkNav("svindel");
 
 interface ReviewOrder {
   id: string;
@@ -220,12 +221,13 @@ export default function ReviewKo() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Review-kø"]}
+      pageCrumbs={["Nettbutikk", "Svindel & risiko", "Review-kø"]}
       pageTitle="Review-kø"
       pageSubtitle="Manuell sjekk for ordre med svindel-score 60-90 — godkjenn eller avvis innen 24 t."
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="review" tabs={SVINDEL_HUB_TABS} />
       <div className="grid grid-cols-3 gap-4">
         <KpiCard
           label="I kø"

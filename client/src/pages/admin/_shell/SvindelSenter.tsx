@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
+import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
 import { useFraudHighRisk, useFraudProfiles, useOrders, useOrderStats, formatNok, formatRelative, type FraudOrder, type OrderRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
@@ -146,7 +147,7 @@ export default function SvindelSenter() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Svindel-senter"]}
+      pageCrumbs={["Nettbutikk", "Svindel & risiko", "Svindel-senter"]}
       pageTitle="Svindel-senter"
       pageSubtitle="AI-risiko-scoring av ordre, mønster-deteksjon og chargeback-håndtering"
       nav={nav}
@@ -158,6 +159,7 @@ export default function SvindelSenter() {
         </>
       }
     >
+      <HubTabs activeId="svindel" tabs={SVINDEL_HUB_TABS} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Svindel-senter</div>
         <div className="text-sm text-slate-500 mt-0.5">
