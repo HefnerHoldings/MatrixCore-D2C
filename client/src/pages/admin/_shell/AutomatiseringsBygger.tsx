@@ -1049,9 +1049,17 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // gjennom egne input-felt og dekkes ikke av Ctrl+Z (samme oppførsel som
   // f.eks. Figma der formularverdier har sin egen undo-historikk).
   const UNDO_LIMIT = 50;
-  // Task #694 — Snapshots inkluderer både noder og områder.
-  const [undoStack, setUndoStack] = useState<{ nodes: CanvasNode[]; areas: CanvasArea[] }[]>([]);
-  const [redoStack, setRedoStack] = useState<{ nodes: CanvasNode[]; areas: CanvasArea[] }[]>([]);
+  // Task #694 — Snapshots inkluderer både noder og områder slik at en
+  // område-flytting (som drar med seg medlems-noder) kan rulles tilbake
+  // i én operasjon.
+  // Task #683 — …og kanter, slik at addNode, removeNode (som rydder
+  // kanter knyttet til noden), removeEdge og tryFinishConnect kan
+  // rulles tilbake i én operasjon. Typen er deklarert her — før
+  // useState — slik at stack-typene ikke avhenger av en hoistet
+  // type-alias inne i komponentkroppen.
+  type EditorSnapshot = { nodes: CanvasNode[]; areas: CanvasArea[]; edges: CanvasEdge[] };
+  const [undoStack, setUndoStack] = useState<EditorSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<EditorSnapshot[]>([]);
   // Snapshot av `nodes` ved drag-start. Brukes til å pushe ÉN entry per
   // dra-operasjon (i stedet for én per pointermove) når brukeren slipper.
   const dragStartNodesRef = useRef<CanvasNode[] | null>(null);
@@ -1090,14 +1098,20 @@ function FlowEditor({ flow, onClose, onSaved }: {
   function snapshotNodes(arr: CanvasNode[]): CanvasNode[] {
     return arr.map((n) => ({ ...n, config: { ...(n.config ?? {}) } }));
   }
-  // Task #694 — Undo/redo-snapshot. Vi snapshotter både noder og områder
-  // i ÉN entry slik at en område-flytting (som drar med seg medlems-
-  // noder) kan rulles tilbake i én operasjon. Eksisterende node-bare
-  // entries (palette-add, auto-layout) bruker `areas: areas` snapshot
-  // av gjeldende areas via pushUndoSnapshot/onPointerUp-stien.
-  type EditorSnapshot = { nodes: CanvasNode[]; areas: CanvasArea[] };
+  // Task #694/#683 — Undo/redo-snapshot-bygger. Selve EditorSnapshot-
+  // typen er deklarert lenger oppe (ved useState) slik at stack-typene
+  // er entydige uten å lene seg på TS-hoisting. snapshotEdges kopierer
+  // hver edge slik at senere mutasjoner i `edges`-arrayen ikke endrer
+  // historikken.
+  function snapshotEdges(arr: CanvasEdge[]): CanvasEdge[] {
+    return arr.map((e) => ({ ...e }));
+  }
   function snapshotState(): EditorSnapshot {
-    return { nodes: snapshotNodes(nodes), areas: areas.map((a) => ({ ...a })) };
+    return {
+      nodes: snapshotNodes(nodes),
+      areas: areas.map((a) => ({ ...a })),
+      edges: snapshotEdges(edges),
+    };
   }
   function pushUndoSnapshot(_prev: CanvasNode[]) {
     setUndoStack((s) => {
@@ -1118,6 +1132,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setUndoStack((s) => s.slice(0, -1));
     setNodes(last.nodes);
     setAreas(last.areas);
+    setEdges(last.edges);
   }
   function redo() {
     if (redoStack.length === 0) return;
@@ -1130,6 +1145,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setRedoStack((r) => r.slice(0, -1));
     setNodes(next.nodes);
     setAreas(next.areas);
+    setEdges(next.edges);
   }
 
   // Task #670 — Hjelpelinjer + kollisjons-feedback.
@@ -1288,6 +1304,10 @@ function FlowEditor({ flow, onClose, onSaved }: {
       y: snapToGrid(72 + Math.floor(nodes.length / 3) * AUTO_ROW_H),
       config: type === "branch" ? { field: "", equals: "" } : {},
     };
+    // Task #683 — Snapshot pre-mutasjon slik at admin kan angre et
+    // node-tillegg fra paletten med Ctrl+Z. Vi snapshotter før
+    // setNodes — closure-en `nodes` er fremdeles pre-add her.
+    pushUndoSnapshot(nodes);
     setNodes((prev) => [...prev, n]);
     setSelectedId(id);
     setSelectedAreaId(null);
@@ -1301,6 +1321,10 @@ function FlowEditor({ flow, onClose, onSaved }: {
   }
 
   function removeNode(id: string) {
+    // Task #683 — Slett av noder fjerner også alle tilknyttede kanter,
+    // så vi snapshotter både noder og kanter pre-mutasjon. Da gjenoppretter
+    // Ctrl+Z noden samtidig som de tilknyttede kantene kommer tilbake.
+    pushUndoSnapshot(nodes);
     setNodes((prev) => prev.filter((n) => n.id !== id));
     setEdges((prev) => prev.filter((e) => e.from !== id && e.to !== id));
     if (selectedId === id) setSelectedId(null);
@@ -1397,17 +1421,27 @@ function FlowEditor({ flow, onClose, onSaved }: {
     // Self-loop og duplikater forhindres for å holde grafen kjørbar
     // (engine har BFS med visited-set, men edges blir støy uten det).
     // For branch-edges anses (from,to,branch) som unik.
-    setEdges((prev) => {
-      const dup = prev.some((e) => e.from === connect.from && e.to === targetId && (e.branch ?? null) === (connect.branch ?? null));
-      if (dup) return prev;
-      const ne: CanvasEdge = connect.branch
-        ? { from: connect.from, to: targetId, branch: connect.branch }
-        : { from: connect.from, to: targetId };
-      return [...prev, ne];
-    });
+    // Task #683 — Sjekk for duplikat før vi pusher undo-snapshot, slik
+    // at en "no-op" connect (f.eks. dobbeltklikk på samme target) ikke
+    // forurenser undo-stacken med en tom entry.
+    const dup = edges.some((e) =>
+      e.from === connect.from && e.to === targetId && (e.branch ?? null) === (connect.branch ?? null),
+    );
+    if (dup) {
+      setConnect(null);
+      return;
+    }
+    pushUndoSnapshot(nodes);
+    const ne: CanvasEdge = connect.branch
+      ? { from: connect.from, to: targetId, branch: connect.branch }
+      : { from: connect.from, to: targetId };
+    setEdges((prev) => [...prev, ne]);
     setConnect(null);
   }
   function removeEdge(idx: number) {
+    // Task #683 — Snapshot pre-mutasjon slik at admin kan angre en
+    // utilsiktet kant-sletting (f.eks. klikk på "x" på en linje).
+    pushUndoSnapshot(nodes);
     setEdges((prev) => prev.filter((_, i) => i !== idx));
   }
 
@@ -1680,9 +1714,12 @@ function FlowEditor({ flow, onClose, onSaved }: {
       if (changed) {
         // Task #694 — Områdene er ikke endret av en ren node-drag/-resize,
         // så vi snapshotter dagens areas sammen med pre-drag-nodene.
+        // Task #683 — Kanter er heller ikke endret av drag/resize, men må
+        // med i snapshotet for at undo-stacken skal være konsistent.
         const beforeAreas = areas.map((a) => ({ ...a }));
+        const beforeEdges = snapshotEdges(edges);
         setUndoStack((s) => {
-          const next = [...s, { nodes: before, areas: beforeAreas }];
+          const next = [...s, { nodes: before, areas: beforeAreas, edges: beforeEdges }];
           if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
           return next;
         });
@@ -1707,8 +1744,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
           const origin = snap.memberOriginById[n.id];
           return origin ? { ...n, x: origin.x, y: origin.y } : { ...n, config: { ...(n.config ?? {}) } };
         });
+        const beforeEdges = snapshotEdges(edges);
         setUndoStack((s) => {
-          const next = [...s, { nodes: beforeNodes, areas: beforeAreas }];
+          const next = [...s, { nodes: beforeNodes, areas: beforeAreas, edges: beforeEdges }];
           if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
           return next;
         });
@@ -1724,8 +1762,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
           a.id === resizeAreaId ? { ...a, w: snap.w, h: snap.h } : { ...a },
         );
         const beforeNodes = snapshotNodes(nodes);
+        const beforeEdges = snapshotEdges(edges);
         setUndoStack((s) => {
-          const next = [...s, { nodes: beforeNodes, areas: beforeAreas }];
+          const next = [...s, { nodes: beforeNodes, areas: beforeAreas, edges: beforeEdges }];
           if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
           return next;
         });
@@ -1767,7 +1806,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [undoStack, redoStack, nodes, areas]);
+  }, [undoStack, redoStack, nodes, areas, edges]);
 
   // Task #671 — Mellomromstast aktiverer pan-modus. Vi ignorerer keypress
   // i input/textarea slik at admin kan skrive mellomrom i konfig-felt.
