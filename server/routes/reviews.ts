@@ -45,6 +45,40 @@ async function invalidateReviewRatingCache(review: {
   }
 }
 
+// Task #1058 — Henter distinkte (slug, produktnavn)-par fra `order_items`
+// for en gitt ordre. Brukes både av token-verify-endpointet (så fronten
+// kan rendre radio når ordren har flere produkter) og av selve
+// review-submit-handleren (for å avvise innsending der `productSlug`
+// mangler men ordren har > 1 distinkt slug). Linjer uten `product_slug`
+// hoppes over — uten slug kan vi uansett ikke binde anmeldelsen til et
+// produkt på en stabil nøkkel.
+async function getDistinctOrderProducts(
+  orderId: string | null | undefined,
+): Promise<Array<{ productSlug: string; productName: string }>> {
+  if (!orderId) return [];
+  try {
+    const rows = await db
+      .select({ slug: orderItems.productSlug, name: orderItems.productName })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId));
+    const seen = new Map<string, string>();
+    for (const r of rows) {
+      if (!r.slug) continue;
+      if (!seen.has(r.slug)) seen.set(r.slug, r.name ?? r.slug);
+    }
+    return Array.from(seen.entries()).map(([productSlug, productName]) => ({
+      productSlug,
+      productName,
+    }));
+  } catch (err) {
+    logger.warn("Reviews", "Kunne ikke hente distinkte produkter for ordre", {
+      orderId,
+      error: String(err),
+    });
+    return [];
+  }
+}
+
 async function findCustomerIdByEmail(email: string | null | undefined): Promise<string | null> {
   if (!email) return null;
   const [row] = await db
@@ -366,6 +400,13 @@ export function registerReviewRoutes(app: Express) {
         });
       }
 
+      // Task #1058 — eksponér de distinkte produktene på den koblede
+      // ordren slik at fronten kan vise et radio-valg når ordren har
+      // mer enn én linje. Server-siden krever uansett `productSlug`
+      // ved POST når antallet > 1, men å returnere listen her sparer
+      // klienten et ekstra rundtur og lar UI rendre radio direkte.
+      const products = await getDistinctOrderProducts(pendingReview.orderId);
+
       res.json({
         valid: true,
         alreadySubmitted: false,
@@ -373,6 +414,7 @@ export function registerReviewRoutes(app: Express) {
         customerEmail: pendingReview.customerEmail,
         orderId: pendingReview.orderId,
         reviewId: pendingReview.id,
+        products,
       });
     } catch (error: unknown) {
       logger.error("Reviews", "Token verification error", { error: String(error) });
@@ -719,6 +761,23 @@ export async function handleStorefrontReviewSubmit(req: Request, res: Response):
 
       const imageStr = images && images.length > 0 ? JSON.stringify(images) : null;
 
+      // Task #1058 — Krev `productSlug` når den koblede ordren har > 1
+      // distinkt `order_items.product_slug`. Uten dette ville en
+      // anmeldelse på en multi-linje-ordre måtte velges via
+      // auto-utleding nedstrøms (Task #1050), og rader uten slug
+      // forsvinner fra rating-aggregatet. Vi avviser tidlig (400) her
+      // i stedet for å la rad-en bli skrevet og falle ut senere.
+      // Single-linje-ordrer beholder dagens auto-utleding.
+      async function requireSlugIfMultiProduct(
+        targetOrderId: string | null | undefined,
+      ): Promise<{ ok: true } | { ok: false; products: Array<{ productSlug: string; productName: string }> }> {
+        if (!targetOrderId) return { ok: true };
+        if (rest.productSlug) return { ok: true };
+        const products = await getDistinctOrderProducts(targetOrderId);
+        if (products.length > 1) return { ok: false, products };
+        return { ok: true };
+      }
+
       if (reviewToken) {
         const existing = await storage.getProductReviewByToken(reviewToken);
         if (!existing) {
@@ -726,6 +785,14 @@ export async function handleStorefrontReviewSubmit(req: Request, res: Response):
         }
         if (existing.status !== "token_pending") {
           return res.status(409).json({ error: "Denne anmeldelsen er allerede sendt inn" });
+        }
+        const slugCheck = await requireSlugIfMultiProduct(existing.orderId);
+        if (!slugCheck.ok) {
+          return res.status(400).json({
+            error: "product_slug_required",
+            message: "Ordren har flere produkter — velg hvilket produkt anmeldelsen gjelder.",
+            products: slugCheck.products,
+          });
         }
         const updated = await storage.updateProductReview(existing.id, {
           customerName: name,
@@ -742,6 +809,13 @@ export async function handleStorefrontReviewSubmit(req: Request, res: Response):
           interviewInterest: interviewInterest ?? false,
           interviewPhone: interviewPhone ?? null,
           interviewPreferredTime: interviewPreferredTime ?? null,
+          // Task #1058 — persistér eksplisitt produktvalg på pending-
+          // raden. Uten dette ville radene bli liggende med
+          // `product_slug = NULL` selv etter at kunden har valgt
+          // produkt, og dermed falle ut av per-produkt-aggregatet.
+          // Hvis ingen ny verdi er gitt, beholdes eventuell
+          // pre-utfylt slug fra token-opprettelsen.
+          productSlug: rest.productSlug ?? existing.productSlug ?? null,
           status: "pending",
           verifiedPurchase: true,
         });
@@ -759,6 +833,18 @@ export async function handleStorefrontReviewSubmit(req: Request, res: Response):
           .where(eq(orders.id, orderId))
           .limit(1);
         if (order && order.email?.toLowerCase() === email.trim().toLowerCase()) {
+          // Task #1058 — Multi-linje-ordre må ha eksplisitt
+          // produktvalg. Sjekken kjører ETTER vi har bekreftet at
+          // ordren finnes og e-posten matcher (slik at vi ikke
+          // lekker info om eksistens av ordrer til ukjente).
+          const slugCheck = await requireSlugIfMultiProduct(order.id);
+          if (!slugCheck.ok) {
+            return res.status(400).json({
+              error: "product_slug_required",
+              message: "Ordren har flere produkter — velg hvilket produkt anmeldelsen gjelder.",
+              products: slugCheck.products,
+            });
+          }
           isVerifiedPurchase = true;
           validatedOrderId = order.id;
 
@@ -784,6 +870,9 @@ export async function handleStorefrontReviewSubmit(req: Request, res: Response):
               interviewInterest: interviewInterest ?? false,
               interviewPhone: interviewPhone ?? null,
               interviewPreferredTime: interviewPreferredTime ?? null,
+              // Task #1058 — persistér eksplisitt produktvalg (se
+              // tilsvarende kommentar i reviewToken-grenen over).
+              productSlug: rest.productSlug ?? existingPending.productSlug ?? null,
               status: "pending",
               verifiedPurchase: true,
             });

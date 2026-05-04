@@ -35,7 +35,7 @@ import { registerReviewRoutes } from "./reviews";
 import { deprecationWarning, legacyGone } from "../middleware/deprecation";
 import { storage } from "../storage";
 import { db, pool } from "../db";
-import { customers, subscriptions } from "@shared/schema";
+import { customers, subscriptions, orderItems, orders, productReviews } from "@shared/schema";
 import {
   checkoutSubmitResponse,
   portalCustomer,
@@ -822,6 +822,144 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
 
     const body = res.body as { id: string; customerName?: string };
     assert.equal(body.id, "rev-1");
+  });
+
+  // Task #1058 — Multi-linje-ordrer må ha eksplisitt produktvalg.
+  it("POST /reviews returnerer 400 'product_slug_required' når ordren har > 1 distinkt slug og productSlug mangler", async () => {
+    const app = makeApp();
+    // Reviewtoken-flyten: getProductReviewByToken returnerer en pending
+    // review med en orderId, og order_items for samme ordre har to
+    // distinkte slugs. Server skal avvise før raden røres.
+    const PENDING = {
+      id: "rev-pending-1",
+      status: "token_pending",
+      orderId: "order-multi-1",
+      customerName: "Pre",
+      customerEmail: "pre@example.com",
+    };
+    const orig = (storage as unknown as Record<string, unknown>).getProductReviewByToken;
+    (storage as unknown as Record<string, unknown>).getProductReviewByToken = async () => PENDING;
+    dbResults.set(orderItems, [
+      { slug: "betakaroten", name: "Betakaroten" },
+      { slug: "selvbruning", name: "Selvbruning" },
+    ]);
+    try {
+      const res = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
+        customerName: "Anna", customerEmail: "anna@example.com",
+        rating: 5, body: "Bra produkter", orderToken: "tok-multi-aaaaaaaaaa",
+      });
+      assert.equal(res.status, 400, `Body: ${res.rawBody}`);
+      const body = res.body as { error: string; products?: Array<{ productSlug: string }> };
+      assert.equal(body.error, "product_slug_required");
+      assert.ok(Array.isArray(body.products) && body.products.length === 2,
+        "400-svaret skal inneholde de tilgjengelige slug-ene");
+      assert.deepEqual(
+        body.products!.map((p) => p.productSlug).sort(),
+        ["betakaroten", "selvbruning"],
+      );
+    } finally {
+      (storage as unknown as Record<string, unknown>).getProductReviewByToken = orig;
+    }
+  });
+
+  it("POST /reviews aksepterer multi-linje-ordre når productSlug er spesifisert OG persisterer slug på pending-raden", async () => {
+    const app = makeApp();
+    const PENDING = {
+      id: "rev-pending-2",
+      status: "token_pending",
+      orderId: "order-multi-2",
+      customerName: "Pre",
+      customerEmail: "pre@example.com",
+      productSlug: null,
+    };
+    const origGet = (storage as unknown as Record<string, unknown>).getProductReviewByToken;
+    const origUpdate = (storage as unknown as Record<string, unknown>).updateProductReview;
+    let capturedUpdate: { id: string; data: Record<string, unknown> } | null = null;
+    (storage as unknown as Record<string, unknown>).getProductReviewByToken = async () => PENDING;
+    (storage as unknown as Record<string, unknown>).updateProductReview = async (
+      id: string, data: Record<string, unknown>,
+    ) => {
+      capturedUpdate = { id, data };
+      return { id, ...data };
+    };
+    dbResults.set(orderItems, [
+      { slug: "betakaroten", name: "Betakaroten" },
+      { slug: "selvbruning", name: "Selvbruning" },
+    ]);
+    try {
+      const res = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
+        customerName: "Anna", customerEmail: "anna@example.com",
+        rating: 5, body: "Bra produkt", orderToken: "tok-multi-bbbbbbbbbb",
+        productSlug: "betakaroten",
+      });
+      assert.equal(res.status, 201, `Body: ${res.rawBody}`);
+      assert.ok(capturedUpdate, "updateProductReview skulle vært kalt");
+      assert.equal((capturedUpdate as { id: string; data: Record<string, unknown> }).id, "rev-pending-2");
+      assert.equal(
+        (capturedUpdate as { id: string; data: Record<string, unknown> }).data.productSlug,
+        "betakaroten",
+        "Eksplisitt valgt productSlug skal persisteres på pending-raden",
+      );
+    } finally {
+      (storage as unknown as Record<string, unknown>).getProductReviewByToken = origGet;
+      (storage as unknown as Record<string, unknown>).updateProductReview = origUpdate;
+    }
+  });
+
+  it("POST /reviews aksepterer single-linje-ordre uten productSlug (auto-utleding bevart)", async () => {
+    const app = makeApp();
+    const PENDING = {
+      id: "rev-pending-3",
+      status: "token_pending",
+      orderId: "order-single-1",
+      customerName: "Pre",
+      customerEmail: "pre@example.com",
+    };
+    const orig = (storage as unknown as Record<string, unknown>).getProductReviewByToken;
+    (storage as unknown as Record<string, unknown>).getProductReviewByToken = async () => PENDING;
+    dbResults.set(orderItems, [
+      { slug: "betakaroten", name: "Betakaroten" },
+      // Ekstra rad med samme slug skal telles som 1 distinkt:
+      { slug: "betakaroten", name: "Betakaroten" },
+    ]);
+    try {
+      const res = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
+        customerName: "Anna", customerEmail: "anna@example.com",
+        rating: 5, body: "Bra produkt", orderToken: "tok-single-cccccccccc",
+      });
+      assert.equal(res.status, 201, `Body: ${res.rawBody}`);
+    } finally {
+      (storage as unknown as Record<string, unknown>).getProductReviewByToken = orig;
+    }
+  });
+
+  it("GET /api/reviews/verify-token/:token returnerer ordrelinjer", async () => {
+    const app = makeApp();
+    const PENDING = {
+      id: "rev-pending-4",
+      status: "token_pending",
+      orderId: "order-multi-3",
+      customerName: "Anna",
+      customerEmail: "anna@example.com",
+    };
+    const orig = (storage as unknown as Record<string, unknown>).getProductReviewByToken;
+    (storage as unknown as Record<string, unknown>).getProductReviewByToken = async () => PENDING;
+    dbResults.set(orderItems, [
+      { slug: "betakaroten", name: "Betakaroten" },
+      { slug: "selvbruning", name: "Selvbruning" },
+    ]);
+    try {
+      const res = await request(app, "GET", "/api/reviews/verify-token/tok-verify-dddddddddd");
+      assert.equal(res.status, 200, `Body: ${res.rawBody}`);
+      const body = res.body as { products?: Array<{ productSlug: string; productName: string }> };
+      assert.ok(Array.isArray(body.products) && body.products.length === 2);
+      assert.deepEqual(
+        body.products!.map((p) => p.productSlug).sort(),
+        ["betakaroten", "selvbruning"],
+      );
+    } finally {
+      (storage as unknown as Record<string, unknown>).getProductReviewByToken = orig;
+    }
   });
 
   it("POST /reviews returnerer 400 ved ugyldig rating (v1-validering før forwarding)", async () => {
