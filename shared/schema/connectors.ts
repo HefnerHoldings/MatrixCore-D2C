@@ -215,6 +215,16 @@ export const connectorMappingAlerts = pgTable("connector_mapping_alerts", {
   // Sist gang alarmen ble utløst — alarm de-dupes til mappingen er friskmeldt
   // (raden slettes), så denne kolonnen gir kun audit-info.
   triggeredAt: timestamp("triggered_at").defaultNow().notNull(),
+  // Task #988 — drift kan kvittere ut en alarm de allerede har sett på
+  // ("vi har varslet leverandør, vent 24t"). Når disse feltene er satt
+  // skjules raden fra default-listen, men kan vises via "Vis kvitterte"-
+  // toggle. Auto-friskmelding sletter hele raden og dermed også ack-
+  // status — neste alarm for samme mapping er fersk og må kvitteres på
+  // nytt.
+  ackedAt: timestamp("acked_at"),
+  ackedBy: text("acked_by"),                       // user-id som kvitterte
+  ackComment: text("ack_comment"),                 // valgfri notat
+  snoozeUntil: timestamp("snooze_until"),          // skjul fra default-list inntil
 }, (table) => [
   uniqueIndex("connector_mapping_alerts_mapping_uq").on(table.mappingId),
   index("connector_mapping_alerts_connector_idx").on(table.connectorId),

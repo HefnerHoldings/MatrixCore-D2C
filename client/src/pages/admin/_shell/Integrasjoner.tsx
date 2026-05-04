@@ -143,7 +143,11 @@ interface MappingHealthRow {
 
 // Task #532 — oppsummert helse pr. connector (hvilke mappinger som
 // for øyeblikket har en aktiv alarm-rad i `connector_mapping_alerts`).
+// Task #988 — utvidet med ack-felter (alertId + ackedAt/ackedBy/ackComment/
+// snoozeUntil) slik at UI kan vise hvem som har kvittert ut og evt. til
+// hvilket tidspunkt alarmen er skjult.
 interface ConnectorHealthAlert {
+  alertId: string;
   mappingId: string;
   sourceEventType: string | null;
   sourcePath: string | null;
@@ -155,6 +159,10 @@ interface ConnectorHealthAlert {
   evaluated: number;
   hits: number;
   triggeredAt: string;
+  ackedAt: string | null;
+  ackedBy: string | null;
+  ackComment: string | null;
+  snoozeUntil: string | null;
 }
 interface ConnectorHealthSummary {
   connectorId: string;
@@ -1025,14 +1033,41 @@ function MappingHealthAlertsPanel({
   const qc = useQueryClient();
   const [lastRun, setLastRun] = useState<{ ok: boolean; summary?: MonitorRunSummary; error?: string; at: string } | null>(null);
 
+  // Task #988 — toggle for å vise alarmer drift har kvittert ut. Når
+  // toggle er PÅ ber vi både `health-alerts` og `health-summary` om alle
+  // rader (inkl. ack'ede), ellers bruker vi default som ekskluderer dem.
+  const [showAcked, setShowAcked] = useState(false);
+  const [ackDialog, setAckDialog] = useState<{
+    alertId: string;
+    connectorLabel: string;
+    sourcePath: string;
+    targetEvent: string;
+  } | null>(null);
+
   // Konfig + rå alarm-rader fra health-alerts-endepunktet. Brukes
-  // primært for terskel/minEvaluated i hovedet — den faktiske
-  // alarm-listen henter vi fra healthSummaryQ siden den er enriched.
+  // primært for terskel/minEvaluated i hovedet, og for å hente
+  // enriched-listen som inkluderer ack-felter.
   const alertsQ = useQuery<{ config: MonitorConfig; alerts: RawHealthAlert[] }>({
-    queryKey: ["/api/admin/connectors/mappings/health-alerts"],
-    queryFn: () => api("/api/admin/connectors/mappings/health-alerts"),
+    queryKey: ["/api/admin/connectors/mappings/health-alerts", { showAcked }],
+    queryFn: () => api(
+      showAcked
+        ? "/api/admin/connectors/mappings/health-alerts?includeAcked=true"
+        : "/api/admin/connectors/mappings/health-alerts",
+    ),
     refetchInterval: 30_000,
   });
+
+  // Task #988 — egen "showAcked"-versjon av health-summary brukes inni
+  // panelet slik at alarm-listen viser kvitterte rader når toggle er PÅ.
+  // Default-spørringen (uten ack) deles fortsatt med admin-listen for
+  // helse-badgen pr. connector.
+  const summaryWithAckedQ = useQuery<{ summaries: ConnectorHealthSummary[] }>({
+    queryKey: ["/api/admin/connectors/mappings/health-summary", { includeAcked: true }],
+    queryFn: () => api("/api/admin/connectors/mappings/health-summary?includeAcked=true"),
+    refetchInterval: 30_000,
+    enabled: showAcked,
+  });
+  const activeSummaryQ = showAcked ? summaryWithAckedQ : healthSummaryQ;
 
   const runM = useMutation({
     mutationFn: () => api<{ ok: boolean; summary?: MonitorRunSummary; error?: string }>(
@@ -1061,6 +1096,31 @@ function MappingHealthAlertsPanel({
     },
   });
 
+  // Task #988 — kvitter ut / fjern kvittering. Mutasjonene invaliderer
+  // både alarm-lista og helse-summary-en så badgen pr. connector
+  // oppdateres umiddelbart.
+  const ackM = useMutation({
+    mutationFn: (vars: { alertId: string; comment: string; snoozeHours: number | null }) =>
+      api(`/api/admin/connectors/mappings/health-alerts/${vars.alertId}/ack`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ comment: vars.comment || undefined, snoozeHours: vars.snoozeHours }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-alerts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-summary"] });
+      setAckDialog(null);
+    },
+  });
+  const unackM = useMutation({
+    mutationFn: (alertId: string) =>
+      api(`/api/admin/connectors/mappings/health-alerts/${alertId}/ack`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-alerts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-summary"] });
+    },
+  });
+
   // Flat liste av alarmer på tvers av connectors. Sortert nyeste først
   // ved å re-bruke triggeredAt fra summary-radene.
   const flatAlerts = useMemo(() => {
@@ -1069,7 +1129,7 @@ function MappingHealthAlertsPanel({
       connectorLabel: string;
       alert: ConnectorHealthAlert;
     }> = [];
-    for (const s of healthSummaryQ.data?.summaries ?? []) {
+    for (const s of activeSummaryQ.data?.summaries ?? []) {
       const inst = installedById.get(s.connectorId);
       const label = inst?.displayName?.trim()
         ? inst.displayName
@@ -1082,15 +1142,19 @@ function MappingHealthAlertsPanel({
     }
     rows.sort((a, b) => b.alert.triggeredAt.localeCompare(a.alert.triggeredAt));
     return rows;
-  }, [healthSummaryQ.data, installedById]);
+  }, [activeSummaryQ.data, installedById]);
 
+  const ackedCount = useMemo(
+    () => flatAlerts.filter((r) => r.alert.ackedAt).length,
+    [flatAlerts],
+  );
   const totalAlerts = flatAlerts.length;
   const config = alertsQ.data?.config;
   // "Ingen alarmer" må kun vises når begge spørringene faktisk har
   // svart OK — ellers risikerer vi å fortelle drift at alt er friskt
   // mens vi i virkeligheten ikke vet (én query feilet).
-  const anyError = alertsQ.isError || healthSummaryQ.isError;
-  const stillLoading = alertsQ.isLoading || healthSummaryQ.isLoading;
+  const anyError = alertsQ.isError || activeSummaryQ.isError;
+  const stillLoading = alertsQ.isLoading || activeSummaryQ.isLoading;
   const hasAuthoritativeEmpty = totalAlerts === 0 && !anyError && !stillLoading;
 
   return (
@@ -1163,7 +1227,30 @@ function MappingHealthAlertsPanel({
       </Card>
 
       {/* ---------- Liste av alarmer ---------- */}
-      <Card title={`Aktive alarmer (${totalAlerts})`}>
+      <Card title={`${showAcked ? "Alle alarmer" : "Aktive alarmer"} (${totalAlerts})`}>
+        {/* Task #988 — toggle "Vis kvitterte" */}
+        <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 0 8px" }}>
+          <label
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, opacity: 0.85, cursor: "pointer" }}
+          >
+            <input
+              type="checkbox"
+              data-testid="toggle-show-acked"
+              checked={showAcked}
+              onChange={(e) => setShowAcked(e.target.checked)}
+            />
+            Vis kvitterte
+            {ackedCount > 0 ? (
+              <span
+                data-testid="badge-acked-count"
+                style={{
+                  fontSize: 10, padding: "1px 6px", borderRadius: 10,
+                  background: "#2d4a5e", color: "#cde3ee",
+                }}
+              >{ackedCount}</span>
+            ) : null}
+          </label>
+        </div>
         {anyError ? (
           <div data-testid="text-mapping-helse-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
             Klarte ikke å hente alarmer. Prøver automatisk på nytt.
@@ -1174,7 +1261,9 @@ function MappingHealthAlertsPanel({
             data-testid="text-no-alerts"
             style={{ padding: 12, fontSize: 12, opacity: 0.7, textAlign: "center" }}
           >
-            Ingenting å rapportere — alle mappinger er friske.
+            {showAcked
+              ? "Ingen alarmer å vise — verken aktive eller kvitterte."
+              : "Ingenting å rapportere — alle mappinger er friske."}
           </div>
         ) : null}
         <div style={{ display: "grid", gap: 6 }}>
@@ -1185,22 +1274,32 @@ function MappingHealthAlertsPanel({
             const eventLabel = a.sourceEventType && a.sourceEventType !== "*"
               ? a.sourceEventType
               : "alle events";
+            const isAcked = !!a.ackedAt;
+            const snoozeActive = a.snoozeUntil && new Date(a.snoozeUntil).getTime() > Date.now();
             return (
-              <button
-                key={`${row.connectorId}:${a.mappingId}`}
+              <div
+                key={`${row.connectorId}:${a.alertId}`}
                 data-testid={`row-helse-alert-${a.mappingId}`}
-                onClick={() => onOpenMapping(row.connectorId, a.mappingId)}
-                title="Klikk for å åpne mapping-regelen for redigering"
                 style={{
-                  textAlign: "left", cursor: "pointer", font: "inherit", color: "#cde3ee",
+                  textAlign: "left", color: "#cde3ee",
                   padding: "10px 12px", borderRadius: 4,
-                  border: "1px solid #5e2d2d", background: "#1a0e0e",
+                  border: isAcked ? "1px solid #2d4a5e" : "1px solid #5e2d2d",
+                  background: isAcked ? "#0e1a24" : "#1a0e0e",
                   display: "grid", gap: 4,
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                  <span data-testid={`text-helse-alert-connector-${a.mappingId}`} style={{ fontWeight: 600, color: "#e0a3a3" }}>
+                  <span data-testid={`text-helse-alert-connector-${a.mappingId}`} style={{ fontWeight: 600, color: isAcked ? "#a3c7e0" : "#e0a3a3" }}>
                     {row.connectorLabel}
+                    {isAcked ? (
+                      <span
+                        data-testid={`badge-acked-${a.mappingId}`}
+                        style={{
+                          marginLeft: 8, fontSize: 10, padding: "1px 6px", borderRadius: 10,
+                          background: "#2d4a5e", color: "#cde3ee", fontWeight: 400,
+                        }}
+                      >Kvittert</span>
+                    ) : null}
                   </span>
                   <span style={{ fontSize: 11, opacity: 0.7 }}>
                     Utløst {formatTriggeredAt(a.triggeredAt)}
@@ -1213,20 +1312,215 @@ function MappingHealthAlertsPanel({
                 </div>
                 <div style={{ fontSize: 11, opacity: 0.85 }}>
                   Treffrate{" "}
-                  <strong data-testid={`text-helse-alert-hitrate-${a.mappingId}`} style={{ color: "#e0a3a3" }}>
+                  <strong data-testid={`text-helse-alert-hitrate-${a.mappingId}`} style={{ color: isAcked ? "#a3c7e0" : "#e0a3a3" }}>
                     {(a.hitRate * 100).toFixed(0)}%
                   </strong>
                   {" "}({a.hits}/{a.evaluated} webhooks) · terskel {(a.threshold * 100).toFixed(0)}% · event-type: {eventLabel}
                   {a.isActive === false ? " · regel deaktivert" : ""}
                 </div>
-                <div style={{ fontSize: 10, opacity: 0.6 }}>
-                  Klikk for å åpne i mapping-editoren →
+                {isAcked ? (
+                  <div
+                    data-testid={`text-ack-info-${a.mappingId}`}
+                    style={{
+                      marginTop: 4, padding: "6px 8px", borderRadius: 3,
+                      background: "#0a1218", border: "1px solid #1f2d3d",
+                      fontSize: 11, color: "#cde3ee", display: "grid", gap: 2,
+                    }}
+                  >
+                    <div>
+                      Kvittert ut av <code>{a.ackedBy ?? "ukjent"}</code> {formatTriggeredAt(a.ackedAt!)}
+                      {snoozeActive ? <> · skjult til {formatTriggeredAt(a.snoozeUntil!)}</> : null}
+                      {a.ackedAt && !snoozeActive && a.snoozeUntil ? <> · snooze utløpt</> : null}
+                    </div>
+                    {a.ackComment ? (
+                      <div data-testid={`text-ack-comment-${a.mappingId}`} style={{ opacity: 0.85, fontStyle: "italic" }}>
+                        “{a.ackComment}”
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                <div style={{ display: "flex", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    data-testid={`button-open-mapping-${a.mappingId}`}
+                    onClick={() => onOpenMapping(row.connectorId, a.mappingId)}
+                    style={{
+                      padding: "4px 10px", fontSize: 11, borderRadius: 3,
+                      border: "1px solid #2d4a5e", background: "#0e1620", color: "#cde3ee",
+                      cursor: "pointer",
+                    }}
+                  >Åpne mapping-editor →</button>
+                  {isAcked ? (
+                    <button
+                      type="button"
+                      data-testid={`button-unack-${a.mappingId}`}
+                      onClick={() => unackM.mutate(a.alertId)}
+                      disabled={unackM.isPending}
+                      style={{
+                        padding: "4px 10px", fontSize: 11, borderRadius: 3,
+                        border: "1px solid #5e4a2d", background: "#3a2e14", color: "#e0c7a3",
+                        cursor: unackM.isPending ? "wait" : "pointer",
+                      }}
+                    >Fjern kvittering</button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid={`button-ack-${a.mappingId}`}
+                      onClick={() => setAckDialog({
+                        alertId: a.alertId,
+                        connectorLabel: row.connectorLabel,
+                        sourcePath: sourceLabel,
+                        targetEvent: targetLabel,
+                      })}
+                      style={{
+                        padding: "4px 10px", fontSize: 11, borderRadius: 3,
+                        border: "1px solid #2d5e4a", background: "#143a2e", color: "#a3e0c7",
+                        cursor: "pointer",
+                      }}
+                    >Kvitter ut</button>
+                  )}
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
       </Card>
+
+      {/* Task #988 — Ack-dialog. Holdes i panel-state slik at vi kan
+          åpne den fra hvilken som helst alarm-rad uten å mounte én pr.
+          rad. Skjules ved suksess via mutasjonens onSuccess. */}
+      {ackDialog ? (
+        <AckDialog
+          dialog={ackDialog}
+          onClose={() => setAckDialog(null)}
+          onSubmit={(comment, snoozeHours) =>
+            ackM.mutate({ alertId: ackDialog.alertId, comment, snoozeHours })
+          }
+          isPending={ackM.isPending}
+          error={ackM.error ? String((ackM.error as Error).message ?? ackM.error) : null}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// Task #988 — Liten modal-dialog for å kvittere ut en mapping-alarm.
+// Standard-snooze-valg er 4t, 24t, 7d eller "ingen tidsfrist" (alarmen
+// blir liggende i kvittert-listen til en operatør fjerner kvitteringen
+// eller monitor-tjenesten friskmelder den).
+const SNOOZE_PRESETS: Array<{ label: string; hours: number | null }> = [
+  { label: "4 timer", hours: 4 },
+  { label: "24 timer", hours: 24 },
+  { label: "7 dager", hours: 24 * 7 },
+  { label: "Ingen tidsfrist", hours: null },
+];
+function AckDialog({
+  dialog,
+  onClose,
+  onSubmit,
+  isPending,
+  error,
+}: {
+  dialog: { alertId: string; connectorLabel: string; sourcePath: string; targetEvent: string };
+  onClose: () => void;
+  onSubmit: (comment: string, snoozeHours: number | null) => void;
+  isPending: boolean;
+  error: string | null;
+}) {
+  const [comment, setComment] = useState("");
+  const [snoozeHours, setSnoozeHours] = useState<number | null>(24);
+  return (
+    <div
+      data-testid="dialog-ack-alert"
+      style={{
+        position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        zIndex: 1000, padding: 16,
+      }}
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "#0e1620", border: "1px solid #2d4a5e", borderRadius: 6,
+          padding: 18, maxWidth: 440, width: "100%", color: "#cde3ee",
+          display: "grid", gap: 12,
+        }}
+      >
+        <div style={{ fontSize: 14, fontWeight: 600 }}>Kvitter ut alarm</div>
+        <div style={{ fontSize: 12, opacity: 0.85 }}>
+          <div><strong>{dialog.connectorLabel}</strong></div>
+          <div style={{ fontFamily: "monospace", marginTop: 2, fontSize: 11 }}>
+            <code>{dialog.sourcePath}</code> → <code>{dialog.targetEvent}</code>
+          </div>
+        </div>
+        <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          Kommentar (valgfri)
+          <textarea
+            data-testid="input-ack-comment"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            rows={3}
+            placeholder="F.eks. Varslet leverandør, venter på svar"
+            style={{
+              padding: 8, borderRadius: 3, background: "#0a1218",
+              color: "#cde3ee", border: "1px solid #1f2d3d", fontSize: 12,
+              fontFamily: "inherit", resize: "vertical",
+            }}
+          />
+        </label>
+        <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <span>Skjul fra default-listen i</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {SNOOZE_PRESETS.map((p) => {
+              const active = snoozeHours === p.hours;
+              return (
+                <button
+                  key={String(p.hours)}
+                  type="button"
+                  data-testid={`button-snooze-${p.hours ?? "none"}`}
+                  onClick={() => setSnoozeHours(p.hours)}
+                  style={{
+                    padding: "4px 10px", fontSize: 11, borderRadius: 3, cursor: "pointer",
+                    border: active ? "1px solid #4aa3c7" : "1px solid #2d4a5e",
+                    background: active ? "#143047" : "#0a1218",
+                    color: active ? "#cde3ee" : "#8aa3b3",
+                  }}
+                >{p.label}</button>
+              );
+            })}
+          </div>
+        </div>
+        {error ? (
+          <div data-testid="text-ack-error" style={{ fontSize: 11, color: "#e0a3a3" }}>
+            Klarte ikke å lagre: {error}
+          </div>
+        ) : null}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button
+            type="button"
+            data-testid="button-ack-cancel"
+            onClick={onClose}
+            disabled={isPending}
+            style={{
+              padding: "6px 12px", fontSize: 12, borderRadius: 3,
+              border: "1px solid #2d4a5e", background: "transparent", color: "#cde3ee",
+              cursor: isPending ? "wait" : "pointer",
+            }}
+          >Avbryt</button>
+          <button
+            type="button"
+            data-testid="button-ack-submit"
+            onClick={() => onSubmit(comment.trim(), snoozeHours)}
+            disabled={isPending}
+            style={{
+              padding: "6px 12px", fontSize: 12, borderRadius: 3,
+              border: "1px solid #2d5e4a", background: "#143a2e", color: "#a3e0c7",
+              cursor: isPending ? "wait" : "pointer",
+            }}
+          >{isPending ? "Lagrer…" : "Kvitter ut"}</button>
+        </div>
+      </div>
     </div>
   );
 }

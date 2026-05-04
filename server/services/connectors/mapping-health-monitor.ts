@@ -63,6 +63,17 @@ async function ensureMappingAlertsSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS connector_mapping_alerts_connector_idx
       ON connector_mapping_alerts (connector_id)
     `);
+    // Task #988 — sørg for at ack-kolonnene finnes i miljøer der
+    // `drizzle-kit push` ikke har rukket å oppdatere tabellen. Dette
+    // gjør at ack-API-et virker på første request uten manuelt schema-
+    // refresh.
+    await db.execute(sql`
+      ALTER TABLE connector_mapping_alerts
+        ADD COLUMN IF NOT EXISTS acked_at timestamp,
+        ADD COLUMN IF NOT EXISTS acked_by text,
+        ADD COLUMN IF NOT EXISTS ack_comment text,
+        ADD COLUMN IF NOT EXISTS snooze_until timestamp
+    `);
     schemaEnsured = true;
   } catch (err) {
     // Ikke fatal — DB kan f.eks. mangle tabellen helt i et nyoppsatt miljø,

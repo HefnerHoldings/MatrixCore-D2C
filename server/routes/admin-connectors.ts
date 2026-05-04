@@ -60,6 +60,56 @@ function userId(req: Request): string | null {
   return u?.id ?? null;
 }
 
+// Task #988 — felles hjelpere for ack-filtrering og JSON-serialisering av
+// `connector_mapping_alerts`. En alarm regnes som "skjult" (acked) når den
+// har en ackedAt OG enten ingen snooze-frist eller en snooze-frist i
+// fremtiden. Når snoozen utløper kommer raden tilbake i default-listen
+// uten at admin må gjøre noe.
+type MappingAlertRow = {
+  id: string;
+  mappingId: string;
+  connectorId: string;
+  hitRate: number;
+  evaluated: number;
+  hits: number;
+  thresholdBp: number;
+  triggeredAt: Date | string;
+  ackedAt: Date | string | null;
+  ackedBy: string | null;
+  ackComment: string | null;
+  snoozeUntil: Date | string | null;
+};
+
+function isAckActive(alert: { ackedAt: Date | string | null; snoozeUntil: Date | string | null }, now: Date): boolean {
+  if (!alert.ackedAt) return false;
+  if (!alert.snoozeUntil) return true;       // ack uten snooze-frist regnes som permanent skjult
+  const until = alert.snoozeUntil instanceof Date ? alert.snoozeUntil : new Date(alert.snoozeUntil);
+  return until.getTime() > now.getTime();
+}
+
+function toIsoOrNull(value: Date | string | null): string | null {
+  if (!value) return null;
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function serializeAlert(a: MappingAlertRow) {
+  return {
+    id: a.id,
+    mappingId: a.mappingId,
+    connectorId: a.connectorId,
+    // Klient-vennlige floats — DB lagrer i basispunkter for stabilitet.
+    hitRate: a.hitRate / 10_000,
+    threshold: a.thresholdBp / 10_000,
+    evaluated: a.evaluated,
+    hits: a.hits,
+    triggeredAt: toIsoOrNull(a.triggeredAt),
+    ackedAt: toIsoOrNull(a.ackedAt),
+    ackedBy: a.ackedBy,
+    ackComment: a.ackComment,
+    snoozeUntil: toIsoOrNull(a.snoozeUntil),
+  };
+}
+
 export function registerAdminConnectorRoutes(app: Express): void {
   // -------- Tilgjengelige (registrerte) connectors --------
   app.get("/api/admin/connectors/available", requireAdmin, async (_req, res: Response) => {
@@ -630,20 +680,88 @@ export function registerAdminConnectorRoutes(app: Express): void {
   // GET: returnerer aktuelle alarm-rader (dvs. mappinger som overvåkeren har
   // klassifisert som "ute av synk") sammen med gjeldende konfig så drift kan
   // se terskler i UI.
-  app.get("/api/admin/connectors/mappings/health-alerts", requireAdmin, async (_req: Request, res: Response) => {
+  //
+  // Task #988 — drift kan kvittere ut alarmer ("vi har varslet leverandør,
+  // vent 24t"). Default-listen skjuler kvitterte alarmer hvor snooze ikke
+  // er utløpt; sett `?includeAcked=true` for å vise alle. En "fortsatt
+  // skjult"-rad kommer tilbake i default-listen automatisk når
+  // `snoozeUntil` har passert nå-tidspunktet.
+  app.get("/api/admin/connectors/mappings/health-alerts", requireAdmin, async (req: Request, res: Response) => {
+    const includeAcked = req.query.includeAcked === "true";
     const alerts = await db
       .select()
       .from(connectorMappingAlerts)
       .orderBy(desc(connectorMappingAlerts.triggeredAt));
+    const now = new Date();
+    const filtered = includeAcked
+      ? alerts
+      : alerts.filter((a) => !isAckActive(a, now));
     res.json({
       config: getMonitorConfig(),
-      alerts: alerts.map((a) => ({
-        ...a,
-        // Klient-vennlig float — DB lagrer i basispunkter for stabilitet.
-        hitRate: a.hitRate / 10_000,
-        threshold: a.thresholdBp / 10_000,
-      })),
+      alerts: filtered.map(serializeAlert),
     });
+  });
+
+  // -------- Task #988: Kvitter ut / fjern kvittering på en alarm --------
+  // PATCH setter ack-status (hvem, når, kommentar, snooze-til). DELETE
+  // fjerner ack-feltene slik at raden dukker opp i default-listen igjen.
+  // Selve alarm-raden slettes IKKE — det skjer kun ved auto-friskmelding
+  // (mapping-health-monitor) eller hvis selve mapping-regelen fjernes.
+  const ackSchema = z.object({
+    comment: z.string().trim().max(2000).optional(),
+    // null/undefined = ingen snooze (vises i "kvitterte"-listen til
+    // brukeren un-acker eller til alarmen friskmeldes). Tall = antall
+    // timer fra nå raden skal være skjult.
+    snoozeHours: z.number().min(0).max(24 * 30).nullable().optional(),
+  });
+  app.patch("/api/admin/connectors/mappings/health-alerts/:alertId/ack", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = ackSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+    const now = new Date();
+    const snoozeUntil = typeof parsed.data.snoozeHours === "number" && parsed.data.snoozeHours > 0
+      ? new Date(now.getTime() + parsed.data.snoozeHours * 3_600_000)
+      : null;
+    const [row] = await db
+      .update(connectorMappingAlerts)
+      .set({
+        ackedAt: now,
+        ackedBy: userId(req),
+        ackComment: parsed.data.comment ?? null,
+        snoozeUntil,
+      })
+      .where(eq(connectorMappingAlerts.id, req.params.alertId))
+      .returning();
+    if (!row) return res.status(404).json({ ok: false });
+    await recordAudit({
+      connectorId: row.connectorId,
+      action: "mapping_updated",
+      actorUserId: userId(req),
+      details: {
+        reason: "mapping_health_acked",
+        mappingId: row.mappingId,
+        alertId: row.id,
+        comment: parsed.data.comment ?? null,
+        snoozeHours: parsed.data.snoozeHours ?? null,
+        snoozeUntil: snoozeUntil ? snoozeUntil.toISOString() : null,
+      },
+    });
+    res.json({ alert: serializeAlert(row) });
+  });
+
+  app.delete("/api/admin/connectors/mappings/health-alerts/:alertId/ack", requireAdmin, async (req: Request, res: Response) => {
+    const [row] = await db
+      .update(connectorMappingAlerts)
+      .set({ ackedAt: null, ackedBy: null, ackComment: null, snoozeUntil: null })
+      .where(eq(connectorMappingAlerts.id, req.params.alertId))
+      .returning();
+    if (!row) return res.status(404).json({ ok: false });
+    await recordAudit({
+      connectorId: row.connectorId,
+      action: "mapping_updated",
+      actorUserId: userId(req),
+      details: { reason: "mapping_health_unacked", mappingId: row.mappingId, alertId: row.id },
+    });
+    res.json({ alert: serializeAlert(row) });
   });
 
   // POST: tving en kjøring av monitoren utenfor det periodiske intervallet.
@@ -669,11 +787,20 @@ export function registerAdminConnectorRoutes(app: Express): void {
   // Vi joiner mot `webhook_mappings` for å få med menneskelig info om
   // regelen (sourcePath/targetEvent/eventType) — hvis raden allerede er
   // slettet (orphan) tas mapping-info fra alert-raden alene.
-  app.get("/api/admin/connectors/mappings/health-summary", requireAdmin, async (_req: Request, res: Response) => {
-    const alerts = await db
+  app.get("/api/admin/connectors/mappings/health-summary", requireAdmin, async (req: Request, res: Response) => {
+    // Task #988 — kvitterte/snoozede alarmer skal ikke telle inn i
+    // helse-badgen som vises pr. connector i admin-listen. Default-svaret
+    // ekskluderer dem, men `?includeAcked=true` lar UI vise alt for
+    // diagnostikk-formål.
+    const includeAcked = req.query.includeAcked === "true";
+    const alertsRaw = await db
       .select()
       .from(connectorMappingAlerts)
       .orderBy(desc(connectorMappingAlerts.triggeredAt));
+    const now = new Date();
+    const alerts = includeAcked
+      ? alertsRaw
+      : alertsRaw.filter((a) => !isAckActive(a, now));
 
     const mappingIds = alerts.map((a) => a.mappingId);
     const mappingRows = mappingIds.length > 0
@@ -685,6 +812,7 @@ export function registerAdminConnectorRoutes(app: Express): void {
       connectorId: string;
       alertCount: number;
       alerts: Array<{
+        alertId: string;
         mappingId: string;
         sourceEventType: string | null;
         sourcePath: string | null;
@@ -696,6 +824,10 @@ export function registerAdminConnectorRoutes(app: Express): void {
         evaluated: number;
         hits: number;
         triggeredAt: string;
+        ackedAt: string | null;
+        ackedBy: string | null;
+        ackComment: string | null;
+        snoozeUntil: string | null;
       }>;
     }>();
 
@@ -708,6 +840,7 @@ export function registerAdminConnectorRoutes(app: Express): void {
       };
       entry.alertCount += 1;
       entry.alerts.push({
+        alertId: a.id,
         mappingId: a.mappingId,
         sourceEventType: m?.sourceEventType ?? null,
         sourcePath: m?.sourcePath ?? null,
@@ -719,9 +852,11 @@ export function registerAdminConnectorRoutes(app: Express): void {
         threshold: a.thresholdBp / 10_000,
         evaluated: a.evaluated,
         hits: a.hits,
-        triggeredAt: a.triggeredAt instanceof Date
-          ? a.triggeredAt.toISOString()
-          : String(a.triggeredAt),
+        triggeredAt: toIsoOrNull(a.triggeredAt) ?? "",
+        ackedAt: toIsoOrNull(a.ackedAt),
+        ackedBy: a.ackedBy,
+        ackComment: a.ackComment,
+        snoozeUntil: toIsoOrNull(a.snoozeUntil),
       });
       summaries.set(a.connectorId, entry);
     }
