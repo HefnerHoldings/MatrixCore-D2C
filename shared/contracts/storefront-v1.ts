@@ -256,6 +256,14 @@ export const checkoutSubmitRequest = z.object({
   // eller manuelt valg, og lagres på `orders.display_currency` så
   // kvitteringer/admin kan vise den opprinnelige visningsvalutaen.
   displayCurrency: z.string().length(3).nullable().optional(),
+  // Task #836 — kundens valgte BNPL-metode (Klarna pay_now/pay_later/
+  // pay_over_time eller Vipps Senere). Klienten sendte den allerede med
+  // i `checkoutDraftRequest` for prising; vi tar imot den her også slik
+  // at submit-pipelinen + den påfølgende `psp-session`-kallet kan
+  // persistere valget i `payments.metadata.bnplMethod`. Server
+  // revaliderer alltid mot `front_bnpl_config` + `bnpl_methods`-feature
+  // før det brukes — ukjente verdier blir ignorert i pipelinen.
+  bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 

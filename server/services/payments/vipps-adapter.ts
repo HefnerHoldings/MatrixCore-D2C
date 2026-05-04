@@ -10,6 +10,7 @@ import crypto from "crypto";
 import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
 import { payments } from "@shared/schema/payments";
+import { bnplMetadataField } from "../bnpl-config";
 import {
   type PaymentProvider,
   type PaymentProviderMode,
@@ -301,7 +302,18 @@ export class VippsAdapter implements PaymentProvider {
         currency: args.currency.toUpperCase(),
         providerCheckoutSessionId: reference,
         providerPaymentIntentId: reference,
-        metadata: { mode: this.mode, redirectUrl: created.redirectUrl, ...(args.metadata ?? {}) },
+        metadata: {
+          mode: this.mode,
+          redirectUrl: created.redirectUrl,
+          ...(args.metadata ?? {}),
+          // Task #836 — eksplisitt persistering av valgt BNPL-metode
+          // (Vipps Senere). Spreaden over inkluderer den allerede via
+          // `args.metadata`, men `bnplMetadataField` validerer mot
+          // `BNPL_METHODS` slik at `kpi-bnpl-puls` (som leser
+          // `payments.metadata->>'bnplMethod'`) ikke kan brytes stille
+          // av en framtidig refaktor av `args.metadata`-håndteringen.
+          ...bnplMetadataField(args),
+        },
       })
       .returning({ id: payments.id });
 

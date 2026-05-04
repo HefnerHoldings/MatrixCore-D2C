@@ -121,6 +121,19 @@ export function registerOrderRoutes(app: Express) {
       }
 
       const { utmCampaign, utmTerm, utmContent, utmId, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration } = req.body;
+      // Task #836 — kundens valgte BNPL-metode (Klarna pay_now/pay_later/
+      // pay_over_time eller Vipps Senere) blir audit-logget her, og
+      // returneres i respons-bodyen slik at klienten kan videresende
+      // verdien til `/api/checkout/psp-session` (som persistéres i
+      // `payments.metadata.bnplMethod` av Klarna/Vipps-adapterne og
+      // driver `kpi-bnpl-puls`-aggregatet i admin-dashboardet).
+      const bnplMethodChoice = parsed.data.bnplMethod ?? null;
+      if (bnplMethodChoice) {
+        logger.info("Order", "BNPL valg registrert ved ordre-opprettelse", {
+          phone: parsed.data.phone,
+          bnplMethod: bnplMethodChoice,
+        });
+      }
       let utmSource: string | null = req.body.utmSource || null;
       let utmMedium: string | null = req.body.utmMedium || null;
       if (fbclid && !utmSource) { utmSource = 'facebook'; utmMedium = utmMedium || 'paid'; }

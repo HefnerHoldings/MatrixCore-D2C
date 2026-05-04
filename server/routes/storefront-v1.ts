@@ -942,6 +942,13 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Rabattkode forwardes rå; legacy /api/order/create slår opp,
       // re-validerer og innløser usesCount inne i ordre-transaksjonen.
       discountCode: v.discountCode ?? null,
+      // Task #836 — videresend kundens BNPL-valg til legacy ordre-
+      // opprettelse slik at det persistéres på ordren (audit i
+      // `checkout_attempts.metadata.bnplMethod` + senere oppslag fra
+      // `psp-session` som setter `payments.metadata.bnplMethod`).
+      // Server-siden revaliderer mot `front_bnpl_config`/`bnpl_methods`-
+      // feature; ukjente verdier ignoreres trygt.
+      bnplMethod: v.bnplMethod ?? null,
       // gavekort forwardes til legacy som lookup-er,
       // re-validerer scope/saldo og kaller redeemGiftCardInTx atomisk
       // i samme ordre-tx. Klientens `appliedAmountOre` brukes som hint;
