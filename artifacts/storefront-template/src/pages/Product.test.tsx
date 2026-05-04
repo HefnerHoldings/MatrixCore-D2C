@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
@@ -114,6 +114,89 @@ describe("<Product /> — feature_disabled-banner", () => {
     expect(await screen.findByTestId("text-reviews-empty")).toBeInTheDocument();
     expect(
       screen.queryByTestId("banner-reviews-disabled"),
+    ).not.toBeInTheDocument();
+  });
+});
+
+// Task #899 — produktgalleri.
+describe("<Product /> — galleri", () => {
+  beforeEach(() => {
+    getProductMock.mockReset();
+    listReviewsMock.mockReset();
+    getCapabilitiesMock.mockReset();
+    listBundlesMock.mockReset();
+    listBundlesMock.mockResolvedValue({ bundles: [] });
+    listReviewsMock.mockResolvedValue({ reviews: [] });
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "f1",
+      frontSlug: "demo-front",
+      features: {},
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("rendrer thumbnail-stripe når produktet har flere bilder, og bytter hovedbilde ved klikk", async () => {
+    const productWithGallery = {
+      ...sampleProduct,
+      imageUrl: "https://cdn.test/img-1.jpg",
+      imageAlt: "Front",
+      gallery: [
+        { url: "https://cdn.test/img-1.jpg", alt: "Front" },
+        { url: "https://cdn.test/img-2.jpg", alt: "Bak" },
+        { url: "https://cdn.test/img-3.jpg", alt: null },
+      ],
+    };
+    getProductMock.mockResolvedValue(productWithGallery);
+
+    renderAt("/produkt/test-vare");
+
+    const main = (await screen.findByTestId("img-product-test-vare")) as HTMLImageElement;
+    expect(main.src).toBe("https://cdn.test/img-1.jpg");
+    const thumbs = await screen.findByTestId("thumbs-product-test-vare");
+    expect(thumbs.querySelectorAll("button").length).toBe(3);
+
+    fireEvent.click(screen.getByTestId("button-thumb-test-vare-1"));
+
+    await waitFor(() => {
+      const updated = screen.getByTestId("img-product-test-vare") as HTMLImageElement;
+      expect(updated.src).toBe("https://cdn.test/img-2.jpg");
+    });
+  });
+
+  it("rendrer ikke thumbnail-stripe når produktet bare har ett bilde", async () => {
+    const productWithSingleImage = {
+      ...sampleProduct,
+      imageUrl: "https://cdn.test/img-only.jpg",
+      imageAlt: "Sol",
+      gallery: [{ url: "https://cdn.test/img-only.jpg", alt: "Sol" }],
+    };
+    getProductMock.mockResolvedValue(productWithSingleImage);
+
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("img-product-test-vare");
+    expect(
+      screen.queryByTestId("thumbs-product-test-vare"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("faller tilbake til imageUrl når galleriet mangler (eldre data)", async () => {
+    const legacyProduct = {
+      ...sampleProduct,
+      imageUrl: "https://cdn.test/legacy.jpg",
+      imageAlt: "Legacy",
+    };
+    getProductMock.mockResolvedValue(legacyProduct);
+
+    renderAt("/produkt/test-vare");
+
+    const main = (await screen.findByTestId("img-product-test-vare")) as HTMLImageElement;
+    expect(main.src).toBe("https://cdn.test/legacy.jpg");
+    expect(
+      screen.queryByTestId("thumbs-product-test-vare"),
     ).not.toBeInTheDocument();
   });
 });

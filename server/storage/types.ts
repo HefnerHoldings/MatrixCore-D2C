@@ -605,6 +605,9 @@ export interface IStorage {
     inStock: boolean;
     imageUrl: string | null;
     imageAlt: string | null;
+    // Task #899 — hele billed-galleriet i sortert rekkefølge
+    // (primær først). Tomt array når produktet ikke har bilder.
+    gallery: Array<{ url: string; alt: string | null }>;
   }>>;
   getStorefrontProductBySlug(slug: string): Promise<{
     id: string;
@@ -617,6 +620,7 @@ export interface IStorage {
     inStock: boolean;
     imageUrl: string | null;
     imageAlt: string | null;
+    gallery: Array<{ url: string; alt: string | null }>;
   } | undefined>;
   getStorefrontLandingPageBySlug(slug: string): Promise<{
     slug: string;

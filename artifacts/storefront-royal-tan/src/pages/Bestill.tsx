@@ -32,6 +32,9 @@ export default function Bestill() {
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Task #899 — index inn i `selectedProduct.gallery` for hovedbildet.
+  // Resettes når kunden velger et annet produkt fra dropdown-en.
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
 
   useEffect(() => {
     sdk.listProducts()
@@ -93,7 +96,11 @@ export default function Bestill() {
               id="produkt"
               className="rt-select"
               value={selectedSlug ?? ""}
-              onChange={(e) => setSelectedSlug(e.target.value)}
+              onChange={(e) => {
+                setSelectedSlug(e.target.value);
+                // Task #899 — nytt produkt → start på primær-bildet.
+                setActiveImageIdx(0);
+              }}
               data-testid="select-produkt"
             >
               {products.map((p) => (
@@ -116,22 +123,12 @@ export default function Bestill() {
               data-testid="input-qty"
             />
           </div>
-          {selectedProduct && selectedProduct.imageUrl && (
-            <div style={{ marginTop: 12 }} data-testid="wrap-product-image">
-              <img
-                src={selectedProduct.imageUrl}
-                alt={selectedProduct.imageAlt ?? selectedProduct.name}
-                data-testid={`img-product-${selectedProduct.slug}`}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  maxWidth: 320,
-                  height: "auto",
-                  borderRadius: 8,
-                  objectFit: "cover",
-                }}
-              />
-            </div>
+          {selectedProduct && (
+            <ProductGallery
+              product={selectedProduct}
+              activeIdx={activeImageIdx}
+              onSelectIdx={setActiveImageIdx}
+            />
           )}
           {selectedProduct && (
             <p data-testid="text-total"><strong>Total:</strong> {(totalMinor / 100).toFixed(2)} {selectedProduct.currency}</p>
@@ -210,5 +207,94 @@ export default function Bestill() {
         </button>
       </form>
     </section>
+  );
+}
+
+// Task #899 — Bestill-side galleri. Viser hovedbildet (= valgt
+// thumbnail) over en stripe med thumbnails for hele `product.gallery`.
+// Faller tilbake til `imageUrl` hvis fronten ikke har levert et galleri
+// (gamle admin-data uten `product_images`-rader).
+function ProductGallery({
+  product,
+  activeIdx,
+  onSelectIdx,
+}: {
+  product: Product;
+  activeIdx: number;
+  onSelectIdx: (idx: number) => void;
+}) {
+  const gallery = product.gallery ?? [];
+  const images =
+    gallery.length === 0 && product.imageUrl
+      ? [{ url: product.imageUrl, alt: product.imageAlt ?? null }]
+      : gallery;
+  if (images.length === 0) return null;
+  const safeIdx = Math.min(Math.max(activeIdx, 0), images.length - 1);
+  const active = images[safeIdx];
+  return (
+    <div
+      style={{ marginTop: 12 }}
+      data-testid="wrap-product-image"
+    >
+      <img
+        src={active.url}
+        alt={active.alt ?? product.name}
+        data-testid={`img-product-${product.slug}`}
+        style={{
+          display: "block",
+          width: "100%",
+          maxWidth: 320,
+          height: "auto",
+          borderRadius: 8,
+          objectFit: "cover",
+        }}
+      />
+      {images.length > 1 && (
+        <div
+          data-testid={`thumbs-product-${product.slug}`}
+          style={{
+            display: "flex",
+            gap: 8,
+            marginTop: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          {images.map((img, idx) => {
+            const isActive = idx === safeIdx;
+            return (
+              <button
+                key={`${img.url}-${idx}`}
+                type="button"
+                onClick={() => onSelectIdx(idx)}
+                data-testid={`button-thumb-${product.slug}-${idx}`}
+                aria-label={`Vis bilde ${idx + 1} av ${images.length}`}
+                aria-pressed={isActive}
+                style={{
+                  padding: 0,
+                  border: isActive ? "2px solid #8a5a2a" : "2px solid transparent",
+                  background: "transparent",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                  width: 56,
+                  height: 56,
+                  overflow: "hidden",
+                }}
+              >
+                <img
+                  src={img.url}
+                  alt={img.alt ?? `${product.name} – bilde ${idx + 1}`}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                  }}
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }

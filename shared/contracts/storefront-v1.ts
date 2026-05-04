@@ -57,6 +57,19 @@ export type ErrorResponse = z.infer<typeof errorResponse>;
 // ---------------------------------------------------------------------
 // (a) Visnings-data — produkter, kategorier, artikler, tema, frontkort
 // ---------------------------------------------------------------------
+// Task #899 — Galleri-bilder per produkt. `gallery` er hele billed-
+// listen i sortert rekkefølge (primær-bildet først, deretter etter
+// `sortOrder`/`createdAt`). `imageUrl`/`imageAlt` beholdes som
+// "primær-bildet" og er typisk lik `gallery[0]` når det finnes
+// bilder — det gjør at klienter som ikke kjenner til galleriet
+// fortsatt ser samme hovedbilde som før. Default `[]` så eldre
+// klienter og test-stubber som ikke setter feltet validerer.
+export const productGalleryImage = z.object({
+  url: z.string().url(),
+  alt: z.string().nullable(),
+});
+export type ProductGalleryImage = z.infer<typeof productGalleryImage>;
+
 export const product = z.object({
   id: uuid,
   slug,
@@ -68,6 +81,7 @@ export const product = z.object({
   currency: z.string().length(3).default("NOK"),
   imageUrl: z.string().url().nullable(),
   imageAlt: z.string().nullable(),
+  gallery: z.array(productGalleryImage).default([]),
   inStock: z.boolean(),
   rating: z.object({
     average: z.number().min(0).max(5),
