@@ -761,6 +761,187 @@ if (!HAS_DB) {
     }
   });
 
+  test("support /reply (fritekst) skriver eksakt én ny communication_logs-rad — ikke null, ikke to", async () => {
+    // Task #905 — regresjons-vakt for fritekst-grenen i /reply.
+    // Når support velger fritekst (subjectOverride + bodyOverride) sendes
+    // meldingen via `sendGenericEmail`, som ALLEREDE logger til
+    // communication_logs via `logAndSend`. Ruten hopper bevisst over en
+    // ekstra `storage.createCommunicationLog`-rad da, slik at Kunde-Hub-
+    // tidslinjen ikke får dobbeltlogging. Denne testen låser fast at
+    // pathen genererer akkurat én ny rad (utover den initielle handoff-
+    // raden) og at raden har riktig type + ad-hoc subject/body.
+    assert.ok(surveyId && versionId);
+
+    const { tokenId } = createSurveyToken();
+    const expiresAt = new Date(Date.now() + 30 * 86400_000);
+    const customerEmail = `e2e-freeform+${Date.now()}@example.com`;
+    const [inv] = await db.insert(schema.surveyInvitations).values({
+      surveyId: surveyId!,
+      versionId: versionId!,
+      frontId: testFrontId,
+      customerEmail,
+      tokenId,
+      expiresAt,
+      status: "pending",
+    }).returning();
+    createdInvitationIds.push(inv.id);
+
+    const [response] = await db.insert(schema.surveyResponses).values({
+      surveyId: surveyId!,
+      versionId: versionId!,
+      invitationId: inv.id,
+      frontId: testFrontId,
+      starScores: { q_overall: 1 },
+      freeText: { q_improve: "Pakken kom skadet." },
+      choices: {},
+    }).returning();
+    createdResponseIds.push(response.id);
+
+    const { ensureSurveyOfferTables } = await import("../services/survey-offers-ensure");
+    await ensureSurveyOfferTables();
+    const slaDueAt = new Date(Date.now() + 7 * 86400_000);
+    const [queueRow] = await db.insert(schema.surveyApprovalQueue).values({
+      offerId: null,
+      frontId: testFrontId,
+      kind: "support_followup",
+      subjectId: response.id,
+      slaDueAt,
+    }).returning();
+
+    // Initiell handoff-rad — speilbilde av det storefront-submit gjør for
+    // negative svar. Tellingen senere er "alle rader for denne response"
+    // → forventer 2 (handoff + fritekst-svar).
+    const { storage } = await import("../storage");
+    await storage.createCommunicationLog({
+      channel: "support",
+      type: "survey_negative_followup",
+      recipientAddress: customerEmail,
+      recipientName: null,
+      senderAddress: "system@matrixcore",
+      subject: "Negativ tilfredshets-undersøkelse — krever oppfølging",
+      htmlContent: null,
+      textContent: "Pakken kom skadet.",
+      status: "queued",
+      relatedEntityType: "survey_response",
+      relatedEntityId: response.id,
+      metadata: {
+        surveyId: surveyId!,
+        versionId: versionId!,
+        invitationId: inv.id,
+        frontId: testFrontId,
+      },
+    });
+
+    const expressMod = await import("express");
+    const expressFn = (expressMod as { default?: typeof import("express") }).default ?? (expressMod as unknown as typeof import("express"));
+    const { registerAdminSurveyApprovalRoutes } = await import("../routes/admin-survey-approvals");
+    const app = expressFn();
+    app.use(expressFn.json());
+    app.use((req, _res, next) => {
+      (req as typeof req & { session?: Record<string, unknown> }).session = {
+        isAdmin: true,
+        userId: "test-admin",
+        role: "superadmin",
+        frontId: null,
+      };
+      next();
+    });
+    registerAdminSurveyApprovalRoutes(app as never);
+
+    const http = await import("node:http");
+    const server = http.createServer(app);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+
+    const adHocSubject = `E2E fritekst-svar ${Date.now()}`;
+    const adHocBody = "Hei! Vi sender deg en ny pakke kostnadsfritt — beklager bryderiet.";
+
+    try {
+      // POST /reply med BÅDE subjectOverride og bodyOverride → fritekst-grenen.
+      const replyRes = await fetch(`${base}/api/admin/survey-approval-queue/${queueRow.id}/reply`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          templateType: "support_freeform_reply",
+          subjectOverride: adHocSubject,
+          bodyOverride: adHocBody,
+          variables: {},
+        }),
+      });
+      assert.equal(replyRes.status, 200, `Forventet 200 fra /reply (fritekst), fikk ${replyRes.status}`);
+      const replyJson = (await replyRes.json()) as { ok: boolean };
+      assert.equal(replyJson.ok, true);
+
+      // Telleren — alle communication_logs-rader lenket til response.id.
+      // Forventer 2: initiell handoff + fritekst-svar (sendGenericEmail
+      // logger selv via logAndSend). IKKE 3 (ingen dobbeltlogging) og
+      // IKKE 1 (meldingen kan ikke "forsvinne" fra tidslinjen).
+      const logs = await db
+        .select()
+        .from(schema.communicationLogs)
+        .where(and(
+          eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+          eq(schema.communicationLogs.relatedEntityId, response.id),
+        ));
+      assert.equal(
+        logs.length,
+        2,
+        `Forventet 2 communication_logs-rader (handoff + fritekst-svar), fikk ${logs.length}: ${logs.map((l) => `${l.channel}/${l.type}`).join(", ")}`,
+      );
+
+      // Fritekst-raden må ha riktig type og inneholde ad-hoc subject/body.
+      const freeformRow = logs.find((l) => l.type === "support_freeform_reply");
+      assert.ok(
+        freeformRow,
+        `Forventet en rad med type=support_freeform_reply, fant: ${logs.map((l) => l.type).join(", ")}`,
+      );
+      assert.equal(freeformRow!.relatedEntityType, "survey_response");
+      assert.equal(freeformRow!.relatedEntityId, response.id);
+      assert.equal(freeformRow!.subject, adHocSubject, "Subject skal være den ad-hoc subjectOverride-en");
+      assert.equal(freeformRow!.recipientAddress, customerEmail);
+      assert.ok(
+        freeformRow!.htmlContent && freeformRow!.htmlContent.includes(adHocBody),
+        `htmlContent skal inneholde ad-hoc bodyOverride, fikk: ${String(freeformRow!.htmlContent).slice(0, 200)}`,
+      );
+
+      // Bekreft at den andre raden er den initielle handoff-en (regresjons-
+      // vakt for at vi faktisk telte mot riktig baseline).
+      const handoffRow = logs.find((l) => l.type === "survey_negative_followup");
+      assert.ok(handoffRow, "Initiell handoff-rad må fortsatt finnes");
+
+      // Eksplisitt: ingen mal-baserte support-rader skal eksistere på
+      // fritekst-pathen (ville indikert at ruten kalte begge grenene).
+      const templateMirrors = logs.filter((l) =>
+        l.type === "survey_followup_negative" || (l.subject ?? "").startsWith("Mal: "),
+      );
+      assert.equal(
+        templateMirrors.length,
+        0,
+        `Fritekst-pathen skal IKKE skrive mal-speil-rader, fant: ${templateMirrors.map((l) => l.type).join(", ")}`,
+      );
+    } finally {
+      // Best-effort opprydding for denne test-kjøringen.
+      await db
+        .delete(schema.communicationLogs)
+        .where(and(
+          eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+          eq(schema.communicationLogs.relatedEntityId, response.id),
+        ))
+        .catch(() => {});
+      await db
+        .delete(schema.surveyApprovalAudit)
+        .where(eq(schema.surveyApprovalAudit.queueId, queueRow.id))
+        .catch(() => {});
+      await db
+        .delete(schema.surveyApprovalQueue)
+        .where(eq(schema.surveyApprovalQueue.id, queueRow.id))
+        .catch(() => {});
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
   test("survey-token: opprett+verifiser round-trip", () => {
     const { tokenId, token } = createSurveyToken();
     assert.match(token, /^[a-f0-9]+\.[A-Za-z0-9_-]+$/);

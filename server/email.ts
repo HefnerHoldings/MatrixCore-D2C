@@ -794,14 +794,46 @@ export async function sendGenericEmail(params: {
   // Task #486 — front-id for tenant-billing-måling.
   frontId?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
+  const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
+  const type = params.type ?? "marketing_generic";
+  const from = "MatrixCORE <noreply@betakaroten.plus>";
+  // Task #905 — sendGenericEmail er kontrakt-mässig "logger alltid": kallere
+  // (f.eks. /reply-fritekst-grenen) hopper bevisst over å skrive en ekstra
+  // communication_logs-rad fordi vi lover å logge selv. Tidligere bailet vi
+  // ut FØR logAndSend hvis getResendClient kastet (f.eks. ingen Resend-
+  // konfig i test-env), noe som førte til at meldingen "forsvant" fra
+  // Kunde-Hub-tidslinjen. Vi splitter derfor try/catch så vi alltid skriver
+  // én rad — enten "sent", "failed" (Resend-API feilet) eller "failed"
+  // (ingen Resend-klient).
+  let client: Resend;
+  let fromEmail: string;
   try {
-    const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'MatrixCORE <noreply@betakaroten.plus>';
-    const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
+    const r = await getResendClient();
+    client = r.client;
+    fromEmail = r.fromEmail || from;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    await logCommunication({
+      channel: "email",
+      type,
+      recipientAddress: params.to,
+      recipientName: params.recipientName ?? null,
+      senderAddress: from,
+      subject: params.subject,
+      htmlContent: html,
+      status: "failed",
+      errorMessage: msg,
+      relatedEntityType: params.relatedEntityType ?? null,
+      relatedEntityId: params.relatedEntityId ?? null,
+      metadata: params.metadata ?? null,
+    });
+    return { ok: false, error: msg };
+  }
+  try {
     await logAndSend(client, {
-      type: params.type ?? "marketing_generic",
+      type,
       to: params.to,
-      from,
+      from: fromEmail,
       subject: params.subject,
       html,
       recipientName: params.recipientName,
