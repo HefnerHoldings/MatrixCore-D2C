@@ -246,6 +246,8 @@ export interface ListOrdersForAdminOptions {
   hasSubscription?: boolean;
   /** Task #451 — filter på orders.kind (online/manual/draft/b2b). */
   kind?: string[];
+  /** Task #896 — filter på orders.display_currency (valutaen kunden så i kassen). */
+  displayCurrency?: string[];
   // Multi-tenant scoping. Standardverdi "matrixcore" matcher schema-default
   // og eksisterende admin-rute-mønster (se admin-fraud-behavior.ts). Ruten
   // setter dette eksplisitt fra session/query slik at en framtidig multi-
@@ -312,6 +314,17 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
   if (options.kind && options.kind.length > 0) {
     const list = sql.join(options.kind.map(k => sql`${k}`), sql`, `);
     where.push(sql`COALESCE(o.kind, 'online') IN (${list})`);
+  }
+
+  // Task #896 — filtrer på orders.display_currency. Verdiene normaliseres
+  // til store bokstaver i ruten, men vi sammenligner uppercased her også
+  // for å unngå NULL/"eur"-feiltreff. NULL behandles som ingen treff.
+  if (options.displayCurrency && options.displayCurrency.length > 0) {
+    const list = sql.join(
+      options.displayCurrency.map(c => sql`${c.toUpperCase()}`),
+      sql`, `,
+    );
+    where.push(sql`UPPER(o.display_currency) IN (${list})`);
   }
 
   if (options.source && options.source.length > 0) {

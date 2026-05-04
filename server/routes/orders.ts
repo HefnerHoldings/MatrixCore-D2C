@@ -823,6 +823,9 @@ export function registerOrderRoutes(app: Express) {
       status: parseListParam(q.status),
       source: parseListParam(q.source),
       kind: parseListParam(q.kind),
+      // Task #896 — flerverdi-filter på vist valuta (orders.display_currency).
+      // Normaliserer til store bokstaver så "eur" og "EUR" matcher samme set.
+      displayCurrency: parseListParam(q.displayCurrency)?.map((c) => c.toUpperCase()),
       campaign: typeof q.campaign === "string" && q.campaign.trim().length > 0 ? q.campaign.trim() : undefined,
       dateFrom: parseDateParam(q.dateFrom),
       dateTo: parseDateParam(q.dateTo),
@@ -857,7 +860,8 @@ export function registerOrderRoutes(app: Express) {
         q.isRenewal !== undefined ||
         q.hasSubscription !== undefined ||
         q.sortBy !== undefined ||
-        q.sortDir !== undefined
+        q.sortDir !== undefined ||
+        q.displayCurrency !== undefined
       );
 
       if (usesAdminParams) {

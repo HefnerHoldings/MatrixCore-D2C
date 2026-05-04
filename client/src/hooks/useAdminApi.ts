@@ -4227,6 +4227,8 @@ export interface UseOrdersListParams {
   source?: string[];
   /** Task #451 — orders.kind filter (online/manual/draft/b2b). */
   kind?: string[];
+  /** Task #896 — filter på orders.display_currency (vist valuta i kassen). */
+  displayCurrency?: string[];
   campaign?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -4253,6 +4255,9 @@ export function buildOrdersListQuery(p: UseOrdersListParams): string {
   }
   if (p.kind && p.kind.length > 0) {
     for (const k of p.kind) params.append("kind", k);
+  }
+  if (p.displayCurrency && p.displayCurrency.length > 0) {
+    for (const c of p.displayCurrency) params.append("displayCurrency", c);
   }
   if (p.campaign) params.set("campaign", p.campaign);
   if (p.dateFrom) params.set("dateFrom", p.dateFrom);
