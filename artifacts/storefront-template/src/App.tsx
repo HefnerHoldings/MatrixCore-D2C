@@ -18,6 +18,7 @@ import { TrackingRoot } from "./components/TrackingRoot";
 import { HelloFrontBanner } from "./components/HelloFrontBanner";
 import { ExitIntentOverlay } from "./components/ExitIntentOverlay";
 import { DesignChecklistOverlay } from "./components/DesignChecklistOverlay";
+import { CookieBanner } from "./components/CookieBanner";
 
 export default function App() {
   return (
@@ -30,6 +31,10 @@ export default function App() {
       <ExitIntentOverlay />
       {/* Task #772 — Design-checklist øverst, kun aktiv i ?design=1 / dev. */}
       <DesignChecklistOverlay />
+      {/* Task #581 — Cookie-banner mountes globalt slik at samtykke-dialogen
+          vises på alle storefront-ruter. Komponenten henter konfig via SDK
+          og rendrer ingenting når feature er av i prod (se task #563). */}
+      <CookieBanner />
       <header style={{ marginBottom: 24, borderBottom: "1px solid #eee", paddingBottom: 12 }}>
         <nav style={{ display: "flex", gap: 16, fontSize: 14, flexWrap: "wrap" }}>
           <Link href="/">Hjem</Link>
