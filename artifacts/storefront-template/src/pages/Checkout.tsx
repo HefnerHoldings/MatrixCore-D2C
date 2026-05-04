@@ -74,7 +74,15 @@ export default function Checkout() {
   const [giftCard, setGiftCard] = useState<GiftCardApplied | null>(null);
   const [giftCardError, setGiftCardError] = useState<string | null>(null);
   const [giftCardBusy, setGiftCardBusy] = useState(false);
-  const { locale, currency: displayCurrency, formatPrice, t } = useI18n();
+  const {
+    locale,
+    currency: displayCurrency,
+    baseCurrency,
+    supportedCurrencies,
+    setCurrency,
+    formatPrice,
+    t,
+  } = useI18n();
   const fmt = (minor: number, fromCurrency = "NOK") => formatPrice(minor, fromCurrency);
   // Pre-applied kode fra Quiz-trakten — ligger i sessionStorage og
   // skal automatisk fylle ut feltet og forsøke å validere én gang
@@ -388,6 +396,49 @@ export default function Checkout() {
     <section data-testid="page-checkout">
       <h1 data-testid="text-checkout-title">{t("checkout.title")}</h1>
       <DesignSlot id="checkout-trust" label="Kasse-trust-strip" hint="Trygghets-elementer (sikker betaling, fri retur, kontakt)." />
+
+      {/* Task #894 — Visningsvaluta-velger i kassen. Render-gated på
+          antall støttede valutaer (samme mønster som <LocalePicker />)
+          slik at fronter med kun én valuta ikke får en støy-kontroll.
+          Endring oppdaterer `useI18n().currency` som både brukes til
+          formatPrice (visuell omregning av cart/totaler) og til
+          `displayCurrency` i sdk.createCheckoutDraft-payloaden, så
+          ordren får riktig `display_currency` server-side. */}
+      {supportedCurrencies.length > 1 && (
+        <DesignSlot id="checkout-currency" label="Visningsvaluta" hint="Kunden velger hvilken valuta priser skal vises i. Ordren bokføres fortsatt i base-valutaen.">
+          <article
+            data-testid="card-display-currency"
+            style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}
+          >
+            <label
+              data-testid="label-checkout-currency"
+              style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+            >
+              <span style={{ fontWeight: 600 }}>{t("checkout.currency_label")}</span>
+              <select
+                data-testid="select-checkout-currency"
+                value={displayCurrency}
+                onChange={(e) => setCurrency(e.target.value)}
+                style={{ padding: "6px 10px", borderRadius: 4, border: "1px solid #ccc", minWidth: 100 }}
+              >
+                {supportedCurrencies.map((c) => (
+                  <option key={c} value={c} data-testid={`option-checkout-currency-${c}`}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {displayCurrency !== baseCurrency && (
+              <p
+                data-testid="text-checkout-currency-notice"
+                style={{ margin: "0.5rem 0 0", fontSize: "0.85em", color: "#475569" }}
+              >
+                {t("checkout.order_currency_notice", { currency: baseCurrency })}
+              </p>
+            )}
+          </article>
+        </DesignSlot>
+      )}
       {expressEnabled && (
         <DesignSlot id="checkout-express" label="Express-betaling" hint="Vipps / Apple Pay-knapper øverst i kassen.">
           <CheckoutExpressBlock />
