@@ -33,6 +33,19 @@ export interface ConversionRateSnapshot {
   // før første sync har fullført. Lar UI skille "ikke koblet" fra
   // "venter på data".
   awaitingFirstSync: boolean;
+  // Forrige sammenlignbare periode (samme antall dager, umiddelbart før
+  // valgte vindu). null når GA4 ikke er koblet eller når forrige
+  // periode ikke har sesjoner — da kan vi ikke beregne en trend.
+  previous: {
+    sessions: number;
+    completedOrders: number;
+    conversionRate: number | null;
+  } | null;
+  // Relativ %-endring i konverteringsrate vs forrige periode, avrundet
+  // til hele prosent for å matche yoy-badgen i Salgs-pulsen.
+  // null når sammenligning ikke er mulig (mangler GA4, ingen sesjoner i
+  // forrige periode, eller forrige rate var 0).
+  deltaPct: number | null;
 }
 
 /**
@@ -54,6 +67,8 @@ export async function getConversionRateSnapshot(days: number = 30): Promise<Conv
       completedOrders: 0,
       conversionRate: null,
       awaitingFirstSync: false,
+      previous: null,
+      deltaPct: null,
     };
   }
 
@@ -63,7 +78,14 @@ export async function getConversionRateSnapshot(days: number = 30): Promise<Conv
   startDate.setDate(startDate.getDate() - (days - 1));
   const endDate = new Date();
 
-  const [sessionsRow, ordersRow] = await Promise.all([
+  // Forrige sammenlignbare vindu: samme lengde, umiddelbart før det
+  // nåværende. Bruker [priorStart, priorEnd] der priorEnd er siste
+  // millisekund før currentStart slik at vinduene ikke overlapper.
+  const priorStartDate = new Date(startDate);
+  priorStartDate.setDate(priorStartDate.getDate() - days);
+  const priorEndDate = new Date(startDate.getTime() - 1);
+
+  const [sessionsRow, ordersRow, priorSessionsRow, priorOrdersRow] = await Promise.all([
     db
       .select({ total: sql<number>`COALESCE(SUM(${ga4DailyCache.sessions}), 0)` })
       .from(ga4DailyCache)
@@ -79,12 +101,44 @@ export async function getConversionRateSnapshot(days: number = 30): Promise<Conv
         lte(orders.createdAt, endDate),
         eq(orders.status, "completed"),
       )),
+    db
+      .select({ total: sql<number>`COALESCE(SUM(${ga4DailyCache.sessions}), 0)` })
+      .from(ga4DailyCache)
+      .where(and(
+        eq(ga4DailyCache.propertyId, propertyId!),
+        gte(ga4DailyCache.date, priorStartDate),
+        lte(ga4DailyCache.date, priorEndDate),
+      )),
+    db
+      .select({ count: count() })
+      .from(orders)
+      .where(and(
+        gte(orders.createdAt, priorStartDate),
+        lte(orders.createdAt, priorEndDate),
+        eq(orders.status, "completed"),
+      )),
   ]);
 
   const sessionTotal = Number(sessionsRow[0]?.total ?? 0);
   const completedOrders = Number(ordersRow[0]?.count ?? 0);
   const conversionRate = sessionTotal > 0 ? completedOrders / sessionTotal : null;
   const awaitingFirstSync = sessionTotal === 0;
+
+  const priorSessionTotal = Number(priorSessionsRow[0]?.total ?? 0);
+  const priorCompletedOrders = Number(priorOrdersRow[0]?.count ?? 0);
+  const priorConversionRate = priorSessionTotal > 0 ? priorCompletedOrders / priorSessionTotal : null;
+
+  // previous nullstilles når forrige vindu ikke har sesjoner — da har vi
+  // ikke et meningsfylt sammenligningsgrunnlag og UI skal vise "naken"
+  // verdi i stedet for falsk trend.
+  const previous = priorSessionTotal > 0
+    ? {
+        sessions: priorSessionTotal,
+        completedOrders: priorCompletedOrders,
+        conversionRate: priorConversionRate,
+      }
+    : null;
+  const deltaPct = computeDeltaPct(conversionRate, priorConversionRate);
 
   return {
     windowDays: days,
@@ -94,7 +148,28 @@ export async function getConversionRateSnapshot(days: number = 30): Promise<Conv
     completedOrders,
     conversionRate,
     awaitingFirstSync,
+    previous,
+    deltaPct,
   };
+}
+
+/**
+ * Ren helper: relativ %-endring fra forrige til nåværende verdi,
+ * avrundet til nærmeste hele prosent. Bruker samme formelen som
+ * yoy-badgen i Salgs-pulsen for å holde uttrykket konsistent på tvers
+ * av KPI-ene i Pulse-toppen.
+ *
+ * Returnerer null når sammenligning ikke er mulig:
+ *  - current eller previous er null/NaN
+ *  - previous er 0 (kan ikke dele på 0)
+ *
+ * Eksporteres for å være enhetstestbar uten å mocke DB-laget.
+ */
+export function computeDeltaPct(current: number | null, previous: number | null): number | null {
+  if (current == null || previous == null) return null;
+  if (!Number.isFinite(current) || !Number.isFinite(previous)) return null;
+  if (previous === 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
 }
 
 // ---------------------------------------------------------------------------
@@ -113,6 +188,17 @@ export interface RepurchaseSnapshot {
   // Antall ordrelinjer i vinduet som ble ignorert pga manglende
   // customer_id. Eksponeres som diagnostikk og inngår ikke i nevneren.
   ordersWithoutCustomerId: number;
+  // Forrige sammenlignbare vindu (samme antall dager rett før det
+  // nåværende). null når forrige periode ikke hadde kunder — da
+  // kan vi ikke vise trend.
+  previous: {
+    totalCustomers: number;
+    repeatCustomers: number;
+    repurchaseRate: number | null;
+  } | null;
+  // Relativ %-endring i gjenkjøpsandelen vs forrige periode, avrundet
+  // til hele prosent. Samme formel som yoy-badgen i Salgs-pulsen.
+  deltaPct: number | null;
 }
 
 /**
@@ -140,6 +226,11 @@ export function computeRepurchaseRateFromCounts(
     repeatCustomers,
     repurchaseRate,
     ordersWithoutCustomerId,
+    // previous og deltaPct settes av DB-laget i `getRepurchaseSnapshot`.
+    // Helperen er ren (én periode), så standardverdien er null — UI
+    // tolker det som "vis ingen trend".
+    previous: null,
+    deltaPct: null,
   };
 }
 
@@ -155,9 +246,16 @@ export async function getRepurchaseSnapshot(days: number = 90): Promise<Repurcha
   startDate.setHours(0, 0, 0, 0);
   startDate.setDate(startDate.getDate() - (days - 1));
 
+  // Forrige sammenlignbare vindu: samme antall dager, umiddelbart før
+  // det nåværende. Slik at en bruker som ser "90d" får sammenligning
+  // mot foregående 90d (uten overlapp).
+  const priorStartDate = new Date(startDate);
+  priorStartDate.setDate(priorStartDate.getDate() - days);
+  const priorEndDate = new Date(startDate.getTime() - 1);
+
   const validStatuses = VALID_ORDER_STATUSES as readonly string[];
 
-  const [perCustomerRows, nullRow] = await Promise.all([
+  const [perCustomerRows, nullRow, priorPerCustomerRows, priorNullRow] = await Promise.all([
     db
       .select({
         customerId: orders.customerId,
@@ -178,11 +276,50 @@ export async function getRepurchaseSnapshot(days: number = 90): Promise<Repurcha
         sql`${orders.customerId} IS NULL`,
         inArray(orders.status, validStatuses as string[]),
       )),
+    db
+      .select({
+        customerId: orders.customerId,
+        orderCount: count(),
+      })
+      .from(orders)
+      .where(and(
+        gte(orders.createdAt, priorStartDate),
+        lte(orders.createdAt, priorEndDate),
+        sql`${orders.customerId} IS NOT NULL`,
+        inArray(orders.status, validStatuses as string[]),
+      ))
+      .groupBy(orders.customerId),
+    db
+      .select({ count: count() })
+      .from(orders)
+      .where(and(
+        gte(orders.createdAt, priorStartDate),
+        lte(orders.createdAt, priorEndDate),
+        sql`${orders.customerId} IS NULL`,
+        inArray(orders.status, validStatuses as string[]),
+      )),
   ]);
 
   const counts = perCustomerRows.map((r) => Number(r.orderCount));
   const ordersWithoutCustomerId = Number(nullRow[0]?.count ?? 0);
-  return computeRepurchaseRateFromCounts(counts, days, ordersWithoutCustomerId);
+  const current = computeRepurchaseRateFromCounts(counts, days, ordersWithoutCustomerId);
+
+  const priorCounts = priorPerCustomerRows.map((r) => Number(r.orderCount));
+  const priorOrdersWithoutCustomerId = Number(priorNullRow[0]?.count ?? 0);
+  const prior = computeRepurchaseRateFromCounts(priorCounts, days, priorOrdersWithoutCustomerId);
+
+  // previous nullstilles når forrige vindu ikke har kunder — ellers
+  // ville vi vist en "trend" mot et tomt grunnlag (typisk 0 % → +∞).
+  const previous = prior.totalCustomers > 0
+    ? {
+        totalCustomers: prior.totalCustomers,
+        repeatCustomers: prior.repeatCustomers,
+        repurchaseRate: prior.repurchaseRate,
+      }
+    : null;
+  const deltaPct = computeDeltaPct(current.repurchaseRate, prior.repurchaseRate);
+
+  return { ...current, previous, deltaPct };
 }
 
 export async function getComparisonStats(startDate: Date, endDate: Date, prevStartDate: Date, prevEndDate: Date) {
