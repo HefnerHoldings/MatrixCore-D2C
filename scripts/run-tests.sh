@@ -75,6 +75,27 @@ else
   echo "No Vitest config found in $STOREFRONT_DIR, skipping frontend tests."
 fi
 
+# Task #1015 — komponent-tester for admin-shell (client/src/**). Egen
+# Vitest-config (`vitest.config.ts` i repo-roten) bruker jsdom +
+# @testing-library/react. Suiten er liten enda — én testfil for
+# RecurringAlertsSection — men kjøres som del av validation-stega slik
+# at toggle / status-badge / CSV-eksport-regresjoner fanges på lik
+# linje med backend-tester.
+if [ -f "$REPO_ROOT/vitest.config.ts" ]; then
+  echo
+  echo "Running client (admin-shell) Vitest suite via $REPO_ROOT/vitest.config.ts"
+  echo
+  (cd "$REPO_ROOT" && npx vitest run --config vitest.config.ts)
+  CLIENT_EXIT=$?
+  if [ "$CLIENT_EXIT" -ne 0 ]; then
+    OVERALL_EXIT=$CLIENT_EXIT
+    echo
+    echo "::: Client (admin-shell) tests FAILED (exit $CLIENT_EXIT)."
+  fi
+else
+  echo "No vitest.config.ts at repo root — skipping client (admin-shell) tests."
+fi
+
 # Task #638 — Kontrakt-smoke for Hello-Front. Kjøres bare når serveren
 # faktisk er oppe (workflow `Start application` lytter på :5000), ellers
 # ville smoke-en alltid feile i en ren CI-kjøring. Vi pinger /api/health

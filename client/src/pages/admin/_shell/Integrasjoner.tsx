@@ -38,7 +38,7 @@ interface AvailableConnector {
   requiredConfigFields: ConnectorField[];
 }
 
-interface InstalledConnector {
+export interface InstalledConnector {
   id: string;
   frontId: string | null;
   kind: ConnectorKind;
@@ -229,7 +229,7 @@ interface MonitorRunSummary {
 // på friskmeldt historikk ("friskmeldt"). `lastResolvedAt` er null når
 // raden kun har en aktiv ack-alarm (mappingen er aldri friskmeldt i
 // vinduet), og `lastEventAt` brukes som visningssikker fallback.
-interface RecurringAlertItem {
+export interface RecurringAlertItem {
   mappingId: string;
   connectorId: string;
   sourceEventType: string | null;
@@ -1652,7 +1652,7 @@ function formatTimestampNb(iso: string): string {
     return d.toISOString();
   }
 }
-function buildRecurringCsv(
+export function buildRecurringCsv(
   items: RecurringAlertItem[],
   installedById: Map<string, InstalledConnector>,
   options: { includeAcked: boolean } = { includeAcked: false },
@@ -1739,7 +1739,7 @@ function downloadRecurringCsv(
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
-function RecurringAlertsSection({
+export function RecurringAlertsSection({
   installedById,
   onOpenMapping,
 }: {
@@ -1763,16 +1763,23 @@ function RecurringAlertsSection({
     limit: number;
     since: string;
     connectorId: string | null;
+    includeAcked: boolean;
   }>({
+    // Task #1013 — `includeAcked` må være med i både queryKey og URL-en.
+    // Ellers gjør React Query ingen ny fetch når toggle skrus av/på, og
+    // serveren får aldri vite at vi vil ha med ack'ede alarmer — så
+    // status-badge "Kvittert" og endrede empty-tekster ville aldri
+    // dukke opp.
     queryKey: [
       "/api/admin/connectors/mappings/health-alerts/recurring",
-      { days, connectorId: connectorFilter },
+      { days, connectorId: connectorFilter, includeAcked },
     ],
     queryFn: () => {
       const params = new URLSearchParams();
       params.set("days", String(days));
       params.set("limit", "10");
       if (connectorFilter) params.set("connectorId", connectorFilter);
+      if (includeAcked) params.set("includeAcked", "1");
       return api(`/api/admin/connectors/mappings/health-alerts/recurring?${params.toString()}`);
     },
     refetchInterval: 60_000,
