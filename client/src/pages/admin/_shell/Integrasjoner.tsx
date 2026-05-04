@@ -928,6 +928,39 @@ function ConnectorDetail({ connector, schema }: { connector: InstalledConnector;
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [configDraft, setConfigDraft] = useState<Record<string, unknown>>(connector.config);
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
+  // Task #511 — utvidet inbox-rad viser rå JSON-payload + headers, og en
+  // copy-knapp slik at admin kan diagnostisere webhook-feil uten å gå via
+  // databasen.
+  const [expandedInboxId, setExpandedInboxId] = useState<string | null>(null);
+  const [inboxCopyState, setInboxCopyState] = useState<Record<string, "copied" | "error">>({});
+
+  async function copyInboxPayload(item: InboxItem) {
+    const text = formatJson(item.rawPayload);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setInboxCopyState((s) => ({ ...s, [item.id]: "copied" }));
+    } catch {
+      setInboxCopyState((s) => ({ ...s, [item.id]: "error" }));
+    }
+    window.setTimeout(() => {
+      setInboxCopyState((s) => {
+        const next = { ...s };
+        delete next[item.id];
+        return next;
+      });
+    }, 1500);
+  }
 
   const secretsQ = useQuery<{ secrets: SecretSummary[] }>({
     queryKey: [`/api/admin/connectors/${connector.id}/secrets`],
@@ -1067,14 +1100,98 @@ function ConnectorDetail({ connector, schema }: { connector: InstalledConnector;
           <div>
             <h4 style={{ margin: "0 0 8px" }}>Webhook-innboks (siste 100)</h4>
             <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
-              {(inboxQ.data?.inbox ?? []).map((it) => (
-                <div key={it.id} data-testid={`row-inbox-${it.id}`} style={{ display: "flex", gap: 12, padding: 6, background: "#0e1620", borderRadius: 4 }}>
-                  <span style={{ width: 90 }}>{it.status}</span>
-                  <span style={{ width: 200, opacity: 0.8 }}>{it.eventType ?? "—"}</span>
-                  <span style={{ flex: 1, opacity: 0.6 }}>{it.lastError ?? ""}</span>
-                  <span>retries: {it.retries}</span>
-                </div>
-              ))}
+              {(inboxQ.data?.inbox ?? []).map((it) => {
+                const isExpanded = expandedInboxId === it.id;
+                const copyState = inboxCopyState[it.id];
+                const hasHeaders = it.rawHeaders && Object.keys(it.rawHeaders).length > 0;
+                return (
+                  <div key={it.id} data-testid={`row-inbox-${it.id}`} style={{ background: "#0e1620", borderRadius: 4 }}>
+                    <div style={{ display: "flex", gap: 12, padding: 6, alignItems: "center" }}>
+                      <button
+                        type="button"
+                        data-testid={`button-inbox-toggle-${it.id}`}
+                        onClick={() => setExpandedInboxId(isExpanded ? null : it.id)}
+                        title={isExpanded ? "Skjul detaljer" : "Vis detaljer"}
+                        style={{
+                          width: 22, height: 22, padding: 0,
+                          border: "1px solid #2d4a5e", background: "#0a1218",
+                          color: "#cde3ee", borderRadius: 3, cursor: "pointer",
+                          fontSize: 11, lineHeight: "20px", textAlign: "center",
+                        }}
+                      >{isExpanded ? "▾" : "▸"}</button>
+                      <span style={{ width: 90 }}>{it.status}</span>
+                      <span style={{ width: 200, opacity: 0.8 }}>{it.eventType ?? "—"}</span>
+                      <span style={{ flex: 1, opacity: 0.6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.lastError ?? undefined}>{it.lastError ?? ""}</span>
+                      <span>retries: {it.retries}</span>
+                    </div>
+                    {isExpanded ? (
+                      <div
+                        data-testid={`detail-inbox-${it.id}`}
+                        style={{ padding: "8px 8px 12px", display: "grid", gap: 8, borderTop: "1px solid #1f2d3d" }}
+                      >
+                        {it.lastError ? (
+                          <div>
+                            <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>Feilmelding</div>
+                            <pre
+                              data-testid={`pre-inbox-error-${it.id}`}
+                              style={{
+                                margin: 0, padding: 8, background: "#1a0e0e", border: "1px solid #3a1414",
+                                color: "#eecdcd", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
+                                maxHeight: 160, overflow: "auto",
+                              }}
+                            >{it.lastError}</pre>
+                          </div>
+                        ) : null}
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
+                            <div style={{ fontSize: 11, opacity: 0.6 }}>
+                              Rå payload {it.externalEventId ? `(external_event_id: ${it.externalEventId})` : ""}
+                            </div>
+                            <button
+                              type="button"
+                              data-testid={`button-copy-inbox-payload-${it.id}`}
+                              onClick={() => copyInboxPayload(it)}
+                              disabled={it.rawPayload === undefined || it.rawPayload === null}
+                              style={{
+                                padding: "3px 8px", border: "1px solid #2d4a5e",
+                                background: copyState === "copied" ? "#143a14" : copyState === "error" ? "#3a1414" : "#143047",
+                                color: "#cde3ee", borderRadius: 3, fontSize: 11, cursor: "pointer",
+                              }}
+                            >
+                              {copyState === "copied" ? "Kopiert ✓" : copyState === "error" ? "Feil ✗" : "Kopier payload"}
+                            </button>
+                          </div>
+                          <pre
+                            data-testid={`pre-inbox-payload-${it.id}`}
+                            style={{
+                              margin: 0, padding: 8, background: "#0a1218", border: "1px solid #1f2d3d",
+                              color: "#cde3ee", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
+                              maxHeight: 320, overflow: "auto", fontFamily: "monospace",
+                            }}
+                          >{formatJson(it.rawPayload)}</pre>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>Headers</div>
+                          {hasHeaders ? (
+                            <pre
+                              data-testid={`pre-inbox-headers-${it.id}`}
+                              style={{
+                                margin: 0, padding: 8, background: "#0a1218", border: "1px solid #1f2d3d",
+                                color: "#cde3ee", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
+                                maxHeight: 160, overflow: "auto", fontFamily: "monospace",
+                              }}
+                            >{formatJson(it.rawHeaders)}</pre>
+                          ) : (
+                            <span data-testid={`text-inbox-headers-empty-${it.id}`} style={{ fontSize: 11, opacity: 0.5 }}>
+                              Ingen headers lagret for denne hendelsen.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
               {(inboxQ.data?.inbox ?? []).length === 0 ? <span style={{ opacity: 0.6 }}>Ingen mottatte events ennå.</span> : null}
             </div>
           </div>
