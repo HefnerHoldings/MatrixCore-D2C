@@ -11,6 +11,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import { addProductToCart } from "../lib/cart";
+import { useI18n } from "../lib/i18n";
 
 interface PrefillPayload {
   ok: true;
@@ -31,10 +32,6 @@ interface PrefillPayload {
 interface FetchError {
   status: number;
   code: string;
-}
-
-function fmt(minor: number, currency = "NOK"): string {
-  return `${(minor / 100).toFixed(2)} ${currency}`;
 }
 
 async function consumeToken(token: string): Promise<PrefillPayload> {
@@ -80,6 +77,7 @@ export default function Forhandsfyll() {
   const [, setLocation] = useLocation();
   const [data, setData] = useState<PrefillPayload | null>(null);
   const [err, setErr] = useState<FetchError | null>(null);
+  const { formatPrice } = useI18n();
 
   const token = params?.token ?? "";
 
@@ -124,7 +122,7 @@ export default function Forhandsfyll() {
       <p data-testid="text-product-name">
         Lagt i kurven: <strong>{data.product.name}</strong> × {data.quantity}
       </p>
-      <p data-testid="text-product-price">{fmt(data.product.priceMinor, data.product.currency)}</p>
+      <p data-testid="text-product-price">{formatPrice(data.product.priceMinor, data.product.currency)}</p>
       <p>Du sendes nå til kassen …</p>
       <p>
         <Link href="/kasse" data-testid="link-go-to-checkout">

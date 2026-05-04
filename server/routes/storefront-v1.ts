@@ -955,10 +955,12 @@ export function registerStorefrontV1Routes(app: Express): void {
       // serveren capper alltid mot saldo og ordretotal.
       giftCardCode: v.giftCardCode ?? null,
       appliedAmountOre: v.appliedAmountOre ?? null,
-      // Task #829 — valutaen kunden så i kassen, slik den ble valgt
-      // (eller resolved fra front_locales) på fronten. Forwardes til
-      // legacy så `orders.display_currency` blir satt riktig.
+      // Task #829 + #828 — visnings-valuta + locale fra storefronten.
+      // Legacy /api/order/create plukker disse opp via createOrder-
+      // pipelinen og lagrer dem på `orders.display_currency` /
+      // `display_locale` så kvitteringer/admin kan vise dem.
       displayCurrency: v.displayCurrency ?? null,
+      displayLocale: v.displayLocale ?? null,
     };
 
     const legacy = await callLegacy(app, req, {

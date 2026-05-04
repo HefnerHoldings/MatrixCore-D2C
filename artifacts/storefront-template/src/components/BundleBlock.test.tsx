@@ -31,7 +31,7 @@ describe("<BundleBlock />", () => {
     render(<BundleBlock bundles={[sampleBundle]} />);
     expect(screen.getByTestId("bundle-card-DUO")).toBeInTheDocument();
     expect(screen.getByTestId("text-bundle-name-DUO")).toHaveTextContent("Bronze Glow Duo");
-    expect(screen.getByTestId("text-bundle-price-DUO")).toHaveTextContent("499.00 NOK");
+    expect(screen.getByTestId("text-bundle-price-DUO")).toHaveTextContent("499 kr");
     // 54.800 → 49.900 ≈ 9% rabatt
     expect(screen.getByTestId("text-bundle-discount-DUO")).toHaveTextContent("Spar 9%");
     expect(screen.getByTestId("text-bundle-component-DUO-0")).toHaveTextContent("Mousse × 1");

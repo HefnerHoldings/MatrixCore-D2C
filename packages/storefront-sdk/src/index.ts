@@ -56,6 +56,8 @@ import {
   exitIntentLeadRequest,
   exitIntentLeadResponse,
   segmentHeroResponse,
+  i18nStringsResponse,
+  localesResponse,
   type CheckoutDraftRequest,
   type CheckoutSubmitRequest,
   type ReviewSubmitRequest,
@@ -313,6 +315,13 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       return get(`${STOREFRONT_ROUTES.bundleList.path}${qs}`, bundleListResponse);
     },
     getExitIntent: () => get(STOREFRONT_ROUTES.exitIntent.path, exitIntentConfig),
+
+    // ---- I18n / locale-velger (Task #828) ----
+    getI18nStrings: (locale?: string) => {
+      const qs = locale ? `?locale=${encodeURIComponent(locale)}` : "";
+      return get(`${STOREFRONT_ROUTES.i18nStrings.path}${qs}`, i18nStringsResponse);
+    },
+    getLocales: () => get(STOREFRONT_ROUTES.localesList.path, localesResponse),
     getSegmentHero: (segmentHint?: string) => {
       const qs = segmentHint ? `?segment=${encodeURIComponent(segmentHint)}` : "";
       return get(`${STOREFRONT_ROUTES.segmentHero.path}${qs}`, segmentHeroResponse);

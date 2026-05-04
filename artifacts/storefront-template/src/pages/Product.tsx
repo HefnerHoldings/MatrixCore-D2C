@@ -8,6 +8,7 @@ import { TryOnModal } from "@/components/TryOnModal";
 import { useBundles } from "@/hooks/useBundles";
 import { useTracking } from "@/hooks/useTracking";
 import { addBundleToCart, addProductToCart } from "@/lib/cart";
+import { useI18n } from "@/lib/i18n";
 import {
   isFeatureDisabled,
   type FrontCapabilities,
@@ -25,6 +26,7 @@ export default function Product() {
   const [tryOnOpen, setTryOnOpen] = useState(false);
   const [, setLocation] = useLocation();
   const { track } = useTracking();
+  const { formatPrice } = useI18n();
 
   useEffect(() => {
     if (!slug) return;
@@ -72,7 +74,7 @@ export default function Product() {
       <DesignSlot id="product-summary" label="Produkt-sammendrag" hint="Navn, kort beskrivelse, pris og hovedhandling.">
         <h1 data-testid="text-product-name">{product.name}</h1>
         <p data-testid="text-product-description">{product.shortDescription}</p>
-        <p><strong data-testid="text-product-price">{(product.priceMinor / 100).toFixed(2)} {product.currency}</strong></p>
+        <p><strong data-testid="text-product-price">{formatPrice(product.priceMinor, product.currency)}</strong></p>
 
         {/* "Se på meg"-knapp gated på try_on-feature. */}
         {caps?.features.try_on === true && (
@@ -97,7 +99,7 @@ export default function Product() {
 
         {expressEnabled && (
           <ExpressCheckoutButtons
-            priceText={`${(product.priceMinor / 100).toFixed(2)} ${product.currency}`}
+            priceText={formatPrice(product.priceMinor, product.currency)}
             productId={product.id}
           />
         )}
@@ -210,6 +212,7 @@ function ExpressCheckoutButtons({
   const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { locale, currency: displayCurrency } = useI18n();
   const applePaySupported =
     typeof window !== "undefined" &&
     typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
@@ -223,6 +226,10 @@ function ExpressCheckoutButtons({
       const draft = await sdk.createCheckoutDraft({
         lines: [{ productId, qty: 1 }],
         customer: {},
+        // Task #828 — express-flytene må også sende valgt valuta/locale
+        // så ordren lagres med samme display_currency/display_locale.
+        displayCurrency,
+        displayLocale: locale,
       });
       setMsg(
         provider === "vipps"
