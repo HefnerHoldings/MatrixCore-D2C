@@ -341,6 +341,7 @@ export default function ArticleHub() {
             <QualityDashboardTab
               articleClusterId={hub.cluster?.id ?? null}
               articleCategoryId={article.categoryId ?? null}
+              articleNoveltyReport={article.noveltyReport ?? null}
             />
           )}
           {activeTab === "ai-historie" && <AiHistoryTab logs={hub.auditLogs} />}
