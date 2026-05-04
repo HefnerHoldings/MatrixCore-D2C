@@ -9,6 +9,7 @@
 // produktside (filtrert på produktet) og fra checkout (alle aktive
 // suggested bundles). Fetching ligger i hooks/useBundles.
 
+import { Link } from "wouter";
 import { useI18n } from "@/lib/i18n";
 
 export interface BundleComponentItem {
@@ -17,6 +18,10 @@ export interface BundleComponentItem {
   /** Vises i listen — fyll inn fra produkt-katalog når tilgjengelig. */
   name?: string;
   unitPriceMinor?: number;
+  /** Produkt-id (fra katalogen) — sendes som payload på product_click. */
+  productId?: string;
+  /** Produkt-slug — gjør komponent-navnet til en lenke til /produkt/:slug. */
+  productSlug?: string;
 }
 
 export interface BundleViewModel {
@@ -32,6 +37,15 @@ export interface BundleBlockProps {
   bundles: BundleViewModel[];
   /** Valgfri callback når brukeren legger bundle i kurv. */
   onAddBundle?: (bundle: BundleViewModel) => void;
+  /**
+   * Valgfri callback når brukeren klikker en komponent-lenke. Eier-en
+   * av blokk-en bruker denne til å sende `product_click(source: bundle_component)`.
+   * Kalles én gang per klikk — selve navigasjonen håndteres av Link.
+   */
+  onComponentClick?: (
+    bundle: BundleViewModel,
+    component: BundleComponentItem,
+  ) => void;
   /** Vises som overskrift. Default "Kjøpes ofte sammen". */
   heading?: string;
   /** Tom-tilstand: ingen render hvis 0 bundles og hideWhenEmpty=true. */
@@ -52,6 +66,7 @@ function discountPct(b: BundleViewModel): number | null {
 export function BundleBlock({
   bundles,
   onAddBundle,
+  onComponentClick,
   heading = "Kjøpes ofte sammen",
   hideWhenEmpty = true,
   currency = "NOK",
@@ -87,11 +102,25 @@ export function BundleBlock({
               </div>
               {b.description && <p style={{ margin: "0.25rem 0", fontSize: "0.9em", color: "#475569" }}>{b.description}</p>}
               <ul data-testid={`list-bundle-components-${b.bundleSku}`} style={{ fontSize: "0.85em", color: "#475569", margin: "0.5rem 0", paddingLeft: "1.25rem" }}>
-                {b.components.map((c, i) => (
-                  <li key={`${c.componentSku}-${i}`} data-testid={`text-bundle-component-${b.bundleSku}-${i}`}>
-                    {c.name ?? c.componentSku} × {c.quantity}
-                  </li>
-                ))}
+                {b.components.map((c, i) => {
+                  const label = c.name ?? c.componentSku;
+                  return (
+                    <li key={`${c.componentSku}-${i}`} data-testid={`text-bundle-component-${b.bundleSku}-${i}`}>
+                      {c.productSlug ? (
+                        <Link
+                          href={`/produkt/${c.productSlug}`}
+                          data-testid={`link-bundle-component-${b.bundleSku}-${c.componentSku}`}
+                          onClick={() => onComponentClick?.(b, c)}
+                          style={{ color: "inherit", textDecoration: "underline" }}
+                        >
+                          {label}
+                        </Link>
+                      ) : (
+                        label
+                      )} × {c.quantity}
+                    </li>
+                  );
+                })}
               </ul>
               {pct !== null && (
                 <div data-testid={`text-bundle-discount-${b.bundleSku}`} style={{ fontSize: "0.85em", color: "#15803d" }}>

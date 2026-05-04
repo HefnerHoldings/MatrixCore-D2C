@@ -116,6 +116,10 @@ function LoginForm({ onSuccess }: { onSuccess: () => void }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
+        // Task #558 — Partner-portalen kan kjøre på egen subdomene; vi
+        // må eksplisitt sende cookien (cross-site fetch dropper den
+        // ellers, selv med Domain=).
+        credentials: "include",
       });
       if (!res.ok) {
         const data = await res.json();
@@ -282,7 +286,7 @@ function PortalLayout({
 
   const logoutMutation = useMutation({
     mutationFn: async () => {
-      await fetch("/api/partner/logout", { method: "POST" });
+      await fetch("/api/partner/logout", { method: "POST", credentials: "include" });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["partner-session"] });
@@ -364,7 +368,7 @@ export default function PartnerPortal() {
   const { data: session, isLoading } = useQuery<PartnerSession>({
     queryKey: ["partner-session"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/me");
+      const res = await fetch("/api/partner/me", { credentials: "include" });
       return res.json();
     },
     staleTime: 5 * 60 * 1000,

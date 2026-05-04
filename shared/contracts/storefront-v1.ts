@@ -57,6 +57,19 @@ export type ErrorResponse = z.infer<typeof errorResponse>;
 // ---------------------------------------------------------------------
 // (a) Visnings-data — produkter, kategorier, artikler, tema, frontkort
 // ---------------------------------------------------------------------
+// Task #899 — Galleri-bilder per produkt. `gallery` er hele billed-
+// listen i sortert rekkefølge (primær-bildet først, deretter etter
+// `sortOrder`/`createdAt`). `imageUrl`/`imageAlt` beholdes som
+// "primær-bildet" og er typisk lik `gallery[0]` når det finnes
+// bilder — det gjør at klienter som ikke kjenner til galleriet
+// fortsatt ser samme hovedbilde som før. Default `[]` så eldre
+// klienter og test-stubber som ikke setter feltet validerer.
+export const productGalleryImage = z.object({
+  url: z.string().url(),
+  alt: z.string().nullable(),
+});
+export type ProductGalleryImage = z.infer<typeof productGalleryImage>;
+
 export const product = z.object({
   id: uuid,
   slug,
@@ -68,6 +81,7 @@ export const product = z.object({
   currency: z.string().length(3).default("NOK"),
   imageUrl: z.string().url().nullable(),
   imageAlt: z.string().nullable(),
+  gallery: z.array(productGalleryImage).default([]),
   inStock: z.boolean(),
   rating: z.object({
     average: z.number().min(0).max(5),
@@ -467,6 +481,11 @@ export const localesRate = z.object({
   rate: z.number().positive(),
   source: z.string(),
   effectiveDate: z.string().nullable(),
+  // ISO-8601 tidspunkt for når kursen ble hentet/skrevet til DB. Brukes
+  // av storefronten til å vise hvor ferske kursene er i tooltip ved
+  // valuta-velgeren (Task #883). `null` for manuell rateMode der vi
+  // ikke har en hente-tid (admin-konfigurert faktor).
+  fetchedAt: z.string().datetime().nullable(),
 });
 export type LocalesRate = z.infer<typeof localesRate>;
 
@@ -478,6 +497,12 @@ export const localesResponse = z.object({
   rateMode: z.enum(["manual", "ecb_daily"]),
   priceSuffix: z.record(z.string(), z.string()),
   rates: z.array(localesRate),
+  // Task #883 — den nyeste fetched_at på tvers av alle kursene som
+  // serveren returnerer. Brukes som én samlet "sist oppdatert"-markør
+  // i fronten uten at klienten må iterere over hele rate-listen.
+  // `null` for fronter med rateMode='manual' (kursene er admin-konfig
+  // og har ingen hente-tid).
+  ratesFetchedAt: z.string().datetime().nullable(),
   catalog: z.object({
     currencies: z.array(z.string().length(3)),
     locales: z.array(z.string().min(2).max(10)),

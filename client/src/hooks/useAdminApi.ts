@@ -48,6 +48,17 @@ export interface OrderStats {
   averageOrderValue: number;
   ordersBySource: { source: string; count: number; revenue: number }[];
   ordersByStatus: { status: string; count: number }[];
+  // Task #891 — forrige sammenlignbare vindu og %-delta. `previous` er null
+  // når forrige vindu mangler ordrer; deltaene er null når sammenligning
+  // ikke kan beregnes (UI faller tilbake til naken verdi).
+  previous?: {
+    totalOrders: number;
+    completedOrders: number;
+    cancelledOrders: number;
+    averageOrderValue: number;
+  } | null;
+  aovDeltaPct?: number | null;
+  cancelledDeltaPct?: number | null;
 }
 
 export interface OrderRow {
@@ -135,6 +146,66 @@ export function useProductStats() {
   return useQuery<ProductStats>({
     queryKey: ["/api/admin/products/stats"],
     queryFn: () => fetchJson<ProductStats>("/api/admin/products/stats"),
+  });
+}
+
+export interface ProductImageRow {
+  id: string;
+  productId: string;
+  url: string;
+  alt: string | null;
+  isPrimary: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export function useProductImages(productId: string | null | undefined) {
+  const url = productId ? `/api/admin/products/${productId}/images` : "";
+  return useQuery<ProductImageRow[]>({
+    queryKey: [url],
+    queryFn: async () => {
+      const data = await fetchJson<{ images: ProductImageRow[] }>(url);
+      return data.images;
+    },
+    enabled: !!productId,
+  });
+}
+
+function invalidateProductImages(qc: ReturnType<typeof useQueryClient>, productId: string) {
+  qc.invalidateQueries({ queryKey: [`/api/admin/products/${productId}/images`] });
+  qc.invalidateQueries({ queryKey: ["/api/admin/products"] });
+}
+
+export function useAddProductImage(productId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProductImageRow, Error, { url: string; alt?: string | null; isPrimary?: boolean; sortOrder?: number }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", `/api/admin/products/${productId}/images`, body);
+      return res.json();
+    },
+    onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+export function useSetPrimaryProductImage(productId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, string>({
+    mutationFn: async (imageId) => {
+      const res = await apiRequest("PUT", `/api/admin/products/${productId}/images/${imageId}/primary`);
+      return res.json();
+    },
+    onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+export function useDeleteProductImage(productId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, string>({
+    mutationFn: async (imageId) => {
+      const res = await apiRequest("DELETE", `/api/admin/products/${productId}/images/${imageId}`);
+      return res.json();
+    },
+    onSuccess: () => invalidateProductImages(qc, productId),
   });
 }
 
@@ -2985,6 +3056,59 @@ export function useOrderMargin(id?: string | null) {
   });
 }
 
+// Task #804 — full ordre-detalj for OrdreDetalj-drawer (linjer, tidslinje,
+// betaling, adresse, kontakt). Returnerer 404-response som NotFoundError slik
+// at drawer-en kan falle tilbake til mock-data og merke det tydelig.
+export interface OrderDetailLine { navn: string; antall: number; sum: string }
+export interface OrderDetailTimeStep { tid: string; tekst: string; ferdig: boolean }
+export interface OrderDetailPayment { metode: string; ref: string }
+export interface OrderDetailAddress { gate: string; postnr: string; by: string; frakt: string }
+export interface OrderDetailContact { epost: string; tlf: string }
+
+export interface OrderDetail {
+  id: string;
+  orderNumber: string | null;
+  status: string;
+  linjer: OrderDetailLine[];
+  tidslinje: OrderDetailTimeStep[];
+  betaling: OrderDetailPayment;
+  adresse: OrderDetailAddress;
+  kontakt: OrderDetailContact;
+  source: "db";
+}
+
+export class OrderNotFoundError extends Error {
+  constructor(public orderId: string) {
+    super(`Ordre ikke funnet: ${orderId}`);
+  }
+}
+
+async function fetchOrderDetail(id: string): Promise<OrderDetail> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, { credentials: "include" });
+  if (res.status === 404) {
+    throw new OrderNotFoundError(id);
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+  }
+  return res.json() as Promise<OrderDetail>;
+}
+
+export function useOrderDetail(id?: string | null) {
+  const enabled = !!id && id.length > 0;
+  return useQuery<OrderDetail, Error>({
+    queryKey: ["/api/admin/orders", id ?? "", "detail"],
+    queryFn: () => fetchOrderDetail(id!),
+    enabled,
+    staleTime: 30_000,
+    retry: (failureCount, error) => {
+      if (error instanceof OrderNotFoundError) return false;
+      return failureCount < 2;
+    },
+  });
+}
+
 export interface WooSyncStatus {
   latest: { id: string; syncType: string; status: string; startedAt: string; completedAt: string | null; recordsProcessed: number | null; errors: string | null } | null;
   latestInventory: { id: string; syncType: string; status: string; startedAt: string; completedAt: string | null; recordsProcessed: number | null; errors: string | null } | null;
@@ -4174,6 +4298,8 @@ export interface UseOrdersListParams {
   source?: string[];
   /** Task #451 — orders.kind filter (online/manual/draft/b2b). */
   kind?: string[];
+  /** Task #896 — filter på orders.display_currency (vist valuta i kassen). */
+  displayCurrency?: string[];
   campaign?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -4200,6 +4326,9 @@ export function buildOrdersListQuery(p: UseOrdersListParams): string {
   }
   if (p.kind && p.kind.length > 0) {
     for (const k of p.kind) params.append("kind", k);
+  }
+  if (p.displayCurrency && p.displayCurrency.length > 0) {
+    for (const c of p.displayCurrency) params.append("displayCurrency", c);
   }
   if (p.campaign) params.set("campaign", p.campaign);
   if (p.dateFrom) params.set("dateFrom", p.dateFrom);

@@ -31,8 +31,9 @@ const SAMPLE_LOCALES = {
   supportedCurrencies: ["NOK", "EUR"],
   priceSuffix: { "nb-NO": "inkl. mva", "en-GB": "incl. VAT" },
   rates: [
-    { base: "NOK", quote: "EUR", rate: 0.085, fetchedAt: "2026-05-04" },
+    { base: "NOK", quote: "EUR", rate: 0.085, fetchedAt: "2026-05-04T12:00:00.000Z" },
   ],
+  ratesFetchedAt: "2026-05-04T12:00:00.000Z",
 };
 
 const SAMPLE_STRINGS = {

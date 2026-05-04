@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { eq, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
+import { eq, desc, and, gte, lte, lt, sql, count, ilike, or, inArray } from "drizzle-orm";
 import {
   type Order, type InsertOrder, orders,
   type OrderItem, type InsertOrderItem, orderItems,
@@ -246,6 +246,8 @@ export interface ListOrdersForAdminOptions {
   hasSubscription?: boolean;
   /** Task #451 — filter på orders.kind (online/manual/draft/b2b). */
   kind?: string[];
+  /** Task #896 — filter på orders.display_currency (valutaen kunden så i kassen). */
+  displayCurrency?: string[];
   // Multi-tenant scoping. Standardverdi "matrixcore" matcher schema-default
   // og eksisterende admin-rute-mønster (se admin-fraud-behavior.ts). Ruten
   // setter dette eksplisitt fra session/query slik at en framtidig multi-
@@ -312,6 +314,17 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
   if (options.kind && options.kind.length > 0) {
     const list = sql.join(options.kind.map(k => sql`${k}`), sql`, `);
     where.push(sql`COALESCE(o.kind, 'online') IN (${list})`);
+  }
+
+  // Task #896 — filtrer på orders.display_currency. Verdiene normaliseres
+  // til store bokstaver i ruten, men vi sammenligner uppercased her også
+  // for å unngå NULL/"eur"-feiltreff. NULL behandles som ingen treff.
+  if (options.displayCurrency && options.displayCurrency.length > 0) {
+    const list = sql.join(
+      options.displayCurrency.map(c => sql`${c.toUpperCase()}`),
+      sql`, `,
+    );
+    where.push(sql`UPPER(o.display_currency) IN (${list})`);
   }
 
   if (options.source && options.source.length > 0) {
@@ -576,6 +589,20 @@ export interface OrderStatsResult {
   averageOrderValue: number;
   ordersBySource: { source: string; count: number; revenue: number }[];
   ordersByStatus: { status: string; count: number }[];
+  // Task #891 — sammenligningsgrunnlag for trend-pil i Pulse-toppen.
+  // `previous` er forrige kalendervindu av samme lengde (eks: forrige 30
+  // dager bak gjeldende 30 dager). Settes til null når forrige vindu
+  // mangler ordrer helt — i så fall vises naken verdi i UI.
+  previous: {
+    totalOrders: number;
+    completedOrders: number;
+    cancelledOrders: number;
+    averageOrderValue: number;
+  } | null;
+  // %-endring vs forrige vindu. Null når sammenligning ikke er mulig
+  // (forrige vindu = 0 ordre / 0 kanselleringer eller verdier mangler).
+  aovDeltaPct: number | null;
+  cancelledDeltaPct: number | null;
 }
 
 const EMPTY_ORDER_STATS: OrderStatsResult = {
@@ -589,7 +616,20 @@ const EMPTY_ORDER_STATS: OrderStatsResult = {
   averageOrderValue: 0,
   ordersBySource: [],
   ordersByStatus: [],
+  previous: null,
+  aovDeltaPct: null,
+  cancelledDeltaPct: null,
 };
+
+// Speiler `computeDeltaPct` i analytics-service: returnerer null når
+// sammenligning ikke kan beregnes (mangler verdi eller forrige = 0).
+// Inlinet her for å unngå at storage-laget importerer service-laget.
+function orderDeltaPct(current: number | null, previous: number | null): number | null {
+  if (current == null || previous == null) return null;
+  if (!Number.isFinite(current) || !Number.isFinite(previous)) return null;
+  if (previous === 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
+}
 
 // Defensiv versjon — returnerer alltid en gyldig payload selv om en enkelt
 // del-spørring kaster (f.eks. ny kolonne ikke ennå migrert i en deploy).
@@ -600,6 +640,12 @@ export async function getOrderStats(days: number = 30): Promise<OrderStatsResult
   const safeDays = Number.isFinite(days) && days > 0 ? Math.floor(days) : 30;
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - safeDays);
+
+  // Task #891 — forrige sammenlignbare vindu (samme lengde, rett bak gjeldende
+  // vindu). Brukes til AOV- og Kanselleringer-trend i Pulse-toppen.
+  const priorEndDate = startDate;
+  const priorStartDate = new Date(startDate);
+  priorStartDate.setDate(priorStartDate.getDate() - safeDays);
 
   let agg: {
     totalOrders: number;
@@ -628,6 +674,29 @@ export async function getOrderStats(days: number = 30): Promise<OrderStatsResult
   const completedCount = Number(agg?.completedOrders ?? 0);
   const totalRev = Number(agg?.totalRevenue ?? 0);
 
+  // Forrige vindu: kun de feltene vi trenger til trend-pilen (totalOrders,
+  // completedOrders + totalRevenue → AOV, cancelledOrders). Egen try/catch
+  // slik at en feil her ikke ødelegger gjeldende periodes tall.
+  let priorAgg: {
+    totalOrders: number;
+    completedOrders: number;
+    cancelledOrders: number;
+    totalRevenue: number;
+  } | undefined;
+  try {
+    [priorAgg] = await db.select({
+      totalOrders: count(),
+      completedOrders: sql<number>`count(*) filter (where ${orders.status} = 'completed')`,
+      cancelledOrders: sql<number>`count(*) filter (where ${orders.status} in ('cancelled','refunded','fraud_held','failed','woo_failed','woo_failed_permanent'))`,
+      totalRevenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} = 'completed'), 0)`,
+    }).from(orders).where(and(
+      gte(orders.createdAt, priorStartDate),
+      lt(orders.createdAt, priorEndDate),
+    ));
+  } catch (err: unknown) {
+    console.error("[orders.getOrderStats] prior-window aggregate query failed", err);
+  }
+
   let sourceRows: { source: string; count: number; revenue: number }[] = [];
   try {
     const rows = await db.select({
@@ -655,6 +724,38 @@ export async function getOrderStats(days: number = 30): Promise<OrderStatsResult
     console.error("[orders.getOrderStats] status query failed", err);
   }
 
+  // Trend-grunnlag: bygg `previous`-blokk og delta-prosenter (Task #891).
+  // Når forrige vindu er helt tomt (totalOrders = 0) settes `previous` til
+  // null slik at UI faller tilbake til naken verdi i stedet for falsk trend.
+  // Cancelled-delta nullstilles særskilt når forrige vindu ikke hadde
+  // kanselleringer (kan ikke dele på 0). Begge reglene er eksplisitte krav
+  // i tasken: "naken verdi i stedet for falsk trend" når grunnlaget mangler.
+  const priorTotalOrders = Number(priorAgg?.totalOrders ?? 0);
+  const priorCompletedCount = Number(priorAgg?.completedOrders ?? 0);
+  const priorTotalRev = Number(priorAgg?.totalRevenue ?? 0);
+  const priorCancelled = Number(priorAgg?.cancelledOrders ?? 0);
+  const priorAov = priorCompletedCount > 0 ? Math.round(priorTotalRev / priorCompletedCount) : 0;
+  const currentAov = completedCount > 0 ? Math.round(totalRev / completedCount) : 0;
+  const previous = priorAgg && priorTotalOrders > 0
+    ? {
+        totalOrders: priorTotalOrders,
+        completedOrders: priorCompletedCount,
+        cancelledOrders: priorCancelled,
+        averageOrderValue: priorAov,
+      }
+    : null;
+  // AOV-trend krever at både gjeldende og forrige har minst én completed
+  // ordre — ellers er gjennomsnittet 0 og prosentdelta blir misvisende.
+  const aovDeltaPct = previous && completedCount > 0 && priorCompletedCount > 0
+    ? orderDeltaPct(currentAov, priorAov)
+    : null;
+  // Cancelled-trend krever at forrige vindu hadde minst én kansellering.
+  // Fortegnet beholdes (positiv = flere kanselleringer); UI inverterer
+  // fargene fordi færre kanselleringer er positivt.
+  const cancelledDeltaPct = previous && priorCancelled > 0
+    ? orderDeltaPct(Number(agg?.cancelledOrders ?? 0), priorCancelled)
+    : null;
+
   return {
     totalOrders: Number(agg?.totalOrders ?? 0),
     completedOrders: completedCount,
@@ -663,9 +764,12 @@ export async function getOrderStats(days: number = 30): Promise<OrderStatsResult
     failedOrders: Number(agg?.failedOrders ?? 0),
     totalRevenue: totalRev,
     pendingRevenue: Number(agg?.pendingRevenue ?? 0),
-    averageOrderValue: completedCount > 0 ? Math.round(totalRev / completedCount) : 0,
+    averageOrderValue: currentAov,
     ordersBySource: sourceRows,
     ordersByStatus: statusRows,
+    previous,
+    aovDeltaPct,
+    cancelledDeltaPct,
   };
 }
 

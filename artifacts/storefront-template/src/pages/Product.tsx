@@ -24,6 +24,9 @@ export default function Product() {
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tryOnOpen, setTryOnOpen] = useState(false);
+  // Task #899 — index inn i `product.gallery` for hovedbildet. Resettes
+  // når produkt-slug skifter slik at vi alltid starter på primær-bildet.
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [, setLocation] = useLocation();
   const { track } = useTracking();
   const { formatPrice } = useI18n();
@@ -31,6 +34,7 @@ export default function Product() {
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
+    setActiveImageIdx(0);
     sdk.getProduct(slug).then((p) => !cancelled && setProduct(p)).catch((e) => !cancelled && setError(String(e)));
     if (typeof (sdk as { getCapabilities?: () => Promise<FrontCapabilities> }).getCapabilities === "function") {
       (sdk as { getCapabilities: () => Promise<FrontCapabilities> })
@@ -70,38 +74,11 @@ export default function Product() {
   return (
     <article>
       <DesignSlot id="product-gallery" label="Produkt-galleri" hint="Bilder/video-galleri øverst på siden.">
-        {product.imageUrl ? (
-          <img
-            src={product.imageUrl}
-            alt={product.imageAlt ?? product.name}
-            data-testid={`img-product-${product.slug}`}
-            style={{
-              display: "block",
-              width: "100%",
-              maxWidth: 640,
-              height: "auto",
-              borderRadius: 8,
-              objectFit: "cover",
-            }}
-          />
-        ) : (
-          <div
-            data-testid={`placeholder-product-image-${product.slug}`}
-            style={{
-              width: "100%",
-              maxWidth: 640,
-              aspectRatio: "1 / 1",
-              background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)",
-              borderRadius: 8,
-              display: "grid",
-              placeItems: "center",
-              color: "#64748b",
-              fontSize: 14,
-            }}
-          >
-            Bilde kommer
-          </div>
-        )}
+        <ProductGallery
+          product={product}
+          activeIdx={activeImageIdx}
+          onSelectIdx={setActiveImageIdx}
+        />
       </DesignSlot>
 
       <DesignSlot id="product-summary" label="Produkt-sammendrag" hint="Navn, kort beskrivelse, pris og hovedhandling.">
@@ -193,6 +170,115 @@ export default function Product() {
   );
 }
 
+// Task #899 — Produkt-galleri med thumbnail-strip. Hovedbildet
+// kommer fra `product.gallery[activeIdx]` (eller `product.imageUrl`
+// som fall-back om galleriet er tomt — det skjer for kunder som
+// fortsatt bruker en eldre admin-oppsett uten `product_images`-rader).
+// Klikk på en thumbnail bytter hovedbildet uten å re-laste sida.
+function ProductGallery({
+  product,
+  activeIdx,
+  onSelectIdx,
+}: {
+  product: ProductT;
+  activeIdx: number;
+  onSelectIdx: (idx: number) => void;
+}) {
+  const gallery = product.gallery ?? [];
+  const fallbackImage =
+    gallery.length === 0 && product.imageUrl
+      ? [{ url: product.imageUrl, alt: product.imageAlt ?? null }]
+      : gallery;
+  const safeIdx = Math.min(Math.max(activeIdx, 0), Math.max(fallbackImage.length - 1, 0));
+  const active = fallbackImage[safeIdx] ?? null;
+
+  if (!active) {
+    return (
+      <div
+        data-testid={`placeholder-product-image-${product.slug}`}
+        style={{
+          width: "100%",
+          maxWidth: 640,
+          aspectRatio: "1 / 1",
+          background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)",
+          borderRadius: 8,
+          display: "grid",
+          placeItems: "center",
+          color: "#64748b",
+          fontSize: 14,
+        }}
+      >
+        Bilde kommer
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid={`product-gallery-${product.slug}`}>
+      <img
+        src={active.url}
+        alt={active.alt ?? product.name}
+        data-testid={`img-product-${product.slug}`}
+        style={{
+          display: "block",
+          width: "100%",
+          maxWidth: 640,
+          height: "auto",
+          borderRadius: 8,
+          objectFit: "cover",
+        }}
+      />
+      {fallbackImage.length > 1 && (
+        <div
+          data-testid={`thumbs-product-${product.slug}`}
+          style={{
+            display: "flex",
+            gap: 8,
+            marginTop: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          {fallbackImage.map((img, idx) => {
+            const isActive = idx === safeIdx;
+            return (
+              <button
+                key={`${img.url}-${idx}`}
+                type="button"
+                onClick={() => onSelectIdx(idx)}
+                data-testid={`button-thumb-${product.slug}-${idx}`}
+                aria-label={`Vis bilde ${idx + 1} av ${fallbackImage.length}`}
+                aria-pressed={isActive}
+                style={{
+                  padding: 0,
+                  border: isActive ? "2px solid #0f172a" : "2px solid transparent",
+                  background: "transparent",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                  width: 64,
+                  height: 64,
+                  overflow: "hidden",
+                  outline: "none",
+                }}
+              >
+                <img
+                  src={img.url}
+                  alt={img.alt ?? `${product.name} – bilde ${idx + 1}`}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                  }}
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BundlesForProduct({ productId }: { productId: string }) {
   const { bundles, loading, disabled } = useBundles({ forProductId: productId });
   const [, setLocation] = useLocation();
@@ -232,7 +318,34 @@ function BundlesForProduct({ productId }: { productId: string }) {
     setLocation(`/kasse?from=bundle&bundleSku=${encodeURIComponent(b.bundleSku)}`);
   };
 
-  return <BundleBlock bundles={bundles} onAddBundle={onAddBundle} />;
+  // Task #888 — komponent-lenker i bundle-blokken sender product_click
+  // med source: bundle_component. Lenken vises kun når katalogen har
+  // satt productSlug på komponenten (se useBundles.toViewModel).
+  const onComponentClick = (
+    b: BundleViewModel,
+    c: BundleViewModel["components"][number],
+  ) => {
+    void track({
+      eventName: "product_click",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      payload: {
+        ...(c.productId ? { productId: c.productId } : {}),
+        ...(c.productSlug ? { productSlug: c.productSlug } : {}),
+        componentSku: c.componentSku,
+        bundleId: b.id,
+        bundleSku: b.bundleSku,
+        source: "bundle_component",
+      },
+    });
+  };
+
+  return (
+    <BundleBlock
+      bundles={bundles}
+      onAddBundle={onAddBundle}
+      onComponentClick={onComponentClick}
+    />
+  );
 }
 
 function ExpressCheckoutButtons({

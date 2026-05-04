@@ -14,11 +14,11 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **State Management**: TanStack React Query.
 - **Routing**: wouter.
 - **Admin Module Loading**: Eager import (not lazy) due to Vite 7 dynamic import incompatibility with the admin module's dependency graph. Other pages use `lazy()` for code splitting.
-- **Bundle Splitting**: Vite `manualChunks` isolates heavy libraries into named vendor chunks (`vendor-recharts`, `vendor-tiptap`, `vendor-framer-motion`) for better caching and build visibility. @dnd-kit is not used client-side. Remotion is not imported client-side. TensorFlow.js is server-only.
+- **Bundle Splitting**: Vite `manualChunks` isolates heavy libraries into named vendor chunks (`vendor-recharts`, `vendor-tiptap`, `vendor-framer-motion`) for better caching and build visibility. @dnd-kit is now used client-side from `client/src/components/admin/ProductImagesPanel.tsx` (Task #898). Remotion is not imported client-side. TensorFlow.js is server-only.
 - **Rich Text Editor**: Tiptap (isolated in `vendor-tiptap` chunk).
 - **Data Visualization**: Recharts + D3 (isolated in `vendor-recharts` chunk).
 - **Animations**: Framer Motion (isolated in `vendor-framer-motion` chunk).
-- **Drag & Drop**: @dnd-kit (in package.json but not imported in client code).
+- **Drag & Drop**: @dnd-kit (`@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`) — first client-side use is `ProductImagesPanel` for å sortere produktbilder (Task #898).
 - **Video Processing**: Remotion (server-side only, not in client bundle).
 
 ### Backend
@@ -1524,3 +1524,14 @@ Bygget oppå Vita Pura-undersøkelsen (#845) for å gi eier full innsikt + lukke
 - INNSIKT-nav-element + `tilfredshets-rapport`-rute lagt til i `HUB_ROUTES.marked.pages`.
 
 **Tester:** `server/routes/admin-survey-report.test.ts` — 12 tester (twoProportionZ ved like/ulike proporsjoner, aggregateReportTotals KPI/sentiment/NPS/belønninger, buildSubjectVariantBreakdown baseline-valg + default-fallback, csvEscape/rowsToCsv quoting). Alle grønne. Plukkes opp av `bash scripts/run-tests.sh`.
+
+## Task #848 — Påminnelses-eposter for utløp av gavekort (Mai 2026)
+
+Sender automatisk påminnelse til kunden når et gavekort nærmer seg utløp ved to terskler: **30 dager** og **7 dager**. Bruker eksisterende Resend-integrasjon og respekterer per-front avsender-konfig.
+
+**Backend:**
+- `server/services/gift-card-email.ts` — ny `sendGiftCardExpiryReminderEmail({ card, recipientEmail, thresholdDays })`. Lokal helper `resolveFromAddress(frontId)` slår opp `resolveFrontById` → `ctx.emailSender` (`fromName`/`fromEmail`); fallback til default Resend-credentials hvis fronten ikke har egen avsender.
+- `server/scheduler/gift-card-expiry-reminders.ts` (NY) — `processGiftCardExpiryReminders(now, { sender? })` skanner `gift_cards` per terskel for `status='active'`, `current_balance_ore > 0`, `expires_at ∈ [now+Nd, now+(N+1)d)`. Mottaker-resolusjon: først `card.recipientEmail`, deretter fallback til `customers.email` via `customerId`. **Idempotens** lagres i `gift_cards.metadata.expiryReminders["30d"|"7d"]` (ISO-tidsstempel) via atomisk `jsonb_set` + `jsonb_build_object`-merge — markøren skrives **kun etter vellykket sending** slik at en midlertidig Resend-feil prøves på nytt neste pass. Sender-funksjonen kan injiseres for testbarhet (default = `sendGiftCardExpiryReminderEmail`).
+- `server/scheduler/index.ts` — `GiftCardExpiryReminders` lagt til i `runDailyTasks()` `Promise.allSettled`-listen og navne-arrayet (logges sammen med øvrige daglige jobber).
+
+**Tester:** `server/scheduler/gift-card-expiry-reminders.test.ts` — 6 node:test-tester (30d-vindu pickup, idempotens på andre pass, no-recipient skip + markør, separat 7d-vindu, exhausted/zero-balance hopp-over, customers.email-fallback). Stubber sender via `processGiftCardExpiryReminders(now, { sender })` for å unngå Resend-treff. Plukkes opp av `bash scripts/run-tests.sh`.

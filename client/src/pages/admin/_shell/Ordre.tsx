@@ -94,6 +94,7 @@ type ColumnId =
   | "produkt"
   | "linjer"
   | "belop"
+  | "valuta"
   | "status"
   | "kilde"
   | "kampanje"
@@ -102,19 +103,20 @@ type ColumnId =
   | "handling";
 
 const ALL_COLUMNS: { id: ColumnId; label: string; defaultOn: boolean; alwaysOn?: boolean }[] = [
-  { id: "ordre",     label: "#",           defaultOn: true,  alwaysOn: true },
-  { id: "tid",       label: "Tid",         defaultOn: true },
-  { id: "kunde",     label: "Kunde",       defaultOn: true,  alwaysOn: true },
-  { id: "kundetype", label: "Kundetype",   defaultOn: true },
-  { id: "produkt",   label: "Produkt",     defaultOn: true },
-  { id: "linjer",    label: "Linjer",      defaultOn: false },
-  { id: "belop",     label: "Beløp",       defaultOn: true },
-  { id: "status",    label: "Status",      defaultOn: true },
-  { id: "kilde",     label: "Kilde",       defaultOn: true },
-  { id: "kampanje",  label: "Kampanje",    defaultOn: false },
-  { id: "fraud",     label: "Fraud",       defaultOn: false },
-  { id: "plattform", label: "Plattform",   defaultOn: false },
-  { id: "handling",  label: "Handling",    defaultOn: true,  alwaysOn: true },
+  { id: "ordre",     label: "#",               defaultOn: true,  alwaysOn: true },
+  { id: "tid",       label: "Tid",             defaultOn: true },
+  { id: "kunde",     label: "Kunde",           defaultOn: true,  alwaysOn: true },
+  { id: "kundetype", label: "Kundetype",       defaultOn: true },
+  { id: "produkt",   label: "Produkt",         defaultOn: true },
+  { id: "linjer",    label: "Linjer",          defaultOn: false },
+  { id: "belop",     label: "Beløp",           defaultOn: true },
+  { id: "valuta",    label: "Visningsvaluta",  defaultOn: false },
+  { id: "status",    label: "Status",          defaultOn: true },
+  { id: "kilde",     label: "Kilde",           defaultOn: true },
+  { id: "kampanje",  label: "Kampanje",        defaultOn: false },
+  { id: "fraud",     label: "Fraud",           defaultOn: false },
+  { id: "plattform", label: "Plattform",       defaultOn: false },
+  { id: "handling",  label: "Handling",        defaultOn: true,  alwaysOn: true },
 ];
 
 const COLUMN_LS_KEY = "admin:ordre:columns:v1";
@@ -148,6 +150,16 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "cancelled", label: "Avbrutt" },
   { value: "failed", label: "Mislyktes" },
   { value: "fraud_held", label: "Holdt (fraud)" },
+];
+
+// Task #896 — visningsvalutaer som backend-en støtter (SUPPORTED_DISPLAY_CCY
+// i server/routes/orders.ts). Hold listen i synk med den.
+const DISPLAY_CURRENCY_OPTIONS: { value: string; label: string }[] = [
+  { value: "NOK", label: "NOK" },
+  { value: "SEK", label: "SEK" },
+  { value: "DKK", label: "DKK" },
+  { value: "EUR", label: "EUR" },
+  { value: "USD", label: "USD" },
 ];
 
 const SOURCE_OPTIONS: { value: string; label: string }[] = [
@@ -189,6 +201,7 @@ function readFiltersFromUrl(): UseOrdersListParams & { page: number } {
     status: sp.getAll("status").length > 0 ? sp.getAll("status") : undefined,
     source: sp.getAll("source").length > 0 ? sp.getAll("source") : undefined,
     kind: sp.getAll("kind").length > 0 ? sp.getAll("kind") : undefined,
+    displayCurrency: sp.getAll("displayCurrency").length > 0 ? sp.getAll("displayCurrency").map((c) => c.toUpperCase()) : undefined,
     campaign: sp.get("campaign") ?? undefined,
     dateFrom: sp.get("dateFrom") ?? undefined,
     dateTo: sp.get("dateTo") ?? undefined,
@@ -209,6 +222,7 @@ function writeFiltersToUrl(state: { page: number } & UseOrdersListParams) {
   for (const s of state.status ?? []) sp.append("status", s);
   for (const s of state.source ?? []) sp.append("source", s);
   for (const k of state.kind ?? []) sp.append("kind", k);
+  for (const c of state.displayCurrency ?? []) sp.append("displayCurrency", c);
   if (state.campaign) sp.set("campaign", state.campaign);
   if (state.dateFrom) sp.set("dateFrom", state.dateFrom);
   if (state.dateTo) sp.set("dateTo", state.dateTo);
@@ -328,6 +342,8 @@ export default function Ordre() {
   const [sourceFilter, setSourceFilter] = useState<string[]>(initial.source ?? []);
   // Task #451 — orders.kind (online/manual/draft/b2b).
   const [kindFilter, setKindFilter] = useState<string[]>(initial.kind ?? []);
+  // Task #896 — orders.display_currency (vist valuta i kassen).
+  const [displayCurrencyFilter, setDisplayCurrencyFilter] = useState<string[]>(initial.displayCurrency ?? []);
   const [campaign, setCampaign] = useState<string>(initial.campaign ?? "");
   const [dateFrom, setDateFrom] = useState<string>(initial.dateFrom ?? "");
   const [dateTo, setDateTo] = useState<string>(initial.dateTo ?? "");
@@ -361,6 +377,7 @@ export default function Ordre() {
     status: statusFilter.length > 0 ? statusFilter : undefined,
     source: sourceFilter.length > 0 ? sourceFilter : undefined,
     kind: kindFilter.length > 0 ? kindFilter : undefined,
+    displayCurrency: displayCurrencyFilter.length > 0 ? displayCurrencyFilter : undefined,
     campaign: campaign || undefined,
     dateFrom: dateFrom || undefined,
     dateTo: dateTo || undefined,
@@ -368,7 +385,7 @@ export default function Ordre() {
     customerType: customerType || undefined,
     isRenewal,
     hasSubscription,
-  }), [pageSize, page, search, sortBy, sortDir, statusFilter, sourceFilter, kindFilter, campaign, dateFrom, dateTo, sku, customerType, isRenewal, hasSubscription]);
+  }), [pageSize, page, search, sortBy, sortDir, statusFilter, sourceFilter, kindFilter, displayCurrencyFilter, campaign, dateFrom, dateTo, sku, customerType, isRenewal, hasSubscription]);
 
   // URL-sync uten å gjøre full navigasjon.
   useEffect(() => {
@@ -396,7 +413,10 @@ export default function Ordre() {
     const o = rows.find((x) => x.id === id);
     if (!o) return null;
     const navn = customerNameOf(o);
-    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: statusLabel(o.status), valuta: o.currency, visningsValuta: o.displayCurrency };
+    // dbId = orders.id (UUID) — drawer-en bruker dette for å hente ekte
+    // detaljer (linjer, tidslinje, betaling, adresse, kontakt) fra
+    // /api/admin/orders/:id i stedet for mock-tabellen. Task #804.
+    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: statusLabel(o.status), valuta: o.currency, visningsValuta: o.displayCurrency };
   }, [rows]);
   const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
   const onNavSelect = useNerveNavSelect();
@@ -438,6 +458,7 @@ export default function Ordre() {
     setStatusFilter([]);
     setSourceFilter([]);
     setKindFilter([]);
+    setDisplayCurrencyFilter([]);
     setCampaign("");
     setDateFrom("");
     setDateTo("");
@@ -451,6 +472,7 @@ export default function Ordre() {
   const activeFilterCount = (statusFilter.length > 0 ? 1 : 0)
     + (sourceFilter.length > 0 ? 1 : 0)
     + (kindFilter.length > 0 ? 1 : 0)
+    + (displayCurrencyFilter.length > 0 ? 1 : 0)
     + (campaign ? 1 : 0)
     + (dateFrom ? 1 : 0) + (dateTo ? 1 : 0)
     + (sku ? 1 : 0)
@@ -577,6 +599,16 @@ export default function Ordre() {
               >{k.l}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Valuta:</div>
+            {DISPLAY_CURRENCY_OPTIONS.map((c) => (
+              <button
+                key={c.value}
+                onClick={() => { setDisplayCurrencyFilter((curr) => toggleArr(curr, c.value)); setPage(1); }}
+                className={`text-[11px] px-2 py-0.5 rounded-full border ${displayCurrencyFilter.includes(c.value) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                data-testid={`chip-display-currency-${c.value}`}
+              >{c.label}</button>
+            ))}
+            <span className="mx-2 h-3 w-px bg-slate-200" />
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Kunde:</div>
             {([
               { v: "new", l: "Nye" },
@@ -666,6 +698,7 @@ export default function Ordre() {
                     {columns.has("belop") && <th className="text-right">
                       <button onClick={() => sortClick("orderValue")} className="hover:text-slate-700" data-testid="btn-sort-belop">Beløp{sortIndicator("orderValue")}</button>
                     </th>}
+                    {columns.has("valuta") && <th className="text-left pl-4">Visningsvaluta</th>}
                     {columns.has("status") && <th className="text-left pl-4">
                       <button onClick={() => sortClick("status")} className="hover:text-slate-700" data-testid="btn-sort-status">Status{sortIndicator("status")}</button>
                     </th>}
@@ -691,7 +724,7 @@ export default function Ordre() {
                     const kilde = o.utmSource || (o.sourceKind === "wordpress_woocommerce" ? "woo" : "direkte");
                     const fraud = o.compositeFraudScore ?? o.fraudScore ?? 0;
                     const fraudTone = fraud >= 70 ? "text-red-600" : fraud >= 40 ? "text-amber-600" : "text-slate-500";
-                    const activate = () => setValgtOrdre({ id: display, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
+                    const activate = () => setValgtOrdre({ id: display, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
                     return (
                       <tr key={o.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100" onClick={activate} {...rowKeyboardProps(activate)} aria-label={`Åpne ordre ${display}`} data-testid={`row-ordre-${o.id.slice(0, 8)}`}>
                         {columns.has("ordre") && <td className="py-2.5 font-medium text-slate-800 tabular-nums">{display}</td>}
@@ -701,6 +734,9 @@ export default function Ordre() {
                         {columns.has("produkt") && <td className="text-slate-700 text-xs max-w-[240px] truncate" title={o.items.map((i) => `${i.productName} ×${i.quantity}`).join(", ")}>{productLabel}</td>}
                         {columns.has("linjer") && <td className="text-slate-500 text-xs tabular-nums">{linjer}</td>}
                         {columns.has("belop") && <td className="text-right font-semibold tabular-nums">kr {formatNok(o.orderValue)}</td>}
+                        {columns.has("valuta") && (
+                          <td className="pl-4 text-slate-600 text-xs tabular-nums" data-testid={`text-display-currency-${o.id.slice(0, 8)}`}>{o.displayCurrency ?? "—"}</td>
+                        )}
                         {columns.has("status") && <td className="pl-4"><StatusPill tone={statusTone(o.status)}>{lab}</StatusPill></td>}
                         {columns.has("kilde") && <td className="text-slate-600 text-xs">{kilde}</td>}
                         {columns.has("kampanje") && <td className="text-slate-500 text-xs max-w-[160px] truncate" title={o.utmCampaign ?? ""}>{o.utmCampaign ?? "—"}</td>}

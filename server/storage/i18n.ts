@@ -69,6 +69,10 @@ export async function ensureI18nColumns(): Promise<void> {
   // orders.display_currency — valutaen kunden så i checkout. Eksisterende
   // `currency`-kolonne tolkes nå som order_currency (autoritativ).
   await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS display_currency text;`);
+  // Task #881 — locale kunden så i checkout (nb-NO/en-GB/…). Brukes av
+  // kvittering-e-poster til å formattere display-valutaen etter samme
+  // språk som kunden valgte i storefronten.
+  await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS display_locale text;`);
 
   columnsEnsured = true;
 }
@@ -81,6 +85,17 @@ export async function getLatestRate(base: string, quote: string): Promise<Curren
     .orderBy(desc(currencyRates.effectiveDate))
     .limit(1);
   return row ?? null;
+}
+
+// Task #883 — den nyeste `fetched_at` på tvers av alle kursene. Brukes
+// av `ensureFreshEcbRates` for å avgjøre om en ny ECB-pull er nødvendig
+// og av `/storefront/v1/locales` for å eksponere én samlet "sist
+// oppdatert"-markør til fronten. Returnerer `null` for tom tabell.
+export async function getNewestRateFetchedAt(): Promise<Date | null> {
+  const [row] = await db.select({ fetchedAt: currencyRates.fetchedAt }).from(currencyRates)
+    .orderBy(desc(currencyRates.fetchedAt))
+    .limit(1);
+  return row?.fetchedAt ?? null;
 }
 
 export async function listLatestRates(base?: string): Promise<CurrencyRate[]> {

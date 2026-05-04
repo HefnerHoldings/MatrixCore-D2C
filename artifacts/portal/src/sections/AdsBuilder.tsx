@@ -65,7 +65,7 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
   const { data: campaigns } = useQuery<Campaign[]>({
     queryKey: ["partner-portal-campaigns"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/campaigns");
+      const res = await fetch("/api/partner/portal/campaigns", { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -76,7 +76,7 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
   const { data: campaignDetail } = useQuery<CampaignDetailResponse>({
     queryKey: ["partner-campaign-detail", selectedCampaign?.id],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/portal/campaigns/${selectedCampaign!.id}`);
+      const res = await fetch(`/api/partner/portal/campaigns/${selectedCampaign!.id}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -88,6 +88,7 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
   const createMutation = useMutation({
     mutationFn: async () => {
       const res = await fetch("/api/partner/portal/variants", {
+        credentials: "include",
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

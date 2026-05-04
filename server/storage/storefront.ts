@@ -55,6 +55,10 @@ export interface StorefrontProduct {
   inStock: boolean;
   imageUrl: string | null;
   imageAlt: string | null;
+  // Task #899 — hele billed-galleriet i samme rekkefølge som
+  // admin-vyen viser dem (primær først, så sortOrder, så createdAt).
+  // `imageUrl`/`imageAlt` peker på `gallery[0]` når listen er ikke-tom.
+  gallery: ProductImageMeta[];
 }
 
 interface RawJoinRow {
@@ -76,12 +80,15 @@ interface ProductImageMeta {
   alt: string | null;
 }
 
-// Henter primærbildet (eller laveste sortOrder) per produkt-id. Bruker en
-// vindusfunksjon over (productId, isPrimary DESC, sortOrder ASC, createdAt ASC)
-// slik at admin sin "sett som primær"-flagg vinner uansett rekkefølge.
-async function fetchPrimaryImages(productIds: string[]): Promise<Map<string, ProductImageMeta>> {
+// Henter alle produkt-bilder gruppert per produkt-id, sortert med
+// primær-flagget først og deretter (sortOrder, createdAt). Det gir oss
+// både "primær-bildet" (= første element) og hele galleriet (Task #899)
+// i én spørring uten å duplisere round-trips. Tidligere var dette en
+// `fetchPrimaryImages` som kun beholdt første treff per produkt; nå
+// returnerer vi listen så routen kan eksponere `gallery: [...]`.
+async function fetchProductImages(productIds: string[]): Promise<Map<string, ProductImageMeta[]>> {
   if (productIds.length === 0) return new Map();
-  const result = new Map<string, ProductImageMeta>();
+  const result = new Map<string, ProductImageMeta[]>();
   try {
     const rows = await db
       .select({
@@ -101,8 +108,12 @@ async function fetchPrimaryImages(productIds: string[]): Promise<Map<string, Pro
         productImages.createdAt,
       );
     for (const row of rows) {
-      if (!result.has(row.productId)) {
-        result.set(row.productId, { url: row.url, alt: row.alt });
+      const list = result.get(row.productId);
+      const meta: ProductImageMeta = { url: row.url, alt: row.alt };
+      if (list) {
+        list.push(meta);
+      } else {
+        result.set(row.productId, [meta]);
       }
     }
   } catch {
@@ -112,7 +123,7 @@ async function fetchPrimaryImages(productIds: string[]): Promise<Map<string, Pro
   return result;
 }
 
-function mapRow(row: RawJoinRow, image?: ProductImageMeta | null): StorefrontProduct {
+function mapRow(row: RawJoinRow, gallery: ProductImageMeta[] = []): StorefrontProduct {
   // Pris-prioritet: inventory > economics > 0.
   const introMinor = row.introPrice != null ? Math.round(Number(row.introPrice) * 100) : 0;
   const monthlyMinor = row.monthlyPrice != null ? Math.round(Number(row.monthlyPrice) * 100) : 0;
@@ -136,6 +147,7 @@ function mapRow(row: RawJoinRow, image?: ProductImageMeta | null): StorefrontPro
     inStock = (row.stockQuantity ?? 0) > 0;
   }
 
+  const primary = gallery[0] ?? null;
   return {
     id: row.id,
     slug: row.slug,
@@ -145,8 +157,9 @@ function mapRow(row: RawJoinRow, image?: ProductImageMeta | null): StorefrontPro
     priceMinor,
     comparePriceMinor,
     inStock,
-    imageUrl: image?.url ?? null,
-    imageAlt: image?.alt ?? null,
+    imageUrl: primary?.url ?? null,
+    imageAlt: primary?.alt ?? null,
+    gallery,
   };
 }
 
@@ -187,8 +200,8 @@ export async function getStorefrontProducts(opts?: { limit?: number }): Promise<
     deduped.push(row);
     if (deduped.length >= limit) break;
   }
-  const images = await fetchPrimaryImages(deduped.map((r) => r.id));
-  return deduped.map((r) => mapRow(r, images.get(r.id) ?? null));
+  const images = await fetchProductImages(deduped.map((r) => r.id));
+  return deduped.map((r) => mapRow(r, images.get(r.id) ?? []));
 }
 
 export async function getStorefrontProductBySlug(slug: string): Promise<StorefrontProduct | undefined> {
@@ -206,8 +219,8 @@ export async function getStorefrontProductBySlug(slug: string): Promise<Storefro
   if (rows.length === 0) return undefined;
   const withPrice = rows.find((r) => r.priceOre != null && r.priceOre > 0);
   const chosen = withPrice ?? rows[0];
-  const images = await fetchPrimaryImages([chosen.id]);
-  return mapRow(chosen, images.get(chosen.id) ?? null);
+  const images = await fetchProductImages([chosen.id]);
+  return mapRow(chosen, images.get(chosen.id) ?? []);
 }
 
 // ---------------------------------------------------------------------
@@ -311,6 +324,60 @@ export async function setPrimaryProductImage(productId: string, imageId: string)
       .set({ isPrimary: true })
       .where(eq(productImages.id, imageId));
     return true;
+  });
+}
+
+// Task #898 — admin kan endre rekkefølgen på produktbilder via dra-og-slipp.
+// Tar imot en array med image-IDer i ny rekkefølge og oppdaterer
+// `sortOrder` i én transaksjon. Vi krever at klienten sender ALLE bilder
+// for produktet (ikke en delvis liste) for å unngå hull eller utdaterte
+// posisjoner. `isPrimary` røres ikke — primær-flagget styres separat
+// via `setPrimaryProductImage`.
+//
+// Returnerer:
+//   { ok: true, updated: N } ved suksess
+//   { ok: false, reason: "missing" | "mismatch" } hvis input er ugyldig
+//     - "missing": en eller flere image-IDer i input finnes ikke under
+//       dette produktet (404 i routen)
+//     - "mismatch": input mangler en eller flere eksisterende bilder
+//       (klienten må refetche først).
+export async function reorderProductImages(
+  productId: string,
+  orderedImageIds: string[],
+): Promise<{ ok: true; updated: number } | { ok: false; reason: "missing" | "mismatch" }> {
+  return db.transaction(async (tx) => {
+    // Hent alle bilder for produktet for å validere input. FOR UPDATE
+    // serialiserer mot samtidige reorder/insert/delete-kall.
+    const existing = await tx
+      .select({ id: productImages.id })
+      .from(productImages)
+      .where(eq(productImages.productId, productId))
+      .for("update");
+    const existingIds = new Set(existing.map((r) => r.id));
+    const inputIds = new Set(orderedImageIds);
+    // Alle input-IDer må tilhøre produktet.
+    for (const id of orderedImageIds) {
+      if (!existingIds.has(id)) {
+        return { ok: false as const, reason: "missing" as const };
+      }
+    }
+    // Klienten må sende hele settet — hindrer at "manglende" bilder
+    // beholder utdatert sortOrder i forhold til de oppdaterte.
+    if (existing.length !== orderedImageIds.length || existing.some((r) => !inputIds.has(r.id))) {
+      return { ok: false as const, reason: "mismatch" as const };
+    }
+    // Oppdater sortOrder i sekvens. CASE-uttrykk i én UPDATE hadde
+    // vært mer kompakt, men en løkke holder transaksjonen lesbar og
+    // antall bilder per produkt er lavt (typisk < 20).
+    let updated = 0;
+    for (let i = 0; i < orderedImageIds.length; i++) {
+      await tx
+        .update(productImages)
+        .set({ sortOrder: i })
+        .where(and(eq(productImages.id, orderedImageIds[i]), eq(productImages.productId, productId)));
+      updated++;
+    }
+    return { ok: true as const, updated };
   });
 }
 

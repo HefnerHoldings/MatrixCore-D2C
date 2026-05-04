@@ -157,6 +157,14 @@ export interface IStorage {
     averageOrderValue: number;
     ordersBySource: { source: string; count: number; revenue: number }[];
     ordersByStatus: { status: string; count: number }[];
+    previous: {
+      totalOrders: number;
+      completedOrders: number;
+      cancelledOrders: number;
+      averageOrderValue: number;
+    } | null;
+    aovDeltaPct: number | null;
+    cancelledDeltaPct: number | null;
   }>;
 
   createFunnelEvent(event: InsertFunnelEvent): Promise<FunnelEvent>;
@@ -605,6 +613,9 @@ export interface IStorage {
     inStock: boolean;
     imageUrl: string | null;
     imageAlt: string | null;
+    // Task #899 — hele billed-galleriet i sortert rekkefølge
+    // (primær først). Tomt array når produktet ikke har bilder.
+    gallery: Array<{ url: string; alt: string | null }>;
   }>>;
   getStorefrontProductBySlug(slug: string): Promise<{
     id: string;
@@ -617,6 +628,7 @@ export interface IStorage {
     inStock: boolean;
     imageUrl: string | null;
     imageAlt: string | null;
+    gallery: Array<{ url: string; alt: string | null }>;
   } | undefined>;
   getStorefrontLandingPageBySlug(slug: string): Promise<{
     slug: string;
@@ -660,6 +672,11 @@ export interface IStorage {
   }>;
   setPrimaryProductImage(productId: string, imageId: string): Promise<boolean>;
   deleteProductImage(productId: string, imageId: string): Promise<boolean>;
+  // Task #898 — drag-and-drop reorder av produktbilder.
+  reorderProductImages(productId: string, orderedImageIds: string[]): Promise<
+    | { ok: true; updated: number }
+    | { ok: false; reason: "missing" | "mismatch" }
+  >;
 
   getStorefrontReviews(opts?: { limit?: number }): Promise<{
     reviews: Array<{

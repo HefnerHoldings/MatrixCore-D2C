@@ -455,6 +455,18 @@ export function registerStorefrontV1Routes(app: Express): void {
         currency: "NOK",
         imageUrl: toAbsoluteImageUrl(p.imageUrl ?? null, req),
         imageAlt: p.imageAlt ?? null,
+        // Task #899 — eksponér hele billed-galleriet i sortert rekkefølge
+        // (primær-bildet først). URL-er normaliseres til absolutt form
+        // av samme grunn som `imageUrl`. Tomt array når produktet ikke
+        // har noen rader i `product_images`. Filterer bort eventuelle
+        // bilder som ikke kan oppløses til absolutt URL slik at
+        // kontrakt-validatoren (`z.string().url()`) ikke kaster.
+        gallery: (p.gallery ?? [])
+          .map((img) => ({
+            url: toAbsoluteImageUrl(img.url, req),
+            alt: img.alt ?? null,
+          }))
+          .filter((img): img is { url: string; alt: string | null } => img.url !== null),
         inStock: p.inStock,
         rating: null,
       }));
@@ -484,6 +496,15 @@ export function registerStorefrontV1Routes(app: Express): void {
         currency: "NOK",
         imageUrl: toAbsoluteImageUrl(product.imageUrl ?? null, req),
         imageAlt: product.imageAlt ?? null,
+        // Task #899 — produktdetalj eksponerer hele galleriet (samme
+        // sortering som admin-vyen). Storefronten bruker det til å
+        // rendre thumbnails/karusell og bytte hovedbilde ved klikk.
+        gallery: (product.gallery ?? [])
+          .map((img) => ({
+            url: toAbsoluteImageUrl(img.url, req),
+            alt: img.alt ?? null,
+          }))
+          .filter((img): img is { url: string; alt: string | null } => img.url !== null),
         inStock: product.inStock,
         rating: null,
       };

@@ -8,6 +8,7 @@
 
 import PDFDocument from "pdfkit";
 import type { Invoice, CompanyProfile, Order, OrderItem } from "@shared/schema";
+import { formatPrice, type RatesTable } from "@shared/lib/money";
 
 export interface InvoicePdfInput {
   invoice: Invoice;
@@ -41,6 +42,13 @@ export interface InvoicePdfInput {
   ossScheme?: string | null;
   vatTreatment?: string | null;
   dueDays?: number | null;
+  // Task #895 — visningsvalutaen kunden så i kassen. Når denne er satt
+  // og forskjellig fra fakturaens regnskapsvaluta (`invoice.currency`),
+  // rendres et tillegg «(≈ €X)» ved siden av sluttsummen + på
+  // betalingsblokken. Den autoritative NOK-raden beholdes uendret av
+  // hensyn til norsk regnskaps­lovgivning.
+  displayCurrency?: string | null;
+  rates?: RatesTable;
 }
 
 function fmtNok(ore: number): string {
@@ -49,6 +57,28 @@ function fmtNok(ore: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+}
+
+// Task #895 — render «≈ €39,90» i visningsvalutaen, eller tom streng
+// hvis vi mangler kurs eller display = base. Brukes som suffix etter
+// «kr X» på sluttsum + betalingslinje.
+function fmtDisplayParens(
+  ore: number,
+  baseCurrency: string,
+  displayCurrency: string | null | undefined,
+  rates: RatesTable | undefined,
+): string {
+  if (!displayCurrency || displayCurrency === baseCurrency) return "";
+  const baseFmt = formatPrice({ amountMinor: ore, currency: baseCurrency, locale: "nb-NO" });
+  const displayFmt = formatPrice({
+    amountMinor: ore,
+    currency: baseCurrency,
+    locale: "nb-NO",
+    displayCurrency,
+    rates,
+  });
+  if (displayFmt === baseFmt) return ""; // konvertering feilet
+  return ` (≈ ${displayFmt})`;
 }
 
 function fmtDate(d: Date): string {
@@ -178,6 +208,20 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Buffer
       doc.fontSize(13);
       doc.text("Å BETALE:", 340, y, { width: 120, align: "right" });
       doc.text(`kr ${fmtNok(input.totalIncVat)}`, 460, y, { width: 85, align: "right" });
+      // Task #895 — vis kundens visningsvaluta som referanse hvis satt.
+      // Selve fakturasummen forblir i NOK (regnskapsvaluta).
+      const displayParens = fmtDisplayParens(
+        input.totalIncVat,
+        input.invoice.currency || "NOK",
+        input.displayCurrency,
+        input.rates,
+      );
+      if (displayParens) {
+        y += 14;
+        doc.font("Helvetica-Oblique").fontSize(9).fillColor("#555555")
+          .text(displayParens.trim(), 340, y, { width: 205, align: "right" });
+        doc.fillColor("#000000").font("Helvetica");
+      }
 
       // ===== SEKSJON 3: BETALING + FRITEKST =====
       const payTop = Math.max(y + 50, 660);
@@ -189,7 +233,13 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Buffer
       if (input.company.iban) payLines.push(`IBAN: ${input.company.iban}`);
       if (input.company.bic) payLines.push(`BIC: ${input.company.bic}`);
       payLines.push(`KID: ${input.kid}`);
-      payLines.push(`Beløp: kr ${fmtNok(input.totalIncVat)}`);
+      const payAmtParens = fmtDisplayParens(
+        input.totalIncVat,
+        input.invoice.currency || "NOK",
+        input.displayCurrency,
+        input.rates,
+      );
+      payLines.push(`Beløp: kr ${fmtNok(input.totalIncVat)}${payAmtParens}`);
       payLines.push(`Forfall: ${fmtDate(input.dueAt)}`);
       doc.text(payLines.join("\n"), 50, payTop + 16);
 

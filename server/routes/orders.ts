@@ -305,6 +305,18 @@ export function registerOrderRoutes(app: Express) {
       const displayCurrencyForOrder = rawDisplayCcy && SUPPORTED_DISPLAY_CCY.has(rawDisplayCcy)
         ? rawDisplayCcy
         : null;
+      // Task #881 — display_locale lagres sammen med display_currency så
+      // kvitteringer kan formattere visnings-prisen etter samme språk
+      // som kunden valgte i storefronten. Vi godtar enhver locale-streng
+      // klienten sender, men capper lengden via Zod og lar formatPrice
+      // fall tilbake til base-locale hvis Intl ikke gjenkjenner den.
+      const SUPPORTED_DISPLAY_LOCALES = new Set(["nb-NO", "nn-NO", "sv-SE", "da-DK", "en-GB"]);
+      const rawDisplayLocale = typeof parsed.data.displayLocale === "string"
+        ? parsed.data.displayLocale.trim()
+        : null;
+      const displayLocaleForOrder = rawDisplayLocale && SUPPORTED_DISPLAY_LOCALES.has(rawDisplayLocale)
+        ? rawDisplayLocale
+        : null;
 
       const orderInsertValues = {
         wooOrderId: null,
@@ -317,6 +329,7 @@ export function registerOrderRoutes(app: Express) {
         city: parsed.data.city,
         orderValue: ORDER_TOTAL_KR,
         displayCurrency: displayCurrencyForOrder,
+        displayLocale: displayLocaleForOrder,
         status: orderStatus,
         utmSource: utmSource || null,
         utmMedium: utmMedium || null,
@@ -810,6 +823,9 @@ export function registerOrderRoutes(app: Express) {
       status: parseListParam(q.status),
       source: parseListParam(q.source),
       kind: parseListParam(q.kind),
+      // Task #896 — flerverdi-filter på vist valuta (orders.display_currency).
+      // Normaliserer til store bokstaver så "eur" og "EUR" matcher samme set.
+      displayCurrency: parseListParam(q.displayCurrency)?.map((c) => c.toUpperCase()),
       campaign: typeof q.campaign === "string" && q.campaign.trim().length > 0 ? q.campaign.trim() : undefined,
       dateFrom: parseDateParam(q.dateFrom),
       dateTo: parseDateParam(q.dateTo),
@@ -844,7 +860,8 @@ export function registerOrderRoutes(app: Express) {
         q.isRenewal !== undefined ||
         q.hasSubscription !== undefined ||
         q.sortBy !== undefined ||
-        q.sortDir !== undefined
+        q.sortDir !== undefined ||
+        q.displayCurrency !== undefined
       );
 
       if (usesAdminParams) {

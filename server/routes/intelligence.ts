@@ -443,6 +443,53 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // PUT /api/admin/products/:id/images/reorder — Task #898.
+  // Body: { imageIds: string[] } — alle bilder i ny rekkefølge.
+  // Storage validerer at lista matcher eksisterende bilder før den
+  // oppdaterer sortOrder i én transaksjon.
+  app.put("/api/admin/products/:id/images/reorder", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+
+      const raw = req.body?.imageIds;
+      if (!Array.isArray(raw)) {
+        return res.status(400).json({ error: "imageIds må være en array" });
+      }
+      const imageIds: string[] = [];
+      for (const v of raw) {
+        if (typeof v !== "string" || !v.trim()) {
+          return res.status(400).json({ error: "imageIds må kun inneholde strenger" });
+        }
+        imageIds.push(v.trim());
+      }
+      // Duplikater er en programmeringsfeil i klienten — avvis tidlig.
+      if (new Set(imageIds).size !== imageIds.length) {
+        return res.status(400).json({ error: "imageIds inneholder duplikater" });
+      }
+
+      const result = await storage.reorderProductImages(productId, imageIds);
+      if (!result.ok) {
+        if (result.reason === "missing") {
+          return res.status(404).json({ error: "Ett eller flere bilder finnes ikke under produktet" });
+        }
+        return res.status(409).json({ error: "imageIds matcher ikke eksisterende bilder — refetch og prøv igjen" });
+      }
+      const images = await storage.listProductImages(productId);
+      res.json({ ok: true, updated: result.updated, images });
+    } catch (error) {
+      console.error("Reorder product images error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere rekkefølgen" });
+    }
+  });
+
   // PUT /api/admin/products/:id/images/:imageId/primary — sett primær.
   app.put("/api/admin/products/:id/images/:imageId/primary", requireAdmin, async (req, res) => {
     try {
@@ -484,6 +531,240 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Delete product image error:", error);
       res.status(500).json({ error: "Kunne ikke slette bilde" });
+    }
+  });
+
+  // GET /api/admin/orders/:id — full ordre-detalj for OrdreDetalj-drawer.
+  // Task #804. `:id` kan være orders.id (UUID), orders.woo_order_id eller
+  // første 4–8 tegn av orders.id (slik display-id-en bygges i Ordre-listen
+  // når woo_order_id mangler). Returnerer linjer fra order_items,
+  // betaling/adresse/kontakt fra orders + tidslinje sammensatt fra
+  // hendelses-loggene `payment_events` (betalings-livssyklus) og
+  // `shipment_tracking_events` (carrier-tracking). Ekte event-tider brukes
+  // for hvert steg i stedet for å avlede milestones fra current `status`.
+  // 404 når id-en ikke finnes — drawer-en faller da tilbake til mock og
+  // merker det tydelig. Andre feil rapporteres som 500 (ingen mock).
+  app.get("/api/admin/orders/:id", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler ordre-id" });
+
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+
+      let order: typeof orders.$inferSelect | undefined;
+      if (isUuid) {
+        [order] = await db.select().from(orders).where(eq(orders.id, idRaw)).limit(1);
+      }
+      if (!order) {
+        [order] = await db.select().from(orders).where(eq(orders.wooOrderId, idRaw)).limit(1);
+      }
+      if (!order && /^[0-9a-f]{4,8}$/i.test(idRaw)) {
+        // Display-id-formatet bruker orders.id.slice(0,6).toUpperCase() når
+        // woo_order_id mangler. Bruk prefix-match som siste utvei.
+        [order] = await db.select().from(orders)
+          .where(sql`UPPER(SUBSTRING(${orders.id}::text FROM 1 FOR ${idRaw.length})) = ${idRaw.toUpperCase()}`)
+          .limit(1);
+      }
+      if (!order) {
+        return res.status(404).json({ error: "Ordre ikke funnet", id: idRaw });
+      }
+
+      // Hent linjer + alle hendelses-kilder parallelt. Importer schema-
+      // moduler én gang lokalt (lazy) for å unngå sirkulære imports og for
+      // å holde top-of-file ryddig.
+      const billingSchema = await import("@shared/schema/billing");
+      const frontsSchema = await import("@shared/schema/fronts");
+      const drizzle = await import("drizzle-orm");
+
+      type ShipmentRow = typeof billingSchema.shipments.$inferSelect;
+      type TrackingEventRow = typeof billingSchema.shipmentTrackingEvents.$inferSelect;
+      type PaymentEventRow = typeof frontsSchema.paymentEvents.$inferSelect;
+
+      const [items, shipmentRows, paymentEventRows] = await Promise.all([
+        db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
+        db.select().from(billingSchema.shipments)
+          .where(eq(billingSchema.shipments.orderId, order.id))
+          .orderBy(desc(billingSchema.shipments.createdAt)),
+        db.select().from(frontsSchema.paymentEvents)
+          .where(eq(frontsSchema.paymentEvents.orderId, order.id))
+          .orderBy(drizzle.asc(frontsSchema.paymentEvents.createdAt)),
+      ]);
+
+      const shipmentRow: ShipmentRow | undefined = shipmentRows[0];
+      let trackingEvents: TrackingEventRow[] = [];
+      if (shipmentRow) {
+        trackingEvents = await db.select().from(billingSchema.shipmentTrackingEvents)
+          .where(and(
+            eq(billingSchema.shipmentTrackingEvents.subjectType, "shipment"),
+            eq(billingSchema.shipmentTrackingEvents.subjectId, shipmentRow.id),
+          ))
+          .orderBy(drizzle.asc(billingSchema.shipmentTrackingEvents.occurredAt));
+      }
+
+      const fmtTid = (d: Date | null | undefined): string => {
+        if (!d) return "—";
+        try {
+          return d.toLocaleString("nb-NO", {
+            day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+          });
+        } catch { return "—"; }
+      };
+      const fmtBelop = (ore: number | null | undefined): string => {
+        const v = Number(ore ?? 0);
+        return `kr ${v.toLocaleString("nb-NO")}`;
+      };
+
+      const linjer = items.map((it) => ({
+        navn: it.productName,
+        antall: it.quantity,
+        sum: fmtBelop(it.quantity * it.unitPrice),
+      }));
+
+      // -----------------------------------------------------------------
+      // Tidslinje bygget fra ekte hendelses-logger (ingen status-derivasjon).
+      // -----------------------------------------------------------------
+      // 1) "Mottatt" = orders.created_at — den eneste hendelsen vi alltid
+      //    har en forankret tidsstempel for, og som ikke krever et eget
+      //    event (ordren ble per definisjon mottatt da raden ble laget).
+      // 2) Betalings-events kommer fra `payment_events` (PSP-webhooks
+      //    skriver inn der med UNIQUE-dedup på provider_event_id).
+      // 3) Shipping-events kommer fra `shipment_tracking_events`
+      //    (carrier-tracking, polled inn med dedup).
+      // 4) Shipment-tabellen har også manuelle anker-tider
+      //    (shipped_at/delivered_at/cancelled_at) — disse legges til når
+      //    det ikke allerede finnes et tilsvarende tracking-event, slik
+      //    at admin-merking uten carrier-poll fortsatt vises.
+      type Tidssteg = { tid: string; tekst: string; ferdig: boolean; sortKey: number };
+      const tidslinje: Tidssteg[] = [];
+      const pushEvent = (when: Date | null | undefined, tekst: string) => {
+        if (!when) return;
+        tidslinje.push({
+          tid: fmtTid(when),
+          tekst,
+          ferdig: true,
+          sortKey: when.getTime(),
+        });
+      };
+
+      pushEvent(order.createdAt, "Mottatt");
+
+      const PAYMENT_EVENT_LABELS: Record<string, string> = {
+        authorized: "Autorisert",
+        captured: "Betalt",
+        paid: "Betalt",
+        succeeded: "Betalt",
+        partially_refunded: "Delvis refundert",
+        refunded: "Refundert",
+        voided: "Annullert",
+        cancelled: "Avbrutt",
+        canceled: "Avbrutt",
+        failed: "Mislyktes",
+        chargeback: "Chargeback",
+        dispute_opened: "Dispute åpnet",
+        dispute_closed: "Dispute lukket",
+      };
+      for (const pe of paymentEventRows as PaymentEventRow[]) {
+        const key = (pe.eventType ?? "").toLowerCase();
+        const tekst = PAYMENT_EVENT_LABELS[key] ?? `Betaling: ${pe.eventType ?? "ukjent"}`;
+        pushEvent(pe.createdAt, tekst);
+      }
+
+      const TRACKING_EVENT_LABELS: Record<string, string> = {
+        label_issued: "Fraktlapp opprettet",
+        pickup: "Plukket hos avsender",
+        in_transit: "På vei",
+        out_for_delivery: "Ut for levering",
+        delivered: "Levert",
+        returned: "Returnert",
+        failed: "Leveringsfeil",
+      };
+      const seenTrackingTypes = new Set<string>();
+      for (const ev of trackingEvents) {
+        const key = (ev.type ?? "").toLowerCase();
+        seenTrackingTypes.add(key);
+        const fallback = ev.description ?? ev.status ?? ev.type;
+        const tekst = TRACKING_EVENT_LABELS[key] ?? String(fallback).slice(0, 80);
+        pushEvent(ev.occurredAt, tekst);
+      }
+
+      // Shipment-anker-tider — bare hvis vi ikke allerede har et
+      // tilsvarende tracking-event. Hindrer dobbel "Levert"-rad når både
+      // carrier og admin har markert leveringen.
+      if (shipmentRow) {
+        if (shipmentRow.shippedAt && !seenTrackingTypes.has("pickup") && !seenTrackingTypes.has("in_transit")) {
+          pushEvent(shipmentRow.shippedAt, "Sendt");
+        }
+        if (shipmentRow.deliveredAt && !seenTrackingTypes.has("delivered")) {
+          pushEvent(shipmentRow.deliveredAt, "Levert");
+        }
+        if (shipmentRow.cancelledAt && !seenTrackingTypes.has("returned")) {
+          pushEvent(shipmentRow.cancelledAt, shipmentRow.status === "returned" ? "Returnert" : "Sending kansellert");
+        }
+      }
+
+      tidslinje.sort((a, b) => a.sortKey - b.sortKey);
+      const tidslinjeUt = tidslinje.map(({ sortKey: _ignore, ...rest }) => rest);
+
+      const carrierLabel = (c: string | null | undefined): string => {
+        if (!c) return "";
+        const k = c.toLowerCase();
+        if (k === "postnord") return "PostNord";
+        if (k === "bring") return "Bring";
+        if (k === "helthjem") return "Helthjem";
+        return c;
+      };
+
+      const fraktTekst = shipmentRow?.carrier
+        ? `${carrierLabel(shipmentRow.carrier)}${shipmentRow.serviceCode ? ` — ${shipmentRow.serviceCode}` : ""}`
+        : (order.deliveryMethod === "in_package" ? "Faktura i pakke"
+          : order.deliveryMethod === "email" ? "Faktura på e-post"
+          : "Ikke valgt enda");
+
+      const paymentMethodLabel = (() => {
+        const pm = order.paymentMethod ?? "";
+        if (!pm) return "Ukjent";
+        if (pm === "vipps") return "Vipps";
+        if (pm === "klarna") return "Klarna";
+        if (pm === "card" || pm === "stripe") return "Kort";
+        if (pm === "invoice") return "Faktura";
+        return pm.charAt(0).toUpperCase() + pm.slice(1);
+      })();
+
+      // Betalings-referanse: foretrekk siste PSP-referanse fra
+      // payment_events; fall tilbake til wooOrderId, så til kort-id.
+      const sistePaymentRef = [...paymentEventRows].reverse()
+        .find((pe) => !!pe.reference)?.reference;
+      const betaling = {
+        metode: paymentMethodLabel,
+        ref: sistePaymentRef ?? order.wooOrderId ?? order.id.slice(0, 8).toUpperCase(),
+      };
+
+      const adresse = {
+        gate: order.address ?? "—",
+        postnr: order.zipCode ?? "—",
+        by: order.city ?? "—",
+        frakt: fraktTekst,
+      };
+
+      const kontakt = {
+        epost: order.email,
+        tlf: order.phone,
+      };
+
+      res.json({
+        id: order.id,
+        orderNumber: order.wooOrderId ?? null,
+        status: order.status ?? "pending",
+        linjer,
+        tidslinje: tidslinjeUt,
+        betaling,
+        adresse,
+        kontakt,
+        source: "db" as const,
+      });
+    } catch (error) {
+      console.error("Get order detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente ordre-detalj" });
     }
   });
 

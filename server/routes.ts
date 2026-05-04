@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, setupCustomerPortalSession, adminLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
+import { setupAuth, setupCustomerPortalSession, setupPartnerPortalSession, adminLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
@@ -171,6 +171,63 @@ function isStorefrontRequest(req: Request): boolean {
   return req.path === STOREFRONT_PATH_EXACT || req.path.startsWith(STOREFRONT_PATH_PREFIX);
 }
 
+// Task #558 — Partner-portalen kjører som egen Vite-app som deployes på
+// egen subdomene (f.eks. `partner.vitapura.no`). Den må kunne snakke med
+// admin-API-et med credentials (cookie-basert sesjon), så vi trenger:
+//   - en CORS-allow-list av betrodde partner-origins (env), og
+//   - `Access-Control-Allow-Credentials: true` i responsen.
+// Cookien er allerede scoped til `Domain=` via `PARTNER_COOKIE_DOMAIN`
+// (se `setupPartnerPortalSession`); CORS-en her åpner _hentingen_ av
+// den fra et annet origin enn API-vertsnavnet.
+const PARTNER_PATH_PREFIX = "/api/partner/";
+const PARTNER_PATH_EXACT = "/api/partner";
+
+function parsePartnerAllowedOrigins(): string[] {
+  const raw = process.env.PARTNER_ALLOWED_ORIGINS || "";
+  return raw.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+function isPartnerRequest(req: Request): boolean {
+  return req.path === PARTNER_PATH_EXACT || req.path.startsWith(PARTNER_PATH_PREFIX);
+}
+
+function applyPartnerCorsHeaders(req: Request, res: Response): void {
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+  const allowList = parsePartnerAllowedOrigins();
+  const isDev = process.env.NODE_ENV !== "production";
+
+  let allowOrigin: string | null = null;
+  if (origin && allowList.includes(origin)) {
+    allowOrigin = origin;
+  } else if (isDev && origin) {
+    // Dev-modus: speil enhver Origin slik at lokal Vite-portal på
+    // f.eks. http://localhost:5182 kan kalle admin på :5000.
+    allowOrigin = origin;
+  }
+
+  if (allowOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowOrigin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type,X-Front-Slug,X-Front-Id,Authorization",
+  );
+  res.setHeader("Access-Control-Max-Age", "600");
+}
+
+function partnerCors(req: Request, res: Response, next: NextFunction) {
+  if (!isPartnerRequest(req)) return next();
+  applyPartnerCorsHeaders(req, res);
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
+  next();
+}
+
 function applyStorefrontCorsHeaders(req: Request, res: Response): void {
   const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
   const allowList = parseStorefrontAllowedOrigins();
@@ -222,6 +279,18 @@ function csrfProtection(req: Request, res: Response, next: NextFunction) {
   }
   if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/v1/') || req.path.startsWith('/api/auth/magic/') || req.path.startsWith('/v1/')) {
     return next();
+  }
+  // Task #558 — Partner-portalen kjører cross-origin fra egen subdomene
+  // (f.eks. `partner.vitapura.no`). Når Origin er på allow-listen for
+  // partner-CORS er den eksplisitt betrodd, og credentials beskyttes av
+  // den isolerte partner-cookien (ikke admin-cookien). Da hopper vi
+  // over den samme-opprinnelses-CSRF-sjekken som ville blokkert legitime
+  // POST-er fra partner-domenet.
+  if (isPartnerRequest(req)) {
+    const origin = req.headers.origin;
+    if (typeof origin === "string" && parsePartnerAllowedOrigins().includes(origin)) {
+      return next();
+    }
   }
   const origin = req.headers.origin;
   const host = req.headers.host;
@@ -315,11 +384,19 @@ export async function registerRoutes(
 ): Promise<Server> {
 
   setupAuth(app);
+  // Task #558 — Isolert partner-sesjon (egen cookie + Domain-attributt)
+  // må monteres FØR partner-rutene registreres. `setupAuth` har allerede
+  // hoppet over `/api/partner` i admin-sesjons-middlewaren, så
+  // `req.session` på partner-endepunktene er nå utelukkende denne.
+  setupPartnerPortalSession(app);
   // Task #539 — CORS for storefront-kontrakten må monteres FØR
   // csrfProtection slik at OPTIONS-preflighten avsluttes (204) før den
   // når noen ruter, og slik at JSON-POST fra fronten ikke blokkeres på
   // origin-mismatch.
   app.use(storefrontCors);
+  // Task #558 — Tilsvarende: partner-portalen kjører cross-origin fra
+  // egen subdomene og trenger CORS-headere før csrfProtection.
+  app.use(partnerCors);
   app.use(csrfProtection);
 
   await ensureUsersFrontIdColumn();

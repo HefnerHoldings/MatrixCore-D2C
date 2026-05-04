@@ -16,7 +16,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
   const { data: pages = [], isLoading } = useQuery<CampaignPage[]>({
     queryKey: ["partner-campaign-pages"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/campaign-pages");
+      const res = await fetch("/api/partner/campaign-pages", { credentials: "include" });
       if (!res.ok) return [];
       return res.json();
     },

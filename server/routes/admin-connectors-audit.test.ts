@@ -357,3 +357,102 @@ describe("admin-connectors vault-status og per-rad migrering (Task #506)", { ski
     }
   });
 });
+
+// =====================================================================
+// Task #521 — GET /api/admin/connectors/:id/audit-log returnerer
+// paginert tidslinje (50 rader pr. side) som UI-en bruker for å vise
+// hvem som migrerte hemmeligheter og når.
+// =====================================================================
+describe("admin-connectors GET /:id/audit-log paginert (Task #521)", { skip: SKIP }, () => {
+  let installedId = "";
+
+  before(async () => {
+    delete process.env.CONNECTOR_MASTER_KEY;
+    if (process.env.NODE_ENV === "production") process.env.NODE_ENV = "test";
+    _resetCachedKeyForTests();
+    clearRegistryForTests();
+    registerConnector({
+      kind: "data",
+      provider: "audit-log-pagination-stub",
+      displayName: "Audit-log-pagination-stub",
+      description: "Stub for pagination-test",
+      requiredConfigFields: [
+        { key: "endpoint", label: "Endpoint", type: "text", required: true },
+      ],
+      supportsWebhooks: false,
+      supportsTest: false,
+      async testConnection() { return { ok: true }; },
+    });
+    const [row] = await db.insert(connectorsInstalled).values({
+      kind: "data",
+      provider: "audit-log-pagination-stub",
+      displayName: "Audit-log-pagination-installasjon",
+      status: "inactive",
+      config: {},
+    }).returning();
+    installedId = row.id;
+  });
+
+  after(async () => {
+    if (!installedId) return;
+    await db.delete(connectorAuditLog).where(eq(connectorAuditLog.connectorId, installedId));
+    await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, installedId));
+  });
+
+  it("returnerer maks 50 pr. side, riktig hasMore/total og blar med ?page=", async () => {
+    // Sett opp 60 audit-rader så vi får 2 sider. Vi bruker spread av
+    // sekunder slik at desc(createdAt)-sorteringen er deterministisk.
+    const baseTime = Date.now() - 60 * 60 * 1000;
+    const rows = Array.from({ length: 60 }, (_, i) => ({
+      connectorId: installedId,
+      action: "secrets_migrated" as const,
+      actorUserId: `actor-${i.toString().padStart(2, "0")}`,
+      details: { migrated: i },
+      createdAt: new Date(baseTime + i * 1000),
+    }));
+    await db.insert(connectorAuditLog).values(rows);
+
+    const app = makeApp();
+
+    // Side 1: 50 rader, hasMore=true, total=60
+    const r1 = await getJson(app, `/api/admin/connectors/${installedId}/audit-log`);
+    assert.equal(r1.status, 200);
+    const body1 = r1.body as { items: Array<{ id: string; actorUserId: string | null; action: string }>; page: number; pageSize: number; hasMore: boolean; total: number };
+    assert.equal(body1.page, 1);
+    assert.equal(body1.pageSize, 50);
+    assert.equal(body1.total, 60);
+    assert.equal(body1.hasMore, true);
+    assert.equal(body1.items.length, 50);
+    // Den nyeste skal komme først (desc createdAt) → actor-59.
+    assert.equal(body1.items[0].actorUserId, "actor-59");
+    assert.equal(body1.items[0].action, "secrets_migrated");
+
+    // Side 2: 10 rader, hasMore=false
+    const r2 = await getJson(app, `/api/admin/connectors/${installedId}/audit-log?page=2`);
+    assert.equal(r2.status, 200);
+    const body2 = r2.body as { items: Array<{ id: string; actorUserId: string | null }>; page: number; hasMore: boolean; total: number };
+    assert.equal(body2.page, 2);
+    assert.equal(body2.total, 60);
+    assert.equal(body2.hasMore, false);
+    assert.equal(body2.items.length, 10);
+    // På side 2 skal de 10 eldste komme — først actor-09, deretter ned til actor-00.
+    assert.equal(body2.items[0].actorUserId, "actor-09");
+    assert.equal(body2.items[body2.items.length - 1].actorUserId, "actor-00");
+
+    // Side 3: tom side
+    const r3 = await getJson(app, `/api/admin/connectors/${installedId}/audit-log?page=3`);
+    assert.equal(r3.status, 200);
+    const body3 = r3.body as { items: unknown[]; hasMore: boolean; total: number };
+    assert.equal(body3.items.length, 0);
+    assert.equal(body3.hasMore, false);
+    assert.equal(body3.total, 60);
+  });
+
+  it("ugyldig ?page= kollapser til side 1 (defensiv parsing)", async () => {
+    const app = makeApp();
+    const res = await getJson(app, `/api/admin/connectors/${installedId}/audit-log?page=abc`);
+    assert.equal(res.status, 200);
+    const body = res.body as { page: number };
+    assert.equal(body.page, 1);
+  });
+});

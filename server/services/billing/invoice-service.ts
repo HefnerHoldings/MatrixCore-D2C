@@ -274,6 +274,21 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
   let pdfPath = "";
   let voided = false;
   try {
+    // Task #895 — last valuta-kurser så PDF-en kan vise kundens
+    // visningsvaluta som referanse ved siden av NOK-summen. Best-effort:
+    // ved feil renderes PDF-en kun med NOK (regnskapsvaluta).
+    let displayRates: import("@shared/lib/money").RatesTable | undefined;
+    const orderDisplayCurrency = ctx.order.displayCurrency ?? null;
+    if (orderDisplayCurrency && orderDisplayCurrency !== (invoiceRow.currency || "NOK")) {
+      try {
+        const { listLatestRates } = await import("../../storage/i18n");
+        const { buildRatesTable } = await import("@shared/lib/money");
+        displayRates = buildRatesTable(await listLatestRates());
+      } catch (rateErr) {
+        logger.warn(TAG, "Failed to load currency rates for invoice PDF — falling back to NOK only", { error: String(rateErr) });
+      }
+    }
+
     const pdf = await generateInvoicePdf({
       invoice: invoiceRow,
       invoiceNumber: seq.number,
@@ -305,6 +320,8 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
       ossScheme: vatCtx.ossScheme,
       vatTreatment: vatCtx.vatTreatment,
       dueDays,
+      displayCurrency: orderDisplayCurrency,
+      rates: displayRates,
     });
     const archived = await archiveInvoicePdf({
       invoiceId: invoiceRow.id,

@@ -221,6 +221,7 @@ function RequestForm({
   const createMutation = useMutation({
     mutationFn: async () => {
       const res = await fetch("/api/partner/portal/variant-requests", {
+        credentials: "include",
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ campaignId, description }),
@@ -295,7 +296,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
   }>({
     queryKey: ["partner-creative-assets"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/creative-assets");
+      const res = await fetch("/api/partner/portal/creative-assets", { credentials: "include" });
       if (!res.ok) throw new Error("Feil ved henting av assets");
       return res.json();
     },
@@ -304,7 +305,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
   const { data: requests = [], isLoading: loadingRequests } = useQuery<VariantRequest[]>({
     queryKey: ["partner-variant-requests"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/variant-requests");
+      const res = await fetch("/api/partner/portal/variant-requests", { credentials: "include" });
       if (!res.ok) throw new Error("Feil ved henting av forespørsler");
       return res.json();
     },

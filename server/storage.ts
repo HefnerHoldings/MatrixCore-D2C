@@ -448,6 +448,8 @@ export class DatabaseStorage implements IStorage {
   addProductImage = storefront.addProductImage;
   setPrimaryProductImage = storefront.setPrimaryProductImage;
   deleteProductImage = storefront.deleteProductImage;
+  // Task #898 — drag-and-drop reorder av produktbilder.
+  reorderProductImages = storefront.reorderProductImages;
 }
 
 export const storage = new DatabaseStorage();

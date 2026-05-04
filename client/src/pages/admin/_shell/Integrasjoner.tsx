@@ -80,6 +80,41 @@ interface MigrationReport {
 
 interface SecretSummary { key: string; lastRotatedAt: string; preview: string; }
 
+// Task #521 — paginert audit-tidslinje pr. connector. Brukes av
+// "Historikk"-drawer på Integrasjoner-listen.
+interface AuditLogEntry {
+  id: string;
+  connectorId: string | null;
+  action: string;
+  actorUserId: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+interface AuditLogPage {
+  items: AuditLogEntry[];
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  total: number;
+}
+
+const AUDIT_ACTION_LABEL: Record<string, string> = {
+  installed: "Installert",
+  updated: "Oppdatert",
+  uninstalled: "Avinstallert",
+  tested: "Test-tilkobling",
+  secret_set: "Hemmelighet satt",
+  secret_rotated: "Hemmelighet rotert",
+  secret_deleted: "Hemmelighet slettet",
+  mapping_created: "Mapping opprettet",
+  mapping_updated: "Mapping oppdatert",
+  mapping_deleted: "Mapping slettet",
+  webhook_received: "Webhook mottatt",
+  webhook_replayed: "Webhook spilt om",
+  webhook_dead_lettered: "Webhook dead-lettered",
+  secrets_migrated: "Hemmeligheter migrert",
+};
+
 interface WebhookMapping {
   id: string;
   connectorId: string;
@@ -384,6 +419,8 @@ function InstalledRow({ row, isSelected, onSelect, health, healthError }: {
   const qc = useQueryClient();
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
+  // Task #521 — åpner audit-tidslinjen for denne connectoren.
+  const [auditOpen, setAuditOpen] = useState(false);
 
   const migrateM = useMutation({
     mutationFn: () => api<{ ok: boolean; report?: MigrationReport; error?: string }>(
@@ -498,6 +535,21 @@ function InstalledRow({ row, isSelected, onSelect, health, healthError }: {
           error={healthError}
         />
 
+        {/* Task #521 — åpner historikk-drawer som viser alle audit-rader
+            (installert/oppdatert/secrets_migrated/…) for denne connectoren.
+            Lar admin se hvem som migrerte hemmeligheter og når. */}
+        <button
+          type="button"
+          data-testid={`button-audit-log-${row.id}`}
+          onClick={(e) => { e.stopPropagation(); setAuditOpen(true); }}
+          title="Vis audit-tidslinje (hvem gjorde hva og når)"
+          style={{
+            padding: "4px 10px", borderRadius: 4, fontSize: 12,
+            border: "1px solid #2d4a5e", background: "#0a1218", color: "#cde3ee",
+            cursor: "pointer",
+          }}
+        >Historikk</button>
+
         <StatusPill tone={row.status === "active" ? "ok" : row.status === "error" ? "crit" : "warn"}>
           {row.status}
         </StatusPill>
@@ -515,6 +567,209 @@ function InstalledRow({ row, isSelected, onSelect, health, healthError }: {
             color: feedback.ok ? "#7be07b" : "#ef9c9c",
           }}
         >{feedback.ok ? "✓" : "✗"} {feedback.text}</div>
+      ) : null}
+
+      {auditOpen ? (
+        <AuditLogDrawer
+          connectorId={row.id}
+          connectorLabel={row.displayName ?? row.provider}
+          onClose={() => setAuditOpen(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------
+// Task #521 — AuditLogDrawer: viser audit-tidslinjen for én connector i
+// en modal-overlay. Henter fra GET /api/admin/connectors/:id/audit-log
+// (50 rader pr. side) og lar admin bla mellom sider. Brukes f.eks. for
+// å se hvem som migrerte hemmeligheter og når, men viser alle livssyklus-
+// hendelser (installert, oppdatert, secret rotert, mapping endret, …).
+// ------------------------------------------------------------------
+function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
+  connectorId: string;
+  connectorLabel: string;
+  onClose: () => void;
+}) {
+  const [page, setPage] = useState(1);
+  const auditQ = useQuery<AuditLogPage>({
+    queryKey: [`/api/admin/connectors/${connectorId}/audit-log`, page],
+    queryFn: () => api(`/api/admin/connectors/${connectorId}/audit-log?page=${page}`),
+  });
+
+  const items = auditQ.data?.items ?? [];
+  const total = auditQ.data?.total ?? 0;
+  const pageSize = auditQ.data?.pageSize ?? 50;
+  const hasMore = auditQ.data?.hasMore ?? false;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const showFrom = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const showTo = total === 0 ? 0 : Math.min(page * pageSize, (page - 1) * pageSize + items.length);
+
+  return (
+    <div
+      data-testid={`drawer-audit-log-${connectorId}`}
+      onClick={onClose}
+      style={{
+        position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)",
+        display: "flex", alignItems: "stretch", justifyContent: "flex-end",
+        zIndex: 1000,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "#0e1620", borderLeft: "1px solid #2d4a5e",
+          width: "min(640px, 100%)", height: "100%", display: "flex",
+          flexDirection: "column", color: "#cde3ee",
+        }}
+      >
+        {/* Header */}
+        <div style={{
+          display: "flex", justifyContent: "space-between", alignItems: "flex-start",
+          padding: "14px 18px", borderBottom: "1px solid #1f2d3d",
+        }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 14 }}>Historikk</h3>
+            <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>
+              {connectorLabel}
+            </div>
+            <div data-testid={`text-audit-summary-${connectorId}`} style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>
+              {total === 0
+                ? "Ingen audit-hendelser ennå"
+                : `Viser ${showFrom}–${showTo} av ${total}`}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid={`button-close-audit-log-${connectorId}`}
+            onClick={onClose}
+            style={{
+              padding: "4px 10px", border: "1px solid #2d4a5e", background: "#0a1218",
+              color: "#cde3ee", borderRadius: 3, fontSize: 12, cursor: "pointer",
+            }}
+          >Lukk</button>
+        </div>
+
+        {/* Body */}
+        <div style={{ flex: 1, overflow: "auto", padding: "12px 18px" }}>
+          {auditQ.isLoading ? <LoadingPanel label="Laster historikk…" /> : null}
+          {auditQ.isError ? <ErrorBanner detail="Kunne ikke laste audit-loggen." /> : null}
+
+          {!auditQ.isLoading && items.length === 0 ? (
+            <div data-testid={`text-audit-empty-${connectorId}`} style={{ opacity: 0.6, padding: 12, textAlign: "center" }}>
+              Ingen hendelser registrert for denne connectoren.
+            </div>
+          ) : null}
+
+          <div style={{ display: "grid", gap: 10 }}>
+            {items.map((entry) => (
+              <AuditLogRow key={entry.id} entry={entry} />
+            ))}
+          </div>
+        </div>
+
+        {/* Footer / paginering */}
+        {total > pageSize ? (
+          <div style={{
+            display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8,
+            padding: "10px 18px", borderTop: "1px solid #1f2d3d",
+          }}>
+            <button
+              type="button"
+              data-testid={`button-audit-prev-${connectorId}`}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page <= 1 || auditQ.isLoading}
+              style={{
+                padding: "6px 12px", border: "1px solid #2d4a5e",
+                background: page <= 1 ? "#0a1218" : "#143047", color: "#cde3ee",
+                borderRadius: 4, fontSize: 12,
+                cursor: page <= 1 ? "not-allowed" : "pointer",
+                opacity: page <= 1 ? 0.5 : 1,
+              }}
+            >← Forrige</button>
+            <span data-testid={`text-audit-page-${connectorId}`} style={{ fontSize: 12, opacity: 0.75 }}>
+              Side {page} av {totalPages}
+            </span>
+            <button
+              type="button"
+              data-testid={`button-audit-next-${connectorId}`}
+              onClick={() => setPage((p) => p + 1)}
+              disabled={!hasMore || auditQ.isLoading}
+              style={{
+                padding: "6px 12px", border: "1px solid #2d4a5e",
+                background: !hasMore ? "#0a1218" : "#143047", color: "#cde3ee",
+                borderRadius: 4, fontSize: 12,
+                cursor: !hasMore ? "not-allowed" : "pointer",
+                opacity: !hasMore ? 0.5 : 1,
+              }}
+            >Neste →</button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// Én rad i audit-tidslinjen. Viser hva som skjedde, hvem som gjorde det,
+// når — og en utvidbar JSON-blokk med (sanitisert) details fra serveren.
+function AuditLogRow({ entry }: { entry: AuditLogEntry }) {
+  const [expanded, setExpanded] = useState(false);
+  const label = AUDIT_ACTION_LABEL[entry.action] ?? entry.action;
+  const hasDetails = entry.details && Object.keys(entry.details).length > 0;
+  const when = new Date(entry.createdAt);
+  const whenText = isNaN(when.getTime())
+    ? entry.createdAt
+    : when.toLocaleString("nb-NO");
+  return (
+    <div
+      data-testid={`row-audit-${entry.id}`}
+      style={{
+        background: "#0a1218", border: "1px solid #1f2d3d", borderRadius: 4,
+        padding: "10px 12px", display: "grid", gap: 6,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
+        <div>
+          <strong data-testid={`text-audit-action-${entry.id}`} style={{ fontSize: 13 }}>{label}</strong>
+          <span style={{ marginLeft: 8, fontSize: 11, opacity: 0.55 }}>
+            <code>{entry.action}</code>
+          </span>
+        </div>
+        <span data-testid={`text-audit-when-${entry.id}`} style={{ fontSize: 11, opacity: 0.7, whiteSpace: "nowrap" }}>
+          {whenText}
+        </span>
+      </div>
+      <div style={{ fontSize: 12, opacity: 0.85 }}>
+        Av:{" "}
+        <code data-testid={`text-audit-actor-${entry.id}`}>
+          {entry.actorUserId ?? "system"}
+        </code>
+      </div>
+      {hasDetails ? (
+        <>
+          <button
+            type="button"
+            data-testid={`button-audit-toggle-${entry.id}`}
+            onClick={() => setExpanded((v) => !v)}
+            style={{
+              alignSelf: "flex-start", padding: "2px 8px", fontSize: 11,
+              border: "1px solid #2d4a5e", background: "#0e1620", color: "#cde3ee",
+              borderRadius: 3, cursor: "pointer",
+            }}
+          >{expanded ? "Skjul detaljer" : "Vis detaljer"}</button>
+          {expanded ? (
+            <pre
+              data-testid={`pre-audit-details-${entry.id}`}
+              style={{
+                margin: 0, padding: 8, background: "#0a1218",
+                border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 3,
+                fontSize: 11, whiteSpace: "pre-wrap", maxHeight: 240,
+                overflow: "auto", fontFamily: "monospace",
+              }}
+            >{formatJson(entry.details)}</pre>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

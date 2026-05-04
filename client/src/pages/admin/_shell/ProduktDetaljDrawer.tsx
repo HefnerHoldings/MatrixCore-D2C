@@ -1,5 +1,6 @@
 import { useEscClose, StatusPill, Sparkline } from "./_shell";
 import { getProduktDrawerData } from "./drawerData";
+import { ProductImagesPanel } from "@/components/admin/ProductImagesPanel";
 
 function FadedParent() {
   return (
@@ -43,6 +44,7 @@ const standardRecord: ProduktRecord = {
 function fullSideUrl(r: ProduktRecord) {
   return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/ProduktDetalj?id=${encodeURIComponent(r.sku)}`;
 }
+
 
 export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: ProduktRecord }) {
   useEscClose(onClose);
@@ -100,16 +102,25 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           </div>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Bilder · {data.bilder.length}</div>
-            <div className="grid grid-cols-4 gap-2">
-              {data.bilder.map((g, i) => (
-                <div
-                  key={i}
-                  className={`aspect-square rounded-md border border-slate-200 bg-gradient-to-br ${g}`}
-                  data-testid={`img-produkt-${i}`}
-                />
-              ))}
-            </div>
+            {/* Task #898 — ekte produktbilder med dra-og-slipp-rekkefølge.
+                Faller tilbake til mockup-gradienter når vi ikke har en
+                ekte produkt-id (f.eks. preview-route uten data). */}
+            {/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r.id) ? (
+              <ProductImagesPanel productId={r.id} />
+            ) : (
+              <>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Bilder · {data.bilder.length}</div>
+                <div className="grid grid-cols-4 gap-2">
+                  {data.bilder.map((g, i) => (
+                    <div
+                      key={i}
+                      className={`aspect-square rounded-md border border-slate-200 bg-gradient-to-br ${g}`}
+                      data-testid={`img-produkt-${i}`}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
           </section>
 
           <section>

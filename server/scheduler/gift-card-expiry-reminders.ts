@@ -1,0 +1,230 @@
+// Task #848 — Påminnelses-jobb som sender e-post til gavekort-mottakere
+// 30 og 7 dager før kortet utløper. Sikrer at kunder får sjansen til å
+// bruke gjenværende saldo før utløp i stedet for å bli overrasket.
+//
+// Idempotens: vi sporer hvilke terskler som er sendt direkte i kortets
+// `metadata.expiryReminders`-objekt (eks: { "30d": "2026-01-01T..." }).
+// På denne måten unngår vi en ekstra tabell og sikrer at hvert kort kun
+// får én epost per terskel uavhengig av hvor mange ganger jobben kjører.
+//
+// Kun kort med `status='active'`, `expiresAt` satt og en gjenværende
+// saldo > 0 får påminnelse. Mottaker hentes fra `recipientEmail`, eller
+// fra koblet kunde (`customerId → customers.email`) som fallback.
+// Avsender resolve-es per-front i `sendGiftCardExpiryReminderEmail` slik
+// at hver tenant får sin egen branding.
+
+import { and, eq, gt, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { db } from "../db";
+import { logger } from "../logger";
+import { giftCards, customers, type GiftCard } from "@shared/schema";
+import { ensureGiftCardBalanceTables } from "../services/gift-card-balance-ensure";
+import { sendGiftCardExpiryReminderEmail } from "../services/gift-card-email";
+import { maskCode } from "../services/gift-card-balance-service";
+
+const TAG = "GiftCardExpiryReminders";
+const BATCH = 200;
+const THRESHOLDS: Array<7 | 30> = [30, 7];
+
+export interface ExpiryReminderResult {
+  scanned: number;
+  sent: number;
+  skipped: number;
+  failed: number;
+}
+
+// Sender-funksjon — injiserbar slik at tester kan stubbe ut Resend-kallet
+// uten å gjøre seg avhengige av en levende konnektor. Default-implementasjonen
+// (brukt av scheduleren i prod) delegerer til `sendGiftCardExpiryReminderEmail`.
+export type ExpiryReminderSender = (args: {
+  card: GiftCard;
+  recipientEmail: string;
+  thresholdDays: 7 | 30;
+}) => Promise<{ messageId: string | null }>;
+
+export interface ProcessOptions {
+  sender?: ExpiryReminderSender;
+}
+
+function markerKey(threshold: 7 | 30): string {
+  return `${threshold}d`;
+}
+
+// Henter mottaker-epost: foretrekker `recipientEmail` på kortet, faller
+// tilbake til `customers.email` via `customerId` hvis den finnes.
+async function resolveRecipientEmail(card: GiftCard): Promise<string | null> {
+  if (card.recipientEmail && card.recipientEmail.trim().length > 0) {
+    return card.recipientEmail.trim();
+  }
+  if (!card.customerId) return null;
+  try {
+    const [row] = await db
+      .select({ email: customers.email })
+      .from(customers)
+      .where(eq(customers.id, card.customerId))
+      .limit(1);
+    const email = row?.email?.trim() ?? null;
+    return email && email.length > 0 ? email : null;
+  } catch (err) {
+    logger.warn(TAG, "kunde-oppslag feilet", {
+      err: err instanceof Error ? err.message : String(err),
+      cardId: card.id,
+    });
+    return null;
+  }
+}
+
+// Sjekker om kortet allerede har en markør for denne terskelen i
+// `metadata.expiryReminders`. Tåler at metadata er null/tomt/feil-formet.
+function hasMarker(card: GiftCard, threshold: 7 | 30): boolean {
+  const meta = (card.metadata as Record<string, unknown> | null) ?? {};
+  const reminders = meta?.expiryReminders;
+  if (!reminders || typeof reminders !== "object") return false;
+  return Object.prototype.hasOwnProperty.call(reminders, markerKey(threshold));
+}
+
+// Skriver markøren atomisk via JSONB-merge slik at vi aldri overskriver
+// andre nøkler i `metadata`. Kjøres KUN etter vellykket sending — slik
+// at en feilet leveranse blir prøvd på nytt ved neste daglige pass.
+async function writeMarker(cardId: string, threshold: 7 | 30, now: Date): Promise<void> {
+  const key = markerKey(threshold);
+  const iso = now.toISOString();
+  await db.execute(sql`
+    UPDATE gift_cards
+    SET metadata = jsonb_set(
+          COALESCE(metadata, '{}'::jsonb),
+          '{expiryReminders}',
+          COALESCE(metadata->'expiryReminders', '{}'::jsonb)
+            || jsonb_build_object(${key}::text, ${iso}::text),
+          true
+        ),
+        updated_at = NOW()
+    WHERE id = ${cardId}
+  `);
+}
+
+async function processThreshold(
+  threshold: 7 | 30,
+  now: Date,
+  sender: ExpiryReminderSender,
+): Promise<{ scanned: number; sent: number; skipped: number; failed: number }> {
+  // Vinduet er [now + threshold, now + threshold + 1 døgn). Et 24-timers
+  // sveip-vindu sammen med daglig skedulering sikrer at hvert kort får
+  // nøyaktig én sjanse til å bli plukket opp per terskel — uten å miste
+  // kort hvis jobben ble overhoppet noen timer for sent.
+  const windowStart = new Date(now.getTime() + threshold * 86400_000);
+  const windowEnd = new Date(windowStart.getTime() + 86400_000);
+
+  let candidates: GiftCard[];
+  try {
+    candidates = await db
+      .select()
+      .from(giftCards)
+      .where(
+        and(
+          eq(giftCards.status, "active"),
+          isNotNull(giftCards.expiresAt),
+          gte(giftCards.expiresAt, windowStart),
+          lt(giftCards.expiresAt, windowEnd),
+          gt(giftCards.currentBalanceOre, 0),
+        ),
+      )
+      .limit(BATCH);
+  } catch (err) {
+    logger.warn(TAG, `kort-spørring feilet (${threshold}d)`, {
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return { scanned: 0, sent: 0, skipped: 0, failed: 0 };
+  }
+
+  if (candidates.length === 0) {
+    return { scanned: 0, sent: 0, skipped: 0, failed: 0 };
+  }
+
+  let sent = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const card of candidates) {
+    if (hasMarker(card, threshold)) {
+      skipped++;
+      continue;
+    }
+    const email = await resolveRecipientEmail(card);
+    if (!email) {
+      // Ingen mottaker-epost = ingenting å sende. Marker uansett slik at
+      // vi ikke skanner dette kortet på nytt hver dag.
+      try {
+        await writeMarker(card.id, threshold, now);
+      } catch {
+        // ignore — neste pass prøver igjen
+      }
+      skipped++;
+      continue;
+    }
+
+    try {
+      await sender({
+        card,
+        recipientEmail: email,
+        thresholdDays: threshold,
+      });
+      // KUN ved vellykket sending markerer vi terskelen som sendt slik
+      // at en midlertidig Resend-feil ikke "brenner" varselet.
+      try {
+        await writeMarker(card.id, threshold, now);
+        sent++;
+      } catch (err) {
+        logger.warn(TAG, "marker-skriving feilet etter vellykket sending", {
+          err: err instanceof Error ? err.message : String(err),
+          cardId: card.id,
+          threshold,
+        });
+        // Tell som sent — eposten gikk ut. Faren er at neste pass
+        // sender en duplikat hvis markøren ikke ble persistert; det
+        // er mindre ille enn å miste varselet helt.
+        sent++;
+      }
+    } catch (err) {
+      logger.warn(TAG, `påminnelses-epost feilet for kort ${maskCode(card.code)}`, {
+        err: err instanceof Error ? err.message : String(err),
+        cardId: card.id,
+        threshold,
+      });
+      failed++;
+    }
+  }
+
+  return { scanned: candidates.length, sent, skipped, failed };
+}
+
+export async function processGiftCardExpiryReminders(
+  now: Date = new Date(),
+  options: ProcessOptions = {},
+): Promise<ExpiryReminderResult> {
+  try {
+    await ensureGiftCardBalanceTables();
+  } catch (err) {
+    logger.warn(TAG, "ensureGiftCardBalanceTables feilet", {
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return { scanned: 0, sent: 0, skipped: 0, failed: 0 };
+  }
+
+  const sender: ExpiryReminderSender = options.sender ?? sendGiftCardExpiryReminderEmail;
+  const totals: ExpiryReminderResult = { scanned: 0, sent: 0, skipped: 0, failed: 0 };
+  for (const threshold of THRESHOLDS) {
+    const r = await processThreshold(threshold, now, sender);
+    totals.scanned += r.scanned;
+    totals.sent += r.sent;
+    totals.skipped += r.skipped;
+    totals.failed += r.failed;
+  }
+
+  if (totals.scanned > 0 || totals.sent > 0 || totals.failed > 0) {
+    logger.info(
+      TAG,
+      `Expiry reminders: scanned=${totals.scanned} sent=${totals.sent} skipped=${totals.skipped} failed=${totals.failed}`,
+    );
+  }
+  return totals;
+}

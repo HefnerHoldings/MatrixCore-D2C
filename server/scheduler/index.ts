@@ -251,6 +251,29 @@ async function runQuickTasks(): Promise<void> {
 
 let lastHourlyRun = 0;
 let lastAiPulseRunDate: string | null = null;
+let lastEcbRateRefresh = 0;
+
+// Task #883 — frisker opp ECB-kurser flere ganger per dag (~hver 4. time)
+// så fronten ikke viser opptil 24t gamle kurser. Egen intern guard slik at
+// hourly-tick'en kan kalle dette uten å hammer ECB-feeden hver time, og
+// `ensureFreshEcbRates` har sin egen pull-on-demand-logikk som er trygg å
+// kalle samtidig fra request-handlere.
+async function processEcbRateRefresh(): Promise<void> {
+  const now = Date.now();
+  const FOUR_HOURS = 4 * 60 * 60 * 1000;
+  if (now - lastEcbRateRefresh < FOUR_HOURS) return;
+  try {
+    const { ensureFreshEcbRates } = await import("../services/currency-service");
+    // wait=true her slik at vi får en faktisk sync per ~4t-tick selv om
+    // /locales-endepunktet allerede har trigget en bakgrunns-sync. Hvis
+    // kursene allerede er ferske returnerer funksjonen "fresh" raskt.
+    const status = await ensureFreshEcbRates(FOUR_HOURS, { wait: true });
+    lastEcbRateRefresh = now;
+    logger.info("EcbRateRefresh", `Hourly tick: ${status}`);
+  } catch (err: unknown) {
+    logger.warn("EcbRateRefresh", "Refresh feilet", { error: err instanceof Error ? err.message : String(err) });
+  }
+}
 
 // Task #636 — pre-warm AI-pulse ~05:00 Europe/Oslo per aktiv front.
 // Vi sjekker hver hourly-tick om vi er i 05:xx-vinduet i Oslo og at vi
@@ -320,9 +343,10 @@ async function runHourlyTasks(): Promise<void> {
       pollAllShipmentTracking(),
       runAiPulsePrewarm(),
       processDailyNightReport(),
+      processEcbRateRefresh(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -374,7 +398,14 @@ async function runDailyTasks(): Promise<void> {
     // Task #885 — varsler support proaktivt når en negativ-svar-sak
     // (support_followup) går over 7-dagers-SLA. Idempotent per kø-rad.
     const { processSupportFollowupSlaAlerts } = await import("./support-followup-sla-alerts");
-    // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
+    // Task #848 — påminnelser 30 og 7 dager før gavekort utløper.
+    // Idempotent per (kort, terskel) via metadata.expiryReminders-markør.
+    const { processGiftCardExpiryReminders } = await import("./gift-card-expiry-reminders");
+    // Task #821/#883 — ECB-kursoppdatering. Hovedkadensen ligger nå i
+    // `runHourlyTasks` (`processEcbRateRefresh`) som fyrer hver ~4. time
+    // — dette daglige kallet er kun en safety-net som dekker tilfeller
+    // der hourly har vært nede en hel dag. Idempotent via UNIQUE
+    // (base, quote, effective_date), så det er trygt å kjøre i tillegg.
     const { syncEcbRates } = await import("../services/currency-service");
     // Task #847 — nattlig auto-utløp av gavekort. `markExpiredGiftCards`
     // kjøres ellers først når liability-rapporten åpnes; denne nattlige
@@ -422,6 +453,7 @@ async function runDailyTasks(): Promise<void> {
       processVitaPuraSurveyTrigger(),
       processVitaPuraSurveyReminders(),
       processSupportFollowupSlaAlerts(),
+      processGiftCardExpiryReminders(),
       syncEcbRates(),
       expireGiftCardsTask,
       incomeForecastTask,
@@ -453,6 +485,7 @@ async function runDailyTasks(): Promise<void> {
       "VitaPuraSurveyTrigger",
       "VitaPuraSurveyReminder",
       "SupportFollowupSlaAlerts",
+      "GiftCardExpiryReminders",
       "EcbRateSync",
       "GiftCardExpiry",
       "IncomeForecast",

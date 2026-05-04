@@ -1,15 +1,18 @@
 // Task #821 — ECB-kursoppdatering.
 //
-// Kjøres daglig av scheduler (`runDailyTasks`). Henter `eurofxref-daily.xml`
-// fra ECB, plukker ut kvotene vi støtter (NOK, SEK, DKK, USD; EUR er base
-// som per definisjon = 1.0), og skriver til `currency_rates` med
-// `source = 'ecb'`. Tabellen har UNIQUE (base, quote, effective_date) så
-// re-kjøringer samme dag er idempotente.
+// Kjøres flere ganger om dagen via scheduler (Task #883: ~hver 4. time
+// fra `runHourlyTasks`) og kan også triggeres pull-on-demand fra
+// storefront-locales-endepunktet når DB-kursene er > 4t gamle. Henter
+// `eurofxref-daily.xml` fra ECB, plukker ut kvotene vi støtter (NOK,
+// SEK, DKK, USD; EUR er base som per definisjon = 1.0), og skriver
+// til `currency_rates` med `source = 'ecb'`. Tabellen har UNIQUE
+// (base, quote, effective_date) så re-kjøringer samme dag er
+// idempotente — historikken vokser én rad per dag, ikke per sync.
 //
 // I tillegg lagrer vi inverse kvoter (NOK→EUR osv.) for at storefronten
 // raskt kan slå opp en hvilken som helst retning uten matrise-multiplikasjon.
 import { logger } from "../logger";
-import { upsertRate, ensureI18nColumns, hasManualOverride } from "../storage/i18n";
+import { upsertRate, ensureI18nColumns, hasManualOverride, getNewestRateFetchedAt } from "../storage/i18n";
 import { SUPPORTED_CURRENCIES, type SupportedCurrency } from "@shared/schema/i18n";
 
 const ECB_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
@@ -55,6 +58,74 @@ export async function fetchEcbRates(): Promise<EcbResult | null> {
     logger.warn(TAG, "Klarte ikke hente ECB-feed", { error: err instanceof Error ? err.message : String(err) });
     return null;
   }
+}
+
+// Task #883 — terskel for når kurser regnes som "gamle" og bør friskes
+// opp. ECB publiserer ~16:00 CET hverdager, så 4 timer gir oss en jevn
+// "alltid ferskere enn én ECB-syklus"-garanti uten å spamme feeden.
+export const ECB_RATE_FRESHNESS_MS = 4 * 60 * 60 * 1000;
+
+// In-flight refresh-promise + sist-fullført-tid. Beskytter mot at flere
+// samtidige `/locales`-kall trigger flere parallelle ECB-fetcher hvis
+// kursene tilfeldigvis blir "gamle" på et trafikk-spike. Modul-scope
+// state er trygt nok her — én Node-prosess per repl.
+let inFlightSync: Promise<SyncResult> | null = null;
+let lastSyncAttemptAt = 0;
+
+/**
+ * Trigger en ECB-sync hvis nyeste DB-kurs er eldre enn `maxAgeMs`.
+ * Throttle'r mot dobbel-trigging og er trygg å fyre fra request-handlere
+ * (returnerer raskt — selve henting + skriving skjer i bakgrunnen).
+ *
+ * Returnerer en kort status-verdi for testing/observability:
+ *   * `fresh`    — kursene er allerede ferske, ingenting trigget.
+ *   * `throttled`— vi prøvde nylig og venter på cooldown.
+ *   * `triggered`— en ny sync ble startet (fortsatt running når funksjonen returnerer).
+ *   * `pending`  — en sync som allerede løp ble joinet på.
+ */
+export async function ensureFreshEcbRates(
+  maxAgeMs: number = ECB_RATE_FRESHNESS_MS,
+  options: { wait?: boolean } = {},
+): Promise<"fresh" | "throttled" | "triggered" | "pending"> {
+  // Hvis en sync allerede løper kan vi enten vente eller returnere med
+  // én gang. `/locales`-endepunktet velger fire-and-forget for å holde
+  // responstiden lav.
+  if (inFlightSync) {
+    if (options.wait) await inFlightSync;
+    return "pending";
+  }
+
+  let newest: Date | null = null;
+  try {
+    newest = await getNewestRateFetchedAt();
+  } catch (err: unknown) {
+    logger.warn(TAG, "Klarte ikke lese nyeste fetched_at", { error: err instanceof Error ? err.message : String(err) });
+  }
+  const ageMs = newest ? Date.now() - newest.getTime() : Number.POSITIVE_INFINITY;
+  if (ageMs < maxAgeMs) return "fresh";
+
+  // Cooldown — hvis forrige forsøk var innenfor maxAgeMs, ikke prøv
+  // igjen. Beskytter mot ECB-utfall (vi spør ikke 500 ganger i timen
+  // hvis feeden er nede).
+  if (Date.now() - lastSyncAttemptAt < maxAgeMs) return "throttled";
+
+  inFlightSync = (async () => {
+    try {
+      return await syncEcbRates();
+    } finally {
+      lastSyncAttemptAt = Date.now();
+      inFlightSync = null;
+    }
+  })();
+
+  if (options.wait) await inFlightSync;
+  return "triggered";
+}
+
+// Test-only: tilbakestill modul-scope state mellom tester.
+export function _resetEcbRateRefreshStateForTests(): void {
+  inFlightSync = null;
+  lastSyncAttemptAt = 0;
 }
 
 export async function syncEcbRates(): Promise<SyncResult> {

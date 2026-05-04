@@ -76,7 +76,7 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
   const { data, isLoading, isFetching } = useQuery<{ campaigns: CampaignAnalysis[] }>({
     queryKey: ["partner-ai-analysis"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/ai-analysis");
+      const res = await fetch("/api/partner/portal/ai-analysis", { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
