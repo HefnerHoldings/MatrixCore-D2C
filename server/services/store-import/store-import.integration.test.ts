@@ -207,15 +207,21 @@ async function countOrders(): Promise<number> {
   return Number(rowsOf<{ n: number }>(r)[0]?.n ?? 0);
 }
 
-async function getProductByExternalId(externalId: string): Promise<{ name: string; description: string | null } | undefined> {
+async function getProductByExternalId(externalId: string): Promise<{ name: string; description: string | null; base_price: number | null } | undefined> {
   const r = await db.execute(sql`
-    SELECT name, description FROM products
+    SELECT name, description, base_price FROM products
     WHERE source_front_id = ${FRONT_ID}
       AND source_platform = 'woocommerce'
       AND source_id = ${externalId}
     LIMIT 1
   `);
-  return rowsOf<{ name: string; description: string | null }>(r)[0];
+  const row = rowsOf<{ name: string; description: string | null; base_price: number | string | null }>(r)[0];
+  if (!row) return undefined;
+  return {
+    name: row.name,
+    description: row.description,
+    base_price: row.base_price === null || row.base_price === undefined ? null : Number(row.base_price),
+  };
 }
 
 async function getCustomerByExternalId(externalId: string): Promise<{ email: string | null; first_name: string | null } | undefined> {
@@ -330,18 +336,23 @@ describe("Store-import re-import idempotens (Task #1091)", { skip: SKIP }, () =>
     assert.equal(await countProducts(), 5, "etter første kjøring skal vi ha 5 produkter");
     const before = await getProductByExternalId("103");
     assert.equal(before?.name, "Produkt C");
+    // Task #1098 — pris fra Woo skal persisteres direkte på produktet
+    // (i øre/minor units), slik at admin ser den uten å fylle inn manuelt.
+    assert.equal(before?.base_price, 30000, "Woo-pris skal være lagret som øre på første import");
 
-    // Andre kjøring: samme 5 id-er, men ett endret navn (upsertProductBySource
-    // skriver name/slug/description/status/dimensions — name er en tro
-    // proxy for "et felt har endret seg" som task-beskrivelsen kaller "pris").
+    // Andre kjøring: samme 5 id-er, men ett endret navn OG en ny pris.
+    // Verifiserer at både fritekst-felt og pris re-importeres (Task #1098).
     const second = first.map((p) =>
-      p.id === 103 ? { ...p, name: "Produkt C (oppdatert)" } : p,
+      p.id === 103
+        ? { ...p, name: "Produkt C (oppdatert)", price: "350.00" }
+        : p,
     );
     mock.products = second;
     await runImport({ products: true, customers: false, orders: false, categories: false });
     assert.equal(await countProducts(), 5, "andre kjøring skal IKKE lage duplikater");
     const after = await getProductByExternalId("103");
     assert.equal(after?.name, "Produkt C (oppdatert)", "endret felt skal være persistert");
+    assert.equal(after?.base_price, 35000, "endret pris skal være persistert på re-import");
   });
 
   it("re-import av kunder dedupes per source_front_id+source_platform+source_id", async () => {

@@ -636,6 +636,19 @@ function slugify(s: string, fallback: string): string {
   return base || fallback;
 }
 
+// Task #1098 — Plukk pris fra Woo-payload (`r.price`, "100.00") og konverter til
+// minor units (øre). Returnerer null hvis feltet mangler/er tomt eller ikke
+// kan parses som tall — vi vil aldri overskrive en eksisterende pris med 0
+// bare fordi kilden glemte å sende den.
+function parseMinorPrice(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim();
+  if (s === "") return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 100);
+}
+
 async function upsertProductFromWoo(r: Record<string, unknown>, frontId: string): Promise<void> {
   const externalId = String(r.id ?? "");
   if (!externalId) throw new Error("produkt mangler id");
@@ -649,9 +662,17 @@ async function upsertProductFromWoo(r: Record<string, unknown>, frontId: string)
   const lengthCm = dim.length ? Number(dim.length) || null : null;
   const widthCm = dim.width ? Number(dim.width) || null : null;
   const heightCm = dim.height ? Number(dim.height) || null : null;
+  // Task #1098 — Woo eksponerer `price` som streng (decimal i butikkens
+  // valuta). Faller tilbake på `regular_price` hvis `price` er tomt (typisk
+  // ved variabel-produkter uten effektiv pris).
+  const basePrice = parseMinorPrice(r.price) ?? parseMinorPrice(r.regular_price);
+  // Woo-produktet bærer ingen valutakode — den ligger i butikk-konfigen.
+  // Vi lagrer null her; UI kan defaultes til NOK på visningstidspunkt.
+  const currency: string | null = null;
   await upsertProductBySource("woocommerce", externalId, frontId, {
     name, slug, description, status,
     weightGrams, lengthCm, widthCm, heightCm,
+    basePrice, currency,
   });
 }
 
@@ -662,9 +683,17 @@ async function upsertProductFromShopify(r: Record<string, unknown>, frontId: str
   const handle = typeof r.handle === "string" && r.handle ? r.handle : slugify(name, `shopify-${externalId}`);
   const status = r.status === "active" ? "active" : "inactive";
   const description = typeof r.body_html === "string" ? r.body_html : null;
+  // Task #1098 — Shopify legger pris på første variant (decimal-streng).
+  // Vi tar første variant som "base price" — det er hva storefront-en viser
+  // som default. Currency på variant er ikke alltid satt; faller tilbake
+  // på null (UI defaultes til NOK på visningstidspunkt).
+  const variants = Array.isArray(r.variants) ? (r.variants as Array<Record<string, unknown>>) : [];
+  const firstVariant = variants[0] ?? {};
+  const basePrice = parseMinorPrice(firstVariant.price);
   await upsertProductBySource("shopify", externalId, frontId, {
     name, slug: handle, description, status,
     weightGrams: null, lengthCm: null, widthCm: null, heightCm: null,
+    basePrice, currency: null,
   });
 }
 
@@ -675,6 +704,7 @@ async function upsertProductBySource(
   data: {
     name: string; slug: string; description: string | null; status: string;
     weightGrams: number | null; lengthCm: number | null; widthCm: number | null; heightCm: number | null;
+    basePrice: number | null; currency: string | null;
   },
 ): Promise<void> {
   // Per-front lookup: to ulike fronter kan ha hver sin rad for samme
@@ -707,12 +737,19 @@ async function upsertProductBySource(
   }
 
   if (existingId) {
+    // Task #1098 — `base_price`/`currency` oppdateres kun når kilden faktisk
+    // sendte en verdi. COALESCE(${data.basePrice}, base_price) bevarer
+    // eksisterende pris dersom kilden plutselig slutter å sende den (f.eks.
+    // ved variabel-produkt uten effektiv pris). Re-import med en NY pris
+    // skal derimot oppdatere — derfor sender vi inn parametern direkte.
     await db.execute(sql`
       UPDATE products SET
         name = ${data.name},
         slug = ${slug},
         description = ${data.description},
         status = ${data.status},
+        base_price = COALESCE(${data.basePrice}, base_price),
+        currency = COALESCE(${data.currency}, currency),
         weight_grams = ${data.weightGrams},
         length_cm = ${data.lengthCm},
         width_cm = ${data.widthCm},
@@ -722,9 +759,12 @@ async function upsertProductBySource(
     `);
   } else {
     await db.execute(sql`
-      INSERT INTO products (name, slug, description, status, weight_grams, length_cm, width_cm, height_cm,
+      INSERT INTO products (name, slug, description, status,
+                            base_price, currency,
+                            weight_grams, length_cm, width_cm, height_cm,
                             source_platform, source_id, source_front_id)
       VALUES (${data.name}, ${slug}, ${data.description}, ${data.status},
+              ${data.basePrice}, ${data.currency},
               ${data.weightGrams}, ${data.lengthCm}, ${data.widthCm}, ${data.heightCm},
               ${platform}, ${externalId}, ${frontId})
     `);

@@ -23,6 +23,12 @@ export async function ensureStoreImportColumns(): Promise<void> {
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS source_platform TEXT`);
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS source_id TEXT`);
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS source_front_id VARCHAR`);
+  // Task #1098 — base_price (i øre / minor units) og currency lagres direkte
+  // på produktet slik at importerte priser fra Woo/Shopify vises i admin uten
+  // å tvinge frem en hel `product_economics`-rad ved import. Begge er
+  // nullable: priser som mangler i kilden skrives ikke over til 0.
+  await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS base_price INTEGER`);
+  await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS currency TEXT`);
   // Migrer bort fra eventuell tidligere global unique-indeks som ikke
   // inkluderte front-id (ville krasje to fronter mot samme source-id).
   await db.execute(sql`DROP INDEX IF EXISTS products_source_uq`);

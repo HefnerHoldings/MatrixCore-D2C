@@ -365,6 +365,13 @@ export function registerIntelligenceRoutes(app: Express) {
           expiresAt: inventory.expiresAt ? inventory.expiresAt.toISOString() : null,
           lastSyncedAt: inventory.lastSyncedAt ? inventory.lastSyncedAt.toISOString() : null,
         } : null,
+        // Task #1098 — `basePrice` (i øre) lagres direkte på produktet ved
+        // store-import slik at admin ser pris uten å først måtte fylle ut
+        // Pris- og Margin-Hub manuelt. `currency` er null når kilden ikke
+        // sender den (Woo/Shopify har valuta på butikk-nivå); UI defaultes
+        // til NOK ved visning.
+        basePrice: product.basePrice ?? null,
+        currency: product.currency ?? null,
         economics: economics ? {
           introPrice: Number(economics.introPrice ?? 0),
           monthlyPrice: Number(economics.monthlyPrice ?? 0),

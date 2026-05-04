@@ -12,6 +12,8 @@ export const products = pgTable("products", {
   description: text("description"),
   economicsId: varchar("economics_id").references(() => productEconomics.id),
   status: text("status").notNull().default("active"),
+  basePrice: integer("base_price"),
+  currency: text("currency"),
   weightGrams: integer("weight_grams"),
   lengthCm: integer("length_cm"),
   widthCm: integer("width_cm"),
