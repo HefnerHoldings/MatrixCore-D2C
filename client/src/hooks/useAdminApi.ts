@@ -2985,6 +2985,59 @@ export function useOrderMargin(id?: string | null) {
   });
 }
 
+// Task #804 — full ordre-detalj for OrdreDetalj-drawer (linjer, tidslinje,
+// betaling, adresse, kontakt). Returnerer 404-response som NotFoundError slik
+// at drawer-en kan falle tilbake til mock-data og merke det tydelig.
+export interface OrderDetailLine { navn: string; antall: number; sum: string }
+export interface OrderDetailTimeStep { tid: string; tekst: string; ferdig: boolean }
+export interface OrderDetailPayment { metode: string; ref: string }
+export interface OrderDetailAddress { gate: string; postnr: string; by: string; frakt: string }
+export interface OrderDetailContact { epost: string; tlf: string }
+
+export interface OrderDetail {
+  id: string;
+  orderNumber: string | null;
+  status: string;
+  linjer: OrderDetailLine[];
+  tidslinje: OrderDetailTimeStep[];
+  betaling: OrderDetailPayment;
+  adresse: OrderDetailAddress;
+  kontakt: OrderDetailContact;
+  source: "db";
+}
+
+export class OrderNotFoundError extends Error {
+  constructor(public orderId: string) {
+    super(`Ordre ikke funnet: ${orderId}`);
+  }
+}
+
+async function fetchOrderDetail(id: string): Promise<OrderDetail> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, { credentials: "include" });
+  if (res.status === 404) {
+    throw new OrderNotFoundError(id);
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+  }
+  return res.json() as Promise<OrderDetail>;
+}
+
+export function useOrderDetail(id?: string | null) {
+  const enabled = !!id && id.length > 0;
+  return useQuery<OrderDetail, Error>({
+    queryKey: ["/api/admin/orders", id ?? "", "detail"],
+    queryFn: () => fetchOrderDetail(id!),
+    enabled,
+    staleTime: 30_000,
+    retry: (failureCount, error) => {
+      if (error instanceof OrderNotFoundError) return false;
+      return failureCount < 2;
+    },
+  });
+}
+
 export interface WooSyncStatus {
   latest: { id: string; syncType: string; status: string; startedAt: string; completedAt: string | null; recordsProcessed: number | null; errors: string | null } | null;
   latestInventory: { id: string; syncType: string; status: string; startedAt: string; completedAt: string | null; recordsProcessed: number | null; errors: string | null } | null;

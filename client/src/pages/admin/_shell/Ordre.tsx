@@ -396,7 +396,10 @@ export default function Ordre() {
     const o = rows.find((x) => x.id === id);
     if (!o) return null;
     const navn = customerNameOf(o);
-    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: statusLabel(o.status), valuta: o.currency, visningsValuta: o.displayCurrency };
+    // dbId = orders.id (UUID) — drawer-en bruker dette for å hente ekte
+    // detaljer (linjer, tidslinje, betaling, adresse, kontakt) fra
+    // /api/admin/orders/:id i stedet for mock-tabellen. Task #804.
+    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: statusLabel(o.status), valuta: o.currency, visningsValuta: o.displayCurrency };
   }, [rows]);
   const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
   const onNavSelect = useNerveNavSelect();
@@ -691,7 +694,7 @@ export default function Ordre() {
                     const kilde = o.utmSource || (o.sourceKind === "wordpress_woocommerce" ? "woo" : "direkte");
                     const fraud = o.compositeFraudScore ?? o.fraudScore ?? 0;
                     const fraudTone = fraud >= 70 ? "text-red-600" : fraud >= 40 ? "text-amber-600" : "text-slate-500";
-                    const activate = () => setValgtOrdre({ id: display, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
+                    const activate = () => setValgtOrdre({ id: display, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
                     return (
                       <tr key={o.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100" onClick={activate} {...rowKeyboardProps(activate)} aria-label={`Åpne ordre ${display}`} data-testid={`row-ordre-${o.id.slice(0, 8)}`}>
                         {columns.has("ordre") && <td className="py-2.5 font-medium text-slate-800 tabular-nums">{display}</td>}

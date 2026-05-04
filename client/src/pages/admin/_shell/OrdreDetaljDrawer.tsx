@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useEscClose } from "./_shell";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
-import { useMockApiResource } from "@/lib/useMockApi";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 import { useAdminMe } from "@/hooks/useAdminMe";
-import { useOrderMargin } from "@/hooks/useAdminApi";
+import { OrderNotFoundError, useOrderDetail, useOrderMargin } from "@/hooks/useAdminApi";
 
 function FadedParent() {
   return (
@@ -28,6 +27,13 @@ function FadedParent() {
 
 export type OrdreRecord = {
   id: string;
+  /**
+   * Task #804 — orders.id (UUID) når ordren er hentet fra databasen.
+   * Drawer-en bruker dette for å hente ekte detaljer fra
+   * /api/admin/orders/:id i stedet for å vise mock-data. Mangler for
+   * standalone-page-en og demo-eksempler — da faller vi tilbake til mock.
+   */
+  dbId?: string;
   kunde: string;
   tid?: string;
   belop?: string;
@@ -348,13 +354,56 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const init = r.initialer ?? initialer(r.kunde);
   const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : `${standardRecord.tid} — Royal Tan AS`;
 
-  const apiState = useMockApiResource<OrdreDetalj>("orders", r.id, {
-    refetchIntervalMs: 3000,
-  });
-  const detalj: OrdreDetalj =
-    apiState.status === "ready"
-      ? apiState.data
-      : detaljerByOrdre[r.id] ?? fallbackDetalj(r);
+  // Task #804 — hent ekte ordre-detaljer fra DB når dbId (orders.id) er
+  // tilgjengelig. Mock-fallback brukes BARE i to scenarier (begge med
+  // synlig "Demo-data"-badge):
+  //   1) dbId mangler (standalone-page, KvitteringMal-prefiks-oppslag,
+  //      demo-eksempler — det finnes ingen DB-rad å slå opp), eller
+  //   2) serveren bekreftet 404 for denne id-en.
+  // Loading og andre feil (500/nettverk) viser nøytrale tilstander
+  // (skeleton/feilbanner) i stedet for å maskere problemet med mock-rader.
+  const detailQ = useOrderDetail(r.dbId ?? null);
+  const fallbackDetail = useMemo<OrdreDetalj>(
+    () => detaljerByOrdre[r.id] ?? fallbackDetalj(r),
+    [r],
+  );
+  // Tom placeholder for loading/error-tilstander når vi har dbId men
+  // enda ikke ekte data. Renderer "—"-felter slik at brukeren skjønner
+  // at innholdet ikke er klart, uten å låne mock-rader.
+  const tomDetalj = useMemo<OrdreDetalj>(
+    () => ({
+      linjer: [],
+      tidslinje: [],
+      notater: [],
+      betaling: { metode: "—", ref: "—" },
+      adresse: { gate: "—", postnr: "—", by: "—", frakt: "—" },
+      kontakt: { epost: "—", tlf: "—" },
+    }),
+    [],
+  );
+  const erEkteData = !!r.dbId && detailQ.isSuccess && !!detailQ.data;
+  const erIkkeFunnet = detailQ.error instanceof OrderNotFoundError;
+  // Demo-fallback aktiveres KUN i de to scenariene over.
+  const erDemoData = !r.dbId || erIkkeFunnet;
+  // Loading-skjelett: vi har dbId og venter på første respons.
+  const erLasterEkte = !!r.dbId && detailQ.isLoading && !detailQ.data;
+  // Hentefeil som IKKE er 404: vis feilbanner. Behold cachet svar hvis
+  // det finnes (refetch som feiler), ellers nøytral tom visning.
+  const erHentefeil = !!r.dbId && !!detailQ.error && !erIkkeFunnet;
+  const detalj: OrdreDetalj = erEkteData
+    ? {
+        linjer: detailQ.data!.linjer,
+        tidslinje: detailQ.data!.tidslinje,
+        // Notater hentes/lagres separat via loadOrderNotes/saveOrderNotes;
+        // start tom og la persistens-effekten under fylle inn.
+        notater: [],
+        betaling: detailQ.data!.betaling,
+        adresse: detailQ.data!.adresse,
+        kontakt: detailQ.data!.kontakt,
+      }
+    : erDemoData
+    ? fallbackDetail
+    : tomDetalj;
   const refusjonNotat = r.status === "Returnert"
     ? "Refundert delvis — se RET-1042 for detaljer."
     : null;
@@ -481,6 +530,15 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
               <div className="flex items-center gap-2">
                 <div className="text-base font-semibold text-slate-900 font-mono" data-testid="text-ordre-nr">Ordre {r.id}</div>
                 <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${statusToneClass(r.status)}`} data-testid="status-ordre">{r.status ?? "Betalt"}</span>
+                {erDemoData && (
+                  <span
+                    className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300"
+                    title={r.dbId ? "Ordre-id-en finnes ikke i databasen — viser demo-data." : "Standalone-visning uten kobling til database — viser demo-data."}
+                    data-testid="badge-demo-data"
+                  >
+                    Demo-data
+                  </span>
+                )}
               </div>
               <div className="text-[12px] text-slate-500 mt-1">{tidLinje}</div>
             </div>
@@ -494,21 +552,62 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             </div>
             <button className="text-[11px] text-slate-600 hover:underline" data-testid="link-kunde360">Vis kunde 360 →</button>
           </div>
+          {erLasterEkte && (
+            <div
+              className="mt-3 p-3 rounded-md bg-slate-50 border border-slate-200 flex items-center gap-3"
+              data-testid="banner-laster"
+            >
+              <div className="w-3 h-3 rounded-full border-2 border-slate-300 border-t-slate-600 animate-spin" />
+              <div className="text-[12px] text-slate-700">
+                Henter ordre-detaljer fra databasen…
+              </div>
+            </div>
+          )}
+          {erHentefeil && (
+            <div
+              className="mt-3 p-3 rounded-md bg-rose-50 border border-rose-200 flex items-start justify-between gap-3"
+              data-testid="banner-hentefeil"
+            >
+              <div className="text-[12px] text-rose-800">
+                <div className="font-semibold">Kunne ikke hente ordre-detaljer.</div>
+                <div className="text-rose-700 mt-0.5">
+                  Prøv igjen, eller last siden på nytt.
+                </div>
+              </div>
+              <button
+                onClick={() => detailQ.refetch()}
+                className="text-[11px] font-medium px-2 py-1 rounded border border-rose-300 text-rose-800 hover:bg-rose-100"
+                data-testid="btn-prov-igjen"
+              >
+                Prøv igjen
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Produktlinjer</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {detalj.linjer.map((l, i) => (
-                <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-linje-${i}`}>
-                  <div>
-                    <div className="text-sm text-slate-800">{l.navn}</div>
-                    <div className="text-[11px] text-slate-500">{l.antall} stk</div>
-                  </div>
-                  <div className="text-sm font-semibold tabular-nums">{l.sum}</div>
+              {detalj.linjer.length === 0 ? (
+                <li className="px-3 py-3 text-[12px] text-slate-500" data-testid="row-linje-tom">
+                  {erLasterEkte
+                    ? "Henter linjer…"
+                    : erHentefeil
+                    ? "Linjer ikke tilgjengelig — last på nytt."
+                    : "Ingen linjer registrert på denne ordren."}
                 </li>
-              ))}
+              ) : (
+                detalj.linjer.map((l, i) => (
+                  <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-linje-${i}`}>
+                    <div>
+                      <div className="text-sm text-slate-800">{l.navn}</div>
+                      <div className="text-[11px] text-slate-500">{l.antall} stk</div>
+                    </div>
+                    <div className="text-sm font-semibold tabular-nums">{l.sum}</div>
+                  </li>
+                ))
+              )}
             </ul>
           </section>
 
@@ -556,6 +655,15 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidslinje</div>
             <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
+              {detalj.tidslinje.length === 0 && tidslinjeNotater.length === 0 && (
+                <li className="text-[12px] text-slate-500" data-testid="step-tom">
+                  {erLasterEkte
+                    ? "Henter hendelses-historikk…"
+                    : erHentefeil
+                    ? "Tidslinje ikke tilgjengelig."
+                    : "Ingen hendelser registrert enda."}
+                </li>
+              )}
               {detalj.tidslinje.map((t, i) => (
                 <li key={`step-${i}`} className="relative" data-testid={`step-${i}`}>
                   <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
