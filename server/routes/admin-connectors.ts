@@ -27,6 +27,7 @@ import {
   webhookInbox,
   connectorAuditLog,
   connectorMappingAlerts,
+  connectorMappingAlertHistory,
   insertConnectorInstalledSchema,
   insertWebhookMappingSchema,
 } from "@shared/schema/connectors";
@@ -865,5 +866,62 @@ export function registerAdminConnectorRoutes(app: Express): void {
       config: getMonitorConfig(),
       summaries: Array.from(summaries.values()),
     });
+  });
+
+  // -------- Task #989: Historikk over friskmeldte mapping-alarmer --------
+  // Returnerer de siste N rad-ene fra `connector_mapping_alert_history`
+  // (alarmer der monitoren har skrevet en historikk-rad ved friskmelding).
+  // Joiner mot `webhook_mappings` for å få med menneskelig info om regelen
+  // — for orphan-rader (mapping slettet) er feltene null. UI-en bruker
+  // `connectorId`/`mappingId` til å åpne samme mapping-editor som for de
+  // aktive alarmene.
+  const HISTORY_DEFAULT_LIMIT = 25;
+  const HISTORY_MAX_LIMIT = 100;
+  app.get("/api/admin/connectors/mappings/health-alerts/history", requireAdmin, async (req: Request, res: Response) => {
+    const rawLimit = typeof req.query.limit === "string" ? Number.parseInt(req.query.limit, 10) : HISTORY_DEFAULT_LIMIT;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(HISTORY_MAX_LIMIT, rawLimit)
+      : HISTORY_DEFAULT_LIMIT;
+
+    const rows = await db
+      .select()
+      .from(connectorMappingAlertHistory)
+      .orderBy(desc(connectorMappingAlertHistory.resolvedAt))
+      .limit(limit);
+
+    const mappingIds = Array.from(new Set(rows.map((r) => r.mappingId)));
+    const mappingRows = mappingIds.length > 0
+      ? await db.select().from(webhookMappings).where(inArray(webhookMappings.id, mappingIds))
+      : [];
+    const mappingById = new Map(mappingRows.map((m) => [m.id, m]));
+
+    const items = rows.map((r) => {
+      const m = mappingById.get(r.mappingId) ?? null;
+      const triggered = r.triggeredAt instanceof Date ? r.triggeredAt : new Date(r.triggeredAt);
+      const resolved = r.resolvedAt instanceof Date ? r.resolvedAt : new Date(r.resolvedAt);
+      return {
+        id: r.id,
+        mappingId: r.mappingId,
+        connectorId: r.connectorId,
+        sourceEventType: m?.sourceEventType ?? null,
+        sourcePath: m?.sourcePath ?? null,
+        targetEvent: m?.targetEvent ?? null,
+        transform: m?.transform ?? null,
+        isActive: m?.isActive ?? null,
+        // Klient-vennlige floats — DB lagrer i basispunkter for stabilitet.
+        threshold: r.thresholdBp / 10_000,
+        hitRateAtTrigger: r.hitRateAtTriggerBp / 10_000,
+        hitRateAtRecovery: r.hitRateAtRecoveryBp / 10_000,
+        evaluatedAtTrigger: r.evaluatedAtTrigger,
+        hitsAtTrigger: r.hitsAtTrigger,
+        evaluatedAtRecovery: r.evaluatedAtRecovery,
+        hitsAtRecovery: r.hitsAtRecovery,
+        triggeredAt: triggered.toISOString(),
+        resolvedAt: resolved.toISOString(),
+        durationMs: Math.max(0, resolved.getTime() - triggered.getTime()),
+      };
+    });
+
+    res.json({ items, limit });
   });
 }

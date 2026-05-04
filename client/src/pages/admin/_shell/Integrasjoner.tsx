@@ -217,6 +217,30 @@ interface MonitorRunSummary {
   config: MonitorConfig;
 }
 
+// Task #989 — én rad i historikken over friskmeldte mapping-alarmer.
+// Server slår opp mapping-info fra `webhook_mappings` og setter feltene
+// til null hvis regelen i mellomtiden er slettet (orphan).
+interface ResolvedAlertHistoryItem {
+  id: string;
+  mappingId: string;
+  connectorId: string;
+  sourceEventType: string | null;
+  sourcePath: string | null;
+  targetEvent: string | null;
+  transform: string | null;
+  isActive: boolean | null;
+  threshold: number;          // 0..1
+  hitRateAtTrigger: number;   // 0..1
+  hitRateAtRecovery: number;  // 0..1
+  evaluatedAtTrigger: number;
+  hitsAtTrigger: number;
+  evaluatedAtRecovery: number;
+  hitsAtRecovery: number;
+  triggeredAt: string;
+  resolvedAt: string;
+  durationMs: number;
+}
+
 const KIND_LABEL: Record<ConnectorKind, string> = {
   accounting: "Regnskap",
   payment: "Betaling",
@@ -1069,6 +1093,15 @@ function MappingHealthAlertsPanel({
   });
   const activeSummaryQ = showAcked ? summaryWithAckedQ : healthSummaryQ;
 
+  // Task #989 — historikk over friskmeldte alarmer. Pollet sjeldnere enn
+  // selve alarm-listen siden den vokser saktere — refetch alltid etter en
+  // manuell helse-sjekk så drift ser nye recovery-rader umiddelbart.
+  const historyQ = useQuery<{ items: ResolvedAlertHistoryItem[]; limit: number }>({
+    queryKey: ["/api/admin/connectors/mappings/health-alerts/history"],
+    queryFn: () => api("/api/admin/connectors/mappings/health-alerts/history?limit=25"),
+    refetchInterval: 60_000,
+  });
+
   const runM = useMutation({
     mutationFn: () => api<{ ok: boolean; summary?: MonitorRunSummary; error?: string }>(
       "/api/admin/connectors/mappings/health-alerts/run",
@@ -1081,11 +1114,12 @@ function MappingHealthAlertsPanel({
         error: r.error,
         at: new Date().toISOString(),
       });
-      // Etter en kjøring kan både alarm-listen og summary-en ha endret
-      // seg — invalidér begge så UI er konsistent uten å vente på neste
-      // 30-sek-poll.
+      // Etter en kjøring kan både alarm-listen, summary-en og historikken
+      // ha endret seg — invalidér alle tre så UI er konsistent uten å vente
+      // på neste poll.
       qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-alerts"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-summary"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-alerts/history"] });
     },
     onError: (err) => {
       setLastRun({
@@ -1400,6 +1434,13 @@ function MappingHealthAlertsPanel({
           error={ackM.error ? String((ackM.error as Error).message ?? ackM.error) : null}
         />
       ) : null}
+
+      {/* ---------- Task #989: Historikk over friskmeldte alarmer ---------- */}
+      <ResolvedAlertsHistorySection
+        installedById={installedById}
+        historyQ={historyQ}
+        onOpenMapping={onOpenMapping}
+      />
     </div>
   );
 }
@@ -1523,6 +1564,138 @@ function AckDialog({
       </div>
     </div>
   );
+}
+
+// ------------------------------------------------------------------
+// Task #989 — Historikk-seksjon under den aktive alarm-listen.
+//
+// Drift trenger innsyn i hvilke mapping-regler som tidligere har vært
+// i alarm-status og siden er friskmeldt, for å oppdage mønstre ("denne
+// mappingen har alarmert tre ganger denne uken"). Hver rad viser hvor
+// lenge alarmen var aktiv samt treffraten ved utløsning vs. friskmelding,
+// og er klikkbar slik at admin åpner samme mapping-editor som for de
+// aktive alarmene.
+// ------------------------------------------------------------------
+function ResolvedAlertsHistorySection({
+  installedById,
+  historyQ,
+  onOpenMapping,
+}: {
+  installedById: Map<string, InstalledConnector>;
+  historyQ: ReturnType<typeof useQuery<{ items: ResolvedAlertHistoryItem[]; limit: number }>>;
+  onOpenMapping: (connectorId: string, mappingId: string) => void;
+}) {
+  const items = historyQ.data?.items ?? [];
+  const isLoading = historyQ.isLoading;
+  const isError = historyQ.isError;
+
+  return (
+    <Card title={`Friskmeldte alarmer (siste ${items.length || historyQ.data?.limit || 25})`}>
+      {isError ? (
+        <div data-testid="text-mapping-helse-history-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
+          Klarte ikke å hente historikk. Prøver automatisk på nytt.
+        </div>
+      ) : null}
+      {isLoading && !historyQ.data ? (
+        <div
+          data-testid="text-mapping-helse-history-loading"
+          style={{ padding: 12, fontSize: 12, opacity: 0.6, textAlign: "center" }}
+        >
+          Henter historikk…
+        </div>
+      ) : null}
+      {!isLoading && !isError && items.length === 0 ? (
+        <div
+          data-testid="text-mapping-helse-history-empty"
+          style={{ padding: 12, fontSize: 12, opacity: 0.7, textAlign: "center" }}
+        >
+          Ingen friskmeldte alarmer registrert ennå.
+        </div>
+      ) : null}
+      <div style={{ display: "grid", gap: 6 }}>
+        {items.map((h) => {
+          const inst = installedById.get(h.connectorId);
+          const connectorLabel = inst?.displayName?.trim()
+            ? inst.displayName
+            : inst
+              ? `${KIND_LABEL[inst.kind]} · ${inst.provider}`
+              : `Slettet connector (${h.connectorId.slice(0, 8)}…)`;
+          const sourceLabel = h.sourcePath ?? "(slettet regel)";
+          const targetLabel = h.targetEvent ?? "(ukjent target)";
+          const eventLabel = h.sourceEventType && h.sourceEventType !== "*"
+            ? h.sourceEventType
+            : "alle events";
+          return (
+            <button
+              key={h.id}
+              data-testid={`row-helse-history-${h.id}`}
+              onClick={() => onOpenMapping(h.connectorId, h.mappingId)}
+              title="Klikk for å åpne mapping-regelen for redigering"
+              style={{
+                textAlign: "left", cursor: "pointer", font: "inherit", color: "#cde3ee",
+                padding: "10px 12px", borderRadius: 4,
+                border: "1px solid #2d5e4a", background: "#0e2a1e",
+                display: "grid", gap: 4,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                <span data-testid={`text-helse-history-connector-${h.id}`} style={{ fontWeight: 600, color: "#a3e0c7" }}>
+                  {connectorLabel}
+                </span>
+                <span style={{ fontSize: 11, opacity: 0.7 }}>
+                  Friskmeldt {formatTriggeredAt(h.resolvedAt)}
+                </span>
+              </div>
+              <div style={{ fontSize: 12, fontFamily: "monospace" }}>
+                <code>{sourceLabel}</code>
+                <span style={{ opacity: 0.6 }}> → </span>
+                <code>{targetLabel}</code>
+              </div>
+              <div style={{ fontSize: 11, opacity: 0.85 }}>
+                Aktiv i{" "}
+                <strong data-testid={`text-helse-history-duration-${h.id}`}>{formatDuration(h.durationMs)}</strong>
+                {" "}· treffrate{" "}
+                <strong data-testid={`text-helse-history-trigger-${h.id}`} style={{ color: "#e0a3a3" }}>
+                  {(h.hitRateAtTrigger * 100).toFixed(0)}%
+                </strong>
+                {" "}({h.hitsAtTrigger}/{h.evaluatedAtTrigger}) ved utløsning →{" "}
+                <strong data-testid={`text-helse-history-recovery-${h.id}`} style={{ color: "#a3e0c7" }}>
+                  {(h.hitRateAtRecovery * 100).toFixed(0)}%
+                </strong>
+                {" "}({h.hitsAtRecovery}/{h.evaluatedAtRecovery}) ved friskmelding · terskel {(h.threshold * 100).toFixed(0)}% · event-type: {eventLabel}
+                {h.isActive === false ? " · regel deaktivert" : ""}
+              </div>
+              <div style={{ fontSize: 10, opacity: 0.6 }}>
+                Utløst {formatTriggeredAt(h.triggeredAt)} · klikk for å åpne i mapping-editoren →
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+// Task #989 — formatér en varighet i ms som "12s", "4m 30s", "2t 15m"
+// eller "3d 4t" så drift raskt kan se hvor lenge en alarm var aktiv
+// uten å regne fra triggeredAt/resolvedAt.
+function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "–";
+  const sec = Math.floor(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) {
+    const restSec = sec % 60;
+    return restSec > 0 ? `${min}m ${restSec}s` : `${min}m`;
+  }
+  const hr = Math.floor(min / 60);
+  if (hr < 24) {
+    const restMin = min % 60;
+    return restMin > 0 ? `${hr}t ${restMin}m` : `${hr}t`;
+  }
+  const day = Math.floor(hr / 24);
+  const restHr = hr % 24;
+  return restHr > 0 ? `${day}d ${restHr}t` : `${day}d`;
 }
 
 // ------------------------------------------------------------------

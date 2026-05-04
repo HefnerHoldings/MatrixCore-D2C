@@ -21,6 +21,7 @@ import {
   connectorsInstalled,
   connectorAuditLog,
   connectorMappingAlerts,
+  connectorMappingAlertHistory,
   webhookMappings,
   webhookInbox,
 } from "@shared/schema/connectors";
@@ -84,6 +85,7 @@ describe("mapping-health-monitor", { skip: SKIP }, () => {
   after(async () => {
     if (!connectorId) return;
     await db.delete(connectorMappingAlerts).where(eq(connectorMappingAlerts.connectorId, connectorId));
+    await db.delete(connectorMappingAlertHistory).where(eq(connectorMappingAlertHistory.connectorId, connectorId));
     await db.delete(webhookInbox).where(eq(webhookInbox.connectorId, connectorId));
     await db.delete(webhookMappings).where(eq(webhookMappings.connectorId, connectorId));
     await db.delete(connectorAuditLog).where(eq(connectorAuditLog.connectorId, connectorId));
@@ -95,6 +97,7 @@ describe("mapping-health-monitor", { skip: SKIP }, () => {
     // Hver test starter fra ren tilstand for varsler/alarmer slik at vi
     // kan måle hva monitoren gjør i en gitt kjøring.
     await db.delete(connectorMappingAlerts).where(eq(connectorMappingAlerts.connectorId, connectorId));
+    await db.delete(connectorMappingAlertHistory).where(eq(connectorMappingAlertHistory.connectorId, connectorId));
     await db.delete(adminNotifications).where(eq(adminNotifications.type, "connector_mapping_health"));
   });
 
@@ -182,6 +185,28 @@ describe("mapping-health-monitor", { skip: SKIP }, () => {
     assert.equal(notifs.length, 2);
     const recoveryNotif = notifs.find((n) => /friskmeldt/i.test(n.title));
     assert.ok(recoveryNotif, "friskmeldt-notification skal være sendt");
+
+    // Task #989 — historikk-rad skal være skrevet før den aktive alarm-raden
+    // ble slettet, slik at drift kan se mønstre i Mapping-helse-fanen.
+    const history = await db.select().from(connectorMappingAlertHistory)
+      .where(eq(connectorMappingAlertHistory.mappingId, unhealthyMappingId));
+    assert.equal(history.length, 1, "historikk-rad skal være persistert");
+    assert.equal(history[0].connectorId, connectorId);
+    assert.equal(history[0].thresholdBp, 5000);
+    // Trigger-snapshot speilet fra alarm-raden (0/25 hits)
+    assert.equal(history[0].hitRateAtTriggerBp, 0);
+    assert.equal(history[0].evaluatedAtTrigger, 25);
+    assert.equal(history[0].hitsAtTrigger, 0);
+    // Recovery-snapshot fra denne kjøringen (alle 25 treffer på $.id)
+    assert.equal(history[0].hitRateAtRecoveryBp, 10_000);
+    assert.equal(history[0].evaluatedAtRecovery, 25);
+    assert.equal(history[0].hitsAtRecovery, 25);
+    assert.ok(history[0].triggeredAt instanceof Date);
+    assert.ok(history[0].resolvedAt instanceof Date);
+    assert.ok(
+      history[0].resolvedAt.getTime() >= history[0].triggeredAt.getTime(),
+      "resolvedAt skal være etter triggeredAt",
+    );
 
     // Reset for neste test: gjør regelen unhealthy igjen
     await db.update(webhookMappings)

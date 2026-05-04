@@ -30,6 +30,7 @@ import {
   webhookInbox,
   webhookMappings,
   connectorMappingAlerts,
+  connectorMappingAlertHistory,
 } from "@shared/schema/connectors";
 import { adminNotifications } from "@shared/schema/system";
 import { extractValue, applyTransform, type Transform } from "./mapping-evaluator";
@@ -299,6 +300,33 @@ async function scanConnector(
 
     if (isHealthy && existingAlert) {
       await sendRecoveryNotification(connector, m, health, existingAlert.thresholdBp);
+      // Task #989 — skriv en historikk-rad før vi sletter den aktive
+      // alarm-raden, slik at drift kan se mønstre i Mapping-helse-fanen
+      // ("denne mappingen har alarmert tre ganger denne uken"). Vi
+      // snapshotter både hitRate ved utløsning (fra alarm-raden) og ved
+      // friskmelding (fra denne kjøringens helse-måling).
+      try {
+        await db.insert(connectorMappingAlertHistory).values({
+          mappingId: m.id,
+          connectorId: connector.id,
+          thresholdBp: existingAlert.thresholdBp,
+          hitRateAtTriggerBp: existingAlert.hitRate,
+          hitRateAtRecoveryBp: Math.round(health.hitRate * 10_000),
+          evaluatedAtTrigger: existingAlert.evaluated,
+          hitsAtTrigger: existingAlert.hits,
+          evaluatedAtRecovery: health.evaluated,
+          hitsAtRecovery: health.hits,
+          triggeredAt: existingAlert.triggeredAt,
+        });
+      } catch (err) {
+        // Historikken er nice-to-have for drift; en feil her skal ikke
+        // hindre selve friskmeldingen. Logges for synlighet.
+        logger.warn(TAG, "kunne ikke skrive alarm-historikk", {
+          connectorId: connector.id,
+          mappingId: m.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
       await db.delete(connectorMappingAlerts).where(eq(connectorMappingAlerts.mappingId, m.id));
       summary.recoveries++;
     }

@@ -231,3 +231,40 @@ export const connectorMappingAlerts = pgTable("connector_mapping_alerts", {
 ]);
 
 export type ConnectorMappingAlert = typeof connectorMappingAlerts.$inferSelect;
+
+// =====================================================================
+// connector_mapping_alert_history — Task #989. Append-only logg over
+// alarmer som er friskmeldt. Brukes av Mapping-helse-fanen (drift) til
+// å vise historikken under den aktive listen, slik at man kan oppdage
+// mønstre ("denne mappingen har alarmert tre ganger denne uken") uten
+// å grave i admin_notifications-feeden.
+//
+// En rad opprettes når monitoren rydder en aktiv alarm-rad fra
+// `connector_mapping_alerts` etter recovery. Vi snapshotter både
+// hitRate-en som var registrert da alarmen ble utløst og hitRate-en
+// ved friskmelding, samt utløst/friskmeldt-tidspunktene slik at vi
+// kan kalkulere varigheten og vise før/etter i UI-en.
+// =====================================================================
+export const connectorMappingAlertHistory = pgTable("connector_mapping_alert_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  mappingId: varchar("mapping_id").notNull(),     // -> webhook_mappings.id (kan være orphan)
+  connectorId: varchar("connector_id").notNull(), // -> connectors_installed.id (kan være orphan)
+  // Snapshot av terskelen som var aktiv da alarmen ble utløst, samt
+  // hitRate ved utløsning og friskmelding. Lagret i basispunkter (0-10000)
+  // for stabilitet, akkurat som connector_mapping_alerts.
+  thresholdBp: integer("threshold_bp").notNull(),
+  hitRateAtTriggerBp: integer("hit_rate_at_trigger_bp").notNull(),
+  hitRateAtRecoveryBp: integer("hit_rate_at_recovery_bp").notNull(),
+  evaluatedAtTrigger: integer("evaluated_at_trigger").notNull(),
+  hitsAtTrigger: integer("hits_at_trigger").notNull(),
+  evaluatedAtRecovery: integer("evaluated_at_recovery").notNull(),
+  hitsAtRecovery: integer("hits_at_recovery").notNull(),
+  triggeredAt: timestamp("triggered_at").notNull(),
+  resolvedAt: timestamp("resolved_at").defaultNow().notNull(),
+}, (table) => [
+  index("connector_mapping_alert_history_connector_idx").on(table.connectorId),
+  index("connector_mapping_alert_history_mapping_idx").on(table.mappingId),
+  index("connector_mapping_alert_history_resolved_idx").on(table.resolvedAt),
+]);
+
+export type ConnectorMappingAlertHistory = typeof connectorMappingAlertHistory.$inferSelect;
