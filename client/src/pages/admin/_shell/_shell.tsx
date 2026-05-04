@@ -548,6 +548,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         // Task #774 — Designer-Oversikt: hvor langt design-arbeidet
         // har kommet per front, med direkte mockup-sandbox-lenker.
         { id: "designer-oversikt",     label: "Designer-Oversikt",    icon: <span>▦</span>, active: isActive("designer-oversikt") },
+        // Task #575 — Endre storefront-prosessens admin-URL fra UI uten SSH.
+        { id: "storefront-deploy",     label: "Storefront-deploy",    icon: <span>⇆</span>, active: isActive("storefront-deploy") },
         // Task #607 — Network-admin og Plattform-fakturering er flyttet til
         // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
       ],

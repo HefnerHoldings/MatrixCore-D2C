@@ -260,6 +260,68 @@ export function createStorefrontApp(
   return { app, distDir, adminBaseUrl, frontSlug };
 }
 
+// Task #575 — Valgfri bootstrap fra admin-deploymenten. Når
+// `STOREFRONT_BOOTSTRAP_ADMIN_URL` er satt henter vi `adminBaseUrl`
+// + `frontSlug` fra `<bootstrap>/api/storefront/deploy-config` ved
+// oppstart. Dette gjør at drift kan endre verdiene fra admin-UI-en
+// (Task #575) og bare restarte storefront-prosessen — uten å SSH-e inn
+// for å bytte env. Eksplisitt env-satt verdi vinner alltid (drift kan
+// fortsatt overstyre lokalt om bootstrappen henger eller er ute).
+async function bootstrapDeployConfig(): Promise<{
+  adminBaseUrl: string;
+  frontSlug: string;
+  distDir?: string;
+}> {
+  const explicitAdmin = process.env.STOREFRONT_ADMIN_BASE_URL || "";
+  const explicitSlug = process.env.STOREFRONT_FRONT_SLUG || "";
+  const explicitDistDir = process.env.STOREFRONT_DIST_DIR || "";
+  const bootstrapUrl = process.env.STOREFRONT_BOOTSTRAP_ADMIN_URL;
+  if (!bootstrapUrl) {
+    return {
+      adminBaseUrl: explicitAdmin,
+      frontSlug: explicitSlug || "royal-tan",
+      distDir: explicitDistDir || undefined,
+    };
+  }
+  const url = `${bootstrapUrl.replace(/\/+$/, "")}/api/storefront/deploy-config`;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const res = await fetch(url, { redirect: "manual", signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) {
+      log(`bootstrap: HTTP ${res.status} fra ${url} — fortsetter med env-verdier`);
+      return {
+        adminBaseUrl: explicitAdmin,
+        frontSlug: explicitSlug || "royal-tan",
+        distDir: explicitDistDir || undefined,
+      };
+    }
+    const body = (await res.json()) as {
+      baseUrl?: string | null;
+      frontSlug?: string | null;
+      distDir?: string | null;
+    };
+    const fromBootstrap = (body.baseUrl ?? "").trim();
+    const slugFromBootstrap = (body.frontSlug ?? "").trim();
+    const distDirFromBootstrap = (body.distDir ?? "").trim();
+    return {
+      adminBaseUrl: explicitAdmin || fromBootstrap || "",
+      frontSlug: explicitSlug || slugFromBootstrap || "royal-tan",
+      distDir: explicitDistDir || distDirFromBootstrap || undefined,
+    };
+  } catch (err) {
+    log(
+      `bootstrap: kunne ikke hente ${url} (${err instanceof Error ? err.message : String(err)}) — bruker env-verdier`,
+    );
+    return {
+      adminBaseUrl: explicitAdmin,
+      frontSlug: explicitSlug || "royal-tan",
+      distDir: explicitDistDir || undefined,
+    };
+  }
+}
+
 export function startStorefrontServer(): void {
   if (!fs.existsSync(DIST_DIR)) {
     // eslint-disable-next-line no-console
@@ -269,7 +331,20 @@ export function startStorefrontServer(): void {
     );
     process.exit(1);
   }
-  const { app, distDir, adminBaseUrl, frontSlug } = createStorefrontApp();
+  // Bootstrap er fire-and-await — vi vil ha den ferdig før app-en bygges,
+  // men hele oppstarten er fortsatt non-blocking på event-loopen.
+  void (async () => {
+    const boot = await bootstrapDeployConfig();
+    startStorefrontServerWithConfig(boot);
+  })();
+}
+
+function startStorefrontServerWithConfig(opts: {
+  adminBaseUrl: string;
+  frontSlug: string;
+  distDir?: string;
+}): void {
+  const { app, distDir, adminBaseUrl, frontSlug } = createStorefrontApp(opts);
   const server = app.listen(PORT, "0.0.0.0", () => {
     log(`serving ${distDir} on port ${PORT}`);
     log(`front slug (runtime-injected): ${frontSlug}`);

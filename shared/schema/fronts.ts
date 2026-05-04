@@ -52,6 +52,15 @@ export const SYSTEM_SETTING_KEYS = {
   // updatedBy }. `buildSystemPrompt` i server/kaptein-context.ts smelter
   // disse inn i den hardkodede malen før forespørsler sendes til OpenAI.
   KAPTEIN_VOICE_OVERRIDE: "kaptein_voice_override",
+  // Task #575 — Storefront deployment-konfig. Lar drift bytte hvilken admin-URL
+  // (og front-slug + dist-dir) Royal-Tan-fronten "tror" den prater med, fra
+  // admin-UI-en uten å SSH-e inn i deployment-targetet. Storefront-prosessen
+  // (`server/storefront-server.ts`) kan bootstrap-le verdien fra
+  // `GET /api/storefront/deploy-config` ved oppstart hvis
+  // `STOREFRONT_BOOTSTRAP_ADMIN_URL` er satt — env-variabelen
+  // `STOREFRONT_ADMIN_BASE_URL` vinner fortsatt om den er satt direkte.
+  // Skjema: storefrontDeployConfigSchema (under).
+  STOREFRONT_DEPLOY_CONFIG: "storefront_deploy_config",
 } as const;
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både
@@ -66,6 +75,40 @@ export const EMPTY_KAPTEIN_VOICE_OVERRIDE: KapteinVoiceOverride = {
   rolePersona: "",
   brandVoice: "",
   additionalGuidelines: "",
+};
+
+// Task #575 — JSONB-skjema for STOREFRONT_DEPLOY_CONFIG-nøkkelen.
+//
+// `adminBaseUrl`   — hvilken admin storefront-prosessen skal prate med
+//                    (f.eks. "https://admin.matrixcore.no"). Tom = ikke satt
+//                    (storefront må falle tilbake til env eller feile).
+// `frontSlug`      — hvilken front denne instansen serverer
+//                    (sendes som X-Front-Slug fra SDK).
+// `distDir`        — valgfri override av STOREFRONT_DIST_DIR.
+// `restartPending` — true når noen har lagret ny verdi men ikke bekreftet
+//                    at storefront-deploymenten er restartet ennå.
+// `updatedAt/By`   — sist endret-stempel for revisjon (vises i UI-en).
+// `lastRestartAt/By` — sist bekreftet-restart-stempel.
+export const storefrontDeployConfigSchema = z.object({
+  adminBaseUrl: z.string().max(500).default(""),
+  frontSlug: z.string().min(1).max(100).default("royal-tan"),
+  distDir: z.string().max(500).default(""),
+  restartPending: z.boolean().default(false),
+  updatedAt: z.string().nullable().default(null),
+  updatedBy: z.string().nullable().default(null),
+  lastRestartAt: z.string().nullable().default(null),
+  lastRestartBy: z.string().nullable().default(null),
+});
+export type StorefrontDeployConfig = z.infer<typeof storefrontDeployConfigSchema>;
+export const EMPTY_STOREFRONT_DEPLOY_CONFIG: StorefrontDeployConfig = {
+  adminBaseUrl: "",
+  frontSlug: "royal-tan",
+  distDir: "",
+  restartPending: false,
+  updatedAt: null,
+  updatedBy: null,
+  lastRestartAt: null,
+  lastRestartBy: null,
 };
 
 export const PLATFORM_MODES = ["woo_only", "hybrid", "standalone"] as const;

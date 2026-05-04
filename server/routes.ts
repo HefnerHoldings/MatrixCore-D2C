@@ -138,6 +138,10 @@ import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
 import { registerStorefrontSurveyOffersRoutes } from "./routes/storefront-survey-offers";
 import { registerAdminSurveyApprovalRoutes } from "./routes/admin-survey-approvals";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
+import {
+  registerAdminStorefrontDeployRoutes,
+  registerStorefrontDeployBootstrapRoute,
+} from "./routes/admin-storefront-deploy";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
 import { frontMiddleware } from "./middleware/front";
@@ -426,6 +430,11 @@ export async function registerRoutes(
   registerStorefrontSurveyOffersRoutes(app);
   registerAdminSurveyApprovalRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
+  // Task #575 — Drift kan endre storefront sin admin-base-URL fra UI-en
+  // istedenfor å SSH-e inn. Public bootstrap-endepunktet leses av
+  // storefront-prosessen ved oppstart hvis env ikke er satt direkte.
+  registerAdminStorefrontDeployRoutes(app);
+  registerStorefrontDeployBootstrapRoute(app);
   // Task #821 — Multi-valuta + multi-locale.
   try {
     const { ensureI18nColumns } = await import("./storage/i18n");
