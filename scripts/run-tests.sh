@@ -75,26 +75,23 @@ else
   echo "No Vitest config found in $STOREFRONT_DIR, skipping frontend tests."
 fi
 
-# Task #1015 — komponent-tester for admin-shell (client/src/**). Egen
-# Vitest-config (`vitest.config.ts` i repo-roten) bruker jsdom +
-# @testing-library/react. Suiten dekker bl.a. RecurringAlertsSection
-# (Task #1015) og openMappingForEdit-flyten i Integrasjoner (Task #990),
-# og kjøres som del av validation-stega slik at toggle / status-badge /
-# CSV-eksport / alarm-navigasjons-regresjoner fanges på lik linje med
-# backend-tester.
-if [ -f "$REPO_ROOT/vitest.config.ts" ]; then
+# Task #812 — Klient/admin Vitest-suite. Egen config (vitest.config.client.ts)
+# fordi client-en bruker andre alias enn storefront-templatet. Kjøres alltid
+# slik at en feilende admin-test ikke maskerer en feilende storefront-test.
+CLIENT_VITEST_CONFIG="$REPO_ROOT/vitest.config.client.ts"
+if [ -f "$CLIENT_VITEST_CONFIG" ]; then
   echo
-  echo "Running client (admin-shell) Vitest suite via $REPO_ROOT/vitest.config.ts"
+  echo "Running admin/client Vitest suite ($CLIENT_VITEST_CONFIG)"
   echo
-  (cd "$REPO_ROOT" && npx vitest run --config vitest.config.ts)
+  (cd "$REPO_ROOT" && npx vitest --config "$CLIENT_VITEST_CONFIG" run)
   CLIENT_EXIT=$?
   if [ "$CLIENT_EXIT" -ne 0 ]; then
     OVERALL_EXIT=$CLIENT_EXIT
     echo
-    echo "::: Client (admin-shell) tests FAILED (exit $CLIENT_EXIT)."
+    echo "::: Admin/client tests FAILED (exit $CLIENT_EXIT)."
   fi
 else
-  echo "No vitest.config.ts at repo root — skipping client (admin-shell) tests."
+  echo "No client Vitest config at $CLIENT_VITEST_CONFIG, skipping client tests."
 fi
 
 # Task #638 — Kontrakt-smoke for Hello-Front. Kjøres bare når serveren
