@@ -218,6 +218,31 @@ describe("MCP tenant-isolasjon, scopes og rate-limit", { skip: SKIP }, () => {
     );
   });
 
+  it("Task #761 — search_catalog filtrerer ut produkter som ikke er på klientens front, selv når allowlist tillater dem", async () => {
+    // Stale allowlist: gi klient A en allowlist som også inneholder
+    // produkt B. Produkt B er ikke i front_products for klient A sin
+    // front, så det skal IKKE dukke opp i søk.
+    const stale: McpClient = { ...clientAFull, allowedProductIds: [productAId, productBId] };
+    const sr = (await mcp.tool_search_catalog(stale, { query: "Test Product", limit: 25 })) as {
+      count: number; products: Array<{ id: string; slug: string }>;
+    };
+    const slugs = sr.products.map((p) => p.slug);
+    assert.ok(slugs.includes(SLUG_A), "klient A skal fortsatt se sitt eget produkt");
+    assert.ok(!slugs.includes(SLUG_B), "klient A skal IKKE se produkt B selv om allowlist tillater det — det er ikke på fronten");
+  });
+
+  it("Task #761 — get_product returnerer not_found for produkter som ikke er på klientens front, selv når allowlist tillater dem", async () => {
+    const stale: McpClient = { ...clientAFull, allowedProductIds: [productAId, productBId] };
+    await assert.rejects(
+      mcp.tool_get_product(stale, { id_or_slug: SLUG_B }),
+      (err: Error & { code?: string }) => err.code === "not_found",
+    );
+    await assert.rejects(
+      mcp.tool_get_product(stale, { id_or_slug: productBId }),
+      (err: Error & { code?: string }) => err.code === "not_found",
+    );
+  });
+
   it("klient med tom allowlist får ingen produkter og 'forbidden' på get/add", async () => {
     const empty: McpClient = { ...clientAFull, allowedProductIds: [] };
     const sr = (await mcp.tool_search_catalog(empty, { query: "Test Product", limit: 10 })) as { count: number };

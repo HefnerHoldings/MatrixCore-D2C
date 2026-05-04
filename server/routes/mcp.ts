@@ -330,9 +330,19 @@ async function tool_search_catalog(client: McpClient, params: unknown): Promise<
     return { count: 0, products: [], note: "No products are whitelisted for this client. Ask the admin to allow products in the MCP-klienter panel." };
   }
   const like = `%${args.query.replace(/[%_]/g, "")}%`;
+  // Tenant-katalog-grense (Task #761): join mot front_products på
+  // client.frontId så vi kun returnerer produkter som ER eksponert på
+  // klientens front. Defense-in-depth selv om allowedProductIds normalt
+  // er ⊆ front_products (validert ved create/patch). Hvis admin senere
+  // fjerner et produkt fra fronten skal det forsvinne fra søk uavhengig
+  // av en stale allowlist.
   const rows = await db
     .select({ id: products.id, name: products.name, slug: products.slug, description: products.description, status: products.status })
     .from(products)
+    .innerJoin(frontProducts, and(
+      eq(frontProducts.productId, products.id),
+      eq(frontProducts.frontId, client.frontId),
+    ))
     .where(and(
       eq(products.status, "active"),
       inArray(products.id, allowed),
@@ -381,18 +391,30 @@ async function tool_get_product(client: McpClient, params: unknown): Promise<unk
     e.code = "forbidden";
     throw e;
   }
+  // Tenant-katalog-grense (Task #761): join mot front_products på
+  // client.frontId så vi 404-er for produkter som ikke er eksponert på
+  // klientens front, selv om allowlist-en skulle inneholde id-en. Skjul
+  // også forskjellen mellom "ikke på fronten" og "finnes ikke" — agenten
+  // skal ikke kunne probe katalogen via 404 vs forbidden.
   const [row] = await db
-    .select()
+    .select({
+      id: products.id,
+      slug: products.slug,
+      name: products.name,
+      description: products.description,
+      status: products.status,
+    })
     .from(products)
+    .innerJoin(frontProducts, and(
+      eq(frontProducts.productId, products.id),
+      eq(frontProducts.frontId, client.frontId),
+    ))
     .where(and(
       or(eq(products.id, args.id_or_slug), eq(products.slug, args.id_or_slug)),
       inArray(products.id, allowed),
     ))
     .limit(1);
   if (!row) {
-    // Skjul forskjellen mellom "ikke godkjent for denne tenanten" og
-    // "finnes ikke" — agenten skal ikke kunne probe katalogen via 404
-    // vs forbidden.
     const e: Error & { code?: string } = new Error("Product not found");
     e.code = "not_found";
     throw e;
