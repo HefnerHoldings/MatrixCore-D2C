@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useRoute } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
+import { ProductStars } from "@/components/ProductStars";
 import { useTracking } from "@/hooks/useTracking";
 import type { Category as CategoryT, Product } from "@matrixcore/storefront-sdk";
 
@@ -79,6 +80,18 @@ export default function Category() {
                   <div data-testid={`text-category-product-price-${p.slug}`} style={{ fontSize: "0.85em", color: "#475569", marginTop: 4 }}>
                     {(p.priceMinor / 100).toFixed(2)} {p.currency}
                   </div>
+                  {/* Task #1051 — Gjenbruker `ProductStars` fra detalj-
+                      siden. `product.rating` er null når fronten ikke
+                      har anmeldelser ennå (eller reviews-feature er av
+                      i SDK-en) og da rendrer vi ikke blokken i det
+                      hele tatt. */}
+                  {p.rating && (
+                    <ProductStars
+                      average={p.rating.average}
+                      count={p.rating.count}
+                      size="sm"
+                    />
+                  )}
                 </Link>
               </li>
             ))}

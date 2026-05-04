@@ -4,6 +4,7 @@ import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
+import { ProductStars } from "@/components/ProductStars";
 import { TryOnModal } from "@/components/TryOnModal";
 import { useBundles } from "@/hooks/useBundles";
 import { useTracking } from "@/hooks/useTracking";
@@ -315,34 +316,6 @@ function ProductGallery({
         </div>
       )}
     </div>
-  );
-}
-
-function ProductStars({ average, count }: { average: number; count: number }) {
-  // Task #622 — Enkel stjerne-visning. Vi runder snittet til nærmeste
-  // halve stjerne (■ / ◐ / □) og merker hele blokken med en lesbar
-  // ARIA-label slik at skjermlesere får "4.3 av 5 stjerner basert på 12
-  // anmeldelser" i stedet for fem like glyfer. Test-id er stabil
-  // (`stars-product`) og snitt-/antall-tekstene har egne id-er så tester
-  // kan asserte uten å plukke fra hverandre selve stjerne-strengen.
-  const rounded = Math.round(average * 2) / 2;
-  const glyphs: string[] = [];
-  for (let i = 1; i <= 5; i++) {
-    if (rounded >= i) glyphs.push("★");
-    else if (rounded >= i - 0.5) glyphs.push("◐");
-    else glyphs.push("☆");
-  }
-  return (
-    <p
-      data-testid="stars-product"
-      aria-label={`${average.toFixed(1)} av 5 stjerner basert på ${count} anmeldelser`}
-      style={{ margin: "4px 0", fontSize: 14 }}
-    >
-      <span aria-hidden="true" style={{ color: "#f59e0b", letterSpacing: 2 }}>{glyphs.join("")}</span>{" "}
-      <span data-testid="text-product-rating">{average.toFixed(1)}</span>
-      {" "}
-      <span data-testid="text-product-rating-count" style={{ color: "#666" }}>({count})</span>
-    </p>
   );
 }
 

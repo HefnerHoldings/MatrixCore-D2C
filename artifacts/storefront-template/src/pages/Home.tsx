@@ -4,6 +4,7 @@ import { sdk } from "@/lib/sdk";
 import { SegmentHero, DEFAULT_HERO_VARIANTS, type SegmentHeroVariants } from "@/components/SegmentHero";
 import { useSegmentHero } from "@/hooks/useSegmentHero";
 import { DesignSlot } from "@/components/DesignSlot";
+import { ProductStars } from "@/components/ProductStars";
 import { useTracking } from "@/hooks/useTracking";
 import type { Theme, ArticleSummary, Product } from "@matrixcore/storefront-sdk";
 
@@ -167,6 +168,17 @@ export default function Home() {
                   <div data-testid={`text-featured-product-price-${p.slug}`} style={{ fontSize: "0.85em", color: "#475569", marginTop: 4 }}>
                     {(p.priceMinor / 100).toFixed(2)} {p.currency}
                   </div>
+                  {/* Task #1051 — Samme stjerne-blokk som på detalj-
+                      siden. `product.rating` mangler når fronten ikke
+                      har anmeldelser; da skipper vi blokken slik at
+                      kortet ikke viser "0/5". */}
+                  {p.rating && (
+                    <ProductStars
+                      average={p.rating.average}
+                      count={p.rating.count}
+                      size="sm"
+                    />
+                  )}
                 </Link>
               </li>
             ))}
