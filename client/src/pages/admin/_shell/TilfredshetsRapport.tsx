@@ -1,0 +1,444 @@
+// Task #846 — Tilfredshets-rapport (admin).
+//
+// Per-undersøkelse aggregert visning + drill-down + eksport (CSV/XLSX).
+// Velg undersøkelse i toppen → KPI-kort + sentiment-bucket-fordeling +
+// A/B-emnefelt-test + sentiment-tids-trend + paginert svar-liste +
+// AI-fritekst-oppsummering. Eksport-knapper trigger nedlasting via
+// `<a href>` på endepunktene.
+
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, markedNav } from "./_shell";
+import { fetchJson } from "@/hooks/useAdminApi";
+
+interface SurveyOption { id: string; title: string; slug: string; status: string; frontId: string }
+
+const ACCENT = ACCENTS.pink ?? Object.values(ACCENTS)[0];
+const BUCKET_LABEL: Record<string, string> = {
+  veldig_positiv: "Veldig positiv",
+  positiv: "Positiv",
+  noytral: "Nøytral",
+  negativ: "Negativ",
+  krever_oppfolging: "Krever oppfølging",
+};
+const BUCKET_COLOR: Record<string, string> = {
+  veldig_positiv: "bg-emerald-500",
+  positiv: "bg-green-400",
+  noytral: "bg-slate-300",
+  negativ: "bg-amber-500",
+  krever_oppfolging: "bg-rose-600",
+};
+
+function pct(n: number): string { return `${(n * 100).toFixed(1)}%`; }
+
+interface ReportData {
+  survey: { id: string; title: string; slug: string; frontId: string; status: string };
+  days: number;
+  totals: {
+    invitationsSent: number;
+    invitationsOpened: number;
+    invitationsAnswered: number;
+    openRate: number;
+    completionRate: number;
+    npsScore: number | null;
+    npsPromoters: number;
+    npsPassives: number;
+    npsDetractors: number;
+    sentimentDistribution: Record<string, number>;
+    rewardsByType: Record<string, { count: number; valueOreTotal: number }>;
+    rewardsTotalKr: number;
+  };
+  subjectVariants: Array<{
+    variantKey: string;
+    invitations: number;
+    opens: number;
+    openRate: number;
+    isBaseline: boolean;
+    zScore: number | null;
+    pValue: number | null;
+    significant: boolean;
+  }>;
+  questionDistribution: Array<{
+    key: string;
+    label: string;
+    type: string;
+    total: number;
+    average: number | null;
+    buckets: Array<{ value: string; count: number; ratio: number }>;
+  }>;
+  sentimentTrend: Array<{ date: string; score: number; count: number }>;
+  approvalQueue: { pending: number; approved: number; rejected: number };
+}
+
+interface Drilldown {
+  rows: Array<{
+    id: string;
+    completedAt: string;
+    starScores: Record<string, number>;
+    freeText: Record<string, string>;
+    aiSentiment: number | null;
+    aiBucket: string | null;
+    invitationId: string | null;
+  }>;
+  nextCursor: string | null;
+  summary: {
+    headline: string;
+    themes: Array<{ label: string; frequency: number; sentiment: string }>;
+    quotes: string[];
+    actions: string[];
+    fallback?: boolean;
+    cached?: boolean;
+  };
+}
+
+export default function TilfredshetsRapport(): JSX.Element {
+  const [surveyId, setSurveyId] = useState<string | null>(null);
+  const [days, setDays] = useState<number>(30);
+  const [filter, setFilter] = useState<string>("");
+
+  // Pre-velg fra ?survey=…
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("survey");
+    if (id) setSurveyId(id);
+  }, []);
+
+  const listQ = useQuery({
+    queryKey: ["/api/admin/surveys-list"],
+    queryFn: () => fetchJson<{ rows: SurveyOption[] }>("/api/admin/surveys-list"),
+    staleTime: 60_000,
+  });
+
+  // Pre-velg første hvis ikke valgt.
+  useEffect(() => {
+    if (!surveyId && listQ.data && listQ.data.rows.length > 0) {
+      setSurveyId(listQ.data.rows[0].id);
+    }
+  }, [listQ.data, surveyId]);
+
+  const reportQ = useQuery({
+    enabled: !!surveyId,
+    queryKey: ["/api/admin/surveys", surveyId, "report", days],
+    queryFn: () => fetchJson<ReportData>(`/api/admin/surveys/${surveyId}/report?days=${days}`),
+  });
+
+  const drillQ = useQuery({
+    enabled: !!surveyId,
+    queryKey: ["/api/admin/surveys", surveyId, "responses", filter],
+    queryFn: () => {
+      const qs = new URLSearchParams({ limit: "50" });
+      if (filter) qs.set("filter", filter);
+      return fetchJson<Drilldown>(`/api/admin/surveys/${surveyId}/responses?${qs.toString()}`);
+    },
+  });
+
+  const dist = reportQ.data?.totals.sentimentDistribution ?? {};
+  const distTotal = useMemo(() => Object.values(dist).reduce((a, b) => a + b, 0), [dist]);
+
+  const exportUrl = (kind: "responses" | "ugc" | "interviews", fmt: "csv" | "xlsx") =>
+    surveyId ? `/api/admin/surveys/${surveyId}/export.${fmt}?kind=${kind}` : "#";
+
+  return (
+    <NerveShell
+      brand="Marked"
+      productName="Marked"
+      pageCrumbs={["Marked", "Tilfredshets-rapport"]}
+      pageTitle="Tilfredshets-rapport"
+      pageSubtitle="KPI, sentiment, A/B-emnefelt og drill-down per undersøkelse"
+      nav={markedNav("tilfredshets-rapport")}
+      accent={ACCENT}
+      activeHub="marked"
+    >
+      <div className="px-6 py-6 space-y-6" data-testid="page-tilfredshets-rapport">
+        <Card title="Velg undersøkelse" subtitle="Filtrer på periode">
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              className="text-[12px] border rounded px-2 py-1.5 bg-white"
+              value={surveyId ?? ""}
+              onChange={(e) => setSurveyId(e.target.value || null)}
+              data-testid="select-survey"
+            >
+              <option value="">— velg —</option>
+              {(listQ.data?.rows ?? []).map((r) => (
+                <option key={r.id} value={r.id}>{r.title} ({r.slug})</option>
+              ))}
+            </select>
+            <select
+              className="text-[12px] border rounded px-2 py-1.5 bg-white"
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value))}
+              data-testid="select-period"
+            >
+              <option value={7}>Siste 7 dager</option>
+              <option value={30}>Siste 30 dager</option>
+              <option value={90}>Siste 90 dager</option>
+              <option value={365}>Siste 365 dager</option>
+            </select>
+            {reportQ.data?.survey?.status && (
+              <span data-testid="pill-survey-status">
+                <StatusPill tone={reportQ.data.survey.status === "published" ? "ok" : "warn"}>{reportQ.data.survey.status}</StatusPill>
+              </span>
+            )}
+          </div>
+        </Card>
+
+        {!surveyId ? (
+          <Card title="Ingen undersøkelse valgt"><div className="text-[12px] text-slate-500">Velg en undersøkelse fra listen over.</div></Card>
+        ) : reportQ.isLoading ? (
+          <Card title="Henter rapport …"><div className="text-[12px] text-slate-500">Et øyeblikk.</div></Card>
+        ) : !reportQ.data ? (
+          <Card title="Klarte ikke å laste rapport"><div className="text-[12px] text-rose-700">{String((reportQ.error as Error)?.message ?? "ukjent feil")}</div></Card>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="grid-kpi">
+              <KpiCard label="Invitasjoner sendt" value={reportQ.data.totals.invitationsSent.toString()} accent={ACCENT} testId="kpi-sent" />
+              <KpiCard label="Åpne-rate" value={pct(reportQ.data.totals.openRate)} accent={ACCENT} testId="kpi-openrate" />
+              <KpiCard label="Svar-rate" value={pct(reportQ.data.totals.completionRate)} accent={ACCENT} testId="kpi-completion" />
+              <KpiCard label="NPS" value={reportQ.data.totals.npsScore === null ? "—" : reportQ.data.totals.npsScore.toFixed(1)} accent={ACCENT} testId="kpi-nps" />
+            </div>
+
+            <Card title="Sentiment-fordeling" subtitle={`${distTotal} svar i perioden`}>
+              <div className="space-y-2" data-testid="bucket-distribution">
+                {Object.entries(BUCKET_LABEL).map(([key, label]) => {
+                  const n = dist[key] ?? 0;
+                  const p = distTotal > 0 ? n / distTotal : 0;
+                  return (
+                    <div key={key} className="flex items-center gap-2 text-[12px]" data-testid={`bucket-row-${key}`}>
+                      <div className="w-40 text-slate-600">{label}</div>
+                      <div className="flex-1 h-3 bg-slate-100 rounded overflow-hidden">
+                        <div className={`h-3 ${BUCKET_COLOR[key] ?? "bg-slate-400"}`} style={{ width: `${Math.max(2, p * 100)}%` }} />
+                      </div>
+                      <div className="w-24 text-right tabular-nums">{n} ({pct(p)})</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+
+            <Card title="A/B-emnefelt-test" subtitle="Åpne-rate per subjectVariantKey (baseline = mest brukte variant)">
+              {reportQ.data.subjectVariants.length === 0 ? (
+                <div className="text-[12px] text-slate-500">Ingen invitasjoner i perioden.</div>
+              ) : (
+                <table className="w-full text-[12px]" data-testid="table-ab">
+                  <thead className="text-slate-500">
+                    <tr>
+                      <th className="text-left py-1">Variant</th>
+                      <th className="text-right py-1">Invitasjoner</th>
+                      <th className="text-right py-1">Åpninger</th>
+                      <th className="text-right py-1">Åpne-rate</th>
+                      <th className="text-right py-1">z</th>
+                      <th className="text-right py-1">p</th>
+                      <th className="text-right py-1">Signifikant?</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reportQ.data.subjectVariants.map((v) => (
+                      <tr key={v.variantKey} className="border-t" data-testid={`row-variant-${v.variantKey}`}>
+                        <td className="py-1.5 font-mono">{v.variantKey} {v.isBaseline && <span className="text-[10px] text-slate-400">(baseline)</span>}</td>
+                        <td className="py-1.5 text-right tabular-nums">{v.invitations}</td>
+                        <td className="py-1.5 text-right tabular-nums">{v.opens}</td>
+                        <td className="py-1.5 text-right tabular-nums">{pct(v.openRate)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{v.zScore?.toFixed(2) ?? "—"}</td>
+                        <td className="py-1.5 text-right tabular-nums">{v.pValue?.toFixed(3) ?? "—"}</td>
+                        <td className="py-1.5 text-right">{v.isBaseline ? "—" : v.significant ? <span className="text-emerald-700">ja</span> : <span className="text-slate-500">nei</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Card>
+
+            <Card title="Per-spørsmål-fordeling" subtitle="Stjerner og valg-fordeling per spørsmål, med snitt der relevant">
+              {reportQ.data.questionDistribution.length === 0 ? (
+                <div className="text-[12px] text-slate-500">Ingen svar i perioden.</div>
+              ) : (
+                <div className="space-y-4" data-testid="question-distribution">
+                  {reportQ.data.questionDistribution.map((q) => (
+                    <div key={q.key} data-testid={`question-${q.key}`}>
+                      <div className="flex justify-between text-[12px] mb-1">
+                        <div className="font-medium text-slate-700">{q.label}</div>
+                        <div className="text-slate-500 tabular-nums">
+                          n={q.total}{q.average !== null ? ` · snitt ${q.average.toFixed(2)}` : ""}
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        {q.buckets.map((b) => (
+                          <div key={b.value} className="flex items-center gap-2 text-[11px]" data-testid={`bucket-${q.key}-${b.value}`}>
+                            <div className="w-12 text-right text-slate-500">{b.value}</div>
+                            <div className="flex-1 bg-slate-100 rounded h-2 overflow-hidden">
+                              <div className="h-full bg-emerald-500" style={{ width: `${Math.round(b.ratio * 100)}%` }} />
+                            </div>
+                            <div className="w-16 text-right tabular-nums text-slate-500">{b.count} ({pct(b.ratio)})</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card title="Belønninger per type" subtitle="Antall og total verdi per offer-type, samt sum utbetalt">
+              {Object.keys(reportQ.data.totals.rewardsByType).length === 0 ? (
+                <div className="text-[12px] text-slate-500">Ingen belønninger utstedt.</div>
+              ) : (
+                <div className="space-y-2" data-testid="rewards-by-type">
+                  <table className="w-full text-[12px]">
+                    <thead className="text-slate-500">
+                      <tr>
+                        <th className="text-left py-1">Type</th>
+                        <th className="text-right py-1">Antall</th>
+                        <th className="text-right py-1">Verdi (kr)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(reportQ.data.totals.rewardsByType).map(([type, v]) => (
+                        <tr key={type} className="border-t" data-testid={`row-reward-${type}`}>
+                          <td className="py-1.5">{type}</td>
+                          <td className="py-1.5 text-right tabular-nums">{v.count}</td>
+                          <td className="py-1.5 text-right tabular-nums">{(v.valueOreTotal / 100).toFixed(0)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t font-semibold">
+                        <td className="py-1.5">Sum</td>
+                        <td className="py-1.5 text-right tabular-nums">{Object.values(reportQ.data.totals.rewardsByType).reduce((a, v) => a + v.count, 0)}</td>
+                        <td className="py-1.5 text-right tabular-nums" data-testid="text-rewards-total-kr">{reportQ.data.totals.rewardsTotalKr.toFixed(0)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+            </Card>
+
+            <Card title="Sentiment-trend" subtitle="Daglig snitt-bucket-vekt (-1 … +1)">
+              {reportQ.data.sentimentTrend.length === 0 ? (
+                <div className="text-[12px] text-slate-500">Ingen svar i perioden.</div>
+              ) : (
+                <SentimentSparkline points={reportQ.data.sentimentTrend} />
+              )}
+            </Card>
+
+            <Card
+              title="Eksport"
+              subtitle="Last ned svar / godkjente UGC / intervju-kandidater"
+            >
+              <div className="flex flex-wrap gap-2 text-[12px]" data-testid="export-buttons">
+                {(["responses", "ugc", "interviews"] as const).map((kind) => (
+                  <div key={kind} className="flex gap-1 items-center">
+                    <span className="text-slate-500">{kind}:</span>
+                    <a href={exportUrl(kind, "csv")} className="px-2 py-1 border rounded hover:bg-slate-50" data-testid={`btn-export-${kind}-csv`}>CSV</a>
+                    <a href={exportUrl(kind, "xlsx")} className="px-2 py-1 border rounded hover:bg-slate-50" data-testid={`btn-export-${kind}-xlsx`}>Excel</a>
+                  </div>
+                ))}
+              </div>
+            </Card>
+
+            <Card
+              title="AI-oppsummering av fritekst-svar"
+              subtitle={drillQ.data?.summary.cached ? "Caches 24t — vist fra cache" : drillQ.data?.summary.fallback ? "Regelbasert fallback (AI utilgjengelig)" : "Generert med survey_freetext_summarize"}
+            >
+              {drillQ.isLoading ? (
+                <div className="text-[12px] text-slate-500">Henter …</div>
+              ) : !drillQ.data ? (
+                <div className="text-[12px] text-slate-500">Ingen data.</div>
+              ) : (
+                <div className="space-y-3 text-[12px]" data-testid="ai-summary">
+                  <div className="font-semibold text-slate-700" data-testid="text-ai-headline">{drillQ.data.summary.headline}</div>
+                  {drillQ.data.summary.themes.length > 0 && (
+                    <div>
+                      <div className="text-[11px] uppercase text-slate-400 mb-1">Temaer</div>
+                      <ul className="space-y-1">
+                        {drillQ.data.summary.themes.map((t, i) => (
+                          <li key={i} className="flex justify-between" data-testid={`theme-row-${i}`}>
+                            <span>{t.label} <span className="text-[10px] text-slate-400">({t.sentiment})</span></span>
+                            <span className="tabular-nums text-slate-500">×{t.frequency}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {drillQ.data.summary.quotes.length > 0 && (
+                    <div>
+                      <div className="text-[11px] uppercase text-slate-400 mb-1">Sitater</div>
+                      <ul className="space-y-1">
+                        {drillQ.data.summary.quotes.map((q, i) => (
+                          <li key={i} className="italic text-slate-600">«{q}»</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {drillQ.data.summary.actions.length > 0 && (
+                    <div>
+                      <div className="text-[11px] uppercase text-slate-400 mb-1">Handlingspunkter</div>
+                      <ul className="list-disc list-inside text-slate-700">
+                        {drillQ.data.summary.actions.map((a, i) => <li key={i}>{a}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+
+            <Card title="Drill-down: siste svar" subtitle="Klikk filter for å begrense til én bucket">
+              <div className="flex gap-1 mb-2 text-[11px]" data-testid="filter-bar">
+                <button onClick={() => setFilter("")} className={`px-2 py-1 rounded ${filter === "" ? "bg-slate-800 text-white" : "border"}`} data-testid="filter-all">alle</button>
+                {Object.entries(BUCKET_LABEL).map(([k, label]) => (
+                  <button key={k} onClick={() => setFilter(k)} className={`px-2 py-1 rounded ${filter === k ? "bg-slate-800 text-white" : "border"}`} data-testid={`filter-${k}`}>{label}</button>
+                ))}
+              </div>
+              {drillQ.isLoading ? (
+                <div className="text-[12px] text-slate-500">Henter …</div>
+              ) : (drillQ.data?.rows ?? []).length === 0 ? (
+                <div className="text-[12px] text-slate-500">Ingen svar i utvalget.</div>
+              ) : (
+                <table className="w-full text-[12px]" data-testid="table-responses">
+                  <thead className="text-slate-500">
+                    <tr>
+                      <th className="text-left py-1">Tid</th>
+                      <th className="text-left py-1">Bucket</th>
+                      <th className="text-right py-1">Score</th>
+                      <th className="text-left py-1">Stjerner</th>
+                      <th className="text-left py-1">Fritekst (utdrag)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(drillQ.data?.rows ?? []).map((r) => (
+                      <tr key={r.id} className="border-t align-top" data-testid={`row-response-${r.id}`}>
+                        <td className="py-1.5 whitespace-nowrap text-slate-600">{new Date(r.completedAt).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" })}</td>
+                        <td className="py-1.5">{r.aiBucket ? BUCKET_LABEL[r.aiBucket] ?? r.aiBucket : "—"}</td>
+                        <td className="py-1.5 text-right tabular-nums">{r.aiSentiment !== null ? r.aiSentiment.toFixed(2) : "—"}</td>
+                        <td className="py-1.5 text-slate-600">{Object.entries(r.starScores ?? {}).map(([k, v]) => `${k}:${v}`).join(", ") || "—"}</td>
+                        <td className="py-1.5 text-slate-600 max-w-[40ch] truncate">{Object.values(r.freeText ?? {}).filter(Boolean).join(" • ") || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Card>
+          </>
+        )}
+      </div>
+    </NerveShell>
+  );
+}
+
+function SentimentSparkline({ points }: { points: Array<{ date: string; score: number; count: number }> }) {
+  const W = 800, H = 120, pad = 12;
+  const max = 1, min = -1;
+  const xAt = (i: number) => pad + (i / Math.max(1, points.length - 1)) * (W - 2 * pad);
+  const yAt = (v: number) => pad + (1 - (v - min) / (max - min)) * (H - 2 * pad);
+  const poly = points.map((p, i) => `${xAt(i)},${yAt(p.score)}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" data-testid="svg-sentiment-trend">
+      <line x1={pad} y1={yAt(0)} x2={W - pad} y2={yAt(0)} stroke="#e2e8f0" strokeDasharray="2 2" />
+      <polyline points={poly} fill="none" stroke="#0891b2" strokeWidth="1.5" />
+      {points.map((p, i) => (
+        <circle key={i} cx={xAt(i)} cy={yAt(p.score)} r="2" fill="#0891b2">
+          <title>{p.date}: {p.score.toFixed(2)} ({p.count} svar)</title>
+        </circle>
+      ))}
+    </svg>
+  );
+}

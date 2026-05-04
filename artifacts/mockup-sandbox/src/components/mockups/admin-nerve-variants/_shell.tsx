@@ -192,6 +192,12 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
       ],
     },
+    {
+      label: "TILBAKEMELDING",
+      items: [
+        { id: "und",      label: "Undersøkelser",          icon: <span>◧</span>, badge: "NY", active: isActive("und"), dot: isActive("und") },
+      ],
+    },
   ];
 }
 

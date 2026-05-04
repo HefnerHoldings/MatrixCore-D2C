@@ -942,6 +942,12 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Rabattkode forwardes rå; legacy /api/order/create slår opp,
       // re-validerer og innløser usesCount inne i ordre-transaksjonen.
       discountCode: v.discountCode ?? null,
+      // gavekort forwardes til legacy som lookup-er,
+      // re-validerer scope/saldo og kaller redeemGiftCardInTx atomisk
+      // i samme ordre-tx. Klientens `appliedAmountOre` brukes som hint;
+      // serveren capper alltid mot saldo og ordretotal.
+      giftCardCode: v.giftCardCode ?? null,
+      appliedAmountOre: v.appliedAmountOre ?? null,
     };
 
     const legacy = await callLegacy(app, req, {
@@ -2174,6 +2180,38 @@ export function registerStorefrontV1Routes(app: Express): void {
         return ok(res, tryOnSessionViewSchema, view);
       } catch (err) {
         logger.error("StorefrontV1", "GET /try-on/session/:id feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/gift-card/apply`,
+    requireFrontFeature("gift_card_balance_system"),
+    async (req: Request, res: Response) => {
+      const frontId = req.front?.front?.id ?? null;
+      try {
+        const schema = z.object({
+          code: z.string().min(1).max(64),
+          orderTotalOre: z.number().int().min(0).max(1_000_000_000),
+        });
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "invalid_payload" });
+        const { lookupCardForFront } = await import("../services/gift-card-balance-service");
+        const result = await lookupCardForFront(parsed.data.code, frontId);
+        if (!result || !result.redeemable) {
+          return res.status(404).json({ error: "not_found" });
+        }
+        const applicableOre = Math.max(0, Math.min(parsed.data.orderTotalOre, result.balanceOre));
+        return res.json({
+          code: result.card.code,
+          balanceOre: result.balanceOre,
+          applicableOre,
+          currency: result.card.currency,
+          expiresAt: result.card.expiresAt ? result.card.expiresAt.toISOString() : null,
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /gift-card/apply feilet", { error: String(err) });
         return res.status(500).json({ error: "internal_error" });
       }
     },

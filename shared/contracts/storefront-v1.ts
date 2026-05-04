@@ -207,6 +207,11 @@ export const checkoutDraftRequest = z.object({
   // ut fra autoritativ discount_codes-rad. UI bruker
   // /api/discount-codes/apply for preview-visning av samme verdier.
   discountCode: z.string().min(1).max(50).nullable().optional(),
+  // gavekort-kode klienten har validert via /gift-card/apply.
+  // Faktisk debet skjer atomisk i ordre-tx på submit; her bare videresendt
+  // for at draft-prising skal kunne reflektere trekket.
+  giftCardCode: z.string().min(1).max(64).nullable().optional(),
+  appliedAmountOre: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
   // Task #822 — valgt BNPL-metode (Klarna pay_later/pay_over_time/Vipps Senere).
   // Server bekrefter mot front_bnpl_config + bnpl_methods-feature før den
   // brukes; ukjente verdier blir ignorert i checkout-pipelinen.
@@ -235,6 +240,12 @@ export const checkoutSubmitRequest = z.object({
   // incrementDiscountCodeUsesAtomic inni samme transaksjon som
   // ordre-inserten. Hvis koden er ugyldig avvises hele submit.
   discountCode: z.string().min(1).max(50).nullable().optional(),
+  // gavekort-kode kunden vil bruke. Server re-validerer
+  // (status, scope, balance) og kjører redeemGiftCardInTx atomisk
+  // sammen med ordre-inserten. `appliedAmountOre` er klientens hint
+  // om ønsket trekk; serveren tar min(hint, balance, ordretotal).
+  giftCardCode: z.string().min(1).max(64).nullable().optional(),
+  appliedAmountOre: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
   // Task #820 — når en ordre starter fra en live-sending forwarder
   // klienten slug-en hit. Server slår opp showet for samme front,
   // verifiserer at det er aktivt og skriver `buy_completed` med

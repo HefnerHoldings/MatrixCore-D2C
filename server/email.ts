@@ -30,9 +30,11 @@ interface LogAndSendOptions {
   frontId?: string | null;
 }
 
-async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<void> {
+async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<string | null> {
   try {
     // Task #448 — fang Resend-id-en så daglig backup-pull kan reconcilie events.
+    // Task #846 — returnér providerMessageId slik at survey_invitations kan
+    // lagre den og webhook-en kan synke åpninger/leveranse direkte.
     const sendResult = await client.emails.send({
       from: options.from,
       to: options.to,
@@ -545,33 +547,50 @@ export async function sendCustomerPortalEmail(params: {
   templateType: string;
   variables: Record<string, string>;
 }): Promise<boolean> {
+  const r = await sendCustomerPortalEmailWithMessageId(params);
+  return r.ok;
+}
+
+// Task #846 — variant av sendCustomerPortalEmail som returnerer Resend-ens
+// messageId i tillegg til ok-flagget. Brukes av survey-invitasjons-flyten
+// slik at vi kan persiste `survey_invitations.message_id` og synke
+// åpninger/leveringer fra Resend-webhooken direkte. Tar også valgfri
+// `subjectOverride` slik at A/B-emnefelt-test kan injisere variant-tittel
+// uten å duplisere maler.
+export async function sendCustomerPortalEmailWithMessageId(params: {
+  to: string;
+  templateType: string;
+  variables: Record<string, string>;
+  subjectOverride?: string;
+}): Promise<{ ok: boolean; messageId: string | null }> {
   try {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    // We escape every variable so a malicious display name from the customer
-    // record can't inject HTML into the rendered email.
     const escaped: Record<string, string> = {};
     for (const [k, v] of Object.entries(params.variables)) {
       escaped[k] = escapeHtml(String(v ?? ''));
     }
 
     const __tpl = await resolveTemplateWithDb(params.templateType, escaped);
-    if (!__tpl) return false;
+    if (!__tpl) return { ok: false, messageId: null };
     const { subject, html } = __tpl;
+    const finalSubject = params.subjectOverride && params.subjectOverride.trim().length > 0
+      ? params.subjectOverride.trim()
+      : subject;
 
-    await logAndSend(client, {
+    const messageId = await logAndSend(client, {
       type: params.templateType,
       to: params.to,
       from,
-      subject,
+      subject: finalSubject,
       html,
       relatedEntityType: 'customer_portal',
     });
-    return true;
+    return { ok: true, messageId };
   } catch (error) {
     console.error(`[Email] Failed to send customer portal email (${params.templateType}):`, error);
-    return false;
+    return { ok: false, messageId: null };
   }
 }
 

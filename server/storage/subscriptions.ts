@@ -450,6 +450,17 @@ export async function createOrderWithSubscription(args: {
     subscriptionCampaignId?: string | null;
     startPhaseId?: string | null;
   } | null;
+  // Atomisk gavekort-debet i samme tx som ordre+abo. Hvis
+  // satt: redeemGiftCardInTx kalles inne i tx-en så kort, ordre og
+  // ledger-rad enten alle committes eller alle rulles tilbake.
+  giftCardRedemption?: {
+    code: string;
+    amountOre: number;
+    frontId: string | null;
+    customerId?: string | null;
+    performedBy?: string | null;
+    note?: string | null;
+  } | null;
 }): Promise<{ order: Order; subscription: Subscription | null }> {
   return db.transaction(async (tx) => {
     const [createdOrder] = await tx.insert(orders).values(args.order).returning();
@@ -465,6 +476,18 @@ export async function createOrderWithSubscription(args: {
         subscriptionCampaignId: args.subscription.subscriptionCampaignId ?? null,
         startPhaseId: args.subscription.startPhaseId ?? null,
         tx,
+      });
+    }
+    if (args.giftCardRedemption) {
+      const { redeemGiftCardInTx } = await import("../services/gift-card-balance-service");
+      await redeemGiftCardInTx(tx, {
+        code: args.giftCardRedemption.code,
+        amountOre: args.giftCardRedemption.amountOre,
+        frontId: args.giftCardRedemption.frontId,
+        customerId: args.giftCardRedemption.customerId ?? null,
+        orderId: createdOrder.id,
+        performedBy: args.giftCardRedemption.performedBy ?? null,
+        note: args.giftCardRedemption.note ?? "Innløst i kassen",
       });
     }
     return { order: createdOrder, subscription: createdSub };

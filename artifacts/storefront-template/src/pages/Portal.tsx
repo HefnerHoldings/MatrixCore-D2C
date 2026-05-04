@@ -67,12 +67,182 @@ export default function Portal() {
           : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} />}
       </DesignSlot>
 
+      <DesignSlot id="portal-gift-cards" label="Mine gavekort" hint="Saldo og historikk for gavekort utstedt til denne kunden.">
+        <h2>Mine gavekort</h2>
+        <PortalGiftCards />
+      </DesignSlot>
+
       <DesignSlot id="portal-subscription" label="Abonnement" hint="Pause/fortsett/oppsigelse av aktivt abonnement." />
 
       <DesignSlot id="portal-referral" label="Inviter en venn" hint="Personlig delbart bilde-kort med verve-kode.">
         <PortalReferralCard />
       </DesignSlot>
+
+      <DesignSlot id="portal-survey-offers" label="Mine tilbud" hint="Åpne survey-tilbud (UGC + intervju) og status på innsendte.">
+        <h2>Mine tilbud</h2>
+        <PortalSurveyOffers />
+      </DesignSlot>
     </section>
+  );
+}
+
+interface PortalSurveyOffer {
+  id: string;
+  surveyTitle: string;
+  offerType: "image" | "video" | "interview";
+  rewardOre: number;
+  status: "open" | "submitted" | "approved" | "rejected" | "expired" | "cancelled";
+  moderationStatus: "pending" | "approved" | "rejected" | null;
+  expiresAt: string;
+  submittedAt: string | null;
+  resumeToken: string | null;
+}
+
+function PortalSurveyOffers() {
+  const [offers, setOffers] = useState<PortalSurveyOffer[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/account/survey-offers", { credentials: "include" })
+      .then(async (r) => {
+        if (r.status === 401) { if (!cancelled) setError("not_logged_in"); return null; }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => { if (!cancelled && data) setOffers(data.offers ?? []); })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+  if (error === "not_logged_in") return <p data-testid="text-survey-offers-need-login"><em>Logg inn for å se tilbudene dine.</em></p>;
+  if (error) return <p data-testid="text-survey-offers-error">Klarte ikke å hente tilbud.</p>;
+  if (offers === null) return <p data-testid="text-survey-offers-loading">Laster …</p>;
+  if (offers.length === 0) return <p data-testid="text-survey-offers-empty">Ingen åpne tilbud akkurat nå.</p>;
+  return (
+    <ul data-testid="list-survey-offers" style={{ listStyle: "none", padding: 0 }}>
+      {offers.map((o) => {
+        const typeLabel = o.offerType === "image" ? "Bilde" : o.offerType === "video" ? "Video" : "Intervju";
+        const reward = o.rewardOre > 0 ? ` — ${Math.round(o.rewardOre / 100)} kr gavekort` : "";
+        return (
+          <li key={o.id} data-testid={`item-survey-offer-${o.id}`} style={{ border: "1px solid #ddd", padding: 12, marginBottom: 8, borderRadius: 6 }}>
+            <strong>{o.surveyTitle} — {typeLabel}{reward}</strong>
+            {o.status === "open" && o.resumeToken && (
+              <div style={{ marginTop: 6 }}>
+                <a href={`/undersokelse/opplasting/${encodeURIComponent(o.resumeToken)}`} data-testid={`link-survey-offer-${o.id}`}>Send inn</a>
+                <span style={{ marginLeft: 8, color: "#666", fontSize: 12 }}>Gyldig til {new Date(o.expiresAt).toLocaleDateString("nb-NO")}</span>
+              </div>
+            )}
+            {(o.status === "submitted" || o.status === "approved" || o.status === "rejected") && (
+              <div data-testid={`text-survey-offer-status-${o.id}`} style={{ marginTop: 6, fontSize: 13, color: "#666" }}>
+                {o.status === "approved" || o.moderationStatus === "approved" ? "Godkjent — gavekort utstedt." :
+                 o.status === "rejected" || o.moderationStatus === "rejected" ? "Avvist — sjekk e-post for begrunnelse." :
+                 "Innsendt — venter på godkjenning."}
+              </div>
+            )}
+            {o.status === "expired" && <div style={{ marginTop: 6, fontSize: 13, color: "#999" }}>Utløpt</div>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+interface PortalGiftCardTx {
+  id: string;
+  kind: string;
+  amountOre: number;
+  balanceAfterOre: number;
+  note: string | null;
+  createdAt: string;
+}
+interface PortalGiftCard {
+  id: string;
+  code: string;
+  status: string;
+  balanceOre: number;
+  initialBalanceOre: number;
+  expiresAt: string | null;
+  issuedAt: string;
+  transactions: PortalGiftCardTx[];
+}
+
+function formatKr(ore: number): string {
+  return `kr ${(ore / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function PortalGiftCards() {
+  const [cards, setCards] = useState<PortalGiftCard[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/customer-portal/gift-cards", { credentials: "include" })
+      .then(async (r) => {
+        if (r.status === 401) {
+          if (!cancelled) setError("not_logged_in");
+          return null;
+        }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => {
+        if (cancelled || !data) return;
+        setCards(data.cards ?? []);
+      })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+  if (error === "not_logged_in") {
+    return <p data-testid="text-gift-cards-need-login"><em>Logg inn for å se dine gavekort.</em></p>;
+  }
+  if (error) return <p data-testid="text-gift-cards-error">Klarte ikke å hente gavekort ({error}).</p>;
+  if (cards === null) return <p data-testid="text-gift-cards-loading">Laster gavekort …</p>;
+  if (cards.length === 0) return <p data-testid="text-gift-cards-empty">Du har ingen gavekort enda.</p>;
+  return (
+    <ul data-testid="list-gift-cards" style={{ listStyle: "none", padding: 0 }}>
+      {cards.map((c) => (
+        <li key={c.id} data-testid={`item-gift-card-${c.id}`} style={{ border: "1px solid #ddd", padding: 12, marginBottom: 8, borderRadius: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+            <div>
+              <code data-testid={`text-gift-card-code-${c.id}`}>{c.code}</code>
+              <div data-testid={`text-gift-card-status-${c.id}`} style={{ fontSize: 11, color: "#666" }}>{c.status}</div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div data-testid={`text-gift-card-balance-${c.id}`}><strong>{formatKr(c.balanceOre)}</strong></div>
+              {c.expiresAt && (
+                <div data-testid={`text-gift-card-expires-${c.id}`} style={{ fontSize: 11, color: "#666" }}>
+                  Utløper {new Date(c.expiresAt).toLocaleDateString("nb-NO")}
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpenId(openId === c.id ? null : c.id)}
+            data-testid={`button-toggle-gift-card-${c.id}`}
+            style={{ marginTop: 6, fontSize: 12 }}
+          >
+            {openId === c.id ? "Skjul historikk" : "Vis historikk"}
+          </button>
+          {openId === c.id && (
+            <table style={{ width: "100%", marginTop: 8, fontSize: 12 }} data-testid={`table-gift-card-tx-${c.id}`}>
+              <thead><tr><th align="left">Tid</th><th align="left">Type</th><th align="right">Beløp</th><th align="right">Saldo etter</th></tr></thead>
+              <tbody>
+                {c.transactions.length === 0 ? (
+                  <tr><td colSpan={4} style={{ color: "#888" }}>Ingen transaksjoner.</td></tr>
+                ) : c.transactions.map((t) => (
+                  <tr key={t.id} data-testid={`row-gift-card-tx-${t.id}`}>
+                    <td>{new Date(t.createdAt).toLocaleString("nb-NO")}</td>
+                    <td>{t.kind}</td>
+                    <td align="right">{formatKr(t.amountOre)}</td>
+                    <td align="right">{formatKr(t.balanceAfterOre)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

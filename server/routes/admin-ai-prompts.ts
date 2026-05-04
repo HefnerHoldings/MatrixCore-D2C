@@ -1,0 +1,211 @@
+// Task #843 — Admin-API for AI-prompt-templates.
+//
+//   GET    /api/admin/ai-prompts                         → liste alle (siste pr key)
+//   GET    /api/admin/ai-prompts/:key/versions           → versjons-historikk
+//   POST   /api/admin/ai-prompts/:key/versions           → ny versjon (auto-aktiv)
+//   POST   /api/admin/ai-prompts/:key/activate           → rollback til en versjon
+//   POST   /api/admin/ai-prompts/:key/test               → kjør utkast mot OpenAI
+//   GET    /api/admin/ai-prompts/:key/stats?days=30      → kost/latens/n
+//
+// Krever superadmin (alle prompts er globale, ikke per-front). Vi
+// gjenbruker requireAdmin + sjekker `session.role === "superadmin"` for
+// mutasjoner; lese-endepunkter er åpne for vanlig admin.
+
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import {
+  ensureAiPromptTables,
+  listTemplates,
+  listVersionsForKey,
+  createNewVersion,
+  activateVersion,
+  getActiveTemplate,
+  getPromptStats,
+  runTemplate,
+} from "../services/ai-prompts-store";
+import { AI_PROMPT_MODELS, SEEDED_PROMPT_KEYS } from "@shared/schema";
+
+const TAG = "AdminAiPrompts";
+
+interface SessionShape { isAdmin?: boolean; role?: string; userId?: string }
+
+function requireSuperadmin(req: Request, res: Response): boolean {
+  const session = (req as Request & { session?: SessionShape }).session ?? {};
+  if (session.role !== "superadmin" && session.isAdmin !== true) {
+    res.status(403).json({ error: "superadmin_required" });
+    return false;
+  }
+  return true;
+}
+
+const versionBody = z.object({
+  name: z.string().min(1).max(200),
+  description: z.string().max(2000).nullable().optional(),
+  model: z.enum(AI_PROMPT_MODELS),
+  systemPrompt: z.string().min(1).max(20000),
+  userPromptTemplate: z.string().min(1).max(20000),
+  temperature: z.number().min(0).max(2),
+  setActive: z.boolean().optional(),
+});
+
+const activateBody = z.object({
+  version: z.number().int().min(1),
+});
+
+const testBody = z.object({
+  variables: z.record(z.unknown()).default({}),
+  // Hvis utkast medfølger kjører vi med utkastet uten å persistere det.
+  draft: versionBody.partial().optional(),
+  expectJson: z.boolean().optional(),
+});
+
+export function registerAdminAiPromptsRoutes(app: Express): void {
+  let ensured = false;
+  async function ensure() {
+    if (ensured) return;
+    await ensureAiPromptTables();
+    ensured = true;
+  }
+
+  app.get("/api/admin/ai-prompts", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      await ensure();
+      const rows = await listTemplates();
+      // Reduser til siste versjon per key + meta.
+      const byKey = new Map<string, typeof rows[number]>();
+      for (const r of rows) {
+        const cur = byKey.get(r.key);
+        if (!cur || r.version > cur.version) byKey.set(r.key, r);
+      }
+      res.json({
+        templates: Array.from(byKey.values()).sort((a, b) => a.key.localeCompare(b.key)),
+        seededKeys: SEEDED_PROMPT_KEYS,
+      });
+    } catch (e) {
+      logger.error(TAG, "list failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get("/api/admin/ai-prompts/:key/versions", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const versions = await listVersionsForKey(req.params.key);
+      const active = versions.find((v) => v.isActive) ?? null;
+      res.json({ key: req.params.key, active, versions });
+    } catch (e) {
+      logger.error(TAG, "versions failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.post("/api/admin/ai-prompts/:key/versions", requireAdmin, async (req: Request, res: Response) => {
+    if (!requireSuperadmin(req, res)) return;
+    try {
+      await ensure();
+      const body = versionBody.parse(req.body);
+      const session = (req as Request & { session?: SessionShape }).session ?? {};
+      const created = await createNewVersion({
+        key: req.params.key,
+        name: body.name,
+        description: body.description ?? null,
+        model: body.model,
+        systemPrompt: body.systemPrompt,
+        userPromptTemplate: body.userPromptTemplate,
+        temperature: body.temperature,
+        setActive: body.setActive !== false,
+        createdBy: session.userId ?? null,
+      });
+      res.status(201).json({ template: created });
+    } catch (e) {
+      if (e instanceof z.ZodError) {
+        res.status(400).json({ error: "invalid_body", details: e.flatten() });
+        return;
+      }
+      logger.error(TAG, "create version failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.post("/api/admin/ai-prompts/:key/activate", requireAdmin, async (req: Request, res: Response) => {
+    if (!requireSuperadmin(req, res)) return;
+    try {
+      await ensure();
+      const body = activateBody.parse(req.body);
+      const updated = await activateVersion(req.params.key, body.version);
+      if (!updated) {
+        res.status(404).json({ error: "version_not_found" });
+        return;
+      }
+      res.json({ template: updated });
+    } catch (e) {
+      if (e instanceof z.ZodError) {
+        res.status(400).json({ error: "invalid_body", details: e.flatten() });
+        return;
+      }
+      logger.error(TAG, "activate failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.post("/api/admin/ai-prompts/:key/test", requireAdmin, async (req: Request, res: Response) => {
+    if (!requireSuperadmin(req, res)) return;
+    try {
+      await ensure();
+      const body = testBody.parse(req.body);
+      let override = undefined;
+      if (body.draft && body.draft.systemPrompt && body.draft.userPromptTemplate) {
+        const active = await getActiveTemplate(req.params.key);
+        override = {
+          id: active?.id ?? "draft",
+          key: req.params.key,
+          version: (active?.version ?? 0) + 1,
+          name: body.draft.name ?? "Utkast",
+          description: body.draft.description ?? null,
+          model: body.draft.model ?? active?.model ?? "gpt-4o-mini",
+          systemPrompt: body.draft.systemPrompt,
+          userPromptTemplate: body.draft.userPromptTemplate,
+          temperature: body.draft.temperature ?? active?.temperature ?? 0.4,
+          isActive: false,
+          createdBy: null,
+          createdAt: new Date(),
+        } as Awaited<ReturnType<typeof getActiveTemplate>>;
+      }
+      const result = await runTemplate({
+        key: req.params.key,
+        variables: body.variables,
+        expectJson: body.expectJson ?? true,
+        overrideTemplate: override ?? undefined,
+      });
+      res.json({
+        text: result.text,
+        parsed: result.parsed,
+        latencyMs: result.latencyMs,
+        costOre: result.costOre,
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+      });
+    } catch (e) {
+      if (e instanceof z.ZodError) {
+        res.status(400).json({ error: "invalid_body", details: e.flatten() });
+        return;
+      }
+      logger.error(TAG, "test failed", { e: String(e) });
+      res.status(502).json({ error: "ai_call_failed", message: String(e instanceof Error ? e.message : e) });
+    }
+  });
+
+  app.get("/api/admin/ai-prompts/:key/stats", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const days = Math.min(365, Math.max(1, Number.parseInt(String(req.query.days ?? "30"), 10) || 30));
+      const stats = await getPromptStats(req.params.key, days);
+      res.json({ key: req.params.key, days, stats });
+    } catch (e) {
+      logger.error(TAG, "stats failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+}

@@ -229,7 +229,9 @@ export type AlertKind =
   | "payout_missing"
   | "dispute_deadline_near"
   // Task #830 — inntekts-prognose treffsikkerhet
-  | "forecast_band_breach";
+  | "forecast_band_breach"
+  // admin-godkjennings-kø for survey-tilbud
+  | "survey_approval_backlog";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
@@ -238,6 +240,7 @@ const KIND_LABELS: Record<AlertKind, string> = {
   payout_missing: "PSP-utbetaling savnet",
   dispute_deadline_near: "Tviste-frist nærmer seg",
   forecast_band_breach: "Inntekts-prognose bommer",
+  survey_approval_backlog: "Survey-godkjennings-kø lar vente",
 };
 
 interface AlertCandidate {

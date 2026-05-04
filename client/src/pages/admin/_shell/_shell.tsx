@@ -134,6 +134,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
         { id: "gavekort", label: "Gavekort",           icon: <span>◈</span>, active: isActive("gavekort") },
+        { id: "gavekort-saldo", label: "Gavekort-saldo", icon: <span>◉</span>, active: isActive("gavekort-saldo") },
       ],
     },
     {
@@ -319,6 +320,24 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         { id: "live",     label: "Live-shopping",          icon: <span>◉</span>, active: isActive("live") },
       ],
     },
+    {
+      // Undersøkelse-bygger og storefront-renderer.
+      label: "INNSIKT",
+      items: [
+        { id: "undersokelser",       label: "Undersøkelser",           icon: <span>✎</span>, active: isActive("undersokelser") || isActive("undersokelse-bygger") },
+        // Task #852 — status og resultat for tilfredshets-undersøkelser
+        // (per-uke invitasjoner, påminnelser, svar, før/etter-fordeling).
+        { id: "und-status",          label: "Undersøkelses-status",    icon: <span>▤</span>, active: isActive("und-status") },
+        // Godkjennings-kø for åpne survey-tilbud (UGC + intervju).
+        { id: "godkjennings-ko",     label: "Godkjennings-kø",         icon: <span>◫</span>, active: isActive("godkjennings-ko") },
+        // Task #851 — Tilfredshets-undersøkelse 2026 — aggregert
+        // dashbord med NPS, snitt per kategori, fritekst-sentiment-feed
+        // og tilbuds-konvertering (300 / 500 / 5000 kr).
+        { id: "tilfredshet",         label: "Tilfredshets-undersøkelse 2026", icon: <span>★</span>, active: isActive("tilfredshet") },
+        // Task #846 — Tilfredshets-rapport (per-undersøkelse KPI/sentiment/A/B + eksport).
+        { id: "tilfredshets-rapport", label: "Tilfredshets-rapport",   icon: <span>★</span>, active: isActive("tilfredshets-rapport") },
+      ],
+    },
   ];
 }
 
@@ -490,6 +509,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       label: "SIKKERHET",
       items: [
         { id: "ai-pol",    label: "AI-policies",         icon: <span>◇</span>, active: isActive("ai-pol") },
+        // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
+        { id: "ai-prompts", label: "AI-prompts",         icon: <span>✎</span>, active: isActive("ai-prompts") },
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
         // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
         { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },

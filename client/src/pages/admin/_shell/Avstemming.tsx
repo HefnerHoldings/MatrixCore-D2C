@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
-import { formatNok } from "@/hooks/useAdminApi";
+import { formatNok, useGiftCardLiability } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("avstemming");
@@ -291,6 +291,8 @@ export default function Avstemming() {
           <KpiCard accent={accent} label="Umatchet" value={String(totals.unmatched)} testId="kpi-unmatched" />
         </div>
 
+        <GiftCardLiabilityCard />
+
         <Card title="Daglig avstemming">
           {loading ? (
             <div className="text-sm text-slate-400">Laster…</div>
@@ -497,5 +499,49 @@ export default function Avstemming() {
         )}
       </div>
     </NerveShell>
+  );
+}
+
+function GiftCardLiabilityCard(): ReactElement {
+  const liabQ = useGiftCardLiability();
+  const rows = liabQ.data?.rows ?? [];
+  const total = rows.reduce((s, r) => s + Number(r.outstandingBalanceOre || 0), 0);
+  const cards = rows.reduce((s, r) => s + Number(r.cardCount || 0), 0);
+  return (
+    <Card title="Gavekort-forpliktelser" subtitle="Utestående saldo per utstedende front (regnskaps-passiva)">
+      <div className="flex items-center justify-between mb-3">
+        <div className="text-2xl font-semibold" data-testid="text-gift-card-liability-total">
+          {formatNok(total / 100)}
+          <span className="text-[12px] text-slate-500 font-normal ml-2">({cards} kort)</span>
+        </div>
+        <a
+          href="/api/admin/gift-cards/liability-report"
+          target="_blank"
+          rel="noreferrer"
+          className="text-[12px] text-blue-600 hover:underline"
+          data-testid="link-gift-card-liability-report"
+        >Se rapport →</a>
+      </div>
+      {rows.length === 0 ? (
+        <div className="text-[12px] text-slate-500" data-testid="text-gift-card-liability-empty">
+          {liabQ.isLoading ? "Henter…" : "Ingen aktive kort."}
+        </div>
+      ) : (
+        <table className="w-full text-[12px]">
+          <thead className="text-left text-slate-500 border-b border-slate-200">
+            <tr><th className="py-1">Front</th><th className="text-right">Antall</th><th className="text-right">Utestående</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.frontId ?? "null"} className="border-b border-slate-100" data-testid={`row-finance-liability-${r.frontId ?? "null"}`}>
+                <td className="py-1 font-mono">{r.frontId ?? "(ingen front)"}</td>
+                <td className="text-right">{r.cardCount}</td>
+                <td className="text-right">{formatNok(Number(r.outstandingBalanceOre || 0) / 100)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
   );
 }

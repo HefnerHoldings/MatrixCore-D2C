@@ -198,6 +198,10 @@ async function runQuickTasks(): Promise<void> {
     // Task #824 — Quiz-konverterings-trakt: 2-timers påminnelse-jobb.
     // Idempotent via `reminder_sent_at`; plukker maks 50 om gangen.
     const { processQuizOfferReminders } = await import("../services/quiz-funnel");
+    // Daglig invitasjons-dispatcher for undersøkelser.
+    const { processSurveyInvitationDispatch } = await import("./survey-invitation-dispatcher");
+    // Reminder + utløp + drift-alert for åpne survey-tilbud.
+    const { processSurveyOfferReminders } = await import("./survey-offer-reminder-dispatcher");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -223,9 +227,11 @@ async function runQuickTasks(): Promise<void> {
       processAutomationFlowsJob(),
       runInboxSignalsTick(),
       processQuizOfferReminders(),
+      processSurveyInvitationDispatch(),
+      processSurveyOfferReminders(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -352,6 +358,13 @@ async function runDailyTasks(): Promise<void> {
     const { expireInactivePoints } = await import("../services/loyalty-service");
     // Task #786 — daglig generering av re-bestillingsinvitasjoner.
     const { generateReorderInvitations } = await import("../services/reorder-service");
+    // Task #845 — Vita Pura tilfredshets-undersøkelse 2026: trigger-jobb
+    // som plukker opp ordrer ~30 dager gamle og oppretter invitasjoner.
+    const { processVitaPuraSurveyTrigger } = await import("./vita-pura-survey-trigger");
+    // Task #850 — påminnelses-jobb 7 dager etter invitasjon ble sendt
+    // hvis kunden ikke har svart. Egen jobb med egen idempotens-markør
+    // (`reminder_sent_at`).
+    const { processVitaPuraSurveyReminders } = await import("./vita-pura-survey-reminder");
     // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
     const { syncEcbRates } = await import("../services/currency-service");
     // Task #823 — nattlig inntekts-prognose 30/60/90 dager. Gated på admin_module
@@ -387,6 +400,8 @@ async function runDailyTasks(): Promise<void> {
       processNoveltyQualityAlerts(),
       expireInactivePoints(),
       generateReorderInvitations(),
+      processVitaPuraSurveyTrigger(),
+      processVitaPuraSurveyReminders(),
       syncEcbRates(),
       incomeForecastTask,
       generateReplenishmentPredictions({
@@ -414,6 +429,8 @@ async function runDailyTasks(): Promise<void> {
       "NoveltyQualityAlerts",
       "LoyaltyExpireInactive",
       "ReorderInvitations",
+      "VitaPuraSurveyTrigger",
+      "VitaPuraSurveyReminder",
       "EcbRateSync",
       "IncomeForecast",
       "ReplenishmentPredictions",

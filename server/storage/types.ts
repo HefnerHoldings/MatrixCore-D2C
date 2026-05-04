@@ -134,8 +134,8 @@ export interface IStorage {
   getAllPageSeo(): Promise<PageSeo[]>;
   upsertPageSeo(seo: InsertPageSeo): Promise<PageSeo>;
   
-  createOrder(order: InsertOrder): Promise<Order>;
-  createOrderItems(items: InsertOrderItem[]): Promise<OrderItem[]>;
+  createOrder(order: InsertOrder, executor?: import("../services/gift-card-balance-service").DbOrTx): Promise<Order>;
+  createOrderItems(items: InsertOrderItem[], executor?: import("../services/gift-card-balance-service").DbOrTx): Promise<OrderItem[]>;
   replaceOrderItemsForOrder(orderId: string, items: InsertOrderItem[]): Promise<OrderItem[]>;
   getOrderItemsByOrderId(orderId: string): Promise<OrderItem[]>;
   getWooOrderIdsMissingItems(limit?: number): Promise<Array<{ id: string; wooOrderId: string }>>;

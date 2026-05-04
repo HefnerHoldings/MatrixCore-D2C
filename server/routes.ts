@@ -131,6 +131,12 @@ import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
+import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
+import { registerAdminSurveyReportRoutes } from "./routes/admin-survey-report";
+import { registerAdminAiPromptsRoutes } from "./routes/admin-ai-prompts";
+import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
+import { registerStorefrontSurveyOffersRoutes } from "./routes/storefront-survey-offers";
+import { registerAdminSurveyApprovalRoutes } from "./routes/admin-survey-approvals";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
@@ -412,6 +418,13 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerConversionConfigRoutes(app);
   registerQuizFunnelReportRoutes(app);
+  // Undersøkelse-bygger og storefront-renderer.
+  registerAdminSurveysRoutes(app);
+  registerAdminSurveyReportRoutes(app);
+  registerAdminAiPromptsRoutes(app);
+  registerStorefrontSurveysRoutes(app);
+  registerStorefrontSurveyOffersRoutes(app);
+  registerAdminSurveyApprovalRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
   // Task #821 — Multi-valuta + multi-locale.
   try {
@@ -828,6 +841,17 @@ export async function registerRoutes(
     // eslint-disable-next-line no-console
     console.warn("ensureLiveShoppingTables failed at boot", err);
   });
+  // Gift card balances — best-effort on boot;
+  // service-laget kjører også ensure() før første DB-kall.
+  void (async () => {
+    try {
+      const { ensureGiftCardBalanceTables } = await import("./services/gift-card-balance-ensure");
+      await ensureGiftCardBalanceTables();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("ensureGiftCardBalanceTables failed at boot", err);
+    }
+  })();
   registerDriftKonsollRoutes(app);
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);

@@ -4688,6 +4688,159 @@ export function useSkipAiPulse() {
   });
 }
 
+// Task #841 — Multi-front gavekort-saldo. Hooks som gir admin-UI tilgang
+// til kort-listen, transaksjoner og liability-rapport.
+export interface GiftCardRow {
+  id: string;
+  code: string;
+  initialBalanceOre: number;
+  currentBalanceOre: number;
+  status: "active" | "blocked" | "exhausted" | "expired" | "voided";
+  frontScope: "global" | "fronts";
+  frontIds: string[];
+  issuedFrontId: string | null;
+  customerId: string | null;
+  recipientEmail: string | null;
+  recipientName: string | null;
+  expiresAt: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface GiftCardTransactionRow {
+  id: string;
+  giftCardId: string;
+  kind: "issue" | "redeem" | "refund" | "adjust" | "expire" | "void";
+  amountOre: number;
+  balanceAfterOre: number;
+  orderId: string | null;
+  customerId: string | null;
+  frontId: string | null;
+  performedBy: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface GiftCardLiabilityRow {
+  frontId: string | null;
+  cardCount: number;
+  initialBalanceOre: number;
+  outstandingBalanceOre: number;
+}
+
+export function useGiftCards(opts: { page?: number; pageSize?: number; status?: string; search?: string } = {}) {
+  const sp = new URLSearchParams();
+  if (opts.page) sp.set("page", String(opts.page));
+  if (opts.pageSize) sp.set("pageSize", String(opts.pageSize));
+  if (opts.status) sp.set("status", opts.status);
+  if (opts.search) sp.set("search", opts.search);
+  const url = `/api/admin/gift-cards${sp.toString() ? `?${sp}` : ""}`;
+  return useQuery<{ rows: GiftCardRow[]; page: number; pageSize: number; total: number }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+export function useGiftCardTransactions(id: string | null) {
+  return useQuery<{ rows: GiftCardTransactionRow[] }>({
+    queryKey: [`/api/admin/gift-cards/${id}/transactions`],
+    queryFn: () => fetchJson(`/api/admin/gift-cards/${id}/transactions`),
+    enabled: !!id,
+  });
+}
+
+export interface GiftCardLiabilityReport {
+  rows: GiftCardLiabilityRow[];
+  byMonth: Array<{ month: string; status: string; cardCount: number; outstandingBalanceOre: number }>;
+  totalOutstandingOre: number;
+  totalExpiredOre: number;
+}
+
+export function useGiftCardLiability() {
+  return useQuery<GiftCardLiabilityReport>({
+    queryKey: ["/api/admin/gift-cards/liability-report"],
+    queryFn: () => fetchJson("/api/admin/gift-cards/liability-report"),
+  });
+}
+
+export function useIssueGiftCard() {
+  const qc = useQueryClient();
+  return useMutation<GiftCardRow, Error, {
+    amountOre: number;
+    recipientEmail?: string | null;
+    recipientName?: string | null;
+    note?: string | null;
+    expiresAt?: string | null;
+    frontScope?: "global" | "fronts";
+    frontIds?: string[];
+    designId?: string | null;
+  }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/gift-cards", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/liability-report"] });
+    },
+  });
+}
+
+export function useVoidGiftCard() {
+  const qc = useQueryClient();
+  return useMutation<GiftCardRow, Error, { id: string; note: string }>({
+    mutationFn: async ({ id, note }) => {
+      const res = await apiRequest("POST", `/api/admin/gift-cards/${id}/void`, { note });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/liability-report"] });
+    },
+  });
+}
+
+export function useAdjustGiftCard() {
+  const qc = useQueryClient();
+  return useMutation<GiftCardRow, Error, { id: string; deltaOre: number; note?: string }>({
+    mutationFn: async ({ id, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/gift-cards/${id}/adjust`, body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/liability-report"] });
+    },
+  });
+}
+
+export function useSetGiftCardStatus() {
+  const qc = useQueryClient();
+  return useMutation<GiftCardRow, Error, { id: string; status: "active" | "blocked"; note?: string }>({
+    mutationFn: async ({ id, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/gift-cards/${id}/status`, body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards"] });
+    },
+  });
+}
+
+export function useRefundGiftCard() {
+  const qc = useQueryClient();
+  return useMutation<GiftCardRow, Error, { id: string; amountOre: number; note?: string }>({
+    mutationFn: async ({ id, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/gift-cards/${id}/refund`, body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/liability-report"] });
+    },
+  });
+}
+
 export function useActAiPulse() {
   const qc = useQueryClient();
   return useMutation<{ insight: AiPulseInsightRow }, Error, string>({

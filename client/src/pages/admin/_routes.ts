@@ -42,6 +42,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       sso: "SsoKonfig",
       team: "TeamRoller",
       "ai-pol": "AiPolicies",
+      // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
+      "ai-prompts": "AiPrompts",
       audit: "AuditLogg",
       // Task #752 — Agentic-handel via MCP (eksperiment). Onboarding av
       // eksterne AI-klienter (ChatGPT/Copilot/Gemini) + audit-logg av
@@ -117,6 +119,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       svindel: "SvindelSenter",
       rabatt: "Rabatter",
       gavekort: "Gavekort",
+      // Task #841 — Multi-front gavekort-saldo (separat fra design-katalogen).
+      "gavekort-saldo": "GavekortAdministrasjon",
       prod: "Produkter",
       lager: "Lager",
       // Task #450 — innkjøps-ordrer mot leverandør.
@@ -229,6 +233,22 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // quiz). Krever feature `quiz_conversion_funnel`. Bor i Marked-
       // hubben fordi tilbud + kampanje-konverteringer hører hjemme her.
       "quiz-trakt": "QuizTrakt",
+      // Undersøkelse-bygger (visuell node-graf) og
+      // listevisning. Begge slugene mapper til samme komponent som
+      // håndterer både liste og editor (?id=…).
+      undersokelser: "UndersokelseBygger",
+      "undersokelse-bygger": "UndersokelseBygger",
+      // Task #852 — status og resultat for tilfredshets-undersøkelser
+      // (Vita Pura): per-uke invitasjoner, påminnelser, svar og
+      // før/etter-påminnelse-fordeling. Filtrert på aktiv front.
+      "und-status": "UndersokelseStatus",
+      // Admin-godkjennings-kø for survey-tilbud (UGC + intervju).
+      "godkjennings-ko": "GodkjenningsKo",
+      // Task #851 — Tilfredshets-undersøkelse 2026 dashbord (NPS,
+      // snitt per kategori, fritekst-feed, tilbuds-konvertering, CSV).
+      tilfredshet: "TilfredshetsUndersokelse",
+      // Task #846 — Tilfredshets-rapport: per-survey KPI/sentiment/A/B + drill-down + eksport.
+      "tilfredshets-rapport": "TilfredshetsRapport",
     },
   },
   koblinger: {

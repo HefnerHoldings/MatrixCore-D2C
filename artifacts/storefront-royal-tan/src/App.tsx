@@ -15,6 +15,8 @@ const Article = lazy(() => import("./pages/Article"));
 const Category = lazy(() => import("./pages/Category"));
 const MinSide = lazy(() => import("./pages/MinSide"));
 const Anmeldelse = lazy(() => import("./pages/Anmeldelse"));
+const Undersokelse = lazy(() => import("./pages/Undersokelse"));
+const UndersokelseOpplasting = lazy(() => import("./pages/UndersokelseOpplasting"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 function PageLoader() {
@@ -56,6 +58,8 @@ export default function App() {
             <Route path="/min-side/:rest*" component={MinSide} />
             <Route path="/min-side" component={MinSide} />
             <Route path="/anmeldelse/:token" component={Anmeldelse} />
+            <Route path="/undersokelse/opplasting/:token" component={UndersokelseOpplasting} />
+            <Route path="/undersokelse/:token" component={Undersokelse} />
             <Route component={NotFound} />
           </Switch>
         </Suspense>

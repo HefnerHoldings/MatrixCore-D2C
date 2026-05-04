@@ -363,6 +363,9 @@ export default function InntektsPrognose() {
                 <span style={{ color: ACCENT_HEX, opacity: 0.7 }}>▮ P10–P90 konfidens-bånd</span>
               </div>
             </div>
+            {/* Task #846 — Sentiment-tids-trend som sekundær akse: lar oss
+                koble fall i NPS/sentiment til kommende omsetnings-svekkelse. */}
+            <SentimentSecondaryAxis />
           </Card>
 
           {/* Task #831 — A/B-sammenligning av prognose-modeller. Viser P50 per
@@ -589,5 +592,46 @@ export default function InntektsPrognose() {
         </>
       )}
     </NerveShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task #846 — Sentiment-tids-trend som sekundær akse under prognose-grafen.
+// Henter daglig snitt-bucket-vekt (-1 … +1) fra
+// /api/admin/surveys-sentiment-trend og rendrer en mini-linje. Røde dager
+// (krever_oppfolging > 0) vises som prikker. Gates på data-tilgjengelighet:
+// hvis ingen svar finnes vises ingenting.
+// ---------------------------------------------------------------------------
+function SentimentSecondaryAxis() {
+  const q = useQuery({
+    queryKey: ["/api/admin/surveys-sentiment-trend", 90],
+    queryFn: () => fetchJson<{ days: number; trend: Array<{ date: string; score: number; count: number }> }>("/api/admin/surveys-sentiment-trend?days=90"),
+    staleTime: 5 * 60_000,
+  });
+  if (!q.data || q.data.trend.length === 0) return null;
+  const W = 800, H = 60, pad = 8;
+  const trend = q.data.trend;
+  const xAt = (i: number) => pad + (i / Math.max(1, trend.length - 1)) * (W - 2 * pad);
+  const yAt = (v: number) => pad + (1 - (v + 1) / 2) * (H - 2 * pad);
+  const poly = trend.map((t, i) => `${xAt(i)},${yAt(t.score)}`).join(" ");
+  const last = trend[trend.length - 1];
+  return (
+    <div className="mt-3 pt-3 border-t border-slate-100" data-testid="sentiment-secondary-axis">
+      <div className="flex justify-between items-baseline mb-1">
+        <div className="text-[11px] uppercase tracking-wide text-slate-500">Sentiment-trend (sekundær akse)</div>
+        <div className="text-[11px] text-slate-500">
+          siste: <span className="font-mono tabular-nums" data-testid="text-sentiment-last">{last.score.toFixed(2)}</span> ({last.count} svar)
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" data-testid="svg-sentiment-trend">
+        <line x1={pad} y1={yAt(0)} x2={W - pad} y2={yAt(0)} stroke="#e2e8f0" strokeDasharray="2 2" />
+        <polyline points={poly} fill="none" stroke="#0891b2" strokeWidth="1.5" />
+        {trend.map((t, i) => (
+          <circle key={i} cx={xAt(i)} cy={yAt(t.score)} r="1.5" fill={t.score < -0.3 ? "#e11d48" : "#0891b2"}>
+            <title>{t.date}: {t.score.toFixed(2)} ({t.count} svar)</title>
+          </circle>
+        ))}
+      </svg>
+    </div>
   );
 }

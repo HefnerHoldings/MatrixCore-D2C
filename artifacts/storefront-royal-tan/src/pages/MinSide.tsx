@@ -231,6 +231,7 @@ function PortalContent() {
           </ul>
         </div>
       )}
+      <MineTilbud />
       <h2 style={{ marginTop: 24 }}>Mine ordrer</h2>
       {!orders || orders.length === 0 ? (
         <p data-testid="text-no-orders">Du har ingen ordrer ennå.</p>
@@ -243,6 +244,93 @@ function PortalContent() {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// "Mine tilbud" seksjon: åpne survey-tilbud (UGC + intervju) pluss
+// historikk over innsendte/godkjente/avviste/utløpte.
+interface PortalSurveyOffer {
+  id: string;
+  surveyTitle: string;
+  offerType: "image" | "video" | "interview";
+  rewardOre: number;
+  status: "open" | "submitted" | "approved" | "rejected" | "expired" | "cancelled";
+  moderationStatus: "pending" | "approved" | "rejected" | null;
+  expiresAt: string;
+  createdAt: string;
+  submittedAt: string | null;
+  resumeToken: string | null;
+}
+
+function MineTilbud() {
+  const [offers, setOffers] = useState<PortalSurveyOffer[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    portalFetch<{ offers: PortalSurveyOffer[] }>("/api/account/survey-offers")
+      .then((r) => { if (!cancelled) setOffers(r?.offers ?? []); })
+      .catch((e) => { if (!cancelled) setErr(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (err) return <div className="rt-error" data-testid="text-mine-tilbud-error">{err}</div>;
+  if (!offers) return null;
+  if (offers.length === 0) return null;
+
+  return (
+    <div style={{ marginTop: 24 }} data-testid="section-mine-tilbud">
+      <h2>Mine tilbud</h2>
+      <ul className="rt-card-list" style={{ listStyle: "none", padding: 0 }}>
+        {offers.map((o) => {
+          const reward = o.rewardOre > 0 ? `${Math.round(o.rewardOre / 100)} kr gavekort` : "";
+          const typeLabel = o.offerType === "image" ? "Bilde" : o.offerType === "video" ? "Video" : "Intervju";
+          return (
+            <li key={o.id} style={{ marginBottom: 12 }}>
+              <div className="rt-card" data-testid={`card-tilbud-${o.id}`}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong>{o.surveyTitle} — {typeLabel}</strong>
+                  <span className="rt-muted" style={{ fontSize: "0.85rem" }}>
+                    {o.status === "open" ? "Åpen"
+                     : o.status === "submitted" ? "Innsendt"
+                     : o.status === "approved" ? "Godkjent"
+                     : o.status === "rejected" ? "Avvist"
+                     : o.status === "expired" ? "Utløpt" : "Avbrutt"}
+                  </span>
+                </div>
+                {reward && <div style={{ fontSize: "0.85rem", color: "#666" }}>{reward}</div>}
+                {o.status === "open" && (
+                  <div style={{ marginTop: 8 }}>
+                    <span style={{ fontSize: "0.8rem", color: "#666" }}>
+                      Gyldig til {new Date(o.expiresAt).toLocaleDateString("nb-NO")}.
+                    </span>
+                    {o.resumeToken && (
+                      <a
+                        href={`/undersokelse/opplasting/${encodeURIComponent(o.resumeToken)}`}
+                        className="rt-button"
+                        style={{ marginLeft: 8 }}
+                        data-testid={`link-resume-${o.id}`}
+                      >
+                        Send inn
+                      </a>
+                    )}
+                  </div>
+                )}
+                {(o.status === "submitted" || o.status === "approved" || o.status === "rejected") && o.submittedAt && (
+                  <div style={{ fontSize: "0.8rem", color: "#666", marginTop: 4 }} data-testid={`text-tilbud-status-${o.id}`}>
+                    {o.status === "approved" || o.moderationStatus === "approved"
+                      ? `Godkjent — gavekort utstedt ${new Date(o.submittedAt).toLocaleDateString("nb-NO")}.`
+                      : o.status === "rejected" || o.moderationStatus === "rejected"
+                      ? `Avvist — sjekk e-post for begrunnelse.`
+                      : `Sendt ${new Date(o.submittedAt).toLocaleDateString("nb-NO")} — venter på godkjenning.`}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

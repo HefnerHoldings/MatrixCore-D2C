@@ -373,6 +373,13 @@ export function registerOrderRoutes(app: Express) {
         orderItemValues[0].unitPrice = ORDER_TOTAL_KR;
       }
 
+      let pendingGiftCardRedeem: {
+        code: string;
+        amountOre: number;
+        frontId: string | null;
+      } | null = null;
+      const rawGiftCardCode = parsed.data.giftCardCode?.trim();
+
       // Discount-kode: re-valider server-side (orderTotal er i øre i
       // discount_codes-tabellen, mens orderValue her er i kroner). Faktisk
       // innløsning (atomisk usesCount-inkrement) skjer inne i ordre-tx.
@@ -445,6 +452,70 @@ export function registerOrderRoutes(app: Express) {
         (orderInsertValues as Record<string, unknown>).freeShipping = isFreeShipping;
       }
 
+      // Gavekort: prosesseres SIST slik at saldo-trekket gjelder mot
+      // den endelige betalbare summen (etter poeng + rabattkode).
+      // Selve debet-en kjøres INNI ordre-tx-en via redeemGiftCardInTx
+      // — kortet kan derfor aldri bli debitert uten at ordren også
+      // committes. Saldo-trekket er eksakt øre; orderValue (heltall kr)
+      // beregnes som floor((orderTotalOre − amountToRedeem) / 100), så
+      // kunden betaler nærmeste hele krone og handelen absorberer en
+      // eventuell rest < 1 kr som tilleggsrabatt.
+      if (rawGiftCardCode && rawGiftCardCode.length > 0) {
+        if (wantsSubscription || resolvedOffer || fallbackPlan) {
+          if (loyaltyRedeem.ledgerId) {
+            const { refundReservation } = await import("../services/loyalty-service");
+            await refundReservation({
+              ledgerId: loyaltyRedeem.ledgerId,
+              customerId: customer.id,
+              points: loyaltyRedeem.pointsToRedeem,
+              reason: "Gavekort ikke støttet på abonnement",
+            }).catch(() => { /* ignore */ });
+          }
+          return res.status(400).json({ error: "Gavekort støttes kun på engangskjøp" });
+        }
+        const frontIdForRedeem = req.front?.front?.id ?? null;
+        // Speiler /api/storefront/v1/gift-card/apply: feature må være
+        // aktiv på fronten ellers kan en klient hoppe over preview og
+        // submitte direkte hit.
+        if (frontIdForRedeem) {
+          const { isFrontFeatureEnabled } = await import("../services/front-features");
+          const enabled = await isFrontFeatureEnabled(frontIdForRedeem, "gift_card_balance_system");
+          if (!enabled) {
+            return res.status(400).json({ error: "Gavekort er ikke aktivert på denne fronten" });
+          }
+        }
+        const { lookupCardForFront } = await import("../services/gift-card-balance-service");
+        const lookup = await lookupCardForFront(rawGiftCardCode, frontIdForRedeem);
+        if (!lookup || !lookup.redeemable) {
+          if (loyaltyRedeem.ledgerId) {
+            const { refundReservation } = await import("../services/loyalty-service");
+            await refundReservation({
+              ledgerId: loyaltyRedeem.ledgerId,
+              customerId: customer.id,
+              points: loyaltyRedeem.pointsToRedeem,
+              reason: "Gavekort ikke gyldig",
+            }).catch(() => { /* ignore */ });
+          }
+          return res.status(400).json({ error: "Gavekortet er ugyldig, sperret eller utløpt" });
+        }
+        const orderTotalOre = ORDER_TOTAL_KR * 100;
+        const requested = parsed.data.appliedAmountOre ?? parsed.data.giftCardAmountOre ?? lookup.balanceOre;
+        const amountToRedeem = Math.min(requested, lookup.balanceOre, orderTotalOre);
+        if (amountToRedeem <= 0) {
+          return res.status(400).json({ error: "Gavekort-trekk må være > 0 øre" });
+        }
+        pendingGiftCardRedeem = {
+          code: lookup.card.code,
+          amountOre: amountToRedeem,
+          frontId: frontIdForRedeem,
+        };
+        const remainingOre = orderTotalOre - amountToRedeem;
+        const newOrderValueKr = Math.floor(remainingOre / 100);
+        ORDER_TOTAL_KR = Math.max(0, newOrderValueKr);
+        orderInsertValues.orderValue = ORDER_TOTAL_KR;
+        orderItemValues[0].unitPrice = ORDER_TOTAL_KR;
+      }
+
       let localOrder: Awaited<ReturnType<typeof storage.createOrder>>;
       let openedSubscriptionId: string | null = null;
       let openedSubscriptionCampaign: { id: string; slug: string; name: string } | null = null;
@@ -479,6 +550,11 @@ export function registerOrderRoutes(app: Express) {
             order: orderInsertValues,
             items: orderItemValues,
             subscription: subParams,
+            // pendingGiftCardRedeem er null på abo-paths (avvist tidligere),
+            // men sendes for fullstendighet i fremtiden.
+            giftCardRedemption: pendingGiftCardRedeem
+              ? { ...pendingGiftCardRedeem, customerId: customer.id, note: "Innløst i kassen" }
+              : null,
           });
           localOrder = txResult.order;
           openedSubscriptionId = txResult.subscription?.id ?? null;
@@ -526,23 +602,34 @@ export function registerOrderRoutes(app: Express) {
         }
       } else {
         try {
-          if (discountSnapshot) {
-            // Atomisk: increment usesCount + insert order + items i samme tx
-            // så et eventuelt rollback fjerner usesCount-inkrementet også.
-            localOrder = await db.transaction(async (tx) => {
-              const incremented = await storage.incrementDiscountCodeUsesAtomic(discountSnapshot!.id, tx);
+          // én db.transaction omslutter ordre + items +
+          // (valgfritt) discount-uses-increment + gavekort-debet, så
+          // ingen av delene kan etterlate inkonsistent state.
+          localOrder = await db.transaction(async (tx) => {
+            if (discountSnapshot) {
+              const incremented = await storage.incrementDiscountCodeUsesAtomic(discountSnapshot.id, tx);
               if (!incremented) {
                 throw Object.assign(new Error("discount_exhausted"), { __discountReason: "Koden er ikke lenger tilgjengelig" });
               }
-              const [created] = await tx.insert(orders).values(orderInsertValues).returning();
-              await tx.insert(orderItems).values(
-                orderItemValues.map(i => ({ ...i, orderId: created.id })),
-              );
-              return created;
-            });
-          } else {
-            localOrder = await storage.createOrder(orderInsertValues);
-          }
+            }
+            const created = await storage.createOrder(orderInsertValues, tx);
+            await storage.createOrderItems(
+              orderItemValues.map(i => ({ ...i, orderId: created.id })),
+              tx,
+            );
+            if (pendingGiftCardRedeem) {
+              const { redeemGiftCardInTx } = await import("../services/gift-card-balance-service");
+              await redeemGiftCardInTx(tx, {
+                code: pendingGiftCardRedeem.code,
+                amountOre: pendingGiftCardRedeem.amountOre,
+                frontId: pendingGiftCardRedeem.frontId,
+                customerId: customer.id,
+                orderId: created.id,
+                note: "Innløst i kassen",
+              });
+            }
+            return created;
+          });
         } catch (err) {
           if (loyaltyRedeem.ledgerId) {
             const { refundReservation } = await import("../services/loyalty-service");
@@ -557,20 +644,17 @@ export function registerOrderRoutes(app: Express) {
               });
             });
           }
+          // Gavekort-debet er nå inne i tx-en og rulles automatisk
+          // tilbake ved feil — ingen separat refund nødvendig.
           const reason = (err as { __discountReason?: string } | null)?.__discountReason;
           if (typeof reason === "string") {
             return res.status(400).json({ error: reason });
           }
-          throw err;
-        }
-        if (!discountSnapshot) {
-          try {
-            await storage.createOrderItems(orderItemValues.map(i => ({ ...i, orderId: localOrder.id })));
-          } catch (err) {
-            logger.error("Order", `Failed to insert order_items for order ${localOrder.id}`, {
-              error: err instanceof Error ? err.message : String(err),
-            });
+          const { GiftCardError } = await import("../services/gift-card-balance-service");
+          if (err instanceof GiftCardError) {
+            return res.status(400).json({ error: err.message, reason: err.reason });
           }
+          throw err;
         }
       }
 
@@ -590,6 +674,10 @@ export function registerOrderRoutes(app: Express) {
           logger.error("Order", `Kunne ikke lenke poeng-reservasjon ${loyaltyRedeem.ledgerId} til ordre ${localOrder.id}: ${err instanceof Error ? err.message : String(err)}`);
         });
       }
+
+      // Gavekort-debet skjer nå atomisk i samme tx som
+      // ordre-innsettingen via redeemGiftCardInTx. Ingen post-tx
+      // finalize/refund-håndtering trengs.
 
       // Task #824 — Hvis koden som ble innløst opprinnelig kom fra Quiz-
       // konverterings-trakten, marker tilhørende offer-rad som innløst så

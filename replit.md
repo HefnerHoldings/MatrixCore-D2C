@@ -1373,3 +1373,133 @@ storefront-UI med månedlig estimat, Vipps Senere som 501-stub inntil Vipps
 - `artifacts/storefront-template/src/pages/Checkout.tsx` — henter `/api/checkout/policy` med `orderTotalMinor`/`orderLines`, viser radioliste i `card-bnpl` med månedlig estimat for `pay_over_time` og «kommer snart»-badge for `vipps_senere`.
 
 **Tester:** `server/services/payments/bnpl.test.ts` — verifiserer at Vipps Senere returnerer 501 og at Klarna sender korrekt `allowed_payment_methods` i checkout-bodyen. Suiten kjører 761/761 grønn (`scripts/run-tests.sh`).
+
+## Tilfredshets-undersøkelse-system — samlet oversikt (Mai 2026)
+
+Et komplett, gjenbrukbart spørreundersøkelse-system med trinnvis belønning, levert i 6 hoved-tasker (#841–#846) + 3 oppfølgings-tasker (#850–#852). Hele design-grunnlaget i `.local/analyse-tilfredshet-undersokelse-2026.md`.
+
+> **Verifisert per 4. mai 2026** — Tasker: #841–#846, #850–#852 (alle merged). E2E: `server/e2e/satisfaction-survey-flow.e2e.test.ts` har 10 testcases totalt (1 no-DB-fallback + 9 DB-grenen). Total testkjøring: 929/930 server + 124/124 storefront + 16/16 Hello-Front kontrakt-smoke (én pre-eksisterende `income-forecast.integration.test.ts`-feil ikke relatert til survey-systemet). Sentrale filer (faktiske stier): schema i `shared/schema/surveys.ts` + `shared/schema/admin-modules.ts` (gift-cards), tjenester `server/services/gift-card-balance-service.ts` + `server/services/survey-ai-evaluator.ts`. Admin-UI uten bindestrek: `UndersokelseBygger.tsx`, `GodkjenningsKo.tsx`, `TilfredshetsRapport.tsx`, `TilfredshetsUndersokelse.tsx`, `UndersokelseStatus.tsx`. Sentiment-cache: 30 dager (`CACHE_TTL_DAYS`).
+
+**Lag-på-lag-arkitektur:**
+
+1. **#841 Gavekort-balanse-system (fundament):** `gift_cards` + `gift_card_transactions` i `shared/schema/admin-modules.ts` (multi-front via `front_scope`: `global` | `front_id`), `issueGiftCard()` med idempotens-nøkkel `(issue_source, source_id)`, redemption-API `/api/storefront/v1/giftcard/redeem`. Brukes av all auto-belønning + UGC-godkjenning. Verifisert i `server/services/gift-card-balance-service.test.ts`.
+2. **#842 Bygger + renderer:** Visuell node-graf-bygger `UndersokelseBygger.tsx` (`@xyflow/react`-mønster fra `WorkflowBygger.tsx`) med 4 node-grupper (trigger, spørsmål, logikk, handling). Storefront-renderer `SurveyRunner.tsx` tolker `graphJson` på `/survey/:token` (token-låst, ingen sesjon). Schema: `surveys`, `survey_versions`, `survey_invitations`, `survey_responses`. Pre-publish-checklist (consentText / rewardUnder1000 / termsPage) er hard gate.
+3. **#843 AI-assistent:** `ai_prompt_templates`-tabell (admin-redigerbare maler) + 3 OpenAI-funksjoner: foreslå spørsmål, foreslå flyt, forbedre flyt. Sentiment-bucket-evaluator (`survey-ai-evaluator.ts`) klassifiserer fritekst i `veldig_positiv` / `positiv` / `nøytral` / `negativ` / `krever_oppfølging` (gating på `redFlag` overstyrer alltid). 30-dagers fingerprint-cache (`CACHE_TTL_DAYS = 30`) for å spare tokens.
+4. **#844 Tilbake-komme + admin-godkjennings-kø:** HMAC-signert resume-token (`survey_resume:`-prefiks, distinkt fra invitasjons-token). 30-dagers åpne tilbud (`survey_open_offers`) materialiseres etter respons-submit. Påminnelser dag 7/14/21 via `survey-offer-reminder-dispatcher`. Admin-kø `GodkjenningsKo.tsx` med 3 faner (bilder/videoer/intervju) + 3-checkbox-checklist + faste avvisnings-grunner + AI-prescreen (gpt-4o vision for bilder, heuristikk for video, 0-100-score). SLA-bryter (>7 dager) markeres rødt; drift-alert `survey_approval_backlog` ved 5+ pending >3 dager. "Mine tilbud" på Min side (alle 3 fronter via `Portal.tsx` + `MinSide.tsx`).
+5. **#845 Vita Pura-undersøkelse (første konkrete bruk):** End-to-end: `survey_question_library` (36 spørsmål, 6 per produkt-kategori), Vita Pura post-purchase-trigger (30-31 dager, krever Vita Pura-SKU, 12-mnd dedupe, ekskluderer refunderte kunder), graf med sentiment-gating (5★ → bilde+video+intervju; 3-4★ → kun bilde; ≤2★ → support-followup), 13 e-post-maler, vilkår-side på alle 3 fronter via `:kind`-rute, 4 feature-flagg per front. Idempotent seed-skript `scripts/seed-vita-pura-satisfaction-survey.ts`.
+6. **#846 Rapport + A/B + eksport + support-handoff:** `TilfredshetsRapport.tsx` med KPI-kort, sentiment-distribusjon, A/B-emnefelt-test (to-proporsjons-z-test, p<0.05), AI-fritekst-sammendrag (24h cache), drill-down med cursor-paginering. CSV/XLSX-eksport (responses/ugc/interviews, ingen CSV-injeksjon). Negativ branch oppretter `support_followup`-rad + `communication_logs`-entry. Sentiment-trend som mini-linje under `InntektsPrognose`. Hjem-widget `TilfredshetWidget`.
+
+**Oppfølginger:** #850 dedikerte Resend-påminnelser dag 7/14, #851 admin-dashboard-widget med live-tall, #852 status-side på Min side med tydelig "Innsendt / Godkjent — gavekort utstedt / Avvist".
+
+**Sentrale filer:** Schema i `shared/schema/surveys.ts` + `shared/schema/admin-modules.ts` (gavekort-tabellene). Tjenester i `server/services/survey-*.ts` + `server/services/gift-card-balance-service.ts` + `server/services/gift-card-balance-ensure.ts` + `server/services/gift-card-email.ts`. Ruter i `server/routes/storefront-surveys.ts` + `server/routes/storefront-survey-offers.ts` + `server/routes/admin-survey-*.ts` + `server/routes/customer-portal.ts`. Schedulers i `server/scheduler/vita-pura-survey-trigger.ts` + `server/scheduler/survey-offer-reminder-dispatcher.ts`. Admin-UI i `client/src/pages/admin/_shell/{UndersokelseBygger,GodkjenningsKo,TilfredshetsRapport,TilfredshetsUndersokelse,UndersokelseStatus}.tsx`. Storefront i `artifacts/storefront-royal-tan/src/pages/{Undersokelse,UndersokelseOpplasting,MinSide}.tsx` + `artifacts/storefront-template/src/pages/{Vilkar,Portal}.tsx`.
+
+**Avvik fra opprinnelig forslag:** Se kapittel 11 i `.local/analyse-tilfredshet-undersokelse-2026.md`. Hovedpunkter: sentiment-bucket-evaluatoren styrer rapportering, men selve graf-flyten gates på stjerne-tall (forutsigbart for ikke-teknisk eier); NPS lagres i utvidet `starScores` (0-10-skala) i stedet for eget felt; AI-prescreening kjører på alle UGC-innsendinger (ikke bare som flagg); 4 splittbare feature-flagg i stedet for ett samlet.
+
+## Tilbake-komme-flyt for survey-tilbud (Task #844)
+
+Når en kunde svarer på en undersøkelse og treffer en `action`-node hvor `actionPayload.openOffer` er satt til `image | video | interview`, materialiseres en åpen tilbuds-rad med en HMAC-signert resume-token. Kunden kan komme tilbake innen 30 dager (link i e-post + "Mine tilbud" på Min side) og enten laste opp UGC (bilde 300 kr / video 500 kr i gavekort) eller melde interesse for intervju. Påminnelser sendes dag 7 / 14 / 21, status settes til `expired` på dag 30. Alle innsendinger havner i admin-godkjennings-køen og må passere en 3-checkbox-checklist (Kvalitet / Representerbart / Relevant) før gavekortet utstedes — issueGiftCard kalles med `issueSource: "survey_ugc_approval"` og `sourceId: queueRow.id` for idempotens. AI-prescreening (gpt-4o vision for bilder, heuristikk for video) gir admin et 0–100-score + label. SLA-bryter (>7 dager) markeres rødt; drift-alert `survey_approval_backlog` fyres når 5+ kø-rader er pending >3 dager.
+
+**Schema** (`shared/schema/surveys.ts`): `surveyOpenOffers`, `surveyUgcSubmissions`, `surveyInterviewIntents`, `surveyApprovalQueue`, `surveyApprovalAudit` — sikret idempotent via `server/services/survey-offers-ensure.ts`.
+
+**Backend:**
+- `server/services/survey-resume-token.ts` — HMAC-signert resume-token (`survey_resume:`-prefix; ulike fra invitasjons-token).
+- `server/services/survey-offers-service.ts` — `materializeOpenOffersForResponse`, `loadOpenOfferByTokenId`, `enqueueUgcForApproval`, `enqueueInterviewForApproval`, `listOffersForCustomer`, `countOverdueApprovals`, `logApprovalAudit`, `OFFER_REWARDS_ORE`.
+- `server/services/survey-ai-prescreen.ts` — `prescreenImage` (gpt-4o vision JSON) + `prescreenVideoHeuristic`. Best-effort: feil i kallet stopper aldri innsending.
+- `server/routes/storefront-survey-offers.ts` — `GET/POST /api/storefront/v1/survey-offer/:token[...]` (token-låst, ingen sesjon).
+- `server/routes/admin-survey-approvals.ts` — `GET/POST /api/admin/survey-approval-queue[...]` — `requireAdmin` + `userCanAccessFront`. Approve er idempotent via `issueGiftCard(sourceId=queueRow.id)`.
+- `server/routes/customer-portal.ts` — `GET /api/account/survey-offers` (krever `requireCustomerSession`), matcher på customerId + lower-cased email.
+- `server/scheduler/survey-offer-reminder-dispatcher.ts` — registrert i `runQuickTasks` (1 t intern guard). Sender Resend-påminnelser, markerer expired, fyrer drift-alert.
+- `server/services/notifications/driftsko-alerts.ts` — utvidet AlertKind med `survey_approval_backlog`.
+- `server/routes/storefront-surveys.ts` — submit-handler kaller `materializeOpenOffersForResponse` etter response-insert (best-effort).
+
+**Admin UI:** `client/src/pages/admin/_shell/GodkjenningsKo.tsx` (registrert i `_routes.ts` som `marked/godkjennings-ko` + nav-item i markedNav INNSIKT-seksjon). Liste + detalj-panel med checklist, approve/reject, AI-prescreen-score, audit-logg, intervju-status-knapper.
+
+**Storefront:** `artifacts/storefront-royal-tan/src/pages/UndersokelseOpplasting.tsx` på `/undersokelse/opplasting/:token` (lazy-rute i `App.tsx`). UGC-flyt: presigned PUT mot Object Storage → `submit-ugc` med base64-imageDataUrl for prescreen. Intervju-flyt: kanal/tilgjengelighet/notat. `MinSide.tsx` har en ny `MineTilbud`-seksjon som bruker `portalFetch("/api/account/survey-offers")` og lenker direkte til opplastings-siden via lagret resumeToken.
+
+**Test:** `server/services/survey-resume-token.test.ts` — 5 tester (roundtrip, tukling, ugyldig format, reconstruct-stabilitet, prefiks-isolasjon mot survey-invitasjons-token). Alle grønne.
+
+## Iterasjon på Task #844 (etter første code-review)
+
+Etter første kode-review utvidet jeg implementasjonen:
+- **Sikkerhet:** Server-side håndhevelse av MIME-type + filstørrelse via ny `UGC_LIMITS`-konstant i `shared/schema/surveys.ts`. Submit-endepunktet sjekker også faktiske `getMetadata()`-verdier fra Object Storage for å hindre at frontend-rapportert metadata kan brukes til å omgå begrensningene. Admin-listing fikk default-deny: en admin uten `frontId` får 0 rader (i stedet for å se alt).
+- **Faste avvisnings-grunner:** Ny `SURVEY_REJECTION_REASONS` enum med `REJECTION_REASON_LABELS`. Reject-endepunktet aksepterer `{ reason, comment? }` og GodkjenningsKo viser dropdown + valgfri kommentar (ikke lenger fri-tekst-prompt).
+- **Moderation-status:** Ny `moderation_status`-kolonne på `survey_ugc_submissions` som settes til `approved`/`rejected` samtidig med kø-raden, slik at kunde-visningen kan vise riktig status.
+- **E-post-flyt:** Ny `sendOfferConfirmationEmails` (mal `survey_offer_invitation`, sendes når et tilbud opprettes), pluss `survey_offer_approved`/`survey_offer_rejected` etter admin-handling.
+- **Admin-tabber:** GodkjenningsKo bruker nå tre faner (Bilder / Videoer / Intervju-kandidater) i tillegg til status-filter. Backend støtter `?tab=image|video|interview`.
+- **Storefront-template:** Ny `PortalSurveyOffers`-seksjon i `Portal.tsx` slik at både Royal Tan og storefront-template viser "Mine tilbud" med riktig status-tekst (`Innsendt` / `Godkjent — gavekort utstedt` / `Avvist — sjekk e-post`).
+- Ryddet bort overflødige `Task #844`-kommentarer fra kildefilene.
+
+## Task #845 — Vita Pura kunde-tilfredshets-undersøkelse 2026
+
+End-to-end-implementasjonen av tilfredshets-undersøkelsen for Vita Pura, bygget oppå eksisterende survey-infra (#842/#843/#844).
+
+**Datamodell + tjenester:**
+- `shared/schema/surveys.ts` — ny tabell `survey_question_library` (frontId nullable, category, questionType, options, tags, weight, sourceKey-idempotens). Ensure-blokk i `server/services/surveys-ensure.ts`.
+- `server/services/vita-pura-product-categories.ts` — 6 kategorier (royal_tan, alpha_man, royal_burner, vita_woman, virena, jerngryter), slug- og SKU-prefiks-mapping (RT-/AM-/RB-/VW-/VIR-/JG-), `categoryForProduct()`, `categoriesForOrderItems()`, `categoriesForFrontSlug()`, `loadVitaPuraFronts()`, `frontSlugById()`. `VITA_PURA_FRONT_SLUGS = ["vitapura","virena","jerngryter"]`.
+- `server/services/survey-offers-service.ts` — ny `issueAutoRewardsForResponse()` som walker action-noder med `actionPayload.autoIssueOre` og kaller `issueGiftCard` (idempotent på `survey_response_auto:<responseId>:<nodeId>`, frontScope=`global`). Både `materializeOpenOffersForResponse` og `issueAutoRewardsForResponse` tar nå `visitedNodeIds[]` og bruker `expandVisitedActions()` til å sentiment-gate UGC-tilbud + auto-belønning kun til faktisk besøkt graf-sti (`act_thanks` på positiv branch, `act_followup` på negativ).
+
+**Survey-graf (publisert via seed):**
+- Trigger `post_purchase` (delay 30 dager) → 5 spørsmål (overall★, effekt single, NPS 0-10, fritekst forbedring, fortsette single) → `logic_negative` (overall ≤ 2):
+  - **Negativ branch**: `act_followup` (universalt 100 kr `autoIssueOre=10000` + `supportQueue=true` + `sendTemplate=survey_followup_negative`). Ingen UGC-tilbud.
+  - **Positiv branch** → `logic_very_positive` (overall ≥ 5):
+    - **5★ (veldig positiv)**: `act_thanks_5` (100 kr) → `offer_image_5` (300 kr) → `offer_video` (500 kr) → `offer_interview` (5 000 kr/årsforbruk).
+    - **3-4★ (positiv)**: `act_thanks_3_4` (100 kr) → `offer_image_3_4` (300 kr). Ingen video, intet intervju.
+- Sentiment-gating håndheves i `materializeOpenOffersForResponse` + `issueAutoRewardsForResponse` via `expandVisitedActions(visitedNodeIds)`. Submit-handler i `storefront-surveys.ts` kjører `evaluatePath` på den faktiske respons-stien.
+- Checklist: consentText=true, rewardUnder1000=true, termsPage=true.
+- NPS-spørsmål (`questionType: "nps"`) bruker 0-10-skala — submit-API tar imot verdiene i `starScores`-feltet (utvidet til `min(0).max(10)` i Task #845).
+
+**E-post-maler** (i `server/email-templates-defaults.ts`): `survey_invitation_satisfaction`, `survey_thank_you_satisfaction`, `survey_followup_negative`, `survey_reminder_satisfaction` (7-dagers påminnelse), `survey_reminder_satisfaction_14d` (14-dagers — siste sjanse), `survey_offer_step2_image` (300 kr UGC-bilde), `survey_offer_step2_video` (500 kr UGC-video), `survey_offer_step3_interview` (5 000 kr/årsforbruk), `survey_ugc_image_approved` / `survey_ugc_image_rejected` (300 kr godkjent/avvist), `survey_ugc_video_approved` / `survey_ugc_video_rejected` (500 kr godkjent/avvist), `survey_interview_thank_you` (etter intervju gjennomført). Norsk språk, henviser til `/vilkar/tilfredshets-undersokelse`.
+
+**Trigger sender invitasjons-epost:** scheduleren oppretter invitasjon, lager public-token via `createSurveyToken()`, bygger `surveyUrl = ${STOREFRONT_PUBLIC_URL}/survey/${token}` og kaller `sendCustomerPortalEmail({ templateType: "survey_invitation_satisfaction", … })`. Ved suksess settes invitasjons-status til `sent` (best-effort: ved feil beholdes `pending` slik at retry kan sende på nytt).
+
+**Vilkår-side** på alle 3 fronter: `artifacts/storefront-template/src/pages/Vilkar.tsx` støtter nå `:kind`-rute. `/vilkar/tilfredshets-undersokelse` rendrer dedikert vilkår-tekst (deltakelse, belønninger, bruk av svar, personvern, eksklusjon, endringer). App.tsx-rutingen fanger både `/vilkar` og `/vilkar/:kind`.
+
+**Trigger-jobb:** `server/scheduler/vita-pura-survey-trigger.ts` — kjører i `runDailyTasks` som `processVitaPuraSurveyTrigger`. Skanner ordrer 30-31 dager gamle med status IN (`completed`,`shipped`,`delivered`), joiner mot order_items, krever ≥1 Vita Pura-kategori. Hopper over kunder med refundert/annulert/feilet ordre (DISQUALIFYING_STATUSES) på samme front innen siste 12 mnd. Dedupe-vindu 365 dager på (surveyId, customerId/email). Gated på `vita_pura_satisfaction_survey_2026`-flagget per front.
+
+**Feature-flagg:** `vita_pura_satisfaction_survey_2026` lagt til i `STOREFRONT_FEATURE_KEYS` + `STOREFRONT_FEATURE_CATALOG`. Seed-skriptet aktiverer 4 flagg per Vita Pura-front: `survey_builder`, `survey_ai_assistant`, `gift_card_balance_system`, `vita_pura_satisfaction_survey_2026`.
+
+**Seed-skript:** `scripts/seed-vita-pura-satisfaction-survey.ts` (idempotent, kjørbart via `npx tsx scripts/seed-vita-pura-satisfaction-survey.ts`). Looper over alle 3 Vita Pura-fronter (`vitapura`, `virena`, `jerngryter`) — slår på flagg + publiserer survey-versjon per front som faktisk finnes i DB, logger advarsel og hopper over for fronter som mangler. Seeder 36 spørsmål (6 per kategori) til biblioteket.
+
+**E2E-test:** `server/e2e/satisfaction-survey-flow.e2e.test.ts` — 7 tester (kategori-mapping for alle 6 kategoriene + slug→kategori-helper, seed-idempotens + 6-kategori-sjekk, auto-reward POSITIV branch (100 kr utstedes idempotent på `act_thanks_5`), auto-reward NEGATIV branch (universalt 100 kr på `act_followup` + ingen UGC-tilbud), sentiment-gating (5★ får bilde+video+intervju, 3-4★ får KUN bilde), post-purchase trigger oppretter invitasjon + sender invitasjons-epost + hopper over ikke-match + ekskluderer refunderte kunder + dedupe innen 12 mnd, survey-token round-trip). Plukkes opp av `bash scripts/run-tests.sh` (find-mønsteret `*.test.ts` matcher `*.e2e.test.ts`). Alle grønne.
+
+### Smoke-test-sjekkliste
+
+Etter deploy / ved feilsøking — kjør i denne rekkefølgen mot prod-front:
+
+1. **Seed har kjørt:** `psql ... -c "SELECT COUNT(*) FROM survey_question_library WHERE source_key LIKE 'seed:vita-pura:%';"` → forventet 36.
+2. **Survey publisert:** `psql ... -c "SELECT s.slug, s.status, sv.version FROM surveys s JOIN survey_versions sv ON sv.id = s.current_version_id JOIN fronts f ON f.id = s.front_id WHERE s.slug='tilfredshets-undersokelse-2026' AND f.slug='vitapura';"` → status=published, version≥1.
+3. **Feature-flagg på:** Admin → Funksjoner per front → Vita Pura-fronten — sjekk at alle 4 (`survey_builder`, `survey_ai_assistant`, `gift_card_balance_system`, `vita_pura_satisfaction_survey_2026`) er grønne.
+4. **Vilkår-side svarer:** `curl -fsS https://vitapura.com/vilkar/tilfredshets-undersokelse | grep -q "Tilfredshets-undersøkelse"` → exit 0. Gjenta for virena.no og jerngryter.no.
+5. **Trigger-jobb kjørt:** I scheduler-loggen forrige natt skal `Daily tasks completed:` inneholde `VitaPuraSurveyTrigger`.
+6. **Test-invitasjon:** Som admin, generer en invitasjon manuelt for en testkunde via `/admin/marked/undersokelser` → kopier lenken → åpne i privat fane → submit med overall=5 → sjekk at:
+   - HTTP 200 + `{ ok: true }` på `/api/storefront/v1/survey/:token/submit`
+   - Det opprettes ett gavekort i `gift_cards` med `issue_source='survey_response_auto'`, `initial_balance_ore=10000`, `front_scope='global'`.
+   - Kunden får `survey_thank_you_satisfaction`-e-post med kortkoden.
+7. **Negativt svar:** Gjenta steg 6 med overall=1 → forventer at kortet fortsatt utstedes (auto-belønningen er uavhengig av sentiment), og at customer-care-flyt kan plukke kunden manuelt fra responses-vinduet.
+8. **UGC-tilbud:** Etter submit skal det opprettes 3 rader i `survey_open_offers` (image 30000 ore, video 50000 ore, interview 0 ore) med `status='open'`. Kunden ser disse under "Mine tilbud" på Min side.
+9. **Idempotens:** Re-trigger samme respons-handler (kjør `processVitaPuraSurveyTrigger()` to ganger på rad i quick task) — antall rader i `survey_invitations` for samme (surveyId, email) skal være eksakt 1.
+
+## Task #846 — Tilfredshets-undersøkelse: rapport, A/B og support-handoff (Mai 2026)
+
+Bygget oppå Vita Pura-undersøkelsen (#845) for å gi eier full innsikt + lukke loopen mot support.
+
+**Backend:**
+- `server/routes/admin-survey-report.ts` — ny rute-modul registrert i `server/routes.ts` etter `registerAdminSurveysRoutes`.
+  - `GET /api/admin/surveys-list` — alle undersøkelser per front (med totals).
+  - `GET /api/admin/surveys/:id/report` — KPI/NPS/sentiment-bucket-fordeling, A/B-emnefelt-test (to-proporsjons-z-test, p<0.05), belønnings-aggregat per type.
+  - `GET /api/admin/surveys/:id/responses` — cursor-paginert drill-down + AI-fritekst-sammendrag (24h cache i `survey_freetext_summary_cache`).
+  - `GET /api/admin/surveys/:id/export.csv|.xlsx` — eksport av `responses|ugc|interviews` (xlsx via `xlsx@0.18.5`, ingen CSV-injeksjon).
+  - `GET /api/admin/surveys-widget-summary` + `surveys-sentiment-trend` — driver hjem-widget og InntektsPrognose-overlay.
+- `server/services/surveys-ensure.ts` — ALTER+indekser for `survey_invitations.subject_variant_key` + `message_id`.
+- `server/routes/webhooks-resend.ts` — `email.opened`/`email.delivered` oppdaterer survey_invitations via messageId.
+- `server/routes/storefront-surveys.ts` — negativ branch skriver `communication_logs` med drilldown-URL og oppretter `support_followup`-rad (idempotent på (kind, subjectId)).
+- `server/services/ai-prompts-store.ts` — ny seed `survey_freetext_summarize` (editérbar i admin).
+
+**Frontend:**
+- `client/src/pages/admin/_shell/TilfredshetsRapport.tsx` (NY) — KPI-kort, sentiment-distribusjon, A/B-emnefelt-tabell med signifikans-markør, belønnings-summering, AI-fritekst-sammendrag (krever_oppfolging-flagg), eksport-knapper, drill-down med cursor-paginering.
+- `client/src/pages/admin/_shell/InntektsPrognose.tsx` — `SentimentSecondaryAxis` rendres under prognose-grafen som mini-linje 90 dager (rød prikk når score < -0.3).
+- `client/src/pages/admin/_shell/HjemskjermRouter.tsx` — `TilfredshetWidget` registrert i `WIDGET_RENDERERS`.
+- `shared/feature-catalogs/admin-home-widgets.ts` — `tilfredshet`-widget i `ADMIN_HOME_WIDGETS` + default i superadmin/admin/marketer-layouts.
+- INNSIKT-nav-element + `tilfredshets-rapport`-rute lagt til i `HUB_ROUTES.marked.pages`.
+
+**Tester:** `server/routes/admin-survey-report.test.ts` — 12 tester (twoProportionZ ved like/ulike proporsjoner, aggregateReportTotals KPI/sentiment/NPS/belønninger, buildSubjectVariantBreakdown baseline-valg + default-fallback, csvEscape/rowsToCsv quoting). Alle grønne. Plukkes opp av `bash scripts/run-tests.sh`.
