@@ -6,6 +6,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, Card } from "./_shell";
+import { InboxSignalInfoButton } from "./InboxSignalInfo";
 import { useDefaultFront } from "@/hooks/useAdminApi";
 
 const accent = { dot: "bg-blue-500", text: "text-blue-700" };
@@ -20,6 +21,7 @@ interface InboxSignalDto {
   body: string;
   suggestionId: string | null;
   context: Record<string, unknown>;
+  generatedBy?: string;
   createdAt: string;
   dismissedAt: string | null;
   snoozedUntil: string | null;
@@ -225,6 +227,7 @@ export default function InboxAlt() {
                     <div className="text-[13px] font-semibold text-slate-800">{s.title}</div>
                     <div className="text-[12px] text-slate-600 mt-0.5">{s.body}</div>
                   </div>
+                  <InboxSignalInfoButton signal={s} />
                 </div>
                 <div className="flex items-center gap-2 mt-2">
                   {s.suggestionId ? (
