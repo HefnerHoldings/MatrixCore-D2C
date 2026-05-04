@@ -178,7 +178,36 @@ interface InboxItem {
 }
 
 type InboxStatusFilter = "all" | "pending" | "processing" | "processed" | "failed" | "dead";
-type IntegrasjonerTab = "connectors" | "inbox";
+type IntegrasjonerTab = "connectors" | "inbox" | "alerts";
+
+// Task #531 — global mapping-helse-oversikt for drift. Speiler responsen fra
+// `GET /api/admin/connectors/mappings/health-alerts` (rå alarm-rader + den
+// gjeldende monitor-konfigen) og `POST .../run` (oppsummering av siste
+// kjøring). Vi viser dette i en egen "Mapping-helse"-fane så drift slipper
+// å grave i admin_notifications-feeden.
+interface MonitorConfig {
+  threshold: number;
+  recoveryBuffer: number;
+  minEvaluated: number;
+}
+interface RawHealthAlert {
+  id: string;
+  mappingId: string;
+  connectorId: string;
+  hitRate: number;        // float, 0..1 (server konverterer fra basispunkter)
+  threshold: number;      // float, 0..1
+  evaluated: number;
+  hits: number;
+  triggeredAt: string;
+}
+interface MonitorRunSummary {
+  scannedConnectors: number;
+  scannedMappings: number;
+  newAlerts: number;
+  recoveries: number;
+  stillAlerting: number;
+  config: MonitorConfig;
+}
 
 const KIND_LABEL: Record<ConnectorKind, string> = {
   accounting: "Regnskap",
@@ -239,6 +268,32 @@ export function Integrasjoner() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] }),
   });
 
+  // Task #531 — Naviger fra alarm-listen til den aktuelle webhook-mappingen.
+  // Vi setter den aktive connectoren, bytter til "Connectors"-fanen og
+  // scroller til mapping-raden i editoren etter at React har malt detalj-
+  // panelet. ConnectorDetail rendrer `row-mapping-{id}` som vi puller mot.
+  function openMappingForEdit(connectorId: string, mappingId: string) {
+    setSelectedConnectorId(connectorId);
+    setTab("connectors");
+    // Vent til ConnectorDetail er montert. Vi prøver flere ganger fordi
+    // mappings-Q kan ha en kort fetch før raden eksisterer i DOM.
+    let attempts = 0;
+    const tryScroll = () => {
+      attempts++;
+      const el = document.querySelector(`[data-testid="row-mapping-${mappingId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        (el as HTMLElement).style.transition = "background 1.5s";
+        const original = (el as HTMLElement).style.background;
+        (el as HTMLElement).style.background = "#3a2e14";
+        window.setTimeout(() => { (el as HTMLElement).style.background = original; }, 1500);
+        return;
+      }
+      if (attempts < 20) window.setTimeout(tryScroll, 150);
+    };
+    window.setTimeout(tryScroll, 100);
+  }
+
   const grouped = useMemo(() => {
     const out = new Map<string, AvailableConnector[]>();
     for (const c of availableQ.data?.connectors ?? []) {
@@ -281,10 +336,32 @@ export function Integrasjoner() {
           <TabButton active={tab === "inbox"} onClick={() => setTab("inbox")} testId="tab-webhook-inbox">
             Webhook-innboks
           </TabButton>
+          <TabButton active={tab === "alerts"} onClick={() => setTab("alerts")} testId="tab-mapping-helse">
+            Mapping-helse
+            {(() => {
+              const total = (healthSummaryQ.data?.summaries ?? []).reduce((s, x) => s + x.alertCount, 0);
+              if (total <= 0) return null;
+              return (
+                <span
+                  data-testid="badge-mapping-helse-count"
+                  style={{
+                    marginLeft: 6, fontSize: 10, padding: "1px 6px", borderRadius: 10,
+                    background: "#5e2d2d", color: "#eecdcd",
+                  }}
+                >{total}</span>
+              );
+            })()}
+          </TabButton>
         </div>
 
         {tab === "inbox" ? (
           <WebhookInboxPanel installed={installedQ.data?.installed ?? []} installedById={installedById} />
+        ) : tab === "alerts" ? (
+          <MappingHealthAlertsPanel
+            installedById={installedById}
+            healthSummaryQ={healthSummaryQ}
+            onOpenMapping={openMappingForEdit}
+          />
         ) : (
           <ConnectorsTab
             grouped={grouped}
@@ -917,6 +994,241 @@ function formatTriggeredAt(iso: string): string {
   } catch {
     return d.toISOString();
   }
+}
+
+// ------------------------------------------------------------------
+// Task #531 — Global mapping-helse-fane.
+//
+// Viser alle aktive alarm-rader fra `connector_mapping_alerts` på tvers
+// av connectors slik at drift kan se én samlet status uten å åpne
+// admin_notifications-feeden eller hver enkelt connector. Vi henter
+// `/api/admin/connectors/mappings/health-alerts` for konfig (terskel,
+// recovery-buffer, minEvaluated) og bruker `health-summary` fra parent
+// (allerede pollet hvert 30s) for å få mapping-detaljer som
+// sourcePath/targetEvent — den endepunkten gjør joinet server-side.
+//
+// "Kjør helse-sjekk nå" trigger `POST .../run` og rendrer oppsummeringen
+// (newAlerts / recoveries / stillAlerting / scanned*).
+//
+// Klikk på en alarm-rad åpner connectoren i Connectors-fanen og scroller
+// til mapping-raden i editoren via parent-callback `onOpenMapping`.
+// ------------------------------------------------------------------
+function MappingHealthAlertsPanel({
+  installedById,
+  healthSummaryQ,
+  onOpenMapping,
+}: {
+  installedById: Map<string, InstalledConnector>;
+  healthSummaryQ: ReturnType<typeof useQuery<{ summaries: ConnectorHealthSummary[] }>>;
+  onOpenMapping: (connectorId: string, mappingId: string) => void;
+}) {
+  const qc = useQueryClient();
+  const [lastRun, setLastRun] = useState<{ ok: boolean; summary?: MonitorRunSummary; error?: string; at: string } | null>(null);
+
+  // Konfig + rå alarm-rader fra health-alerts-endepunktet. Brukes
+  // primært for terskel/minEvaluated i hovedet — den faktiske
+  // alarm-listen henter vi fra healthSummaryQ siden den er enriched.
+  const alertsQ = useQuery<{ config: MonitorConfig; alerts: RawHealthAlert[] }>({
+    queryKey: ["/api/admin/connectors/mappings/health-alerts"],
+    queryFn: () => api("/api/admin/connectors/mappings/health-alerts"),
+    refetchInterval: 30_000,
+  });
+
+  const runM = useMutation({
+    mutationFn: () => api<{ ok: boolean; summary?: MonitorRunSummary; error?: string }>(
+      "/api/admin/connectors/mappings/health-alerts/run",
+      { method: "POST" },
+    ),
+    onSuccess: (r) => {
+      setLastRun({
+        ok: r.ok,
+        summary: r.summary,
+        error: r.error,
+        at: new Date().toISOString(),
+      });
+      // Etter en kjøring kan både alarm-listen og summary-en ha endret
+      // seg — invalidér begge så UI er konsistent uten å vente på neste
+      // 30-sek-poll.
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-alerts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-summary"] });
+    },
+    onError: (err) => {
+      setLastRun({
+        ok: false,
+        error: String((err as Error)?.message ?? err),
+        at: new Date().toISOString(),
+      });
+    },
+  });
+
+  // Flat liste av alarmer på tvers av connectors. Sortert nyeste først
+  // ved å re-bruke triggeredAt fra summary-radene.
+  const flatAlerts = useMemo(() => {
+    const rows: Array<{
+      connectorId: string;
+      connectorLabel: string;
+      alert: ConnectorHealthAlert;
+    }> = [];
+    for (const s of healthSummaryQ.data?.summaries ?? []) {
+      const inst = installedById.get(s.connectorId);
+      const label = inst?.displayName?.trim()
+        ? inst.displayName
+        : inst
+          ? `${KIND_LABEL[inst.kind]} · ${inst.provider}`
+          : `Slettet connector (${s.connectorId.slice(0, 8)}…)`;
+      for (const a of s.alerts) {
+        rows.push({ connectorId: s.connectorId, connectorLabel: label, alert: a });
+      }
+    }
+    rows.sort((a, b) => b.alert.triggeredAt.localeCompare(a.alert.triggeredAt));
+    return rows;
+  }, [healthSummaryQ.data, installedById]);
+
+  const totalAlerts = flatAlerts.length;
+  const config = alertsQ.data?.config;
+  // "Ingen alarmer" må kun vises når begge spørringene faktisk har
+  // svart OK — ellers risikerer vi å fortelle drift at alt er friskt
+  // mens vi i virkeligheten ikke vet (én query feilet).
+  const anyError = alertsQ.isError || healthSummaryQ.isError;
+  const stillLoading = alertsQ.isLoading || healthSummaryQ.isLoading;
+  const hasAuthoritativeEmpty = totalAlerts === 0 && !anyError && !stillLoading;
+
+  return (
+    <div style={{ display: "grid", gap: 12 }} data-testid="panel-mapping-helse">
+      {/* ---------- Hode med konfig + run-knapp ---------- */}
+      <Card title="Mapping-helse (drift)">
+        <div style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+            <div style={{ flex: 1, fontSize: 12, opacity: 0.85 }}>
+              {totalAlerts > 0 ? (
+                <span data-testid="text-mapping-helse-count">
+                  <strong style={{ color: "#e0a3a3" }}>{totalAlerts}</strong> aktiv{totalAlerts === 1 ? "" : "e"} alarm{totalAlerts === 1 ? "" : "er"}
+                  {" "}— mapping-regler hvor treffraten har falt under terskel.
+                </span>
+              ) : hasAuthoritativeEmpty ? (
+                <span data-testid="text-mapping-helse-empty">
+                  Ingen aktive alarmer. Alle aktive mapping-regler treffer over terskel.
+                </span>
+              ) : (
+                <span data-testid="text-mapping-helse-loading" style={{ opacity: 0.6 }}>
+                  Henter alarmstatus…
+                </span>
+              )}
+            </div>
+            <button
+              data-testid="button-run-health-check"
+              onClick={() => runM.mutate()}
+              disabled={runM.isPending}
+              style={{
+                padding: "6px 14px", borderRadius: 4, fontSize: 12,
+                border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee",
+                cursor: runM.isPending ? "wait" : "pointer",
+              }}
+            >{runM.isPending ? "Kjører helse-sjekk…" : "Kjør helse-sjekk nå"}</button>
+          </div>
+
+          {config ? (
+            <div data-testid="text-monitor-config" style={{ fontSize: 11, opacity: 0.7 }}>
+              Terskel: {(config.threshold * 100).toFixed(0)}% · friskmeldes ved ≥{" "}
+              {((config.threshold + config.recoveryBuffer) * 100).toFixed(0)}% · krever minst{" "}
+              {config.minEvaluated} evaluerte webhooks før alarm vurderes.
+            </div>
+          ) : null}
+
+          {lastRun ? (
+            <div
+              data-testid="text-last-run-summary"
+              style={{
+                padding: "8px 10px", borderRadius: 4, fontSize: 12,
+                border: lastRun.ok ? "1px solid #2d5e4a" : "1px solid #5e2d2d",
+                background: lastRun.ok ? "#0e2a1e" : "#1a0e0e",
+                color: lastRun.ok ? "#a3e0c7" : "#e0a3a3",
+              }}
+            >
+              {lastRun.ok && lastRun.summary ? (
+                <>
+                  ✓ Helse-sjekk fullført {formatTriggeredAt(lastRun.at)}: skannet{" "}
+                  <strong>{lastRun.summary.scannedConnectors}</strong> connectors og{" "}
+                  <strong>{lastRun.summary.scannedMappings}</strong> mappinger.{" "}
+                  <strong>{lastRun.summary.newAlerts}</strong> ny{lastRun.summary.newAlerts === 1 ? "" : "e"} alarm{lastRun.summary.newAlerts === 1 ? "" : "er"},{" "}
+                  <strong>{lastRun.summary.recoveries}</strong> friskmelding{lastRun.summary.recoveries === 1 ? "" : "er"},{" "}
+                  <strong>{lastRun.summary.stillAlerting}</strong> fortsatt under terskel.
+                </>
+              ) : (
+                <>✗ Helse-sjekk feilet: {lastRun.error ?? "ukjent feil"}</>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </Card>
+
+      {/* ---------- Liste av alarmer ---------- */}
+      <Card title={`Aktive alarmer (${totalAlerts})`}>
+        {anyError ? (
+          <div data-testid="text-mapping-helse-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
+            Klarte ikke å hente alarmer. Prøver automatisk på nytt.
+          </div>
+        ) : null}
+        {hasAuthoritativeEmpty ? (
+          <div
+            data-testid="text-no-alerts"
+            style={{ padding: 12, fontSize: 12, opacity: 0.7, textAlign: "center" }}
+          >
+            Ingenting å rapportere — alle mappinger er friske.
+          </div>
+        ) : null}
+        <div style={{ display: "grid", gap: 6 }}>
+          {flatAlerts.map((row) => {
+            const a = row.alert;
+            const sourceLabel = a.sourcePath ?? "(slettet regel)";
+            const targetLabel = a.targetEvent ?? "(ukjent target)";
+            const eventLabel = a.sourceEventType && a.sourceEventType !== "*"
+              ? a.sourceEventType
+              : "alle events";
+            return (
+              <button
+                key={`${row.connectorId}:${a.mappingId}`}
+                data-testid={`row-helse-alert-${a.mappingId}`}
+                onClick={() => onOpenMapping(row.connectorId, a.mappingId)}
+                title="Klikk for å åpne mapping-regelen for redigering"
+                style={{
+                  textAlign: "left", cursor: "pointer", font: "inherit", color: "#cde3ee",
+                  padding: "10px 12px", borderRadius: 4,
+                  border: "1px solid #5e2d2d", background: "#1a0e0e",
+                  display: "grid", gap: 4,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <span data-testid={`text-helse-alert-connector-${a.mappingId}`} style={{ fontWeight: 600, color: "#e0a3a3" }}>
+                    {row.connectorLabel}
+                  </span>
+                  <span style={{ fontSize: 11, opacity: 0.7 }}>
+                    Utløst {formatTriggeredAt(a.triggeredAt)}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, fontFamily: "monospace" }}>
+                  <code>{sourceLabel}</code>
+                  <span style={{ opacity: 0.6 }}> → </span>
+                  <code>{targetLabel}</code>
+                </div>
+                <div style={{ fontSize: 11, opacity: 0.85 }}>
+                  Treffrate{" "}
+                  <strong data-testid={`text-helse-alert-hitrate-${a.mappingId}`} style={{ color: "#e0a3a3" }}>
+                    {(a.hitRate * 100).toFixed(0)}%
+                  </strong>
+                  {" "}({a.hits}/{a.evaluated} webhooks) · terskel {(a.threshold * 100).toFixed(0)}% · event-type: {eventLabel}
+                  {a.isActive === false ? " · regel deaktivert" : ""}
+                </div>
+                <div style={{ fontSize: 10, opacity: 0.6 }}>
+                  Klikk for å åpne i mapping-editoren →
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------
