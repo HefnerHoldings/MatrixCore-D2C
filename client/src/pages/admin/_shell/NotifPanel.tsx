@@ -41,6 +41,9 @@ const TYPE_META: Record<
   pipeline_stop: { label: "Pipeline stoppet", tone: "kritisk", icon: "■" },
   ai_credit_exhausted: { label: "AI-kreditt tomt", tone: "kritisk", icon: "$" },
   ai_service_error: { label: "AI-tjenestefeil", tone: "kritisk", icon: "×" },
+  // Task #900 — Live-statussjekken har ikke fått svar fra storefronten
+  // på X prober på rad. Behandles som kritisk så drift ser pillen rødt.
+  storefront_down: { label: "Storefront nede", tone: "kritisk", icon: "⌀" },
   order_approval: { label: "Ordre venter", tone: "advarsel", icon: "⌛" },
   article_review: { label: "Artikkel til gjennomgang", tone: "advarsel", icon: "✎" },
   ad_data_reminder: { label: "Annonse-data", tone: "advarsel", icon: "i" },

@@ -24,6 +24,7 @@ import {
   RotateCw,
   AlertTriangle,
   Info,
+  HeartPulse,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { Input } from "@/components/ui/input";
@@ -32,7 +33,9 @@ import { useToast } from "@/hooks/use-toast";
 import { ACCENTS, NerveShell, matrixcoreNav, Card, StatusPill } from "./_shell";
 import {
   EMPTY_STOREFRONT_DEPLOY_CONFIG,
+  EMPTY_STOREFRONT_HEALTH_CONFIG,
   type StorefrontDeployConfig,
+  type StorefrontHealthConfig,
 } from "@shared/schema/fronts";
 
 const accent = ACCENTS.cyan;
@@ -62,15 +65,33 @@ interface TestResult {
   error: string | null;
 }
 
+interface HealthEffective {
+  enabled: boolean;
+  intervalMinutes: number;
+  failureThreshold: number;
+  envOverrides: {
+    intervalMinutes: boolean;
+    failureThreshold: boolean;
+    enabled: boolean;
+  };
+}
+
 interface DeployConfigResponse {
   config: StorefrontDeployConfig;
   events: AuditEvent[];
   live: ProbeResult | null;
+  // Task #900 — siste live-statussjekk-snapshot fra bakgrunnsjobben.
+  health: StorefrontHealthConfig;
+  // Task #900 — effektive verdier inkl. eventuelle env-overrides.
+  healthEffective: HealthEffective;
   env: {
     STOREFRONT_PUBLIC_URL: string | null;
     STOREFRONT_ADMIN_BASE_URL: string | null;
     STOREFRONT_FRONT_SLUG: string | null;
     STOREFRONT_BOOTSTRAP_ADMIN_URL: string | null;
+    STOREFRONT_HEALTH_INTERVAL_MIN: string | null;
+    STOREFRONT_HEALTH_FAILURE_THRESHOLD: string | null;
+    STOREFRONT_HEALTH_ENABLED: string | null;
   };
 }
 
@@ -93,11 +114,17 @@ function StorefrontDeployPanel() {
   });
 
   const initial = data?.config ?? EMPTY_STOREFRONT_DEPLOY_CONFIG;
+  const initialHealth = data?.health ?? EMPTY_STOREFRONT_HEALTH_CONFIG;
   const [adminBaseUrl, setAdminBaseUrl] = useState<string | null>(null);
   const [frontSlug, setFrontSlug] = useState<string | null>(null);
   const [distDir, setDistDir] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
+  // Task #900 — Lokal redigerings-state for health-config-formen.
+  // `null` betyr "ikke endret av bruker, bruk verdien fra serveren".
+  const [healthEnabled, setHealthEnabled] = useState<boolean | null>(null);
+  const [healthInterval, setHealthInterval] = useState<string | null>(null);
+  const [healthThreshold, setHealthThreshold] = useState<string | null>(null);
 
   const formAdminBaseUrl = adminBaseUrl ?? initial.adminBaseUrl ?? "";
   const formFrontSlug = frontSlug ?? initial.frontSlug ?? "royal-tan";
@@ -175,6 +202,58 @@ function StorefrontDeployPanel() {
     onError: (err: unknown) => {
       toast({
         title: "Probe feilet",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Task #900 — Lagrer health-config (intervall, terskel, av/på).
+  const saveHealthMutation = useMutation({
+    mutationFn: (payload: Partial<Pick<StorefrontHealthConfig, "enabled" | "intervalMinutes" | "failureThreshold">>) =>
+      apiRequest<{ health: StorefrontHealthConfig }>(
+        "/api/admin/storefront-deploy/health-config",
+        { method: "PATCH", body: JSON.stringify(payload) },
+      ),
+    onSuccess: () => {
+      toast({ title: "Live-statussjekk oppdatert" });
+      setHealthEnabled(null);
+      setHealthInterval(null);
+      setHealthThreshold(null);
+      qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke lagre",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Task #900 — Kjører live-statussjekken her og nå (uten å vente på
+  // neste scheduler-tikk). Brukes av "Sjekk nå"-knappen.
+  const runHealthNowMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ health: StorefrontHealthConfig | null }>(
+        "/api/admin/storefront-deploy/health-run-now",
+        { method: "POST", body: JSON.stringify({}) },
+      ),
+    onSuccess: (result) => {
+      if (result.health?.lastProbeOk) {
+        toast({ title: "Live-sjekk OK", description: `Storefront svarte (${result.health.lastProbeStatus ?? "?"}).` });
+      } else {
+        toast({
+          title: "Live-sjekk feilet",
+          description: result.health?.lastProbeError ?? "Storefront svarte ikke.",
+          variant: "destructive",
+        });
+      }
+      qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke kjøre live-sjekk",
         description: err instanceof Error ? err.message : "Ukjent feil",
         variant: "destructive",
       });
@@ -353,6 +432,218 @@ function StorefrontDeployPanel() {
           </div>
         )}
       </Card>
+
+      {(() => {
+        // Task #900 — Live-statussjekk-kort: viser siste mislykkede sjekk,
+        // teller på "siste utfall på rad", konfig-form for intervall/terskel/
+        // av-på, og en "Sjekk nå"-knapp som tvinger probe umiddelbart.
+        const health = data.health;
+        const eff = data.healthEffective;
+        const formEnabled = healthEnabled ?? health.enabled;
+        const formInterval = healthInterval ?? String(health.intervalMinutes);
+        const formThreshold = healthThreshold ?? String(health.failureThreshold);
+        const intervalNum = Number.parseInt(formInterval, 10);
+        const thresholdNum = Number.parseInt(formThreshold, 10);
+        const intervalValid = Number.isFinite(intervalNum) && intervalNum >= 1 && intervalNum <= 1440;
+        const thresholdValid = Number.isFinite(thresholdNum) && thresholdNum >= 1 && thresholdNum <= 20;
+        const dirtyHealth =
+          formEnabled !== health.enabled ||
+          (intervalValid && intervalNum !== health.intervalMinutes) ||
+          (thresholdValid && thresholdNum !== health.failureThreshold);
+        const failures = health.consecutiveFailures ?? 0;
+        const isDown = failures >= eff.failureThreshold && eff.failureThreshold >= 1;
+        const noUrl = !data.env.STOREFRONT_PUBLIC_URL;
+        return (
+          <Card
+            title="Live-statussjekk"
+            subtitle={
+              noUrl
+                ? "STOREFRONT_PUBLIC_URL er ikke satt — bakgrunnsjobben er deaktivert."
+                : `Pinger ${data.env.STOREFRONT_PUBLIC_URL}/healthz hvert ${eff.intervalMinutes}. min. Varsler drift etter ${eff.failureThreshold} mislykkede sjekker på rad.`
+            }
+            action={
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => runHealthNowMutation.mutate()}
+                disabled={runHealthNowMutation.isPending || noUrl}
+                data-testid="button-health-run-now"
+              >
+                {runHealthNowMutation.isPending ? (
+                  <Loader2 size={14} className="animate-spin mr-2" />
+                ) : (
+                  <HeartPulse size={14} className="mr-2" />
+                )}
+                Sjekk nå
+              </Button>
+            }
+          >
+            <div className="space-y-4" data-testid="block-health">
+              <div className="flex flex-wrap items-center gap-2">
+                {!eff.enabled ? (
+                  <StatusPill tone="warn">Deaktivert</StatusPill>
+                ) : isDown ? (
+                  <StatusPill tone="crit">Storefront nede ({failures} feil på rad)</StatusPill>
+                ) : health.lastProbeAt == null ? (
+                  <StatusPill tone="warn">Ikke probet ennå</StatusPill>
+                ) : health.lastProbeOk ? (
+                  <StatusPill tone="ok">OK</StatusPill>
+                ) : (
+                  <StatusPill tone="warn">{failures} feil — under terskel</StatusPill>
+                )}
+                {eff.envOverrides.enabled && (
+                  <StatusPill tone="warn">Av/på styrt av env</StatusPill>
+                )}
+              </div>
+
+              <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-xs">
+                <dt className="text-stone-500">Sist sjekket</dt>
+                <dd className="text-stone-800" data-testid="text-health-last-probe">
+                  {formatTime(health.lastProbeAt)}
+                  {health.lastProbeAt && (
+                    <span className="text-stone-500">
+                      {" "}— {health.lastProbeOk ? "OK" : "feilet"}
+                      {health.lastProbeStatus != null && ` (HTTP ${health.lastProbeStatus})`}
+                    </span>
+                  )}
+                </dd>
+
+                <dt className="text-stone-500">Siste mislykkede sjekk</dt>
+                <dd className="text-stone-800" data-testid="text-health-last-failure">
+                  {health.lastFailureAt ? (
+                    <>
+                      {formatTime(health.lastFailureAt)}
+                      {health.lastProbeError && !health.lastProbeOk && (
+                        <span className="block font-mono text-[11px] text-red-700 mt-0.5">
+                          {health.lastProbeError}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-stone-400">Aldri</span>
+                  )}
+                </dd>
+
+                <dt className="text-stone-500">Siste vellykkede sjekk</dt>
+                <dd className="text-stone-800" data-testid="text-health-last-success">
+                  {health.lastSuccessAt ? formatTime(health.lastSuccessAt) : <span className="text-stone-400">Aldri</span>}
+                </dd>
+
+                <dt className="text-stone-500">Mislykkede sjekker på rad</dt>
+                <dd className="text-stone-800 font-mono" data-testid="text-health-consecutive">
+                  {failures} / {eff.failureThreshold}
+                </dd>
+
+                <dt className="text-stone-500">Siste varsel sendt</dt>
+                <dd className="text-stone-800" data-testid="text-health-last-alert">
+                  {health.lastAlertAt ? formatTime(health.lastAlertAt) : <span className="text-stone-400">—</span>}
+                </dd>
+              </dl>
+
+              <div className="border-t border-stone-100 pt-4 space-y-3">
+                <div className="text-xs font-medium text-stone-700">Innstillinger</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="flex items-center gap-2 text-xs text-stone-700">
+                    <input
+                      type="checkbox"
+                      checked={formEnabled}
+                      onChange={(e) => setHealthEnabled(e.target.checked)}
+                      disabled={eff.envOverrides.enabled}
+                      data-testid="input-health-enabled"
+                    />
+                    Aktiv
+                  </label>
+                  <div>
+                    <label
+                      htmlFor="healthInterval"
+                      className="block text-[11px] font-medium text-stone-700 mb-1"
+                    >
+                      Intervall (minutter)
+                      {eff.envOverrides.intervalMinutes && (
+                        <span className="ml-1 text-amber-700">(env overstyrer)</span>
+                      )}
+                    </label>
+                    <Input
+                      id="healthInterval"
+                      type="number"
+                      min={1}
+                      max={1440}
+                      value={formInterval}
+                      onChange={(e) => setHealthInterval(e.target.value)}
+                      className="font-mono text-xs"
+                      data-testid="input-health-interval"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="healthThreshold"
+                      className="block text-[11px] font-medium text-stone-700 mb-1"
+                    >
+                      Terskel (feil på rad)
+                      {eff.envOverrides.failureThreshold && (
+                        <span className="ml-1 text-amber-700">(env overstyrer)</span>
+                      )}
+                    </label>
+                    <Input
+                      id="healthThreshold"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={formThreshold}
+                      onChange={(e) => setHealthThreshold(e.target.value)}
+                      className="font-mono text-xs"
+                      data-testid="input-health-threshold"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      saveHealthMutation.mutate({
+                        enabled: formEnabled,
+                        intervalMinutes: intervalNum,
+                        failureThreshold: thresholdNum,
+                      })
+                    }
+                    disabled={
+                      !dirtyHealth ||
+                      !intervalValid ||
+                      !thresholdValid ||
+                      saveHealthMutation.isPending
+                    }
+                    className="bg-cyan-700 hover:bg-cyan-800 text-white"
+                    data-testid="button-save-health"
+                  >
+                    {saveHealthMutation.isPending ? (
+                      <Loader2 size={14} className="animate-spin mr-2" />
+                    ) : (
+                      <Save size={14} className="mr-2" />
+                    )}
+                    Lagre
+                  </Button>
+                  {dirtyHealth && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setHealthEnabled(null);
+                        setHealthInterval(null);
+                        setHealthThreshold(null);
+                      }}
+                      disabled={saveHealthMutation.isPending}
+                      className="text-stone-500"
+                      data-testid="button-discard-health"
+                    >
+                      Forkast
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
 
       <Card
         title="Lagret konfig"

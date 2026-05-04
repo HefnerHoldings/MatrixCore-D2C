@@ -89,6 +89,45 @@ export const EMPTY_KAPTEIN_VOICE_OVERRIDE: KapteinVoiceOverride = {
 //                    at storefront-deploymenten er restartet ennå.
 // `updatedAt/By`   — sist endret-stempel for revisjon (vises i UI-en).
 // `lastRestartAt/By` — sist bekreftet-restart-stempel.
+//
+// Task #900 — Live-statussjekk-felter (health.*). En bakgrunnsjobb
+// (`server/scheduler/storefront-health-check.ts`) pinger
+// `STOREFRONT_PUBLIC_URL/healthz` med konfigurerbart intervall
+// (`health.intervalMinutes`, default 5 min) og oppdaterer disse feltene.
+// Når `health.consecutiveFailures` >= `health.failureThreshold`
+// (default 3) opprettes et `storefront_down`-varsel i drift-innboksen
+// (admin_notifications) og en rød pil i venstre rail. `health.lastAlertAt`
+// brukes som dedup-markør slik at vi ikke spam-er nye varsler hver tikk.
+export const storefrontHealthConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  intervalMinutes: z.number().int().min(1).max(1440).default(5),
+  failureThreshold: z.number().int().min(1).max(20).default(3),
+  lastProbeAt: z.string().nullable().default(null),
+  lastProbeOk: z.boolean().nullable().default(null),
+  lastProbeStatus: z.number().int().nullable().default(null),
+  lastProbeError: z.string().nullable().default(null),
+  lastProbeUrl: z.string().nullable().default(null),
+  lastSuccessAt: z.string().nullable().default(null),
+  lastFailureAt: z.string().nullable().default(null),
+  consecutiveFailures: z.number().int().min(0).default(0),
+  lastAlertAt: z.string().nullable().default(null),
+});
+export type StorefrontHealthConfig = z.infer<typeof storefrontHealthConfigSchema>;
+export const EMPTY_STOREFRONT_HEALTH_CONFIG: StorefrontHealthConfig = {
+  enabled: true,
+  intervalMinutes: 5,
+  failureThreshold: 3,
+  lastProbeAt: null,
+  lastProbeOk: null,
+  lastProbeStatus: null,
+  lastProbeError: null,
+  lastProbeUrl: null,
+  lastSuccessAt: null,
+  lastFailureAt: null,
+  consecutiveFailures: 0,
+  lastAlertAt: null,
+};
+
 export const storefrontDeployConfigSchema = z.object({
   adminBaseUrl: z.string().max(500).default(""),
   frontSlug: z.string().min(1).max(100).default("royal-tan"),
@@ -98,6 +137,11 @@ export const storefrontDeployConfigSchema = z.object({
   updatedBy: z.string().nullable().default(null),
   lastRestartAt: z.string().nullable().default(null),
   lastRestartBy: z.string().nullable().default(null),
+  // Task #900 — Lever live-statussjekk inn i samme JSONB-blob slik at vi
+  // unngår en ny migrasjon. `health` er optional på lese-siden for
+  // bakoverkompatibilitet med eksisterende rader; loaders fyller med
+  // defaults via `EMPTY_STOREFRONT_HEALTH_CONFIG`.
+  health: storefrontHealthConfigSchema.optional().default(EMPTY_STOREFRONT_HEALTH_CONFIG),
 });
 export type StorefrontDeployConfig = z.infer<typeof storefrontDeployConfigSchema>;
 export const EMPTY_STOREFRONT_DEPLOY_CONFIG: StorefrontDeployConfig = {
@@ -109,6 +153,7 @@ export const EMPTY_STOREFRONT_DEPLOY_CONFIG: StorefrontDeployConfig = {
   updatedBy: null,
   lastRestartAt: null,
   lastRestartBy: null,
+  health: EMPTY_STOREFRONT_HEALTH_CONFIG,
 };
 
 export const PLATFORM_MODES = ["woo_only", "hybrid", "standalone"] as const;

@@ -92,7 +92,11 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   // badgen, så vi mapper sidebar-id `oversikt` til count-key
   // `koblinger-helse-feil` via SIDEBAR_BADGE_KEY_REMAP nedenfor.
   koblinger: ["oversikt", "feil"],
-  matrixcore: ["driftsko"],
+  // Task #900 — `storefront-deploy` viser rød pil når
+  // `storefrontDown=true` (live-statussjekken har talt threshold mange
+  // mislykkede prober på rad). Tellingen kommer fra
+  // `hubs.matrixcore["storefront-deploy"]` (1 = nede, 0 = oppe).
+  matrixcore: ["driftsko", "storefront-deploy"],
 };
 
 // Task #705 — Per-hub remap fra nav-item-id til count-key i
@@ -1931,14 +1935,31 @@ export function NerveShell({
                         ) {
                           return null;
                         }
+                        // Task #900 — Samme prinsipp for storefront-deploy:
+                        // ingen "0"-pille når storefront er oppe. Pillen
+                        // dukker opp i rødt først når live-statussjekken
+                        // rapporterer utfall.
+                        if (
+                          sidebarHubKey === "matrixcore" &&
+                          it.id === "storefront-deploy" &&
+                          typeof value === "number" &&
+                          value === 0
+                        ) {
+                          return null;
+                        }
                         // Task #393 — kritiske helse-feil rendres rødt så
                         // driftsteamet ser dem uten å åpne hub-en.
                         // Task #705 — Etter sidebar-rydding ligger samme
                         // teller på Koblinger → "Oversikt" i stedet for en
                         // egen "Helse-feil"-rad. Begge id-ene gir rødt.
+                        // Task #900 — Storefront-deploy får samme rød-
+                        // pil-behandling: når live-statussjekken rapporterer
+                        // utfall (value=1) skal raden lyse rødt så drift
+                        // ser det fra venstre rail uten å åpne fanen.
                         const isCriticalBadge =
                           (it.id === "koblinger-helse-feil" ||
-                            (sidebarHubKey === "koblinger" && it.id === "oversikt")) &&
+                            (sidebarHubKey === "koblinger" && it.id === "oversikt") ||
+                            (sidebarHubKey === "matrixcore" && it.id === "storefront-deploy")) &&
                           typeof value === "number" &&
                           value > 0;
                         if (isCriticalBadge) {

@@ -28,6 +28,11 @@ export interface SidebarCountsResponse {
    *  Eksponert som top-level felt i tillegg til `hubs.koblinger["koblinger-helse-feil"]`
    *  så eksterne klienter (dashboards, varsler) kan lese verdien direkte. */
   sourceHealthCritical: number;
+  /** Task #900 — true hvis storefront-bakgrunnsjobben har talt
+   *  `consecutiveFailures >= failureThreshold` på siste tikk. Brukes
+   *  til å render rød pil i venstre rail på `matrixcore → Storefront-
+   *  deploy`-lenken. */
+  storefrontDown: boolean;
   generatedAt: string;
   durationMs: number;
 }
@@ -44,6 +49,32 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
   const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
   const { countSourceHealthCritical } = await import("../jobs/source-health-check");
+
+  // Task #900 — Storefront live-status. Vi leser den lagrede health-
+  // snapshotet rett fra system_settings (samme blob som scheduler-en
+  // skriver). Hvis blobben er fraværende eller ikke har health-feltet,
+  // er storefronten "ikke nede" — vi vil ikke utløse alarm før første
+  // probe har kjørt.
+  let storefrontDown = false;
+  try {
+    const cfgRow = await db
+      .select()
+      .from(systemSettings)
+      .where(eq(systemSettings.key, "storefront_deploy_config"))
+      .limit(1);
+    const blob = (cfgRow[0]?.value ?? null) as
+      | { health?: { consecutiveFailures?: number; failureThreshold?: number; enabled?: boolean } }
+      | null;
+    const h = blob?.health;
+    if (h && h.enabled !== false) {
+      const failures = Number(h.consecutiveFailures ?? 0);
+      const threshold = Number(h.failureThreshold ?? 3);
+      storefrontDown = failures >= threshold && threshold >= 1;
+    }
+  } catch {
+    // Hvis lesningen feiler beholder vi storefrontDown=false — bedre å
+    // ikke vise rød pil enn å vise falsk alarm.
+  }
 
   const [
     ordersToday,
@@ -150,12 +181,17 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
       // Task #429 — Driftskø-badge: sum av aktive jobber på tvers av faner
       // (video-render + plan-/innholdskjøringer + Woo-sync).
       driftsko: v(studioRenderActive) + v(scheduleActive) + v(syncActive),
+      // Task #900 — 1 hvis live-statussjekken har talt threshold mange
+      // mislykkede prober på rad. Brukes som signal av venstre rail
+      // (rendres som rød pil på "Storefront-deploy").
+      "storefront-deploy": storefrontDown ? 1 : 0,
     },
   };
 
   return {
     hubs,
     sourceHealthCritical: Number(sourceHealthCritical ?? 0),
+    storefrontDown,
     generatedAt: new Date().toISOString(),
     durationMs: Date.now() - t0,
   };

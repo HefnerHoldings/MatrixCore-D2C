@@ -38,7 +38,9 @@ import {
   SYSTEM_SETTING_KEYS,
   storefrontDeployConfigSchema,
   EMPTY_STOREFRONT_DEPLOY_CONFIG,
+  EMPTY_STOREFRONT_HEALTH_CONFIG,
   type StorefrontDeployConfig,
+  type StorefrontHealthConfig,
 } from "@shared/schema";
 
 const TAG = "StorefrontDeploy";
@@ -48,6 +50,10 @@ const ACTIONS = {
   UPDATE: "storefront_deploy.update",
   CONFIRM_RESTART: "storefront_deploy.confirm_restart",
   TEST: "storefront_deploy.test",
+  // Task #900 — drift redigerer health-config (intervall, terskel, av/på).
+  HEALTH_CONFIG: "storefront_deploy.health_config",
+  // Manuell "kjør live-sjekk nå"-knapp i StorefrontDeploy-panelet.
+  HEALTH_RUN_NOW: "storefront_deploy.health_run_now",
 } as const;
 
 // SSRF-guard. Samme idé som woo-credentials: krev https, blokker
@@ -113,6 +119,12 @@ async function loadConfig(): Promise<StorefrontDeployConfig> {
     error: parsed.error.issues,
   });
   return { ...EMPTY_STOREFRONT_DEPLOY_CONFIG };
+}
+
+// Task #900 — Slår sammen lagret health-config med defaults slik at
+// gamle rader (uten `health`-feltet) får hele formen.
+function mergedHealth(cfg: StorefrontDeployConfig): StorefrontHealthConfig {
+  return { ...EMPTY_STOREFRONT_HEALTH_CONFIG, ...(cfg.health ?? {}) };
 }
 
 function adminUserLabel(req: { user?: unknown }): string {
@@ -250,15 +262,43 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
     const events = await getAuditLogs({ entityType: AUDIT_ENTITY, limit: 20 });
     const liveUrl = process.env.STOREFRONT_PUBLIC_URL ?? "";
     const live = liveUrl ? await probeStorefront(liveUrl) : null;
+    const health = mergedHealth(cfg);
+    // Task #900 — Effektive verdier (env > system_settings) speiles ut
+    // så UI-en kan vise "X min (overstyrt av env)" hvis nødvendig.
+    const envIntervalRaw = process.env.STOREFRONT_HEALTH_INTERVAL_MIN;
+    const envThresholdRaw = process.env.STOREFRONT_HEALTH_FAILURE_THRESHOLD;
+    const envEnabledRaw = process.env.STOREFRONT_HEALTH_ENABLED;
+    const envInterval = Number.parseInt(envIntervalRaw ?? "", 10);
+    const envThreshold = Number.parseInt(envThresholdRaw ?? "", 10);
+    const effective = {
+      enabled:
+        envEnabledRaw === undefined || envEnabledRaw === ""
+          ? health.enabled
+          : !["0", "false", "no", "off"].includes(envEnabledRaw.toLowerCase()),
+      intervalMinutes:
+        Number.isFinite(envInterval) && envInterval >= 1 ? envInterval : health.intervalMinutes,
+      failureThreshold:
+        Number.isFinite(envThreshold) && envThreshold >= 1 ? envThreshold : health.failureThreshold,
+      envOverrides: {
+        intervalMinutes: Number.isFinite(envInterval) && envInterval >= 1,
+        failureThreshold: Number.isFinite(envThreshold) && envThreshold >= 1,
+        enabled: envEnabledRaw !== undefined && envEnabledRaw !== "",
+      },
+    };
     res.json({
       config: cfg,
       events,
       live,
+      health,
+      healthEffective: effective,
       env: {
         STOREFRONT_PUBLIC_URL: liveUrl || null,
         STOREFRONT_ADMIN_BASE_URL: process.env.STOREFRONT_ADMIN_BASE_URL ?? null,
         STOREFRONT_FRONT_SLUG: process.env.STOREFRONT_FRONT_SLUG ?? null,
         STOREFRONT_BOOTSTRAP_ADMIN_URL: process.env.STOREFRONT_BOOTSTRAP_ADMIN_URL ?? null,
+        STOREFRONT_HEALTH_INTERVAL_MIN: envIntervalRaw ?? null,
+        STOREFRONT_HEALTH_FAILURE_THRESHOLD: envThresholdRaw ?? null,
+        STOREFRONT_HEALTH_ENABLED: envEnabledRaw ?? null,
       },
     });
   }));
@@ -367,6 +407,85 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
     }
     const result = await probeStorefront(url);
     res.json(result);
+  }));
+
+  // PATCH /health-config — drift redigerer intervall, terskel, av/på.
+  // Env-variabler vinner fortsatt over disse verdiene (vises i UI).
+  app.patch("/api/admin/storefront-deploy/health-config", requireAdmin, asyncHandler(async (req, res) => {
+    const schema = z.object({
+      enabled: z.boolean().optional(),
+      intervalMinutes: z.number().int().min(1).max(1440).optional(),
+      failureThreshold: z.number().int().min(1).max(20).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "invalid_payload", details: parsed.error.issues });
+      return;
+    }
+    const cfg = await loadConfig();
+    const prevHealth = mergedHealth(cfg);
+    const nextHealth: StorefrontHealthConfig = {
+      ...prevHealth,
+      ...parsed.data,
+    };
+    const next: StorefrontDeployConfig = { ...cfg, health: nextHealth };
+    await setSystemSetting(SYSTEM_SETTING_KEYS.STOREFRONT_DEPLOY_CONFIG, next);
+    const adminUser = adminUserLabel(req);
+    await createAuditLog({
+      adminUser,
+      action: ACTIONS.HEALTH_CONFIG,
+      entityType: AUDIT_ENTITY,
+      entityId: cfg.frontSlug,
+      details: {
+        from: {
+          enabled: prevHealth.enabled,
+          intervalMinutes: prevHealth.intervalMinutes,
+          failureThreshold: prevHealth.failureThreshold,
+        },
+        to: {
+          enabled: nextHealth.enabled,
+          intervalMinutes: nextHealth.intervalMinutes,
+          failureThreshold: nextHealth.failureThreshold,
+        },
+      },
+      ipAddress: clientIp(req),
+    });
+    logger.info(TAG, "Storefront health-config oppdatert", {
+      adminUser,
+      enabled: nextHealth.enabled,
+      intervalMinutes: nextHealth.intervalMinutes,
+      failureThreshold: nextHealth.failureThreshold,
+    });
+    res.json({ health: nextHealth });
+  }));
+
+  // POST /health-run-now — kjør live-statussjekken umiddelbart, uten å
+  // vente på neste scheduler-tikk. Brukes av "Sjekk nå"-knappen.
+  app.post("/api/admin/storefront-deploy/health-run-now", requireAdmin, asyncHandler(async (req, res) => {
+    if (!process.env.STOREFRONT_PUBLIC_URL || !process.env.STOREFRONT_PUBLIC_URL.trim()) {
+      res.status(400).json({ error: "no_storefront_url", message: "STOREFRONT_PUBLIC_URL er ikke satt på server-en — kan ikke kjøre live-sjekk." });
+      return;
+    }
+    const { runStorefrontHealthCheckNow } = await import("../scheduler/storefront-health-check");
+    const health = await runStorefrontHealthCheckNow();
+    try {
+      await createAuditLog({
+        adminUser: adminUserLabel(req),
+        action: ACTIONS.HEALTH_RUN_NOW,
+        entityType: AUDIT_ENTITY,
+        entityId: (await loadConfig()).frontSlug,
+        details: {
+          ok: health?.lastProbeOk ?? null,
+          status: health?.lastProbeStatus ?? null,
+          error: health?.lastProbeError ?? null,
+          consecutiveFailures: health?.consecutiveFailures ?? 0,
+        },
+        ipAddress: clientIp(req),
+      });
+    } catch {
+      // ignorer audit-feil
+    }
+    res.json({ health });
   }));
 
   // POST /confirm-restart — drift bekrefter at storefront er restartet
