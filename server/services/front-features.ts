@@ -29,6 +29,7 @@ import {
   type FrontFeatureFlag,
   type FrontFeatureEventValue,
   type StorefrontFeatureKey,
+  type StorefrontFeatureSeverity,
 } from "@shared/schema";
 import { users } from "@shared/schema";
 import { logger } from "../logger";
@@ -188,6 +189,10 @@ export interface ResolvedFeatureRow {
   // Task #537 — butikk-spesifikk tekst som vises i fronten når featuren
   // er av. Null betyr "bruk default-banner".
   disabledMessage: string | null;
+  // Task #723 — kritisk vs valgfri-merking, eksponeres til admin-UI så
+  // utrullings-gap-kortet og FunksjonerPerFront-tabellen kan sortere og
+  // filtrere på prioritet uten å duplisere katalog-data i klienten.
+  severity: StorefrontFeatureSeverity;
 }
 
 export async function listFrontFeatures(frontId: string): Promise<ResolvedFeatureRow[]> {
@@ -203,6 +208,7 @@ export async function listFrontFeatures(frontId: string): Promise<ResolvedFeatur
       source: hasOverride ? "override" : "default",
       defaultEnabled: meta.defaultEnabled,
       disabledMessage: row?.disabledMessage ?? null,
+      severity: meta.severity,
     };
   });
 }

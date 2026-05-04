@@ -878,43 +878,62 @@ export const STOREFRONT_FEATURE_KEYS = [
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
 
+// Task #723 — Severity-merking på storefront-features.
+//
+// Drift trenger å skille kritiske utrullings-gap fra valgfrie. `required`
+// = forretnings- eller juridisk kritisk (cookie_banner og tracking_pixels
+// er compliance/lov-pålagt; subscriptions/customer_portal driver inntekts-
+// flyt og selvbetjening). `recommended` = sterkt ønsket men ikke i veien
+// for go-live (anmeldelser, retur-portal, BNPL). `optional` = nice-to-
+// have eller eksperimenter (chat-bot, AI-overlays, undersøkelser).
+//
+// Stabile koder slik at både UI (rollout-gap-kort, FunksjonerPerFront-
+// filteret) og evt. fremtidig API-eksponering kan referere samme verdier.
+export const STOREFRONT_FEATURE_SEVERITIES = ["required", "recommended", "optional"] as const;
+export type StorefrontFeatureSeverity = typeof STOREFRONT_FEATURE_SEVERITIES[number];
+
 export interface StorefrontFeatureMeta {
   key: StorefrontFeatureKey;
   label: string;
   description: string;
   defaultEnabled: boolean;
+  // Task #723 — kritisk vs valgfri-merking. Brukes av utrullings-gap-
+  // kortet på MatrixCore-startsiden (sortering + farge) og av drawer-/
+  // tabell-filteret i FunksjonerPerFront slik at drift kan jobbe ned
+  // listen i prioritert rekkefølge.
+  severity: StorefrontFeatureSeverity;
 }
 
 export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = [
-  { key: "subscriptions",         label: "Abonnementer",        description: "Aktiverer abonnement-API: opprette, fornye, pause og avslutte.", defaultEnabled: true },
-  { key: "loyalty",               label: "Lojalitet",           description: "Poeng, ranger og lojalitets-belønninger.",                       defaultEnabled: false },
-  { key: "reviews",               label: "Anmeldelser",         description: "Lesing og innsending av produktanmeldelser.",                   defaultEnabled: true },
-  { key: "customer_portal",       label: "Kunde-portal",        description: "/min-side selvbetjening (ordrer, faktura, abonnement).",        defaultEnabled: true },
-  { key: "partner_portal",        label: "Partner-portal",      description: "Affiliate-/partner-dashbord.",                                  defaultEnabled: false },
-  { key: "self_service_refunds",  label: "Selvbetjent refusjon",description: "La kunder be om refusjon direkte i portalen.",                  defaultEnabled: false },
-  { key: "ai_recommendations",    label: "AI-anbefalinger",     description: "Personaliserte produkt-/innholds-anbefalinger.",                defaultEnabled: false },
-  { key: "exit_intent_chat",      label: "Exit-intent chat",    description: "Chat-bot som tilbyr hjelp før kunden forlater siden.",          defaultEnabled: false },
-  { key: "csat",                  label: "CSAT-skjema",         description: "Post-purchase tilfredshets-undersøkelse.",                       defaultEnabled: false },
-  { key: "return_portal",         label: "Retur-portal",        description: "Selvbetjent RMA / retur-flyt.",                                  defaultEnabled: false },
-  { key: "cookie_banner",         label: "Cookie-banner",       description: "CMP-konfigurasjon og samtykke-API.",                            defaultEnabled: true },
-  { key: "tracking_pixels",       label: "Tracking-pikseler",    description: "Server-side tracking og pixel-relay (Meta CAPI, GA4 osv.).",    defaultEnabled: true },
-  { key: "bundles",               label: "Bundles",             description: "«Kjøpes ofte sammen»-blokk på produktside og krysssalg i kassen.", defaultEnabled: true },
-  { key: "exit_intent",           label: "Exit-intent-tilbud",  description: "Popup ved utgang (mouse-leave / scroll-up / tilbake-knapp) med rabatt eller AI-handler.", defaultEnabled: false },
-  { key: "segment_personalization", label: "Segment-personalisering", description: "Hero-varianter per segment (anonym / returnerende / abonnent).", defaultEnabled: false },
-  { key: "quiz",                  label: "Produktquiz",          description: "Quiz-flyt med 3-7 steg som lagrer svar mot kunden.",            defaultEnabled: false },
-  { key: "try_on",                label: "AR-lett «Se på meg»",  description: "Generativ før-/etter-overlay for fargevalg på Royal Tan-produkter.", defaultEnabled: false },
-  { key: "bnpl_methods",          label: "Delbetaling og senere", description: "Klarna pay_later/pay_over_time og Vipps Senere som betalingsvalg i kassen.", defaultEnabled: false },
-  { key: "live_shopping",         label: "Live-shopping",        description: "Live-sendinger med produktoverlay og ett-klikks-kjøp via Vipps/Apple Pay. Krever minst én Vipps- eller Apple Pay-konfigurert PSP.", defaultEnabled: false },
-  { key: "replenishment_prediction", label: "Tomt-snart-prognose",  description: "Proaktive ~7-dagers-før-tomt varsler (e-post/SMS) med ferdig handlekurv-lenke.", defaultEnabled: false },
-  { key: "quiz_conversion_funnel", label: "Quiz-konverterings-trakt", description: "Auto-genererer one-shot-rabatt-kode og e-post når quiz-svar gir treff på regel med rabatt-konfig.", defaultEnabled: false },
+  { key: "subscriptions",         label: "Abonnementer",        description: "Aktiverer abonnement-API: opprette, fornye, pause og avslutte.", defaultEnabled: true,  severity: "required" },
+  { key: "loyalty",               label: "Lojalitet",           description: "Poeng, ranger og lojalitets-belønninger.",                       defaultEnabled: false, severity: "optional" },
+  { key: "reviews",               label: "Anmeldelser",         description: "Lesing og innsending av produktanmeldelser.",                   defaultEnabled: true,  severity: "recommended" },
+  { key: "customer_portal",       label: "Kunde-portal",        description: "/min-side selvbetjening (ordrer, faktura, abonnement).",        defaultEnabled: true,  severity: "required" },
+  { key: "partner_portal",        label: "Partner-portal",      description: "Affiliate-/partner-dashbord.",                                  defaultEnabled: false, severity: "optional" },
+  { key: "self_service_refunds",  label: "Selvbetjent refusjon",description: "La kunder be om refusjon direkte i portalen.",                  defaultEnabled: false, severity: "recommended" },
+  { key: "ai_recommendations",    label: "AI-anbefalinger",     description: "Personaliserte produkt-/innholds-anbefalinger.",                defaultEnabled: false, severity: "optional" },
+  { key: "exit_intent_chat",      label: "Exit-intent chat",    description: "Chat-bot som tilbyr hjelp før kunden forlater siden.",          defaultEnabled: false, severity: "optional" },
+  { key: "csat",                  label: "CSAT-skjema",         description: "Post-purchase tilfredshets-undersøkelse.",                       defaultEnabled: false, severity: "optional" },
+  { key: "return_portal",         label: "Retur-portal",        description: "Selvbetjent RMA / retur-flyt.",                                  defaultEnabled: false, severity: "recommended" },
+  { key: "cookie_banner",         label: "Cookie-banner",       description: "CMP-konfigurasjon og samtykke-API.",                            defaultEnabled: true,  severity: "required" },
+  { key: "tracking_pixels",       label: "Tracking-pikseler",    description: "Server-side tracking og pixel-relay (Meta CAPI, GA4 osv.).",    defaultEnabled: true,  severity: "required" },
+  { key: "bundles",               label: "Bundles",             description: "«Kjøpes ofte sammen»-blokk på produktside og krysssalg i kassen.", defaultEnabled: true, severity: "recommended" },
+  { key: "exit_intent",           label: "Exit-intent-tilbud",  description: "Popup ved utgang (mouse-leave / scroll-up / tilbake-knapp) med rabatt eller AI-handler.", defaultEnabled: false, severity: "optional" },
+  { key: "segment_personalization", label: "Segment-personalisering", description: "Hero-varianter per segment (anonym / returnerende / abonnent).", defaultEnabled: false, severity: "optional" },
+  { key: "quiz",                  label: "Produktquiz",          description: "Quiz-flyt med 3-7 steg som lagrer svar mot kunden.",            defaultEnabled: false, severity: "optional" },
+  { key: "try_on",                label: "AR-lett «Se på meg»",  description: "Generativ før-/etter-overlay for fargevalg på Royal Tan-produkter.", defaultEnabled: false, severity: "optional" },
+  { key: "bnpl_methods",          label: "Delbetaling og senere", description: "Klarna pay_later/pay_over_time og Vipps Senere som betalingsvalg i kassen.", defaultEnabled: false, severity: "recommended" },
+  { key: "live_shopping",         label: "Live-shopping",        description: "Live-sendinger med produktoverlay og ett-klikks-kjøp via Vipps/Apple Pay. Krever minst én Vipps- eller Apple Pay-konfigurert PSP.", defaultEnabled: false, severity: "optional" },
+  { key: "replenishment_prediction", label: "Tomt-snart-prognose",  description: "Proaktive ~7-dagers-før-tomt varsler (e-post/SMS) med ferdig handlekurv-lenke.", defaultEnabled: false, severity: "optional" },
+  { key: "quiz_conversion_funnel", label: "Quiz-konverterings-trakt", description: "Auto-genererer one-shot-rabatt-kode og e-post når quiz-svar gir treff på regel med rabatt-konfig.", defaultEnabled: false, severity: "optional" },
   // Visuell undersøkelse-bygger med storefront-renderer.
-  { key: "survey_builder", label: "Undersøkelser", description: "Bygg undersøkelser i node-graf, send signerte engangs-lenker og samle inn svar i storefronten.", defaultEnabled: false },
-  { key: "gift_card_balance_system", label: "Gavekort-saldo (multi-front)", description: "Saldo-baserte gavekort som kan brukes på tvers av virena.no, vitapura.com og jerngryter.no.", defaultEnabled: false },
+  { key: "survey_builder", label: "Undersøkelser", description: "Bygg undersøkelser i node-graf, send signerte engangs-lenker og samle inn svar i storefronten.", defaultEnabled: false, severity: "optional" },
+  { key: "gift_card_balance_system", label: "Gavekort-saldo (multi-front)", description: "Saldo-baserte gavekort som kan brukes på tvers av virena.no, vitapura.com og jerngryter.no.", defaultEnabled: false, severity: "optional" },
   // Task #843 — AI-assistent + sentiment-evaluator i undersøkelse-byggeren.
   // Av som default; krever survey_builder for å være meningsfull.
-  { key: "survey_ai_assistant", label: "Undersøkelser: AI-assistent", description: "Foreslå spørsmål, generer hele flyter og analyser sentiment i fritekst-svar via AI.", defaultEnabled: false },
+  { key: "survey_ai_assistant", label: "Undersøkelser: AI-assistent", description: "Foreslå spørsmål, generer hele flyter og analyser sentiment i fritekst-svar via AI.", defaultEnabled: false, severity: "optional" },
   // Task #845 — Vita Pura tilfredshets-undersøkelse 2026.
-  { key: "vita_pura_satisfaction_survey_2026", label: "Vita Pura tilfredshets-undersøkelse 2026", description: "Aktiverer den publiserte Vita Pura kunde-tilfredshets-undersøkelsen og 30-dagers post-purchase-trigger.", defaultEnabled: false },
+  { key: "vita_pura_satisfaction_survey_2026", label: "Vita Pura tilfredshets-undersøkelse 2026", description: "Aktiverer den publiserte Vita Pura kunde-tilfredshets-undersøkelsen og 30-dagers post-purchase-trigger.", defaultEnabled: false, severity: "optional" },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {
