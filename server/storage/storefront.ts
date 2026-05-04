@@ -314,6 +314,60 @@ export async function setPrimaryProductImage(productId: string, imageId: string)
   });
 }
 
+// Task #898 — admin kan endre rekkefølgen på produktbilder via dra-og-slipp.
+// Tar imot en array med image-IDer i ny rekkefølge og oppdaterer
+// `sortOrder` i én transaksjon. Vi krever at klienten sender ALLE bilder
+// for produktet (ikke en delvis liste) for å unngå hull eller utdaterte
+// posisjoner. `isPrimary` røres ikke — primær-flagget styres separat
+// via `setPrimaryProductImage`.
+//
+// Returnerer:
+//   { ok: true, updated: N } ved suksess
+//   { ok: false, reason: "missing" | "mismatch" } hvis input er ugyldig
+//     - "missing": en eller flere image-IDer i input finnes ikke under
+//       dette produktet (404 i routen)
+//     - "mismatch": input mangler en eller flere eksisterende bilder
+//       (klienten må refetche først).
+export async function reorderProductImages(
+  productId: string,
+  orderedImageIds: string[],
+): Promise<{ ok: true; updated: number } | { ok: false; reason: "missing" | "mismatch" }> {
+  return db.transaction(async (tx) => {
+    // Hent alle bilder for produktet for å validere input. FOR UPDATE
+    // serialiserer mot samtidige reorder/insert/delete-kall.
+    const existing = await tx
+      .select({ id: productImages.id })
+      .from(productImages)
+      .where(eq(productImages.productId, productId))
+      .for("update");
+    const existingIds = new Set(existing.map((r) => r.id));
+    const inputIds = new Set(orderedImageIds);
+    // Alle input-IDer må tilhøre produktet.
+    for (const id of orderedImageIds) {
+      if (!existingIds.has(id)) {
+        return { ok: false as const, reason: "missing" as const };
+      }
+    }
+    // Klienten må sende hele settet — hindrer at "manglende" bilder
+    // beholder utdatert sortOrder i forhold til de oppdaterte.
+    if (existing.length !== orderedImageIds.length || existing.some((r) => !inputIds.has(r.id))) {
+      return { ok: false as const, reason: "mismatch" as const };
+    }
+    // Oppdater sortOrder i sekvens. CASE-uttrykk i én UPDATE hadde
+    // vært mer kompakt, men en løkke holder transaksjonen lesbar og
+    // antall bilder per produkt er lavt (typisk < 20).
+    let updated = 0;
+    for (let i = 0; i < orderedImageIds.length; i++) {
+      await tx
+        .update(productImages)
+        .set({ sortOrder: i })
+        .where(and(eq(productImages.id, orderedImageIds[i]), eq(productImages.productId, productId)));
+      updated++;
+    }
+    return { ok: true as const, updated };
+  });
+}
+
 export async function deleteProductImage(productId: string, imageId: string): Promise<boolean> {
   const result = await db
     .delete(productImages)

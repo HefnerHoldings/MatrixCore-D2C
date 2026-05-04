@@ -660,6 +660,11 @@ export interface IStorage {
   }>;
   setPrimaryProductImage(productId: string, imageId: string): Promise<boolean>;
   deleteProductImage(productId: string, imageId: string): Promise<boolean>;
+  // Task #898 — drag-and-drop reorder av produktbilder.
+  reorderProductImages(productId: string, orderedImageIds: string[]): Promise<
+    | { ok: true; updated: number }
+    | { ok: false; reason: "missing" | "mismatch" }
+  >;
 
   getStorefrontReviews(opts?: { limit?: number }): Promise<{
     reviews: Array<{

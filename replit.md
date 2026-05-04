@@ -14,11 +14,11 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **State Management**: TanStack React Query.
 - **Routing**: wouter.
 - **Admin Module Loading**: Eager import (not lazy) due to Vite 7 dynamic import incompatibility with the admin module's dependency graph. Other pages use `lazy()` for code splitting.
-- **Bundle Splitting**: Vite `manualChunks` isolates heavy libraries into named vendor chunks (`vendor-recharts`, `vendor-tiptap`, `vendor-framer-motion`) for better caching and build visibility. @dnd-kit is not used client-side. Remotion is not imported client-side. TensorFlow.js is server-only.
+- **Bundle Splitting**: Vite `manualChunks` isolates heavy libraries into named vendor chunks (`vendor-recharts`, `vendor-tiptap`, `vendor-framer-motion`) for better caching and build visibility. @dnd-kit is now used client-side from `client/src/components/admin/ProductImagesPanel.tsx` (Task #898). Remotion is not imported client-side. TensorFlow.js is server-only.
 - **Rich Text Editor**: Tiptap (isolated in `vendor-tiptap` chunk).
 - **Data Visualization**: Recharts + D3 (isolated in `vendor-recharts` chunk).
 - **Animations**: Framer Motion (isolated in `vendor-framer-motion` chunk).
-- **Drag & Drop**: @dnd-kit (in package.json but not imported in client code).
+- **Drag & Drop**: @dnd-kit (`@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`) — first client-side use is `ProductImagesPanel` for å sortere produktbilder (Task #898).
 - **Video Processing**: Remotion (server-side only, not in client bundle).
 
 ### Backend

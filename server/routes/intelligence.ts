@@ -443,6 +443,53 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // PUT /api/admin/products/:id/images/reorder — Task #898.
+  // Body: { imageIds: string[] } — alle bilder i ny rekkefølge.
+  // Storage validerer at lista matcher eksisterende bilder før den
+  // oppdaterer sortOrder i én transaksjon.
+  app.put("/api/admin/products/:id/images/reorder", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+
+      const raw = req.body?.imageIds;
+      if (!Array.isArray(raw)) {
+        return res.status(400).json({ error: "imageIds må være en array" });
+      }
+      const imageIds: string[] = [];
+      for (const v of raw) {
+        if (typeof v !== "string" || !v.trim()) {
+          return res.status(400).json({ error: "imageIds må kun inneholde strenger" });
+        }
+        imageIds.push(v.trim());
+      }
+      // Duplikater er en programmeringsfeil i klienten — avvis tidlig.
+      if (new Set(imageIds).size !== imageIds.length) {
+        return res.status(400).json({ error: "imageIds inneholder duplikater" });
+      }
+
+      const result = await storage.reorderProductImages(productId, imageIds);
+      if (!result.ok) {
+        if (result.reason === "missing") {
+          return res.status(404).json({ error: "Ett eller flere bilder finnes ikke under produktet" });
+        }
+        return res.status(409).json({ error: "imageIds matcher ikke eksisterende bilder — refetch og prøv igjen" });
+      }
+      const images = await storage.listProductImages(productId);
+      res.json({ ok: true, updated: result.updated, images });
+    } catch (error) {
+      console.error("Reorder product images error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere rekkefølgen" });
+    }
+  });
+
   // PUT /api/admin/products/:id/images/:imageId/primary — sett primær.
   app.put("/api/admin/products/:id/images/:imageId/primary", requireAdmin, async (req, res) => {
     try {
