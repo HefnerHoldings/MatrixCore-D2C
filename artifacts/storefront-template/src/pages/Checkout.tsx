@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import {
@@ -9,6 +9,7 @@ import {
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
 import { useBundles } from "@/hooks/useBundles";
+import { useTracking } from "@/hooks/useTracking";
 import {
   getCart,
   removeCartLine,
@@ -54,6 +55,13 @@ export default function Checkout() {
   const { bundles: suggestedBundles } = useBundles();
   const [, setLocation] = useLocation();
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
+  // Tracking — `track` er stabil (useCallback med [] deps i useTracking)
+  // så useEffect-trigger kun ved mount, og purchase fyrer etter at
+  // draft-svaret faktisk har kommet tilbake.
+  const { track } = useTracking();
+  // Guard mot dobbel begin_checkout: én per komponent-lifecycle, uavhengig
+  // av re-renders eller side-eksterne useEffect-deps som måtte endre seg.
+  const beginCheckoutSentRef = useRef(false);
   const [points, setPoints] = useState(0);
   const [preview, setPreview] = useState<RedeemPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -78,6 +86,21 @@ export default function Checkout() {
   });
 
   useEffect(() => { setCart(getCart()); }, []);
+
+  // begin_checkout — fyrer én gang per kasse-mount så lenge kurven har
+  // minst én linje (ellers er det ingen "checkout" å begynne på).
+  // Re-renders trigger ikke nytt event fordi vi gater på en ref.
+  useEffect(() => {
+    if (beginCheckoutSentRef.current) return;
+    if (cart.lines.length === 0) return;
+    beginCheckoutSentRef.current = true;
+    void track({
+      eventName: "begin_checkout",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      valueMinor: cart.totalMinor,
+      payload: { lineCount: cart.lines.length },
+    });
+  }, [cart.lines.length, cart.totalMinor, track]);
   useEffect(() => {
     if (!pendingQuizCode) return;
     setDiscountInput(pendingQuizCode);
@@ -285,6 +308,23 @@ export default function Checkout() {
         bnplMethod: selectedBnpl as "klarna_pay_later" | "klarna_pay_over_time" | "vipps_senere" | null,
       });
       setDraft(d);
+      // purchase — fyrer én gang per vellykket bestilling. Vi bruker
+      // draft-svaret som kvittering siden submit fortsatt går mot
+      // legacy /api/order/create (se note nederst); draftId er en
+      // gyldig UUID og passerer trackingEventRequest.orderId-felten.
+      void track({
+        eventName: "purchase",
+        url: typeof window !== "undefined" ? window.location.pathname : null,
+        orderId: d.draftId,
+        valueMinor: d.totalMinor,
+        currency: d.currency,
+        payload: {
+          draftId: d.draftId,
+          lineCount: cart.lines.length,
+          discountCode: discount?.code ?? null,
+          giftCardCode: giftCard?.code ?? null,
+        },
+      });
       if (cart.lines.length > 0) {
         clearCart();
         setCart(getCart());

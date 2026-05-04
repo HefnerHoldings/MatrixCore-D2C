@@ -6,6 +6,7 @@ import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
 import { TryOnModal } from "@/components/TryOnModal";
 import { useBundles } from "@/hooks/useBundles";
+import { useTracking } from "@/hooks/useTracking";
 import { addBundleToCart, addProductToCart } from "@/lib/cart";
 import {
   isFeatureDisabled,
@@ -23,6 +24,7 @@ export default function Product() {
   const [error, setError] = useState<string | null>(null);
   const [tryOnOpen, setTryOnOpen] = useState(false);
   const [, setLocation] = useLocation();
+  const { track } = useTracking();
 
   useEffect(() => {
     if (!slug) return;
@@ -112,6 +114,19 @@ export default function Product() {
               unitPriceMinor: product.priceMinor,
               note: `Royal Tan — ${shade.label}`,
             });
+            void track({
+              eventName: "add_to_cart",
+              url: typeof window !== "undefined" ? window.location.pathname : null,
+              valueMinor: product.priceMinor,
+              currency: product.currency,
+              payload: {
+                productId: product.id,
+                productSlug: product.slug,
+                qty: 1,
+                source: "try_on",
+                shadeId: shade.id,
+              },
+            });
             setLocation(`/kasse?from=try-on&product=${encodeURIComponent(product.id)}`);
           }}
         />
@@ -146,6 +161,9 @@ export default function Product() {
 function BundlesForProduct({ productId }: { productId: string }) {
   const { bundles, loading, disabled } = useBundles({ forProductId: productId });
   const [, setLocation] = useLocation();
+  // `track` er stabil (useCallback med [] deps i useTracking) så vi
+  // kan trygt referere den her uten å trigge re-render-løkker.
+  const { track } = useTracking();
   if (loading || disabled) return null;
 
   const onAddBundle = (b: BundleViewModel) => {
@@ -159,6 +177,22 @@ function BundlesForProduct({ productId }: { productId: string }) {
         name: c.name ?? null,
         unitPriceMinor: c.unitPriceMinor ?? null,
       })),
+    });
+    const componentSum = b.components.reduce(
+      (s, c) => s + (c.unitPriceMinor ?? 0) * c.quantity,
+      0,
+    );
+    void track({
+      eventName: "add_to_cart",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      valueMinor: b.bundlePriceMinor ?? componentSum,
+      payload: {
+        productId,
+        bundleId: b.id,
+        bundleSku: b.bundleSku,
+        source: "bundle",
+        componentCount: b.components.length,
+      },
     });
     setLocation(`/kasse?from=bundle&bundleSku=${encodeURIComponent(b.bundleSku)}`);
   };

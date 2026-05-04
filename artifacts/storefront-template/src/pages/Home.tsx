@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { SegmentHero, DEFAULT_HERO_VARIANTS, type SegmentHeroVariants } from "@/components/SegmentHero";
 import { useSegmentHero } from "@/hooks/useSegmentHero";
 import { DesignSlot } from "@/components/DesignSlot";
-import type { Theme, ArticleSummary } from "@matrixcore/storefront-sdk";
+import { useTracking } from "@/hooks/useTracking";
+import type { Theme, ArticleSummary, Product } from "@matrixcore/storefront-sdk";
 
 // Task #746 — Message-match-render-laget. Leser UTM-parametere fra
 // nåværende URL og matcher mot reglene som landings-byggeren persisterer
@@ -50,8 +52,12 @@ function pickMatchedRule(rules: MatchRule[], search: string): MatchRule | null {
 export default function Home() {
   const [theme, setTheme] = useState<Theme | null>(null);
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const segmentHero = useSegmentHero();
+  // `track` er stabil (useCallback med [] deps) — vi kan trygt sende
+  // den med i onClick uten at re-renders trigger duplikat-events.
+  const { track } = useTracking();
 
   const matchedRule = useMemo(() => {
     if (typeof window === "undefined") return null;
@@ -67,6 +73,11 @@ export default function Home() {
         setArticles(a.articles);
       })
       .catch((e) => !cancelled && setError(String(e)));
+    // Fremhevede produkter — feiler stille hvis endepunktet er av;
+    // grid-en blir bare tom og resten av siden rendrer som før.
+    sdk.listProducts()
+      .then((p) => !cancelled && setProducts(p.products.slice(0, 6)))
+      .catch(() => { /* ingen featured-grid hvis listen er utilgjengelig */ });
     return () => { cancelled = true; };
   }, []);
 
@@ -111,7 +122,57 @@ export default function Home() {
 
       <DesignSlot id="usp-strip" label="USP-stripe" hint="3-5 fordeler (gratis frakt, fri retur, lokalt produsert)." />
 
-      <DesignSlot id="featured-products" label="Fremhevede produkter" hint="3-6 produkter på fronten — manuelt eller AI-kuratert." />
+      <DesignSlot id="featured-products" label="Fremhevede produkter" hint="3-6 produkter på fronten — manuelt eller AI-kuratert.">
+        {products.length > 0 && (
+          <ul
+            data-testid="list-featured-products"
+            style={{
+              listStyle: "none",
+              padding: 0,
+              margin: "0.5rem 0 0",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+              gap: 12,
+            }}
+          >
+            {products.map((p) => (
+              <li key={p.id}>
+                <Link
+                  href={`/produkt/${p.slug}`}
+                  data-testid={`link-featured-product-${p.slug}`}
+                  onClick={() => {
+                    // product_click — én per klikk; navigasjonen til
+                    // /produkt/:slug trigger deretter en page_view via
+                    // TrackingRoot, så de to events har distinkte roller.
+                    void track({
+                      eventName: "product_click",
+                      url: typeof window !== "undefined" ? window.location.pathname : null,
+                      payload: {
+                        productId: p.id,
+                        productSlug: p.slug,
+                        source: "home_featured",
+                      },
+                    });
+                  }}
+                  style={{
+                    display: "block",
+                    border: "1px solid #e5e7eb",
+                    borderRadius: 6,
+                    padding: "0.75rem",
+                    textDecoration: "none",
+                    color: "inherit",
+                  }}
+                >
+                  <strong data-testid={`text-featured-product-name-${p.slug}`}>{p.name}</strong>
+                  <div data-testid={`text-featured-product-price-${p.slug}`} style={{ fontSize: "0.85em", color: "#475569", marginTop: 4 }}>
+                    {(p.priceMinor / 100).toFixed(2)} {p.currency}
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </DesignSlot>
 
       <DesignSlot id="latest-articles" label="Siste artikler" hint="Liste over nyeste innholds-artikler.">
         <h2>Siste artikler</h2>
