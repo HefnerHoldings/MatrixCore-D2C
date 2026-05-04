@@ -4,7 +4,7 @@
 // kjøre "Test tilkobling" og redigere webhook-mappinger (JSONPath → intern
 // event-type/feltsti).
 
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
 import { ErrorBanner, LoadingPanel } from "./_states";
@@ -1093,14 +1093,9 @@ function MappingHealthAlertsPanel({
   });
   const activeSummaryQ = showAcked ? summaryWithAckedQ : healthSummaryQ;
 
-  // Task #989 — historikk over friskmeldte alarmer. Pollet sjeldnere enn
-  // selve alarm-listen siden den vokser saktere — refetch alltid etter en
-  // manuell helse-sjekk så drift ser nye recovery-rader umiddelbart.
-  const historyQ = useQuery<{ items: ResolvedAlertHistoryItem[]; limit: number }>({
-    queryKey: ["/api/admin/connectors/mappings/health-alerts/history"],
-    queryFn: () => api("/api/admin/connectors/mappings/health-alerts/history?limit=25"),
-    refetchInterval: 60_000,
-  });
+  // Task #989 — historikk over friskmeldte alarmer. Filterstaten + spørringen
+  // bor nå inni `ResolvedAlertsHistorySection` (Task #1001), men cache-en
+  // invalideres fortsatt fra denne komponenten via prefix på queryKey.
 
   const runM = useMutation({
     mutationFn: () => api<{ ok: boolean; summary?: MonitorRunSummary; error?: string }>(
@@ -1438,7 +1433,6 @@ function MappingHealthAlertsPanel({
       {/* ---------- Task #989: Historikk over friskmeldte alarmer ---------- */}
       <ResolvedAlertsHistorySection
         installedById={installedById}
-        historyQ={historyQ}
         onOpenMapping={onOpenMapping}
       />
     </div>
@@ -1576,21 +1570,144 @@ function AckDialog({
 // og er klikkbar slik at admin åpner samme mapping-editor som for de
 // aktive alarmene.
 // ------------------------------------------------------------------
+// Task #1001 — preset-valg for tidsrom-filter på historikken. "all" lar
+// drift se hele backloggen (begrenset av endepunktets max-limit).
+type HistorySinceOption = "24h" | "7d" | "30d" | "all";
+const HISTORY_SINCE_PRESETS: Array<{ value: HistorySinceOption; label: string }> = [
+  { value: "24h", label: "Siste 24t" },
+  { value: "7d", label: "Siste 7d" },
+  { value: "30d", label: "Siste 30d" },
+  { value: "all", label: "Alt" },
+];
+
 function ResolvedAlertsHistorySection({
   installedById,
-  historyQ,
   onOpenMapping,
 }: {
   installedById: Map<string, InstalledConnector>;
-  historyQ: ReturnType<typeof useQuery<{ items: ResolvedAlertHistoryItem[]; limit: number }>>;
   onOpenMapping: (connectorId: string, mappingId: string) => void;
 }) {
+  // Task #1001 — lokal filterstate. Default = ingen connector-filter,
+  // siste 7d, ingen søketerm. 7d valgt fordi det er det vanligste vinduet
+  // drift bruker for å oppdage gjentakende alarmer.
+  const [connectorFilter, setConnectorFilter] = useState<string>("");
+  const [sinceFilter, setSinceFilter] = useState<HistorySinceOption>("7d");
+  const [searchInput, setSearchInput] = useState<string>("");
+  // Debounce søk så vi ikke fyrer en ny request på hvert tastetrykk.
+  const [searchTerm, setSearchTerm] = useState<string>("");
+  useEffect(() => {
+    const t = window.setTimeout(() => setSearchTerm(searchInput.trim()), 250);
+    return () => window.clearTimeout(t);
+  }, [searchInput]);
+
+  const historyQ = useQuery<{ items: ResolvedAlertHistoryItem[]; limit: number }>({
+    // Beholder samme prefix på queryKey som før slik at
+    // `qc.invalidateQueries` fra parent (etter manuell helse-sjekk) treffer
+    // alle filter-varianter.
+    queryKey: [
+      "/api/admin/connectors/mappings/health-alerts/history",
+      { connectorId: connectorFilter, since: sinceFilter, q: searchTerm },
+    ],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      params.set("limit", "25");
+      if (connectorFilter) params.set("connectorId", connectorFilter);
+      if (sinceFilter && sinceFilter !== "all") params.set("since", sinceFilter);
+      if (searchTerm) params.set("q", searchTerm);
+      return api(`/api/admin/connectors/mappings/health-alerts/history?${params.toString()}`);
+    },
+    refetchInterval: 60_000,
+  });
+
   const items = historyQ.data?.items ?? [];
   const isLoading = historyQ.isLoading;
   const isError = historyQ.isError;
+  const hasActiveFilters = !!connectorFilter || sinceFilter !== "all" || !!searchTerm;
+
+  // Liste av installerte connectors til dropdown-en, sortert alfabetisk
+  // på label slik at lange installasjons-lister er lette å scanne.
+  const connectorOptions = useMemo(() => {
+    const opts = Array.from(installedById.values()).map((inst) => ({
+      id: inst.id,
+      label: inst.displayName?.trim()
+        ? inst.displayName
+        : `${KIND_LABEL[inst.kind]} · ${inst.provider}`,
+    }));
+    opts.sort((a, b) => a.label.localeCompare(b.label));
+    return opts;
+  }, [installedById]);
 
   return (
-    <Card title={`Friskmeldte alarmer (siste ${items.length || historyQ.data?.limit || 25})`}>
+    <Card title={`Friskmeldte alarmer (${items.length}${hasActiveFilters ? " m/ filter" : ""})`}>
+      {/* Task #1001 — filter-rad (connector / tidsrom / søk) */}
+      <div
+        data-testid="filters-mapping-helse-history"
+        style={{
+          display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap",
+          padding: "0 0 10px",
+        }}
+      >
+        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
+          <span style={{ opacity: 0.75 }}>Connector:</span>
+          <select
+            data-testid="select-history-connector-filter"
+            value={connectorFilter}
+            onChange={(e) => setConnectorFilter(e.target.value)}
+            style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4, fontSize: 12 }}
+          >
+            <option value="">Alle</option>
+            {connectorOptions.map((c) => (
+              <option key={c.id} value={c.id}>{c.label}</option>
+            ))}
+          </select>
+        </label>
+        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          {HISTORY_SINCE_PRESETS.map((p) => {
+            const active = sinceFilter === p.value;
+            return (
+              <button
+                key={p.value}
+                type="button"
+                data-testid={`button-history-since-${p.value}`}
+                onClick={() => setSinceFilter(p.value)}
+                style={{
+                  padding: "4px 10px", fontSize: 11, borderRadius: 3, cursor: "pointer",
+                  border: active ? "1px solid #4aa3c7" : "1px solid #2d4a5e",
+                  background: active ? "#143047" : "#0a1218",
+                  color: active ? "#cde3ee" : "#8aa3b3",
+                }}
+              >{p.label}</button>
+            );
+          })}
+        </div>
+        <input
+          type="search"
+          data-testid="input-history-search"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          placeholder="Søk i sourcePath / targetEvent…"
+          style={{
+            padding: 6, background: "#0a1218", border: "1px solid #1f2d3d",
+            color: "#cde3ee", borderRadius: 4, fontSize: 12, minWidth: 220, flex: 1,
+          }}
+        />
+        {hasActiveFilters ? (
+          <button
+            type="button"
+            data-testid="button-history-clear-filters"
+            onClick={() => {
+              setConnectorFilter("");
+              setSinceFilter("all");
+              setSearchInput("");
+            }}
+            style={{
+              padding: "4px 10px", fontSize: 11, borderRadius: 3, cursor: "pointer",
+              border: "1px solid #2d4a5e", background: "transparent", color: "#8aa3b3",
+            }}
+          >Nullstill</button>
+        ) : null}
+      </div>
+
       {isError ? (
         <div data-testid="text-mapping-helse-history-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
           Klarte ikke å hente historikk. Prøver automatisk på nytt.
@@ -1609,7 +1726,9 @@ function ResolvedAlertsHistorySection({
           data-testid="text-mapping-helse-history-empty"
           style={{ padding: 12, fontSize: 12, opacity: 0.7, textAlign: "center" }}
         >
-          Ingen friskmeldte alarmer registrert ennå.
+          {hasActiveFilters
+            ? "Ingen friskmeldte alarmer matcher filteret."
+            : "Ingen friskmeldte alarmer registrert ennå."}
         </div>
       ) : null}
       <div style={{ display: "grid", gap: 6 }}>

@@ -20,7 +20,7 @@
 
 import type { Express, Request, Response } from "express";
 import { db } from "../db";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, sql, gte, ilike, or } from "drizzle-orm";
 import {
   connectorsInstalled,
   webhookMappings,
@@ -877,26 +877,66 @@ export function registerAdminConnectorRoutes(app: Express): void {
   // aktive alarmene.
   const HISTORY_DEFAULT_LIMIT = 25;
   const HISTORY_MAX_LIMIT = 100;
+  // Task #1001 — gyldige verdier for ?since=. "all" = ingen tidsfilter.
+  // Andre verdier mappes til et antall timer relativt til nåtid.
+  const HISTORY_SINCE_HOURS: Record<string, number | null> = {
+    "24h": 24,
+    "7d": 24 * 7,
+    "30d": 24 * 30,
+    "all": null,
+  };
   app.get("/api/admin/connectors/mappings/health-alerts/history", requireAdmin, async (req: Request, res: Response) => {
     const rawLimit = typeof req.query.limit === "string" ? Number.parseInt(req.query.limit, 10) : HISTORY_DEFAULT_LIMIT;
     const limit = Number.isFinite(rawLimit) && rawLimit > 0
       ? Math.min(HISTORY_MAX_LIMIT, rawLimit)
       : HISTORY_DEFAULT_LIMIT;
 
+    // Task #1001 — filter-parametre. `connectorId` filtrerer på history-
+    // tabellen, `since` på `resolvedAt`, `q` mot sourcePath/targetEvent på
+    // den joinede webhook_mappings-raden (orphan-rader ekskluderes når
+    // `q` er satt siden de ikke har felter å matche mot).
+    const connectorId = typeof req.query.connectorId === "string" && req.query.connectorId.trim()
+      ? req.query.connectorId.trim()
+      : null;
+    const sinceRaw = typeof req.query.since === "string" ? req.query.since.trim() : "all";
+    const since = Object.prototype.hasOwnProperty.call(HISTORY_SINCE_HOURS, sinceRaw) ? sinceRaw : "all";
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+
+    const conditions = [] as Array<ReturnType<typeof eq>>;
+    if (connectorId) {
+      conditions.push(eq(connectorMappingAlertHistory.connectorId, connectorId));
+    }
+    const sinceHours = HISTORY_SINCE_HOURS[since];
+    if (sinceHours != null) {
+      const cutoff = new Date(Date.now() - sinceHours * 60 * 60 * 1000);
+      conditions.push(gte(connectorMappingAlertHistory.resolvedAt, cutoff));
+    }
+    if (q) {
+      const term = `%${q}%`;
+      const orExpr = or(
+        ilike(webhookMappings.sourcePath, term),
+        ilike(webhookMappings.targetEvent, term),
+      );
+      if (orExpr) conditions.push(orExpr as ReturnType<typeof eq>);
+    }
+    const where = conditions.length === 0
+      ? undefined
+      : conditions.length === 1
+        ? conditions[0]
+        : and(...conditions);
+
     const rows = await db
-      .select()
+      .select({
+        h: connectorMappingAlertHistory,
+        m: webhookMappings,
+      })
       .from(connectorMappingAlertHistory)
+      .leftJoin(webhookMappings, eq(webhookMappings.id, connectorMappingAlertHistory.mappingId))
+      .where(where)
       .orderBy(desc(connectorMappingAlertHistory.resolvedAt))
       .limit(limit);
 
-    const mappingIds = Array.from(new Set(rows.map((r) => r.mappingId)));
-    const mappingRows = mappingIds.length > 0
-      ? await db.select().from(webhookMappings).where(inArray(webhookMappings.id, mappingIds))
-      : [];
-    const mappingById = new Map(mappingRows.map((m) => [m.id, m]));
-
-    const items = rows.map((r) => {
-      const m = mappingById.get(r.mappingId) ?? null;
+    const items = rows.map(({ h: r, m }) => {
       const triggered = r.triggeredAt instanceof Date ? r.triggeredAt : new Date(r.triggeredAt);
       const resolved = r.resolvedAt instanceof Date ? r.resolvedAt : new Date(r.resolvedAt);
       return {
@@ -922,6 +962,6 @@ export function registerAdminConnectorRoutes(app: Express): void {
       };
     });
 
-    res.json({ items, limit });
+    res.json({ items, limit, filters: { connectorId, since, q } });
   });
 }
