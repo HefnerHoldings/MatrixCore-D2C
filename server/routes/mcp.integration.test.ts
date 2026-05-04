@@ -282,7 +282,7 @@ describe("MCP tenant-isolasjon, scopes og rate-limit", { skip: SKIP }, () => {
       .filter((d) => mcp.hasScope(clientAFull, d.requiredScope))
       .map((d) => d.name)
       .sort();
-    assert.deepEqual(allowedForFull, ["add_to_cart", "checkout", "get_cart", "get_product", "search_catalog"]);
+    assert.deepEqual(allowedForFull, ["add_to_cart", "checkout", "checkout_status", "get_cart", "get_product", "search_catalog"]);
   });
 
   // -----------------------------------------------------------------

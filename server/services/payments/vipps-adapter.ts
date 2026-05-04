@@ -486,6 +486,47 @@ export class VippsAdapter implements PaymentProvider {
   }
 
   /**
+   * Task #760 — henter live ePayment-status fra Vipps for en gitt
+   * `reference` (= `providerPaymentIntentId`). Brukes av MCP-verktøyet
+   * `checkout_status` for å la AI-agenter polle om kunden har godkjent
+   * Vipps-betalingen i appen, uten å vente på webhook-en. Returnerer
+   * mappet `PaymentStatus` + rå Vipps-state og siste oppdaterte
+   * redirectUrl/deep-link slik at agenten kan vise QR-kode på nytt.
+   */
+  async getEpaymentStatus(reference: string): Promise<{
+    state: string;
+    status: PaymentStatus;
+    aggregate?: { authorizedAmount?: { value: number }; capturedAmount?: { value: number }; refundedAmount?: { value: number } } | null;
+    redirectUrl: string | null;
+  }> {
+    try {
+      const data = await this.vippsFetch(
+        `/epayment/v1/payments/${encodeURIComponent(reference)}`,
+        { method: "GET" },
+      ) as {
+        state?: string;
+        redirectUrl?: string;
+        aggregate?: {
+          authorizedAmount?: { value: number };
+          capturedAmount?: { value: number };
+          refundedAmount?: { value: number };
+        };
+      };
+      return {
+        state: (data.state ?? "").toUpperCase(),
+        status: mapVippsState(data.state),
+        aggregate: data.aggregate ?? null,
+        redirectUrl: data.redirectUrl ?? null,
+      };
+    } catch (err: unknown) {
+      if (isVippsNotFound(err)) {
+        return { state: "NOT_FOUND", status: "failed", aggregate: null, redirectUrl: null };
+      }
+      throw err;
+    }
+  }
+
+  /**
    * Off-session belasting av en eksisterende Recurring Agreement. Brukes
    * av `VippsBillingAdapter` ved abo-fornyelse.
    */
