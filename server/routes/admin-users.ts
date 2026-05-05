@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin, requireSuperAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
+import { logAdminAccess } from "../admin-audit";
 import { publicLimiter, unsubscribeSchema } from "./shared";
 import { db } from "../db";
 import { users, pageSeo } from "@shared/schema";
@@ -392,6 +393,21 @@ export function registerAdminUserRoutes(app: Express) {
       const subscribers = await storage.getNewsletterSubscribers(
         statusFilter === "all" ? {} : { status: statusFilter }
       );
+
+      // Task #797 — bulk-eksport av PII er sensitivt selv når det er
+      // tillatt. Logg vellykket eksport med format, status-filter og
+      // antall rader for å oppdage uvanlig hyppige eller store dumps.
+      void logAdminAccess(req, {
+        outcome: "allowed",
+        reason: "newsletter_bulk_export",
+        endpoint: "/api/newsletter/export",
+        resourceType: "newsletter_subscribers",
+        details: {
+          format,
+          statusFilter,
+          rowCount: subscribers.length,
+        },
+      });
 
       const rows = subscribers.map(s => ({
         email: s.email,

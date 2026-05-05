@@ -9,6 +9,7 @@ import {
   invoices, invoiceExtra, invoiceLedger, invoiceArchive, customers, fronts, orders,
 } from "@shared/schema";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
+import { logAdminAccess } from "../admin-audit";
 import {
   issueInvoice, markInvoicePaid, creditInvoice, writeoffInvoice,
   flagOverdueInvoices, getRestkontroll,
@@ -28,6 +29,13 @@ async function loadInvoiceWithAccessCheck(req: Request, res: Response, id: strin
   }
   if (!userCanAccessFront(req, inv.frontId ?? null)) {
     res.status(403).json({ error: "front_mismatch" });
+    void logAdminAccess(req, {
+      outcome: "denied",
+      reason: "front_mismatch",
+      resourceType: "invoice",
+      resourceId: inv.id,
+      details: { resourceFrontId: inv.frontId ?? null },
+    });
     return null;
   }
   return inv;
@@ -53,6 +61,12 @@ export function registerBillingAdminRoutes(app: Express): void {
       if (sessionFrontId) {
         if (frontIdQuery && frontIdQuery !== sessionFrontId) {
           res.status(403).json({ error: "front_mismatch" });
+          void logAdminAccess(req, {
+            outcome: "denied",
+            reason: "front_mismatch",
+            resourceType: "invoice_list",
+            details: { sessionFrontId, requestedFrontId: frontIdQuery },
+          });
           return;
         }
         effectiveFrontId = sessionFrontId;
@@ -119,6 +133,13 @@ export function registerBillingAdminRoutes(app: Express): void {
       if (!order) { res.status(404).json({ error: "order not found" }); return; }
       if (!userCanAccessFront(req, order.frontId ?? null)) {
         res.status(403).json({ error: "front_mismatch" });
+        void logAdminAccess(req, {
+          outcome: "denied",
+          reason: "front_mismatch",
+          resourceType: "order",
+          resourceId: order.id,
+          details: { resourceFrontId: order.frontId ?? null, action: "issue_invoice" },
+        });
         return;
       }
       const result = await issueInvoice(body.orderId);

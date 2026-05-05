@@ -526,6 +526,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
         { id: "ai-prompts", label: "AI-prompts",         icon: <span>✎</span>, active: isActive("ai-prompts") },
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
+        // Task #797 — Strukturert tilgangs-logg (avviste forsøk + sensitive ops).
+        { id: "tilgang-logg", label: "Tilgangs-logg",     icon: <span>⛨</span>, active: isActive("tilgang-logg") },
         // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
         { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },
         // Task #752 — Agentic-handel via MCP (eksperiment). Admin

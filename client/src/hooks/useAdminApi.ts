@@ -1301,6 +1301,36 @@ export interface AuditLogFilters {
   offset?: number;
 }
 
+export interface AdminAccessEvent {
+  id: string;
+  userId: string | null;
+  username: string | null;
+  role: string | null;
+  frontId: string | null;
+  ipAddress: string | null;
+  method: string | null;
+  endpoint: string;
+  resourceType: string | null;
+  resourceId: string | null;
+  outcome: "allowed" | "denied";
+  reason: string;
+  details: Record<string, unknown> | null;
+  createdAt: string | null;
+}
+
+export interface AdminAccessLogResponse {
+  events: AdminAccessEvent[];
+  total: number;
+}
+
+export function useAdminAccessLog(limit = 200) {
+  const url = `/api/admin/admin-access-log?limit=${limit}`;
+  return useQuery<AdminAccessLogResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdminAccessLogResponse>(url),
+  });
+}
+
 export function useAuditLogs(filters: AuditLogFilters = {}) {
   const params = new URLSearchParams();
   if (filters.action) params.set("action", filters.action);
