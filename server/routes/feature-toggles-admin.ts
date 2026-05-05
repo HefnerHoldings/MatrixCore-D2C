@@ -58,12 +58,17 @@ export function registerFeatureTogglesAdminRoutes(app: Express): void {
     "/api/admin/feature-toggles/catalog",
     requireAdmin,
     asyncHandler(async (_req, res) => {
+      // Task #1074 — Send med setup-status slik at admin-UI-en kan
+      // disable mode-velger/lagre-knapp for toggles der oppsettet ikke
+      // er gjort, og lenke admin direkte til riktig oppsett-side.
+      const setupStatus = await setupChecks.listStatus();
       res.json({
         adminModules: getAdminModuleCatalog(),
         adminPages: getAdminPageCatalog(),
         presets: getFeaturePresets(),
         scopes: FEATURE_TOGGLE_SCOPES,
         modes: FEATURE_TOGGLE_MODES,
+        setupStatus,
       });
     }),
   );

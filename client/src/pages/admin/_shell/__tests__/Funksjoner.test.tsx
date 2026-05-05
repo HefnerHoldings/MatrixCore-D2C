@@ -108,12 +108,24 @@ function makeRow(partial: Partial<ResolvedToggleFix> & {
   };
 }
 
+interface SetupKeyStatusFix {
+  key: string;
+  label: string;
+  setupHref: string | null;
+  satisfied: boolean;
+}
+
 interface RenderArgs {
   modules?: ResolvedToggleFix[];
   pages?: ResolvedToggleFix[];
+  setupStatus?: SetupKeyStatusFix[];
 }
 
-function renderFunksjoner({ modules = [], pages = [] }: RenderArgs = {}) {
+function renderFunksjoner({
+  modules = [],
+  pages = [],
+  setupStatus = [],
+}: RenderArgs = {}) {
   const qc = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Infinity },
@@ -126,6 +138,7 @@ function renderFunksjoner({ modules = [], pages = [] }: RenderArgs = {}) {
     adminModules: [],
     adminPages: [],
     presets: [],
+    setupStatus,
   });
   qc.setQueryData(
     ["/api/admin/feature-toggles", "admin_module", null],
@@ -382,6 +395,17 @@ describe("Funksjoner — admin-fane: requiresSetupKeys-reflektering", () => {
           requiresSetupKeys: ["klarna.api_keys"],
         }),
       ],
+      // Setup må være fullført her — ellers er mode-velgeren disabled
+      // (Task #1074) og admin kan ikke endre den i det hele tatt. Vi
+      // tester her live-oppdatering av badge-en, ikke disabled-flyten.
+      setupStatus: [
+        {
+          key: "klarna.api_keys",
+          label: "Klarna API-nøkler satt",
+          setupHref: "/admin/koblinger/klarna",
+          satisfied: true,
+        },
+      ],
     });
     expect(
       screen.queryByTestId("badge-requires-setup-page:bnpl"),
@@ -393,6 +417,128 @@ describe("Funksjoner — admin-fane: requiresSetupKeys-reflektering", () => {
     expect(
       screen.getByTestId("badge-requires-setup-page:bnpl"),
     ).toBeInTheDocument();
+  });
+
+  it("disabler mode-velger og Lagre-knapp når oppsett mangler (Task #1074)", () => {
+    renderFunksjoner({
+      pages: [
+        makeRow({
+          scope: "admin_page",
+          key: "page:mcp-klienter",
+          label: "MCP-klienter (AI)",
+          mode: "off",
+          requiresSetupKeys: ["mcp.signing_key"],
+        }),
+      ],
+      setupStatus: [
+        {
+          key: "mcp.signing_key",
+          label: "MCP signerings-nøkkel satt",
+          setupHref: "/admin/matrixcore/mcp-klienter",
+          satisfied: false,
+        },
+      ],
+    });
+    const select = screen.getByTestId(
+      "select-mode-page:mcp-klienter",
+    ) as HTMLSelectElement;
+    const saveBtn = screen.getByTestId(
+      "button-save-page:mcp-klienter",
+    ) as HTMLButtonElement;
+    expect(select.disabled).toBe(true);
+    expect(saveBtn.disabled).toBe(true);
+    // Klikk på lagre må aldri trigge en PUT i denne tilstanden.
+    fireEvent.click(saveBtn);
+    expect(apiRequestMock).not.toHaveBeenCalled();
+  });
+
+  it("viser klikkbar lenke til oppsett-siden når en nøkkel mangler (Task #1074)", () => {
+    renderFunksjoner({
+      pages: [
+        makeRow({
+          scope: "admin_page",
+          key: "page:mcp-klienter",
+          label: "MCP-klienter (AI)",
+          mode: "off",
+          requiresSetupKeys: ["mcp.signing_key"],
+        }),
+      ],
+      setupStatus: [
+        {
+          key: "mcp.signing_key",
+          label: "MCP signerings-nøkkel satt",
+          setupHref: "/admin/matrixcore/mcp-klienter",
+          satisfied: false,
+        },
+      ],
+    });
+    const link = screen.getByTestId(
+      "link-setup-page:mcp-klienter-mcp.signing_key",
+    ) as HTMLAnchorElement;
+    expect(link).toHaveTextContent("MCP signerings-nøkkel satt");
+    expect(link.getAttribute("href")).toBe("/admin/matrixcore/mcp-klienter");
+    // Hjelpetekst som forklarer hvorfor bryteren er sperret.
+    expect(
+      screen.getByTestId("text-setup-missing-page:mcp-klienter"),
+    ).toHaveTextContent("Mangler oppsett");
+  });
+
+  it("aktiverer mode-velger og Lagre-knapp når oppsettet er fullført (Task #1074)", () => {
+    renderFunksjoner({
+      pages: [
+        makeRow({
+          scope: "admin_page",
+          key: "page:mcp-klienter",
+          label: "MCP-klienter (AI)",
+          mode: "off",
+          requiresSetupKeys: ["mcp.signing_key"],
+        }),
+      ],
+      setupStatus: [
+        {
+          key: "mcp.signing_key",
+          label: "MCP signerings-nøkkel satt",
+          setupHref: "/admin/matrixcore/mcp-klienter",
+          satisfied: true,
+        },
+      ],
+    });
+    const select = screen.getByTestId(
+      "select-mode-page:mcp-klienter",
+    ) as HTMLSelectElement;
+    expect(select.disabled).toBe(false);
+    // Hjelpe-banneret skal heller ikke vises.
+    expect(
+      screen.queryByTestId("text-setup-missing-page:mcp-klienter"),
+    ).toBeNull();
+  });
+
+  it("ukjente setup-nøkler (uten registrert sjekk) blokkerer også bryteren (Task #1074)", () => {
+    renderFunksjoner({
+      pages: [
+        makeRow({
+          scope: "admin_page",
+          key: "page:bnpl",
+          label: "Delbetaling og senere",
+          mode: "off",
+          requiresSetupKeys: ["unknown.key"],
+        }),
+      ],
+      // Tom setupStatus — nøkkelen er ukjent for serveren.
+      setupStatus: [],
+    });
+    const select = screen.getByTestId(
+      "select-mode-page:bnpl",
+    ) as HTMLSelectElement;
+    const saveBtn = screen.getByTestId(
+      "button-save-page:bnpl",
+    ) as HTMLButtonElement;
+    expect(select.disabled).toBe(true);
+    expect(saveBtn.disabled).toBe(true);
+    // Vi viser fortsatt label (= key) når vi ikke har metadata for nøkkelen.
+    expect(
+      screen.getByTestId("text-setup-missing-page:bnpl"),
+    ).toHaveTextContent("unknown.key");
   });
 
   it("rader uten requiresSetupKeys får aldri badge (uavhengig av mode)", () => {
