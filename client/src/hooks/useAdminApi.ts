@@ -3767,8 +3767,16 @@ export function useCreateRefund() {
       return res.json() as Promise<{ refund: RefundRow }>;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/admin/refunds"], exact: false });
-      qc.invalidateQueries({ queryKey: ["/api/admin/refunds/stats"] });
+      // Task #1092 — useRefunds bruker `[url]` der url er
+      // "/api/admin/refunds?…", mens stats bruker en fast nøkkel.
+      // String-elementer i React Query matches eksakt, ikke prefix, så
+      // vi må bruke predicate for å treffe alle filter-varianter.
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey[0];
+          return typeof k === "string" && k.startsWith("/api/admin/refunds");
+        },
+      });
     },
   });
 }
@@ -3792,8 +3800,15 @@ export function usePatchRefund() {
       return res.json() as Promise<{ refund: RefundRow }>;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/admin/refunds"], exact: false });
-      qc.invalidateQueries({ queryKey: ["/api/admin/refunds/stats"] });
+      // Samme predicate-mønster som useCreateRefund (Task #1092) — string
+      // queryKeys må match eksakt, så prefix-baserte invalideringer
+      // krever predicate.
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey[0];
+          return typeof k === "string" && k.startsWith("/api/admin/refunds");
+        },
+      });
     },
   });
 }
@@ -4003,7 +4018,15 @@ export function useOrderMargin(id?: string | null) {
 // Task #804 — full ordre-detalj for OrdreDetalj-drawer (linjer, tidslinje,
 // betaling, adresse, kontakt). Returnerer 404-response som NotFoundError slik
 // at drawer-en kan falle tilbake til mock-data og merke det tydelig.
-export interface OrderDetailLine { navn: string; antall: number; sum: string }
+export interface OrderDetailLine {
+  /** Task #1092 — order_items.id, brukes som `orderItemId` i partial refunds. */
+  id?: string;
+  navn: string;
+  antall: number;
+  /** Task #1092 — enhetspris i øre (brukes for å regne refusjonsbeløp). */
+  unitPriceOre?: number;
+  sum: string;
+}
 export interface OrderDetailTimeStep { tid: string; tekst: string; ferdig: boolean }
 export interface OrderDetailPayment { metode: string; ref: string }
 export interface OrderDetailAddress { gate: string; postnr: string; by: string; frakt: string }

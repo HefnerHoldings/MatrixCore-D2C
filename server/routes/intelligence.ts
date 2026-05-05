@@ -630,8 +630,12 @@ export function registerIntelligenceRoutes(app: Express) {
       };
 
       const linjer = items.map((it) => ({
+        // Task #1092 — `id` (order_items.id) er nødvendig for at admin
+        // kan bygge `lines: [{orderItemId, quantity}]` i POST /api/admin/refunds.
+        id: it.id,
         navn: it.productName,
         antall: it.quantity,
+        unitPriceOre: it.unitPrice ?? 0,
         sum: fmtBelop(it.quantity * it.unitPrice),
       }));
 

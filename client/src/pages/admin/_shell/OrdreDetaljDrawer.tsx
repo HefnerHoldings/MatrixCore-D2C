@@ -4,7 +4,13 @@ import { useEscClose } from "./_shell";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 import { useAdminMe } from "@/hooks/useAdminMe";
-import { OrderNotFoundError, useOrderDetail, useOrderMargin } from "@/hooks/useAdminApi";
+import {
+  OrderNotFoundError,
+  useOrderDetail,
+  useOrderMargin,
+  useCreateRefund,
+  type RefundReason,
+} from "@/hooks/useAdminApi";
 
 function FadedParent() {
   return (
@@ -45,7 +51,15 @@ export type OrdreRecord = {
   visningsValuta?: string | null;
 };
 
-export type Linje = { navn: string; antall: number; sum: string };
+export type Linje = {
+  /** Task #1092 — order_items.id; tilgjengelig når data er hentet fra DB. */
+  id?: string;
+  navn: string;
+  antall: number;
+  /** Task #1092 — enhetspris i øre (brukes i refusjons-modal). */
+  unitPriceOre?: number;
+  sum: string;
+};
 type Tidssteg = { tid: string; tekst: string; ferdig: boolean };
 type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
 export type Adresse = { gate: string; postnr: string; by: string; frakt: string };
@@ -392,7 +406,13 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const erHentefeil = !!r.dbId && !!detailQ.error && !erIkkeFunnet;
   const detalj: OrdreDetalj = erEkteData
     ? {
-        linjer: detailQ.data!.linjer,
+        linjer: detailQ.data!.linjer.map((l) => ({
+          id: l.id,
+          navn: l.navn,
+          antall: l.antall,
+          unitPriceOre: l.unitPriceOre,
+          sum: l.sum,
+        })),
         tidslinje: detailQ.data!.tidslinje,
         // Notater hentes/lagres separat via loadOrderNotes/saveOrderNotes;
         // start tom og la persistens-effekten under fylle inn.
@@ -421,6 +441,9 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const [redigerer, setRedigerer] = useState<string | null>(null);
   const [redigerUtkast, setRedigerUtkast] = useState("");
   const [bekreftSlett, setBekreftSlett] = useState<string | null>(null);
+  // Task #1092 — refusjons-modal (linje-velger). Åpnes via "Refunder"-knappen
+  // i footer-en. Kun aktiv når vi har ekte data fra DB (orderItem-id-er).
+  const [refusjonAapen, setRefusjonAapen] = useState(false);
 
   useEffect(() => {
     let avbrutt = false;
@@ -847,7 +870,16 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-refunder">Refunder ↶</button>
+          <button
+            type="button"
+            onClick={() => setRefusjonAapen(true)}
+            disabled={!erEkteData || detalj.linjer.every((l) => !l.id)}
+            title={!erEkteData ? "Refusjon krever ekte ordre fra databasen" : "Velg linjer og opprett refusjon"}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            data-testid="btn-refunder"
+          >
+            Refunder ↶
+          </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-paa-nytt">Send på nytt</button>
           <Link
             href={`/admin/p/KvitteringMal?ordre=${encodeURIComponent(r.id.replace(/^#/, ""))}`}
@@ -857,6 +889,249 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             ▤ Vis kvittering
           </Link>
           <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
+        </div>
+        {refusjonAapen && r.dbId && (
+          <RefusjonModal
+            ordreId={r.dbId}
+            ordreVisningsId={r.id}
+            linjer={detalj.linjer.filter((l): l is Linje & { id: string } => !!l.id)}
+            onClose={() => setRefusjonAapen(false)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
+// Task #1092 — Refusjons-modal: linje-velger som POST-er til
+// /api/admin/refunds (type: 'partial' eller 'full' med lines).
+// =====================================================================
+const REFUSJON_AARSAKER: { value: RefundReason; label: string }[] = [
+  { value: "damaged", label: "Skadet ved levering" },
+  { value: "wrong_item", label: "Feil produkt sendt" },
+  { value: "not_as_described", label: "Ikke som beskrevet" },
+  { value: "late_delivery", label: "Forsinket levering" },
+  { value: "duplicate", label: "Duplikat-ordre" },
+  { value: "fraudulent", label: "Mistanke om svindel" },
+  { value: "requested_by_customer", label: "Kunden ønsket retur" },
+  { value: "other", label: "Annet" },
+];
+
+function RefusjonModal({
+  ordreId,
+  ordreVisningsId,
+  linjer,
+  onClose,
+}: {
+  ordreId: string;
+  ordreVisningsId: string;
+  linjer: Array<Linje & { id: string }>;
+  onClose: () => void;
+}) {
+  useEscClose(onClose);
+  const createRefund = useCreateRefund();
+  const [valgt, setValgt] = useState<Record<string, number>>(() =>
+    Object.fromEntries(linjer.map((l) => [l.id, 0])),
+  );
+  const [aarsak, setAarsak] = useState<RefundReason>("requested_by_customer");
+  const [notat, setNotat] = useState("");
+  const [feil, setFeil] = useState<string | null>(null);
+
+  const oppsummering = useMemo(() => {
+    let antallStk = 0;
+    let totalOre = 0;
+    const valgteLinjer: Array<{ orderItemId: string; quantity: number }> = [];
+    for (const l of linjer) {
+      const q = valgt[l.id] ?? 0;
+      if (q > 0) {
+        antallStk += q;
+        totalOre += (l.unitPriceOre ?? 0) * q;
+        valgteLinjer.push({ orderItemId: l.id, quantity: q });
+      }
+    }
+    return { antallStk, totalOre, valgteLinjer };
+  }, [valgt, linjer]);
+
+  const settAntall = (id: string, maks: number, raw: string) => {
+    const n = Math.max(0, Math.min(maks, Math.floor(Number(raw) || 0)));
+    setValgt((prev) => ({ ...prev, [id]: n }));
+  };
+
+  const lagre = async () => {
+    setFeil(null);
+    if (oppsummering.valgteLinjer.length === 0) {
+      setFeil("Velg minst én linje å refundere.");
+      return;
+    }
+    try {
+      await createRefund.mutateAsync({
+        orderId: ordreId,
+        type: "partial",
+        amountOre: oppsummering.totalOre,
+        reason: aarsak,
+        adminNote: notat.trim() ? notat.trim() : null,
+        lines: oppsummering.valgteLinjer,
+      });
+      onClose();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Kunne ikke opprette refusjon.";
+      setFeil(msg);
+    }
+  };
+
+  const formaterKr = (ore: number) =>
+    `kr ${(ore / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })}`;
+
+  return (
+    <div className="absolute inset-0 z-10 grid place-items-center bg-black/40" data-testid="overlay-refusjons-modal">
+      <div className="bg-white rounded-lg shadow-xl border border-slate-200 w-[560px] max-h-[88%] flex flex-col" data-testid="dialog-refusjons-modal">
+        <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <div className="text-base font-semibold text-slate-900" data-testid="text-modal-tittel">Refunder linjer</div>
+            <div className="text-[12px] text-slate-500 font-mono">Ordre {ordreVisningsId}</div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100"
+            data-testid="btn-lukk-refusjon"
+          >
+            Lukk
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-auto px-5 py-4 space-y-4">
+          <div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Linjer å refundere</div>
+            {linjer.length === 0 ? (
+              <div className="text-[12px] text-slate-500" data-testid="text-ingen-linjer">
+                Ingen linjer kan refunderes på denne ordren.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                {linjer.map((l) => {
+                  const q = valgt[l.id] ?? 0;
+                  const linjeSum = (l.unitPriceOre ?? 0) * q;
+                  return (
+                    <li key={l.id} className="px-3 py-2.5 flex items-center gap-3" data-testid={`row-refusjon-linje-${l.id}`}>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm text-slate-800 truncate">{l.navn}</div>
+                        <div className="text-[11px] text-slate-500">
+                          Kjøpt {l.antall} stk{l.unitPriceOre != null ? ` — ${formaterKr(l.unitPriceOre)} pr stk` : ""}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => settAntall(l.id, l.antall, String(Math.max(0, q - 1)))}
+                          disabled={q <= 0}
+                          className="text-sm w-7 h-7 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
+                          data-testid={`btn-minus-${l.id}`}
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={l.antall}
+                          value={q}
+                          onChange={(e) => settAntall(l.id, l.antall, e.target.value)}
+                          className="w-14 text-center text-sm border border-slate-200 rounded px-1 py-1 tabular-nums"
+                          data-testid={`input-antall-${l.id}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => settAntall(l.id, l.antall, String(Math.min(l.antall, q + 1)))}
+                          disabled={q >= l.antall}
+                          className="text-sm w-7 h-7 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
+                          data-testid={`btn-pluss-${l.id}`}
+                        >
+                          +
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => settAntall(l.id, l.antall, String(l.antall))}
+                          className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline ml-1"
+                          data-testid={`btn-alle-${l.id}`}
+                        >
+                          alle
+                        </button>
+                      </div>
+                      <div className="w-20 text-right text-sm font-semibold tabular-nums" data-testid={`text-linjesum-${l.id}`}>
+                        {l.unitPriceOre != null ? formaterKr(linjeSum) : "—"}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div>
+            <label className="text-[11px] tracking-wider text-slate-500 uppercase mb-1 block" htmlFor="refusjon-aarsak">
+              Årsak
+            </label>
+            <select
+              id="refusjon-aarsak"
+              value={aarsak}
+              onChange={(e) => setAarsak(e.target.value as RefundReason)}
+              className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+              data-testid="select-refusjon-aarsak"
+            >
+              {REFUSJON_AARSAKER.map((a) => (
+                <option key={a.value} value={a.value}>{a.label}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[11px] tracking-wider text-slate-500 uppercase mb-1 block" htmlFor="refusjon-notat">
+              Internt notat (valgfritt)
+            </label>
+            <textarea
+              id="refusjon-notat"
+              rows={2}
+              value={notat}
+              onChange={(e) => setNotat(e.target.value)}
+              placeholder="F.eks. «Kunden meldte om brudd ved levering»"
+              className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+              data-testid="textarea-refusjon-notat"
+            />
+          </div>
+
+          {feil && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-refusjon-feil">
+              {feil}
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/60 flex items-center justify-between">
+          <div className="text-[12px] text-slate-600" data-testid="text-refusjon-oppsummering">
+            <span className="font-semibold text-slate-800 tabular-nums">{oppsummering.antallStk}</span> stk
+            <span className="mx-2 text-slate-300">·</span>
+            Totalt <span className="font-semibold text-slate-800 tabular-nums" data-testid="text-refusjon-total">{formaterKr(oppsummering.totalOre)}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-100"
+              data-testid="btn-avbryt-refusjon"
+            >
+              Avbryt
+            </button>
+            <button
+              type="button"
+              onClick={lagre}
+              disabled={createRefund.isPending || oppsummering.valgteLinjer.length === 0}
+              className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+              data-testid="btn-opprett-refusjon"
+            >
+              {createRefund.isPending ? "Oppretter…" : "Opprett refusjon"}
+            </button>
+          </div>
         </div>
       </div>
     </div>
