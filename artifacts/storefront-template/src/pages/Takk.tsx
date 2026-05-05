@@ -126,6 +126,8 @@ function SameOrderUpsell({
   onOrderUpdated: (order: OrderConfirmationResponse) => void;
 }) {
   const { formatPrice } = useI18n();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   if (!canAddLines) {
     return (
       <p data-testid="text-upsell-locked" style={{ fontSize: 12, color: "#888" }}>
