@@ -112,8 +112,9 @@ export default function AuditLogg() {
     new Set(["Innlogging", "Endring", "Sletting", "AI-handling", "Tilgang"]),
   );
   const [activeSev, setActiveSev] = useState<Set<Sev>>(new Set(["info", "warn", "crit"]));
+  const [onlyAiSuggested, setOnlyAiSuggested] = useState(false);
 
-  const audit = useAuditLogs({ limit: 200 });
+  const audit = useAuditLogs({ limit: 200, aiSuggested: onlyAiSuggested || undefined });
 
   const allLogs = audit.data?.logs ?? [];
   const total = audit.data?.total ?? 0;
@@ -225,6 +226,16 @@ export default function AuditLogg() {
       accent={accent}
       headerActions={
         <>
+          <button
+            type="button"
+            onClick={() => setOnlyAiSuggested((v) => !v)}
+            className={`text-sm rounded-md px-3 py-1.5 border ${onlyAiSuggested ? "bg-violet-600 text-white border-violet-600 hover:bg-violet-700" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+            data-testid="btn-filter-ai-suggested"
+            aria-pressed={onlyAiSuggested}
+            title="Vis kun handlinger som ble foreslått av AI-copilot"
+          >
+            ◇ Kun AI-foreslått{onlyAiSuggested ? " ✓" : ""}
+          </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-audit">↧ Eksporter (CSV)</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-audit-rules">⚙ Regler & retensjon</button>
         </>

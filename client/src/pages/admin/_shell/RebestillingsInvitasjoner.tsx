@@ -171,11 +171,12 @@ interface InvitationRow {
   usedAt: string | null;
   status: Status;
   order: OrderRef | null;
+  usedWithoutOrder: boolean;
 }
 
 interface ListResponse {
   rows: InvitationRow[];
-  conversion: { sent: number; used: number; rate: number };
+  conversion: { sent: number; used: number; rate: number; usedWithoutOrder: number };
 }
 
 function formatMoney(amount: number | null, currency: string | null): string {
@@ -223,7 +224,7 @@ function statusClass(status: Status): string {
   }
 }
 
-type StatusFilter = "all" | Status;
+type StatusFilter = "all" | Status | "used_without_order";
 
 export default function RebestillingsInvitasjoner() {
   const qc = useQueryClient();
@@ -278,7 +279,7 @@ export default function RebestillingsInvitasjoner() {
     };
   }, [query.data]);
 
-  const conversion = query.data?.conversion ?? { sent: 0, used: 0, rate: 0 };
+  const conversion = query.data?.conversion ?? { sent: 0, used: 0, rate: 0, usedWithoutOrder: 0 };
   const conversionRevenue = useMemo(() => {
     const rows = query.data?.rows ?? [];
     return rows.reduce((sum, r) => sum + (r.order?.orderValue ?? 0), 0);
@@ -366,6 +367,39 @@ export default function RebestillingsInvitasjoner() {
         />
       </div>
 
+      {conversion.usedWithoutOrder > 0 && (
+        <div
+          className="mb-4 px-3 py-2 text-[13px] rounded border bg-amber-50 border-amber-200 text-amber-900 flex items-center justify-between gap-3"
+          data-testid="banner-used-without-order"
+        >
+          <div>
+            <strong>{conversion.usedWithoutOrder}</strong> brukte invitasjoner mangler kobling til ordre.
+            Dette er typisk eldre rader der bakoverkompatibel kobling (heuristikk) ikke fant et 1:1-treff —
+            f.eks. fordi ordren ble slettet eller har annet kildemerke. Nyere invitasjoner kobles 1:1
+            samtidig som ordren opprettes.
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setStatusFilter("used_without_order")}
+              className="text-[12px] px-2 py-1 border border-amber-300 rounded hover:bg-amber-100"
+              data-testid="button-filter-used-without-order"
+            >
+              Vis kun disse
+            </button>
+            <a
+              href={`/api/admin/reorder-invitations/used-without-order.csv${
+                search.trim().length > 0 ? `?search=${encodeURIComponent(search.trim())}` : ""
+              }`}
+              className="text-[12px] px-2 py-1 border border-amber-300 rounded hover:bg-amber-100"
+              data-testid="link-export-used-without-order"
+            >
+              Eksporter CSV
+            </a>
+          </div>
+        </div>
+      )}
+
       <div className="mb-4">
         <Card title="Send manuell invitasjon">
           <div className="flex flex-wrap items-end gap-3">
@@ -437,6 +471,7 @@ export default function RebestillingsInvitasjoner() {
           <option value="active">Aktiv</option>
           <option value="used">Brukt</option>
           <option value="expired">Utløpt</option>
+          <option value="used_without_order">Brukt uten ordre</option>
         </select>
         {(search || statusFilter !== "all") && (
           <button
@@ -532,6 +567,15 @@ export default function RebestillingsInvitasjoner() {
                             {formatMoney(r.order.orderValue, r.order.currency)}
                           </div>
                         </a>
+                      ) : r.usedWithoutOrder ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 cursor-help"
+                          title="Backfill-heuristikken fant ingen ordre for denne brukte invitasjonen. Dette gjelder typisk eldre rader (før 1:1-FK-koblingen ble innført) der ordren kan være slettet, har annet kildemerke, eller ble opprettet utenfor det forventede tidsvinduet. Nyere invitasjoner kobles 1:1 samtidig som ordren opprettes."
+                          data-testid={`text-no-order-${r.id}`}
+                        >
+                          <span aria-hidden="true">⚠</span>
+                          Ingen ordre funnet (eldre invitasjon)
+                        </span>
                       ) : (
                         <span className="text-slate-400">—</span>
                       )}

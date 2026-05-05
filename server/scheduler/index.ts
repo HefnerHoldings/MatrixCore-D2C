@@ -169,14 +169,27 @@ async function runOrbProactiveWatcher(): Promise<void> {
 
 async function runQuickTasks(): Promise<void> {
   try {
-    const publishedCount = await storage.publishScheduledArticles();
-    if (publishedCount > 0) {
-      logger.info("Scheduler", `Published ${publishedCount} scheduled article(s)`);
+    const { recordRunSuccess, recordRunError } = await import("./run-status");
+    try {
+      const publishedCount = await storage.publishScheduledArticles();
+      if (publishedCount > 0) {
+        logger.info("Scheduler", `Published ${publishedCount} scheduled article(s)`);
+      }
+      recordRunSuccess("auto_publish", `Publiserte ${publishedCount} planlagte artikler.`);
+    } catch (e) {
+      recordRunError("auto_publish", String(e));
+      throw e;
     }
 
-    const unpublishedCount = await storage.unpublishScheduledArticles();
-    if (unpublishedCount > 0) {
-      logger.info("Scheduler", `Unpublished ${unpublishedCount} article(s)`);
+    try {
+      const unpublishedCount = await storage.unpublishScheduledArticles();
+      if (unpublishedCount > 0) {
+        logger.info("Scheduler", `Unpublished ${unpublishedCount} article(s)`);
+      }
+      recordRunSuccess("auto_unpublish", `Avpubliserte ${unpublishedCount} artikler.`);
+    } catch (e) {
+      recordRunError("auto_unpublish", String(e));
+      throw e;
     }
 
     const { processSubscriptionRenewals } = await import("./subscription-renewals");
@@ -189,6 +202,8 @@ async function runQuickTasks(): Promise<void> {
     // radene fra admin-modulene og loggfører hver kjøring i automation_runs.
     const { processSmsFlowsJob } = await import("./sms-flows-runner");
     const { processContentPipelinesJob } = await import("./content-pipelines-runner");
+    // Task #1138 — Auto-fyll AI-kø fra SEO-radar og cluster-gap.
+    const { processContentAutoFillJob } = await import("./content-autofill-runner");
     const { processReportDefinitionsJob } = await import("./report-definitions-runner");
     const { processAutomationFlowsJob } = await import("./automation-flows-runner");
     // Task #784 — Smart inbox-AI signal-generator. Kjøres maks hvert
@@ -228,6 +243,7 @@ async function runQuickTasks(): Promise<void> {
       processSslIssuanceQueue(),
       processSmsFlowsJob(),
       processContentPipelinesJob(),
+      processContentAutoFillJob(),
       processReportDefinitionsJob(),
       processAutomationFlowsJob(),
       runInboxSignalsTick(),
@@ -237,7 +253,7 @@ async function runQuickTasks(): Promise<void> {
       processStorefrontHealthCheck(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "StorefrontHealthCheck"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "StorefrontHealthCheck"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -339,6 +355,13 @@ async function runHourlyTasks(): Promise<void> {
     // (med fallback til default-fronten for warehouses uten front_id).
     // No-op'er utenfor 06:xx Oslo, samme vindu som natt-rapporten.
     const { processLowStockReport } = await import("./low-stock-report");
+    // Task #1127 — flusher AI-copilot-køede subscription_winback-rader
+    // (communication_logs) og inkasso_notice-rader (invoice_reminders)
+    // som mangler faktisk e-postutsending. Begge er idempotente.
+    const { processCommunicationOutboxFlush } = await import("../jobs/outbox-flush");
+    const { processInvoiceRemindersFlush } = await import("../jobs/invoice-reminders");
+    // Task #1136 — auto-tildeling av review for utkast uten editor.
+    const { processAutoAssignReview } = await import("./content-auto-assign");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -350,9 +373,12 @@ async function runHourlyTasks(): Promise<void> {
       processDailyNightReport(),
       processEcbRateRefresh(),
       processLowStockReport(),
+      processCommunicationOutboxFlush(),
+      processInvoiceRemindersFlush(),
+      processAutoAssignReview(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -435,6 +461,9 @@ async function runDailyTasks(): Promise<void> {
     // isFrontFeatureEnabled-callback'en.
     const { generateReplenishmentPredictions } = await import("../services/replenishment-service");
     const { isFrontFeatureEnabled } = await import("../services/front-features");
+    // Task #1142 — daglig varsel om flush-rader (subscription_winback +
+    // inkasso_notice) som har gitt opp etter MAX_ATTEMPTS retries.
+    const { processFlushFailureAlerts } = await import("./flush-failure-alerts");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -469,6 +498,7 @@ async function runDailyTasks(): Promise<void> {
           return isFrontFeatureEnabled(frontId, "replenishment_prediction");
         },
       }),
+      processFlushFailureAlerts(),
     ]);
 
     const tasks = [
@@ -496,6 +526,7 @@ async function runDailyTasks(): Promise<void> {
       "GiftCardExpiry",
       "IncomeForecast",
       "ReplenishmentPredictions",
+      "FlushFailureAlerts",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

@@ -4,8 +4,8 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { db } from "../db";
-import { users, fronts, frontUsers, orders, subscriptions, providerDisputes } from "@shared/schema";
-import { eq, and, sql, inArray } from "drizzle-orm";
+import { users, fronts, frontUsers, orders, subscriptions, providerDisputes, adminAuditLog } from "@shared/schema";
+import { eq, and, sql, inArray, desc } from "drizzle-orm";
 import { requireAdmin, requireSuperAdmin } from "../auth";
 import * as frontsStore from "../storage/fronts";
 import { logger } from "../logger";
@@ -374,6 +374,43 @@ async function revokeAccess(req: Request, res: Response) {
 // ---------------------------------------------------------------------------
 // Routes-registrering.
 // ---------------------------------------------------------------------------
+// Task #797 — siste 200 strukturerte tilgangs-events (denied/allowed) fra
+// `admin_audit_log`. Bare super-admin: dette inneholder IP-er og endepunkter
+// som ikke skal være synlig for vanlige front-admins.
+async function listAdminAccessLog(req: Request, res: Response) {
+  try {
+    const limitRaw = Number.parseInt(String(req.query.limit ?? "200"), 10);
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 500) : 200;
+    const rows = await db
+      .select({
+        id: adminAuditLog.id,
+        userId: adminAuditLog.userId,
+        username: users.username,
+        role: adminAuditLog.role,
+        frontId: adminAuditLog.frontId,
+        ipAddress: adminAuditLog.ipAddress,
+        method: adminAuditLog.method,
+        endpoint: adminAuditLog.endpoint,
+        resourceType: adminAuditLog.resourceType,
+        resourceId: adminAuditLog.resourceId,
+        outcome: adminAuditLog.outcome,
+        reason: adminAuditLog.reason,
+        details: adminAuditLog.details,
+        createdAt: adminAuditLog.createdAt,
+      })
+      .from(adminAuditLog)
+      .leftJoin(users, eq(adminAuditLog.userId, users.id))
+      .orderBy(desc(adminAuditLog.createdAt))
+      .limit(limit);
+    res.json({ events: rows, total: rows.length });
+  } catch (err) {
+    logger.error("AdminAccessLog", "Failed to list events", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    res.status(500).json({ error: "internal_error" });
+  }
+}
+
 export function registerAdminMeRoutes(app: Express) {
   app.get("/api/admin/me/fronts", requireAdmin, listMyFronts);
   app.post("/api/admin/me/active-front", requireAdmin, setActiveFront);
@@ -381,4 +418,6 @@ export function registerAdminMeRoutes(app: Express) {
   app.get("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, listFrontUsersForFront);
   app.post("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, grantAccess);
   app.delete("/api/admin/network/fronts/:frontId/users/:userId", requireSuperAdmin, revokeAccess);
+  // Task #797 — strukturert tilgangs-logg.
+  app.get("/api/admin/admin-access-log", requireSuperAdmin, listAdminAccessLog);
 }

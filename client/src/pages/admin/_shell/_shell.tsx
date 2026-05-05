@@ -3,7 +3,16 @@ import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 import HjelpTour from "./_HjelpTour";
 import FrontProvisioningWizard from "./FrontProvisioningWizard";
 import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
-import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
+import {
+  useSidebarCounts,
+  useGlobalSearch,
+  useBadgeCounts,
+  useActionItems,
+  type SidebarHubKey,
+  type GlobalSearchCustomer,
+  type GlobalSearchOrder,
+  type GlobalSearchArticle,
+} from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -106,6 +115,24 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
 const SIDEBAR_BADGE_KEY_REMAP: Partial<Record<HubKey, Record<string, string>>> = {
   koblinger: { oversikt: "koblinger-helse-feil" },
 };
+
+// Task #799 — Hvilke nav-items er knyttet til /api/admin/badge-counts
+// og /api/admin/action-items. Hvis disse endepunktene svarer 4xx/5xx
+// skal sidebar-badgen for de listede id-ene rendres som rødt feil-
+// punktum (med tooltip), ikke som "0" — ellers ser admin "0 ordrer"
+// som ser ut som "alt er greit" mens DB-en faktisk er nede.
+const BADGE_COUNTS_SIDEBAR_IDS: ReadonlySet<string> = new Set([
+  "ordre",      // badge-counts.orders
+  "svindel",    // badge-counts.fraud
+  "review",     // badge-counts.pendingReviews
+  "art",        // badge-counts.pendingReviews (innhold-hub)
+]);
+const ACTION_ITEMS_SIDEBAR_IDS: ReadonlySet<string> = new Set([
+  "ordre",
+  "svindel",
+  "review",
+  "art",
+]);
 
 /**
  * Unified navigation for the Nettbutikk hub.
@@ -519,6 +546,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
         { id: "ai-prompts", label: "AI-prompts",         icon: <span>✎</span>, active: isActive("ai-prompts") },
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
+        // Task #797 — Strukturert tilgangs-logg (avviste forsøk + sensitive ops).
+        { id: "tilgang-logg", label: "Tilgangs-logg",     icon: <span>⛨</span>, active: isActive("tilgang-logg") },
         // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
         { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },
         // Task #752 — Agentic-handel via MCP (eksperiment). Admin
@@ -561,6 +590,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "designer-oversikt",     label: "Designer-Oversikt",    icon: <span>▦</span>, active: isActive("designer-oversikt") },
         // Task #575 — Endre storefront-prosessens admin-URL fra UI uten SSH.
         { id: "storefront-deploy",     label: "Storefront-deploy",    icon: <span>⇆</span>, active: isActive("storefront-deploy") },
+        // Task #780 — Per-front innhold for hver design-slot.
+        { id: "design-slot-innhold",   label: "Design-slot-innhold",  icon: <span>✎</span>, active: isActive("design-slot-innhold") },
         // Task #607 — Network-admin og Plattform-fakturering er flyttet til
         // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
       ],
@@ -745,8 +776,22 @@ const SOURCES: { key: string; label: string; sub: string; status: SourceStatus; 
   { key: "twilio",   label: "Twilio (SMS)",  sub: "OTP + varsler · 432 sendt",             status: "ok",   mark: "T", markBg: "#F22F46" },
 ];
 
-export type PaletteItem = { id: string; label: string; sub?: string; shortcut?: string; hub?: HubKey; kind: "page" | "action" | "customer"; customerId?: string };
-const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
+export type PaletteItem = {
+  id: string;
+  label: string;
+  sub?: string;
+  shortcut?: string;
+  hub?: HubKey;
+  kind: "page" | "action" | "customer" | "order" | "article";
+  customerId?: string;
+  /**
+   * Task #802 — direkte URL for dynamiske treff (kunde-/ordre-/artikkel-rader
+   * fra `useGlobalSearch`). Når satt, ruter `useAdminPaletteSelect` rett til
+   * URL-en istedet for å bruke kind-spesifikk fallback.
+   */
+  href?: string;
+};
+const STATIC_PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
   { group: "Nylig", items: [
     { id: "p-butikk",  label: "Dashboard",       sub: "Nettbutikk · Hovedoversikt",         shortcut: "⌘1", hub: "nettbutikk", kind: "page" },
     { id: "p-gen-ko",  label: "Generering-kø",   sub: "Innholds-studio · 14 i kø",          shortcut: "⌘2", hub: "innhold",    kind: "page" },
@@ -844,6 +889,11 @@ export function NerveShell({
   // registrert live-id i SIDEBAR_LIVE_BADGE_IDS får ingen badge.
   const sidebarHubKey: SidebarHubKey = (activeHub ?? "matrixcore") as SidebarHubKey;
   const sidebarCounts = useSidebarCounts(sidebarHubKey);
+  // Task #799 — abonner også på badge-counts og action-items, slik at
+  // sidebar-badger som er knyttet til disse endepunktene får rødt
+  // feil-punktum (ikke "0") når DB-/backend-svar feiler.
+  const badgeCountsQ = useBadgeCounts();
+  const actionItemsQ = useActionItems();
   const liveBadgeIds = useMemo(
     () => new Set(SIDEBAR_LIVE_BADGE_IDS[sidebarHubKey] ?? []),
     [sidebarHubKey],
@@ -851,9 +901,20 @@ export function NerveShell({
   const badgeKeyRemap = SIDEBAR_BADGE_KEY_REMAP[sidebarHubKey] ?? {};
   const computeBadge = (
     id: string,
-  ): { value: string | number | null; isError: boolean } | null => {
+  ): { value: string | number | null; isError: boolean; errorReason?: string } | null => {
+    // Task #799 — badge-counts/action-items-feil overstyrer sidebar-counts
+    // for relevante nav-items, slik at admin oppdager backend-/DB-
+    // problemer i stedet for å se "0".
+    const badgeCountsRelevant = BADGE_COUNTS_SIDEBAR_IDS.has(id);
+    const actionItemsRelevant = ACTION_ITEMS_SIDEBAR_IDS.has(id);
+    if (badgeCountsRelevant && badgeCountsQ.isError) {
+      return { value: null, isError: true, errorReason: "Klarte ikke hente badge-tellinger fra serveren" };
+    }
+    if (actionItemsRelevant && actionItemsQ.isError) {
+      return { value: null, isError: true, errorReason: "Klarte ikke hente handlingspunkter fra serveren" };
+    }
     if (!liveBadgeIds.has(id)) return null;
-    if (sidebarCounts.isError) return { value: null, isError: true };
+    if (sidebarCounts.isError) return { value: null, isError: true, errorReason: "Klarte ikke hente live-teller" };
     if (sidebarCounts.isLoading) return { value: "—", isError: false };
     // Task #705 — Noen sidebar-id-er bruker en annen count-key (f.eks.
     // "oversikt"-lenken under Koblinger viser helse-feil-tellen).
@@ -1105,15 +1166,102 @@ export function NerveShell({
     brand:   effectiveWorkspaces.filter((w) => w.kind === "brand").length,
   };
 
-  // Flat palette list filtered by query
-  const flatPalette: { groupLabel: string; item: PaletteItem }[] = [];
-  PALETTE_GROUPS.forEach((g) => {
-    g.items.forEach((it) => {
-      if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(paletteQuery.toLowerCase())) {
-        flatPalette.push({ groupLabel: g.group, item: it });
-      }
-    });
+  // Task #802 — debounce paletteQuery slik at vi ikke spammer
+  // /api/admin/search ved hvert tastetrykk. Speiler 50ms-debouncen som
+  // KommandoPalett.tsx bruker for fullskjerm-versjonen.
+  const [paletteDebounced, setPaletteDebounced] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setPaletteDebounced(paletteQuery.trim()), 50);
+    return () => clearTimeout(t);
+  }, [paletteQuery]);
+
+  // Live globalt søk når paletten er åpen og brukeren har skrevet ≥2 tegn.
+  // Hooken er selv enabled-gated på denne grensen, så vi unngår tomme kall.
+  const paletteSearch = useGlobalSearch(paletteOpen ? paletteDebounced : "");
+  const paletteSearchHits = paletteSearch.data;
+  // Klamp markert rad til 0 når søk-resultatene endrer seg slik at ↑↓
+  // ikke står på en rad som ble fjernet av en nyere respons.
+  useEffect(() => {
+    setPaletteIdx(0);
+  }, [paletteDebounced, paletteSearchHits]);
+
+  const customerNameFor = (c: GlobalSearchCustomer): string => {
+    const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim();
+    return name || c.email || c.phone || "Ukjent kunde";
+  };
+  const orderNameFor = (o: GlobalSearchOrder): string => {
+    const name = `${o.firstName ?? ""} ${o.lastName ?? ""}`.trim();
+    return name || o.email || o.phone || "Ukjent kunde";
+  };
+  const fmtNok = (n: number): string => `kr ${Math.round(n).toLocaleString("nb-NO")}`;
+
+  const customerToPaletteItem = (c: GlobalSearchCustomer): PaletteItem => ({
+    id: `cust-${c.id}`,
+    label: customerNameFor(c),
+    sub: `${c.totalOrders} ordre · ${fmtNok(c.totalRevenue || 0)}${c.rfmSegment ? ` · ${c.rfmSegment}` : ""}`,
+    kind: "customer",
+    customerId: c.id,
   });
+  const orderToPaletteItem = (o: GlobalSearchOrder): PaletteItem => {
+    const ordreNr = o.wooOrderId ? `#${o.wooOrderId}` : `#${o.id.slice(0, 6)}`;
+    return {
+      id: `ord-${o.id}`,
+      label: `Ordre ${ordreNr}`,
+      sub: `${orderNameFor(o)} · ${fmtNok(o.orderValue || 0)} · ${o.status}`,
+      kind: "order",
+      hub: "nettbutikk",
+      href: `/admin/nettbutikk/ordre?focus=${encodeURIComponent(o.id)}`,
+    };
+  };
+  const articleToPaletteItem = (a: GlobalSearchArticle): PaletteItem => ({
+    id: `art-${a.id}`,
+    label: a.title || a.slug,
+    sub: `Artikkel · ${a.status}${a.publishedAt ? " · publisert" : ""}${a.category ? ` · ${a.category}` : ""}`,
+    kind: "article",
+    hub: "innhold",
+    href: `/admin/artikkel/${a.id}`,
+  });
+
+  // Flat palette list — dynamiske live-treff når brukeren søker, ellers
+  // de statiske side-/handlings-gruppene som "tomt søk"-visning.
+  const flatPalette = useMemo<{ groupLabel: string; item: PaletteItem }[]>(() => {
+    const out: { groupLabel: string; item: PaletteItem }[] = [];
+    const q = paletteDebounced.toLowerCase();
+    if (paletteDebounced.length >= 2) {
+      const customers = paletteSearchHits?.customers ?? [];
+      const orders = paletteSearchHits?.orders ?? [];
+      const articles = paletteSearchHits?.articles ?? [];
+      customers.slice(0, 5).forEach((c) =>
+        out.push({ groupLabel: "Kunder", item: customerToPaletteItem(c) }),
+      );
+      orders.slice(0, 5).forEach((o) =>
+        out.push({ groupLabel: "Ordrer", item: orderToPaletteItem(o) }),
+      );
+      articles.slice(0, 5).forEach((a) =>
+        out.push({ groupLabel: "Artikler", item: articleToPaletteItem(a) }),
+      );
+      // Behold matchende statiske handlinger/sider som sekundære treff slik
+      // at brukeren fortsatt kan hoppe til Hubs eller utløse handlinger
+      // mens de skriver et søk (f.eks. "kampanje" → "Lansér kampanje").
+      STATIC_PALETTE_GROUPS.forEach((g) => {
+        g.items.forEach((it) => {
+          if ((it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
+            out.push({ groupLabel: g.group, item: it });
+          }
+        });
+      });
+      return out;
+    }
+    // Tomt/for kort søk → vis statiske grupper (Nylig, Hubs, Handlinger).
+    STATIC_PALETTE_GROUPS.forEach((g) => {
+      g.items.forEach((it) => {
+        if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
+          out.push({ groupLabel: g.group, item: it });
+        }
+      });
+    });
+    return out;
+  }, [paletteDebounced, paletteQuery, paletteSearchHits]);
 
   // Keyboard: ⌘K toggles palette globally, Esc closes any open overlay,
   // ↑↓ navigates palette items, Enter selects, Tab is trapped inside palette.
@@ -1960,10 +2108,14 @@ export function NerveShell({
                       {(() => {
                         const live = computeBadge(it.id);
                         if (live?.isError) {
+                          // Task #799 — eksponer kilden til feilen i tooltip
+                          // (badge-counts vs action-items vs sidebar-counts).
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title="Klarte ikke hente live-teller"
+                              title={`${live.errorReason ?? "Klarte ikke hente live-teller"}. Tallet kan være utdatert — sjekk backend/DB.`}
+                              role="img"
+                              aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"
                               style={{ boxShadow: "0 0 6px rgba(239,68,68,0.9)" }}
                             />
@@ -2322,16 +2474,19 @@ export function NerveShell({
                 type="text"
                 value={paletteQuery}
                 onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIdx(0); }}
-                placeholder="Søk eller hopp til…"
+                placeholder="Søk i kunder, ordrer, artikler …"
                 className="flex-1 bg-transparent text-[14px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none font-mono"
                 data-testid="input-palette-query"
               />
+              {paletteSearch.isFetching && paletteDebounced.length >= 2 && (
+                <span className="text-[9px] font-mono text-zinc-500" data-testid="status-palette-loading">søker…</span>
+              )}
               <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.06] rounded px-1.5 py-0.5 leading-none" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)" }}>esc</kbd>
             </div>
 
             <div className="max-h-[55vh] overflow-y-auto py-2">
               {flatPalette.length === 0 && (
-                <div className="px-4 py-8 text-center">
+                <div className="px-4 py-8 text-center" data-testid="empty-palette-no-results">
                   <div className="text-[12px] text-zinc-400">Ingen treff for «{paletteQuery}»</div>
                   <div className="text-[10px] text-zinc-600 mt-1 font-mono">Prøv: «kampanje», «kunde», «ny ordre»</div>
                 </div>
@@ -2345,7 +2500,11 @@ export function NerveShell({
                   lastGroup = groupLabel;
                   const active = runningIdx === paletteIdx;
                   const hubColor = item.hub ? HUBS.find((h) => h.key === item.hub)?.color : undefined;
-                  const kindIcon = item.kind === "action" ? "+" : item.kind === "customer" ? "○" : "→";
+                  const kindIcon =
+                    item.kind === "action" ? "+" :
+                    item.kind === "customer" ? "○" :
+                    item.kind === "order" ? "#" :
+                    item.kind === "article" ? "¶" : "→";
                   return (
                     <div key={item.id}>
                       {showHeader && (
@@ -2424,31 +2583,46 @@ export function NerveShell({
   );
 }
 
+// Task #1135 — `anomaly` viser en rød prikk med tooltip når dagens KPI
+// avviker > 2σ fra rullerende 28-dagers baseline (samme ukedag). Tooltip
+// vises som <title> + en synlig hover-tooltip via en absolutt-posisjonert div.
 export function KpiCard({
-  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId,
+  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId, anomaly,
 }: {
   label: string; value: string; sub?: string; delta?: string; deltaTone?: "up" | "down" | "neutral"; icon?: ReactNode; accent: NerveAccent;
   onClick?: () => void;
   testId?: string;
+  anomaly?: { z: number; expected: number; actual: number; sub?: string } | null;
 }) {
   const toneClass = deltaTone === "up" ? "text-emerald-600" : deltaTone === "down" ? "text-rose-600" : "text-slate-500";
   const arrow = deltaTone === "up" ? "↗" : deltaTone === "down" ? "↘" : "→";
-  // Klikkbar variant: <button> med hover-styling som signaliserer at kortet
-  // navigerer til relevant underside. Passive variant: <div> uten hover.
   const interactive = typeof onClick === "function";
   const Tag: "button" | "div" = interactive ? "button" : "div";
   const interactiveClasses = interactive
     ? "cursor-pointer text-left hover:border-slate-300 hover:shadow-md transition w-full"
     : "";
+  const anomalyTooltip = anomaly
+    ? `Avvik: ${anomaly.z.toFixed(2)}σ — faktisk ${anomaly.actual.toLocaleString("nb-NO")} vs forventet ${anomaly.expected.toLocaleString("nb-NO")}${anomaly.sub ? `\n${anomaly.sub}` : ""}`
+    : undefined;
   return (
     <Tag
-      className={`bg-white rounded-lg border border-slate-200 p-4 relative overflow-hidden ${interactiveClasses}`}
+      className={`bg-white rounded-lg border ${anomaly ? "border-rose-300" : "border-slate-200"} p-4 relative overflow-hidden ${interactiveClasses}`}
       onClick={onClick}
       data-testid={testId}
+      title={anomalyTooltip}
     >
       <div className={`absolute left-0 top-0 bottom-0 w-1 ${accent.bg}`} />
       <div className="flex items-start justify-between mb-3">
-        <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase">{label}</div>
+        <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase flex items-center gap-1.5">
+          {label}
+          {anomaly && (
+            <span
+              className="inline-block w-2 h-2 rounded-full bg-rose-500"
+              data-testid={testId ? `${testId}-anomaly` : "kpi-anomaly"}
+              aria-label={anomalyTooltip}
+            />
+          )}
+        </div>
         {icon && <div className={`w-8 h-8 grid place-items-center rounded-md ${accent.soft} ${accent.text}`}>{icon}</div>}
       </div>
       <div className="text-2xl font-semibold text-slate-900 leading-none">{value}</div>
@@ -2456,6 +2630,11 @@ export function KpiCard({
       {delta && (
         <div className={`text-[11px] mt-3 ${toneClass}`}>
           {arrow} <span className="font-semibold">{delta}</span>
+        </div>
+      )}
+      {anomaly && (
+        <div className="text-[10px] mt-1 text-rose-600 font-mono" data-testid={testId ? `${testId}-anomaly-text` : undefined}>
+          {anomaly.z > 0 ? "↑" : "↓"} {Math.abs(anomaly.z).toFixed(1)}σ avvik
         </div>
       )}
     </Tag>

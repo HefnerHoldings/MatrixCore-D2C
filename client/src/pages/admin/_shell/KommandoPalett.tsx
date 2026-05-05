@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  classifyGlobalSearchNl,
   recordRecentRoute,
   toggleFavoriteRoute,
   useAdminUserPrefs,
@@ -12,6 +13,7 @@ import {
   type GlobalSearchProduct,
   type GlobalSearchSubscription,
   type GlobalSearchSignal,
+  type NlActionDto,
 } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
@@ -171,6 +173,18 @@ export default function KommandoPalett() {
 
   const { data, isFetching } = useGlobalSearchV2(debounced);
   const prefsQ = useAdminUserPrefs();
+
+  // Task #1135 — naturlig språk → palette-handling. Kalles separat fra
+  // tradisjonelt søk så vi også kan vise treff som "vis ordre i dag".
+  const [nlAction, setNlAction] = useState<NlActionDto | null>(null);
+  useEffect(() => {
+    if (debounced.length < 2) { setNlAction(null); return; }
+    let cancelled = false;
+    void classifyGlobalSearchNl(debounced).then((res) => {
+      if (!cancelled) setNlAction(res);
+    });
+    return () => { cancelled = true; };
+  }, [debounced]);
   const favorites = prefsQ.data?.favorites ?? [];
   const recentRoutes = prefsQ.data?.recentRoutes ?? [];
 
@@ -212,6 +226,17 @@ export default function KommandoPalett() {
       return out;
     }
     const dyn: PaletteGroup[] = [];
+    if (nlAction && nlAction.href) {
+      dyn.push({
+        label: "AI-FORSLAG",
+        items: [{
+          id: `nl-${nlAction.intent}`,
+          label: nlAction.label,
+          sub: nlAction.hint || nlAction.href,
+          href: nlAction.href,
+        }],
+      });
+    }
     if (data?.customers?.length)     dyn.push({ label: "KUNDER",         items: data.customers.slice(0, 5).map(customerToItem) });
     if (data?.orders?.length)        dyn.push({ label: "ORDRER",         items: data.orders.slice(0, 5).map(orderToItem) });
     if (data?.products?.length)      dyn.push({ label: "PRODUKTER",      items: data.products.slice(0, 5).map(productToItem) });
@@ -223,7 +248,7 @@ export default function KommandoPalett() {
     const matchingActions = quickActions.filter((a) => a.label.toLowerCase().includes(lower));
     if (matchingActions.length > 0) dyn.push({ label: "HURTIGHANDLINGER", items: matchingActions });
     return dyn;
-  }, [debounced, data, favorites, recentRoutes, quickActions]);
+  }, [debounced, data, favorites, recentRoutes, quickActions, nlAction]);
 
   // Flat liste for tastatur-navigasjon.
   const flatItems = useMemo(() => groups.flatMap((g) => g.items.map((it) => ({ ...it, _group: g.label }))), [groups]);

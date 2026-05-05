@@ -2,6 +2,14 @@ import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+// Task #1109 — FK-koblingen `orders.reorder_invitation_id → reorder_invitations(id)`
+// må deklareres i Drizzle-skjemaet for at `drizzle-kit push` skal beholde
+// constraint-en (push diff-er kun mot skjema, ikke mot eksisterende DDL).
+// `reorderInvitations` defineres i admin-modules.ts. admin-modules.ts har
+// ingen imports tilbake til orders.ts (verifisert), så direkte import gir
+// ingen runtime-cycle. Drizzles `references(() => …)` er uansett en lazy
+// callback, så TDZ-problemer er ikke et tema.
+import { reorderInvitations } from "./admin-modules";
 
 export const customers = pgTable("customers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -503,6 +511,17 @@ export const orders = pgTable("orders", {
   discountCode: text("discount_code"),
   discountAmount: integer("discount_amount").default(0),
   freeShipping: boolean("free_shipping").default(false),
+  // Task #1106 — Direkte FK til den re-bestillings-invitasjonen som
+  // ble brukt i `confirmReorder`. Settes i samme transaksjon som
+  // `sourceKind='reorder'`. Erstatter den tidligere tids-/heuristikk-
+  // baserte koblingen i `listAdminInvitations`.
+  // Task #1109 — FK deklarert i Drizzle-skjemaet (ikke bare i SQL-
+  // migrasjonen) slik at `drizzle-kit push` ikke dropper constraint-en
+  // hver gang dev-DB-en synkes.
+  reorderInvitationId: varchar("reorder_invitation_id").references(
+    () => reorderInvitations.id,
+    { onDelete: "set null" },
+  ),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -527,6 +546,7 @@ export const orders = pgTable("orders", {
   index("orders_source_kind_idx").on(table.sourceKind),
   index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
   index("orders_tenant_idx").on(table.tenantId),
+  index("orders_reorder_invitation_idx").on(table.reorderInvitationId),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({

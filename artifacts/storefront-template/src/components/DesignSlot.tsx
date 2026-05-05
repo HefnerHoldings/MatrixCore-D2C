@@ -1,17 +1,16 @@
 // Task #772 — DesignSlot. Standardisert "tom-skinn"-merking for hver
 // designblokk på en storefront-side.
 //
-// I design-modus (`?design=1` i URL eller `import.meta.env.DEV`) tegnes
-// en stiplet ramme + label så vibe-coderen umiddelbart ser hva som må
-// designes. Ellers rendrer komponenten faktisk innhold (children) eller
-// en diskret "tom-skinn"-fallback når slot-en ikke er konfigurert ennå.
-//
-// Hver instans setter `data-design-slot=<id>` og
-// `data-design-status=placeholder|configured` på root-elementet, slik
-// at Designer-oversikten (Task C) kan plukke dem opp via en lett
-// HTML-parse uten å trenge en egen API-rute.
+// Task #780 — DesignSlot leser admin-konfigurert innhold via
+// `DesignSlotsProvider`. Når admin har lagret tekst for slot-en, brukes
+// det automatisk og slot-en regnes som `configured`. Children fra
+// pages-laget overstyrer fortsatt (f.eks. komplekse blokker som
+// SegmentHero), så admin-tekst-feltene fungerer som "redaktør-skinn"
+// for de slot-ene som ennå ikke har en custom-React-implementasjon.
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
+import { useDesignSlotContent } from "./DesignSlotsProvider";
+import type { DesignSlotContent } from "@matrixcore/storefront-sdk";
 
 const DESIGN_QUERY_FLAG = "design";
 
@@ -43,12 +42,47 @@ export interface DesignSlotProps {
   children?: ReactNode;
 }
 
+function hasContent(c: DesignSlotContent | null): c is DesignSlotContent {
+  if (!c) return false;
+  return Boolean(
+    (c.title && c.title.trim()) ||
+    (c.body && c.body.trim()) ||
+    (c.ctaLabel && c.ctaLabel.trim()),
+  );
+}
+
+function ConfiguredContent({ id, content }: { id: string; content: DesignSlotContent }) {
+  return (
+    <div data-testid={`design-slot-content-${id}`}>
+      {content.title ? <h2 data-testid={`text-slot-title-${id}`}>{content.title}</h2> : null}
+      {content.body ? (
+        <p data-testid={`text-slot-body-${id}`} style={{ whiteSpace: "pre-wrap" }}>
+          {content.body}
+        </p>
+      ) : null}
+      {content.ctaLabel ? (
+        <a
+          href={content.ctaHref || "#"}
+          data-testid={`link-slot-cta-${id}`}
+          style={{ display: "inline-block", padding: "8px 14px", borderRadius: 6 }}
+        >
+          {content.ctaLabel}
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
 export function DesignSlot({ id, label, hint, children }: DesignSlotProps) {
-  // Re-evaluer på første render i jsdom-tester der window.location er
-  // satt synkront, men `import.meta.env.DEV` kan variere mellom
-  // bundlere. useState gjør første render deterministisk per render-tre.
   const [designMode] = useState<boolean>(() => isDesignMode());
-  const status: "configured" | "placeholder" = children ? "configured" : "placeholder";
+  const adminContent = useDesignSlotContent(id);
+  const hasAdminContent = hasContent(adminContent);
+  // Children (page-spesifikk React) vinner over admin-tekst — admin-
+  // tekst er fallback for slot-er uten egen implementasjon.
+  const renderedContent: ReactNode | null = children ?? (hasAdminContent ? (
+    <ConfiguredContent id={id} content={adminContent as DesignSlotContent} />
+  ) : null);
+  const status: "configured" | "placeholder" = renderedContent ? "configured" : "placeholder";
 
   if (designMode) {
     return (
@@ -85,7 +119,7 @@ export function DesignSlot({ id, label, hint, children }: DesignSlotProps) {
           <div style={{ fontSize: 12, color: "#555", marginBottom: 6 }}>{hint}</div>
         )}
         <div>
-          {children ?? (
+          {renderedContent ?? (
             <em data-testid={`design-slot-empty-${id}`} style={{ color: "#888", fontSize: 12 }}>
               (ingen innhold konfigurert ennå)
             </em>
@@ -101,7 +135,7 @@ export function DesignSlot({ id, label, hint, children }: DesignSlotProps) {
       data-design-status={status}
       data-testid={`design-slot-${id}`}
     >
-      {children ?? (
+      {renderedContent ?? (
         <div
           data-testid={`design-slot-empty-${id}`}
           style={{
@@ -137,4 +171,3 @@ export function listDesignSlots(root: ParentNode): Array<{ id: string; status: "
   });
   return out;
 }
-

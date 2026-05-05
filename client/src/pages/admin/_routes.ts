@@ -45,6 +45,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
       "ai-prompts": "AiPrompts",
       audit: "AuditLogg",
+      // Task #797 — Strukturert tilgangs-logg (avviste forsøk + sensitive operasjoner).
+      "tilgang-logg": "TilgangsLogg",
       // Task #752 — Agentic-handel via MCP (eksperiment). Onboarding av
       // eksterne AI-klienter (ChatGPT/Copilot/Gemini) + audit-logg av
       // hvert verktøy-kall mot /mcp.
@@ -93,6 +95,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #575 — Drift-konfig for storefront-deployment (admin-URL,
       // front-slug, dist-dir) — endres fra UI uten SSH.
       "storefront-deploy": "StorefrontDeploy",
+      // Task #780 — Admin styrer per-front design-slot-innhold (tittel/tekst/CTA).
+      "design-slot-innhold": "DesignSlotInnhold",
       // Task #821 — Multi-valuta og multi-locale per front.
       "valuta-sprak": "ValutaSprak",
       backup:              "Backup",

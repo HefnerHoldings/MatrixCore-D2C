@@ -1,5 +1,6 @@
 import { useRoute } from "wouter";
 import { DesignSlot } from "@/components/DesignSlot";
+import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 
 // Task #845 — vilkår-siden støtter nå et valgfritt `:kind`-segment slik at
 // vi kan publisere dedikerte vilkår per flyt (foreløpig kun
@@ -112,6 +113,7 @@ export default function Vilkar() {
   }
 
   return (
+    <DesignSlotsProvider surface="page:vilkar">
     <section data-testid="page-vilkar">
       <h1>Vilkår</h1>
       <DesignSlot id="vilkar-intro" label="Vilkår-intro" hint="Kort innledning før selve teksten." />
@@ -128,5 +130,6 @@ export default function Vilkar() {
       </DesignSlot>
       <DesignSlot id="vilkar-contact" label="Vilkår-kontakt" hint="Hvem kontakter du for spørsmål om vilkår." />
     </section>
+    </DesignSlotsProvider>
   );
 }

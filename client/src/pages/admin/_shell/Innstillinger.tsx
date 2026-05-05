@@ -11,11 +11,15 @@ import {
   useAdminUsers,
   useAuditLogs,
   useAutopilotDashboard,
+  useContentAutoFillSettings,
+  useContentAutoFillToday,
   useSiteSettings,
   useSystemStats,
   type AdminApiKeyRow,
   type AdminUser,
+  type ContentAutoFillSettingsDto,
 } from "@/hooks/useAdminApi";
+import { useQueryClient } from "@tanstack/react-query";
 
 const accent = ACCENTS.cyan;
 
@@ -117,6 +121,179 @@ function PlatformModeBryter() {
       </div>
       {error && <div className="text-[12px] text-red-600 mt-2" data-testid="text-platform-error">{error}</div>}
       {mode === null && <div className="text-[12px] text-slate-500 mt-2">Laster …</div>}
+    </Card>
+  );
+}
+
+function AutoFyllAiKoCard() {
+  const settingsQ = useContentAutoFillSettings();
+  const todayQ = useContentAutoFillToday();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<ContentAutoFillSettingsDto | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (settingsQ.data && draft === null) setDraft(settingsQ.data);
+  }, [settingsQ.data, draft]);
+
+  const save = async (patch: Partial<ContentAutoFillSettingsDto>) => {
+    setSaving(true); setError(null);
+    try {
+      const updated = await apiRequest("PATCH", "/api/admin/content/autofill/settings", patch);
+      const json = (await updated.json()) as ContentAutoFillSettingsDto;
+      setDraft(json);
+      setSavedAt(Date.now());
+      void qc.invalidateQueries({ queryKey: ["/api/admin/content/autofill/settings"] });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (settingsQ.isLoading || !draft) {
+    return (
+      <Card title="Auto-fyll AI-kø" subtitle="SEO-radar + cluster-gap → AI-genereringskø" className="col-span-12">
+        <div className="text-[12px] text-slate-500">Laster …</div>
+      </Card>
+    );
+  }
+  if (settingsQ.error) {
+    return (
+      <Card title="Auto-fyll AI-kø" subtitle="SEO-radar + cluster-gap → AI-genereringskø" className="col-span-12">
+        <div className="text-[12px] text-red-600">Kunne ikke laste innstillinger</div>
+      </Card>
+    );
+  }
+
+  const sources = draft.sourcesEnabled || {};
+
+  return (
+    <Card
+      title="Auto-fyll AI-kø"
+      subtitle="Holder AI-genereringskøen full ved å trekke neste emner fra SEO-radar, cluster-gap og sesong-radar"
+      className="col-span-12"
+      action={
+        <div className="flex items-center gap-2">
+          {todayQ.data && (
+            <span className="text-[11px] text-slate-500" data-testid="text-autofill-today-count">
+              Auto-fylt i dag: <span className="font-semibold text-slate-700">{todayQ.data.count}</span>
+            </span>
+          )}
+          {savedAt && <span className="text-[11px] text-emerald-600">Lagret</span>}
+        </div>
+      }
+    >
+      <div className="grid grid-cols-12 gap-4">
+        {draft.budget && !draft.budget.ok && (
+          <div
+            className="col-span-12 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800"
+            data-testid="warn-autofill-budget-exhausted"
+          >
+            <strong>Auto-fyll deaktivert:</strong> Månedsbudsjett brukt opp ({draft.budget.spentNok.toLocaleString("nb-NO")} / {draft.budget.capNok.toLocaleString("nb-NO")} NOK).
+            Auto-fyll-jobben pauses inntil neste måned eller budsjettet økes. Eksisterende kø fortsetter å bli generert.
+          </div>
+        )}
+        {draft.budget && draft.budget.ok && draft.budget.remainingNok < draft.budget.capNok * 0.1 && (
+          <div
+            className="col-span-12 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-[12px] text-amber-700"
+            data-testid="warn-autofill-budget-low"
+          >
+            Budsjett snart oppbrukt: kun {draft.budget.remainingNok.toLocaleString("nb-NO")} NOK igjen av {draft.budget.capNok.toLocaleString("nb-NO")} NOK.
+          </div>
+        )}
+        {/* Master-bryter */}
+        <div className="col-span-12 flex items-center justify-between rounded-lg border border-slate-200 p-3">
+          <div>
+            <div className="text-sm font-semibold text-slate-800">Master-bryter</div>
+            <div className="text-[12px] text-slate-500">Skru av for å pause all auto-fyll. Eksisterende kø fortsetter å bli generert.</div>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => save({ enabled: !draft.enabled })}
+            className={`text-[11px] px-3 py-1.5 rounded-md border ${draft.enabled ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200"}`}
+            data-testid="btn-autofill-toggle"
+          >
+            {draft.enabled ? "● PÅ" : "○ AV"}
+          </button>
+        </div>
+
+        {/* Tall-konfig */}
+        <div className="col-span-4">
+          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-threshold">Terskel (kø + utkast)</label>
+          <input
+            id="autofill-threshold"
+            type="number" min={1} max={50}
+            value={draft.threshold}
+            onChange={(e) => setDraft({ ...draft, threshold: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })}
+            onBlur={() => settingsQ.data && draft.threshold !== settingsQ.data.threshold && save({ threshold: draft.threshold })}
+            className="mt-1 w-full text-sm border border-slate-200 rounded-md px-2 py-1.5"
+            data-testid="input-autofill-threshold"
+          />
+          <div className="text-[11px] text-slate-400 mt-1">Kjør auto-fyll når kø + utkast &lt; terskel.</div>
+        </div>
+        <div className="col-span-4">
+          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-daily-cap">Daglig cap</label>
+          <input
+            id="autofill-daily-cap"
+            type="number" min={1} max={50}
+            value={draft.dailyCap}
+            onChange={(e) => setDraft({ ...draft, dailyCap: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })}
+            onBlur={() => settingsQ.data && draft.dailyCap !== settingsQ.data.dailyCap && save({ dailyCap: draft.dailyCap })}
+            className="mt-1 w-full text-sm border border-slate-200 rounded-md px-2 py-1.5"
+            data-testid="input-autofill-daily-cap"
+          />
+          <div className="text-[11px] text-slate-400 mt-1">Maks antall auto-fylte emner per dag.</div>
+        </div>
+        <div className="col-span-4">
+          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-budget">Månedsbudsjett (NOK)</label>
+          <input
+            id="autofill-budget"
+            type="number" min={0} max={1_000_000} step={100}
+            value={draft.monthlyBudgetNok}
+            onChange={(e) => setDraft({ ...draft, monthlyBudgetNok: Math.max(0, Math.min(1_000_000, Number(e.target.value) || 0)) })}
+            onBlur={() => settingsQ.data && draft.monthlyBudgetNok !== settingsQ.data.monthlyBudgetNok && save({ monthlyBudgetNok: draft.monthlyBudgetNok })}
+            className="mt-1 w-full text-sm border border-slate-200 rounded-md px-2 py-1.5"
+            data-testid="input-autofill-budget"
+          />
+          <div className="text-[11px] text-slate-400 mt-1">Auto-fyll stopper når månedsforbruk når denne grensen.</div>
+        </div>
+
+        {/* Kilder */}
+        <div className="col-span-12">
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Aktive kilder</div>
+          <div className="grid grid-cols-3 gap-2">
+            {([
+              { key: "seoGap", label: "SEO-radar (tema-hull)", desc: "Kategorier med svak dekning eller lav trafikk" },
+              { key: "clusterGap", label: "Cluster-gap", desc: "Pillar-klynger som mangler spokes (<3)" },
+              { key: "seasonal", label: "Sesong-radar", desc: "Friske ubrukte godkjente nøkkelord" },
+            ] as const).map((opt) => {
+              const on = (sources as Record<string, boolean | undefined>)[opt.key] !== false;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => save({ sourcesEnabled: { ...sources, [opt.key]: !on } })}
+                  className={`text-left rounded-lg border p-3 transition disabled:opacity-50 ${on ? "border-cyan-400 bg-cyan-50" : "border-slate-200 bg-white"}`}
+                  data-testid={`btn-autofill-source-${opt.key}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="text-sm font-semibold text-slate-800">{opt.label}</div>
+                    <StatusPill tone={on ? "ok" : "neutral"}>{on ? "Aktiv" : "Av"}</StatusPill>
+                  </div>
+                  <div className="text-[12px] text-slate-500 mt-1">{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {error && <div className="col-span-12 text-[12px] text-red-600" data-testid="text-autofill-error">{error}</div>}
+      </div>
     </Card>
   );
 }
@@ -295,6 +472,10 @@ export default function Innstillinger() {
 
       <div className="grid grid-cols-12 gap-4">
         <PlatformModeBryter />
+      </div>
+
+      <div className="grid grid-cols-12 gap-4">
+        <AutoFyllAiKoCard />
       </div>
 
       <div className="grid grid-cols-12 gap-4">

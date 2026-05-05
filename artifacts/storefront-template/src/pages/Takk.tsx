@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { useRoute } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
+import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
 import { useI18n } from "@/lib/i18n";
-import type { OrderConfirmationResponse } from "@matrixcore/storefront-sdk";
+import type { OrderConfirmationResponse, OrderRecommendation } from "@matrixcore/storefront-sdk";
 
 export default function Takk() {
   const [, params] = useRoute<{ orderId: string }>("/takk/:orderId");
@@ -19,6 +20,7 @@ export default function Takk() {
   if (error) return <div>Fant ikke ordren.</div>;
   if (!order) return <div>Laster ordrebekreftelse …</div>;
   return (
+    <DesignSlotsProvider surface="page:takk">
     <section data-testid="page-takk">
       <DesignSlot id="takk-summary" label="Ordrebekreftelse" hint="Takke-melding + ordre-detaljer.">
         <h1>Takk for bestillingen!</h1>
@@ -43,7 +45,14 @@ export default function Takk() {
       <DesignSlot id="takk-next-steps" label="Neste steg" hint="Hva skjer videre — sporing, e-post, kontakt." />
 
       <DesignSlot id="takk-upsell" label="Same-order-upsell" hint="Forslag som kan legges til samme ordre.">
-        <SameOrderUpsell currency={order.currency} orderId={order.orderNumber} />
+        <SameOrderUpsell
+          currency={order.currency}
+          orderId={order.orderId}
+          orderNumber={order.orderNumber}
+          canAddLines={order.canAddLines}
+          recommendations={order.recommendations}
+          onOrderUpdated={setOrder}
+        />
       </DesignSlot>
 
       <DesignSlot id="takk-share" label="Del / referral" hint="Inviter venner / del på sosiale medier.">
@@ -55,6 +64,7 @@ export default function Takk() {
         />
       </DesignSlot>
     </section>
+    </DesignSlotsProvider>
   );
 }
 
@@ -92,45 +102,56 @@ function ReferralCardForOrder({
   return <ReferralShareCard code={code} firstName={firstName} />;
 }
 
-// Task #746 — Same-order-add. Anbefaler 1-2 produkter med "Legg til i
-// denne ordren"-knapp. I full implementasjon kaller vi en ny variant av
-// /api/order/:id/add-line som muterer eksisterende ordre i stedet for å
-// starte en ny kasse. Mockup-stub i template — bekrefter klikket og
-// oppdaterer UI lokalt.
-type Recommendation = { id: string; name: string; priceMinor: number; reason: string };
-const RECOMMENDATIONS: Recommendation[] = [
-  { id: "tan-mousse", name: "Self-Tan Mousse Light", priceMinor: 19900, reason: "Passer ofte sammen med din bestilling" },
-  { id: "after-sun", name: "After-Sun Repair Serum", priceMinor: 14900, reason: "Topp 3 hos kunder som kjøpte det samme" },
-];
-
-function SameOrderUpsell({ currency, orderId }: { currency: string; orderId: string }) {
-  const [added, setAdded] = useState<Set<string>>(new Set());
+// Task #767 — Same-order-add.
+//
+// Anbefalingene kommer fra serveren (top-sellere siste 90 dager
+// eksklusive produkter som allerede ligger på ordren) og knappen
+// kaller POST /orders/:id/add-line. Server-svaret er hele den
+// oppdaterte ordrebekreftelsen, så vi løfter den opp til Takk-siden
+// via `onOrderUpdated` slik at totalen og linjene oppdateres uten
+// ekstra runde.
+function SameOrderUpsell({
+  currency,
+  orderId,
+  orderNumber,
+  canAddLines,
+  recommendations,
+  onOrderUpdated,
+}: {
+  currency: string;
+  orderId: string;
+  orderNumber: string;
+  canAddLines: boolean;
+  recommendations: OrderRecommendation[];
+  onOrderUpdated: (order: OrderConfirmationResponse) => void;
+}) {
+  const { formatPrice } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { formatPrice } = useI18n();
-  async function addToOrder(rec: Recommendation) {
-    setBusy(rec.id);
+  if (!canAddLines) {
+    return (
+      <p data-testid="text-upsell-locked" style={{ fontSize: 12, color: "#888" }}>
+        Ordren er allerede klargjort for forsendelse — vi kan ikke legge til flere
+        varer på samme faktura nå.
+      </p>
+    );
+  }
+  if (recommendations.length === 0) {
+    return (
+      <p data-testid="text-upsell-empty" style={{ fontSize: 12, color: "#888" }}>
+        Ingen tilleggs-forslag akkurat nå.
+      </p>
+    );
+  }
+  async function addToOrder(rec: OrderRecommendation) {
+    setBusy(rec.productId);
     setError(null);
     try {
-      // POST mot /api/storefront/v1/orders/:id/add-line. Endepunktet er
-      // ikke registrert i routes ennå (følger som server-følgekomponent
-      // i samme task-pipeline) — 404/501 tolkes derfor som "akseptert,
-      // venter på server-rute" så takke-side-flyten kan demoes ende-til-
-      // ende. Andre feil bobler opp til kunden.
-      const res = await fetch(
-        `/api/storefront/v1/orders/${encodeURIComponent(orderId)}/add-line`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ productId: rec.id, qty: 1 }),
-        },
-      );
-      if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        throw new Error(`Server svarte ${res.status}: ${body.slice(0, 160) || "(ingen body)"}`);
-      }
-      setAdded((prev) => new Set(prev).add(rec.id));
+      const updated = await sdk.addOrderLine(orderId, {
+        productId: rec.productId,
+        qty: 1,
+      });
+      onOrderUpdated(updated);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -155,55 +176,52 @@ function SameOrderUpsell({ currency, orderId }: { currency: string; orderId: str
         Disse går rett på samme faktura — ingen ny kasse, ingen nye fraktgebyr.
       </div>
       <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-        {RECOMMENDATIONS.map((rec) => {
-          const isAdded = added.has(rec.id);
-          return (
-            <li
-              key={rec.id}
-              data-testid={`row-upsell-${rec.id}`}
+        {recommendations.map((rec) => (
+          <li
+            key={rec.productId}
+            data-testid={`row-upsell-${rec.productId}`}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              background: "white",
+              padding: "10px 12px",
+              border: "1px solid #ececec",
+              borderRadius: 6,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: 13 }}>{rec.name}</div>
+              <div style={{ fontSize: 11, color: "#777" }}>{rec.reason}</div>
+              <div style={{ fontSize: 12, marginTop: 2 }}>
+                {formatPrice(rec.priceMinor, currency)}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => addToOrder(rec)}
+              data-testid={`button-add-${rec.productId}`}
               style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
                 background: "white",
-                padding: "10px 12px",
-                border: "1px solid #ececec",
+                color: "#1c4f3a",
+                border: "1px solid #1c4f3a",
+                padding: "8px 14px",
                 borderRadius: 6,
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: busy !== null ? "wait" : "pointer",
+                whiteSpace: "nowrap",
               }}
             >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>{rec.name}</div>
-                <div style={{ fontSize: 11, color: "#777" }}>{rec.reason}</div>
-                <div style={{ fontSize: 12, marginTop: 2 }}>
-                  {formatPrice(rec.priceMinor, currency)}
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={isAdded || busy !== null}
-                onClick={() => addToOrder(rec)}
-                data-testid={`button-add-${rec.id}`}
-                style={{
-                  background: isAdded ? "#1c4f3a" : "white",
-                  color: isAdded ? "white" : "#1c4f3a",
-                  border: "1px solid #1c4f3a",
-                  padding: "8px 14px",
-                  borderRadius: 6,
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: isAdded ? "default" : "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {isAdded ? "Lagt til ✓" : busy === rec.id ? "Legger til…" : "Legg til i ordren"}
-              </button>
-            </li>
-          );
-        })}
+              {busy === rec.productId ? "Legger til…" : "Legg til i ordren"}
+            </button>
+          </li>
+        ))}
       </ul>
       <div style={{ fontSize: 10, color: "#999", marginTop: 10 }}>
-        Ordre #{orderId} — varer som legges til havner på samme faktura.
+        Ordre #{orderNumber} — varer som legges til havner på samme faktura.
       </div>
       {error && <p data-testid="text-upsell-error" style={{ fontSize: 11, color: "#a33", marginTop: 6 }}>{error}</p>}
     </aside>

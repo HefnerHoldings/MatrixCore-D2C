@@ -48,6 +48,8 @@ import {
   frontConversionConfig,
   frontFeatureFlags,
   frontFeatureFlagEvents,
+  products as productsTable,
+  productInventory,
 } from "@shared/schema";
 import { registerStorefrontV1Routes } from "./storefront-v1";
 import { registerOrderRoutes } from "./orders";
@@ -368,6 +370,184 @@ describe("Task #567 — storefront-v1 mot ekte Postgres", { skip: SKIP }, () => 
     assert.equal(row.rating, 5);
     assert.equal(row.title, "Helt topp");
     assert.equal(row.content, "Beste produkt jeg har prøvd!");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task #1128 — POST /orders/:id/add-line ende-til-ende mot ekte Postgres.
+// ---------------------------------------------------------------------------
+//
+// Dekker samme-ordre-add-flyten som ble lagt til i Task #767:
+//   1. Happy path: en ny order_items-rad skrives, orders.order_value
+//      re-aggregeres, og responsen er en gyldig OrderConfirmationResponse
+//      med den nye linja inkludert og oppdatert totalMinor.
+//   2. order_locked: ordren ligger i en status som ikke er kunde-
+//      redigerbar (cancelled/shipped) → 409 + error="order_locked", og
+//      ingen nye order_items-rader skrives.
+//   3. product_not_found: productId finnes ikke i katalogen → 404 +
+//      error="product_not_found", og ingen nye order_items-rader skrives.
+
+describe("Task #1128 — POST /orders/:id/add-line mot ekte Postgres", { skip: SKIP }, () => {
+  const orderIdsToClean: string[] = [];
+  const productIdsToClean: string[] = [];
+  const inventoryIdsToClean: string[] = [];
+
+  // Seed product+inventory før tester slik at add-line har noe å snappe.
+  let seededProductId: string | null = null;
+  const seededProductSlug = `addline-test-${RUN_ID}`;
+  const seededSku = `ADDLINE-${RUN_ID}`;
+  const SEED_PRICE_ORE = 19900; // 199 kr
+
+  before(async () => {
+    const [p] = await db.insert(productsTable).values({
+      name: "Add-line E2E-produkt",
+      slug: seededProductSlug,
+      status: "active",
+    }).returning({ id: productsTable.id });
+    seededProductId = p!.id;
+    productIdsToClean.push(p!.id);
+    const [inv] = await db.insert(productInventory).values({
+      sku: seededSku,
+      productId: p!.id,
+      productName: "Add-line E2E-produkt",
+      stockQuantity: 100,
+      priceOre: SEED_PRICE_ORE,
+    }).returning({ id: productInventory.id });
+    inventoryIdsToClean.push(inv!.id);
+  });
+
+  after(async () => {
+    if (inventoryIdsToClean.length > 0) {
+      try { await db.delete(productInventory).where(inArray(productInventory.id, inventoryIdsToClean)); } catch { /* */ }
+    }
+    if (productIdsToClean.length > 0) {
+      try { await db.delete(productsTable).where(inArray(productsTable.id, productIdsToClean)); } catch { /* */ }
+    }
+  });
+
+  afterEach(async () => {
+    if (orderIdsToClean.length > 0) {
+      try { await db.delete(orderItems).where(inArray(orderItems.orderId, orderIdsToClean)); } catch { /* */ }
+      try { await db.delete(orders).where(inArray(orders.id, orderIdsToClean)); } catch { /* */ }
+      orderIdsToClean.length = 0;
+    }
+  });
+
+  // Lag en ordre direkte via INSERT — vi trenger ikke gå gjennom hele
+  // checkout-stien for disse testene, og det holder rate-limit-en i
+  // /api/order/create unna.
+  async function seedOrder(opts: { status: string; orderValue: number }): Promise<string> {
+    const [row] = await db.insert(orders).values({
+      firstName: "AddLine",
+      lastName: "Tester",
+      email: nextEmail("addline"),
+      phone: nextPhone(),
+      address: "Testveien 1",
+      zipCode: "0150",
+      city: "Oslo",
+      orderValue: opts.orderValue,
+      status: opts.status,
+    }).returning({ id: orders.id });
+    orderIdsToClean.push(row!.id);
+    // Seed én eksisterende linje slik at re-aggregering har noe å bygge på.
+    await db.insert(orderItems).values({
+      orderId: row!.id,
+      productId: null,
+      productName: "Original linje",
+      productSlug: null,
+      sku: null,
+      quantity: 1,
+      unitPrice: opts.orderValue,
+    });
+    return row!.id;
+  }
+
+  it("happy path: skriver order_items-rad, refresher orderValue og returnerer oppdatert payload", async () => {
+    assert.ok(seededProductId, "Produkt skulle vært seedet i before()");
+    const app = makeApp();
+    const orderId = await seedOrder({ status: "pending", orderValue: 228 });
+
+    const res = await request(app, "POST", `${STOREFRONT_API_BASE}/orders/${orderId}/add-line`, {
+      productId: seededProductId,
+      qty: 2,
+    });
+    assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
+
+    const body = res.body as {
+      orderId: string;
+      totalMinor: number;
+      currency: string;
+      lines: Array<{ name: string; qty: number; unitPriceMinor: number }>;
+      canAddLines: boolean;
+    };
+    assert.equal(body.orderId, orderId);
+    assert.equal(body.currency, "NOK");
+    assert.equal(body.canAddLines, true, "pending-ordre skal fortsatt kunne motta linjer");
+
+    // Den nye linja skal være med i payloaden, med snapshot-pris og navn.
+    const newLine = body.lines.find((l) => l.name === "Add-line E2E-produkt");
+    assert.ok(newLine, "den nye linja skulle vært inkludert i payloaden");
+    assert.equal(newLine!.qty, 2);
+    // Server snapshotter pris i hele kroner og rapporterer i øre. 19900 øre
+    // = 199 kr → 19900 øre tilbake (19900 / 100 → 199 → *100 → 19900).
+    assert.equal(newLine!.unitPriceMinor, 19900);
+
+    // Re-aggregert total = original (228 kr) + 2 × 199 kr = 626 kr.
+    const expectedTotalKr = 228 + 2 * 199;
+    assert.equal(body.totalMinor, expectedTotalKr * 100);
+
+    // Bekreft DB-skriving direkte: én ny order_items-rad + oppdatert
+    // orders.order_value.
+    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+    assert.equal(items.length, 2, "skulle nå ha original linje + den nye");
+    const persisted = items.find((it) => it.productId === seededProductId);
+    assert.ok(persisted, "den nye linja skulle vært skrevet med riktig productId");
+    assert.equal(persisted!.quantity, 2);
+    assert.equal(persisted!.unitPrice, 199);
+    assert.equal(persisted!.sku, seededSku);
+
+    const [orderRow] = await db.select().from(orders).where(eq(orders.id, orderId));
+    assert.equal(orderRow.orderValue, expectedTotalKr, "orders.order_value skulle vært re-aggregert");
+  });
+
+  it("returnerer 409 order_locked når ordren er kansellert/sendt og skriver ingen ny linje", async () => {
+    assert.ok(seededProductId);
+    const app = makeApp();
+
+    for (const lockedStatus of ["cancelled", "shipped"]) {
+      const orderId = await seedOrder({ status: lockedStatus, orderValue: 228 });
+      const res = await request(app, "POST", `${STOREFRONT_API_BASE}/orders/${orderId}/add-line`, {
+        productId: seededProductId,
+        qty: 1,
+      });
+      assert.equal(res.status, 409, `status=${lockedStatus}: forventet 409, fikk ${res.status}: ${res.rawBody}`);
+      const body = res.body as { error: string };
+      assert.equal(body.error, "order_locked");
+
+      // Ingen nye linjer skal være skrevet — bare original-linja fra seedOrder.
+      const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+      assert.equal(items.length, 1, `status=${lockedStatus}: ingen ny linje skulle vært skrevet`);
+      const [orderRow] = await db.select().from(orders).where(eq(orders.id, orderId));
+      assert.equal(orderRow.orderValue, 228, `status=${lockedStatus}: orderValue skulle stått urørt`);
+    }
+  });
+
+  it("returnerer 404 product_not_found når productId ikke finnes i katalogen", async () => {
+    const app = makeApp();
+    const orderId = await seedOrder({ status: "pending", orderValue: 228 });
+
+    const res = await request(app, "POST", `${STOREFRONT_API_BASE}/orders/${orderId}/add-line`, {
+      productId: "00000000-0000-0000-0000-000000000000",
+      qty: 1,
+    });
+    assert.equal(res.status, 404, `Forventet 404, fikk ${res.status}: ${res.rawBody}`);
+    const body = res.body as { error: string };
+    assert.equal(body.error, "product_not_found");
+
+    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+    assert.equal(items.length, 1, "ingen ny linje skulle vært skrevet for ukjent produkt");
+    const [orderRow] = await db.select().from(orders).where(eq(orders.id, orderId));
+    assert.equal(orderRow.orderValue, 228, "orderValue skulle stått urørt");
   });
 });
 

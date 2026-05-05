@@ -81,7 +81,7 @@ const bulkRetryQuerySchema = z.object({
 
 export function registerCommunicationLogRoutes(app: Express) {
   app.get("/api/admin/communication-log", requireAdmin, asyncHandler(async (req, res) => {
-    const { channel, type, status, dateFrom, dateTo, search, limit, offset } = req.query;
+    const { channel, type, status, dateFrom, dateTo, search, limit, offset, permanentlyFailed } = req.query;
     const options = {
       channel: channel as string | undefined,
       type: type as string | undefined,
@@ -91,6 +91,9 @@ export function registerCommunicationLogRoutes(app: Express) {
       search: search as string | undefined,
       limit: limit ? parseInt(limit as string, 10) : 50,
       offset: offset ? parseInt(offset as string, 10) : 0,
+      // Task #1146 — Filter "Permanent feilet" — speiler daily-alert-kriteriene
+      // (status='failed' AND retryCount >= MAX_ATTEMPTS).
+      permanentlyFailed: permanentlyFailed === "1" || permanentlyFailed === "true",
     };
 
     const [logs, total] = await Promise.all([
@@ -229,6 +232,34 @@ export function registerCommunicationLogRoutes(app: Express) {
       failed,
       errors: errors.slice(0, 20),
     });
+  }));
+
+  // Task #1146 — Manuell re-trigger for "gitt opp"-rader. Til forskjell fra
+  // /retry (som sender direkte via Resend basert på lagret html/text), tar
+  // /requeue raden tilbake i flush-jobbens kø: status=queued, retryCount=0,
+  // nextRetryAt=null. Dette er nødvendig for AI win-back-rader som ikke har
+  // egen html_content lagret — flush-jobben renderer malen og sender på nytt
+  // ved neste kjøring. Krever at raden faktisk er permanent feilet
+  // (status='failed' OG retryCount >= MAX_ATTEMPTS).
+  app.post("/api/admin/communication-log/:id/requeue", requireAdmin, asyncHandler(async (req, res) => {
+    const log = await storage.getCommunicationLogById(req.params.id);
+    if (!log) {
+      res.status(404).json({ error: "Logg-rad ikke funnet" });
+      return;
+    }
+    if (log.status !== "failed" || (log.retryCount ?? 0) < 3) {
+      res.status(400).json({
+        error: `Kan kun re-trigge rader som er permanent feilet (status='failed' og retryCount >= 3). Status='${log.status}', retryCount=${log.retryCount ?? 0}`,
+      });
+      return;
+    }
+    const updated = await storage.requeueFinalFailedCommunicationLog(log.id);
+    if (!updated) {
+      res.status(500).json({ error: "Klarte ikke re-trigge raden" });
+      return;
+    }
+    logger.info(TAG, "manual requeue of final-failed row", { id: updated.id, type: updated.type });
+    res.json({ ok: true, status: updated.status, retryCount: updated.retryCount });
   }));
 
   app.get("/api/admin/communication-log/:id", requireAdmin, asyncHandler(async (req, res) => {

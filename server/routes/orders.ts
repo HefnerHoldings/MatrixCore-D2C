@@ -75,6 +75,16 @@ export function registerOrderRoutes(app: Express) {
         const bodyToken = typeof req.body?.lookupToken === "string" ? req.body.lookupToken.trim() : "";
         const token = headerToken || bodyToken;
         if (!token) {
+          // Task #797 — logg manglende lookup-token slik at gjentatte
+          // forsøk uten token blir synlige.
+          void import("../admin-audit").then(({ logAdminAccess }) =>
+            logAdminAccess(req, {
+              outcome: "denied",
+              reason: "lookup_token_missing",
+              endpoint: "/api/order/lookup",
+              resourceType: "order_lookup",
+            }),
+          );
           return res.status(401).json({ error: "Token mangler" });
         }
         const verified = verifyLookupToken(token, { purpose: "order-lookup" });
@@ -83,6 +93,15 @@ export function registerOrderRoutes(app: Express) {
             reason: verified.reason,
             ip: (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip,
           });
+          void import("../admin-audit").then(({ logAdminAccess }) =>
+            logAdminAccess(req, {
+              outcome: "denied",
+              reason: "lookup_token_invalid",
+              endpoint: "/api/order/lookup",
+              resourceType: "order_lookup",
+              details: { tokenReason: verified.reason },
+            }),
+          );
           return res.status(401).json({ error: "Token er ugyldig eller utløpt" });
         }
         consumeLookupToken(token);
@@ -603,6 +622,18 @@ export function registerOrderRoutes(app: Express) {
           logger.warn("AbandonedCart", "Recovery uten gyldig e-post-binding", {
             ip: (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip,
           });
+          // Task #797 — logg ugyldig abandoned-cart-binding for å oppdage
+          // gjettings-/scraping-forsøk på recovery-tokens.
+          void import("../admin-audit").then(({ logAdminAccess }) =>
+            logAdminAccess(req, {
+              outcome: "denied",
+              reason: "abandoned_cart_binding_invalid",
+              endpoint: "/api/abandoned-cart/recover",
+              resourceType: "abandoned_cart",
+              resourceId: cart.id,
+              details: { hasProvidedHash: !!providedHash },
+            }),
+          );
           return res.status(401).json({ error: "Mangler eller ugyldig binding" });
         }
       }

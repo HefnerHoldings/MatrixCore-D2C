@@ -8,6 +8,7 @@ import {
 } from "@matrixcore/storefront-sdk";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
+import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { useBundles } from "@/hooks/useBundles";
 import { useTracking } from "@/hooks/useTracking";
@@ -411,6 +412,7 @@ export default function Checkout() {
     caps?.disabledMessages?.subscriptions?.trim() || undefined;
 
   return (
+    <DesignSlotsProvider surface="page:checkout">
     <section data-testid="page-checkout">
       <h1 data-testid="text-checkout-title">{t("checkout.title")}</h1>
       {subscriptionsBlocked && (
@@ -734,6 +736,7 @@ export default function Checkout() {
         </p>
       </DesignSlot>
     </section>
+    </DesignSlotsProvider>
   );
 }
 

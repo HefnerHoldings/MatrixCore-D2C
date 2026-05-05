@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -284,7 +285,8 @@ export function useActivityStream(limit = 20) {
   return useQuery<ActivityEvent[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ActivityEvent[]>(url),
-    refetchInterval: 15000,
+    // SSE-first: slå av intervall-polling når dashboard-stream er åpen.
+    refetchInterval: () => (isDashboardLiveConnected() ? false : 15000),
   });
 }
 
@@ -364,7 +366,9 @@ export function useDailySnapshot(days = 7, endDate?: string) {
   return useQuery<DailySnapshot>({
     queryKey: [url],
     queryFn: () => fetchJson<DailySnapshot>(url),
-    refetchInterval: 30000,
+    // SSE-first: dashboard-stream invaliderer denne aktivt; polling er
+    // kun fall-back når SSE er nede.
+    refetchInterval: () => (isDashboardLiveConnected() ? false : 30000),
   });
 }
 
@@ -461,6 +465,186 @@ export function useContentStats() {
   return useQuery<ContentStats>({
     queryKey: ["/api/admin/content/stats"],
     queryFn: () => fetchJson<ContentStats>("/api/admin/content/stats"),
+    refetchInterval: 30_000,
+  });
+}
+
+// --- Innholds-studio co-pilot (Task #1136) ---
+export interface EditorialBrief {
+  date: string;
+  headline: string;
+  bullets: string[];
+  recommendedAction: { label: string; href: string } | null;
+  generatedAt: string;
+}
+
+export function useEditorialBrief() {
+  return useQuery<EditorialBrief>({
+    queryKey: ["/api/admin/content/editorial-brief"],
+    queryFn: () => fetchJson<EditorialBrief>("/api/admin/content/editorial-brief"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface AiActivityItem {
+  id: string;
+  type: string;
+  title: string;
+  consequenceText: string;
+  executedAt: string | null;
+  revertedAt: string | null;
+  status: string;
+  reversalToken: string | null;
+  revertable: boolean;
+  revertWindowRemainingMs: number;
+}
+
+export interface AiActivityResponse {
+  items: AiActivityItem[];
+  revertWindowMs: number;
+}
+
+export function useContentAiActivity() {
+  return useQuery<AiActivityResponse>({
+    queryKey: ["/api/admin/content/ai-activity"],
+    queryFn: () => fetchJson<AiActivityResponse>("/api/admin/content/ai-activity"),
+    refetchInterval: 60_000,
+  });
+}
+
+export interface TopicGap {
+  categoryId: string;
+  categoryName: string;
+  categorySlug: string;
+  articleCount: number;
+  views30d: number;
+  suggestedKeyword: string | null;
+}
+
+export function useContentTopicGaps() {
+  return useQuery<{ gaps: TopicGap[] }>({
+    queryKey: ["/api/admin/content/topic-gaps"],
+    queryFn: () => fetchJson<{ gaps: TopicGap[] }>("/api/admin/content/topic-gaps"),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export interface AiQueueAnomaly {
+  anomaly: boolean;
+  oldestAgeMinutes: number;
+  oldestSince: string | null;
+}
+
+export function useContentAiQueueAnomaly() {
+  return useQuery<AiQueueAnomaly>({
+    queryKey: ["/api/admin/content/ai-queue-anomaly"],
+    queryFn: () => fetchJson<AiQueueAnomaly>("/api/admin/content/ai-queue-anomaly"),
+    refetchInterval: 60_000,
+  });
+}
+
+export interface JobStatus {
+  name: string;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  lastResult: string | null;
+  lastError: string | null;
+  ageMinutes: number | null;
+}
+
+export function useContentJobStatus() {
+  return useQuery<{ jobs: JobStatus[] }>({
+    queryKey: ["/api/admin/content/job-status"],
+    queryFn: () => fetchJson<{ jobs: JobStatus[] }>("/api/admin/content/job-status"),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #1139 — «Neste 24t»-tidslinje på Innholds-flyt.
+export type ContentUpcomingRisk = "missing_hero" | "missing_sources" | "missing_factcheck";
+
+export interface ContentUpcomingItem {
+  id: string;
+  type: "scheduled" | "ai_queue_eta" | "autofill_planned";
+  title: string;
+  eta: string;
+  articleId: string | null;
+  planItemId: string | null;
+  slug: string | null;
+  risks: ContentUpcomingRisk[];
+}
+
+export interface ContentUpcomingResponse {
+  windowHours: number;
+  now: string;
+  horizon: string;
+  items: ContentUpcomingItem[];
+}
+
+export function useContentUpcoming(hours: number = 24) {
+  const url = `/api/admin/content/upcoming?hours=${hours}`;
+  return useQuery<ContentUpcomingResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ContentUpcomingResponse>(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #1138 — Auto-fyll AI-kø fra SEO-radar og cluster-gap.
+export interface ContentAutoFillSettingsDto {
+  id: string;
+  enabled: boolean;
+  threshold: number;
+  dailyCap: number;
+  monthlyBudgetNok: number;
+  sourcesEnabled: { seoGap?: boolean; clusterGap?: boolean; seasonal?: boolean };
+  updatedAt: string;
+  budget?: { ok: boolean; spentNok: number; capNok: number; remainingNok: number };
+}
+
+export interface ContentAutoFillRecentEntryDto {
+  source: string;
+  topic: string;
+  reason: string;
+}
+
+export function useContentAutoFillSettings() {
+  return useQuery<ContentAutoFillSettingsDto>({
+    queryKey: ["/api/admin/content/autofill/settings"],
+    queryFn: () => fetchJson<ContentAutoFillSettingsDto>("/api/admin/content/autofill/settings"),
+  });
+}
+
+export interface ContentAutoFillTodayItem {
+  id: string;
+  source: string;
+  topic: string;
+  planItemId: string | null;
+  articleId: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export function useContentAutoFillToday() {
+  return useQuery<{ count: number; items: ContentAutoFillTodayItem[] }>({
+    queryKey: ["/api/admin/content/autofill/today"],
+    queryFn: () => fetchJson<{ count: number; items: ContentAutoFillTodayItem[] }>("/api/admin/content/autofill/today"),
+    refetchInterval: 60_000,
+  });
+}
+
+export interface ContentAutoFillRecentDto {
+  planItemIds: string[];
+  articleIds: string[];
+  byPlanItemId: Record<string, ContentAutoFillRecentEntryDto>;
+  byArticleId: Record<string, ContentAutoFillRecentEntryDto>;
+}
+
+export function useContentAutoFillRecent() {
+  return useQuery<ContentAutoFillRecentDto>({
+    queryKey: ["/api/admin/content/autofill/recent"],
+    queryFn: () => fetchJson<ContentAutoFillRecentDto>("/api/admin/content/autofill/recent"),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -1297,8 +1481,39 @@ export interface AuditLogFilters {
   adminUser?: string;
   startDate?: string;
   endDate?: string;
+  aiSuggested?: boolean;
   limit?: number;
   offset?: number;
+}
+
+export interface AdminAccessEvent {
+  id: string;
+  userId: string | null;
+  username: string | null;
+  role: string | null;
+  frontId: string | null;
+  ipAddress: string | null;
+  method: string | null;
+  endpoint: string;
+  resourceType: string | null;
+  resourceId: string | null;
+  outcome: "allowed" | "denied";
+  reason: string;
+  details: Record<string, unknown> | null;
+  createdAt: string | null;
+}
+
+export interface AdminAccessLogResponse {
+  events: AdminAccessEvent[];
+  total: number;
+}
+
+export function useAdminAccessLog(limit = 200) {
+  const url = `/api/admin/admin-access-log?limit=${limit}`;
+  return useQuery<AdminAccessLogResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdminAccessLogResponse>(url),
+  });
 }
 
 export function useAuditLogs(filters: AuditLogFilters = {}) {
@@ -1308,6 +1523,7 @@ export function useAuditLogs(filters: AuditLogFilters = {}) {
   if (filters.adminUser) params.set("adminUser", filters.adminUser);
   if (filters.startDate) params.set("startDate", filters.startDate);
   if (filters.endDate) params.set("endDate", filters.endDate);
+  if (filters.aiSuggested) params.set("aiSuggested", "true");
   if (typeof filters.limit === "number") params.set("limit", String(filters.limit));
   if (typeof filters.offset === "number") params.set("offset", String(filters.offset));
   const qs = params.toString();
@@ -1515,9 +1731,16 @@ export function useGlobalSearchV2(q: string) {
   });
 }
 
+// Task #1135 — per-bruker layout for Nettbutikk-dashbordet.
+export interface NettbutikkLayout {
+  order?: string[];
+  hidden?: string[];
+}
+
 export interface AdminUserPrefs {
   recentRoutes: string[];
   favorites: string[];
+  nettbutikkLayout?: NettbutikkLayout | null;
 }
 
 export function useAdminUserPrefs() {
@@ -1526,6 +1749,234 @@ export function useAdminUserPrefs() {
     queryFn: () => fetchJson<AdminUserPrefs>("/api/admin/user-prefs"),
     staleTime: 30_000,
   });
+}
+
+export async function saveNettbutikkLayout(layout: NettbutikkLayout): Promise<void> {
+  await fetch("/api/admin/user-prefs/nettbutikk-layout", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ layout }),
+  }).catch(() => undefined);
+}
+
+// =====================================================================
+// Task #1135 — Dashboard pulse-hooks (forecast / morning brief / live).
+// =====================================================================
+
+export interface ForecastTodayDto {
+  available: boolean;
+  expectedRevenue: number | null;
+  p10: number | null;
+  p90: number | null;
+  date: string | null;
+  generatedAt: string | null;
+  modelVersion: string | null;
+  confidencePercent: number | null;
+}
+
+export function useForecastToday() {
+  return useQuery<ForecastTodayDto>({
+    queryKey: ["/api/admin/dashboard/forecast-today"],
+    queryFn: () => fetchJson<ForecastTodayDto>("/api/admin/dashboard/forecast-today"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface MorningBriefPriorityDto {
+  label: string;
+  href: string;
+  reason: string;
+}
+export interface MorningBriefDto {
+  date: string;
+  headline: string;
+  bullets: string[];
+  priorities: MorningBriefPriorityDto[];
+  generatedAt: string;
+  cached: boolean;
+}
+
+export function useMorningBrief() {
+  const qc = useQueryClient();
+  const query = useQuery<MorningBriefDto>({
+    queryKey: ["/api/admin/dashboard/morning-brief"],
+    queryFn: () => fetchJson<MorningBriefDto>("/api/admin/dashboard/morning-brief"),
+    staleTime: 30 * 60_000,
+  });
+  const refresh = useMutation({
+    mutationFn: () => fetchJson<MorningBriefDto>("/api/admin/dashboard/morning-brief?force=1"),
+    onSuccess: (data) => {
+      qc.setQueryData(["/api/admin/dashboard/morning-brief"], data);
+    },
+  });
+  return { ...query, refresh };
+}
+
+export interface AiActionTodayDto {
+  id: string;
+  type: string;
+  title: string;
+  consequenceText: string;
+  executedAt: string;
+  executedBy: string | null;
+  reversalToken: string | null;
+  revertableUntil: string | null;
+  status: string;
+}
+
+export function useAiActionsToday() {
+  const qc = useQueryClient();
+  const query = useQuery<{ actions: AiActionTodayDto[]; revertWindowMs: number }>({
+    queryKey: ["/api/admin/dashboard/ai-actions-today"],
+    queryFn: () => fetchJson<{ actions: AiActionTodayDto[]; revertWindowMs: number }>(
+      "/api/admin/dashboard/ai-actions-today",
+    ),
+    refetchInterval: 60_000,
+  });
+  const revert = useMutation({
+    mutationFn: async (input: { id: string; reversalToken: string }) => {
+      const r = await fetch(`/api/admin/ai-copilot/suggestions/${input.id}/revert`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reversalToken: input.reversalToken }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "Revert feilet");
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/dashboard/ai-actions-today"] });
+    },
+  });
+  return { ...query, revert };
+}
+
+export interface AnomalyMetricDto {
+  metric: "revenue" | "orders";
+  actual: number;
+  expected: number;
+  stdev: number;
+  z: number;
+  sampleSize: number;
+  isAnomaly: boolean;
+}
+
+export function useAnomalyBaseline() {
+  return useQuery<{ metrics: AnomalyMetricDto[]; weekday: number }>({
+    queryKey: ["/api/admin/dashboard/anomaly-baseline"],
+    queryFn: () => fetchJson<{ metrics: AnomalyMetricDto[]; weekday: number }>(
+      "/api/admin/dashboard/anomaly-baseline",
+    ),
+    staleTime: 60_000,
+  });
+}
+
+export interface ProactiveInsightDto {
+  id: string;
+  tone: "kritisk" | "advarsel" | "mulighet";
+  label: string;
+  text: string;
+  sub: string;
+  href: string | null;
+}
+
+export function useProactiveInsights() {
+  return useQuery<{ items: ProactiveInsightDto[] }>({
+    queryKey: ["/api/admin/dashboard/proactive-insights"],
+    queryFn: () => fetchJson<{ items: ProactiveInsightDto[] }>(
+      "/api/admin/dashboard/proactive-insights",
+    ),
+    staleTime: 60_000,
+  });
+}
+
+export interface NlActionDto {
+  intent: string;
+  label: string;
+  href: string | null;
+  hint: string;
+}
+
+export async function classifyGlobalSearchNl(query: string): Promise<NlActionDto | null> {
+  const r = await fetch("/api/admin/global-search/nl", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query }),
+  });
+  if (!r.ok) return null;
+  const body = await r.json().catch(() => ({}));
+  return body?.action ?? null;
+}
+
+/**
+ * SSE-puls fra dashbordet. Faller tilbake til polling hvis EventSource
+ * ikke er tilgjengelig eller mister forbindelsen. Kaller `onSnapshot`
+ * når serveren signaliserer endring i dagens tall slik at dashbordet kan
+ * invalidere tilhørende queries.
+ */
+// Task #1135 — modul-singleton som speiler SSE-tilkoblings-status.
+// Brukes av useOrderStats/useDailySnapshot/useActivityStream til å
+// slå AV intervall-polling når SSE-strømmen er åpen ("SSE-first") og
+// slå polling PÅ igjen ved drop. Holder kun én ref-teller siden flere
+// dashboard-visninger kan abonnere samtidig.
+let __liveConnectedRefs = 0;
+export function isDashboardLiveConnected(): boolean {
+  return __liveConnectedRefs > 0;
+}
+
+export function useDashboardLive(onSnapshot: () => void) {
+  const cb = useRef(onSnapshot);
+  cb.current = onSnapshot;
+  useEffect(() => {
+    let stopped = false;
+    let es: EventSource | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let connectedHere = false;
+
+    const markConnected = () => {
+      if (connectedHere) return;
+      connectedHere = true;
+      __liveConnectedRefs += 1;
+    };
+    const markDisconnected = () => {
+      if (!connectedHere) return;
+      connectedHere = false;
+      __liveConnectedRefs = Math.max(0, __liveConnectedRefs - 1);
+    };
+    const startPolling = () => {
+      markDisconnected();
+      if (pollTimer) return;
+      pollTimer = setInterval(() => { if (!stopped) cb.current(); }, 30_000);
+    };
+    const stopPolling = () => {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    };
+
+    if (typeof window !== "undefined" && typeof window.EventSource === "function") {
+      try {
+        es = new EventSource("/api/admin/dashboard/stream", { withCredentials: true });
+        es.addEventListener("open", () => { stopPolling(); markConnected(); });
+        es.addEventListener("snapshot", () => { stopPolling(); markConnected(); if (!stopped) cb.current(); });
+        es.onerror = () => {
+          if (es) { es.close(); es = null; }
+          startPolling();
+        };
+      } catch {
+        startPolling();
+      }
+    } else {
+      startPolling();
+    }
+
+    return () => {
+      stopped = true;
+      markDisconnected();
+      if (es) es.close();
+      stopPolling();
+    };
+  }, []);
 }
 
 export async function recordRecentRoute(route: string): Promise<void> {
@@ -1621,6 +2072,65 @@ export interface SegmentPreviewResponse {
     clv?: number;
   }>;
   sampleRecipient: SegmentPreviewSampleRecipient | null;
+}
+
+// Bygg segment-modal — live evaluering uten å lagre, og lagring av nytt segment.
+export type SegmentRuleClause = { field: string; operator: string; value: string };
+export type SegmentRuleCluster = { mode: "AND" | "OR"; conditions: SegmentRuleClause[] };
+export interface SegmentRulesPayload {
+  clusters: SegmentRuleCluster[];
+  outerMode: "AND" | "OR";
+}
+
+export interface SegmentEvaluateResponse {
+  count: number;
+  preview: Array<{
+    firstName: string | null;
+    lastName: string | null;
+    city: string | null;
+    emailMasked: string | null;
+    orderCount: number;
+    totalRevenue: number;
+    clv: number;
+  }>;
+  aggregate: { aov: number; avgOrders: number; totalRevenue: number };
+}
+
+export function useEvaluateSegment(rules: SegmentRulesPayload, opts?: { enabled?: boolean; previewLimit?: number }) {
+  const enabled = opts?.enabled ?? true;
+  const previewLimit = opts?.previewLimit ?? 5;
+  const key = JSON.stringify({ rules, previewLimit });
+  return useQuery<SegmentEvaluateResponse>({
+    queryKey: ["/api/admin/segments/evaluate", key],
+    queryFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/segments/evaluate", { rules, previewLimit });
+      return res.json();
+    },
+    enabled,
+    placeholderData: (prev) => prev,
+    staleTime: 5_000,
+  });
+}
+
+export function useCreateSegment() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string; name: string }, Error, { name: string; description?: string; rules: SegmentRulesPayload }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments", {
+        name: body.name,
+        description: body.description ?? null,
+        rules: body.rules,
+        isActive: true,
+        segmentType: "custom_audience",
+        platforms: [],
+        syncFrequency: "daily",
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
 }
 
 export function useSegmentPreview(segmentId: string | null | undefined) {
@@ -2473,6 +2983,9 @@ export function useCommunicationLog(opts?: {
   dateTo?: string;
   limit?: number;
   offset?: number;
+  // Task #1146 — Filtrer rader som flush-jobben har gitt opp
+  // (status='failed' AND retryCount >= 3). Speiler daily-alert-kriteriene.
+  permanentlyFailed?: boolean;
 }) {
   const params = new URLSearchParams();
   if (opts?.channel) params.set("channel", opts.channel);
@@ -2483,6 +2996,7 @@ export function useCommunicationLog(opts?: {
   if (opts?.dateTo) params.set("dateTo", opts.dateTo);
   if (opts?.limit) params.set("limit", String(opts.limit));
   if (opts?.offset) params.set("offset", String(opts.offset));
+  if (opts?.permanentlyFailed) params.set("permanentlyFailed", "1");
   const qs = params.toString();
   const url = `/api/admin/communication-log${qs ? `?${qs}` : ""}`;
   return useQuery<CommunicationLogResponse>({
@@ -2642,6 +3156,77 @@ export interface BulkRetryResponse {
   succeeded: number;
   failed: number;
   errors: Array<{ id: string; error: string }>;
+}
+
+// Task #1149 — Inkasso-rader (kind='inkasso_notice') som
+// `processInvoiceRemindersFlush` har gitt opp etter MAX_ATTEMPTS forsøk.
+// Speiler `useCommunicationLog({ permanentlyFailed: true })` for AI win-back,
+// men for lovpålagt §9-varsel-flyten (egen tabell `invoice_reminders`).
+export interface FinalFailedInkassoReminderRow {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  amount: number | null;
+  retryCount: number;
+  dueByLawAt: string | null;
+  createdAt: string | null;
+  flushError: string | null;
+  flushFinalFailedAt: string | null;
+}
+
+export function useFinalFailedInkassoReminders(limit = 100) {
+  const url = `/api/admin/collections/inkasso-final-failed?limit=${limit}`;
+  return useQuery<{ items: FinalFailedInkassoReminderRow[]; total: number }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+export function useRequeueFinalFailedInkasso() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; id: string; retryCount: number }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/collections/inkasso-reminders/${id}/requeue`,
+      );
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/collections/");
+        },
+      });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
+}
+
+// Task #1146 — Manuell re-trigger for "gitt opp"-rader. Kaller /requeue
+// (ikke /retry) — resetter retryCount=0, status=queued — så outbox-flush-
+// jobben plukker raden opp som ny ved neste kjøring.
+export function useRequeueFinalFailedLog() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; status: string; retryCount: number }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest("POST", `/api/admin/communication-log/${id}/requeue`);
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && (
+          k.startsWith("/api/admin/communication-log") ||
+          k.startsWith("/api/admin/email-outbox/stats")
+        );
+      }});
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
 }
 
 export function useBulkRetryEmailOutbox() {
@@ -3170,6 +3755,29 @@ export function usePlatformBilling() {
   });
 }
 
+export interface PlatformUsageItem {
+  key: string;
+  label: string;
+  used: number;
+  quota: number | null;
+  unit: string;
+  source: string;
+}
+
+export interface PlatformUsage {
+  periodStart: string;
+  periodEnd: string;
+  items: PlatformUsageItem[];
+}
+
+export function usePlatformUsage() {
+  return useQuery<PlatformUsage>({
+    queryKey: ["/api/admin/platform-usage"],
+    queryFn: () => fetchJson<PlatformUsage>("/api/admin/platform-usage"),
+    staleTime: 60_000,
+  });
+}
+
 export interface OrderMargin {
   orderId: string | null;
   orderNumber: string | null;
@@ -3277,6 +3885,54 @@ export function useInvalidateSidebarCounts() {
   return () => {
     queryClient.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
   };
+}
+
+// =====================================================================
+// Badge counts + action items (Task #799)
+// =====================================================================
+// Disse to endepunktene returnerer 500 ved DB-feil i stedet for å lyve
+// med tomme tall (server/routes/intelligence.ts:503-531). Sidebaren
+// bruker `isError` herfra til å vise rødt feil-punktum på relaterte
+// nav-items, slik at admin oppdager backend-/DB-problemer i stedet for
+// å se en stille "0".
+
+export interface BadgeCountsResponse {
+  orders: number;
+  fraud: number;
+  customers: number;
+  pendingReviews: number;
+}
+
+export const BADGE_COUNTS_QUERY_KEY = ["/api/admin/badge-counts"] as const;
+
+export function useBadgeCounts() {
+  return useQuery<BadgeCountsResponse>({
+    queryKey: BADGE_COUNTS_QUERY_KEY,
+    queryFn: () => fetchJson<BadgeCountsResponse>("/api/admin/badge-counts"),
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export interface ActionItemsResponse {
+  pendingReviewArticles: Array<{ id: string; title: string | null; slug: string | null; createdAt: string | null; updatedAt: string | null; categoryId: string | null }>;
+  fraudHeldOrders: Array<{ id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; fraudScore: number | null; fraudFlags: string | null; orderValue: number | null; createdAt: string | null }>;
+  pendingContentPlans: Array<{ id: string; month: number; year: number; status: string; totalArticles: number | null; createdAt: string | null }>;
+}
+
+export const ACTION_ITEMS_QUERY_KEY = ["/api/admin/action-items"] as const;
+
+export function useActionItems() {
+  return useQuery<ActionItemsResponse>({
+    queryKey: ACTION_ITEMS_QUERY_KEY,
+    queryFn: () => fetchJson<ActionItemsResponse>("/api/admin/action-items"),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    staleTime: 15_000,
+    retry: 1,
+  });
 }
 
 // =====================================================================

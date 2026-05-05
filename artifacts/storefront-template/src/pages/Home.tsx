@@ -4,6 +4,7 @@ import { sdk } from "@/lib/sdk";
 import { SegmentHero, DEFAULT_HERO_VARIANTS, type SegmentHeroVariants } from "@/components/SegmentHero";
 import { useSegmentHero } from "@/hooks/useSegmentHero";
 import { DesignSlot } from "@/components/DesignSlot";
+import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
 import { useTracking } from "@/hooks/useTracking";
 import type { Theme, ArticleSummary, Product } from "@matrixcore/storefront-sdk";
@@ -98,6 +99,7 @@ export default function Home() {
   const ctaLabel = matchedRule?.ctaOverride?.trim() || null;
 
   return (
+    <DesignSlotsProvider surface="page:home">
     <div>
       <DesignSlot id="hero" label="Hero-banner" hint="Hovedbudskap øverst på siden — segment-aware når det er konfigurert.">
         {heroOverride ? (
@@ -198,5 +200,6 @@ export default function Home() {
 
       <DesignSlot id="footer" label="Footer" hint="Lenker, kontakt-info, sosiale medier." />
     </div>
+    </DesignSlotsProvider>
   );
 }

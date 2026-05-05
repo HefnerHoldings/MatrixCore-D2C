@@ -11,6 +11,7 @@ import {
   useEmailOutboxStats,
   useRetryCommunicationLog,
   useBulkRetryEmailOutbox,
+  useRequeueFinalFailedLog,
   useEmailEngagementByKind,
   type CommunicationLogRow,
 } from "@/hooks/useAdminApi";
@@ -18,12 +19,19 @@ import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.pink;
 
+// Task #1146 — Speiler MAX_ATTEMPTS i server/jobs/retry-policy.ts.
+// Rader med retryCount >= dette regnes som permanent feilet ("gitt opp").
+const MAX_RETRY_ATTEMPTS = 3;
+
 const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "", label: "Alle statuser" },
   { value: "queued", label: "I kø" },
   { value: "sent", label: "Sendt" },
   { value: "bouncing", label: "Bouncer" },
   { value: "failed", label: "Feilet" },
+  // Task #1146 — Spesial-filter: rader som flush-jobben har gitt opp
+  // (status='failed' AND retryCount >= MAX_ATTEMPTS).
+  { value: "permanently_failed", label: "Permanent feilet (gitt opp)" },
 ];
 
 const TYPE_OPTIONS: Array<{ value: string; label: string }> = [
@@ -79,15 +87,22 @@ export default function EpostOutbox() {
 
   const stats = useEmailOutboxStats(statsWindow);
   const engagement = useEmailEngagementByKind("30d");
+  // Task #1146 — Når filteret er "permanently_failed" sender vi
+  // permanentlyFailed=1 til serveren i stedet for status. Serveren
+  // setter da status='failed' AND retryCount >= MAX_ATTEMPTS automatisk.
+  const isPermanentFilter = statusFilter === "permanently_failed";
   const list = useCommunicationLog({
     channel: "email",
-    status: statusFilter || undefined,
+    status: isPermanentFilter ? undefined : (statusFilter || undefined),
+    permanentlyFailed: isPermanentFilter || undefined,
     type: typeFilter || undefined,
     search: search.trim() || undefined,
     limit: 100,
   });
   const retry = useRetryCommunicationLog();
   const bulkRetry = useBulkRetryEmailOutbox();
+  const requeue = useRequeueFinalFailedLog();
+  const [requeueingId, setRequeueingId] = useState<string | null>(null);
 
   const rows: CommunicationLogRow[] = useMemo(() => list.data?.logs ?? [], [list.data]);
   const total = list.data?.total ?? 0;
@@ -100,6 +115,18 @@ export default function EpostOutbox() {
       await retry.mutateAsync({ id: row.id });
     } finally {
       setRetryingId(null);
+    }
+  };
+
+  // Task #1146 — "Prøv igjen"-handling for "gitt opp"-rader. Resetter
+  // retryCount=0 og setter status=queued, slik at outbox-flush-jobben
+  // plukker raden opp som ny ved neste kjøring.
+  const onRequeue = async (row: CommunicationLogRow) => {
+    setRequeueingId(row.id);
+    try {
+      await requeue.mutateAsync({ id: row.id });
+    } finally {
+      setRequeueingId(null);
     }
   };
 
@@ -134,8 +161,11 @@ export default function EpostOutbox() {
           </select>
           <button
             onClick={onBulkRetry}
-            disabled={bulkRetry.isPending}
+            disabled={bulkRetry.isPending || isPermanentFilter}
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+            title={isPermanentFilter
+              ? "Bulk-retry sender via Resend basert på lagret html_content. Permanent-feilede AI-rader mangler det — bruk 'Prøv igjen' per rad i stedet."
+              : undefined}
             data-testid="btn-bulk-retry"
           >
             {bulkRetry.isPending ? "Sender …" : `↻ Bulk-retry ${statusFilter === "bouncing" ? "bouncer" : "feilede"}`}
@@ -314,8 +344,16 @@ export default function EpostOutbox() {
               <tbody>
                 {rows.map((row) => {
                   const s = statusTone(row.status);
-                  const canRetry = row.status === "failed" || row.status === "bouncing";
+                  // Task #1146 — En rad er "permanent feilet" (gitt opp av
+                  // flush-jobben) når status='failed' OG retryCount >= MAX.
+                  // Disse fanges av daglig alert-jobb og trenger manuell
+                  // re-trigger via /requeue (ikke /retry — flush-jobben må
+                  // re-rendre malen, det er ikke lagret html_content).
+                  const retryCount = row.retryCount ?? 0;
+                  const isFinalFailed = row.status === "failed" && retryCount >= MAX_RETRY_ATTEMPTS;
+                  const canRetry = !isFinalFailed && (row.status === "failed" || row.status === "bouncing");
                   const isThisRetrying = retryingId === row.id && retry.isPending;
+                  const isThisRequeueing = requeueingId === row.id && requeue.isPending;
                   return (
                     <tr
                       key={row.id}
@@ -336,10 +374,21 @@ export default function EpostOutbox() {
                       </td>
                       <td className="py-2 pr-3 text-slate-600" data-testid={`text-type-${row.id}`}>{row.type}</td>
                       <td className="py-2 pr-3" data-testid={`status-${row.id}`}>
-                        <StatusPill tone={s.tone}>{s.label}</StatusPill>
+                        <div className="flex flex-col gap-1 items-start">
+                          <StatusPill tone={s.tone}>{s.label}</StatusPill>
+                          {isFinalFailed && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
+                              title={`Gitt opp etter ${retryCount} forsøk — flush-jobben har sluttet å prøve. Bruk "Prøv igjen" for å re-trigge.`}
+                              data-testid={`badge-final-failed-${row.id}`}
+                            >
+                              ⛔ Gitt opp etter {retryCount} forsøk
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2 pr-3 text-right text-slate-700" data-testid={`text-retries-${row.id}`}>
-                        {row.retryCount ?? 0}
+                        {retryCount}
                       </td>
                       <td className="py-2 pr-3 text-slate-500" data-testid={`text-created-${row.id}`}>
                         {fmtDate(row.createdAt)}
@@ -348,14 +397,26 @@ export default function EpostOutbox() {
                         {fmtDate(row.sentAt)}
                       </td>
                       <td className="py-2 pr-3 text-right">
-                        <button
-                          onClick={() => onRetry(row)}
-                          disabled={!canRetry || isThisRetrying}
-                          className={`text-[11px] border border-slate-200 rounded-md px-2 py-1 ${canRetry ? "hover:bg-white" : "opacity-40 cursor-not-allowed"}`}
-                          data-testid={`btn-retry-${row.id}`}
-                        >
-                          {isThisRetrying ? "Sender …" : "↻ Send på nytt"}
-                        </button>
+                        {isFinalFailed ? (
+                          <button
+                            onClick={() => onRequeue(row)}
+                            disabled={isThisRequeueing}
+                            className={`text-[11px] border border-rose-300 text-rose-700 bg-rose-50 rounded-md px-2 py-1 hover:bg-rose-100 disabled:opacity-50`}
+                            title="Resett retryCount og legg raden tilbake i flush-køen"
+                            data-testid={`btn-requeue-${row.id}`}
+                          >
+                            {isThisRequeueing ? "Re-trigger …" : "↻ Prøv igjen"}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => onRetry(row)}
+                            disabled={!canRetry || isThisRetrying}
+                            className={`text-[11px] border border-slate-200 rounded-md px-2 py-1 ${canRetry ? "hover:bg-white" : "opacity-40 cursor-not-allowed"}`}
+                            data-testid={`btn-retry-${row.id}`}
+                          >
+                            {isThisRetrying ? "Sender …" : "↻ Send på nytt"}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

@@ -441,6 +441,18 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
   if (req.session.isAdmin === true && req.session.role === "superadmin") {
     return next();
   }
+  // Task #797 — logg avvist superadmin-forsøk for å fange brute-force/
+  // privilege-escalation-mønstre.
+  void import("./admin-audit").then(({ logAdminAccess }) =>
+    logAdminAccess(req, {
+      outcome: "denied",
+      reason: "superadmin_required",
+      details: {
+        isAdmin: req.session.isAdmin === true,
+        actualRole: req.session.role ?? null,
+      },
+    }),
+  ).catch(() => { /* logger inside helper */ });
   return res.status(403).json({ error: "Kun superadmin har tilgang" });
 }
 

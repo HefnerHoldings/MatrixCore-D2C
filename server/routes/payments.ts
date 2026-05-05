@@ -21,6 +21,7 @@ import { KustomAdapter } from "../services/payments/kustom-adapter";
 import { PaymentProviderError } from "../services/payments/payment-provider";
 import { resolveCheckoutProvider, recordCheckoutSuccess } from "../checkout/checkout-provider-resolver";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
+import { logAdminAccess } from "../admin-audit";
 import { logger } from "../logger";
 import { asyncHandler } from "./shared";
 
@@ -631,6 +632,13 @@ export function registerPaymentRoutes(app: Express): void {
       // ordren/betalingen (eller være global superadmin).
       if (!userCanAccessFront(req, payment.frontId ?? null)) {
         res.status(403).json({ ok: false, error: "front_mismatch" });
+        void logAdminAccess(req, {
+          outcome: "denied",
+          reason: "front_mismatch",
+          resourceType: "payment",
+          resourceId: payment.id,
+          details: { resourceFrontId: payment.frontId ?? null, action: "refund" },
+        });
         return;
       }
       if (payment.status !== "succeeded" && payment.status !== "partially_refunded") {
@@ -758,6 +766,13 @@ export function registerPaymentRoutes(app: Express): void {
       // Task #332: front-isolering på manuell capture.
       if (!userCanAccessFront(req, payment.frontId ?? null)) {
         res.status(403).json({ ok: false, error: "front_mismatch" });
+        void logAdminAccess(req, {
+          outcome: "denied",
+          reason: "front_mismatch",
+          resourceType: "payment",
+          resourceId: payment.id,
+          details: { resourceFrontId: payment.frontId ?? null, action: "capture" },
+        });
         return;
       }
       try {
@@ -794,6 +809,13 @@ export function registerPaymentRoutes(app: Express): void {
       // Task #332: front-isolering på detaljvisning.
       if (!userCanAccessFront(req, row.frontId ?? null)) {
         res.status(403).json({ ok: false, error: "front_mismatch" });
+        void logAdminAccess(req, {
+          outcome: "denied",
+          reason: "front_mismatch",
+          resourceType: "payment",
+          resourceId: row.id,
+          details: { resourceFrontId: row.frontId ?? null, action: "view" },
+        });
         return;
       }
       res.json({ ok: true, payment: row });
@@ -821,6 +843,12 @@ export function registerPaymentRoutes(app: Express): void {
       if (sessionFrontId) {
         if (frontIdQuery && frontIdQuery !== sessionFrontId) {
           res.status(403).json({ ok: false, error: "front_mismatch" });
+          void logAdminAccess(req, {
+            outcome: "denied",
+            reason: "front_mismatch",
+            resourceType: "payment_list",
+            details: { sessionFrontId, requestedFrontId: frontIdQuery },
+          });
           return;
         }
         effectiveFrontId = sessionFrontId;
@@ -1194,6 +1222,22 @@ export function registerPaymentRoutes(app: Express): void {
       return tsAfter && taggedId;
     });
 
+    // Task #797 — webhook-replay er en sensitiv handling som kan trigge
+    // ekte sideeffekter (status-endring, capture). Logg vellykket bruk.
+    void logAdminAccess(req, {
+      outcome: "allowed",
+      reason: "webhook_replay",
+      endpoint: "/api/admin/payments/replay",
+      resourceType: "payment_replay",
+      resourceId: replayTag,
+      details: {
+        provider: providerName,
+        frontId: normFrontId,
+        signatureChecked,
+        eventsWritten: replayRows.length,
+        handlerOk: handlerResult.ok,
+      },
+    });
     res.json({
       ok: true,
       replay: {

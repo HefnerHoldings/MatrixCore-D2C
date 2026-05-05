@@ -50,6 +50,9 @@ export const DEFAULT_ENGINE_POLICIES: Record<string, "always" | "never" | "if_wo
   shipment_out_for_delivery: "always",
   shipment_delivered: "always",
   withdrawal_returned_at_warehouse: "always",
+  // Task #1129 — kunden la til en linje på Takk-siden etter at ordren
+  // var opprettet. Woo har ingen tilsvarende trigger, så vi sender alltid.
+  order_addition: "always",
 };
 
 export interface EmailAttachment {
@@ -84,6 +87,7 @@ export interface SendCustomerEmailArgs {
   frontId?: string | null;
   variables?: Record<string, string>;
   recipientOverride?: string;
+  attachments?: EmailAttachment[];
 }
 
 export interface EmailDispatchResult {
@@ -596,27 +600,89 @@ export async function sendCustomerEmail(args: SendCustomerEmailArgs): Promise<Em
     templateKey: args.kind,
     kind: args.kind,
     relatedCustomerId: args.customerId,
-    metadata: { templateSource: tpl.source },
+    metadata: {
+      templateSource: tpl.source,
+      attachmentCount: (args.attachments ?? []).length,
+    },
   }).returning();
+
+  // Last vedlegg fra object-storage / inline buffer på samme måte som
+  // sendOrderEmail. Brukes blant annet av inkasso-varsel-flushen som
+  // attacher arkiverte faktura-PDF-er på kunder uten orderId.
+  const attachmentPayload: Array<{ filename: string; content: string }> = [];
+  const attachmentBuffers: Array<{ att: EmailAttachment; bytes: Buffer; storedPath: string }> = [];
+  try {
+    for (const att of args.attachments ?? []) {
+      let bytes: Buffer;
+      let storedPath: string;
+      if (att.pdf) {
+        bytes = att.pdf;
+        storedPath = await uploadAttachmentToStorage(bytes, att.filename, args.customerId);
+      } else if (att.pdfPath) {
+        bytes = await loadObjectBuffer(att.pdfPath);
+        storedPath = att.pdfPath;
+      } else {
+        continue;
+      }
+      attachmentBuffers.push({ att, bytes, storedPath });
+      attachmentPayload.push({ filename: att.filename, content: bytes.toString("base64") });
+    }
+  } catch (err: unknown) {
+    await markOutboxFailed(created.id, `attachment_load_failed: ${String(err)}`);
+    return { outboxId: created.id, messageId: null, status: "failed", reason: `attachment_load_failed: ${String(err)}`, attachmentDocumentIds: [] };
+  }
 
   let messageId: string | null = null;
   try {
     const client = new Resend(creds.apiKey);
-    const result = await client.emails.send({ from: fromAddress, to: recipient, subject, html });
+    const result = await client.emails.send({
+      from: fromAddress,
+      to: recipient,
+      subject,
+      html,
+      attachments: attachmentPayload.length > 0 ? attachmentPayload : undefined,
+    });
     messageId = result?.data?.id ?? null;
   } catch (err: unknown) {
     await markOutboxFailed(created.id, String(err));
     return { outboxId: created.id, messageId: null, status: "failed", reason: String(err), attachmentDocumentIds: [] };
   }
 
+  // Persister vedleggs-metadata i customer_documents — samme audit-spor
+  // som ordre-bundne e-poster. Best-effort: en feil her stopper ikke
+  // selve send-bekreftelsen.
+  const documentIds: string[] = [];
+  for (const buf of attachmentBuffers) {
+    try {
+      const docId = await persistAttachmentDocument({
+        attachment: buf.att,
+        frontId: args.frontId ?? null,
+        customerId: args.customerId,
+        relatedOrderId: null,
+        recipientEmail: recipient,
+        emailMessageId: messageId,
+        pdfBytes: buf.bytes,
+        uploadedPath: buf.storedPath,
+      });
+      documentIds.push(docId);
+    } catch (err: unknown) {
+      logger.warn(TAG, "Failed to persist customer attachment document", {
+        customerId: args.customerId,
+        kind: args.kind,
+        error: String(err),
+      });
+    }
+  }
+
   await db.update(emailOutbox).set({
     status: "sent",
     messageId,
     sentAt: new Date(),
+    attachmentRefs: documentIds,
     updatedAt: new Date(),
   }).where(eq(emailOutbox.id, created.id));
 
-  return { outboxId: created.id, messageId, status: "sent", attachmentDocumentIds: [] };
+  return { outboxId: created.id, messageId, status: "sent", attachmentDocumentIds: documentIds };
 }
 
 /**

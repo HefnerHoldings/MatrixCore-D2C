@@ -14,10 +14,11 @@ import { MONTH_NAMES } from "./DashboardTab-types";
 
 export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: (tab: string, filter?: any) => void; onReviewArticle?: (id: string) => void }) {
   const queryClient = useQueryClient();
-  const { data } = useQuery<ActionItemsData>({
+  const { data, isError, error, refetch, isFetching } = useQuery<ActionItemsData>({
     queryKey: ["/api/admin/action-items"],
     queryFn: () => apiRequest<ActionItemsData>("/api/admin/action-items"),
     refetchInterval: 30000,
+    retry: 1,
   });
 
   const approveArticleMutation = useMutation({
@@ -42,6 +43,53 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
   const articleCount = data?.pendingReviewArticles?.length || 0;
   const planCount = data?.pendingContentPlans?.length || 0;
   const totalItems = fraudCount + articleCount + planCount;
+
+  // Task #799 — vis tydelig feilbanner i stedet for å skjule panelet
+  // (som ville ha sett ut som "alt er greit, ingen handlinger") når
+  // /api/admin/action-items svarer 4xx/5xx.
+  if (isError) {
+    const message = error instanceof Error ? error.message : "Ukjent feil";
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.28 }}
+        className="pt-5 pb-5 border-b border-stone-200"
+        data-testid="panel-action-items-error"
+      >
+        <div
+          className="flex items-start gap-3 border border-red-300 bg-red-50 p-4"
+          title={`Kunne ikke hente handlingspunkter: ${message}`}
+        >
+          <span className="w-5 h-5 grid place-items-center flex-shrink-0">
+            <span
+              className="w-2 h-2 rounded-full bg-red-500"
+              style={{ boxShadow: "0 0 6px rgba(239,68,68,0.9)" }}
+              aria-hidden
+            />
+          </span>
+          <div className="flex-1 min-w-0">
+            <p className="text-[13px] font-semibold text-red-800 flex items-center gap-2">
+              <AlertTriangle size={12} className="text-red-600" />
+              Klarte ikke hente handlingspunkter
+            </p>
+            <p className="text-[11px] text-red-700 mt-0.5 truncate" data-testid="text-action-items-error-detail">
+              {message}. Tallene under kan være utdaterte — sjekk backend/DB.
+            </p>
+          </div>
+          <button
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="text-[11px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900 disabled:opacity-50 flex-shrink-0"
+            data-testid="button-retry-action-items"
+          >
+            {isFetching ? "Henter…" : "Prøv igjen"}
+          </button>
+        </div>
+      </motion.div>
+    );
+  }
+
   if (!totalItems) return null;
 
   return (

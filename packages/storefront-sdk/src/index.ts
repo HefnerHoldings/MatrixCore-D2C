@@ -28,6 +28,8 @@ import {
   checkoutSubmitRequest,
   checkoutSubmitResponse,
   orderConfirmationResponse,
+  orderAddLineRequest,
+  type OrderAddLineRequest,
   reviewListResponse,
   reviewSubmitRequest,
   referralMyCodeResponse,
@@ -52,6 +54,7 @@ import {
   type LiveShowEventRequest,
   landingPage,
   cookieBannerConfig,
+  designSlotsResponse,
   bundleListResponse,
   exitIntentConfig,
   exitIntentLeadRequest,
@@ -307,6 +310,13 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     getCapabilities: () => get(STOREFRONT_ROUTES.capabilities.path, frontCapabilities),
     getCookieBanner: () => get(STOREFRONT_ROUTES.cookieBanner.path, cookieBannerConfig),
 
+    /** Task #780 — Per-front design-slot innhold for én side. */
+    getDesignSlots: (surface: string) =>
+      get(
+        STOREFRONT_ROUTES.designSlots.path.replace(":surface", encodeURIComponent(surface)),
+        designSlotsResponse,
+      ),
+
     // ---- Konvertering ----
     listBundles: (opts?: { productSku?: string; productId?: string }) => {
       const params: string[] = [];
@@ -355,6 +365,17 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     getOrderConfirmation: (orderId: string) =>
       get(
         STOREFRONT_ROUTES.orderConfirmation.path.replace(":orderId", encodeURIComponent(orderId)),
+        orderConfirmationResponse,
+      ),
+    // Task #767 — same-order-add. Klienten POST-er med en productId
+    // fra `recommendations`-listen som kom i ordrebekreftelsen, og
+    // får tilbake en oppdatert OrderConfirmationResponse med ny
+    // total, ny linje og friske anbefalinger.
+    addOrderLine: (orderId: string, body: OrderAddLineRequest) =>
+      post(
+        STOREFRONT_ROUTES.orderAddLine.path.replace(":orderId", encodeURIComponent(orderId)),
+        body,
+        orderAddLineRequest,
         orderConfirmationResponse,
       ),
 

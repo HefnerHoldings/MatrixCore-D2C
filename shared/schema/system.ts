@@ -652,6 +652,36 @@ export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({
 export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
 export type AuditLog = typeof auditLogs.$inferSelect;
 
+// Task #797 — Strukturert tilgangs-logg for admin-API. Vi logger hver
+// avvist tilgang (front_mismatch, manglende lookup-token, ugyldig
+// abandoned-cart-binding, superadmin-krav) og sensitive vellykkede
+// handlinger (bulk-eksport, webhook-replay) slik at mistenkelig adferd
+// blir synlig i ettertid. Holdes adskilt fra `auditLogs` (som
+// hovedsakelig dokumenterer admin-endringer) for å gjøre det lett å
+// filtrere kun på tilgangs-hendelser.
+export const adminAuditLog = pgTable("admin_audit_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: text("user_id"),
+  role: text("role"),
+  frontId: text("front_id"),
+  ipAddress: text("ip_address"),
+  method: text("method"),
+  endpoint: text("endpoint").notNull(),
+  resourceType: text("resource_type"),
+  resourceId: text("resource_id"),
+  outcome: text("outcome").notNull(),
+  reason: text("reason").notNull(),
+  details: jsonb("details"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("admin_audit_log_created_at_idx").on(table.createdAt),
+  index("admin_audit_log_outcome_idx").on(table.outcome),
+  index("admin_audit_log_reason_idx").on(table.reason),
+  index("admin_audit_log_user_idx").on(table.userId),
+]);
+
+export type AdminAuditLogRow = typeof adminAuditLog.$inferSelect;
+
 export const aiCitationChecks = pgTable("ai_citation_checks", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   keyword: text("keyword").notNull(),

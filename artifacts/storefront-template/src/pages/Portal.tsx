@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { DesignSlot } from "@/components/DesignSlot";
+import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
 import {
   isFeatureDisabled,
@@ -44,6 +45,7 @@ export default function Portal() {
   const loyaltyCustomMessage = caps.disabledMessages?.loyalty?.trim() || undefined;
 
   return (
+    <DesignSlotsProvider surface="page:portal">
     <section data-testid="page-portal">
       <h1>Min side</h1>
       <DesignSlot id="portal-auth" label="Innlogging" hint="Logg inn med SMS-kode eller e-post.">
@@ -83,6 +85,7 @@ export default function Portal() {
         <PortalSurveyOffers />
       </DesignSlot>
     </section>
+    </DesignSlotsProvider>
   );
 }
 

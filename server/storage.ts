@@ -391,6 +391,8 @@ export class DatabaseStorage implements IStorage {
   getEmailOutboxFailedLast24h = system.getEmailOutboxFailedLast24h;
   findRetryableLogs = system.findRetryableLogs;
   markCommunicationLogRetrying = system.markCommunicationLogRetrying;
+  // Task #1146 — manuell re-trigger for "gitt opp"-rader
+  requeueFinalFailedCommunicationLog = system.requeueFinalFailedCommunicationLog;
   markCommunicationLogResult = system.markCommunicationLogResult;
   applyWebhookEventToCommunicationLog = system.applyWebhookEventToCommunicationLog;
   // Task #448 — engagement-data

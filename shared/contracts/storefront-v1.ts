@@ -319,6 +319,20 @@ export const checkoutSubmitResponse = z.object({
 });
 export type CheckoutSubmitResponse = z.infer<typeof checkoutSubmitResponse>;
 
+// Task #767 — same-order-add-anbefaling vist på Takk-siden. Bygges
+// server-side fra top-sellere i samme periode, eksklusive produkter
+// som allerede ligger på ordren. Brukes både til å rendre forslagene
+// og til å validere POST /orders/:id/add-line (klienten må sende en
+// productId som faktisk er foreslått).
+export const orderRecommendation = z.object({
+  productId: uuid,
+  productSlug: slug.nullable(),
+  name: z.string(),
+  priceMinor: moneyMinor,
+  reason: z.string(),
+});
+export type OrderRecommendation = z.infer<typeof orderRecommendation>;
+
 export const orderConfirmationResponse = z.object({
   orderId: uuid,
   orderNumber: z.string(),
@@ -351,8 +365,22 @@ export const orderConfirmationResponse = z.object({
   // 0/undefined betyr at ingen poeng ble innløst på ordren.
   loyaltyDiscountMinor: moneyMinor.optional(),
   loyaltyPointsRedeemed: z.number().int().nonnegative().optional(),
+  // Task #767 — om ordren fortsatt kan endres av kunden via add-line.
+  // Settes false når status er ut av "kunde-redigerbar"-vinduet
+  // (shipped, cancelled, refunded, …).
+  canAddLines: z.boolean().default(false),
+  // Task #767 — same-order-add-forslag (0–N varer kunden kan slå på
+  // samme faktura uten ny kasse). Tom liste betyr ingen forslag.
+  recommendations: z.array(orderRecommendation).default([]),
 });
 export type OrderConfirmationResponse = z.infer<typeof orderConfirmationResponse>;
+
+// Task #767 — POST /orders/:orderId/add-line
+export const orderAddLineRequest = z.object({
+  productId: uuid,
+  qty: z.number().int().positive().max(10).default(1),
+});
+export type OrderAddLineRequest = z.infer<typeof orderAddLineRequest>;
 
 // ---------------------------------------------------------------------
 // (c) Kunde-data / portal
@@ -447,14 +475,25 @@ export type TrackingEventRequest = z.infer<typeof trackingEventRequest>;
 // ---------------------------------------------------------------------
 // (g) Landing-pages / kampanje-innhold
 // ---------------------------------------------------------------------
+// Task #765 — Per-segment overstyring av blokk-props. `props` er Standard
+// (anonymous), og `propsBySegment` kan inneholde fulle prop-sett for
+// returning/subscriber. Render-laget faller tilbake til `props` når et
+// segment mangler. Stilfeltene følger basis-blokken.
+export const landingPageBlock = z.object({
+  kind: z.string(),
+  props: z.record(z.unknown()),
+  styling: z.record(z.unknown()).optional(),
+  propsBySegment: z.object({
+    returning: z.record(z.unknown()).nullable().optional(),
+    subscriber: z.record(z.unknown()).nullable().optional(),
+  }).optional(),
+});
+export type LandingPageBlock = z.infer<typeof landingPageBlock>;
+
 export const landingPage = z.object({
   slug,
   title: z.string(),
-  blocks: z.array(z.object({
-    kind: z.string(),
-    props: z.record(z.unknown()),
-    styling: z.record(z.unknown()).optional(),
-  })),
+  blocks: z.array(landingPageBlock),
   seo: z.object({
     metaTitle: z.string().nullable(),
     metaDescription: z.string().nullable(),
@@ -480,6 +519,22 @@ export const cookieBannerConfig = z.object({
   })),
 });
 export type CookieBannerConfig = z.infer<typeof cookieBannerConfig>;
+
+// Task #780 — Per-front design-slot innhold. Returneres som et map per
+// surface (én side om gangen) slik at storefront-template kan lese det
+// enkelt og pages bare trenger ett SDK-kall per side.
+export const designSlotContent = z.object({
+  title: z.string().max(200).optional(),
+  body: z.string().max(4000).optional(),
+  ctaLabel: z.string().max(80).optional(),
+  ctaHref: z.string().max(500).optional(),
+});
+export type DesignSlotContent = z.infer<typeof designSlotContent>;
+export const designSlotsResponse = z.object({
+  surface: z.string(),
+  slots: z.record(z.string(), designSlotContent),
+});
+export type DesignSlotsResponse = z.infer<typeof designSlotsResponse>;
 
 // ---------------------------------------------------------------------
 // (h2) I18n — språk- og valuta-velger på fronten (Task #828)
@@ -810,6 +865,9 @@ export const STOREFRONT_ROUTES = {
   checkoutDraft:      { method: "POST", path: "/checkout/drafts" },
   checkoutSubmit:     { method: "POST", path: "/checkout/submit" },
   orderConfirmation:  { method: "GET",  path: "/orders/:orderId" },
+  // Task #767 — same-order-add: legg en vare til en eksisterende ordre
+  // i samme fakturagrunnlag (uten ny kasse, uten nytt fraktgebyr).
+  orderAddLine:       { method: "POST", path: "/orders/:orderId/add-line" },
 
   // Kunde-portal (c)
   portalAuthRequest:  { method: "POST", path: "/portal/auth/request" },
@@ -852,6 +910,9 @@ export const STOREFRONT_ROUTES = {
   liveShowEvent:      { method: "POST", path: "/live/:slug/event" },
   // Task #826 — sanntids-tilstand: deltakerteller, reaksjoner, chat.
   liveShowLive:       { method: "GET",  path: "/live/:slug/live" },
+
+  // Task #780 — Per-front design-slot innhold (admin-styrt tekst per side).
+  designSlots:        { method: "GET",  path: "/design-slots/:surface" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;

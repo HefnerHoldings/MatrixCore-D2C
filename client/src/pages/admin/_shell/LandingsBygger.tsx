@@ -317,72 +317,8 @@ export default function LandingsBygger() {
             <MessageMatchSection />
 
 
-            <div className="border-t border-slate-100 pt-4">
-              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Topp-banner-blokk · egenskaper</div>
-              <div className="text-[11px] text-slate-600 mb-3 p-2 bg-violet-50 border border-violet-100 rounded" data-testid="note-segment-editor">
-                Hero-varianter per besøker-segment (Standard / Returnerende / Abonnent) redigeres i{" "}
-                <a href="/admin/innhold/cmp" className="text-violet-700 underline font-medium" data-testid="link-conversion-editor">Konverterings-editoren</a>.
-              </div>
-              <div className="space-y-2.5">
-                <label className="block" data-testid="field-hero-title">
-                  <span className="text-[11px] text-slate-600 block mb-1">Tittel</span>
-                  <input
-                    type="text"
-                    defaultValue="Sommer 2026 — bygg din bronse uten sol"
-                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                    data-testid="input-hero-title"
-                  />
-                </label>
-                <label className="block" data-testid="field-hero-sub">
-                  <span className="text-[11px] text-slate-600 block mb-1">Undertittel</span>
-                  <input
-                    type="text"
-                    defaultValue="Bronze Glow Drops + Self-Tan Mousse — testet av Solveig E."
-                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                    data-testid="input-hero-sub"
-                  />
-                </label>
-                <label className="block" data-testid="field-hero-image">
-                  <span className="text-[11px] text-slate-600 block mb-1">Bilde-URL</span>
-                  <input
-                    type="text"
-                    defaultValue="https://cdn.eksempel.no/lp/sommer26/hero.jpg"
-                    className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                    data-testid="input-hero-image"
-                  />
-                </label>
-                <label className="block" data-testid="field-hero-cta">
-                  <span className="text-[11px] text-slate-600 block mb-1">CTA-tekst</span>
-                  <input
-                    type="text"
-                    defaultValue="Bestill nå — fri frakt"
-                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                    data-testid="input-hero-cta"
-                  />
-                </label>
-                <label className="block" data-testid="field-hero-link">
-                  <span className="text-[11px] text-slate-600 block mb-1">CTA-link</span>
-                  <input
-                    type="text"
-                    defaultValue="/sommer-2026/bestill"
-                    className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                    data-testid="input-hero-link"
-                  />
-                </label>
-                <label className="block" data-testid="field-hero-bg">
-                  <span className="text-[11px] text-slate-600 block mb-1">Bakgrunns-farge</span>
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded border border-slate-300 shrink-0" style={{ background: "#F5E6C8" }} aria-hidden="true" />
-                    <input
-                      type="text"
-                      defaultValue="#F5E6C8"
-                      className="flex-1 text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                      data-testid="input-hero-bg"
-                    />
-                  </div>
-                </label>
-              </div>
-            </div>
+            <HeroSegmentEditor />
+
           </div>
         </Card>
       </div>
@@ -424,6 +360,207 @@ const DEFAULT_MATCH_RULES: MatchRule[] = [
     ctaOverride: "Se prøvepakken",
   },
 ];
+
+// Task #765 — Per-segment hero-editor i landings-byggeren.
+// Tre faner (Standard / Returnerende / Abonnent) hver med sitt eget sett
+// hero-felter (tittel, undertittel, bilde, CTA-tekst, CTA-link, BG-farge).
+// Bytter du fane skal verdiene fra forrige fane bli stående — derfor
+// holder vi alle tre variantene i én state-record og lagrer hele settet
+// til localStorage på hver edit. Server-persistens kobles til når
+// LandingsBygger-skjemaet får ekte campaign-page-IDer (kontrakten i
+// shared/contracts/storefront-v1.ts og sections-typen i marketing.ts er
+// allerede utvidet med propsBySegment / contentBySegment).
+type HeroSegmentKey = "anonymous" | "returning" | "subscriber";
+type HeroVariant = {
+  title: string;
+  subtitle: string;
+  image: string;
+  ctaLabel: string;
+  ctaHref: string;
+  bg: string;
+};
+type HeroVariants = Record<HeroSegmentKey, HeroVariant>;
+
+const HERO_SEGMENT_TABS: Array<{ key: HeroSegmentKey; label: string; helper: string }> = [
+  { key: "anonymous",  label: "Standard",      helper: "Vises til alle nye / utlogga besøkende. Påkrevd." },
+  { key: "returning",  label: "Returnerende",  helper: "Vises til kunder som har handlet før. Faller tilbake til Standard hvis tom." },
+  { key: "subscriber", label: "Abonnent",      helper: "Vises til aktive abonnenter. Faller tilbake til Standard hvis tom." },
+];
+
+const HERO_VARIANTS_STORAGE_KEY = "landings:heroVariants:v1";
+const DEFAULT_HERO_VARIANTS: HeroVariants = {
+  anonymous: {
+    title: "Sommer 2026 — bygg din bronse uten sol",
+    subtitle: "Bronze Glow Drops + Self-Tan Mousse — testet av Solveig E.",
+    image: "https://cdn.eksempel.no/lp/sommer26/hero.jpg",
+    ctaLabel: "Bestill nå — fri frakt",
+    ctaHref: "/sommer-2026/bestill",
+    bg: "#F5E6C8",
+  },
+  returning: {
+    title: "",
+    subtitle: "",
+    image: "",
+    ctaLabel: "",
+    ctaHref: "",
+    bg: "",
+  },
+  subscriber: {
+    title: "",
+    subtitle: "",
+    image: "",
+    ctaLabel: "",
+    ctaHref: "",
+    bg: "",
+  },
+};
+
+function HeroSegmentEditor() {
+  const [variants, setVariants] = useState<HeroVariants>(() => {
+    if (typeof window === "undefined") return DEFAULT_HERO_VARIANTS;
+    try {
+      const raw = window.localStorage.getItem(HERO_VARIANTS_STORAGE_KEY);
+      if (!raw) return DEFAULT_HERO_VARIANTS;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return DEFAULT_HERO_VARIANTS;
+      return {
+        anonymous:  { ...DEFAULT_HERO_VARIANTS.anonymous,  ...(parsed.anonymous  ?? {}) },
+        returning:  { ...DEFAULT_HERO_VARIANTS.returning,  ...(parsed.returning  ?? {}) },
+        subscriber: { ...DEFAULT_HERO_VARIANTS.subscriber, ...(parsed.subscriber ?? {}) },
+      } as HeroVariants;
+    } catch {
+      return DEFAULT_HERO_VARIANTS;
+    }
+  });
+  const [activeSegment, setActiveSegment] = useState<HeroSegmentKey>("anonymous");
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(HERO_VARIANTS_STORAGE_KEY, JSON.stringify(variants));
+      setSavedAt(Date.now());
+    } catch { /* swallow quota / private-mode errors */ }
+  }, [variants]);
+
+  function update(field: keyof HeroVariant, value: string) {
+    setVariants((prev) => ({
+      ...prev,
+      [activeSegment]: { ...prev[activeSegment], [field]: value },
+    }));
+  }
+
+  const v = variants[activeSegment];
+  const tab = HERO_SEGMENT_TABS.find((t) => t.key === activeSegment)!;
+  const fallbackTo = activeSegment !== "anonymous" && !v.title.trim() ? variants.anonymous : null;
+
+  return (
+    <div className="border-t border-slate-100 pt-4" data-testid="section-hero-segment-editor">
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
+          Topp-banner-blokk · varianter per segment
+          {savedAt !== null && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid="text-hero-saved">lagret</span>}
+        </div>
+      </div>
+
+      <div className="flex gap-1 mb-2 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid="tabs-hero-segment">
+        {HERO_SEGMENT_TABS.map((t) => {
+          const isActive = activeSegment === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveSegment(t.key)}
+              className={`flex-1 text-[11px] font-medium rounded px-2 py-1 transition ${
+                isActive ? "bg-white text-violet-700 shadow-sm" : "text-slate-600 hover:text-slate-800"
+              }`}
+              data-testid={`tab-hero-segment-${t.key}`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="text-[11px] text-slate-500 mb-3" data-testid={`text-hero-helper-${activeSegment}`}>{tab.helper}</div>
+
+      {fallbackTo && (
+        <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid="note-hero-fallback">
+          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten («{fallbackTo.title}»).
+        </div>
+      )}
+
+      <div className="space-y-2.5">
+        <label className="block" data-testid={`field-hero-title-${activeSegment}`}>
+          <span className="text-[11px] text-slate-600 block mb-1">Tittel{activeSegment === "anonymous" ? " *" : ""}</span>
+          <input
+            type="text"
+            value={v.title}
+            onChange={(e) => update("title", e.target.value)}
+            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+            data-testid={`input-hero-title-${activeSegment}`}
+          />
+        </label>
+        <label className="block" data-testid={`field-hero-sub-${activeSegment}`}>
+          <span className="text-[11px] text-slate-600 block mb-1">Undertittel</span>
+          <input
+            type="text"
+            value={v.subtitle}
+            onChange={(e) => update("subtitle", e.target.value)}
+            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+            data-testid={`input-hero-sub-${activeSegment}`}
+          />
+        </label>
+        <label className="block" data-testid={`field-hero-image-${activeSegment}`}>
+          <span className="text-[11px] text-slate-600 block mb-1">Bilde-URL</span>
+          <input
+            type="text"
+            value={v.image}
+            onChange={(e) => update("image", e.target.value)}
+            className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+            data-testid={`input-hero-image-${activeSegment}`}
+          />
+        </label>
+        <label className="block" data-testid={`field-hero-cta-${activeSegment}`}>
+          <span className="text-[11px] text-slate-600 block mb-1">CTA-tekst</span>
+          <input
+            type="text"
+            value={v.ctaLabel}
+            onChange={(e) => update("ctaLabel", e.target.value)}
+            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+            data-testid={`input-hero-cta-${activeSegment}`}
+          />
+        </label>
+        <label className="block" data-testid={`field-hero-link-${activeSegment}`}>
+          <span className="text-[11px] text-slate-600 block mb-1">CTA-link</span>
+          <input
+            type="text"
+            value={v.ctaHref}
+            onChange={(e) => update("ctaHref", e.target.value)}
+            className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+            data-testid={`input-hero-link-${activeSegment}`}
+          />
+        </label>
+        <label className="block" data-testid={`field-hero-bg-${activeSegment}`}>
+          <span className="text-[11px] text-slate-600 block mb-1">Bakgrunns-farge</span>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded border border-slate-300 shrink-0" style={{ background: v.bg || "transparent" }} aria-hidden="true" />
+            <input
+              type="text"
+              value={v.bg}
+              onChange={(e) => update("bg", e.target.value)}
+              placeholder="#F5E6C8"
+              className="flex-1 text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+              data-testid={`input-hero-bg-${activeSegment}`}
+            />
+          </div>
+        </label>
+      </div>
+    </div>
+  );
+}
 
 function MessageMatchSection() {
   const [rules, setRules] = useState<MatchRule[]>(() => {

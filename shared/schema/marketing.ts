@@ -971,6 +971,14 @@ export interface CampaignPageSection {
   type: string;
   content: Record<string, unknown>;
   order: number;
+  // Task #765 — Segment-varianter per blokk. `content` er Standard
+  // (anonymous-segmentet), og `contentBySegment` overstyrer per
+  // returning/subscriber. Manglende segment-nøkler faller tilbake til
+  // `content` på render-tid (samme mønster som SegmentHero).
+  contentBySegment?: {
+    returning?: Record<string, unknown> | null;
+    subscriber?: Record<string, unknown> | null;
+  };
 }
 
 export interface CampaignPageSeoMeta {

@@ -1086,3 +1086,52 @@ export const insertTrackedKeywordSchema = createInsertSchema(trackedKeywords).om
 export type InsertTrackedKeyword = z.infer<typeof insertTrackedKeywordSchema>;
 export type TrackedKeyword = typeof trackedKeywords.$inferSelect;
 
+// ----------------------------------------------------------------------------
+// Task #1138 — Auto-fyll AI-kø fra SEO-radar og cluster-gap
+// ----------------------------------------------------------------------------
+// Singleton-tabell som styrer auto-fyll-jobben. Én rad ⇒ vi laster row-0 ved
+// oppstart og oppretter default hvis tom. Default: terskel 5, daglig cap 3,
+// månedlig budsjett 5000 NOK, alle kilder på, master-bryter på.
+export const contentAutoFillSettings = pgTable("content_autofill_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  enabled: boolean("enabled").notNull().default(true),
+  threshold: integer("threshold").notNull().default(5),
+  dailyCap: integer("daily_cap").notNull().default(3),
+  monthlyBudgetNok: integer("monthly_budget_nok").notNull().default(5000),
+  sourcesEnabled: jsonb("sources_enabled").notNull().default(sql`'{"seoGap":true,"clusterGap":true,"seasonal":true}'::jsonb`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertContentAutoFillSettingsSchema = createInsertSchema(contentAutoFillSettings).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertContentAutoFillSettings = z.infer<typeof insertContentAutoFillSettingsSchema>;
+export type ContentAutoFillSettings = typeof contentAutoFillSettings.$inferSelect;
+
+// Logg over alle auto-fyll-handlinger. Brukes til pulsbåndet «Auto-fylt: N i
+// dag», til badge-oppslag i Artikler/Studio og til debugging.
+export const contentAutoFillRuns = pgTable("content_autofill_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  source: text("source").notNull(), // "seo_gap" | "cluster_gap" | "seasonal"
+  topic: text("topic").notNull(),
+  reason: text("reason"),
+  planItemId: varchar("plan_item_id"),
+  articleId: varchar("article_id"),
+  status: text("status").notNull().default("queued"), // queued | generated | failed | skipped
+  costNok: real("cost_nok").default(0),
+  errorMessage: text("error_message"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("content_autofill_runs_created_idx").on(table.createdAt),
+  index("content_autofill_runs_plan_item_idx").on(table.planItemId),
+  index("content_autofill_runs_article_idx").on(table.articleId),
+]);
+
+export const insertContentAutoFillRunSchema = createInsertSchema(contentAutoFillRuns).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertContentAutoFillRun = z.infer<typeof insertContentAutoFillRunSchema>;
+export type ContentAutoFillRun = typeof contentAutoFillRuns.$inferSelect;
+

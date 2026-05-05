@@ -1,6 +1,23 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { InboxSignalInfoButton } from "./InboxSignalInfo";
 import {
@@ -12,13 +29,37 @@ import {
   useActivityStream,
   useInventoryAlerts,
   useDefaultFront,
+  useForecastToday,
+  useMorningBrief,
+  useAiActionsToday,
+  useAnomalyBaseline,
+  useProactiveInsights,
+  useDashboardLive,
+  useAdminUserPrefs,
+  saveNettbutikkLayout,
   formatNok,
   formatRelative,
   rowKeyboardProps,
   type ActivityEvent,
   type ChannelSplitRow,
   type TopProductRow,
+  type AiActionTodayDto,
+  type ProactiveInsightDto,
 } from "@/hooks/useAdminApi";
+
+// Task #1135 — kjente seksjons-keys for per-bruker layout (rekkefølge / skjul).
+const NETTBUTIKK_SECTION_KEYS = [
+  "morning-brief",
+  "ai-actions-today",
+  "issues-inbox",
+  "kpis",
+  "ai-insights",
+  "charts",
+  "donut-activity",
+  "salg-per-produkt",
+  "kanal-fordeling",
+] as const;
+type SectionKey = typeof NETTBUTIKK_SECTION_KEYS[number];
 
 // Task #262 — KPI for Vipps/Stripe/Klarna-betalinger som er autorisert
 // men venter på manuell capture. Brukes både i admin-dashboard og i
@@ -207,78 +248,152 @@ export default function EcomKommandoSentral() {
 
   const aov = today && today.totalOrders > 0 ? Math.round(today.totalRevenue / today.totalOrders) : 0;
 
-  return (
-    <NerveShell
-      activeHub="nettbutikk"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Dashboard"]}
-      pageTitle="Nettbutikk"
-      pageSubtitle="Salgs-kommandobro — sanntid fra ordre-tabellen"
-      nav={nav}
-      accent={accent}
-      headerActions={
-        <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rapport" onClick={goto("rapport")}>≡ Generer rapport</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ai" onClick={goto("rapport")}>◎ Kjør AI-analyse</button>
-        </>
-      }
-    >
-      <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
-          {frontTitle}
-        </div>
-        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {todayB ? `${todayB.orders} ordre i dag — ${formatNok(todayB.revenue)} kr i omsetning. Snitt ${formatNok(aov)} kr/ordre.` : "Henter dagens tall…"}
-        </div>
-      </div>
+  // Task #1135 — proaktivt + sanntidssignaler.
+  // SSE-keys MÅ matche `useOrderStats(1)`, `useDailySnapshot(7)` og
+  // `useActivityStream(8)` eksakt — ellers vil snapshot-events ikke
+  // utløse refetch.
+  const [, setLocation] = useLocation();
+  const qc = useQueryClient();
+  useDashboardLive(() => {
+    qc.invalidateQueries({ queryKey: ["/api/orders/stats?days=1"] });
+    qc.invalidateQueries({ queryKey: ["/api/analytics/daily-snapshot?days=7"] });
+    qc.invalidateQueries({ queryKey: ["/api/admin/activity-stream?limit=8"] });
+    qc.invalidateQueries({ queryKey: ["/api/admin/payments/needs-action"] });
+    qc.invalidateQueries({ queryKey: ["/api/admin/dashboard/ai-actions-today"] });
+    qc.invalidateQueries({ queryKey: ["/api/admin/dashboard/proactive-insights"] });
+  });
+  const forecastQ = useForecastToday();
+  const anomalyQ = useAnomalyBaseline();
+  const proactiveQ = useProactiveInsights();
 
-      {kpiErr && <StateNote testId="state-kpi-error">Kunne ikke hente daglig oversikt: {kpiErr.message}</StateNote>}
+  // Anomaly-metadata pr. KPI: brukes som rød prikk + tooltip i KpiCard.
+  const anomalyByMetric = useMemo(() => {
+    const m: Record<string, { z: number; expected: number; actual: number; sub: string } | null> = { revenue: null, orders: null };
+    for (const a of anomalyQ.data?.metrics ?? []) {
+      if (!a.isAnomaly) continue;
+      m[a.metric] = {
+        z: a.z,
+        expected: a.expected,
+        actual: a.actual,
+        sub: `28d baseline (${a.sampleSize} samme-ukedags-prøver)`,
+      };
+    }
+    return m;
+  }, [anomalyQ.data]);
 
-      <IssuesInboxWidget onNavSelect={onNavSelect} />
+  // Innsikter: bytt ut den lokale memo-en med en kombinasjon av proactive
+  // (server) + lokale signaler. Garantert ≥3 takket være server-fallbacks.
+  const proactiveItems = proactiveQ.data?.items ?? [];
+  const mergedInsights = proactiveItems.slice(0, 3).map((it: ProactiveInsightDto) => ({
+    tone: it.tone,
+    label: it.label,
+    text: it.text,
+    sub: it.sub,
+    onClick: it.href ? () => setLocation(it.href!) : undefined,
+    testId: `ai-insight-${it.id}`,
+  }));
 
-      <div className="grid grid-cols-5 gap-4">
-        <KpiCard accent={accent} label="OMSETNING I DAG" value={todayB ? formatNok(omsetningKr) : "—"} sub="NOK"
+  // Layout-prefs: per-bruker rekkefølge + skjulte seksjoner.
+  const prefsQ = useAdminUserPrefs();
+  const layout = prefsQ.data?.nettbutikkLayout ?? null;
+  const [editLayout, setEditLayout] = useState(false);
+  const orderedKeys = useMemo<SectionKey[]>(() => {
+    const known = new Set<string>(NETTBUTIKK_SECTION_KEYS);
+    const fromLayout = (layout?.order ?? []).filter((k): k is SectionKey => known.has(k));
+    const tail = NETTBUTIKK_SECTION_KEYS.filter((k) => !fromLayout.includes(k));
+    return [...fromLayout, ...tail];
+  }, [layout]);
+  const hiddenSet = useMemo(() => new Set(layout?.hidden ?? []), [layout]);
+  const isHidden = (k: SectionKey) => hiddenSet.has(k);
+  const toggleHidden = async (k: SectionKey) => {
+    const next = new Set(hiddenSet);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    await saveNettbutikkLayout({ order: orderedKeys, hidden: Array.from(next) });
+    qc.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+  };
+  // dnd-kit-sensorer: pointer + tastatur for tilgjengelighet (a11y).
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const onDragEnd = async (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const oldIdx = orderedKeys.indexOf(active.id as SectionKey);
+    const newIdx = orderedKeys.indexOf(over.id as SectionKey);
+    if (oldIdx < 0 || newIdx < 0) return;
+    const next = arrayMove(orderedKeys, oldIdx, newIdx);
+    await saveNettbutikkLayout({ order: next, hidden: Array.from(hiddenSet) });
+    qc.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+  };
+
+  // Forecast-fill: når dagens omsetning/ordrer er 0, viser vi forventet
+  // verdi i selve KPI-feltet i stedet for "0" — slik at dashbordet er
+  // "alive" selv kl. 06 før første ordre. Vi viser også en "førsteordre-
+  // pekepinn" når dagen ennå er tom.
+  const forecast = forecastQ.data;
+  const isEmptyDay = !!todayB && todayB.revenue === 0 && todayB.orders === 0;
+  const fcRev = forecast?.expectedRevenue ?? null;
+  // Estimer forventet ordreantall som forventet revenue / siste-7d-AOV
+  // (faller tilbake til forrige dag eller 1).
+  const last7Aov = monthly && monthly.current.length > 0 && today && today.totalOrders > 0
+    ? today.totalRevenue / Math.max(1, today.totalOrders)
+    : (yestB && yestB.orders > 0 ? yestB.revenue / yestB.orders : 0);
+  const fcOrders = fcRev !== null && last7Aov > 0 ? Math.round(fcRev / last7Aov) : null;
+
+  const omsetningValue = isEmptyDay && fcRev !== null
+    ? `≈ ${formatNok(fcRev)}`
+    : (todayB ? formatNok(omsetningKr) : "—");
+  const omsetningSub = isEmptyDay && fcRev !== null
+    ? `Forventet i dag (P50) — venter på første ordre`
+    : "NOK";
+  const ordreValue = isEmptyDay && fcOrders !== null
+    ? `≈ ${fcOrders}`
+    : (todayB ? String(ordreI) : "—");
+  const ordreSub = isEmptyDay && fcOrders !== null
+    ? `Forventet ordretall — venter på første ordre`
+    : (todayB ? `${todayB.completed} fullført` : "—");
+
+  // Build sections map slik at vi kan rendre i rekkefølgen layout dikterer.
+  const sectionMap: Record<SectionKey, React.ReactNode> = {
+    "morning-brief": (
+      <MorningBriefSection key="morning-brief" />
+    ),
+    "ai-actions-today": (
+      <AiActionsTodayStripe key="ai-actions-today" />
+    ),
+    "issues-inbox": (
+      <IssuesInboxWidget key="issues-inbox" onNavSelect={onNavSelect} />
+    ),
+    "kpis": (
+      <div key="kpis" className="grid grid-cols-5 gap-4">
+        <KpiCard accent={accent} label="OMSETNING I DAG" value={omsetningValue} sub={omsetningSub}
           delta={anyKpiLoading ? "henter…" : omsetningDelta.text} deltaTone={omsetningDelta.tone} icon="$"
-          onClick={goto("rapport")} testId="kpi-omsetning" />
-        <KpiCard accent={accent} label="ORDRE I DAG" value={todayB ? String(ordreI) : "—"} sub={todayB ? `${todayB.completed} fullført` : "—"}
+          onClick={goto("rapport")} testId="kpi-omsetning" anomaly={anomalyByMetric.revenue} />
+        <KpiCard accent={accent} label="ORDRE I DAG" value={ordreValue} sub={ordreSub}
           delta={anyKpiLoading ? "henter…" : ordreDelta.text} deltaTone={ordreDelta.tone} icon="▤"
-          onClick={goto("ordre")} testId="kpi-ordre" />
+          onClick={goto("ordre")} testId="kpi-ordre" anomaly={anomalyByMetric.orders} />
         <KpiCard accent={accent} label="KONVERTERINGSRATE" value={todayB ? `${konvI}%` : "—"} sub="fullført / totalt i dag"
           delta={anyKpiLoading ? "henter…" : konvDelta.text} deltaTone={konvDelta.tone} icon="◎"
           onClick={goto("rapport")} testId="kpi-konvertering" />
         <KpiCard accent={accent} label="AKTIVE HANDLEKURVER" value={todayB ? String(handleI) : "—"} sub="ordre under behandling i dag"
           delta={anyKpiLoading ? "henter…" : handleDelta.text} deltaTone={handleDelta.tone} icon="!"
           onClick={goto("ordre")} testId="kpi-handlekurver" />
-        {/* Task #262 — synliggjør at admin må trykke "Capture nå" på autoriserte Vipps-betalinger. */}
         <KpiCard
           accent={(needsAction?.total ?? 0) > 0 ? ACCENTS.amber : accent}
           label="VENTER CAPTURE"
           value={needsActionQ.isLoading ? "—" : String(needsAction?.total ?? 0)}
-          sub={
-            (needsAction?.total ?? 0) === 0
-              ? "ingen autoriseringer venter"
-              : `${Object.entries(needsAction?.byProvider ?? {}).map(([k, v]) => `${k}: ${v}`).join(" · ")}`
-          }
-          delta={
-            needsAction?.oldestAt
-              ? `eldste: ${formatRelative(needsAction.oldestAt)}`
-              : undefined
-          }
+          sub={(needsAction?.total ?? 0) === 0 ? "ingen autoriseringer venter" : `${Object.entries(needsAction?.byProvider ?? {}).map(([k, v]) => `${k}: ${v}`).join(" · ")}`}
+          delta={needsAction?.oldestAt ? `eldste: ${formatRelative(needsAction.oldestAt)}` : undefined}
           deltaTone={(needsAction?.total ?? 0) > 0 ? "down" : "neutral"}
           icon="↻"
           testId="kpi-needs-action"
         />
-        {/* Task #822 — BNPL-puls (Klarna pay_later/pay_over_time + Vipps Senere). */}
         <KpiCard
           accent={accent}
           label="BNPL (7d)"
           value={bnplPulsQ.isLoading ? "—" : String(bnplPuls?.totalCount ?? 0)}
-          sub={
-            (bnplPuls?.totalCount ?? 0) === 0
-              ? "ingen delbetalinger siste uke"
-              : (bnplPuls?.rows ?? []).filter((r) => r.count > 0).map((r) => `${r.label}: ${r.count}`).join(" · ")
-          }
+          sub={(bnplPuls?.totalCount ?? 0) === 0 ? "ingen delbetalinger siste uke" : (bnplPuls?.rows ?? []).filter((r) => r.count > 0).map((r) => `${r.label}: ${r.count}`).join(" · ")}
           delta={bnplPuls && bnplPuls.totalMinor > 0 ? formatNok(bnplPuls.totalMinor / 100) : undefined}
           deltaTone="neutral"
           icon="≑"
@@ -286,14 +401,12 @@ export default function EcomKommandoSentral() {
           onClick={goto("bnpl")}
         />
       </div>
-
-      <StateNote testId="state-kpi-disclaimer">
-        Konverteringsrate måles som fullførte ordre delt på alle ordre i dag — ikke besøkende-til-kjøp. Aktive handlekurver er proxy basert på ordre i status pending/processing; ekte handlekurv-telemetri krever WooCommerce-synk.
-      </StateNote>
-
-      <AiInsightRow items={insights} />
-
-      <div className="grid grid-cols-3 gap-4">
+    ),
+    "ai-insights": (
+      <AiInsightRow key="ai-insights" items={mergedInsights.length >= 3 ? mergedInsights : insights} />
+    ),
+    "charts": (
+      <div key="charts" className="grid grid-cols-3 gap-4">
         <Card title="Omsetning" subtitle="Siste 12 mnd vs. forrige år (NOK ÷ 1000)" className="col-span-2"
           action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className="w-2 h-2 bg-blue-600 rounded-full" />I år</span><span className="flex items-center gap-1"><span className="w-2 h-0.5 bg-slate-400 rounded-full" />I fjor</span></div>}
         >
@@ -303,12 +416,7 @@ export default function EcomKommandoSentral() {
             <StateNote testId="state-omsetning-empty">Ingen ordre i siste 12 mnd ennå.</StateNote>
           )}
           {monthly && (monthly.current.some((v) => v > 0) || monthly.previous.some((v) => v > 0)) && (
-            <LineChart
-              series={monthly.current.map((v) => Math.round(v / 1000))}
-              previousSeries={monthly.previous.map((v) => Math.round(v / 1000))}
-              color={accent.hex}
-              labels={monthly.labels}
-            />
+            <LineChart series={monthly.current.map((v) => Math.round(v / 1000))} previousSeries={monthly.previous.map((v) => Math.round(v / 1000))} color={accent.hex} labels={monthly.labels} />
           )}
         </Card>
         <Card title="Ukens ordre" subtitle="Daglig volum — siste 7 dager">
@@ -328,26 +436,22 @@ export default function EcomKommandoSentral() {
           )}
         </Card>
       </div>
-
-      <div className="grid grid-cols-2 gap-4">
+    ),
+    "donut-activity": (
+      <div key="donut-activity" className="grid grid-cols-2 gap-4">
         <Card title="Konvertering" subtitle="Fullførte ordre / totalt i dag">
           {snapQ.isLoading && <StateNote testId="state-konv-loading">Henter…</StateNote>}
           {snapQ.isError && <StateNote testId="state-konv-error">Feil: {(snapQ.error as Error).message}</StateNote>}
           {todayB && (
             <>
               <div className="flex justify-center">
-                <Donut
-                  value={konvI}
-                  label={`${konvI}%`}
-                  sub="FULLFØRT I DAG"
-                  color={accent.hex}
-                />
+                <Donut value={konvI} label={`${konvI}%`} sub="FULLFØRT I DAG" color={accent.hex} />
               </div>
               <div className="text-[11px] text-slate-500 text-center mt-2">{todayB.completed} av {todayB.orders} ordre fullført</div>
             </>
           )}
         </Card>
-        <Card title="Live-aktivitet" subtitle="Siste hendelser — oppfrisker hvert 15. sek">
+        <Card title="Live-aktivitet" subtitle="Siste hendelser — pushet via SSE">
           {actQ.isLoading && <StateNote testId="state-act-loading">Henter aktivitet…</StateNote>}
           {actQ.isError && <StateNote testId="state-act-error">Feil: {(actQ.error as Error).message}</StateNote>}
           {actQ.isSuccess && actQ.data.length === 0 && (
@@ -371,10 +475,10 @@ export default function EcomKommandoSentral() {
           )}
         </Card>
       </div>
-
-      <SalgPerProduktWidget />
-
-      <Card title="Kanal-fordeling" subtitle="Siste døgn — andel av omsetning">
+    ),
+    "salg-per-produkt": <SalgPerProduktWidget key="salg-per-produkt" />,
+    "kanal-fordeling": (
+      <Card key="kanal-fordeling" title="Kanal-fordeling" subtitle="Siste døgn — andel av omsetning">
         {chQ.isLoading && <StateNote testId="state-kanal-loading">Henter kanal-fordeling…</StateNote>}
         {chQ.isError && <StateNote testId="state-kanal-error">Kunne ikke hente kanal-fordeling: {(chQ.error as Error).message}</StateNote>}
         {chQ.isSuccess && channels.length === 0 && (
@@ -398,7 +502,233 @@ export default function EcomKommandoSentral() {
           </div>
         )}
       </Card>
+    ),
+  };
+
+  return (
+    <NerveShell
+      activeHub="nettbutikk"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Nettbutikk", "Dashboard"]}
+      pageTitle="Nettbutikk"
+      pageSubtitle="Salgs-kommandobro — sanntid fra ordre-tabellen"
+      nav={nav}
+      accent={accent}
+      headerActions={
+        <>
+          <button
+            className={`text-sm border rounded-md px-3 py-1.5 hover:bg-slate-50 ${editLayout ? "border-blue-400 text-blue-600" : "border-slate-200"}`}
+            data-testid="btn-edit-layout"
+            onClick={() => setEditLayout((v) => !v)}
+          >
+            {editLayout ? "✓ Ferdig" : "⇅ Tilpass"}
+          </button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rapport" onClick={goto("rapport")}>≡ Generer rapport</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ai" onClick={goto("rapport")}>◎ Kjør AI-analyse</button>
+        </>
+      }
+    >
+      <div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
+          {frontTitle}
+        </div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
+          {todayB ? `${todayB.orders} ordre i dag — ${formatNok(todayB.revenue)} kr i omsetning. Snitt ${formatNok(aov)} kr/ordre.` : "Henter dagens tall…"}
+        </div>
+      </div>
+
+      {kpiErr && <StateNote testId="state-kpi-error">Kunne ikke hente daglig oversikt: {kpiErr.message}</StateNote>}
+
+      {!editLayout && orderedKeys.map((key) => {
+        const node = sectionMap[key];
+        if (!node || isHidden(key)) return null;
+        return <div key={key} data-section={key}>{node}</div>;
+      })}
+
+      {editLayout && (
+        <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <SortableContext items={[...orderedKeys]} strategy={verticalListSortingStrategy}>
+            {orderedKeys.map((key) => (
+              <SortableSection
+                key={key}
+                id={key}
+                hidden={isHidden(key)}
+                onToggleHide={() => toggleHidden(key)}
+              >
+                {sectionMap[key]}
+              </SortableSection>
+            ))}
+          </SortableContext>
+        </DndContext>
+      )}
+
+      <StateNote testId="state-kpi-disclaimer">
+        Konverteringsrate måles som fullførte ordre delt på alle ordre i dag — ikke besøkende-til-kjøp. Aktive handlekurver er proxy basert på ordre i status pending/processing; ekte handlekurv-telemetri krever WooCommerce-synk.
+      </StateNote>
     </NerveShell>
+  );
+}
+
+// =====================================================================
+// Task #1135 — Sortable seksjons-wrapper for dashboard-layout (dnd-kit).
+// =====================================================================
+function SortableSection({
+  id,
+  hidden,
+  onToggleHide,
+  children,
+}: {
+  id: SectionKey;
+  hidden: boolean;
+  onToggleHide: () => void;
+  children: React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.6 : 1,
+  };
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      data-section={id}
+      data-testid={`section-${id}`}
+      className="relative border border-dashed border-slate-300 rounded p-2"
+    >
+      <div className="flex items-center justify-between mb-1">
+        <button
+          type="button"
+          className="text-[10px] font-mono uppercase tracking-wider text-slate-500 cursor-grab active:cursor-grabbing px-2 py-0.5 rounded hover:bg-slate-100"
+          data-testid={`drag-handle-${id}`}
+          {...attributes}
+          {...listeners}
+        >
+          ⋮⋮ {id}
+        </button>
+        <button
+          type="button"
+          className="text-[10px] font-mono px-1.5 py-0.5 border border-slate-200 rounded hover:bg-slate-50"
+          onClick={onToggleHide}
+          data-testid={`btn-section-hide-${id}`}
+        >
+          {hidden ? "Vis" : "Skjul"}
+        </button>
+      </div>
+      <div className={hidden ? "opacity-40 pointer-events-none" : ""}>{children}</div>
+    </div>
+  );
+}
+
+// =====================================================================
+// Task #1135 — Morgen-brief: AI-cachet daglig oppsummering.
+// =====================================================================
+function MorningBriefSection() {
+  const { data, isLoading, isError, refresh } = useMorningBrief();
+  return (
+    <Card
+      title="Morgen-brief"
+      subtitle={data ? `Generert ${formatRelative(data.generatedAt)} ${data.cached ? "(cachet)" : "(ferskt)"}` : "AI-oppsummering av dagens viktigste"}
+      action={
+        <button
+          type="button"
+          className="text-[11px] font-mono px-2.5 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+          onClick={() => refresh.mutate()}
+          disabled={refresh.isPending}
+          data-testid="btn-morning-brief-refresh"
+        >
+          {refresh.isPending ? "Genererer…" : "Generer på nytt"}
+        </button>
+      }
+    >
+      {isLoading && <StateNote testId="state-morning-brief-loading">Henter morgen-brief…</StateNote>}
+      {isError && <StateNote testId="state-morning-brief-error">Kunne ikke hente morgen-brief.</StateNote>}
+      {data && (
+        <div data-testid="block-morning-brief">
+          <div className="text-[14px] font-semibold text-slate-800 mb-2" data-testid="text-morning-brief-headline">{data.headline}</div>
+          <ul className="text-[13px] text-slate-700 space-y-1 list-disc pl-5 mb-3">
+            {data.bullets.map((b, i) => (
+              <li key={i} data-testid={`text-morning-brief-bullet-${i}`}>{b}</li>
+            ))}
+          </ul>
+          {data.priorities && data.priorities.length > 0 && (
+            <div className="border-t border-slate-100 pt-3" data-testid="block-morning-brief-priorities">
+              <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500 mb-2">Dagens 3 prioriteringer</div>
+              <div className="flex flex-wrap gap-2">
+                {data.priorities.map((p, i) => (
+                  <a
+                    key={i}
+                    href={p.href}
+                    className="inline-flex items-center gap-1 text-[12px] font-medium px-3 py-1.5 rounded-md border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100"
+                    data-testid={`btn-morning-brief-priority-${i}`}
+                    title={p.reason}
+                  >
+                    → {p.label}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// =====================================================================
+// Task #1135 — Stripe som viser AI-handlinger utført siste 24t med
+// revert-knapp i revert-vinduet.
+// =====================================================================
+function AiActionsTodayStripe() {
+  const { data, isLoading, revert } = useAiActionsToday();
+  const actions: AiActionTodayDto[] = data?.actions ?? [];
+  if (isLoading) return <StateNote testId="state-ai-actions-loading">Henter AI-handlinger…</StateNote>;
+  if (actions.length === 0) {
+    return (
+      <Card title="AI har gjort i dag" subtitle="Ingen automatiske handlinger siste 24 timer">
+        <StateNote testId="state-ai-actions-empty">Ingen utførte AI-handlinger siste 24t.</StateNote>
+      </Card>
+    );
+  }
+  return (
+    <Card
+      title="AI har gjort i dag"
+      subtitle={`${actions.length} handling${actions.length === 1 ? "" : "er"} utført siste 24t — reverserbart innen vinduet.`}
+    >
+      <ul className="divide-y divide-slate-100" data-testid="list-ai-actions-today">
+        {actions.map((a) => {
+          const canRevert = a.reversalToken !== null
+            && a.revertableUntil !== null
+            && new Date(a.revertableUntil).getTime() > Date.now()
+            && a.status === "executed";
+          return (
+            <li key={a.id} className="flex items-start justify-between gap-3 py-2.5" data-testid={`row-ai-action-${a.id}`}>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-blue-600">{a.type}</span>
+                  <span className="text-[10px] text-slate-400">{formatRelative(a.executedAt)}</span>
+                </div>
+                <div className="text-[13px] font-medium text-slate-800" data-testid={`text-ai-action-title-${a.id}`}>{a.title}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{a.consequenceText}</div>
+              </div>
+              {canRevert && (
+                <button
+                  type="button"
+                  className="text-[11px] font-mono px-2.5 py-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  disabled={revert.isPending}
+                  onClick={() => revert.mutate({ id: a.id, reversalToken: a.reversalToken! })}
+                  data-testid={`btn-revert-${a.id}`}
+                >
+                  Reverser
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
 
@@ -658,9 +988,36 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
   });
 
   const signals = q.data?.signals ?? [];
+  // Task #1135 — proaktiv fallback: når smart-inbox-køen er tom skal
+  // AI-prioritert-feltet likevel vise minst 3 forslag (anomalier,
+  // prognose, lager osv.) slik at admin alltid har neste-skritt.
+  const proactiveQ = useProactiveInsights();
   if (q.isLoading) return <StateNote testId="state-smart-inbox-loading">Henter AI-signaler…</StateNote>;
   if (signals.length === 0) {
-    return <StateNote testId="state-smart-inbox-empty">Ingen AI-signaler akkurat nå.</StateNote>;
+    const items = proactiveQ.data ?? [];
+    if (items.length === 0) {
+      return <StateNote testId="state-smart-inbox-empty">Ingen AI-signaler akkurat nå.</StateNote>;
+    }
+    return (
+      <ul className="divide-y divide-slate-100" data-testid="list-smart-inbox-proactive">
+        {items.slice(0, Math.max(3, limit)).map((p) => (
+          <li key={p.id} className="py-2 flex items-start gap-2" data-testid={`row-proactive-${p.id}`}>
+            <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+              p.tone === "kritisk" ? "text-rose-700 bg-rose-50 border-rose-200"
+              : p.tone === "advarsel" ? "text-amber-700 bg-amber-50 border-amber-200"
+              : "text-emerald-700 bg-emerald-50 border-emerald-200"
+            }`}>{p.label}</span>
+            <div className="flex-1 min-w-0">
+              <div className="text-[12px] text-slate-800 truncate">{p.text}</div>
+              <div className="text-[11px] text-slate-500 truncate">{p.sub}</div>
+            </div>
+            {p.href && (
+              <a href={p.href} className="text-[11px] text-blue-600 hover:underline" data-testid={`link-proactive-${p.id}`}>→</a>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
   }
   return (
     <ul className="divide-y divide-slate-100" data-testid="list-smart-inbox">

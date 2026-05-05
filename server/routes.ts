@@ -78,6 +78,10 @@ import { registerContentIntelligenceRoutes } from "./routes/content-intelligence
 import { registerDriftslederRoutes } from "./routes/driftsleder";
 import { registerKapteinRoutes } from "./routes/kaptein";
 import { registerAiCopilotRoutes } from "./routes/ai-copilot";
+import { registerDashboardPulseRoutes } from "./routes/dashboard-pulse";
+import { registerContentCopilotRoutes } from "./routes/content-copilot";
+import { registerContentAutoFillRoutes } from "./routes/content-autofill";
+import { registerContentUpcomingRoutes } from "./routes/content-upcoming";
 import { registerInboxAdminRoutes } from "./routes/inbox-admin";
 import { registerArticleAuditRoutes } from "./routes/article-audit";
 import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
@@ -134,6 +138,7 @@ import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
+import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminSurveyReportRoutes } from "./routes/admin-survey-report";
@@ -432,6 +437,16 @@ export async function registerRoutes(
     logger.error("StoreImport", "ensureStoreImportColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #1106 — sørg for at orders.reorder_invitation_id finnes (FK til
+  // reorder_invitations) før noen kjører select() mot orders-tabellen via
+  // schemaet, ellers feiler scheduler-jobber som spør på alle ordre-felt.
+  try {
+    const { ensureReorderOrdersLink } = await import("./services/reorder-orders-ensure");
+    await ensureReorderOrdersLink();
+  } catch (err: unknown) {
+    logger.error("ReorderOrdersEnsure", "ensureReorderOrdersLink failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #537 — Sørg for at `disabled_message`-kolonnen finnes på
   // `front_feature_flags`. Idempotent (ADD COLUMN IF NOT EXISTS).
   try {
@@ -542,6 +557,7 @@ export async function registerRoutes(
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
   registerStorefrontV1Routes(app);
   registerConversionConfigRoutes(app);
+  registerDesignSlotsAdminRoutes(app);
   registerQuizFunnelReportRoutes(app);
   // Undersøkelse-bygger og storefront-renderer.
   registerAdminSurveysRoutes(app);
@@ -949,6 +965,10 @@ export async function registerRoutes(
   registerDriftslederRoutes(app);
   registerKapteinRoutes(app);
   registerAiCopilotRoutes(app);
+  registerDashboardPulseRoutes(app);
+  registerContentCopilotRoutes(app);
+  registerContentAutoFillRoutes(app);
+  registerContentUpcomingRoutes(app);
   registerInboxAdminRoutes(app);
   registerArticleAuditRoutes(app);
   registerArticleOptimizeRoutes(app);
