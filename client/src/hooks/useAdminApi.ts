@@ -85,6 +85,12 @@ export interface ProductRow {
   status: string;
   createdAt: string;
   updatedAt: string;
+  // Task #1101 — `basePrice` lagres i mindre enhet (øre) ved Woo/Shopify-
+  // import (se Task #1098). `currency` er null når kilden ikke sender
+  // den; UI defaultes til NOK ved visning. Begge er null for produkter
+  // som ennå ikke har blitt importert med pris.
+  basePrice: number | null;
+  currency: string | null;
 }
 
 export interface ProductStats {
