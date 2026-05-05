@@ -29,8 +29,13 @@ import {
   type SendOrderEmailArgs,
   type SendCustomerEmailArgs,
 } from "../services/email/dispatcher";
+import { signedArchiveUrl } from "../services/billing/archive";
 import { logger } from "../logger";
 import { computeRetryDecision, MAX_ATTEMPTS } from "./retry-policy";
+
+// Task #1144 — TTL for signert nedlastingslenke i inkasso-varsel-mailen.
+// 7 dager dekker normal lese-/oppfølgingsfrist uten å gi evig tilgang.
+const INKASSO_PDF_DOWNLOAD_TTL_SEC = 7 * 24 * 60 * 60;
 
 // Task #1147 — DI-seam så integrasjonstester kan injisere mock-sendere
 // for både ordre- og kunde-bundne inkasso-mailer uten å treffe Resend.
@@ -219,12 +224,27 @@ export async function processInvoiceRemindersFlush(
           : "1503 12 34567",
       supportEmail: process.env.SUPPORT_EMAIL ?? "support@vitapura.com",
       minSideUrl: `${process.env.PUBLIC_BASE_URL ?? "https://betakaroten.plus"}/min-side`,
+      // Task #1144 — Tom streng som default. Templaten bruker både
+      // `invoicePdfUrl` (rå URL) og `invoicePdfDownloadBlock` (ferdig
+      // HTML-CTA). Når URL-en mangler — arkivet er ikke skrevet enda
+      // eller signering feilet — settes block-en til tom streng så
+      // mailen ikke får en død "Last ned"-knapp. Vår
+      // `interpolateTemplate` har ingen if/else, så vi pre-renderer
+      // hele CTA-blokka her i jobben.
+      invoicePdfUrl: "",
+      invoicePdfDownloadBlock: "",
     };
 
     // Slå opp arkivert PDF for fakturaen så kunden får selve regningen
     // som vedlegg (kreves for å betale via banking-app). Faller tilbake
     // til invoice.pdfUrl hvis arkiv-raden mangler. Hvis ingen PDF finnes
     // sendes varselet fortsatt — men uten vedlegg.
+    //
+    // Task #1144 — I tillegg minter vi en kortlevd signert GET-URL for
+    // selve arkiv-PDF-en så kunden kan laste den ned direkte fra mailen
+    // (mobile webmail-klienter skjuler vedlegg). Vi har kun signert URL
+    // for arkiv-rader (ikke `invoice.pdfUrl`-fallback, som allerede er
+    // en hvilken-som-helst URL og ikke krever signering).
     const attachments: EmailAttachment[] = [];
     try {
       const [archive] = await db
@@ -250,6 +270,27 @@ export async function processInvoiceRemindersFlush(
           "InvoiceReminderFlush",
           `inkasso_notice ${reminder.id}: ingen arkivert PDF for faktura ${invoice.id} — sender varsel uten vedlegg`,
         );
+      }
+
+      if (archive?.pdfPath) {
+        try {
+          variables.invoicePdfUrl = await signedArchiveUrl(
+            archive.pdfPath,
+            INKASSO_PDF_DOWNLOAD_TTL_SEC,
+          );
+        } catch (signErr) {
+          logger.warn(
+            "InvoiceReminderFlush",
+            `inkasso_notice ${reminder.id}: kunne ikke signere nedlastings-URL for ${archive.pdfPath} — sender uten lenke: ${String(signErr)}`,
+          );
+        }
+      } else if (invoice.pdfUrl) {
+        // Fallback: bruk eksisterende pdfUrl direkte (allerede en delbar URL).
+        variables.invoicePdfUrl = invoice.pdfUrl;
+      }
+
+      if (variables.invoicePdfUrl) {
+        variables.invoicePdfDownloadBlock = `<div style="text-align:center;margin:0 0 18px"><a href="${variables.invoicePdfUrl}" style="display:inline-block;background:#fff;color:#1C1C1C;border:1px solid #1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Last ned faktura (PDF)</a></div>`;
       }
     } catch (err) {
       logger.warn(

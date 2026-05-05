@@ -1100,6 +1100,8 @@ DEFAULT_TEMPLATES.push({
     "accountNumber",
     "supportEmail",
     "minSideUrl",
+    "invoicePdfUrl",
+    "invoicePdfDownloadBlock",
   ],
   htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -1113,6 +1115,7 @@ DEFAULT_TEMPLATES.push({
     <p style="margin:0 0 4px;color:#666;font-size:13px">KID: {{kid}}</p>
     <p style="margin:0;color:#666;font-size:13px">Konto: {{accountNumber}}</p>
   </div>
+  {{invoicePdfDownloadBlock}}
   <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:13px">
     Hvis betaling ikke er mottatt innen <strong>{{noticeDeadline}}</strong>, vil saken bli sendt til vår inkasso-partner. Det vil medføre ytterligere gebyrer for deg.
   </p>
@@ -1171,5 +1174,5 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "Royal Tan Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", minSideUrl: "https://betakaroten.plus/min-side" },
-  inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "https://example.com/signed/F-2026-000123.pdf", invoicePdfDownloadBlock: `<div style="text-align:center;margin:0 0 18px"><a href="https://example.com/signed/F-2026-000123.pdf" style="display:inline-block;background:#fff;color:#1C1C1C;border:1px solid #1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Last ned faktura (PDF)</a></div>` },
 };
