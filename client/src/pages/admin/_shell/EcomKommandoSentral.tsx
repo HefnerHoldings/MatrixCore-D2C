@@ -994,7 +994,8 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
   const proactiveQ = useProactiveInsights();
   if (q.isLoading) return <StateNote testId="state-smart-inbox-loading">Henter AI-signaler…</StateNote>;
   if (signals.length === 0) {
-    const items = proactiveQ.data ?? [];
+    // API returnerer { items: [...] } — pakk ut riktig felt før bruk.
+    const items = proactiveQ.data?.items ?? [];
     if (items.length === 0) {
       return <StateNote testId="state-smart-inbox-empty">Ingen AI-signaler akkurat nå.</StateNote>;
     }
