@@ -682,6 +682,20 @@ export const adminAuditLog = pgTable("admin_audit_log", {
 
 export type AdminAuditLogRow = typeof adminAuditLog.$inferSelect;
 
+// Task #1113 — Daglig aggregert teller for innkommende `/api/*`-requests.
+// Brukt av `/api/admin/platform-usage` til "API-kall"-måleren slik at vi
+// teller ekte trafikk (storefront, integrasjoner, webhooks) i stedet for
+// kun admin-handlinger fra `audit_logs`. `date` er UTC-dato på formatet
+// `YYYY-MM-DD` og fungerer som primærnøkkel — middlewaren batcher inn
+// deltaer og UPSERT-er én rad per dag for å holde skrivebelastningen lav.
+export const apiRequestCounts = pgTable("api_request_counts", {
+  date: text("date").primaryKey(),
+  count: integer("count").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type ApiRequestCount = typeof apiRequestCounts.$inferSelect;
+
 export const aiCitationChecks = pgTable("ai_citation_checks", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   keyword: text("keyword").notNull(),

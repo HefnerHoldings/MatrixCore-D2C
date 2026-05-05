@@ -9,6 +9,7 @@ import { pool } from "./db";
 import { setupWebSocket } from "./websocket";
 import { setupOrbRealtimeWebSocket } from "./orb-realtime";
 import { logger } from "./logger";
+import { apiRequestCounterMiddleware, flushApiRequestCounts, stopApiRequestCounter } from "./api-request-counter";
 
 function customSecurityHeaders(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -73,6 +74,14 @@ app.use(
 );
 
 app.use(express.urlencoded({ extended: false }));
+
+// Task #1113 — Tell faktiske `/api/*`-requests i en egen daglig
+// aggregert tabell. Plassert etter body-parserne, men før
+// auth/route-middleware, slik at vi fanger _alle_ innkommende API-kall
+// (storefront, integrasjoner, webhooks, admin), ikke bare logget admin-
+// handlinger via `audit_logs`. Tellingen er batchet i minne og flushet
+// med UPSERT med ~10 sekunders intervall for å holde skrivingen billig.
+app.use(apiRequestCounterMiddleware());
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -145,6 +154,12 @@ function gracefulShutdown(signal: string) {
       stopScheduler();
     } catch (err) {
       logger.warn("Shutdown", "Error stopping scheduler", { error: err instanceof Error ? err.message : String(err) });
+    }
+    try {
+      stopApiRequestCounter();
+      await flushApiRequestCounts();
+    } catch (err) {
+      logger.warn("Shutdown", "Error flushing api_request_counts", { error: err instanceof Error ? err.message : String(err) });
     }
     try {
       await pool.end();

@@ -17,7 +17,7 @@ import {
   videoRenderJobs,
   scheduleRuns,
   aiAuditLogs,
-  auditLogs,
+  apiRequestCounts,
   mediaAssets,
   users,
 } from "@shared/schema";
@@ -272,6 +272,16 @@ export function registerSidebarCountsRoutes(app: Express) {
       };
       const limits = billingValue?.usageLimits ?? {};
 
+      // Task #1113 — `apiRows` leser nå den nye dag-aggregerte
+      // `api_request_counts`-tabellen som telles av request-counter-
+      // middlewaren i `server/index.ts`. Det gir oss ekte trafikk for
+      // alle `/api/*`-kall (storefront, integrasjoner, webhooks) i
+      // stedet for å bruke `audit_logs` (kun loggede admin-handlinger)
+      // som proxy. `date` er en UTC `YYYY-MM-DD`-streng, så vi
+      // sammenligner mot tilsvarende periode-grenser.
+      const periodStartDate = periodStart.toISOString().slice(0, 10);
+      const periodEndDate = periodEnd.toISOString().slice(0, 10);
+
       const [
         aiRows,
         apiRows,
@@ -283,9 +293,12 @@ export function registerSidebarCountsRoutes(app: Express) {
           .from(aiAuditLogs)
           .where(and(gte(aiAuditLogs.createdAt, periodStart), sql`${aiAuditLogs.createdAt} < ${periodEnd}`)),
         db
-          .select({ c: sql<number>`count(*)::int` })
-          .from(auditLogs)
-          .where(and(gte(auditLogs.createdAt, periodStart), sql`${auditLogs.createdAt} < ${periodEnd}`)),
+          .select({ c: sql<number>`coalesce(sum(${apiRequestCounts.count}), 0)::bigint` })
+          .from(apiRequestCounts)
+          .where(and(
+            gte(apiRequestCounts.date, periodStartDate),
+            sql`${apiRequestCounts.date} < ${periodEndDate}`,
+          )),
         db
           .select({ b: sql<number>`coalesce(sum(${mediaAssets.size}), 0)::bigint` })
           .from(mediaAssets),
@@ -319,7 +332,7 @@ export function registerSidebarCountsRoutes(app: Express) {
             used: apiUsed,
             quota: typeof limits.apiCalls === "number" ? limits.apiCalls : null,
             unit: "",
-            source: "audit_logs (siden månedsstart)",
+            source: "api_request_counts (siden månedsstart)",
           },
           {
             key: "storage",
