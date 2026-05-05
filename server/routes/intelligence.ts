@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
-import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges } from "@shared/schema";
+import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 
@@ -226,7 +226,39 @@ export function registerIntelligenceRoutes(app: Express) {
             sql`${products.slug} ILIKE ${"%" + search + "%"}`,
           )).orderBy(desc(products.updatedAt)).limit(limit)
         : await baseQuery.orderBy(desc(products.updatedAt)).limit(limit);
-      res.json(rows);
+
+      // Task #949 — Beriker hver produktrad med `primaryImageUrl` slik at
+      // admin-tabellen kan vise et thumbnail uten å åpne drawer per rad.
+      // Vi henter primærbilde først; hvis ingen er markert primær brukes
+      // bildet med lavest sortOrder (jf. fallback i drawer/storefront).
+      let imageMap = new Map<string, string>();
+      if (rows.length > 0) {
+        const ids = rows.map((r) => r.id);
+        const imageRows = await db.select({
+          productId: productImages.productId,
+          url: productImages.url,
+          isPrimary: productImages.isPrimary,
+          sortOrder: productImages.sortOrder,
+        }).from(productImages).where(inArray(productImages.productId, ids));
+        // Velg primær først, ellers laveste sortOrder, ellers første treff.
+        const grouped = new Map<string, { url: string; isPrimary: boolean; sortOrder: number }>();
+        for (const img of imageRows) {
+          const cur = grouped.get(img.productId);
+          if (!cur) {
+            grouped.set(img.productId, { url: img.url, isPrimary: img.isPrimary, sortOrder: img.sortOrder });
+            continue;
+          }
+          if (img.isPrimary && !cur.isPrimary) {
+            grouped.set(img.productId, { url: img.url, isPrimary: img.isPrimary, sortOrder: img.sortOrder });
+          } else if (img.isPrimary === cur.isPrimary && img.sortOrder < cur.sortOrder) {
+            grouped.set(img.productId, { url: img.url, isPrimary: img.isPrimary, sortOrder: img.sortOrder });
+          }
+        }
+        imageMap = new Map(Array.from(grouped.entries()).map(([k, v]) => [k, v.url]));
+      }
+
+      const enriched = rows.map((r) => ({ ...r, primaryImageUrl: imageMap.get(r.id) ?? null }));
+      res.json(enriched);
     } catch (error) {
       console.error("Get products error:", error);
       res.status(500).json({ error: "Kunne ikke hente produkter" });

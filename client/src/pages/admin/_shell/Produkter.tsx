@@ -220,8 +220,26 @@ export default function Produkter() {
                   className="text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 transition bg-white"
                   data-testid={`card-produkt-${p.id}`}
                 >
-                  <div className={`w-full aspect-square rounded-md bg-gradient-to-br ${grad} grid place-items-center mb-3`}>
-                    <span className="text-white text-2xl font-bold tracking-tight drop-shadow-sm">{init}</span>
+                  <div className={`relative w-full aspect-square rounded-md bg-gradient-to-br ${grad} grid place-items-center mb-3 overflow-hidden`}>
+                    {p.primaryImageUrl ? (
+                      <img
+                        src={p.primaryImageUrl}
+                        alt={p.name}
+                        loading="lazy"
+                        className="absolute inset-0 w-full h-full object-cover"
+                        data-testid={`img-produkt-${p.id}`}
+                      />
+                    ) : (
+                      <>
+                        <span className="text-white text-2xl font-bold tracking-tight drop-shadow-sm">{init}</span>
+                        <span
+                          className="absolute bottom-1 right-1 text-[9px] uppercase tracking-wider bg-white/90 text-slate-600 rounded px-1.5 py-0.5 font-semibold"
+                          data-testid={`badge-no-image-${p.id}`}
+                        >
+                          Mangler bilde
+                        </span>
+                      </>
+                    )}
                   </div>
                   <div className="font-medium text-sm text-slate-800 truncate">{p.name}</div>
                   <div className="text-[10px] text-slate-400 mt-0.5">slug: {p.slug}</div>
