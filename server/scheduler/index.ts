@@ -339,6 +339,11 @@ async function runHourlyTasks(): Promise<void> {
     // (med fallback til default-fronten for warehouses uten front_id).
     // No-op'er utenfor 06:xx Oslo, samme vindu som natt-rapporten.
     const { processLowStockReport } = await import("./low-stock-report");
+    // Task #1127 — flusher AI-copilot-køede subscription_winback-rader
+    // (communication_logs) og inkasso_notice-rader (invoice_reminders)
+    // som mangler faktisk e-postutsending. Begge er idempotente.
+    const { processCommunicationOutboxFlush } = await import("../jobs/outbox-flush");
+    const { processInvoiceRemindersFlush } = await import("../jobs/invoice-reminders");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -350,9 +355,11 @@ async function runHourlyTasks(): Promise<void> {
       processDailyNightReport(),
       processEcbRateRefresh(),
       processLowStockReport(),
+      processCommunicationOutboxFlush(),
+      processInvoiceRemindersFlush(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

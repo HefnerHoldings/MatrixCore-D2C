@@ -1049,6 +1049,80 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
+// Task #1127 — AI-copilot-handlingen `reactivate_cancelled_subscription`
+// (server/ai-copilot.ts) køer en `communication_logs`-rad med
+// `type='subscription_winback'` og status='queued'. Outbox-flushen i
+// `server/jobs/outbox-flush.ts` plukker disse opp og renderer denne
+// malen før sending. Skiller seg fra `winback_step3` ved at rabatt-
+// prosenten er bestemt av AI-forslaget (default 15%) og at det kun
+// finnes én utsending pr. kansellert abonnement (ikke en sekvens).
+DEFAULT_TEMPLATES.push({
+  type: "subscription_winback",
+  name: "Vinn-tilbake (AI-copilot bulk-utsending)",
+  subject: "Hei {{firstName}}, vi vil gjerne ha deg tilbake — {{discountPct}}% rabatt",
+  variables: ["firstName", "discountPct", "reactivateUrl", "minSideUrl"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    Du sa nylig opp Royal Tan-abonnementet ditt. Vi setter pris på tiden du har vært kunde — og vi vil veldig gjerne ha deg tilbake.
+  </p>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    Som takk får du <strong>{{discountPct}}% rabatt</strong> på din neste leveranse hvis du aktiverer abonnementet på nytt.
+  </p>
+  <div style="background:#1C1C1C;color:#fff;border-radius:10px;padding:24px;margin-bottom:18px;text-align:center">
+    <p style="margin:0 0 6px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Din rabatt</p>
+    <p style="margin:0;font-size:36px;font-family:Georgia,serif;color:#fff">{{discountPct}}%</p>
+    <p style="margin:6px 0 0;font-size:12px;color:#999">Trekkes automatisk på neste leveranse</p>
+  </div>
+  <div style="text-align:center;margin:18px 0">
+    <a href="{{reactivateUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Aktiver abonnementet på nytt</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:0;text-align:center">Du kan også styre kontoen din på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+});
+
+// Task #1127 — Reminder-flushen (`server/jobs/invoice-reminders.ts`)
+// renderer denne malen for hver `invoice_reminders`-rad med
+// `kind='inkasso_notice'` som ikke har emailMessageId enda. Tilfreds-
+// stiller Inkassoloven §9 — varsler kunden 14 dager før eventuell
+// videresending til inkasso-partner.
+DEFAULT_TEMPLATES.push({
+  type: "inkasso_notice",
+  name: "Inkassovarsel (§9)",
+  subject: "Inkassovarsel — faktura {{invoiceNumber}}",
+  variables: [
+    "firstName",
+    "invoiceNumber",
+    "invoiceTotalFormatted",
+    "dueDate",
+    "noticeDeadline",
+    "kid",
+    "accountNumber",
+    "supportEmail",
+    "minSideUrl",
+  ],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Vi har dessverre ikke registrert betaling for faktura <strong>{{invoiceNumber}}</strong>, som forfalt <strong>{{dueDate}}</strong>. Dette er et inkassovarsel etter Inkassoloven §9.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #B22222;border-radius:8px;padding:18px 22px;margin-bottom:18px">
+    <p style="margin:0 0 6px;color:#B22222;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Betal innen {{noticeDeadline}}</p>
+    <p style="margin:0 0 4px;color:#1C1C1C;font-size:14px">Faktura: <strong>{{invoiceNumber}}</strong></p>
+    <p style="margin:0 0 4px;color:#1C1C1C;font-size:14px">Beløp: <strong>{{invoiceTotalFormatted}}</strong></p>
+    <p style="margin:0 0 4px;color:#666;font-size:13px">KID: {{kid}}</p>
+    <p style="margin:0;color:#666;font-size:13px">Konto: {{accountNumber}}</p>
+  </div>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:13px">
+    Hvis betaling ikke er mottatt innen <strong>{{noticeDeadline}}</strong>, vil saken bli sendt til vår inkasso-partner. Det vil medføre ytterligere gebyrer for deg.
+  </p>
+  <div style="text-align:center;margin:18px 0">
+    <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Se faktura på Min side</a>
+  </div>
+  <p style="color:#999;font-size:12px;margin:0;text-align:center">Allerede betalt? Kontakt <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a> så krysser vi av.</p>
+</div>`),
+});
+
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
   return DEFAULT_TEMPLATES.find(t => t.type === type);
 }
@@ -1096,4 +1170,6 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   shipment_delivered: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "Royal Tan Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", minSideUrl: "https://betakaroten.plus/min-side" },
+  inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
 };
