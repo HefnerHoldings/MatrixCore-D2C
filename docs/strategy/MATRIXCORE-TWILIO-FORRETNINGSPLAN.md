@@ -1,7 +1,7 @@
-# Strategisk analyse: MatrixCore + Twilio-stacken
-## Forretningsplan-utvidelse — fra multi-tenant e-commerce til kundeengasjements-OS for nordisk D2C/SMB
+# Strategisk analyse: MatrixCore + Invoyo + Twilio-stacken
+## Forretningsplan-utvidelse — fra multi-tenant e-commerce til kundeengasjements-OS for nordisk D2C/SMB, med Invoyo som innebygd betalings- og B2B-motor
 
-> Søsterdokument til Invoyo-rapporten. Der Invoyo droppet outbound markedsføring og agent-kundeservice fordi de er B2B-faktura, beholder MatrixCore *begge* som kjernelinjer — det er nettopp der vi har dataen, posisjonen og produktoverflaten til å vinne.
+> Komplementært til Invoyo-rapporten. **Invoyo og MatrixCore er søsterselskaper i samme konsern** — det betyr at Invoyo ikke er en parallell stack, men en *innebygd komponent* i MatrixCore-tilbudet (betaling, faktura, inkasso, B2B-bro), og at vi får én delt Brain, én delt CPaaS-konto, og én delt kunde-graf på tvers av B2C og B2B. Der Invoyo (frittstående) droppet outbound markedsføring og agent-kundeservice fordi de B2B-faktura-kjernen ikke trenger det, beholder MatrixCore *begge* som kjernelinjer — og bruker Invoyos data til å gjøre dem skarpere enn noen ren B2C-konkurrent kan.
 
 ---
 
@@ -88,7 +88,135 @@ Forretningen utvides fra dagens *de facto* "ett-merkes-admin" til en flerlinjet 
 - **Twilio-overflate**: Voice (programmable), Flex-mønster (vi bygger eget), Studio (referanse), Spoke-mønster (vi har grunnlaget).
 - **Posisjonering**: *"AI tar 80% av kundeserviet, mennesket tar resten — alle ser samme kontekst, samme tone, samme regler."*
 
-§4–§6 går dypt i de to nye linjene fordi det er der utvidelsen ligger.
+### Linje 6 (eksisterende — nå innebygd): **Invoyo** — betaling, faktura, inkasso, B2B-bro
+*Konsern-søsterselskapet som vi bygger inn som en innebygd komponent i MatrixCore-tilbudet, ikke en parallell stack.*
+
+- **Twilio-overflate**: deler CPaaS-konto med MatrixCore (volum-rabatt går opp), deler Brain (voice-tactics fra Invoyos inkasso forbedrer Connect's samtale-skill).
+- **Posisjonering**: *"Eneste D2C-plattformen i Norden hvor faktura, BNPL, inkasso og B2B-checkout er innebygd — ikke et plugin du må integrere selv."*
+
+§3.5 går dypt i hva Invoyo-eierskapet betyr strategisk. §4–§6 går dypt i Engage og Connect.
+
+---
+
+## 3.5 Invoyo som innebygd komponent (DYPT — fordi dette er en moat)
+
+**Vi eier begge selskapene. Det er en fordel ingen konkurrent kan kopiere.**
+
+Klaviyo + Shopify er to selskaper som krangler om data-eierskap via API-er. HubSpot + Stripe er løsrevne integrasjoner. Vi eier *begge sider* av kunde-økonomien — handel (MatrixCore) og betaling/faktura (Invoyo). Det åpner for fire ting konkurrenter ikke kan matche:
+
+### 3.5.1 Innebygd betalings- og fakturalivssyklus
+I dag har MatrixCore-checkout Vipps + Klarna + Stripe. Det dekker BNPL-segmentet og kortbetaling, men *ikke*:
+- **Faktura-checkout** (B2B-vennlig, "send meg faktura med 14 dagers betalingsfrist")
+- **EHF-faktura** (offentlig sektor og B2B-krav)
+- **Egen inkasso** (ikke selge fordringen til Lindorff/Intrum — beholde kunden)
+- **KID + bank-rec + 3PL-matching** (fullstendig regnskaps-flow)
+
+Invoyo har alt dette. Ved å koble Invoyo som en betalings-adapter i MatrixCore-checkout-pipelinen får hver MatrixCore-front:
+
+| Funksjon | Hvem leverer | Aktiveres på |
+|---|---|---|
+| Vipps ePayment + Recurring | Vipps (allerede) | Standard checkout |
+| Klarna BNPL v3 | Klarna (allerede) | Standard checkout |
+| Stripe Card / Apple Pay / Google Pay | Stripe (allerede) | Standard checkout |
+| **Faktura med 14 dagers frist** | **Invoyo** | **B2B-checkout-modus eller per-kunde-flag** |
+| **EHF-faktura til offentlig sektor** | **Invoyo** | **Org.nr-detektering i checkout** |
+| **Pre-purring → purring → inkasso** | **Invoyo** | **Automatisk hvis faktura ikke betalt** |
+| **Marketplace for fordrings-salg** | **Invoyo** | **Opt-in for merchants som vil selge gamle krav** |
+
+Implementasjon-skisse: ny `invoyo-adapter.ts` i `server/services/payments/`, mønstret etter eksisterende vipps/klarna-adapters. Invoyo-API-en forblir Invoyos, vi kaller den som en hvilken som helst PSP — bare at provisjonering er konsern-internt og marginen blir konsern-marginen, ikke en pass-through-cost.
+
+### 3.5.2 Felles kunde-graf på tvers av B2C og B2B
+Dette er den større strukturelle fordelen. I dag har MatrixCore en *cross-front kunde-graf* (Royal Tan-kunder uten `frontId` på `customers`-tabellen — vet hvem de er på tvers av D2C-merker). Med Invoyo i samme konsern utvides dette til en **cross-domain kunde-graf**:
+
+```
+                  ┌──────────────────────────┐
+                  │   Konsern-kundegraf      │
+                  │   (ny: identity_graph)   │
+                  └────────────┬─────────────┘
+                               │
+        ┌──────────────────────┼──────────────────────┐
+        │                      │                      │
+   ┌────┴─────┐          ┌────┴─────┐           ┌───┴────┐
+   │ MatrixCore│          │  Invoyo  │           │ Connect│
+   │  (D2C     │          │  (B2B    │           │  Brain │
+   │   handel) │          │  faktura)│           │  (KB)  │
+   └───────────┘          └──────────┘           └────────┘
+```
+
+Hva vi vet om hver person/organisasjon:
+
+| Datapunkt | Kun MatrixCore | Kun Invoyo | **Begge (konsern)** |
+|---|---|---|---|
+| Privatperson kjøper på Royal Tan | ✓ | ✗ | ✓ |
+| Samme person er daglig leder i en bedrift som faktureres via Invoyo | ✗ | ✓ | **✓ — vi vet det er samme menneske** |
+| Bedriften har god/dårlig betalingsadferd hos Invoyo | ✗ | ✓ | **✓ — påvirker kreditt-vurdering når personen handler privat** |
+| Personen handler regelmessig på Royal Tan (høy LTV) | ✓ | ✗ | **✓ — Invoyo kan tilby bedre B2B-vilkår fordi vi vet personen er pålitelig** |
+| Personen er i aktiv inkasso hos Invoyo | ✗ | ✓ | **✓ — MatrixCore Engage skal IKKE sende vinn-tilbake-kampanje (compliance + tone)** |
+| Personen er VIP-kunde på MatrixCore | ✓ | ✗ | **✓ — Invoyo kan vise dette i agent-skrivebordet og være mer tålmodig på en purring** |
+
+Konkret produkt: **"Identity Graph"** — ny tabell `identity_graph_nodes` (person-ID/org-nr) + `identity_graph_links` (matcher MatrixCore `customer_id` ↔ Invoyo `debtor_id` ↔ telefon ↔ epost ↔ org.nr-binding), med scoring av match-kvalitet. Begge plattformene leser fra denne grafen, men ingen av dem eier den — den ligger i konsern-laget.
+
+### 3.5.3 Cross-sell innenfor økosystemet — ny inntektslinje
+Med Invoyo som innebygd komponent kan MatrixCore tilby:
+
+- **MatrixCore-merchants som vil selge B2B**: "Skru på Invoyo-checkout, send EHF-faktura med ett klikk. Invoyo håndterer purring og inkasso for deg, du beholder kunden." Konsern-merchant tar provisjon på begge sider.
+- **Invoyo-kunder (B2B-bedrifter) som vil selge til sluttbruker**: "Bygg en MatrixCore-front på 1 dag, vi kobler Invoyo for B2B-faktura *og* Vipps for B2C på samme checkout."
+- **Cross-sell-segmenter i Engage**: "Bedriftskunder som har handlet privat hos våre D2C-merker" (varm liste for B2B-team), "Privatkunder som er ledere i bedrifter med høy Invoyo-kreditt-score" (premium-segment).
+
+Dette er reelle inntektslinjer som ingen konkurrent har, fordi de ikke eier begge sider.
+
+### 3.5.4 Invoyos data forsterker MatrixCore Engage og Connect
+
+| Engage/Connect-funksjon | Hva Invoyo-data legger til |
+|---|---|
+| Compliant segment-engine | **Ekskluder kunder med aktiv inkasso fra marketing-flows** (hard-regel, ikke valgfri). Ingen ren B2C-plattform har dette signalet. |
+| Replenishment-call (VIP-voice) | **Bekreft kreditt-status før call** — ikke ring noen som er i tvist hos Invoyo |
+| Vinn-tilbake-kampanje | **Ekskluder personer som har bestridt faktura siste 90d** — bevarer mulig fremtidig relasjon |
+| AI-foreslåtte svar i Agent Workspace | **"Denne kunden har 3 åpne fakturaer hos Invoyo, score 7/10 — vær tålmodig"** vises som kontekst |
+| Tone-matching i Connect Voice Agent | **Voice-tactics fra Invoyos inkasso-samtaler** (vi har dem i `voice_conversation_analyses`) trener Brain på vanskelige samtaler |
+| Cross-sell-trigger | **"Person X er VIP hos Royal Tan og daglig leder i bedrift Y som har god kreditt — tilby B2B-pakke"** |
+| Risk-scoring i checkout | **Invoyos kreditt-modell** kjøres i bakgrunnen på B2C-checkout for høy-verdi-ordrer (>5000 NOK) |
+
+### 3.5.5 CPaaS-konsern-konsolidering — direkte margin-løft
+
+Når Invoyo og MatrixCore deler:
+- **Twilio-konto** (CPaaS-volum-rabatt baseres på *konsern*-volum, ikke per-selskap)
+- **WhatsApp Tech Provider-status** (én Meta-onboarding, begge selskaper bruker den)
+- **SendGrid-konto** (volum-pricing som over)
+- **Anthropic + OpenAI-budsjetter** (ett kontraktsforhold, en rabatt-tier)
+- **Resend** (samme)
+
+…får vi 30-50% bedre marginer på CPaaS enn vi ville fått hver for seg. Det er penger som går rett på bunnlinja, og det er en konsern-fordel som ikke kan kopieres uten at noen andre kjøper opp begge typer selskap.
+
+### 3.5.6 Brain-konsolidering — én KB, to forfront-flater
+MatrixCore Connect's Brain (KB + Brandbook + tactics + pgvector) er bygget per-front. Invoyos voice-agent har sitt eget tactics-bibliotek for inkasso (regulert, forutsigbart, godt forstått). I konsern-modell:
+
+- Brain blir et eget service-grensesnitt (`@matrix/brain`) som begge plattformene leser fra
+- Per-tenant isolasjon beholdes (Royal Tan ser ikke en annen merchants KB; Invoyo-debitor X ser ikke debtor Y)
+- *Mønster-nivå* læring deles: "Kunde-typer som responderer på vennlig SMS før purring" (anonymisert mønster fra Invoyos inkasso) → forsterker MatrixCore Engage's pre-purring-flow
+- Voice-tactics for vanskelige samtaler (sentiment-warning, de-eskalering) trent på Invoyos data → tilgjengelig i MatrixCore Connect Agent Workspace
+
+Dette er konsern-moaten i konkret form: **Brain blir smartere jo mer begge plattformene brukes**, og ingen kan replikere det fordi de ikke har begge dataset-ene.
+
+### 3.5.7 Pricing-implikasjon — Bundle får en sjette komponent
+Bundle-pakken (se §9) utvides med Invoyo-checkout som standard-komponent:
+
+> **Bundle (alt)**: Storefront Pro + Innhold Pro + Marked + Engage Pro + Connect Pro + **Invoyo betalingsadapter (faktura/EHF/inkasso/B2B-checkout)** = **9990 NOK/mnd** (~30% rabatt vs sum, og merchant slipper å forholde seg til to vendorer for betaling)
+
+Invoyo-omsetningen som blir rutet via MatrixCore-merchants telles som konsern-omsetning, ikke som ekstern integrasjons-fee. Det er en regnskapsmessig effekt (samme konsern), men også en kommersiell — vi kan tilby Invoyo-funksjonalitet til MatrixCore-merchants til *intern* pris, og være ubrukelig å konkurrere mot på pris.
+
+### 3.5.8 Hva vi *ikke* skal gjøre med Invoyo-eierskapet
+For å være ekte skeptisk:
+
+| Idé | Anbefaling |
+|---|---|
+| Slå sammen kodebasene | **Nei.** To selskaper, to produkter, to release-sykluser. Felles *grensesnitt* (Brain, Identity Graph, CPaaS-konto), ikke felles monolitt. |
+| Tvinge MatrixCore-merchants til å bruke Invoyo som eneste PSP | **Nei.** Invoyo er en *opt-in adapter* sammen med Vipps/Klarna/Stripe. Tvang ødelegger fleksibiliteten merchants kommer for. |
+| Selge MatrixCore-data til Invoyo for gjeldsvurdering uten samtykke | **Nei.** Identity Graph deles innenfor konsernet, men kun for *operasjonell beslutning innenfor en aktiv kunderelasjon* (compliance + samtykke + GDPR-DPA mellom selskapene). Ikke som datasett til salgs. |
+| Bygge Invoyo's UI inn i MatrixCore-admin | **Forsiktig.** Embed via iframe der det gir mening (faktura-status i Kunde-Hub), men ikke kopier hele Invoyo-admin inn — det dobbeltvedlikeholdes. |
+| Markedsføre dem som "ett produkt" | **Nei.** To merker, to målgrupper (D2C vs B2B). Konsern-fordelen er bakteppet, ikke salgsfronten. *"MatrixCore med innebygd Invoyo-betaling"* er den riktige formuleringen. |
+
+§4–§6 fortsetter med Engage, Connect og Tech Provider — nå med Invoyo-data og konsern-CPaaS-konto som forsterkere.
 
 ---
 
@@ -324,6 +452,7 @@ Det Twilio aldri kan ta fra oss er **handelsdataen, atferdsdataen og brand-konte
 | Replenishment-prediksjon (hvilke produkter, når) | Ingen i Norden gjør dette på SMB-nivå |
 | Compliance-status per kommunikasjon (samtykke per front × kategori, STOP-håndtering, lokal lov) | Sjelden i SMB-stack |
 | Brandbook v2 + Visual Engine V2 (deterministisk tone + on-brand bilder) | Unikt — generelle marketing-tools krever menneskelig copywriter/designer |
+| **Invoyo-data: betalingsadferd, kreditt-score, inkasso-status, B2B-rolle** (via Identity Graph) | **Helt unikt — eneste D2C-stack i Norden hvor handel og kreditt-data ligger i samme konsern** |
 
 Med dette i ryggen kan Engage gjøre ting konkurrenter ikke kan:
 - Ikke send marketing-SMS til en kunde som er i aktiv retur-tvist (compliance + relasjon)
@@ -391,7 +520,8 @@ Med dette i ryggen kan Engage gjøre ting konkurrenter ikke kan:
 | **Engage Pro** (NY) | Ubegrenset journeys + WhatsApp Business + marketing campaigns + alle segmenter | 2490 |
 | **Connect Lite** (NY) | AI chat + AI voice, 500 samtaler/mnd | 1490 |
 | **Connect Pro** (NY) | + Agent Workspace, ubegrenset samtaler, self-learning KB | 3490 |
-| **Bundle (alt)** | Storefront Pro + Innhold Pro + Marked + Engage Pro + Connect Pro | **9990** (~25% rabatt vs sum) |
+| **Invoyo betalingsadapter** (NY, konsern-intern) | Faktura-checkout + EHF + automatisk pre-purring/purring/inkasso + B2B-checkout-modus + valgfritt fordrings-marketplace | 490 (eller inkludert i Bundle) |
+| **Bundle (alt)** | Storefront Pro + Innhold Pro + Marked + Engage Pro + Connect Pro **+ Invoyo betalingsadapter** | **9990** (~30% rabatt vs sum, og merchant slipper å forholde seg til to vendorer for betaling) |
 
 CPaaS-forbruk (SMS, voice, WhatsApp, e-post over inkludert) faktureres separat med 25-40% margin.
 
@@ -432,45 +562,41 @@ For å være ekte skeptisk: ikke alt vi *kan* bygge bør vi bygge.
 | **Mailchimp** | E-post marketing | Ingen handels-data, ingen voice, ingen WhatsApp BSP |
 | **Spond / Marketo / Adobe** | Enterprise marketing | For tungt og dyrt for D2C-SMB |
 
-**Den unike kombinasjonen MatrixCore har**: nordisk handels-stack (Vipps/Klarna/Bring/PostNord innebygd) + multi-front kunde-graf + AI-content-pipeline + Brandbook-as-code + voice/chat-agent med samme Brain + compliance-by-design + replenishment-intelligence. **Ingen konkurrent har mer enn 3 av 7. Det er forretningsplanen.**
+**Den unike kombinasjonen MatrixCore (+ Invoyo) har**: nordisk handels-stack (Vipps/Klarna/Bring/PostNord innebygd) + **innebygd faktura/EHF/inkasso via konsern-eide Invoyo** + multi-front kunde-graf + **cross-domain Identity Graph (B2C handel ↔ B2B kreditt)** + AI-content-pipeline + Brandbook-as-code + voice/chat-agent med samme Brain (forsterket av Invoyos voice-tactics) + compliance-by-design + replenishment-intelligence. **Ingen konkurrent har mer enn 3 av 9. Og ingen kan kopiere Invoyo-koblingen uten å kjøpe opp begge typer selskap. Det er forretningsplanen.**
 
 ---
 
-## 12. Forskjell fra Invoyo (eksplisitt — fordi vi ble bedt om å beholde det de droppet)
+## 12. Arbeidsdeling MatrixCore ↔ Invoyo i konsernet
 
-Invoyo droppet outbound markedsføring og kundeservice-agenter fordi deres kjerne er *transaksjonell B2B-fakturering*. For dem ville en marketing-agent være tone-feil — du sender ikke "morsomme nyhetsbrev" til en B2B-faktura-mottaker.
+Konsernet har to produkter med to målgrupper og to merkenavn — men én delt infrastruktur. Det er ikke en motsetning, det er en arbeidsdeling. Invoyo (frittstående) droppet outbound markedsføring og kundeservice-agenter fordi *Invoyo-merket* er transaksjonelt B2B og ikke skal sende "morsomme nyhetsbrev" til en faktura-mottaker. MatrixCore *beholder* dem fordi *MatrixCore-merket* selger D2C-merkevarer hvor outbound er hjerteslaget.
 
-**For MatrixCore er det motsatt:**
-- Vi er **B2C** — kundene våre er privatpersoner som tar avgjørelser basert på følelser, varemerke og pris
-- Vi er **D2C** — varemerket *er* salgskanalen; outbound markedsføring er hjerteslaget
-- Vi har **AI-content-produksjonslinjen** (Visual Engine V2, Brandbook v2, Creative Intelligence) som er bygget *for* kreativ outbound
-- Vi har **lojalitet, abonnement, replenishment, NPS-loops** — alt er gjentakende kunde-touchpoints
-- Vår partner-portal-modell krever **outbound-kapasitet for partnerne** (de skal kunne kjøre kampanjer på sine fronter)
+| Område | Invoyo (frittstående) | MatrixCore | Konsern-effekt |
+|---|---|---|---|
+| Outbound marketing-kampanjer | Droppet (feil tone for faktura-merket) | **Kjerne** | Marketing-templates utvikles én gang i MatrixCore, Invoyo bruker dem ikke |
+| Kundeservice-agent-skrivebord | Droppet for Invoyo-merket | **Kjerne** | Bygges i MatrixCore Connect, men **voice-tactics fra Invoyos inkasso-samtaler trener Brain** |
+| Outreach bygd på kundedata | Droppet for Invoyo-merket | **Kjerne** | RFM/CLV fra MatrixCore + kreditt-score fra Invoyo = bedre segmenter enn noen kan matche |
+| Voice-agent | Inkasso-spesifikk (deres styrke) | Generell kundeservice + outbound replenishment/vinn-tilbake | **Felles Brain — Invoyos vanskelige-samtale-skills overføres til MatrixCore Connect** |
+| WhatsApp BSP-status | Sterk i deres roadmap | Sterk i vår roadmap | **Én Tech Provider-status i konsernet — begge bruker den** |
+| CPaaS-konto (Twilio, SendGrid) | Egen kontrakt | Egen kontrakt | **Bør konsolideres til konsern-konto** for volum-rabatt (30-50% margin-effekt) |
+| Inkasso | **Kjerne** | Ikke i MatrixCore-merket — men **levert via Invoyo-adapter i checkout** | Konsern leverer hele kjeden uten å lage én monolitt |
+| EHF / B2B-faktura | **Kjerne** | Ikke i MatrixCore-merket — men **levert via Invoyo-adapter i checkout** | Samme — D2C-merchants får B2B-funksjonalitet ved å skru på Invoyo-adapter |
+| Identity Graph | Bidrar med betalings-/kreditt-data | Bidrar med handels-/atferdsdata | **Konsern-lag — ingen av plattformene eier det alene** |
+| Knowledge Brain | Inkasso-skills, vanskelige samtaler | D2C-skills, kundeservice, marketing | **Felles `@matrix/brain`-grensesnitt med per-tenant-isolasjon, mønster-nivå deling** |
 
-Det betyr:
-
-| Område | Invoyo | MatrixCore |
-|---|---|---|
-| Outbound marketing-kampanjer | **Droppet** (B2B-feil tone) | **Kjerne** (D2C krever det) |
-| Kundeservice-agent-skrivebord | **Droppet** (B2B-faktura støtter ikke det) | **Kjerne** (D2C kunder ringer/chatter mye) |
-| Outreach bygd på kundedata | **Droppet** | **Kjerne** (RFM/CLV/replenishment-prediksjon er hele poenget) |
-| Voice-agent | Inkasso-spesifikk | Generell kundeservice + outbound replenishment/vinn-tilbake |
-| WhatsApp BSP | Sterk | **Like sterk — for D2C er WhatsApp for ordre-statussvar gull** |
-| Inkasso | Kjerne | Ikke prioritert (vi har Vipps/Klarna BNPL i checkout som dekker det) |
-| EHF / B2B-faktura | Kjerne | Ikke prioritert |
-
-**Praktisk**: når Invoyo sier "vi bygger ikke marketing-templates", sier MatrixCore "vi bygger 10 marketing-templates som leveranseklare on-brand-flows på dag 1, fordi det er der D2C-merker faktisk lever".
+**Praktisk**: når Invoyo (frittstående) sier "vi bygger ikke marketing-templates", betyr det i konsern-sammenheng at *konsernet bygger dem én gang i MatrixCore*, og at Invoyo-merket holder seg til transaksjonelt B2B fordi det er der deres merkenavn har troverdighet. Konsern-fordelen er at vi får begge tonene riktig uten å smelte merkene sammen.
 
 ---
 
 ## 13. Konklusjon — den utvidede planen i én setning
 
-> MatrixCore går fra å være "Royal Tans interne admin + en partner-portal" til å bli **"operativ-OS for nordiske D2C-merker"**: vi vet hvem hver kunde er på tvers av hele økosystemet, hvilke produkter de trenger neste uke, hvilken kanal de svarer på, og vi snakker med dem on-brand på alle kanaler — fra første visning til siste reorder — bygd på Twilio under panseret og med vår egen Brain over.
+> MatrixCore går fra å være "Royal Tans interne admin + en partner-portal" til å bli **"operativ-OS for nordiske D2C-merker — med konsern-eide Invoyo som innebygd betalings-, faktura- og B2B-motor"**: vi vet hvem hver kunde er på tvers av hele økosystemet (D2C *og* B2B via Identity Graph), hvilke produkter de trenger neste uke, hvilken kanal de svarer på, hvilken kreditt-status de har, og vi snakker med dem on-brand på alle kanaler — fra første visning til siste reorder, fra B2C-impulskjøp til EHF-faktura — bygd på delt Twilio-stack under panseret og delt Brain over. **Konsern-koblingen er moaten konkurrenter ikke kan replikere uten å kjøpe opp to selskaper.**
 
-**Tre konkrete neste steg, i rekkefølge:**
-1. **Beslutt** om vi vil utvide med Engage + Connect som kommersielle linjer (krever investering i 2 nye produktteam — eller én ferdig pakket "Engage+Connect"-team hvis vi vil holde scope)
-2. **Søk** Twilio Build Partner og WhatsApp Tech Provider-status (ingen kostnad, lang ledetid — kan gjøres parallelt med beslutningen)
-3. **Bygg Engage MVP** — Inbox + multi-kanal dispatcher + 3 ferdige journeys (Replenishment, Pre-purring, Vinn-tilbake) + WhatsApp v0. Estimat: 8-12 ukers arbeid for et lite team som *kan kodebasen* (mye mindre enn for Invoyo, fordi vi har dispatcher-pattern, automation_flows-runner, consent_log, og Brandbook v2 *allerede i drift*).
+**Fem konkrete neste steg, i rekkefølge:**
+1. **Beslutt** om vi vil utvide med Engage + Connect som kommersielle linjer (krever investering i 1-2 nye produktteam)
+2. **Konsolider Twilio + SendGrid + Anthropic + OpenAI til konsern-kontoer** med Invoyo (raskest margin-løft, lite teknisk risiko, 30-50% bedre CPaaS-pricing)
+3. **Søk** Twilio Build Partner og WhatsApp Tech Provider-status under konsern-paraplyen (ingen kostnad, lang ledetid)
+4. **Bygg Identity Graph v0** — match MatrixCore `customers` ↔ Invoyo `debtors` via telefon/epost/org.nr. Dette låser opp alle cross-domain-segmentene i Engage og kontekst-kortene i Connect.
+5. **Bygg Engage MVP + Invoyo betalings-adapter parallelt** — Inbox + multi-kanal dispatcher + 3 ferdige journeys (Replenishment, Pre-purring, Vinn-tilbake) + WhatsApp v0 + faktura-checkout via Invoyo i MatrixCore. Estimat: 10-14 ukers arbeid (det meste fordi Identity Graph + adapter er nytt arbeid; resten gjenbruker dispatcher-pattern, automation_flows-runner, consent_log, og Brandbook v2 *allerede i drift*).
 
 ---
 
@@ -488,5 +614,10 @@ Det betyr:
 | Conversation-analyzer | Eksisterer for inkasso-mønster | `server/services/voice-agent/conversation-analyzer.ts` |
 | Marketing campaigns | Kampanje-Hub | `server/routes/campaign-hub.ts`, `KampanjeHub.tsx` |
 | Cross-front-segmenter | Cross-front kunde-graf (ingen `frontId` på `customers`) | `docs/architecture/08-fraud-cross-front.md` |
+| **Invoyo betalings-adapter i checkout** | **Eksisterende PSP-adapter-pattern (Vipps/Klarna/Stripe)** | `server/services/payments/` (ny `invoyo-adapter.ts`) |
+| **Identity Graph (cross-domain B2C↔B2B)** | **Cross-front kunde-graf + Invoyos debtors-tabell** | Ny `identity_graph_*` i konsern-DB eller dedikert service |
+| **Konsern-CPaaS-konto** | Eksisterende Twilio/SendGrid-integrasjoner | Operativt — kontrakt-konsolidering, ikke kode-arbeid |
+| **Brain delt med Invoyo** | `voice_knowledge_base`, `voice_tactics`, pgvector + Invoyos inkasso-tactics | Nytt service-grensesnitt `@matrix/brain` |
+| **Compliance-regler trent på Invoyo-data** | Eksisterende `consent_log` + Invoyos inkasso-status | Ny regel-evaluator i Engage segment-engine |
 
 **Gjenbruks-rate er høy.** Det er nettopp derfor MatrixCore kan bygge Engage+Connect raskere enn en greenfield-konkurrent — de fleste rørene ligger der allerede, vi pakker dem som kommersielle linjer.
