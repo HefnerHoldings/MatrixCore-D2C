@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "../../../hooks/useAdminApi";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 
@@ -145,13 +145,81 @@ function pct(n: number, d: number): string {
   return `${((n / d) * 100).toFixed(1).replace(".", ",")}%`;
 }
 
+type FlagStatus = "lest" | "oppfolging";
+type FlagsMap = Record<string, FlagStatus | undefined>;
+interface FlagsResponse {
+  flags: Record<string, { status: FlagStatus; frontId: string; updatedAt: string; actorId: string | null }>;
+}
+
+// Task #875 — flagg-API. POST er idempotent; sender frontId fra
+// kommentaren slik at backend kan håndheve front-tilgang.
+const FLAGS_URL = "/api/admin/survey-response-flags";
+
+async function postFlag(body: { responseId: string; frontId: string; status: FlagStatus | null }): Promise<void> {
+  const res = await fetch(FLAGS_URL, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+  }
+}
+
 export default function Undersokelser() {
   const [front, setFront] = useState<FrontKey>("vita-pura");
   const [vindu, setVindu] = useState<WindowKey>("8uker");
-  const [commentStatus, setCommentStatus] = useState<Record<string, "lest" | "oppfolging" | undefined>>({});
+  const queryClient = useQueryClient();
 
-  const toggleStatus = (id: string, s: "lest" | "oppfolging") => {
-    setCommentStatus((prev) => ({ ...prev, [id]: prev[id] === s ? undefined : s }));
+  // Lest- og oppfølgings-flagg hentes fra DB ved load og persisteres
+  // ved toggle. Optimistisk oppdatering speiles i cachen via setQueryData.
+  const flagsQuery = useQuery<FlagsResponse>({
+    queryKey: [FLAGS_URL],
+    queryFn: () => fetchJson<FlagsResponse>(FLAGS_URL),
+    refetchInterval: 60_000,
+  });
+  const commentStatus: FlagsMap = useMemo(() => {
+    const out: FlagsMap = {};
+    const flags = flagsQuery.data?.flags ?? {};
+    for (const [k, v] of Object.entries(flags)) out[k] = v.status;
+    return out;
+  }, [flagsQuery.data]);
+
+  const flagMutation = useMutation({
+    mutationFn: postFlag,
+    onMutate: async (vars) => {
+      await queryClient.cancelQueries({ queryKey: [FLAGS_URL] });
+      const prev = queryClient.getQueryData<FlagsResponse>([FLAGS_URL]);
+      queryClient.setQueryData<FlagsResponse>([FLAGS_URL], (old) => {
+        const next: FlagsResponse = { flags: { ...(old?.flags ?? {}) } };
+        if (vars.status === null) {
+          delete next.flags[vars.responseId];
+        } else {
+          next.flags[vars.responseId] = {
+            status: vars.status,
+            frontId: vars.frontId,
+            updatedAt: new Date().toISOString(),
+            actorId: null,
+          };
+        }
+        return next;
+      });
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData([FLAGS_URL], ctx.prev);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: [FLAGS_URL] });
+    },
+  });
+
+  const toggleStatus = (id: string, frontId: string, s: FlagStatus) => {
+    const current = commentStatus[id];
+    const desired = current === s ? null : s;
+    flagMutation.mutate({ responseId: id, frontId, status: desired });
   };
 
   const weeks = WINDOW_WEEKS[vindu];
@@ -531,7 +599,7 @@ export default function Undersokelser() {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() => toggleStatus(c.id, "lest")}
+                        onClick={() => toggleStatus(c.id, c.front, "lest")}
                         data-testid={`btn-mark-read-${c.id}`}
                         className={`text-[11px] px-2 py-1 rounded border transition ${
                           isLest
@@ -542,7 +610,7 @@ export default function Undersokelser() {
                         {isLest ? "✓ Lest" : "Marker som lest"}
                       </button>
                       <button
-                        onClick={() => toggleStatus(c.id, "oppfolging")}
+                        onClick={() => toggleStatus(c.id, c.front, "oppfolging")}
                         data-testid={`btn-mark-followup-${c.id}`}
                         className={`text-[11px] px-2 py-1 rounded border transition ${
                           isOppfolging

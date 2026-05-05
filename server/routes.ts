@@ -147,6 +147,7 @@ import { registerAdminAiPromptsRoutes } from "./routes/admin-ai-prompts";
 import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
 import { registerStorefrontSurveyOffersRoutes } from "./routes/storefront-survey-offers";
 import { registerAdminSurveyApprovalRoutes } from "./routes/admin-survey-approvals";
+import { registerAdminSurveyResponseFlagRoutes } from "./routes/admin-survey-response-flags";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import {
   registerAdminStorefrontDeployRoutes,
@@ -567,6 +568,7 @@ export async function registerRoutes(
   registerStorefrontSurveysRoutes(app);
   registerStorefrontSurveyOffersRoutes(app);
   registerAdminSurveyApprovalRoutes(app);
+  registerAdminSurveyResponseFlagRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
   // Task #575 — Drift kan endre storefront sin admin-base-URL fra UI-en
   // istedenfor å SSH-e inn. Public bootstrap-endepunktet leses av
