@@ -62,6 +62,53 @@ interface QuestionScoreRow {
   previousCount: number;
 }
 
+// =============================================================
+// Task #876 — AI-sentiment + tema-bucketing.
+// Hver kommentar har nå `sentiment` (avledet av `survey_responses.aiBucket`,
+// 5-trinns skala) og `theme` (avledet av `survey_responses.aiSentiment`,
+// tema-bucket leveranse/pris/smak/kundeservice/produkt/annet).
+// Backend (`computeSurveyQuestionFeed`) defaulter ukategoriserte rader til
+// `noytral`/`annet`. Røde flagg prioriteres øverst i listen.
+// =============================================================
+type SentimentKey = "veldig_positiv" | "positiv" | "noytral" | "negativ" | "krever_oppfolging";
+type ThemeKey = "alle" | "leveranse" | "pris" | "smak" | "kundeservice" | "produkt" | "annet";
+
+const SENTIMENT_LABELS: Record<SentimentKey, string> = {
+  veldig_positiv: "Veldig positiv",
+  positiv: "Positiv",
+  noytral: "Nøytral",
+  negativ: "Negativ",
+  krever_oppfolging: "Krever oppfølging",
+};
+
+const SENTIMENT_FILTERS: Array<"alle" | SentimentKey> = ["alle", "veldig_positiv", "positiv", "noytral", "negativ", "krever_oppfolging"];
+
+const THEME_LABELS: Record<ThemeKey, string> = {
+  alle: "Alle temaer",
+  leveranse: "Leveranse",
+  pris: "Pris",
+  smak: "Smak",
+  kundeservice: "Kundeservice",
+  produkt: "Produkt",
+  annet: "Annet",
+};
+
+const SENTIMENT_TONE: Record<SentimentKey, { dot: string; text: string; pill: "ok" | "warn" | "neutral" | "info" }> = {
+  veldig_positiv:    { dot: "bg-emerald-500", text: "text-emerald-700", pill: "ok" },
+  positiv:           { dot: "bg-emerald-400", text: "text-emerald-700", pill: "ok" },
+  noytral:           { dot: "bg-slate-400",   text: "text-slate-600",   pill: "neutral" },
+  negativ:           { dot: "bg-amber-500",   text: "text-amber-700",   pill: "warn" },
+  krever_oppfolging: { dot: "bg-rose-500",    text: "text-rose-700",    pill: "warn" },
+};
+
+const SENTIMENT_RANK: Record<SentimentKey, number> = {
+  krever_oppfolging: 0, // røde flagg først
+  negativ: 1,
+  noytral: 3,
+  positiv: 4,
+  veldig_positiv: 5,
+};
+
 interface FreetextCommentRow {
   id: string;
   iso: string;
@@ -73,6 +120,8 @@ interface FreetextCommentRow {
   rating: number;
   text: string;
   questionId: string;
+  sentiment: SentimentKey;          // fra survey_responses.aiBucket
+  theme: Exclude<ThemeKey, "alle">; // fra survey_responses.aiSentiment
 }
 
 interface QuestionFeedResponse {
@@ -157,6 +206,9 @@ export default function Undersokelser() {
   // backend som filtrerer survey_invitations.product_id.
   const [product, setProduct] = useState<string>("alle");
   const queryClient = useQueryClient();
+  // Task #876 — AI-sentiment + tema-filter for fritekst-listen.
+  const [sentimentFilter, setSentimentFilter] = useState<"alle" | SentimentKey>("alle");
+  const [themeFilter, setThemeFilter] = useState<ThemeKey>("alle");
 
   // Lest- og oppfølgings-flagg hentes fra DB ved load og persisteres
   // ved toggle. Optimistisk oppdatering speiles i cachen via setQueryData.
@@ -285,7 +337,40 @@ export default function Undersokelser() {
   const feedErrorMessage = feedError instanceof Error ? feedError.message : feedError ? String(feedError) : null;
 
   const questionStats = useMemo(() => feedData?.questions ?? [], [feedData]);
-  const filteredComments = useMemo(() => feedData?.comments ?? [], [feedData]);
+  // Task #876: røde flagg (krever_oppfolging + negativ) prioriteres øverst,
+  // resten sorteres kronologisk innen samme sentiment-rang. Backend (Task #874)
+  // scoper allerede kommentarene per front + dato-vindu, så vi bruker
+  // feedData.comments direkte som basis for sentiment/tema-filtreringen.
+  const baseComments = useMemo(() => feedData?.comments ?? [], [feedData]);
+
+  const filteredComments = useMemo(() => {
+    return baseComments
+      .filter((c) => sentimentFilter === "alle" || c.sentiment === sentimentFilter)
+      .filter((c) => themeFilter === "alle" || c.theme === themeFilter)
+      .sort((a, b) => {
+        const rd = SENTIMENT_RANK[a.sentiment] - SENTIMENT_RANK[b.sentiment];
+        if (rd !== 0) return rd;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+  }, [baseComments, sentimentFilter, themeFilter]);
+
+  // Tellinger per sentiment + tema (basert på base, slik at filtrene viser
+  // total-volum, ikke det allerede filtrerte resultatet).
+  const sentimentCounts = useMemo(() => {
+    const counts: Record<SentimentKey, number> = {
+      veldig_positiv: 0, positiv: 0, noytral: 0, negativ: 0, krever_oppfolging: 0,
+    };
+    for (const c of baseComments) counts[c.sentiment] += 1;
+    return counts;
+  }, [baseComments]);
+  const themeCounts = useMemo(() => {
+    const counts: Record<Exclude<ThemeKey, "alle">, number> = {
+      leveranse: 0, pris: 0, smak: 0, kundeservice: 0, produkt: 0, annet: 0,
+    };
+    for (const c of baseComments) counts[c.theme] += 1;
+    return counts;
+  }, [baseComments]);
+  const redFlagCount = sentimentCounts.krever_oppfolging + sentimentCounts.negativ;
 
   const followupCount = filteredComments.filter((c) => commentStatus[c.id] === "oppfolging").length;
   const unreadCount = filteredComments.filter((c) => !commentStatus[c.id]).length;
@@ -573,9 +658,15 @@ export default function Undersokelser() {
       {/* Fritekst-kommentarer */}
       <Card
         title="Fritekst-kommentarer"
-        subtitle={`Nyeste først · ${filteredComments.length} kommentarer i valgt periode`}
+        subtitle={`AI-sortert: røde flagg først · ${filteredComments.length} kommentarer i valgt periode`}
         action={
           <div className="flex items-center gap-2 text-[11px]">
+            {redFlagCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-rose-700 font-medium" data-testid="text-comments-redflags">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                {redFlagCount} røde flagg
+              </span>
+            )}
             <span className="inline-flex items-center gap-1 text-slate-500" data-testid="text-comments-unread">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
               {unreadCount} uleste
@@ -587,6 +678,71 @@ export default function Undersokelser() {
           </div>
         }
       >
+        {/* Task #876 — AI-sentiment + tema-bucket-filter */}
+        <div className="flex flex-wrap items-center gap-3 pb-3 mb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">AI-sentiment</span>
+            <div className="inline-flex flex-wrap rounded-md border border-slate-200 overflow-hidden">
+              {SENTIMENT_FILTERS.map((k) => {
+                const isActive = sentimentFilter === k;
+                const count = k === "alle" ? baseComments.length : sentimentCounts[k];
+                const tone = k !== "alle" ? SENTIMENT_TONE[k] : null;
+                return (
+                  <button
+                    key={k}
+                    onClick={() => setSentimentFilter(k)}
+                    data-testid={`btn-filter-sentiment-${k}`}
+                    className={`text-[11px] px-2.5 py-1 border-r border-slate-200 last:border-r-0 transition inline-flex items-center gap-1.5 ${
+                      isActive ? `${accent.bg} text-white` : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {tone && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${isActive ? "bg-white/80" : tone.dot}`} />
+                    )}
+                    <span>{k === "alle" ? "Alle" : SENTIMENT_LABELS[k]}</span>
+                    <span className={`tabular-nums text-[10px] ${isActive ? "text-white/80" : "text-slate-400"}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Tema</span>
+            <div className="inline-flex flex-wrap rounded-md border border-slate-200 overflow-hidden">
+              {(Object.keys(THEME_LABELS) as ThemeKey[]).map((k) => {
+                const isActive = themeFilter === k;
+                const count = k === "alle" ? baseComments.length : themeCounts[k];
+                return (
+                  <button
+                    key={k}
+                    onClick={() => setThemeFilter(k)}
+                    data-testid={`btn-filter-theme-${k}`}
+                    className={`text-[11px] px-2.5 py-1 border-r border-slate-200 last:border-r-0 transition inline-flex items-center gap-1.5 ${
+                      isActive ? `${accent.bg} text-white` : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span>{THEME_LABELS[k]}</span>
+                    <span className={`tabular-nums text-[10px] ${isActive ? "text-white/80" : "text-slate-400"}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {(sentimentFilter !== "alle" || themeFilter !== "alle") && (
+            <button
+              onClick={() => { setSentimentFilter("alle"); setThemeFilter("alle"); }}
+              data-testid="btn-filter-clear"
+              className="text-[11px] text-slate-500 hover:text-slate-800 underline ml-auto"
+            >
+              Nullstill filter
+            </button>
+          )}
+        </div>
+
         {filteredComments.length === 0 ? (
           <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded">
             Ingen fritekst-kommentarer i valgt periode.
@@ -597,19 +753,25 @@ export default function Undersokelser() {
               const status = commentStatus[c.id];
               const isLest = status === "lest";
               const isOppfolging = status === "oppfolging";
-              const containerCls = isOppfolging
+              const isRedFlag = c.sentiment === "krever_oppfolging";
+              const containerCls = isRedFlag
+                ? "bg-rose-50/40 border-l-2 border-rose-400 pl-2"
+                : isOppfolging
                 ? "bg-amber-50/40"
                 : isLest
                 ? "opacity-70"
                 : "";
+              const tone = SENTIMENT_TONE[c.sentiment];
               return (
                 <li
                   key={c.id}
                   className={`py-3 px-1 ${containerCls}`}
                   data-testid={`comment-${c.id}`}
+                  data-sentiment={c.sentiment}
+                  data-theme={c.theme}
                 >
                   <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
                       <span
                         className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-700"
                         data-testid={`text-comment-front-${c.id}`}
@@ -625,6 +787,22 @@ export default function Undersokelser() {
                       <span data-testid={`text-comment-rating-${c.id}`}>
                         <Stars rating={c.rating} />
                       </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded ${tone.text} bg-white border border-slate-200`}
+                        data-testid={`text-comment-sentiment-${c.id}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${tone.dot}`} />
+                        {SENTIMENT_LABELS[c.sentiment]}
+                      </span>
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-600"
+                        data-testid={`text-comment-theme-${c.id}`}
+                      >
+                        {THEME_LABELS[c.theme]}
+                      </span>
+                      {isRedFlag && (
+                        <StatusPill tone="warn">⚠ Rødt flagg</StatusPill>
+                      )}
                       {isLest && (
                         <StatusPill tone="info">Lest</StatusPill>
                       )}
@@ -634,7 +812,7 @@ export default function Undersokelser() {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() => toggleStatus(c.id, c.front, "lest")}
+                        onClick={() => toggleStatus(c.id, c.frontId, "lest")}
                         data-testid={`btn-mark-read-${c.id}`}
                         className={`text-[11px] px-2 py-1 rounded border transition ${
                           isLest
@@ -645,7 +823,7 @@ export default function Undersokelser() {
                         {isLest ? "✓ Lest" : "Marker som lest"}
                       </button>
                       <button
-                        onClick={() => toggleStatus(c.id, c.front, "oppfolging")}
+                        onClick={() => toggleStatus(c.id, c.frontId, "oppfolging")}
                         data-testid={`btn-mark-followup-${c.id}`}
                         className={`text-[11px] px-2 py-1 rounded border transition ${
                           isOppfolging

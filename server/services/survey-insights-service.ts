@@ -582,6 +582,25 @@ export interface QuestionScoreRow {
   previousCount: number;
 }
 
+// Task #876 — sentiment + tema kommer fra `survey_responses.aiBucket`
+// (sentiment-bucket) og `survey_responses.aiSentiment` (tema-bucket),
+// populert av `processSurveySentimentBucketing`-jobben. Vi defaulter til
+// `noytral`/`annet` for rader som ikke er klassifisert ennå, slik at UI
+// alltid kan rendre filterbrikker uten å måtte håndtere null.
+export type SurveySentimentKey =
+  | "veldig_positiv"
+  | "positiv"
+  | "noytral"
+  | "negativ"
+  | "krever_oppfolging";
+export type SurveyThemeKey =
+  | "leveranse"
+  | "pris"
+  | "smak"
+  | "kundeservice"
+  | "produkt"
+  | "annet";
+
 export interface FreetextCommentRow {
   id: string;
   iso: string;
@@ -593,6 +612,25 @@ export interface FreetextCommentRow {
   rating: number;
   text: string;
   questionId: string;
+  sentiment: SurveySentimentKey;
+  theme: SurveyThemeKey;
+}
+
+const VALID_SENTIMENTS: ReadonlySet<SurveySentimentKey> = new Set([
+  "veldig_positiv", "positiv", "noytral", "negativ", "krever_oppfolging",
+]);
+const VALID_THEMES: ReadonlySet<SurveyThemeKey> = new Set([
+  "leveranse", "pris", "smak", "kundeservice", "produkt", "annet",
+]);
+function coerceSentiment(v: unknown): SurveySentimentKey {
+  return typeof v === "string" && VALID_SENTIMENTS.has(v as SurveySentimentKey)
+    ? (v as SurveySentimentKey)
+    : "noytral";
+}
+function coerceTheme(v: unknown): SurveyThemeKey {
+  return typeof v === "string" && VALID_THEMES.has(v as SurveyThemeKey)
+    ? (v as SurveyThemeKey)
+    : "annet";
 }
 
 export interface SurveyQuestionFeedResult {
@@ -780,6 +818,8 @@ export async function computeSurveyQuestionFeed(args: {
         rating,
         text,
         questionId: qid,
+        sentiment: coerceSentiment(r.aiBucket),
+        theme: coerceTheme(r.aiSentiment),
       });
       if (comments.length >= commentLimit) break;
     }

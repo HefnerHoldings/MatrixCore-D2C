@@ -217,6 +217,8 @@ async function runQuickTasks(): Promise<void> {
     const { processSurveyInvitationDispatch } = await import("./survey-invitation-dispatcher");
     // Reminder + utløp + drift-alert for åpne survey-tilbud.
     const { processSurveyOfferReminders } = await import("./survey-offer-reminder-dispatcher");
+    // Task #876 — AI-sentiment + tema-bucketing av nye fritekst-svar.
+    const { processSurveySentimentBucketing } = await import("./survey-sentiment-bucketing");
     // Task #900 — Live-statussjekk av storefront. Pinger /healthz hvert
     // X. min (default 5) og varsler drift når terskelen for mislykkede
     // sjekker passeres. Egen intern guard, så å kalle hvert quick-tick
@@ -250,10 +252,11 @@ async function runQuickTasks(): Promise<void> {
       processQuizOfferReminders(),
       processSurveyInvitationDispatch(),
       processSurveyOfferReminders(),
+      processSurveySentimentBucketing(),
       processStorefrontHealthCheck(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "StorefrontHealthCheck"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
