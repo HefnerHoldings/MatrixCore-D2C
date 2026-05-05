@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "./db";
 import { logger } from "./logger";
 import {
@@ -538,9 +538,16 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       // Re-validér mot live state: bare fakturaer der reminder_1.dueByLawAt
       // er passert OG som ikke allerede har inkasso_notice/handoff blir
       // varslet. Forhindrer dobbel-utsending uansett overrides.
+      // Bygg en (param,param,...)-liste i stedet for ANY(${ids}) — drizzles
+      // sql-tag binder JS-arrays slik at PG ikke tolker dem som array-literal,
+      // så vi bruker IN (...) med sql.join for trygg parameterbinding.
+      const idsList = sql.join(
+        ids.map((i) => sql`${i}`),
+        sql`, `,
+      );
       const eligible = await tx.execute<{ invoice_id: string }>(sql`
         SELECT DISTINCT r1.invoice_id FROM ${invoiceReminders} r1
-        WHERE r1.invoice_id = ANY(${ids})
+        WHERE r1.invoice_id IN (${idsList})
           AND r1.kind = 'reminder_1'
           AND r1.due_by_law_at IS NOT NULL
           AND r1.due_by_law_at < NOW()
@@ -590,7 +597,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       if (ids.length === 0) return { message: "Ingenting å rulle tilbake." };
       await tx
         .delete(invoiceReminders)
-        .where(and(sql`id = ANY(${ids})`, eq(invoiceReminders.kind, "inkasso_notice")));
+        .where(and(inArray(invoiceReminders.id, ids), eq(invoiceReminders.kind, "inkasso_notice")));
       return { message: `Slettet ${ids.length} inkasso-varsler.` };
     },
   },
@@ -635,7 +642,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .from(subscriptions)
         .where(
           and(
-            sql`id = ANY(${ids})`,
+            inArray(subscriptions.id, ids),
             sql`${subscriptions.status} IN ('cancelled', 'canceled')`,
             sql`${subscriptions.cancelledDate} > NOW() - INTERVAL '1 day' * ${lookback}`,
             sql`NOT EXISTS (
@@ -682,7 +689,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(communicationLogs)
         .set({ status: "cancelled" })
-        .where(and(sql`id = ANY(${logIds})`, eq(communicationLogs.status, "queued")));
+        .where(and(inArray(communicationLogs.id, logIds), eq(communicationLogs.status, "queued")));
       return { message: `Annullerte ${logIds.length} vinn-tilbake-meldinger.` };
     },
   },
@@ -714,7 +721,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .from(articles)
         .where(
           and(
-            sql`id = ANY(${ids})`,
+            inArray(articles.id, ids),
             eq(articles.status, "published"),
             isNull(articles.deletedAt),
             sql`(${articles.metaTitle} IS NULL OR ${articles.metaTitle} = ''
@@ -729,7 +736,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(articles)
         .set({ reviewStatus: "needs_translation", updatedAt: new Date() })
-        .where(sql`id = ANY(${eligibleIds})`);
+        .where(inArray(articles.id, eligibleIds));
       return {
         message: `Flagget ${eligibleIds.length} artikler for oversettelse.`,
         revertPayload: { articleIds: eligibleIds },
@@ -741,7 +748,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(articles)
         .set({ reviewStatus: null, updatedAt: new Date() })
-        .where(and(sql`id = ANY(${ids})`, eq(articles.reviewStatus, "needs_translation")));
+        .where(and(inArray(articles.id, ids), eq(articles.reviewStatus, "needs_translation")));
       return { message: `Fjernet oversettelses-flagg på ${ids.length} artikler.` };
     },
   },
