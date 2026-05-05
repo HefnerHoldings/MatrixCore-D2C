@@ -399,6 +399,135 @@ test("automation-flows-runner: utfører action-noder mot trigger-data og loggfø
 });
 
 // ---------------------------------------------------------------------------
+// 4b. Task #680 — automation-flows-runner streak-varsling.
+// Verifiserer at admin får én og kun én `automation_failed`-
+// notifikasjon når en flow bygger opp N påfølgende failures, og at
+// per-tick-varsling er suppressed (idempotens på produkt-nivå).
+// ---------------------------------------------------------------------------
+test("automation-flows-runner: streak-varsling sendes én gang per N påfølgende failures, ikke per tick", async () => {
+  installEmailStub({ fail: true });
+  const marker = nextMarker();
+  const since = new Date(Date.now() - 1000);
+
+  // Flow med terskel = 2 (default 3, men vi setter 2 for raskere test).
+  const nodes = [
+    { id: "n1", type: "trigger", kind: "cart_abandoned" },
+    { id: "n2", type: "action", kind: "send_email", config: { to: "{{email}}", subject: `Streak ${marker}`, body: "<p>x</p>" } },
+  ];
+  const edges = [{ from: "n1", to: "n2" }];
+  const [flow] = await db.insert(automationFlows).values({
+    name: `Streak flow ${marker}`,
+    trigger: "cart_abandoned",
+    nodes,
+    edges,
+    isActive: true,
+    settings: { failureStreakThreshold: 2 },
+  }).returning();
+
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  // Seed + kjør per tick — ulike carts slik at idempotens-guarden i
+  // runner-en (som ekskluderer allerede-prosesserte entityId-er) ikke
+  // hopper over runnet. Hver kjøring skal gi en ny failed-run.
+  async function tick(suffix: string): Promise<void> {
+    await db.insert(abandonedCarts).values({
+      visitorId: `vis_streak_${marker}_${suffix}`,
+      firstName: "Dora",
+      email: `dora-${marker}-${suffix}@test.local`,
+      phone: `+474700${(50000 + counter).toString().slice(0, 5)}`,
+      recoveryToken: `streaktok_${marker}_${suffix}`,
+      expiresAt,
+    });
+    await processAutomationFlowsJob();
+  }
+
+  // Tick 1 — failure #1, streak=1, under threshold → ingen notifikasjon.
+  await tick("a");
+  let notifs = (await findFailureNotifications(since)).filter((n) => n.title.includes(marker) || (n.message ?? "").includes(marker));
+  assert.equal(notifs.length, 0, "Etter 1 failure skal ingen notifikasjon være sendt");
+
+  // Tick 2 — failure #2, streak=2 = threshold → én notifikasjon.
+  await tick("b");
+  notifs = (await findFailureNotifications(since)).filter((n) => n.title.includes(`Streak flow ${marker}`));
+  assert.equal(notifs.length, 1, "Etter terskel-streak skal én notifikasjon være sendt");
+  assert.equal(notifs[0].type, "automation_failed");
+  assert.match(notifs[0].title, /har feilet 2 ganger på rad/);
+  assert.match(notifs[0].link ?? "", new RegExp(`flowId=${flow.id}`));
+
+  // Tick 3 — failure #3, streak=3 → fortsatt KUN én notifikasjon
+  // (idempotens via streakAlerted-flagget på run-rad).
+  await tick("c");
+  notifs = (await findFailureNotifications(since)).filter((n) => n.title.includes(`Streak flow ${marker}`));
+  assert.equal(notifs.length, 1, "Streak-varsling skal være idempotent — ingen ny notifikasjon på tick #3");
+
+  // Verifiser at de finishede run-radene IKKE har per-run-varslet
+  // (suppressNotification=true) — dvs. at vi ikke har dobbel-varsling.
+  // Vi sjekker via at antallet "Streak flow ${marker}" treff er 1.
+  // Hvis per-run-pathen hadde fyrt, ville vi sett N notifikasjoner med
+  // tittelen "Automatisering feilet: Streak flow ${marker}" istedenfor.
+  const allNotifsForMarker = (await findFailureNotifications(since)).filter((n) =>
+    (n.title ?? "").includes(marker) || (n.message ?? "").includes(marker)
+  );
+  assert.equal(allNotifsForMarker.length, 1, `Forventet totalt 1 notifikasjon for markeren, fant ${allNotifsForMarker.length}`);
+
+  // Sanity: 3 failed-runs er logget.
+  const runs = await findRuns("automation_flow", flow.id);
+  assert.equal(runs.length, 3);
+  for (const r of runs) assert.equal(r.status, "failed");
+});
+
+// ---------------------------------------------------------------------------
+// 4c. Task #680 — Streak-varselet er idempotent også for VELDIG lange
+// streaker (lengre enn read-vinduet). Tilstanden lagres på flow.settings
+// (ikke i run-historikken), så guarden består uavhengig av hvor mange
+// historiske runs vi rekker å lese.
+// ---------------------------------------------------------------------------
+test("automation-flows-runner: streak-varsling forblir idempotent for lange streak-er (over read-vindu)", async () => {
+  installEmailStub({ fail: true });
+  const marker = nextMarker();
+  const since = new Date(Date.now() - 1000);
+
+  const nodes = [
+    { id: "n1", type: "trigger", kind: "cart_abandoned" },
+    { id: "n2", type: "action", kind: "send_email", config: { to: "{{email}}", subject: `Long ${marker}`, body: "<p>x</p>" } },
+  ];
+  const edges = [{ from: "n1", to: "n2" }];
+  const [flow] = await db.insert(automationFlows).values({
+    name: `Long-streak flow ${marker}`,
+    trigger: "cart_abandoned",
+    nodes,
+    edges,
+    isActive: true,
+    settings: { failureStreakThreshold: 2 },
+  }).returning();
+
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  // 25 påfølgende failure-tikker — godt over read-vinduet
+  // (limit = max(threshold*2, 10) = 10) som maybeNotifyFailureStreak
+  // bruker. Hvis idempotens-guarden hadde vært bundet av vinduet,
+  // ville det nå komme dupliserte varsler. Med flow.settings-flagget
+  // skal det fortsatt være eksakt 1.
+  for (let i = 0; i < 25; i++) {
+    await db.insert(abandonedCarts).values({
+      visitorId: `vis_long_${marker}_${i}`,
+      firstName: "Eve",
+      email: `eve-${marker}-${i}@test.local`,
+      phone: `+474700${(60000 + counter + i).toString().slice(0, 5)}`,
+      recoveryToken: `longtok_${marker}_${i}`,
+      expiresAt,
+    });
+    await processAutomationFlowsJob();
+  }
+
+  const notifs = (await findFailureNotifications(since)).filter((n) => n.title.includes(`Long-streak flow ${marker}`));
+  assert.equal(notifs.length, 1, `Forventet eksakt én streak-notifikasjon over en 25-failures-streak; fant ${notifs.length}`);
+
+  // Sanity: flow.settings.activeFailureStreakAlerted skal være true.
+  const [refreshed] = await db.select().from(automationFlows).where(eq(automationFlows.id, flow.id));
+  const settings = (refreshed.settings ?? {}) as Record<string, unknown>;
+  assert.equal(settings.activeFailureStreakAlerted, true, "Streak-flag skal være satt på flow.settings");
+});
+
+// ---------------------------------------------------------------------------
 // 5. Failure-sti — sms-flows-runner med feilende stub.
 // Verifiserer at run-raden får status='failed' + errorMessage,
 // og at createAdminNotification('automation_failed') faktisk ble kalt

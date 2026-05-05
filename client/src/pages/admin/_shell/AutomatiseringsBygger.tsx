@@ -56,6 +56,15 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
   const [trigger, setTrigger] = useState(editing?.trigger ?? "manual");
   const [description, setDescription] = useState(editing?.description ?? "");
   const [isActive, setIsActive] = useState(editing?.isActive ?? true);
+  // Task #680 — Terskel for streak-varsling: send admin-notifikasjon når
+  // flow-en har feilet N påfølgende kjøringer. Lagres på
+  // settings.failureStreakThreshold; default 3, klamp [2, 20] (server-side).
+  const initialThreshold = (() => {
+    const s = editing?.settings as Record<string, unknown> | undefined;
+    const v = s && typeof s.failureStreakThreshold === "number" ? s.failureStreakThreshold : 3;
+    return Math.max(2, Math.min(20, Math.floor(v)));
+  })();
+  const [failureStreakThreshold, setFailureStreakThreshold] = useState<number>(initialThreshold);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,6 +96,22 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
             <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} data-testid="checkbox-autoflow-active" />
             Aktivér automatisering (kjøres av scheduler)
           </label>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Varsel etter feil på rad</label>
+            <input
+              type="number"
+              min={2}
+              max={20}
+              value={failureStreakThreshold}
+              onChange={(e) => {
+                const n = Math.floor(Number(e.target.value));
+                if (Number.isFinite(n)) setFailureStreakThreshold(Math.max(2, Math.min(20, n)));
+              }}
+              className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2"
+              data-testid="input-autoflow-failure-streak-threshold"
+            />
+            <div className="text-[11px] text-slate-500 mt-1">Send admin-varsel når flow-en feiler dette antall ganger på rad. Tillatt: 2–20.</div>
+          </div>
           {error && <div className="text-[12px] text-rose-600" data-testid="text-autoflow-error">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
@@ -95,7 +120,13 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
               onClick={async () => {
                 setSaving(true); setError(null);
                 try {
-                  const body = { name: name.trim(), trigger, description: description || null, isActive };
+                  // Merger inn eksisterende settings så andre nøkler
+                  // (f.eks. canvas-areas fra Task #694) ikke overskrives.
+                  const existingSettings = (editing?.settings && typeof editing.settings === "object")
+                    ? (editing.settings as Record<string, unknown>)
+                    : {};
+                  const settings = { ...existingSettings, failureStreakThreshold };
+                  const body = { name: name.trim(), trigger, description: description || null, isActive, settings };
                   if (editing) await adminModulesApi.updateAutomationFlow(editing.id, body);
                   else await adminModulesApi.createAutomationFlow(body);
                   onSaved(); onClose();
@@ -987,8 +1018,12 @@ function nodeTypeLabel(t: CanvasNode["type"]): string {
   return "Handling";
 }
 
-function FlowEditor({ flow, onClose, onSaved }: {
+function FlowEditor({ flow, onClose, onSaved, initialTab }: {
   flow: AutomationFlowRow; onClose: () => void; onSaved: () => void;
+  // Task #680 — Streak-varselet sender admin hit via deep-link
+  // (`?flowId=…&tab=runs`); parent oversetter `tab=runs` til `initialTab="runs"`
+  // slik at editoren åpner direkte på Kjørings-logg-fanen.
+  initialTab?: "canvas" | "runs";
 }) {
   const initial = useMemo(() => normaliseGraph(flow), [flow.id]);
   const [nodes, setNodes] = useState<CanvasNode[]>(initial.nodes);
@@ -1108,7 +1143,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // Parent kaller refresh() → invalidate("/api/admin/automation/runs")
   // som matcher denne queryn også, så Lagre/Kjør-knappene oppdaterer
   // listen automatisk uten ekstra wiring.
-  const [tab, setTab] = useState<"canvas" | "runs">("canvas");
+  const [tab, setTab] = useState<"canvas" | "runs">(initialTab ?? "canvas");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   // Flash-highlight når admin hopper fra log → node i canvas. Auto-
   // forsvinner etter 1.8s slik at det ikke maskerer normalt selektert-
@@ -3605,6 +3640,32 @@ export default function AutomatiseringsBygger() {
   const [running, setRunning] = useState<string | null>(null);
   // Task #641 — Visuell flow-editor (full-skjerm overlay).
   const [editorFlow, setEditorFlow] = useState<AutomationFlowRow | null>(null);
+  // Task #680 — Initial tab for editor (settes fra deep-link
+  // `?flowId=…&tab=runs` som streak-varselet sender admin via).
+  const [editorInitialTab, setEditorInitialTab] = useState<"canvas" | "runs">("canvas");
+
+  // Task #680 — Deep-link-handler for streak-varsel-notifikasjoner.
+  // URL-formatet er `/admin/matrixcore/auto?flowId=<uuid>&tab=runs`.
+  // Når flow-listen er lastet finner vi raden, åpner FlowEditor på
+  // Kjørings-logg-fanen, og rydder query-paramene fra URLen slik at
+  // refresh ikke gjenåpner editoren ved et uhell.
+  useEffect(() => {
+    if (!flowsQ.isSuccess || flows.length === 0) return;
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const flowId = params.get("flowId");
+    const tab = params.get("tab");
+    if (!flowId) return;
+    const target = flows.find((f) => f.id === flowId);
+    if (!target) return;
+    setEditorInitialTab(tab === "runs" ? "runs" : "canvas");
+    setEditorFlow(target);
+    params.delete("flowId");
+    params.delete("tab");
+    const qs = params.toString();
+    const newUrl = window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash;
+    window.history.replaceState(null, "", newUrl);
+  }, [flowsQ.isSuccess, flows]);
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["/api/admin/automation/flows"] });
@@ -3784,8 +3845,9 @@ export default function AutomatiseringsBygger() {
         <FlowEditor
           key={editorFlow.id}
           flow={flows.find((f) => f.id === editorFlow.id) ?? editorFlow}
-          onClose={() => setEditorFlow(null)}
+          onClose={() => { setEditorFlow(null); setEditorInitialTab("canvas"); }}
           onSaved={refresh}
+          initialTab={editorInitialTab}
         />
       )}
     </NerveShell>

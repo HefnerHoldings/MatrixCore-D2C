@@ -53,6 +53,11 @@ export interface FinishRunArgs {
   // Brukes for varselet — fritt-tekst label til admin-UI.
   notifyTitle?: string;
   notifyLink?: string;
+  // Task #680 — Når true, hopper finishRun over auto-notifikasjonen
+  // ved failed-status. Brukes av automation-flows-runner som har en
+  // egen streak-basert varslings-strategi (én alert per N-på-rad-
+  // streak istedenfor én per kjøring) og må unngå dobbelt-varsling.
+  suppressNotification?: boolean;
 }
 
 export async function finishRun(args: FinishRunArgs): Promise<void> {
@@ -68,7 +73,7 @@ export async function finishRun(args: FinishRunArgs): Promise<void> {
     })
     .where(eq(automationRuns.id, args.runId));
 
-  if (args.status === "failed") {
+  if (args.status === "failed" && !args.suppressNotification) {
     try {
       const title = args.notifyTitle ?? "Automatisering feilet";
       const message = truncatedError ?? "Ukjent feil — se kjøre-historikk for detaljer.";
