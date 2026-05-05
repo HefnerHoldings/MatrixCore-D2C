@@ -376,6 +376,59 @@ router.get("/recent-responses", requireAdmin, async (_req, res) => {
   }
 });
 
+// Task #1048 — "Kjør på nytt med gjeldende stemme".
+//
+// Lar admin re-spille en tidligere bruker-prompt mot Kaptein-API-et med
+// den nåværende AI-stemme-konfigen, slik at før/etter-forskjellen blir
+// synlig direkte i "Siste Kaptein-svar"-panelet uten å åpne chatten i
+// en separat fane. Vi bygger samme system-prompt som /chat (med
+// gjeldende voice-override), men hopper over historikk, verktøy og
+// persistering — dette er en ren prøvekjøring.
+router.post("/rerun-with-voice", requireAdmin, async (req, res) => {
+  try {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      return res.status(500).json({ error: "OpenAI API-nøkkel mangler" });
+    }
+
+    const { userPrompt, activeTab } = req.body as {
+      userPrompt?: string;
+      activeTab?: string | null;
+    };
+
+    if (!userPrompt || typeof userPrompt !== "string" || !userPrompt.trim()) {
+      return res.status(400).json({ error: "userPrompt er påkrevd" });
+    }
+
+    const tab = activeTab || "dashboard";
+    const context = await buildKapteinContext(tab);
+    const voiceOverride = await loadKapteinVoiceOverride();
+    const systemPrompt = buildSystemPrompt(context, voiceOverride);
+
+    const openai = new OpenAI({ apiKey });
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.7,
+      max_tokens: 2000,
+    });
+
+    const message = completion.choices[0]?.message?.content ?? "";
+    res.json({
+      message,
+      activeTab: tab,
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    logger.error("Kaptein rerun-with-voice error", msg);
+    res.status(500).json({ error: "Feil ved prøvekjøring av Kaptein-svar" });
+  }
+});
+
 router.put("/voice-config", requireAdmin, async (req, res) => {
   try {
     const parsed = kapteinVoiceOverrideSchema.safeParse(req.body);
