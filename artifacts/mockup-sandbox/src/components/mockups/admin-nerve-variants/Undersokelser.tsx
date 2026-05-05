@@ -311,6 +311,10 @@ export default function Undersokelser() {
           <button
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="btn-export-csv"
+            onClick={() => {
+              const exportUrl = `/api/admin/surveys-weekly-aggregate?front=${encodeURIComponent(frontParam)}&weeks=${weeks}&format=csv`;
+              window.location.href = exportUrl;
+            }}
           >
             ↓ Eksport CSV
           </button>

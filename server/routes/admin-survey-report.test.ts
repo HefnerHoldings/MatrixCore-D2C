@@ -16,6 +16,8 @@ import { strict as assert } from "node:assert";
 import {
   aggregateReportTotals,
   buildSubjectVariantBreakdown,
+  buildWeeklyAggregateCsv,
+  buildWeeklyAggregateFilename,
   csvEscape,
   decorateWeeklyAggregateRows,
   formatWeeklyAggregateLabel,
@@ -286,5 +288,32 @@ describe("csvEscape / rowsToCsv", () => {
       ],
     );
     assert.equal(csv, `a,b\n1,"to,tre"\n"""sitat""",ok`);
+  });
+});
+
+describe("buildWeeklyAggregateCsv / buildWeeklyAggregateFilename", () => {
+  it("inkluderer header med samme kolonner som tabellen og regner ut svar-totalt + svar-%", () => {
+    const csv = buildWeeklyAggregateCsv([
+      { uke: "U18 · 27. apr", weekStart: "2026-04-27", isoWeek: "2026-W18", invitasjoner: 100, paaminnelser: 40, svarFor: 18, svarEtter: 7 },
+      { uke: "U17 · 20. apr", weekStart: "2026-04-20", isoWeek: "2026-W17", invitasjoner: 0,   paaminnelser: 0,  svarFor: 0,  svarEtter: 0 },
+    ]);
+    const lines = csv.split("\n");
+    assert.equal(lines[0], "Uke,ISO-uke,Uke-start,Invitasjoner,Påminnelser,Svar før,Svar etter,Svar totalt,Svar-%");
+    assert.equal(lines[1], `U18 · 27. apr,2026-W18,2026-04-27,100,40,18,7,25,"25,0%"`);
+    // Ingen invitasjoner → tom svar-% (unngår 0% som ser misvisende ut).
+    assert.equal(lines[2], "U17 · 20. apr,2026-W17,2026-04-20,0,0,0,0,0,");
+  });
+
+  it("returnerer bare header når det ikke er noen rader", () => {
+    const csv = buildWeeklyAggregateCsv([]);
+    assert.equal(csv, "Uke,ISO-uke,Uke-start,Invitasjoner,Påminnelser,Svar før,Svar etter,Svar totalt,Svar-%");
+  });
+
+  it("genererer filename med slug + uker, faller tilbake til 'alle' når frontSlug mangler", () => {
+    assert.equal(buildWeeklyAggregateFilename("vita-pura", 8), "satisfaction-weekly-vita-pura-8uker.csv");
+    assert.equal(buildWeeklyAggregateFilename(null, 26), "satisfaction-weekly-alle-26uker.csv");
+    assert.equal(buildWeeklyAggregateFilename("", 4), "satisfaction-weekly-alle-4uker.csv");
+    // Sanitize: ingen path-traversal eller andre tegn enn a-z/0-9/-.
+    assert.equal(buildWeeklyAggregateFilename("Royal Tan / NO", 12), "satisfaction-weekly-royal-tan-no-12uker.csv");
   });
 });

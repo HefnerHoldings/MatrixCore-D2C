@@ -357,6 +357,53 @@ export function rowsToCsv(header: string[], rows: Array<Array<unknown>>): string
 }
 
 // =====================================================================
+// Task #872 — CSV-eksport av per-uke-aggregatet (samme kolonner som
+// "Status per uke"-tabellen i Undersokelser.tsx). Filename-konvensjon:
+//   satisfaction-weekly-<front>-<weeks>uker.csv
+// hvor <front> er slug-en for valgt front, eller "alle" når superadmin
+// har bedt om hele bakside-aggregatet.
+// =====================================================================
+export function buildWeeklyAggregateCsv(rows: WeeklySurveyAggregateRow[]): string {
+  const header = [
+    "Uke",
+    "ISO-uke",
+    "Uke-start",
+    "Invitasjoner",
+    "Påminnelser",
+    "Svar før",
+    "Svar etter",
+    "Svar totalt",
+    "Svar-%",
+  ];
+  const dataRows = rows.map((r) => {
+    const tot = r.svarFor + r.svarEtter;
+    const pct = r.invitasjoner > 0
+      ? `${((tot / r.invitasjoner) * 100).toFixed(1).replace(".", ",")}%`
+      : "";
+    return [r.uke, r.isoWeek, r.weekStart, r.invitasjoner, r.paaminnelser, r.svarFor, r.svarEtter, tot, pct];
+  });
+  return rowsToCsv(header, dataRows);
+}
+
+export function buildWeeklyAggregateFilename(frontSlug: string | null, weeks: number): string {
+  const front = (frontSlug && frontSlug.trim()) ? frontSlug.trim() : "alle";
+  const safeFront = front.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "alle";
+  return `satisfaction-weekly-${safeFront}-${weeks}uker.csv`;
+}
+
+function sendWeeklyAggregateCsv(
+  res: Response,
+  args: { frontSlug: string | null; weeks: number; rows: WeeklySurveyAggregateRow[] },
+): Response {
+  const csv = buildWeeklyAggregateCsv(args.rows);
+  const filename = buildWeeklyAggregateFilename(args.frontSlug, args.weeks);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  // BOM så Excel åpner UTF-8 med æøå korrekt.
+  return res.send("\ufeff" + csv);
+}
+
+// =====================================================================
 // Fritekst-oppsummering — 24t cache.
 // =====================================================================
 let summaryEnsurePromise: Promise<void> | null = null;
@@ -903,6 +950,8 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       const session = sessionOf(req);
       const weeks = Math.max(1, Math.min(52, Number(req.query.weeks) || 8));
       const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
+      const format = (typeof req.query.format === "string" ? req.query.format.toLowerCase() : "json").trim();
+      const wantsCsv = format === "csv";
 
       // Resolve frontId-filter. Mockup-en sender "alle"/"all"/"" for hele
       // bakside-aggregatet. Ikke-superadmin får alltid sin egen frontId.
@@ -912,6 +961,9 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
 
       if (session.role !== "superadmin") {
         if (!session.frontId) {
+          if (wantsCsv) {
+            return sendWeeklyAggregateCsv(res, { frontSlug: null, weeks, rows: [] });
+          }
           return res.json({ front: null, frontSlug: null, weeks, rows: [] });
         }
         frontIdFilter = session.frontId;
@@ -921,6 +973,9 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         // Superadmin har bedt om en spesifikk front via slug.
         const [f] = await db.select({ id: fronts.id, slug: fronts.slug }).from(fronts).where(eq(fronts.slug, requestedFront)).limit(1);
         if (!f) {
+          if (wantsCsv) {
+            return sendWeeklyAggregateCsv(res, { frontSlug: requestedFront, weeks, rows: [] });
+          }
           return res.json({ front: null, frontSlug: requestedFront, weeks, rows: [] });
         }
         if (!userCanAccessFront(req, f.id)) {
@@ -980,6 +1035,10 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         svarEtter: Number(r.svar_etter ?? 0),
       }));
       const rows = decorateWeeklyAggregateRows(rawRows);
+
+      if (wantsCsv) {
+        return sendWeeklyAggregateCsv(res, { frontSlug, weeks, rows });
+      }
 
       res.json({
         front: frontIdFilter,
