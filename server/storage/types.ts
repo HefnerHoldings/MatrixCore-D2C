@@ -556,9 +556,9 @@ export interface IStorage {
   ): Promise<CreativeFeedback | undefined>;
 
   createCommunicationLog(data: InsertCommunicationLog): Promise<CommunicationLog>;
-  getCommunicationLogs(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string; limit?: number; offset?: number }): Promise<CommunicationLog[]>;
+  getCommunicationLogs(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string; limit?: number; offset?: number; permanentlyFailed?: boolean }): Promise<CommunicationLog[]>;
   getCommunicationLogById(id: string): Promise<CommunicationLog | undefined>;
-  getCommunicationLogCount(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string }): Promise<number>;
+  getCommunicationLogCount(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string; permanentlyFailed?: boolean }): Promise<number>;
   getCommunicationLogStats(): Promise<{ totalSent: number; totalFailed: number; failureRate: number; last24h: number; last7d: number }>;
   // Task #395 — E-post-utboks
   getEmailOutboxStats(windowMs: number): Promise<{
@@ -574,6 +574,8 @@ export interface IStorage {
   getEmailOutboxFailedLast24h(): Promise<number>;
   findRetryableLogs(opts: { status: string; olderThanMs?: number; channel?: string; limit?: number }): Promise<CommunicationLog[]>;
   markCommunicationLogRetrying(id: string): Promise<CommunicationLog | undefined>;
+  // Task #1146 — Manuell re-trigger for "gitt opp"-rader (resetter retryCount=0).
+  requeueFinalFailedCommunicationLog(id: string): Promise<CommunicationLog | undefined>;
   markCommunicationLogResult(id: string, args: { status: "sent" | "failed"; messageId?: string | null; errorMessage?: string | null }): Promise<void>;
   applyWebhookEventToCommunicationLog(args: { messageId: string; type: "delivered" | "bounced" | "complained" | "delivery_delayed"; occurredAt?: Date }): Promise<CommunicationLog | null>;
 

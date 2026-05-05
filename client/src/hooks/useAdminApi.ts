@@ -2836,6 +2836,9 @@ export function useCommunicationLog(opts?: {
   dateTo?: string;
   limit?: number;
   offset?: number;
+  // Task #1146 — Filtrer rader som flush-jobben har gitt opp
+  // (status='failed' AND retryCount >= 3). Speiler daily-alert-kriteriene.
+  permanentlyFailed?: boolean;
 }) {
   const params = new URLSearchParams();
   if (opts?.channel) params.set("channel", opts.channel);
@@ -2846,6 +2849,7 @@ export function useCommunicationLog(opts?: {
   if (opts?.dateTo) params.set("dateTo", opts.dateTo);
   if (opts?.limit) params.set("limit", String(opts.limit));
   if (opts?.offset) params.set("offset", String(opts.offset));
+  if (opts?.permanentlyFailed) params.set("permanentlyFailed", "1");
   const qs = params.toString();
   const url = `/api/admin/communication-log${qs ? `?${qs}` : ""}`;
   return useQuery<CommunicationLogResponse>({
@@ -3005,6 +3009,29 @@ export interface BulkRetryResponse {
   succeeded: number;
   failed: number;
   errors: Array<{ id: string; error: string }>;
+}
+
+// Task #1146 — Manuell re-trigger for "gitt opp"-rader. Kaller /requeue
+// (ikke /retry) — resetter retryCount=0, status=queued — så outbox-flush-
+// jobben plukker raden opp som ny ved neste kjøring.
+export function useRequeueFinalFailedLog() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; status: string; retryCount: number }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest("POST", `/api/admin/communication-log/${id}/requeue`);
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && (
+          k.startsWith("/api/admin/communication-log") ||
+          k.startsWith("/api/admin/email-outbox/stats")
+        );
+      }});
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
 }
 
 export function useBulkRetryEmailOutbox() {

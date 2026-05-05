@@ -664,6 +664,7 @@ export async function getCommunicationLogs(options?: {
   search?: string;
   limit?: number;
   offset?: number;
+  permanentlyFailed?: boolean;
 }): Promise<CommunicationLog[]> {
   const conditions = [];
   if (options?.channel) conditions.push(eq(communicationLogs.channel, options.channel));
@@ -673,6 +674,13 @@ export async function getCommunicationLogs(options?: {
   if (options?.dateTo) conditions.push(lte(communicationLogs.createdAt, options.dateTo));
   if (options?.search) {
     conditions.push(sql`(${communicationLogs.recipientAddress} ILIKE ${'%' + options.search + '%'} OR ${communicationLogs.subject} ILIKE ${'%' + options.search + '%'} OR ${communicationLogs.recipientName} ILIKE ${'%' + options.search + '%'})`);
+  }
+  // Task #1146 — Filter "Permanent feilet" speiler daily-alert-kriteriene:
+  // status='failed' OG retryCount >= MAX_ATTEMPTS (3). Brukes av Utboks-UIet
+  // for å gruppere rader som flush-jobben har gitt opp.
+  if (options?.permanentlyFailed) {
+    conditions.push(eq(communicationLogs.status, "failed"));
+    conditions.push(sql`${communicationLogs.retryCount} >= 3`);
   }
 
   const query = db.select({
@@ -690,6 +698,11 @@ export async function getCommunicationLogs(options?: {
     relatedEntityType: communicationLogs.relatedEntityType,
     relatedEntityId: communicationLogs.relatedEntityId,
     metadata: communicationLogs.metadata,
+    // Task #1146 — eksponer retry-state så Utboks-UIet kan vise
+    // "Gitt opp"-badge for rader med retryCount >= MAX_ATTEMPTS.
+    retryCount: communicationLogs.retryCount,
+    nextRetryAt: communicationLogs.nextRetryAt,
+    sentAt: communicationLogs.sentAt,
     createdAt: communicationLogs.createdAt,
   }).from(communicationLogs);
 
@@ -713,6 +726,7 @@ export async function getCommunicationLogCount(options?: {
   dateFrom?: Date;
   dateTo?: Date;
   search?: string;
+  permanentlyFailed?: boolean;
 }): Promise<number> {
   const conditions = [];
   if (options?.channel) conditions.push(eq(communicationLogs.channel, options.channel));
@@ -722,6 +736,11 @@ export async function getCommunicationLogCount(options?: {
   if (options?.dateTo) conditions.push(lte(communicationLogs.createdAt, options.dateTo));
   if (options?.search) {
     conditions.push(sql`(${communicationLogs.recipientAddress} ILIKE ${'%' + options.search + '%'} OR ${communicationLogs.subject} ILIKE ${'%' + options.search + '%'} OR ${communicationLogs.recipientName} ILIKE ${'%' + options.search + '%'})`);
+  }
+  // Task #1146 — speil "Permanent feilet"-filteret i list-funksjonen.
+  if (options?.permanentlyFailed) {
+    conditions.push(eq(communicationLogs.status, "failed"));
+    conditions.push(sql`${communicationLogs.retryCount} >= 3`);
   }
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -1071,6 +1090,25 @@ export async function findRetryableLogs(opts: {
     .where(and(...conditions))
     .orderBy(desc(communicationLogs.createdAt))
     .limit(opts.limit ?? 100);
+}
+
+// Task #1146 — Manuell re-trigger for rader som flush-jobben har gitt opp
+// (status='failed' AND retryCount >= MAX_ATTEMPTS). Resetter retryCount til 0,
+// nullstiller nextRetryAt/errorMessage og setter status='queued' så neste
+// kjøring av outbox-flush-jobben plukker raden opp som ny. Brukes via
+// "Prøv igjen"-knappen i Markedsføring → Utboks for "Gitt opp"-rader.
+export async function requeueFinalFailedCommunicationLog(id: string): Promise<CommunicationLog | undefined> {
+  const [row] = await db
+    .update(communicationLogs)
+    .set({
+      status: "queued",
+      retryCount: 0,
+      nextRetryAt: null,
+      errorMessage: null,
+    })
+    .where(eq(communicationLogs.id, id))
+    .returning();
+  return row;
 }
 
 // Marker en utboks-rad som "sender på nytt" (retry-count++ og status=queued).
