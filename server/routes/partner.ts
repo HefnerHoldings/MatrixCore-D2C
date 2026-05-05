@@ -111,6 +111,37 @@ export function registerPartnerRoutes(app: Express) {
         return res.status(401).json({ error: "Feil e-post eller passord" });
       }
 
+      // Task #1042 — Sjekk tenant-mismatch FØR vi oppretter en sesjon.
+      // Hvis partneren tilhører en annen front enn den request-et kommer
+      // fra, returnerer vi `wrong_tenant`-svar med URL til riktig portal,
+      // slik at frontend kan vise samme blokkerende skjerm uten å først
+      // logge brukeren inn (og uten å lekke "feil passord"-feilen).
+      const requestFrontId = req.front?.front?.id ?? null;
+      const partnerFrontId = partner.frontId ?? null;
+      if (partnerFrontId && requestFrontId && partnerFrontId !== requestFrontId) {
+        let homeFront: { id: string; slug: string; name: string; portalUrl: string } | null = null;
+        const [front] = await db.select({
+          id: fronts.id,
+          slug: fronts.slug,
+          name: fronts.name,
+          domain: fronts.domain,
+        }).from(fronts).where(eq(fronts.id, partnerFrontId)).limit(1);
+        if (front) {
+          homeFront = {
+            id: front.id,
+            slug: front.slug,
+            name: front.name,
+            portalUrl: buildPartnerPortalUrl(req, { slug: front.slug, domain: front.domain }),
+          };
+        }
+        return res.status(409).json({
+          error: "wrong_tenant",
+          wrongTenant: true,
+          email: partner.email,
+          homeFront,
+        });
+      }
+
       req.session.regenerate((err) => {
         if (err) return res.status(500).json({ error: "Innloggingsfeil" });
         req.session.partnerId = partner.id;
