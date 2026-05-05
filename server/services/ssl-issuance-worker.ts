@@ -36,8 +36,8 @@
 import acme from "acme-client";
 import { logger } from "../logger";
 import {
-  getSslIssuanceQueue,
-  setSslIssuanceQueue,
+  claimSslIssuanceJobs,
+  finalizeSslIssuanceJob,
   SSL_QUEUE_KEY,
   type SslIssuanceQueueEntry,
 } from "./front-provisioning";
@@ -261,17 +261,15 @@ export async function processSslIssuanceQueue(
     details: [],
   };
 
-  for (let i = 0; i < batchSize; i += 1) {
-    const queue = await getSslIssuanceQueue();
-    const idx = queue.findIndex((entry) => (entry.status ?? "queued") !== "processing");
-    if (idx === -1) break;
-    const entry = queue[idx];
+  // Claim hele batchen atomisk. To samtidige worker-kjøringer vil
+  // dele de tilgjengelige jobbene mellom seg uten overlapp, og denne
+  // workeren ser nøyaktig batchSize entries (eller færre hvis køen er
+  // mindre) — ingen "drift" mellom les-og-skriv-stegene.
+  const claimed = await claimSslIssuanceJobs(batchSize);
+
+  for (const entry of claimed) {
     const attemptsBefore = entry.attempts ?? 0;
     result.scanned += 1;
-
-    // Marker entry som "processing" i køen — krasj-trygt før vi gjør nettverkskall.
-    queue[idx] = { ...entry, status: "processing", lastAttemptAt: new Date().toISOString() };
-    await setSslIssuanceQueue(queue);
 
     let outcomeError: string | null = null;
     let cert: IssuedCertificate | null = null;
@@ -286,11 +284,6 @@ export async function processSslIssuanceQueue(
         error: outcomeError,
       });
     }
-
-    const after = await getSslIssuanceQueue();
-    const ix = after.findIndex(
-      (q) => q.frontId === entry.frontId && q.domain === entry.domain && q.kind === entry.kind,
-    );
 
     if (cert && !outcomeError) {
       // ----- Suksess -----
@@ -311,10 +304,7 @@ export async function processSslIssuanceQueue(
       }
 
       if (!outcomeError) {
-        if (ix !== -1) {
-          after.splice(ix, 1);
-          await setSslIssuanceQueue(after);
-        }
+        await finalizeSslIssuanceJob(entry, { type: "remove" });
         logger.info("SslIssuance", `Sertifikat utstedt for ${entry.domain} (utløp ${cert.expiresAt.toISOString()})`, {
           frontId: entry.frontId,
         });
@@ -335,10 +325,7 @@ export async function processSslIssuanceQueue(
     result.failed += 1;
     if (newAttempts >= maxAttempts) {
       // Gi opp — fjern fra kø, marker fronten som failed.
-      if (ix !== -1) {
-        after.splice(ix, 1);
-        await setSslIssuanceQueue(after);
-      }
+      await finalizeSslIssuanceJob(entry, { type: "remove" });
       try {
         await setFrontSslStatus(entry.frontId, "failed");
       } catch (statusErr: unknown) {
@@ -360,16 +347,11 @@ export async function processSslIssuanceQueue(
       });
     } else {
       // La entry ligge — fortsett i køen, oppdater bookkeeping.
-      if (ix !== -1) {
-        after[ix] = {
-          ...after[ix],
-          status: "failed",
-          attempts: newAttempts,
-          lastAttemptAt: new Date().toISOString(),
-          lastError: outcomeError ?? "ukjent",
-        };
-        await setSslIssuanceQueue(after);
-      }
+      await finalizeSslIssuanceJob(entry, {
+        type: "fail",
+        attempts: newAttempts,
+        lastError: outcomeError ?? "ukjent",
+      });
       result.retried += 1;
       result.details.push({
         domain: entry.domain,

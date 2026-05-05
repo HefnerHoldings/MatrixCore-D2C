@@ -13,9 +13,12 @@
 // Status på selve fronten er "verifying" mens den ligger i kø.
 
 import dns from "node:dns/promises";
+import { sql } from "drizzle-orm";
+import { db } from "../db";
 import { logger } from "../logger";
 import { getSystemSetting, setSystemSetting } from "../storage/fronts";
 import { setFrontSslStatus } from "../storage/fronts";
+import { systemSettings } from "@shared/schema";
 
 const TARGET_CNAME = (process.env.FRONT_TARGET_CNAME ?? "fronts.matrixcore.no").trim().toLowerCase();
 const TARGET_IPS = (process.env.FRONT_TARGET_IPS ?? "")
@@ -155,19 +158,23 @@ export interface SslIssuanceQueueEntry {
 export async function enqueueSslIssuance(
   input: Omit<SslIssuanceQueueEntry, "attempts" | "status" | "lastAttemptAt" | "lastError">,
 ): Promise<void> {
-  const existing = await getSystemSetting<SslIssuanceQueueEntry[]>(SSL_QUEUE_KEY);
-  const queue: SslIssuanceQueueEntry[] = Array.isArray(existing) ? existing : [];
-  // De-dupe på (frontId, domain, kind) — re-enqueue nullstiller bookkeeping.
-  const filtered = queue.filter(
-    (q) => !(q.frontId === input.frontId && q.domain === input.domain && q.kind === input.kind),
-  );
-  const fresh: SslIssuanceQueueEntry = {
-    ...input,
-    attempts: 0,
-    status: "queued",
-  };
-  filtered.push(fresh);
-  await setSystemSetting(SSL_QUEUE_KEY, filtered);
+  // Hele les-modifiser-skriv på køen kjører under advisory-lock så vi
+  // ikke clobber-er en parallell worker som markerer 'processing' / fjerner
+  // entries. Se kommentar over `withSslQueueLock`.
+  await withSslQueueLock(async (tx) => {
+    const queue = await readQueueInTx(tx);
+    // De-dupe på (frontId, domain, kind) — re-enqueue nullstiller bookkeeping.
+    const filtered = queue.filter(
+      (q) => !(q.frontId === input.frontId && q.domain === input.domain && q.kind === input.kind),
+    );
+    const fresh: SslIssuanceQueueEntry = {
+      ...input,
+      attempts: 0,
+      status: "queued",
+    };
+    filtered.push(fresh);
+    await writeQueueInTx(tx, filtered);
+  });
   await setFrontSslStatus(input.frontId, "verifying");
   logger.info("FrontProvisioning", `SSL-utstedelse satt i kø for ${input.domain}`, { frontId: input.frontId });
 }
@@ -177,6 +184,125 @@ export async function getSslIssuanceQueue(): Promise<SslIssuanceQueueEntry[]> {
   return Array.isArray(existing) ? existing : [];
 }
 
+/**
+ * Erstatter hele køen atomisk under samme lock som workeren bruker.
+ * Beholdt for bakoverkompatibilitet (test-fixturer og noen drift-stier),
+ * men nye kallsteder bør bruke `claimSslIssuanceJobs`/`finalizeSslIssuanceJob`.
+ */
 export async function setSslIssuanceQueue(queue: SslIssuanceQueueEntry[]): Promise<void> {
-  await setSystemSetting(SSL_QUEUE_KEY, queue);
+  await withSslQueueLock(async (tx) => {
+    await writeQueueInTx(tx, queue);
+  });
+}
+
+// =====================================================================
+// Atomisk køtilgang — task #1122.
+//
+// Tidligere leste workeren køen, valgte én entry, skrev tilbake, og
+// gjentok i en løkke. Det fungerte for én worker i én prosess, men ga
+// flaky tester og kunne i prinsippet la to parallelle workers plukke
+// samme jobb fordi vi ikke holdt en lås mellom les og skriv.
+//
+// Vi bruker nå en eksplisitt advisory-lock på SSL-kø-nøkkelen inne i en
+// transaksjon, slik at "claim N jobber" og "finalisér én jobb" hver er
+// serialiserte mot hverandre. Selve sertifikat-utstedelsen skjer
+// utenfor låsen — den er en treg nettverksoperasjon — men jobbene er
+// markert "processing" så ingen annen worker plukker dem opp.
+// =====================================================================
+
+// Stabil 64-bit nøkkel for pg_advisory_xact_lock. Hardkodet — vi vil at
+// alle prosesser bruker samme nøkkel. Tallet er vilkårlig (hash av
+// "ssl_issuance_queue"), men må holdes konstant.
+const SSL_QUEUE_LOCK_KEY = 0x55_4c_51_4b_31_31_32_32n; // "ULQK1122"
+
+async function withSslQueueLock<T>(
+  fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SSL_QUEUE_LOCK_KEY}::bigint)`);
+    return fn(tx);
+  });
+}
+
+async function readQueueInTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+): Promise<SslIssuanceQueueEntry[]> {
+  const [row] = await tx.select().from(systemSettings).where(sql`${systemSettings.key} = ${SSL_QUEUE_KEY}`);
+  const value = (row?.value ?? null) as SslIssuanceQueueEntry[] | null;
+  return Array.isArray(value) ? value : [];
+}
+
+async function writeQueueInTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  queue: SslIssuanceQueueEntry[],
+): Promise<void> {
+  await tx
+    .insert(systemSettings)
+    .values({ key: SSL_QUEUE_KEY, value: queue as unknown as object })
+    .onConflictDoUpdate({
+      target: systemSettings.key,
+      set: { value: queue as unknown as object, updatedAt: new Date() },
+    });
+}
+
+/**
+ * Plukker opp til `batchSize` jobber atomisk: leser køen under advisory-
+ * lock, markerer de første `batchSize` ikke-processing-entriene som
+ * "processing" og returnerer dem. To parallelle kall vil aldri returnere
+ * overlappende entries.
+ */
+export async function claimSslIssuanceJobs(
+  batchSize: number,
+): Promise<SslIssuanceQueueEntry[]> {
+  if (batchSize <= 0) return [];
+  return withSslQueueLock(async (tx) => {
+    const queue = await readQueueInTx(tx);
+    const claimed: SslIssuanceQueueEntry[] = [];
+    const now = new Date().toISOString();
+    for (let i = 0; i < queue.length && claimed.length < batchSize; i += 1) {
+      const entry = queue[i];
+      if ((entry.status ?? "queued") === "processing") continue;
+      const updated: SslIssuanceQueueEntry = { ...entry, status: "processing", lastAttemptAt: now };
+      queue[i] = updated;
+      claimed.push(updated);
+    }
+    if (claimed.length > 0) {
+      await writeQueueInTx(tx, queue);
+    }
+    return claimed;
+  });
+}
+
+export type SslIssuanceFinalizeAction =
+  | { type: "remove" }
+  | { type: "fail"; attempts: number; lastError: string };
+
+/**
+ * Atomisk oppdatering av én jobb i køen. Brukes etter at issueren har
+ * returnert (suksess eller feil). Kjører under samme advisory-lock som
+ * `claimSslIssuanceJobs`.
+ */
+export async function finalizeSslIssuanceJob(
+  match: Pick<SslIssuanceQueueEntry, "frontId" | "domain" | "kind">,
+  action: SslIssuanceFinalizeAction,
+): Promise<void> {
+  await withSslQueueLock(async (tx) => {
+    const queue = await readQueueInTx(tx);
+    const idx = queue.findIndex(
+      (q) => q.frontId === match.frontId && q.domain === match.domain && q.kind === match.kind,
+    );
+    if (idx === -1) return;
+    if (action.type === "remove") {
+      queue.splice(idx, 1);
+    } else {
+      queue[idx] = {
+        ...queue[idx],
+        status: "failed",
+        attempts: action.attempts,
+        lastAttemptAt: new Date().toISOString(),
+        lastError: action.lastError,
+      };
+    }
+    await writeQueueInTx(tx, queue);
+  });
 }
