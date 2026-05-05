@@ -85,6 +85,7 @@ export class DatabaseStorage implements IStorage {
   getProductSalesTrend = ordersFns.getProductSalesTrend;
   getOrders = ordersFns.getOrders;
   listOrdersForAdmin = ordersFns.listOrdersForAdmin;
+  getOrderCurrencyBreakdown = ordersFns.getOrderCurrencyBreakdown;
   getOrderByWooOrderId = ordersFns.getOrderByWooOrderId;
   getOrderById = ordersFns.getOrderById;
   updateOrderStatus = ordersFns.updateOrderStatus;

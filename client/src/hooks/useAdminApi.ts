@@ -5473,6 +5473,26 @@ export function useOrdersList(params: UseOrdersListParams) {
   });
 }
 
+// Task #932 — antall ordrer per visningsvaluta. Brukes til å vise telleren
+// "EUR · 12" på Valuta-chipsene i admin-ordrelisten. Dropper limit/offset
+// og selve `displayCurrency`-filteret slik at chips alltid viser totalen
+// for hver valuta innen øvrige aktive filtre.
+export interface OrdersCurrencyBreakdownResult {
+  rows: { currency: string | null; count: number }[];
+}
+
+export function useOrdersCurrencyBreakdown(params: UseOrdersListParams) {
+  const { displayCurrency: _ignored, limit: _l, offset: _o, ...rest } = params;
+  const qs = buildOrdersListQuery(rest);
+  const url = `/api/admin/orders/currency-breakdown${qs ? `?${qs}` : ""}`;
+  return useQuery<OrdersCurrencyBreakdownResult>({
+    queryKey: [url],
+    queryFn: () => fetchJson<OrdersCurrencyBreakdownResult>(url),
+    placeholderData: (prev) => prev,
+    staleTime: 5_000,
+  });
+}
+
 // ===========================================================================
 // Kunde-360 reise — speiler /api/admin/customers/:id/journey
 // ===========================================================================

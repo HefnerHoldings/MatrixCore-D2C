@@ -232,6 +232,24 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
+  // Task #932 — antall ordrer per visningsvaluta. Speiler øvrige filtre
+  // (status, source, dato, ...) men dropper `displayCurrency` slik at
+  // Valuta-chipsene kan vise hvor mange ordrer hver valuta har, også når
+  // bare én valuta er valgt. Returnerer `{ rows: [{ currency, count }] }`.
+  app.get("/api/admin/orders/currency-breakdown", requireAdmin, async (req, res) => {
+    try {
+      const opts = buildAdminOrdersOptions(req);
+      // Ignorer paginering — vi vil ha aggregat over hele datasettet.
+      delete (opts as Record<string, unknown>).limit;
+      delete (opts as Record<string, unknown>).offset;
+      const rows = await storage.getOrderCurrencyBreakdown(opts);
+      res.json({ rows });
+    } catch (error) {
+      console.error("Admin orders currency breakdown error:", error);
+      res.status(500).json({ error: "Kunne ikke hente valuta-fordeling" });
+    }
+  });
+
   // GET /api/admin/orders/:id/shipment — Task #611. Henter eksisterende
   // fraktlapp + sporing for ordren slik at admin-dialogen kan vise status
   // før knappen trykkes. Returnerer null hvis ingen lapp er bestilt ennå.
