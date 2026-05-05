@@ -724,10 +724,94 @@ function ClientDrawer({ clientId, onClose, onRevealKey }: { clientId: string; on
           </div>
 
           <div className="pt-4 border-t border-slate-200">
+            <AllowlistTrimsCard clientId={row.id} allProducts={allProducts} />
+          </div>
+
+          <div className="pt-4 border-t border-slate-200">
             <ActionLogCard clientFilter={row.id} />
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Allowlist-trim historikk (Task #1082)
+// Viser når klientens allowlist har blitt trimmet pga. en katalog-endring
+// på fronten, og hvilke SKUer som forsvant. Slik kan klient-oppsett
+// revideres etter at admin endrer hvilke produkter som ligger på fronten.
+// ---------------------------------------------------------------------
+interface AllowlistTrimRow {
+  id: string;
+  adminUser: string;
+  details: {
+    frontId?: string;
+    reason?: string;
+    before?: string[];
+    after?: string[];
+    removed?: string[];
+  } | null;
+  createdAt: string;
+}
+
+function AllowlistTrimsCard({ clientId, allProducts }: { clientId: string; allProducts: ProductOption[] }) {
+  const url = `/api/admin/mcp/clients/${encodeURIComponent(clientId)}/allowlist-trims?limit=20`;
+  const q = useQuery<{ ok: boolean; rows: AllowlistTrimRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+  const rows = q.data?.rows ?? [];
+  const productLabel = (id: string): string => {
+    const p = allProducts.find((x) => x.id === id);
+    return p ? `${p.slug}` : id;
+  };
+
+  return (
+    <div data-testid="card-mcp-allowlist-trims">
+      <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-2">ALLOWLIST-TRIM HISTORIKK</div>
+      <p className="text-[11px] text-slate-500 mb-2">
+        SKUer som er fjernet fra klientens allowlist fordi fronten sin produktkatalog ble endret.
+        Bruk dette til å revidere klient-oppsettet hvis et produkt plutselig forsvant.
+      </p>
+      {q.isLoading ? (
+        <div className="text-sm text-slate-500 py-4 text-center">Laster…</div>
+      ) : rows.length === 0 ? (
+        <div className="text-[12px] text-slate-500 py-3 text-center" data-testid="text-mcp-trims-tom">
+          Ingen trim-hendelser registrert.
+        </div>
+      ) : (
+        <ul className="space-y-2" data-testid="list-mcp-allowlist-trims">
+          {rows.map((r) => {
+            const removed = r.details?.removed ?? [];
+            const before = r.details?.before ?? [];
+            const after = r.details?.after ?? [];
+            return (
+              <li
+                key={r.id}
+                className="border border-slate-200 rounded p-3 text-[12px] bg-amber-50/40"
+                data-testid={`row-mcp-trim-${r.id}`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-mono tracking-wider text-amber-700">
+                    {removed.length} SKU{removed.length === 1 ? "" : "ER"} FJERNET
+                  </span>
+                  <span className="text-[11px] text-slate-500">{formatRelative(r.createdAt)}</span>
+                </div>
+                <div className="text-slate-700">
+                  <span className="text-[10px] font-mono tracking-wider text-slate-500">FJERNET: </span>
+                  <span className="font-mono text-[11px]" data-testid={`text-mcp-trim-removed-${r.id}`}>
+                    {removed.length > 0 ? removed.map(productLabel).join(", ") : "—"}
+                  </span>
+                </div>
+                <div className="text-slate-500 text-[11px] mt-1">
+                  Før: {before.length} · Etter: {after.length}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

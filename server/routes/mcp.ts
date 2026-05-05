@@ -5,10 +5,11 @@ import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import crypto from "crypto";
 import { db } from "../db";
-import { eq, sql, and, ilike, or, inArray } from "drizzle-orm";
+import { eq, sql, and, ilike, or, inArray, desc } from "drizzle-orm";
 import { products, productInventory } from "@shared/schema/intelligence";
 import { fronts } from "@shared/schema/fronts";
 import { mcpClients, mcpActionLog, frontProducts, MCP_SCOPES, type McpScope, type McpClient } from "@shared/schema/mcp";
+import { auditLogs } from "@shared/schema";
 import { systemSettings } from "@shared/schema/fronts";
 import {
   mcpAuth,
@@ -1347,6 +1348,40 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
     res.json({ ok: true, rows });
   }));
 
+  // ---- Admin: allowlist-trim historikk per klient (Task #1082) ----
+  // Returnerer audit-rader med action `mcp_client.allowlist_trimmed` for én
+  // gitt MCP-klient slik at admin enkelt ser hvilke SKUer som ble fjernet
+  // fra klientens allowlist (og når) som følge av en katalog-endring på
+  // fronten.
+  app.get("/api/admin/mcp/clients/:id/allowlist-trims", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const limit = Math.min(100, Math.max(1, parseInt((req.query.limit as string) || "20", 10)));
+    const [client] = await db.select().from(mcpClients).where(eq(mcpClients.id, id)).limit(1);
+    if (!client) {
+      res.status(404).json({ ok: false, error: "Client not found" });
+      return;
+    }
+    if (!userCanAccessFront(req, client.frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    const rows = await db.select({
+      id: auditLogs.id,
+      adminUser: auditLogs.adminUser,
+      details: auditLogs.details,
+      createdAt: auditLogs.createdAt,
+    })
+      .from(auditLogs)
+      .where(and(
+        eq(auditLogs.entityType, "mcp_client"),
+        eq(auditLogs.entityId, id),
+        eq(auditLogs.action, "mcp_client.allowlist_trimmed"),
+      ))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(limit);
+    res.json({ ok: true, rows });
+  }));
+
   // Produkter på en gitt front (autoritativt — allowlist må være ⊆ dette).
   app.get("/api/admin/mcp/fronts/:frontId/products", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
     const frontId = String(req.params.frontId);
@@ -1396,13 +1431,23 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
       await db.insert(frontProducts).values(parsed.data.productIds.map((pid) => ({ frontId, productId: pid })));
     }
     // Trim klient-allowlister på denne fronten så de fortsatt er ⊆ ny katalog.
+    // Hver berørt klient får én `mcp_client.allowlist_trimmed`-audit slik at
+    // det er sporbart hvilke SKUer som forsvant og hvorfor (Task #1082).
     const allowedSet = new Set(parsed.data.productIds);
     const clientsOnFront = await db.select().from(mcpClients).where(eq(mcpClients.frontId, frontId));
     for (const c of clientsOnFront) {
       const cur = (c.allowedProductIds as string[] | null) ?? [];
       const trimmed = cur.filter((id) => allowedSet.has(id));
       if (trimmed.length !== cur.length) {
+        const removed = cur.filter((id) => !allowedSet.has(id));
         await db.update(mcpClients).set({ allowedProductIds: trimmed, updatedAt: new Date() }).where(eq(mcpClients.id, c.id));
+        await logAudit(req, "mcp_client.allowlist_trimmed", "mcp_client", c.id, {
+          frontId,
+          reason: "front_catalog_changed",
+          before: cur,
+          after: trimmed,
+          removed,
+        });
       }
     }
     invalidateMcpClientCache();
