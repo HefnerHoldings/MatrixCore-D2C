@@ -352,6 +352,51 @@ describe("<Checkout /> — subscriptions feature_disabled-banner", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("viser banner-checkout-disabled i admin-preview når caps.features.checkout=false (uten klikk)", async () => {
+    // Task #591 — pilot-redaktører skal se banneret upfront, uten å
+    // måtte klikke 'start checkout' for å trigge feature_disabled.
+    const w = window as unknown as { __MATRIXCORE__?: { adminPreview?: boolean } };
+    w.__MATRIXCORE__ = { adminPreview: true };
+    try {
+      getCapabilitiesMock.mockResolvedValue({
+        frontId: "f1",
+        frontSlug: "demo",
+        features: { checkout: false },
+        disabledMessages: {},
+      });
+
+      renderAt("/kasse");
+
+      expect(
+        await screen.findByTestId("banner-checkout-disabled"),
+      ).toBeInTheDocument();
+      // Knappen for å starte checkout skal ikke være rendret når
+      // banneret tar over hele siden.
+      expect(screen.queryByTestId("button-checkout-start")).not.toBeInTheDocument();
+    } finally {
+      delete w.__MATRIXCORE__;
+    }
+  });
+
+  it("viser ikke banneret i live storefront (adminPreview=false) selv om caps.features.checkout=false", async () => {
+    // Live oppførsel: banneret skal kun komme etter at server faktisk
+    // avviser createCheckoutDraft — slik at ingen pilot-banner lekker
+    // til sluttkunder.
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "f1",
+      frontSlug: "demo",
+      features: { checkout: false },
+      disabledMessages: {},
+    });
+
+    renderAt("/kasse");
+
+    await waitFor(() => expect(getCapabilitiesMock).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("banner-checkout-disabled"),
+    ).not.toBeInTheDocument();
+  });
+
   it("viser banneret etter at sdk.createCheckoutDraft kaster FeatureDisabledError('subscriptions')", async () => {
     seedSubscriptionCart();
     // Caps er ikke tilgjengelig opp-front; banneret skal likevel

@@ -7,6 +7,7 @@ import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
 import { TryOnModal } from "@/components/TryOnModal";
+import { useAdminPreview } from "@/hooks/useAdminPreview";
 import { useBundles } from "@/hooks/useBundles";
 import { useTracking } from "@/hooks/useTracking";
 import { addBundleToCart, addProductToCart } from "@/lib/cart";
@@ -31,6 +32,7 @@ export default function Product() {
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [, setLocation] = useLocation();
   const { track } = useTracking();
+  const adminPreview = useAdminPreview();
   const { formatPrice } = useI18n();
   // Task #887 — view_item skal fyre én gang per produkt-side-mount når
   // produktet er lastet. Vi gater på `${slug}|${productId}` slik at
@@ -194,7 +196,12 @@ export default function Product() {
 
       <DesignSlot id="product-reviews" label="Anmeldelser" hint="Liste over kundenes anmeldelser, eller off-banner.">
         <h2>Anmeldelser</h2>
-        {reviews === "disabled" && (
+        {/* Task #591 — i admin-iframen viser vi tomt-tilstands-banneret
+            allerede ut fra capabilities (uten å vente på at listReviews
+            kaster). Live storefront beholder dagens flyt: banneret
+            vises kun når sdk.listReviews returnerer feature_disabled. */}
+        {(reviews === "disabled" ||
+          (adminPreview && caps?.features.reviews === false)) && (
           <FeatureOffBanner feature="reviews" title={reviewsCustomMessage} description={reviewsCustomDescription} />
         )}
         {reviews && reviews !== "disabled" && (

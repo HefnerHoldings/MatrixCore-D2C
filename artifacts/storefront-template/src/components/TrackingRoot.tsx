@@ -107,6 +107,12 @@ export function TrackingRoot({ previewDisabled }: TrackingRootProps = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Task #591 — i admin-iframen (eller når previewDisabled er eksplisitt
+  // overstyrt for snapshot-tester) viser vi tomt-tilstands-banneret
+  // automatisk når useTracking-hooken har låst seg etter at admin har
+  // skrudd av tracking_pixels-featuren. Live storefront (adminPreview
+  // = false) rendrer fortsatt ingenting — ingen pilot-banner for
+  // sluttkunder. Samme mønster som CookieBanner/Task #583.
   if (showDisabledBanner && status === "disabled") {
     return <FeatureOffBanner feature="tracking_pixels" />;
   }
