@@ -10,10 +10,14 @@
 
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "../db";
-import { invoiceReminders } from "@shared/schema/billing";
+import { invoiceReminders, invoiceArchive } from "@shared/schema/billing";
 import { invoices } from "@shared/schema/fronts";
 import { customers } from "@shared/schema/orders";
-import { sendOrderEmail, sendCustomerEmail } from "../services/email/dispatcher";
+import {
+  sendOrderEmail,
+  sendCustomerEmail,
+  type EmailAttachment,
+} from "../services/email/dispatcher";
 import { logger } from "../logger";
 
 export interface InvoiceReminderFlushResult {
@@ -120,6 +124,43 @@ export async function processInvoiceRemindersFlush(
       minSideUrl: `${process.env.PUBLIC_BASE_URL ?? "https://betakaroten.plus"}/min-side`,
     };
 
+    // Slå opp arkivert PDF for fakturaen så kunden får selve regningen
+    // som vedlegg (kreves for å betale via banking-app). Faller tilbake
+    // til invoice.pdfUrl hvis arkiv-raden mangler. Hvis ingen PDF finnes
+    // sendes varselet fortsatt — men uten vedlegg.
+    const attachments: EmailAttachment[] = [];
+    try {
+      const [archive] = await db
+        .select()
+        .from(invoiceArchive)
+        .where(eq(invoiceArchive.invoiceId, invoice.id))
+        .limit(1);
+      const pdfPath = archive?.pdfPath ?? invoice.pdfUrl ?? null;
+      if (pdfPath) {
+        attachments.push({
+          kind: "invoice",
+          pdfPath,
+          pdfHash: archive?.pdfHash ?? undefined,
+          filename: `Faktura-${invoice.invoiceNumber ?? invoice.id}.pdf`,
+          metadata: {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber ?? null,
+            reminderKind: "inkasso_notice",
+          },
+        });
+      } else {
+        logger.warn(
+          "InvoiceReminderFlush",
+          `inkasso_notice ${reminder.id}: ingen arkivert PDF for faktura ${invoice.id} — sender varsel uten vedlegg`,
+        );
+      }
+    } catch (err) {
+      logger.warn(
+        "InvoiceReminderFlush",
+        `inkasso_notice ${reminder.id}: feil ved oppslag av faktura-PDF — sender uten vedlegg: ${String(err)}`,
+      );
+    }
+
     try {
       let result;
       if (invoice.orderId) {
@@ -127,6 +168,7 @@ export async function processInvoiceRemindersFlush(
           kind: "inkasso_notice",
           orderId: invoice.orderId,
           variables,
+          attachments: attachments.length > 0 ? attachments : undefined,
         });
       } else if (invoice.customerId) {
         result = await sendCustomerEmail({
@@ -134,6 +176,7 @@ export async function processInvoiceRemindersFlush(
           customerId: invoice.customerId,
           frontId: invoice.frontId ?? null,
           variables,
+          attachments: attachments.length > 0 ? attachments : undefined,
         });
       } else {
         await db
