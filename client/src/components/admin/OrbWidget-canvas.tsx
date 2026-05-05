@@ -2,18 +2,23 @@ import { useRef, useEffect } from "react";
 import { STATE_CFG, hexToHsl, hslToHex, lerpHsl } from "./OrbWidget-types";
 import type { OrbStateAnim } from "./OrbWidget-types";
 
-interface ParticleLayer {
-  particles: Array<{
-    angle: number;
-    speed: number;
-    rJitter: number;
-    phase: number;
-    pSize: number;
-    bright: boolean;
-    opacity: number;
-  }>;
-  depth: number;
-  radiusMult: number;
+// Lexi-orb: én organisme bygget av små piler som peker utover fra
+// senteret. Hver "partikkel" sitter på en 3D-sfære som roterer
+// langsomt; pilene projiseres til 2D og tegnes med dybde-skala/alpha
+// så orben føles levende og volumetrisk.
+
+interface SphereDot {
+  // Sfære-koordinater (theta = polar, phi = azimut) — bevares mellom
+  // frames slik at rotasjonen blir jevn.
+  theta: number;
+  phi: number;
+  // Liten radial jitter så orben ikke ser perfekt geometrisk ut.
+  rJitter: number;
+  // Per-pile flicker så individuelle piler "puster" i utakt.
+  phase: number;
+  size: number;
+  // ~15 % av pilene er "bright" for å gi spredte highlights.
+  bright: boolean;
 }
 
 export function OrbCanvas({
@@ -58,74 +63,38 @@ export function OrbCanvas({
     const cx = W / 2;
     const cy = W / 2;
     const BASE_R = W * 0.385;
-    const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
     const PI2 = Math.PI * 2;
+    const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
 
-    const makeLayers = (): ParticleLayer[] => {
-      const baseCount = Math.max(20, Math.round(W * 0.8));
-      return [
-        {
-          depth: 0.55,
-          radiusMult: 0.7,
-          particles: Array.from({ length: Math.round(baseCount * 0.5) }, () => ({
-            angle: Math.random() * PI2,
-            speed: 0.001 + Math.random() * 0.003,
-            rJitter: (Math.random() - 0.5) * W * 0.02,
-            phase: Math.random() * PI2,
-            pSize: 0.25 + Math.random() * 0.7,
-            bright: Math.random() > 0.85,
-            opacity: 0.2 + Math.random() * 0.45,
-          })),
-        },
-        {
-          depth: 1.0,
-          radiusMult: 1.0,
-          particles: Array.from({ length: baseCount }, (_, i) => ({
-            angle: (i / baseCount) * PI2 + (Math.random() - 0.5) * 0.25,
-            speed: 0.002 + Math.random() * 0.004,
-            rJitter: (Math.random() - 0.5) * W * 0.028,
-            phase: Math.random() * PI2,
-            pSize: 0.35 + Math.random() * 1.0,
-            bright: Math.random() > 0.78,
-            opacity: 0.35 + Math.random() * 0.65,
-          })),
-        },
-        {
-          depth: 1.45,
-          radiusMult: 1.18,
-          particles: Array.from({ length: Math.round(baseCount * 0.35) }, () => ({
-            angle: Math.random() * PI2,
-            speed: 0.003 + Math.random() * 0.005,
-            rJitter: (Math.random() - 0.5) * W * 0.035,
-            phase: Math.random() * PI2,
-            pSize: 0.4 + Math.random() * 1.3,
-            bright: Math.random() > 0.7,
-            opacity: 0.15 + Math.random() * 0.5,
-          })),
-        },
-      ];
-    };
+    // Antall piler skalerer med størrelse. Vi bruker Fibonacci-
+    // spherical-sampling for jevn fordeling på kuleflaten.
+    const COUNT = Math.max(140, Math.round(W * 1.4));
+    const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
-    const layers = makeLayers();
+    const dots: SphereDot[] = Array.from({ length: COUNT }, (_, i) => {
+      const y = 1 - (i / (COUNT - 1)) * 2; // -1..1
+      const radiusAtY = Math.sqrt(1 - y * y);
+      const phi = GOLDEN * i;
+      const theta = Math.acos(y);
+      return {
+        theta,
+        phi,
+        rJitter: (Math.random() - 0.5) * 0.06,
+        phase: Math.random() * PI2,
+        size: 0.55 + Math.random() * 0.7 + radiusAtY * 0.25,
+        bright: Math.random() > 0.86,
+      };
+    });
 
-    const NS = Math.max(6, Math.round(W * 0.28));
-    const smoke = Array.from({ length: NS }, () => ({
-      angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.5,
-      life: Math.random(),
-      lifeSpeed: 0.006 + Math.random() * 0.012,
-      riseSpeed: 0.18 + Math.random() * 0.22,
-      driftX: (Math.random() - 0.5) * 0.22,
-      offsetX: (Math.random() - 0.5) * W * 0.035,
-      pSize: 0.9 + Math.random() * 1.8,
-    }));
-
-    const NT = Math.max(3, Math.round(W * 0.11));
+    // Lyse trail-buer som svisjer rundt orben — gir samme "energi-felt"-
+    // følelse som forrige versjon, men matchet til monokrom Lexi-stil.
+    const NT = Math.max(3, Math.round(W * 0.08));
     const trails = Array.from({ length: NT }, () => ({
       a1: Math.random() * PI2,
       a2: Math.random() * PI2,
       aCtrl: Math.random() * PI2,
-      ctrlR: W * (0.08 + Math.random() * 0.18),
-      opacity: 0.08 + Math.random() * 0.2,
+      ctrlR: W * (0.06 + Math.random() * 0.14),
+      opacity: 0.06 + Math.random() * 0.16,
       phase: Math.random() * PI2,
       speed: 0.0015 + Math.random() * 0.0025,
     }));
@@ -140,7 +109,8 @@ export function OrbCanvas({
     let smoothDragY = 0;
 
     let t = 0;
-    let hotAngle = -Math.PI * 0.5;
+    // Sfære-rotasjon (Y-akse spinn + svak X-tilt for liv).
+    let yaw = 0;
 
     const draw = () => {
       ctx.clearRect(0, 0, W, W);
@@ -149,7 +119,7 @@ export function OrbCanvas({
       const s = STATE_CFG[stateRef.current];
       // Bruk hub-tintet palett kun for idle/dreaming. Andre tilstander
       // beholder semantiske farger (blå=lytter, lilla=tenker, grønn=snakker)
-      // som kommuniserer AI-status uavhengig av hub.
+      // så AI-status alltid er lesbar uavhengig av Lexi-tema.
       const tinted = (stateRef.current === "idle" || stateRef.current === "dreaming") && idleColorsRef.current && idleColorsRef.current.length > 0;
       const activeColors = tinted ? idleColorsRef.current! : s.colors;
       const lerpSpeed = 0.04;
@@ -166,7 +136,7 @@ export function OrbCanvas({
       const col1 = hslToHex(...currentHsl[1]);
 
       const audioLvl = audioLevelRef?.current ?? 0;
-      const breathe = 1 + audioLvl * 0.18;
+      const breathe = 1 + audioLvl * 0.18 + Math.sin(t * 0.025) * 0.015;
       const ringR = BASE_R * currentSpreadMult * breathe;
       const speedM = currentSpeedMult;
 
@@ -175,24 +145,23 @@ export function OrbCanvas({
       smoothDragX += (rawDX - smoothDragX) * 0.12;
       smoothDragY += (rawDY - smoothDragY) * 0.12;
 
-      const rotPhaseX = t * 0.0025;
-      const rotPhaseY = t * 0.0032;
-      const rotTiltX = Math.sin(rotPhaseX) * 0.12;
-      const rotTiltY = Math.cos(rotPhaseY) * 0.12;
+      // Sfæren spinner langsomt rundt Y-aksen; tilt vingler over tid.
+      yaw += 0.0035 * speedM * currentSwirlDir;
+      const tiltX = Math.sin(t * 0.0028) * 0.18;
 
-      hotAngle += 0.007 * speedM * currentSwirlDir;
-
-      const atmoG = ctx.createRadialGradient(cx, cy, 0, cx, cy, ringR * 0.88);
-      atmoG.addColorStop(0, col0 + hex2(currentGlowAlpha * 55));
-      atmoG.addColorStop(0.6, col0 + hex2(currentGlowAlpha * 22));
+      // Atmospheric halo (mykt indre lys).
+      const atmoG = ctx.createRadialGradient(cx, cy, 0, cx, cy, ringR * 1.05);
+      atmoG.addColorStop(0, col0 + hex2(currentGlowAlpha * 70));
+      atmoG.addColorStop(0.5, col0 + hex2(currentGlowAlpha * 24));
       atmoG.addColorStop(1, col0 + "00");
       ctx.fillStyle = atmoG;
       ctx.beginPath();
-      ctx.arc(cx, cy, ringR * 0.88, 0, PI2);
+      ctx.arc(cx, cy, ringR * 1.05, 0, PI2);
       ctx.fill();
 
+      // Bakgrunns-trails.
       trails.forEach(tr => {
-        tr.a1 += tr.speed * speedM * currentSwirlDir * 1.0;
+        tr.a1 += tr.speed * speedM * currentSwirlDir;
         tr.a2 += tr.speed * speedM * currentSwirlDir * 0.65;
         tr.aCtrl += tr.speed * speedM * currentSwirlDir * 1.35;
         const r1 = ringR * 0.88, r2 = ringR * 0.84;
@@ -208,107 +177,126 @@ export function OrbCanvas({
         ctx.moveTo(x1, y1);
         ctx.quadraticCurveTo(xc, yc, x2, y2);
         ctx.strokeStyle = col1 + hex2(a * 190);
-        ctx.lineWidth = 0.55;
+        ctx.lineWidth = 0.5;
         ctx.stroke();
       });
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, ringR, 0, PI2);
-      ctx.strokeStyle = col0 + hex2(currentGlowAlpha * 110);
-      ctx.lineWidth = 1.3;
-      ctx.shadowColor = col0;
-      ctx.shadowBlur = W * 0.055 * breathe;
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-      ctx.restore();
+      // 3D → 2D-projeksjon. For hver pil:
+      //   • beregn 3D-posisjon på sfæren (med yaw + tilt)
+      //   • dybde z bestemmer alpha + størrelse + om pilen ligger
+      //     på baksiden (skjules av "horisonten")
+      //   • tegn pilen som en chevron som peker fra senter mot punktet.
+      const cosTilt = Math.cos(tiltX);
+      const sinTilt = Math.sin(tiltX);
 
-      layers.forEach(layer => {
-        const layerR = ringR * layer.radiusMult;
-        const dragOffX = smoothDragX * layer.depth * 2.5;
-        const dragOffY = smoothDragY * layer.depth * 2.5;
+      // Sortér ikke per frame (for kostbart) — i stedet tegnes baksiden
+      // først ved å iterere to passes basert på z-tegn.
+      type Projected = {
+        x: number; y: number; z: number; ux: number; uy: number;
+        size: number; phase: number; bright: boolean; idx: number;
+      };
+      const projected: Projected[] = [];
 
-        layer.particles.forEach((rp, i) => {
-          rp.angle += rp.speed * speedM * currentSwirlDir;
-
-          const perspZ = Math.cos(rp.angle) * rotTiltX + Math.sin(rp.angle) * rotTiltY;
-          const perspScale = 1 + perspZ * 0.25 * layer.depth;
-
-          const r = layerR + rp.rJitter * (1 + 0.2 * Math.sin(t * 0.028 + rp.phase));
-          const baseX = cx + Math.cos(rp.angle) * r * perspScale;
-          const baseY = cy + Math.sin(rp.angle) * r * perspScale;
-          const x = baseX + dragOffX;
-          const y = baseY + dragOffY;
-
-          const diff = Math.abs(((rp.angle - hotAngle) % PI2 + PI2 * 1.5) % PI2 - Math.PI);
-          const hotness = Math.max(0, 1 - diff / (Math.PI * 0.30));
-          const flk = 0.45 + 0.55 * Math.sin(t * 0.062 + rp.phase * 2.4);
-          const alpha = rp.opacity * flk * (0.5 + layer.depth * 0.5) + hotness * 0.55;
-          const ps = rp.pSize * (1 + hotness * 1.0) * perspScale;
-          const colIdx = i % currentHsl.length;
-          const col_r = hslToHex(...currentHsl[colIdx]);
-
-          if (rp.bright || hotness > 0.45) {
-            const pg = ctx.createRadialGradient(x, y, 0, x, y, ps * 4.5);
-            pg.addColorStop(0, "#ffffff" + hex2(Math.min(alpha, 1) * 240));
-            pg.addColorStop(0.2, col0 + hex2(alpha * 190));
-            pg.addColorStop(1, col0 + "00");
-            ctx.fillStyle = pg;
-            ctx.beginPath();
-            ctx.arc(x, y, ps * 4.5, 0, PI2);
-            ctx.fill();
-          } else {
-            const pg = ctx.createRadialGradient(x, y, 0, x, y, ps * 2.8);
-            pg.addColorStop(0, col_r + hex2(alpha * 200));
-            pg.addColorStop(1, col_r + "00");
-            ctx.fillStyle = pg;
-            ctx.beginPath();
-            ctx.arc(x, y, ps * 2.8, 0, PI2);
-            ctx.fill();
-          }
+      for (let i = 0; i < dots.length; i++) {
+        const d = dots[i];
+        const r = ringR * (1 + d.rJitter);
+        // Sfære i lokalt koordinatsystem.
+        const sx = Math.sin(d.theta) * Math.cos(d.phi + yaw);
+        const sy = Math.cos(d.theta);
+        const sz = Math.sin(d.theta) * Math.sin(d.phi + yaw);
+        // X-tilt rotasjon.
+        const ry = sy * cosTilt - sz * sinTilt;
+        const rz = sy * sinTilt + sz * cosTilt;
+        const px = cx + sx * r + smoothDragX * 1.2;
+        const py = cy + ry * r + smoothDragY * 1.2;
+        // Enhetsvektor fra senter til projisert posisjon (radial
+        // retning i 2D) — pilen peker langs denne.
+        const dx = px - cx;
+        const dy = py - cy;
+        const len = Math.hypot(dx, dy) || 1;
+        projected.push({
+          x: px, y: py, z: rz,
+          ux: dx / len, uy: dy / len,
+          size: d.size, phase: d.phase, bright: d.bright, idx: i,
         });
-      });
+      }
 
-      const hx = cx + Math.cos(hotAngle) * ringR;
-      const hy = cy + Math.sin(hotAngle) * ringR;
-      const hPulse = 1 + 0.22 * Math.sin(t * 0.055);
-      const hR = W * 0.10 * hPulse * breathe;
-      const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, hR);
-      hg.addColorStop(0, "#ffffff");
-      hg.addColorStop(0.18, col0 + "ee");
-      hg.addColorStop(0.55, col0 + "55");
-      hg.addColorStop(1, col0 + "00");
-      ctx.fillStyle = hg;
+      // Pass 1: bak-siden (z < 0) — svakere.
+      // Pass 2: front-siden (z >= 0) — full styrke.
+      const drawDot = (p: Projected, frontFacing: boolean) => {
+        const flk = 0.55 + 0.45 * Math.sin(t * 0.05 + p.phase * 2.4);
+        // Dybde-faktor: 0 (bak) → 1 (front).
+        const depth = (p.z + 1) * 0.5;
+        const baseAlpha = frontFacing ? (0.45 + depth * 0.55) : (0.10 + depth * 0.18);
+        const alpha = baseAlpha * flk * currentGlowAlpha * 1.6;
+        if (alpha < 0.02) return;
+
+        // Pilen tegnes som en kort chevron langs (ux, uy).
+        const pSize = p.size * (0.85 + depth * 0.35) * (1 + (audioLvl * 0.25));
+        const armLen = pSize * 2.6;
+        const armSpread = 0.55; // rad
+        const tipX = p.x + p.ux * armLen * 0.55;
+        const tipY = p.y + p.uy * armLen * 0.55;
+        const baseX = p.x - p.ux * armLen * 0.45;
+        const baseY = p.y - p.uy * armLen * 0.45;
+        // Chevron-armer: ortogonale forskyvninger.
+        const ox = -p.uy;
+        const oy = p.ux;
+        const armA1x = baseX + Math.cos(armSpread) * ox * pSize * 1.2 - Math.sin(armSpread) * p.ux * pSize * 0.6;
+        const armA1y = baseY + Math.cos(armSpread) * oy * pSize * 1.2 - Math.sin(armSpread) * p.uy * pSize * 0.6;
+        const armA2x = baseX - Math.cos(armSpread) * ox * pSize * 1.2 - Math.sin(armSpread) * p.ux * pSize * 0.6;
+        const armA2y = baseY - Math.cos(armSpread) * oy * pSize * 1.2 - Math.sin(armSpread) * p.uy * pSize * 0.6;
+
+        const colorIdx = p.idx % currentHsl.length;
+        const dotCol = hslToHex(...currentHsl[colorIdx]);
+        const useBright = (p.bright && frontFacing) || (frontFacing && depth > 0.92);
+
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = Math.max(0.5, pSize * 0.55);
+
+        if (useBright) {
+          // Glow-shadow for highlight-piler.
+          ctx.save();
+          ctx.shadowColor = dotCol;
+          ctx.shadowBlur = pSize * 3.2;
+          ctx.strokeStyle = "#ffffff" + hex2(Math.min(alpha * 1.2, 1) * 240);
+          ctx.beginPath();
+          ctx.moveTo(armA1x, armA1y);
+          ctx.lineTo(tipX, tipY);
+          ctx.lineTo(armA2x, armA2y);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.strokeStyle = dotCol + hex2(alpha * 230);
+          ctx.beginPath();
+          ctx.moveTo(armA1x, armA1y);
+          ctx.lineTo(tipX, tipY);
+          ctx.lineTo(armA2x, armA2y);
+          ctx.stroke();
+        }
+      };
+
+      // Z-sortér så piler nærmest betrakteren tegnes sist (dekker
+      // baksiden korrekt). N er ≤450, så O(N log N) er ubetydelig.
+      projected.sort((a, b) => a.z - b.z);
+      for (const p of projected) drawDot(p, p.z >= 0);
+
+      // Sentralt lyspunkt — Lexi sin "kjerne".
+      const corePulse = 1 + 0.18 * Math.sin(t * 0.05) + audioLvl * 0.4;
+      const coreR = W * 0.045 * corePulse;
+      const coreG = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 4.2);
+      coreG.addColorStop(0, "#ffffff");
+      coreG.addColorStop(0.18, col0 + "ee");
+      coreG.addColorStop(0.5, col0 + "55");
+      coreG.addColorStop(1, col0 + "00");
+      ctx.fillStyle = coreG;
       ctx.beginPath();
-      ctx.arc(hx, hy, hR, 0, PI2);
+      ctx.arc(cx, cy, coreR * 4.2, 0, PI2);
       ctx.fill();
 
-      smoke.forEach(sp => {
-        sp.life += sp.lifeSpeed * speedM;
-        if (sp.life >= 1) {
-          sp.angle = hotAngle + (Math.random() - 0.5) * 0.55;
-          sp.life = 0;
-          sp.offsetX = (Math.random() - 0.5) * W * 0.035;
-          sp.driftX = (Math.random() - 0.5) * 0.22;
-        }
-        const sx0 = cx + Math.cos(sp.angle) * ringR;
-        const sy0 = cy + Math.sin(sp.angle) * ringR;
-        const riseY = sp.life * W * 0.50 * sp.riseSpeed;
-        const sx = sx0 + sp.offsetX + sp.driftX * sp.life * W * 0.28;
-        const sy = sy0 - riseY;
-        const a = (1 - sp.life) * 0.42 * currentGlowAlpha * 4.5;
-        if (a < 0.01) return;
-        const ss = sp.pSize * (1 + sp.life * 2.5);
-        const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, ss * 4);
-        sg.addColorStop(0, col0 + hex2(a * 180));
-        sg.addColorStop(0.5, col0 + hex2(a * 55));
-        sg.addColorStop(1, col0 + "00");
-        ctx.fillStyle = sg;
-        ctx.beginPath();
-        ctx.arc(sx, sy, ss * 4, 0, PI2);
-        ctx.fill();
-      });
-
+      // State-spesifikke ringer (beholdt fra tidligere versjon for at
+      // listening/thinking/speaking fortsatt får ekstra signal).
       if (s.ringOut) {
         for (let k = 0; k < 2; k++) {
           const ph = ((t * 0.027) + k * 0.5) % 1;
@@ -317,7 +305,7 @@ export function OrbCanvas({
           ctx.beginPath();
           ctx.arc(cx, cy, r2, 0, PI2);
           ctx.strokeStyle = col0 + hex2(a2 * 255);
-          ctx.lineWidth = 1.4;
+          ctx.lineWidth = 1.2;
           ctx.stroke();
         }
       }
@@ -330,20 +318,9 @@ export function OrbCanvas({
           ctx.beginPath();
           ctx.arc(cx, cy, r2, 0, PI2);
           ctx.strokeStyle = col0 + hex2(a2 * 255);
-          ctx.lineWidth = 1.0;
+          ctx.lineWidth = 0.9;
           ctx.stroke();
         }
-      }
-
-      if (s.connectDist > 0 && t % 3 === 0) {
-        const ia = Math.random() * PI2;
-        const ib = Math.random() * PI2;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(ia) * ringR * 0.86, cy + Math.sin(ia) * ringR * 0.86);
-        ctx.lineTo(cx + Math.cos(ib) * ringR * 0.82, cy + Math.sin(ib) * ringR * 0.82);
-        ctx.strokeStyle = col0 + "55";
-        ctx.lineWidth = 0.4;
-        ctx.stroke();
       }
 
       animRef.current = requestAnimationFrame(draw);
