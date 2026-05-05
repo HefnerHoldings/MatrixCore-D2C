@@ -966,6 +966,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "survey_ai_assistant",  // AI-assistent + sentiment-evaluator i undersøkelse-byggeren (Task #843)
   "vita_pura_satisfaction_survey_2026", // Aktiverer Vita Pura kunde-tilfredshets-undersøkelse 2026 (Task #845)
   "invoice_verification", // Krev SMS-kode + nummer-oppslag før fakturakjøp slipper gjennom (Task #225 utvidelse)
+  "min_side_gift_cards",  // Vis kundens gavekort med saldo + utløp på Min side (Task #945)
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -1032,6 +1033,11 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   // og kunden må taste koden for å fullføre. Brukes til å stoppe ID-tyveri
   // og falske bestillinger der noen oppgir andres navn/adresse.
   { key: "invoice_verification", label: "Faktura-verifisering (SMS + oppslag)", description: "2-stegs faktura-checkout: SMS-kode + automatisk nummer-oppslag (navn/adresse forhåndsfylles). Anbefalt på alle fronter som tilbyr fakturakjøp.", defaultEnabled: false, severity: "recommended" },
+  // Task #945 — «Mine gavekort»-seksjon på /min-side. Viser kundens
+  // aktive gavekort (maskert kode, saldo, utløpsdato) med «Utløper
+  // snart»-merke for kort som utløper innen 30/7 dager. Eier kan slå
+  // seksjonen av per front (f.eks. fronter som ikke selger gavekort).
+  { key: "min_side_gift_cards", label: "Mine gavekort på Min side", description: "Vis kundens aktive gavekort med saldo, maskert kode og utløpsdato på /min-side. Kort som utløper innen 30 dager får et «Utløper snart»-merke.", defaultEnabled: true, severity: "optional" },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {

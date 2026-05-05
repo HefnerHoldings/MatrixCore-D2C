@@ -145,7 +145,7 @@ export default function MinSide() {
   return (
     <section data-testid="page-min-side">
       <h1>Min side</h1>
-      <PortalContent />
+      <PortalContent caps={caps} />
       <p className="rt-muted" style={{ marginTop: 24 }}>
         Aktive funksjoner: {Object.entries(caps?.features ?? {}).filter(([, v]) => v).map(([k]) => k).join(", ") || "ingen"}
       </p>
@@ -153,7 +153,7 @@ export default function MinSide() {
   );
 }
 
-function PortalContent() {
+function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
   const [me, setMe] = useState<{ id: string; email?: string | null } | null>(null);
   const [orders, setOrders] = useState<PortalOrderSummary[] | null>(null);
   const [subs, setSubs] = useState<PortalSubscription[] | null>(null);
@@ -232,6 +232,7 @@ function PortalContent() {
         </div>
       )}
       <MineTilbud />
+      {caps?.features?.min_side_gift_cards && <MineGavekort />}
       <h2 style={{ marginTop: 24 }}>Mine ordrer</h2>
       {!orders || orders.length === 0 ? (
         <p data-testid="text-no-orders">Du har ingen ordrer ennå.</p>
@@ -326,6 +327,132 @@ function MineTilbud() {
                       : `Sendt ${new Date(o.submittedAt).toLocaleDateString("nb-NO")} — venter på godkjenning.`}
                   </div>
                 )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+// Task #945 — «Mine gavekort» på Min side. Kortene som er bundet til
+// kunden (eller utstedt til verifisert e-post) hentes fra
+// /api/customer-portal/gift-cards. Vi maskerer koden klient-side med
+// samme regel som server-en (maskCode i gift-card-balance-service) og
+// flagger kort som utløper innen 30/7 dager — samme tersklene som
+// gift-card-expiry-reminders bruker for e-post — slik at varselet på
+// Min side er konsistent med det kunden får i innboksen.
+interface PortalGiftCard {
+  id: string;
+  code: string;
+  balanceOre: number;
+  initialBalanceOre: number;
+  status: "active" | "blocked" | "voided" | "exhausted" | "expired";
+  expiresAt: string | null;
+  issuedAt: string | null;
+}
+
+const GIFT_CARD_EXPIRY_THRESHOLDS_DAYS = [30, 7] as const;
+const DAY_MS = 86_400_000;
+
+function maskGiftCardCode(code: string): string {
+  const n = (code ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  if (n.length <= 7) return "GC-****-****-****";
+  return `${n.slice(0, 7)}-****-****`;
+}
+
+function daysUntil(iso: string | null): number | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime() - Date.now();
+  if (!Number.isFinite(ms)) return null;
+  return Math.ceil(ms / DAY_MS);
+}
+
+function MineGavekort() {
+  const [cards, setCards] = useState<PortalGiftCard[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    portalFetch<{ cards: PortalGiftCard[] }>("/api/customer-portal/gift-cards")
+      .then((r) => { if (!cancelled) setCards(r?.cards ?? []); })
+      .catch((e) => { if (!cancelled) setErr(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (err) return <div className="rt-error" data-testid="text-mine-gavekort-error">{err}</div>;
+  if (!cards) return null;
+
+  // Skjul utløpte/annullerte kort — kunden trenger bare se det de
+  // fortsatt kan bruke. Sortér på utløpsdato slik at det som haster
+  // mest kommer øverst.
+  const visible = cards
+    .filter((c) => (c.status === "active" || c.status === "blocked") && c.balanceOre > 0)
+    .sort((a, b) => {
+      const ax = a.expiresAt ? new Date(a.expiresAt).getTime() : Number.POSITIVE_INFINITY;
+      const bx = b.expiresAt ? new Date(b.expiresAt).getTime() : Number.POSITIVE_INFINITY;
+      return ax - bx;
+    });
+
+  if (visible.length === 0) return null;
+
+  return (
+    <div style={{ marginTop: 24 }} data-testid="section-mine-gavekort">
+      <h2>Mine gavekort</h2>
+      <ul className="rt-card-list" style={{ listStyle: "none", padding: 0 }}>
+        {visible.map((c) => {
+          const dLeft = daysUntil(c.expiresAt);
+          const within7 = dLeft !== null && dLeft <= GIFT_CARD_EXPIRY_THRESHOLDS_DAYS[1];
+          const within30 = dLeft !== null && dLeft <= GIFT_CARD_EXPIRY_THRESHOLDS_DAYS[0];
+          const expiresSoon = within30 && dLeft! >= 0;
+          const badgeText =
+            dLeft !== null && dLeft < 0
+              ? "Utløpt"
+              : within7
+                ? `Utløper om ${dLeft} ${dLeft === 1 ? "dag" : "dager"}`
+                : within30
+                  ? "Utløper snart"
+                  : null;
+          const badgeColor = within7 ? "#b91c1c" : "#b45309";
+          return (
+            <li key={c.id} style={{ marginBottom: 12 }}>
+              <div className="rt-card" data-testid={`card-gavekort-${c.id}`}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+                  <div>
+                    <strong data-testid={`text-gavekort-balance-${c.id}`}>{oreToKr(c.balanceOre)}</strong>
+                    <span className="rt-muted" style={{ fontSize: "0.8rem", marginLeft: 8 }}>
+                      av {oreToKr(c.initialBalanceOre)}
+                    </span>
+                  </div>
+                  {badgeText && (
+                    <span
+                      data-testid={`badge-gavekort-expiry-${c.id}`}
+                      style={{
+                        background: badgeColor,
+                        color: "#fff",
+                        fontSize: "0.72rem",
+                        textTransform: "uppercase",
+                        letterSpacing: 1,
+                        padding: "2px 8px",
+                        borderRadius: 999,
+                      }}
+                    >
+                      {badgeText}
+                    </span>
+                  )}
+                </div>
+                <div style={{ marginTop: 6, fontFamily: "monospace", fontSize: "0.9rem" }} data-testid={`text-gavekort-code-${c.id}`}>
+                  {maskGiftCardCode(c.code)}
+                </div>
+                <div className="rt-muted" style={{ fontSize: "0.8rem", marginTop: 4 }} data-testid={`text-gavekort-expiry-${c.id}`}>
+                  {c.expiresAt
+                    ? `Gyldig til ${formatNoDate(c.expiresAt)}${expiresSoon && dLeft !== null && dLeft >= 0 ? ` (${dLeft} ${dLeft === 1 ? "dag" : "dager"} igjen)` : ""}`
+                    : "Ingen utløpsdato"}
+                </div>
+                <div className="rt-muted" style={{ fontSize: "0.78rem", marginTop: 6 }}>
+                  Oppgi koden i kassen for å bruke kortet. Vi viser bare en del av koden her — sjekk e-posten din for hele koden.
+                </div>
               </div>
             </li>
           );
