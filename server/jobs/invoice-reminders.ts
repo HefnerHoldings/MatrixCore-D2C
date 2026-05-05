@@ -498,3 +498,125 @@ export async function requeueFinalFailedInkassoReminder(
     });
   return row;
 }
+
+// Task #1153 — SMS-purringer (kind='reminder_1', channel='sms') deler
+// samme retry/backoff-state (retryCount/nextRetryAt) som e-post-radene,
+// men har ingen `emailMessageId` å sjekke for "sendt ok" — vi bruker
+// derfor `retryCount >= MAX_ATTEMPTS` som "gitt opp"-signalet (samme
+// terskel som flush-jobben gir opp på). Returnerer en UI-vennlig form
+// som joiner mot invoices + customers så driftsteamet ser hvilken
+// faktura/kunde som er rammet uten ekstra oppslag.
+export interface FinalFailedSmsReminderRow {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  amount: number | null;
+  retryCount: number;
+  createdAt: string | null;
+  flushError: string | null;
+  flushFinalFailedAt: string | null;
+}
+
+export async function listFinalFailedSmsRemindersForUi(
+  opts: { limit?: number } = {},
+): Promise<FinalFailedSmsReminderRow[]> {
+  const limit = opts.limit ?? 100;
+  const rows = await db
+    .select({
+      id: invoiceReminders.id,
+      invoiceId: invoiceReminders.invoiceId,
+      retryCount: invoiceReminders.retryCount,
+      snapshot: invoiceReminders.snapshot,
+      createdAt: invoiceReminders.createdAt,
+      invoiceNumber: invoices.invoiceNumber,
+      amount: invoices.amount,
+      customerId: invoices.customerId,
+      firstName: customers.firstName,
+      lastName: customers.lastName,
+      phone: customers.phone,
+    })
+    .from(invoiceReminders)
+    .leftJoin(invoices, eq(invoices.id, invoiceReminders.invoiceId))
+    .leftJoin(customers, eq(customers.id, invoices.customerId))
+    .where(
+      and(
+        eq(invoiceReminders.kind, "reminder_1"),
+        eq(invoiceReminders.channel, "sms"),
+        sql`${invoiceReminders.retryCount} >= ${MAX_ATTEMPTS}`,
+      ),
+    )
+    .orderBy(sql`${invoiceReminders.createdAt} DESC`)
+    .limit(limit);
+
+  return rows.map((r) => {
+    const snap = readSnapshot<Record<string, unknown>>(r.snapshot);
+    const flushError = typeof snap.flushError === "string" ? (snap.flushError as string) : null;
+    const flushFinalFailedAt =
+      typeof snap.flushFinalFailedAt === "string" ? (snap.flushFinalFailedAt as string) : null;
+    const fullName = [r.firstName, r.lastName].filter(Boolean).join(" ").trim() || null;
+    return {
+      id: r.id,
+      invoiceId: r.invoiceId,
+      invoiceNumber: r.invoiceNumber ?? null,
+      customerId: r.customerId ?? null,
+      customerName: fullName,
+      customerPhone: r.phone ?? null,
+      amount: typeof r.amount === "number" ? r.amount : r.amount != null ? Number(r.amount) : null,
+      retryCount: r.retryCount ?? 0,
+      createdAt: r.createdAt ? r.createdAt.toISOString() : null,
+      flushError,
+      flushFinalFailedAt,
+    };
+  });
+}
+
+// Task #1153 — Manuell "Prøv igjen" for SMS-purringer som flush-jobben
+// har gitt opp. Speiler `requeueFinalFailedInkassoReminder` for inkasso-
+// notice — samme reset-mønster (retryCount=0, nextRetryAt=null) og samme
+// snapshot-rensk så daily-alert ikke hopper over evt. ny feil.
+export async function requeueFinalFailedSmsReminder(
+  reminderId: string,
+): Promise<
+  | { id: string; retryCount: number; nextRetryAt: Date | null }
+  | undefined
+> {
+  const [existing] = await db
+    .select()
+    .from(invoiceReminders)
+    .where(eq(invoiceReminders.id, reminderId))
+    .limit(1);
+  if (!existing) return undefined;
+  if (existing.kind !== "reminder_1") return undefined;
+  if (existing.channel !== "sms") return undefined;
+  if ((existing.retryCount ?? 0) < MAX_ATTEMPTS) return undefined;
+
+  const snap = readSnapshot<Record<string, unknown>>(existing.snapshot);
+  const {
+    flushFinalFailedAt: _final,
+    flushError: _err,
+    alertedAt: _alert,
+    ...keepSnap
+  } = snap;
+  void _final; void _err; void _alert;
+
+  const [row] = await db
+    .update(invoiceReminders)
+    .set({
+      retryCount: 0,
+      nextRetryAt: null,
+      snapshot: {
+        ...keepSnap,
+        requeuedAt: new Date().toISOString(),
+      },
+    })
+    .where(eq(invoiceReminders.id, reminderId))
+    .returning({
+      id: invoiceReminders.id,
+      retryCount: invoiceReminders.retryCount,
+      nextRetryAt: invoiceReminders.nextRetryAt,
+    });
+  return row;
+}

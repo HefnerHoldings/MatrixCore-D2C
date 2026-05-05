@@ -33,6 +33,8 @@ import { runHandoff } from "../services/billing/riverty-export";
 import {
   listFinalFailedInkassoRemindersForUi,
   requeueFinalFailedInkassoReminder,
+  listFinalFailedSmsRemindersForUi,
+  requeueFinalFailedSmsReminder,
 } from "../jobs/invoice-reminders";
 import { streamCaseFile, caseFileFilename } from "../services/billing/case-file";
 import { buildIdentityGraphForCustomer, customersByNode } from "../services/billing/identity-graph";
@@ -181,6 +183,40 @@ export function registerCollectionsAdminRoutes(app: Express) {
       res.json({ ok: true, id: updated.id, retryCount: updated.retryCount });
     } catch (error: unknown) {
       logger.error(TAG, "inkasso requeue feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke re-trigge raden" });
+    }
+  });
+
+  // Task #1153 — SMS-purringer (kind='reminder_1', channel='sms') som
+  // flush-jobben har gitt opp (retryCount >= MAX). Speiler
+  // /api/admin/collections/inkasso-final-failed for inkasso-varsel,
+  // men for vennlig SMS-purring som er like usynlig når den gir opp.
+  app.get("/api/admin/collections/sms-final-failed", requireAdmin, async (req, res) => {
+    try {
+      const limitRaw = typeof req.query.limit === "string" ? Number(req.query.limit) : 100;
+      const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(1, limitRaw), 500) : 100;
+      const items = await listFinalFailedSmsRemindersForUi({ limit });
+      res.json({ items, total: items.length });
+    } catch (error: unknown) {
+      logger.error(TAG, "sms-final-failed list feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente gitt-opp-rader" });
+    }
+  });
+
+  // Task #1153 — Manuell "Prøv igjen" for SMS-purring som har gitt opp.
+  app.post("/api/admin/collections/sms-reminders/:id/requeue", requireAdmin, async (req, res) => {
+    try {
+      const updated = await requeueFinalFailedSmsReminder(req.params.id);
+      if (!updated) {
+        res.status(400).json({
+          error: "Kan kun re-trigge SMS-purringer som er permanent feilet (retryCount >= 3, kind='reminder_1', channel='sms').",
+        });
+        return;
+      }
+      logger.info(TAG, "manual requeue sms final-failed", { id: updated.id, by: adminUsername(req) });
+      res.json({ ok: true, id: updated.id, retryCount: updated.retryCount });
+    } catch (error: unknown) {
+      logger.error(TAG, "sms requeue feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke re-trigge raden" });
     }
   });

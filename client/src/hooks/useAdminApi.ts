@@ -3280,6 +3280,54 @@ export function useRequeueFinalFailedInkasso() {
   });
 }
 
+// Task #1153 — SMS-purringer (kind='reminder_1', channel='sms') som
+// `processInvoiceRemindersFlush` har gitt opp etter MAX_ATTEMPTS forsøk.
+// Speiler `useFinalFailedInkassoReminders` for inkasso-varsel-flyten,
+// men for vennlig SMS-purring som er like usynlig når flush-jobben gir opp.
+export interface FinalFailedSmsReminderRow {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  amount: number | null;
+  retryCount: number;
+  createdAt: string | null;
+  flushError: string | null;
+  flushFinalFailedAt: string | null;
+}
+
+export function useFinalFailedSmsReminders(limit = 100) {
+  const url = `/api/admin/collections/sms-final-failed?limit=${limit}`;
+  return useQuery<{ items: FinalFailedSmsReminderRow[]; total: number }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+export function useRequeueFinalFailedSms() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; id: string; retryCount: number }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/collections/sms-reminders/${id}/requeue`,
+      );
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/collections/");
+        },
+      });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
+}
+
 // Task #1146 — Manuell re-trigger for "gitt opp"-rader. Kaller /requeue
 // (ikke /retry) — resetter retryCount=0, status=queued — så outbox-flush-
 // jobben plukker raden opp som ny ved neste kjøring.
