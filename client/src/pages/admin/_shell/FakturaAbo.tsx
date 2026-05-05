@@ -5,7 +5,7 @@ import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
 import { useOrgSettings, useUpdateInvoiceRecipientsMutation, type InvoiceRecipient } from "@/hooks/useAdminApi";
 import { MockDataDisclaimer } from "./_states";
-import { usePlatformBilling, usePlatformUsage } from "@/hooks/useAdminApi";
+import { usePlatformBilling, usePlatformUsage, useUpdatePlatformUsageLimitsMutation, type PlatformUsageLimits } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.cyan;
@@ -84,6 +84,155 @@ type RecipientFormState = {
 };
 
 const EMPTY_RECIPIENT: RecipientFormState = { name: "", email: "", type: "Faktura", enabled: true };
+
+type LimitsFormState = {
+  aiGenerations: string;
+  apiCalls: string;
+  storageGb: string;
+  users: string;
+};
+
+function limitsToForm(limits: PlatformUsageLimits | undefined): LimitsFormState {
+  return {
+    aiGenerations: limits?.aiGenerations != null ? String(limits.aiGenerations) : "",
+    apiCalls: limits?.apiCalls != null ? String(limits.apiCalls) : "",
+    storageGb: limits?.storageGb != null ? String(limits.storageGb) : "",
+    users: limits?.users != null ? String(limits.users) : "",
+  };
+}
+
+function ForbrukstakModal({
+  initial,
+  onClose,
+  onSubmit,
+  saving,
+}: {
+  initial: PlatformUsageLimits | undefined;
+  onClose: () => void;
+  onSubmit: (limits: PlatformUsageLimits) => void;
+  saving: boolean;
+}) {
+  const [form, setForm] = useState<LimitsFormState>(() => limitsToForm(initial));
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setForm(limitsToForm(initial));
+    setError(null);
+  }, [initial]);
+
+  const parseField = (
+    raw: string,
+    label: string,
+    integer: boolean,
+  ): { value: number | null; error?: string } => {
+    const trimmed = raw.trim();
+    if (trimmed === "") return { value: null };
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) {
+      return { value: null, error: `${label} må være et positivt tall (eller tomt for «ingen tak»)` };
+    }
+    if (integer && !Number.isInteger(num)) {
+      return { value: null, error: `${label} må være et heltall` };
+    }
+    return { value: num };
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const ai = parseField(form.aiGenerations, "AI-genereringer", true);
+    const api = parseField(form.apiCalls, "API-kall", true);
+    const storage = parseField(form.storageGb, "Lagring (GB)", false);
+    const users = parseField(form.users, "Brukere", true);
+    const firstError = ai.error ?? api.error ?? storage.error ?? users.error;
+    if (firstError) {
+      setError(firstError);
+      return;
+    }
+    setError(null);
+    onSubmit({
+      aiGenerations: ai.value,
+      apiCalls: api.value,
+      storageGb: storage.value,
+      users: users.value,
+    });
+  };
+
+  const fields: Array<{ key: keyof LimitsFormState; label: string; placeholder: string; suffix?: string }> = [
+    { key: "aiGenerations", label: "AI-genereringer / mnd", placeholder: "f.eks. 50000" },
+    { key: "apiCalls", label: "API-kall / mnd", placeholder: "f.eks. 1000000" },
+    { key: "storageGb", label: "Lagring", placeholder: "f.eks. 250", suffix: "GB" },
+    { key: "users", label: "Aktive brukere", placeholder: "f.eks. 25" },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4" data-testid="modal-forbrukstak">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-4"
+      >
+        <div>
+          <div className="text-[16px] font-semibold text-slate-900">Rediger forbruks-tak</div>
+          <div className="text-[12px] text-slate-500 mt-0.5">
+            Lagres i <span className="font-mono">system_settings.platform_billing.usageLimits</span> og brukes av Faktura &amp; abo for å vise prosent-fyllgrad. La feltet stå tomt for «ingen tak».
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {fields.map((f) => (
+            <div key={f.key}>
+              <label
+                className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1"
+                htmlFor={`input-limit-${f.key}`}
+              >
+                {f.label}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id={`input-limit-${f.key}`}
+                  type="number"
+                  min="0"
+                  step={f.key === "storageGb" ? "0.1" : "1"}
+                  value={form[f.key]}
+                  onChange={(e) => setForm((p) => ({ ...p, [f.key]: e.target.value }))}
+                  placeholder={f.placeholder}
+                  className="w-full text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  data-testid={`input-limit-${f.key}`}
+                />
+                {f.suffix && <span className="text-[11px] text-slate-500">{f.suffix}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {error && (
+          <div className="text-[12px] text-rose-600 bg-rose-50 border border-rose-100 rounded px-2 py-1.5" data-testid="error-forbrukstak">
+            {error}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-cancel-forbrukstak"
+          >
+            Avbryt
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+            data-testid="btn-save-forbrukstak"
+          >
+            {saving ? "Lagrer …" : "Lagre tak"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 function MottakerModal({
   initial,
@@ -261,12 +410,30 @@ export default function FakturaAbo() {
       : "ingen kort registrert";
 
   const updateRecipientsMut = useUpdateInvoiceRecipientsMutation();
+  const updateLimitsMut = useUpdatePlatformUsageLimitsMutation();
   const { toast } = useToast();
   const [modalState, setModalState] = useState<
     | { mode: "closed" }
     | { mode: "create" }
     | { mode: "edit"; index: number }
   >({ mode: "closed" });
+  const [limitsModalOpen, setLimitsModalOpen] = useState(false);
+
+  const handleSaveLimits = (limits: PlatformUsageLimits) => {
+    updateLimitsMut.mutate(limits, {
+      onSuccess: () => {
+        toast({ title: "Forbruks-tak lagret" });
+        setLimitsModalOpen(false);
+      },
+      onError: (err) => {
+        toast({
+          title: "Kunne ikke lagre forbruks-tak",
+          description: err instanceof Error ? err.message : String(err),
+          variant: "destructive",
+        });
+      },
+    });
+  };
 
   const persist = useCallback(
     (next: InvoiceRecipient[], successMessage: string) => {
@@ -448,7 +615,19 @@ export default function FakturaAbo() {
           </table>
         </Card>
 
-        <Card title="Plan & forbruk" subtitle={usagePeriodLabel} className="col-span-5">
+        <Card title="Plan & forbruk" subtitle={usagePeriodLabel} className="col-span-5"
+          action={
+            <button
+              type="button"
+              onClick={() => setLimitsModalOpen(true)}
+              disabled={billingLoading || updateLimitsMut.isPending}
+              className={`text-[11px] ${accent.text} disabled:opacity-50`}
+              data-testid="btn-edit-forbrukstak"
+            >
+              Rediger tak
+            </button>
+          }
+        >
           <div className="border border-slate-200 rounded-md p-4 mb-4 bg-slate-50">
             <div className="flex items-start justify-between mb-2">
               <div>
@@ -586,6 +765,14 @@ export default function FakturaAbo() {
       </div>
     </NerveShell>
     {valgtFaktura && <FakturaDetaljDrawerOverlay record={valgtFaktura} onClose={() => setValgtFaktura(null)} />}
+    {limitsModalOpen && (
+      <ForbrukstakModal
+        initial={billing?.usageLimits}
+        onClose={() => setLimitsModalOpen(false)}
+        onSubmit={handleSaveLimits}
+        saving={updateLimitsMut.isPending}
+      />
+    )}
     {modalState.mode !== "closed" && (
       <MottakerModal
         initial={modalInitial}

@@ -3916,6 +3916,13 @@ export function useSidebarCounts(hub: SidebarHubKey) {
   };
 }
 
+export interface PlatformUsageLimits {
+  aiGenerations: number | null;
+  apiCalls: number | null;
+  storageGb: number | null;
+  users: number | null;
+}
+
 export interface PlatformBilling {
   plan: string | null;
   monthlyAmountOre: number | null;
@@ -3924,6 +3931,7 @@ export interface PlatformBilling {
   cardBrand: string | null;
   cardLast4: string | null;
   cardExpiry: string | null;
+  usageLimits: PlatformUsageLimits;
   configured: boolean;
 }
 
@@ -3932,6 +3940,20 @@ export function usePlatformBilling() {
     queryKey: ["/api/admin/platform-billing"],
     queryFn: () => fetchJson<PlatformBilling>("/api/admin/platform-billing"),
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useUpdatePlatformUsageLimitsMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; usageLimits: PlatformUsageLimits }, Error, PlatformUsageLimits>({
+    mutationFn: async (limits) => {
+      const res = await apiRequest("PUT", "/api/admin/platform-billing/usage-limits", limits);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform-billing"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform-usage"] });
+    },
   });
 }
 
