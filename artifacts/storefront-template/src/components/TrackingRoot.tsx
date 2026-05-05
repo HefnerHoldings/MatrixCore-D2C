@@ -18,6 +18,8 @@
 import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { useTracking } from "@/hooks/useTracking";
+import { useAdminPreview } from "@/hooks/useAdminPreview";
+import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 
 const REF_VISIT_DEDUP_KEY = "matrixcore.referralVisitsSent";
 
@@ -51,9 +53,23 @@ const VALID_CHANNELS = new Set([
   "instagram",
 ]);
 
-export function TrackingRoot() {
+export interface TrackingRootProps {
+  /** Eksplisitt overstyring av admin-preview-modus. Default (undefined)
+   *  leser `window.__MATRIXCORE__.adminPreview` via `useAdminPreview()`,
+   *  slik at admin-iframen kan slå på flagget uten at template-en må
+   *  vite hvor den kjører. Sett til `true`/`false` for snapshot-tester
+   *  eller dokumentasjons-eksempler. Når `true` og `useTracking().status
+   *  === "disabled"` rendres en `FeatureOffBanner` så pilot-redaktører
+   *  ser at admin har slått av sporing. I prod (default `false`) rendres
+   *  fortsatt `null` — sluttkunder skal aldri se status-banner. */
+  previewDisabled?: boolean;
+}
+
+export function TrackingRoot({ previewDisabled }: TrackingRootProps = {}) {
   const [location] = useLocation();
-  const { track } = useTracking();
+  const { track, status } = useTracking();
+  const adminPreview = useAdminPreview();
+  const showDisabledBanner = previewDisabled ?? adminPreview;
 
   useEffect(() => {
     void track({ eventName: "page_view", url: location });
@@ -90,6 +106,10 @@ export function TrackingRoot() {
     // re-fyres ved client-side route-bytter (page_view dekker det).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (showDisabledBanner && status === "disabled") {
+    return <FeatureOffBanner feature="tracking_pixels" />;
+  }
 
   return null;
 }
