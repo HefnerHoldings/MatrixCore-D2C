@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { eq, ne, desc, and, gte, lte, sql, count, isNull, or, gt, asc } from "drizzle-orm";
+import { eq, ne, desc, and, gte, lte, sql, count, isNull, or, gt, asc, inArray } from "drizzle-orm";
 import {
   type Site, type InsertSite, sites,
   type ApiKey, type InsertApiKey, apiKeys,
@@ -607,9 +607,10 @@ export async function createAuditLog(log: InsertAuditLog): Promise<AuditLog> {
   return row;
 }
 
-export async function getAuditLogs(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date; limit?: number; offset?: number }): Promise<AuditLog[]> {
+export async function getAuditLogs(options?: { action?: string; actionsIn?: string[]; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date; limit?: number; offset?: number }): Promise<AuditLog[]> {
   const conditions = [];
   if (options?.action) conditions.push(eq(auditLogs.action, options.action));
+  if (options?.actionsIn && options.actionsIn.length > 0) conditions.push(inArray(auditLogs.action, options.actionsIn));
   if (options?.entityType) conditions.push(eq(auditLogs.entityType, options.entityType));
   if (options?.adminUser) conditions.push(eq(auditLogs.adminUser, options.adminUser));
   if (options?.startDate) conditions.push(gte(auditLogs.createdAt, options.startDate));
@@ -623,9 +624,10 @@ export async function getAuditLogs(options?: { action?: string; entityType?: str
     .offset(options?.offset || 0);
 }
 
-export async function getAuditLogCount(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date }): Promise<number> {
+export async function getAuditLogCount(options?: { action?: string; actionsIn?: string[]; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date }): Promise<number> {
   const conditions = [];
   if (options?.action) conditions.push(eq(auditLogs.action, options.action));
+  if (options?.actionsIn && options.actionsIn.length > 0) conditions.push(inArray(auditLogs.action, options.actionsIn));
   if (options?.entityType) conditions.push(eq(auditLogs.entityType, options.entityType));
   if (options?.adminUser) conditions.push(eq(auditLogs.adminUser, options.adminUser));
   if (options?.startDate) conditions.push(gte(auditLogs.createdAt, options.startDate));

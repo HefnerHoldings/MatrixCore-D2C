@@ -129,6 +129,10 @@ interface UptimeWindow {
 interface DeployConfigResponse {
   config: StorefrontDeployConfig;
   events: AuditEvent[];
+  // Task #913 — egne restart-events (siste 10) for dedikert tidslinje.
+  restartEvents: AuditEvent[];
+  // ISO-tidspunkt for nyeste verifiserte restart, eller null hvis aldri.
+  lastVerifiedRestartAt: string | null;
   live: ProbeResult | null;
   // Task #900 — siste live-statussjekk-snapshot fra bakgrunnsjobben.
   health: StorefrontHealthConfig;
@@ -161,6 +165,49 @@ function formatTime(iso: string | null): string {
     return new Date(iso).toLocaleString("nb-NO");
   } catch {
     return iso;
+  }
+}
+
+// Task #913 — relativ tid på norsk for "Sist verifisert restart: 2 timer siden".
+function formatRelative(iso: string | null): string {
+  if (!iso) return "aldri";
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return "—";
+  const diff = Date.now() - then;
+  if (diff < 0) return "nå";
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return `${sec} sek siden`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} ${min === 1 ? "minutt" : "minutter"} siden`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} ${hr === 1 ? "time" : "timer"} siden`;
+  const d = Math.floor(hr / 24);
+  if (d < 30) return `${d} ${d === 1 ? "dag" : "dager"} siden`;
+  const mo = Math.floor(d / 30);
+  if (mo < 12) return `${mo} ${mo === 1 ? "måned" : "måneder"} siden`;
+  const yr = Math.floor(mo / 12);
+  return `${yr} ${yr === 1 ? "år" : "år"} siden`;
+}
+
+// Task #913 — labels + ikon-tone for restart-events i tidslinjen.
+type RestartActionMeta = {
+  label: string;
+  tone: "ok" | "fail" | "manual" | "trigger";
+};
+
+function restartActionMeta(action: string): RestartActionMeta {
+  const a = action.replace(/^storefront_deploy\./, "");
+  switch (a) {
+    case "restart_completed":
+      return { label: "Restart verifisert", tone: "ok" };
+    case "restart_failed":
+      return { label: "Restart feilet", tone: "fail" };
+    case "restart_triggered":
+      return { label: "Restart trigget", tone: "trigger" };
+    case "confirm_restart":
+      return { label: "Manuelt bekreftet", tone: "manual" };
+    default:
+      return { label: a, tone: "trigger" };
   }
 }
 
@@ -1336,6 +1383,91 @@ function StorefrontDeployPanel() {
             )}
           </div>
         </div>
+      </Card>
+
+      {/* Task #913 — Dedikert "Restart-historikk"-tidslinje. Filtrerer
+          eventene som handler om selve restart-flyten slik at drift raskt
+          kan se sekvens (trigget → completed/failed → manuell bekreft)
+          uten å scrolle gjennom alle update/test-rader nedenfor. */}
+      <Card
+        title="Restart-historikk"
+        subtitle="Siste 10 restart-relaterte hendelser (trigger, verifisert, feilet, manuell bekreftet)."
+        action={
+          <div
+            className="text-[11px] text-stone-600 border border-stone-200 bg-stone-50 px-2.5 py-1"
+            data-testid="text-last-verified-restart"
+          >
+            <span className="text-stone-500">Sist verifisert restart:</span>{" "}
+            <span className="font-mono text-stone-800">
+              {formatRelative(data.lastVerifiedRestartAt)}
+            </span>
+            {data.lastVerifiedRestartAt && (
+              <span className="text-stone-400 ml-1">
+                ({formatTime(data.lastVerifiedRestartAt)})
+              </span>
+            )}
+          </div>
+        }
+      >
+        {data.restartEvents.length === 0 ? (
+          <div className="text-xs text-stone-500" data-testid="text-no-restart-events">
+            Ingen restart-hendelser logget ennå.
+          </div>
+        ) : (
+          <ol className="space-y-2" data-testid="list-restart-events">
+            {data.restartEvents.map((ev) => {
+              const meta = restartActionMeta(ev.action);
+              const toneClass =
+                meta.tone === "ok"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  : meta.tone === "fail"
+                    ? "border-red-200 bg-red-50 text-red-900"
+                    : meta.tone === "manual"
+                      ? "border-stone-200 bg-stone-50 text-stone-800"
+                      : "border-amber-200 bg-amber-50 text-amber-900";
+              const Icon =
+                meta.tone === "ok"
+                  ? CheckCircle2
+                  : meta.tone === "fail"
+                    ? AlertCircle
+                    : meta.tone === "manual"
+                      ? Info
+                      : Zap;
+              return (
+                <li
+                  key={ev.id}
+                  className={`flex items-start gap-3 border p-2.5 ${toneClass}`}
+                  data-testid={`row-restart-event-${ev.id}`}
+                >
+                  <Icon size={14} className="mt-0.5 flex-shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap text-xs">
+                      <span className="font-semibold" data-testid={`label-restart-${ev.id}`}>
+                        {meta.label}
+                      </span>
+                      <span className="text-stone-500 font-mono text-[11px]">
+                        {formatTime(ev.createdAt)}
+                      </span>
+                      <span className="text-stone-500 text-[11px]">
+                        ({formatRelative(ev.createdAt)})
+                      </span>
+                      {ev.adminUser && (
+                        <span className="text-stone-500 text-[11px]">
+                          av {ev.adminUser}
+                        </span>
+                      )}
+                    </div>
+                    {ev.details && (
+                      <div className="mt-1 font-mono text-[10px] text-stone-600 break-all">
+                        {JSON.stringify(ev.details)}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
       </Card>
 
       <Card

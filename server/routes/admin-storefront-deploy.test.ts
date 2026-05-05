@@ -372,6 +372,79 @@ describe("admin-storefront-deploy: SSRF-guard på POST /test", { skip: SKIP }, (
   });
 });
 
+describe("admin-storefront-deploy: GET /api/admin/storefront-deploy restart-historikk", { skip: SKIP }, () => {
+  before(async () => {
+    await cleanupStorefrontRows();
+  });
+
+  after(async () => {
+    await cleanupStorefrontRows();
+  });
+
+  beforeEach(async () => {
+    await cleanupStorefrontRows();
+  });
+
+  // Task #913 — `lastVerifiedRestartAt` skal speile siste RESTART_COMPLETED
+  // GLOBALT — ikke bare innenfor de 10 nyeste restart-eventene. Hvis vi
+  // har 12 RESTART_FAILED på rad etter en (eldre) RESTART_COMPLETED, må
+  // KPI-en fortsatt finne den faktiske siste-verifiserte timestampen.
+  it("`lastVerifiedRestartAt` finner ekte siste verifiserte restart selv når den ligger utenfor de 10 nyeste eventene", async () => {
+    // 1) Eldste event: én RESTART_COMPLETED for 2 timer siden.
+    const verifiedAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    await db.insert(auditLogs).values({
+      adminUser: "test-admin",
+      action: "storefront_deploy.restart_completed",
+      entityType: AUDIT_ENTITY,
+      entityId: "royal-tan",
+      details: {},
+      createdAt: verifiedAt,
+    });
+
+    // 2) 12 nyere RESTART_FAILED-events (fyller hele "topp 10"-vinduet).
+    for (let i = 0; i < 12; i += 1) {
+      await db.insert(auditLogs).values({
+        adminUser: "test-admin",
+        action: "storefront_deploy.restart_failed",
+        entityType: AUDIT_ENTITY,
+        entityId: "royal-tan",
+        details: { attempt: i + 1 },
+        createdAt: new Date(Date.now() - (10 - i) * 60 * 1000),
+      });
+    }
+
+    const app = makeAdminApp();
+    const res = await request(app, "GET", "/api/admin/storefront-deploy");
+    assert.equal(res.status, 200);
+    const body = res.body as {
+      restartEvents: Array<{ action: string }>;
+      lastVerifiedRestartAt: string | null;
+    };
+    // Tidslinjen er capped til 10 og skal IKKE inneholde COMPLETED-eventet
+    // siden 12 nyere FAILED-events fyller vinduet.
+    assert.equal(body.restartEvents.length, 10);
+    assert.ok(
+      body.restartEvents.every((e) => e.action === "storefront_deploy.restart_failed"),
+      "topp 10 skal nå være kun feilede forsøk",
+    );
+    // KPI-en må likevel finne den ekte sist-verifiserte timestampen.
+    assert.ok(body.lastVerifiedRestartAt, "lastVerifiedRestartAt skal ikke være null");
+    assert.equal(
+      new Date(body.lastVerifiedRestartAt!).getTime(),
+      verifiedAt.getTime(),
+      "lastVerifiedRestartAt skal peke til den eldste RESTART_COMPLETED",
+    );
+  });
+
+  it("`lastVerifiedRestartAt` er null når ingen RESTART_COMPLETED finnes", async () => {
+    const app = makeAdminApp();
+    const res = await request(app, "GET", "/api/admin/storefront-deploy");
+    assert.equal(res.status, 200);
+    const body = res.body as { lastVerifiedRestartAt: string | null };
+    assert.equal(body.lastVerifiedRestartAt, null);
+  });
+});
+
 describe("storefront bootstrap: GET /api/storefront/deploy-config (public)", { skip: SKIP }, () => {
   before(async () => {
     await cleanupStorefrontRows();

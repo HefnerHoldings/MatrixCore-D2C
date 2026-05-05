@@ -472,6 +472,31 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
   app.get("/api/admin/storefront-deploy", requireAdmin, asyncHandler(async (_req, res) => {
     const cfg = await loadConfig();
     const events = await getAuditLogs({ entityType: AUDIT_ENTITY, limit: 20 });
+    // Task #913 — Egen "Restart-historikk"-tidslinje. Filtrerer på de fire
+    // restart-relaterte action-typene slik at drift kan se sekvens (trigger
+    // → completed/failed → manuell bekreft) uten å scrolle gjennom alle
+    // update/test-events.
+    // Egen spørring per datasett — hvis siste RESTART_COMPLETED ligger
+    // utenfor de 10 nyeste restart-eventene (mange feilforsøk på rad), må
+    // KPI-en fortsatt finne den ekte sist-verifiserte timestampen.
+    const [restartEvents, lastVerifiedRestart] = await Promise.all([
+      getAuditLogs({
+        entityType: AUDIT_ENTITY,
+        actionsIn: [
+          ACTIONS.RESTART_TRIGGERED,
+          ACTIONS.RESTART_COMPLETED,
+          ACTIONS.RESTART_FAILED,
+          ACTIONS.CONFIRM_RESTART,
+        ],
+        limit: 10,
+      }),
+      getAuditLogs({
+        entityType: AUDIT_ENTITY,
+        action: ACTIONS.RESTART_COMPLETED,
+        limit: 1,
+      }),
+    ]);
+    const lastVerifiedRestartAt = lastVerifiedRestart[0]?.createdAt ?? null;
     const liveUrl = process.env.STOREFRONT_PUBLIC_URL ?? "";
     const live = liveUrl ? await probeStorefront(liveUrl) : null;
     const health = mergedHealth(cfg);
@@ -518,6 +543,8 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
     res.json({
       config: cfg,
       events,
+      restartEvents,
+      lastVerifiedRestartAt,
       live,
       health,
       healthEffective: effective,
