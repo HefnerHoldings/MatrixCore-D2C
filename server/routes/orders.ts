@@ -6,7 +6,7 @@ import { lookupCustomerByPhone } from "../woocommerce";
 import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { processOrderInBackground } from "../order-background-processor";
 import { db } from "../db";
-import { orders, orderItems, customers, conversions, pendingConversions, products } from "@shared/schema";
+import { orders, orderItems, customers, conversions, pendingConversions, products, emailOutbox } from "@shared/schema";
 import { sql, eq, gt, and, desc } from "drizzle-orm";
 import { logger } from "../logger";
 import { invalidateOrderCaches } from "../cache";
@@ -276,6 +276,32 @@ export function registerOrderRoutes(app: Express) {
         ))
         .orderBy(desc(auditLogs.createdAt))
         .limit(5);
+      // Task #630 — hent siste e-postvarsling fra email_outbox for kind
+      // shipping_label_ready slik at admin-detaljen kan vise en pille
+      // ("E-post sendt", "Levert 12:45", "Bounce — sjekk adresse") uten
+      // å måtte gå via Kommunikasjons-loggen. Unique index på
+      // (related_order_id, kind) sikrer maks én rad — vi bruker desc +
+      // limit 1 som en defensiv sortering hvis idempotens-låsen skulle
+      // blitt overstyrt (forceResend lager fortsatt ingen ny rad).
+      const [notif] = await db
+        .select({
+          id: emailOutbox.id,
+          status: emailOutbox.status,
+          toEmail: emailOutbox.toEmail,
+          sentAt: emailOutbox.sentAt,
+          deliveredAt: emailOutbox.deliveredAt,
+          bouncedAt: emailOutbox.bouncedAt,
+          complainedAt: emailOutbox.complainedAt,
+          lastError: emailOutbox.lastError,
+          updatedAt: emailOutbox.updatedAt,
+        })
+        .from(emailOutbox)
+        .where(and(
+          eq(emailOutbox.relatedOrderId, req.params.id),
+          eq(emailOutbox.kind, "shipping_label_ready"),
+        ))
+        .orderBy(desc(emailOutbox.updatedAt))
+        .limit(1);
       res.json({
         shipment: ship,
         trackingUrl: ship?.carrier && ship.trackingNumber
@@ -296,6 +322,7 @@ export function registerOrderRoutes(app: Express) {
           recipient: (r.details as Record<string, unknown> | null)?.recipient ?? null,
           dispatchStatus: (r.details as Record<string, unknown> | null)?.dispatchStatus ?? null,
         })),
+        notification: notif ?? null,
       });
     } catch (err: unknown) {
       logger.error("Orders", "shipment GET failed", { error: String(err) });

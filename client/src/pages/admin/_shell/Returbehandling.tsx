@@ -4,6 +4,7 @@ import { useOrders, useOrderStats, useWithdrawals, formatNok, formatRelative, fe
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/admin/TrackingTimeline";
+import { EmailNotificationPill } from "@/components/admin/EmailNotificationPill";
 
 // Task #1044 — re-sendings-historikk fra audit-loggen, returneres
 // av GET /api/admin/withdrawals/:id sammen med tracking-events.
@@ -197,6 +198,9 @@ export default function Returbehandling() {
       // Task #1044 — refetch detalj-endepunktet så audit-historikken
       // i rad-utvidelsen oppdateres umiddelbart.
       qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals", vars.id, "detail"] });
+      // Task #630 — refetch listen så varslings-pillen oppdateres umiddelbart.
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals?limit=50"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals"] });
       const parts: string[] = [];
       if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
       if (data.attachmentIncluded === false) parts.push("uten PDF-vedlegg");
@@ -327,7 +331,7 @@ export default function Returbehandling() {
               </tr>
             </thead>
             <tbody>
-              {withdrawals.slice(0, 30).map(({ withdrawal: w, order, customer, front }) => {
+              {withdrawals.slice(0, 30).map(({ withdrawal: w, order, customer, front, notification }) => {
                 const navn = customer ? `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || (customer.email || "—") : (order ? `${order.firstName || ""} ${order.lastName || ""}`.trim() : "—");
                 const proposed = w.proposedRefundAmount != null ? Number(w.proposedRefundAmount) : (w.refundAmount != null ? Number(w.refundAmount) : Number(order?.orderValue || 0));
                 const isExpanded = actingId === w.id;
@@ -359,6 +363,13 @@ export default function Returbehandling() {
                               >
                                 Last ned fraktlapp
                               </a>
+                            )}
+                            {/* Task #630 — varslingsstatus for returlapp-e-posten. */}
+                            {(notification || w.shippingLabelUrl) && (
+                              <EmailNotificationPill
+                                notification={notification}
+                                testId={`pill-return-label-notification-${w.id}`}
+                              />
                             )}
                           </div>
                         ) : w.carrierState === "label_failed" ? (

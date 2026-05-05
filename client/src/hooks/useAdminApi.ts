@@ -3637,6 +3637,19 @@ export interface WithdrawalRow {
   } | null;
   customer: { id: string; firstName: string | null; lastName: string | null; email: string | null } | null;
   front: { id: string; name: string } | null;
+  // Task #630 — siste e-postvarsling fra email_outbox for return_label_ready.
+  // Driver "E-post sendt / Levert / Bounce"-pillen i Returbehandling.
+  notification: {
+    id: string;
+    status: string | null;
+    toEmail: string | null;
+    sentAt: string | null;
+    deliveredAt: string | null;
+    bouncedAt: string | null;
+    complainedAt: string | null;
+    lastError: string | null;
+    updatedAt: string | null;
+  } | null;
 }
 
 export function useWithdrawals(opts?: { status?: string; limit?: number }) {
