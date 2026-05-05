@@ -1206,15 +1206,57 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // Task #685 — Kort, transient melding som forklarer hvorfor vi flyttet
   // eller rullet tilbake et drop. Vises som en badge i topplinjen og
   // ryddes opp av en timer (~3s). null = ingen melding.
-  const [bumpInfo, setBumpInfo] = useState<{ kind: "snapped" | "rolledback" | "resize-rolledback"; ts: number } | null>(null);
+  // Task #691 — `revert` (valgfritt) lar admin rulle bumpen tilbake med
+  // ett klikk via en sekundær handling i badgen. Settes kun for "snapped"
+  // siden de andre tilstandene allerede er rullet tilbake til origo.
+  // `undoLenAfter` er undo-stack-lengden RETT ETTER at bumpens drag-
+  // snapshot ble pushet — vi bruker den til å verifisere at bump-entryen
+  // fortsatt er på toppen når brukeren klikker. Hvis admin har gjort en
+  // annen undo-bar handling i mellomtiden, faller vi tilbake til å
+  // behandle reverten som en helt ny operasjon (push eget snapshot)
+  // i stedet for å poppe en urelatert entry og korrupte historikken.
+  const [bumpInfo, setBumpInfo] = useState<{
+    kind: "snapped" | "rolledback" | "resize-rolledback";
+    ts: number;
+    revert?: { nodeId: string; x: number; y: number; undoLenAfter: number };
+  } | null>(null);
   const bumpTimerRef = useRef<number | null>(null);
-  function flashBump(kind: "snapped" | "rolledback" | "resize-rolledback") {
-    setBumpInfo({ kind, ts: Date.now() });
+  function flashBump(
+    kind: "snapped" | "rolledback" | "resize-rolledback",
+    revert?: { nodeId: string; x: number; y: number; undoLenAfter: number },
+  ) {
+    setBumpInfo({ kind, ts: Date.now(), revert });
     if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
     bumpTimerRef.current = window.setTimeout(() => {
       setBumpInfo(null);
       bumpTimerRef.current = null;
     }, 3000);
+  }
+  // Task #691 — Rull en bump tilbake til pre-drag-posisjon med ett klikk.
+  // To stier:
+  //   (a) Hvis bump-entryen fortsatt er på toppen av undo-stacken (admin
+  //       har ikke gjort noe annet siden), popper vi den entryen — da
+  //       blir nettoeffekten av drag+revert null i historikken og admin
+  //       slipper å ende opp med en "tom" Ctrl+Z-entry.
+  //   (b) Hvis stacken har vokst videre (annen flytting/resize/edit etter
+  //       bumpen, men før badgen forsvant), behandler vi reverten som en
+  //       ny operasjon og pusher eget snapshot. Da bevares historikkens
+  //       rekkefølge intakt og senere Ctrl+Z fungerer deterministisk.
+  function undoBump() {
+    if (!bumpInfo?.revert) return;
+    const { nodeId, x, y, undoLenAfter } = bumpInfo.revert;
+    if (undoStack.length === undoLenAfter) {
+      setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, x, y } : n)));
+      setUndoStack((s) => s.slice(0, -1));
+    } else {
+      pushUndoSnapshot(nodes);
+      setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, x, y } : n)));
+    }
+    if (bumpTimerRef.current !== null) {
+      window.clearTimeout(bumpTimerRef.current);
+      bumpTimerRef.current = null;
+    }
+    setBumpInfo(null);
   }
   useEffect(() => () => {
     if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
@@ -1947,7 +1989,20 @@ function FlowEditor({ flow, onClose, onSaved }: {
             n.id === dragId ? { ...n, x: target.x, y: target.y } : n,
           );
           setNodes(resolvedNodes);
-          flashBump(free ? "snapped" : "rolledback");
+          // Task #691 — For "snapped" bærer vi pre-drag-posisjonen med
+          // i badgen slik at admin kan rulle bumpen tilbake med ett klikk.
+          // "rolledback" trenger ikke revert-data — noden er allerede der.
+          // `undoLenAfter` = stack-lengden etter at denne dragens
+          // pre-drag-snapshot blir pushet lenger ned i handleren
+          // (`changed` blir true for snapped siden posisjonen endret seg
+          // fra origin til ledig celle), slik at undoBump kan verifisere
+          // at bump-entryen fortsatt er på toppen før den popper.
+          flashBump(
+            free ? "snapped" : "rolledback",
+            free && origin && origin.id === dragId
+              ? { nodeId: dragId, x: origin.x, y: origin.y, undoLenAfter: undoStack.length + 1 }
+              : undefined,
+          );
         }
       }
     }
@@ -2277,14 +2332,29 @@ function FlowEditor({ flow, onClose, onSaved }: {
           {bumpInfo && (
             <span
               key={bumpInfo.ts}
-              className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5"
+              className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 inline-flex items-center gap-1.5"
               data-testid="badge-flow-bump"
             >
-              {bumpInfo.kind === "snapped"
-                ? "Plassen var opptatt — flyttet til nærmeste ledige celle"
-                : bumpInfo.kind === "resize-rolledback"
-                  ? "Ny størrelse overlappet en nabo — rullet tilbake"
-                  : "Plassen var opptatt — rullet tilbake"}
+              <span>
+                {bumpInfo.kind === "snapped"
+                  ? "Plassen var opptatt — flyttet til nærmeste ledige celle"
+                  : bumpInfo.kind === "resize-rolledback"
+                    ? "Ny størrelse overlappet en nabo — rullet tilbake"
+                    : "Plassen var opptatt — rullet tilbake"}
+              </span>
+              {/* Task #691 — Sekundær handling: rull bumpen tilbake til
+                  pre-drag-posisjonen uten at admin må huske Ctrl+Z. */}
+              {bumpInfo.revert && (
+                <button
+                  type="button"
+                  onClick={undoBump}
+                  className="underline decoration-dotted text-rose-800 hover:text-rose-900"
+                  data-testid="btn-flow-bump-undo"
+                  title="Flytt noden tilbake til posisjonen før dragget startet"
+                >
+                  Angre flytting
+                </button>
+              )}
             </span>
           )}
           {/* Task #657 — fane-bryter mellom Canvas og Kjørings-logg. */}
