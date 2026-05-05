@@ -37,12 +37,22 @@ async function ensureHomeTables(): Promise<void> {
       updated_by varchar
     );
   `);
+  // Task #869 — Personlig overstyring per bruker. user_id IS NULL betyr
+  // rolle-default (delt på tvers av brukere med samme rolle), mens en satt
+  // user_id betyr personlig layout som overstyrer rolle-defaulten.
+  await db.execute(sql`ALTER TABLE admin_home_layouts ADD COLUMN IF NOT EXISTS user_id varchar;`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS admin_home_layouts_front_role_idx ON admin_home_layouts(front_id, role);`);
-  // Task #819 — unik (front_id, role) for å hindre duplikat-rader. NULL-frontId
-  // teller som lik i Postgres' default unique-index ikke, så vi bruker to
-  // partial-indekser: én for satt frontId, én for NULL.
-  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS admin_home_layouts_front_role_uniq ON admin_home_layouts(front_id, role) WHERE front_id IS NOT NULL;`);
-  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS admin_home_layouts_global_role_uniq ON admin_home_layouts(role) WHERE front_id IS NULL;`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS admin_home_layouts_user_idx ON admin_home_layouts(user_id);`);
+  // Task #819 / #869 — unik (front_id, role, user_id) for å hindre duplikat-
+  // rader. NULL-verdier teller ikke som like i et standard unique-index, så vi
+  // bruker fire partielle indekser for å dekke alle kombinasjoner. Først
+  // dropper vi de gamle indeksene som ikke inkluderer user_id.
+  await db.execute(sql`DROP INDEX IF EXISTS admin_home_layouts_front_role_uniq;`);
+  await db.execute(sql`DROP INDEX IF EXISTS admin_home_layouts_global_role_uniq;`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS admin_home_layouts_front_role_user_uniq ON admin_home_layouts(front_id, role, user_id) WHERE front_id IS NOT NULL AND user_id IS NOT NULL;`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS admin_home_layouts_front_role_default_uniq ON admin_home_layouts(front_id, role) WHERE front_id IS NOT NULL AND user_id IS NULL;`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS admin_home_layouts_global_role_user_uniq ON admin_home_layouts(role, user_id) WHERE front_id IS NULL AND user_id IS NOT NULL;`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS admin_home_layouts_global_role_default_uniq ON admin_home_layouts(role) WHERE front_id IS NULL AND user_id IS NULL;`);
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS admin_user_prefs (
       user_id varchar PRIMARY KEY,
@@ -105,12 +115,36 @@ export function sanitizeWidgets(role: UserRole, raw: unknown): AdminHomeWidgetKe
   return out;
 }
 
-async function getLayout(frontId: string | null, role: UserRole) {
-  const where = frontId
-    ? and(eq(adminHomeLayouts.frontId, frontId), eq(adminHomeLayouts.role, role))
-    : and(isNull(adminHomeLayouts.frontId), eq(adminHomeLayouts.role, role));
-  const [row] = await db.select().from(adminHomeLayouts).where(where).limit(1);
+async function getLayoutRow(frontId: string | null, role: UserRole, userId: string | null) {
+  const frontWhere = frontId
+    ? eq(adminHomeLayouts.frontId, frontId)
+    : isNull(adminHomeLayouts.frontId);
+  const userWhere = userId
+    ? eq(adminHomeLayouts.userId, userId)
+    : isNull(adminHomeLayouts.userId);
+  const [row] = await db
+    .select()
+    .from(adminHomeLayouts)
+    .where(and(frontWhere, eq(adminHomeLayouts.role, role), userWhere))
+    .limit(1);
   return row ?? null;
+}
+
+/**
+ * Task #869 — Henter rolle-default-raden (userId IS NULL). Brukes både
+ * når man eksplisitt ber om rolle-scoped layout og som fallback når
+ * brukeren ikke har en personlig overstyring.
+ */
+async function getRoleDefault(frontId: string | null, role: UserRole) {
+  return getLayoutRow(frontId, role, null);
+}
+
+/**
+ * Task #869 — Henter personlig layout for brukeren. Returnerer null
+ * hvis ikke satt; kalleren faller da tilbake til rolle-defaulten.
+ */
+async function getUserLayout(frontId: string | null, role: UserRole, userId: string) {
+  return getLayoutRow(frontId, role, userId);
 }
 
 export function registerAdminHomeRoutes(app: Express) {
@@ -132,7 +166,20 @@ export function registerAdminHomeRoutes(app: Express) {
       const role = req.params.role;
       if (!isValidRole(role)) return res.status(400).json({ error: "Ukjent rolle" });
       const frontId = frontIdOf(req);
-      const row = await getLayout(frontId, role);
+      const userId = req.session.userId ?? null;
+
+      // Task #869 — fallback-rekkefølge: personlig layout → rolle-default →
+      // statisk default fra widget-katalogen. `source` indikerer hvilken
+      // som ble brukt så klienten kan vise riktig hint i UI.
+      const userRow = userId ? await getUserLayout(frontId, role, userId) : null;
+      const roleRow = await getRoleDefault(frontId, role);
+      const row = userRow ?? roleRow;
+      const source: "personal" | "role" | "default" = userRow
+        ? "personal"
+        : roleRow
+          ? "role"
+          : "default";
+
       const fallback = defaultLayoutForRole(role);
       const widgets = row ? sanitizeWidgets(role, row.widgets) : (fallback as AdminHomeWidgetKey[]);
       const finalWidgets = widgets.length === 0 ? (fallback as AdminHomeWidgetKey[]) : widgets;
@@ -143,6 +190,10 @@ export function registerAdminHomeRoutes(app: Express) {
         hidden: row?.hidden ?? [],
         isDefault: !row || widgets.length === 0,
         updatedAt: row?.updatedAt ?? null,
+        // Task #869 — informer klienten om hvilken kilde som ble brukt.
+        source,
+        hasPersonal: !!userRow,
+        hasRoleDefault: !!roleRow,
       });
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke hente layout", { error: String(error) });
@@ -160,13 +211,33 @@ export function registerAdminHomeRoutes(app: Express) {
       await ensureReady();
       const role = req.params.role;
       if (!isValidRole(role)) return res.status(400).json({ error: "Ukjent rolle" });
-      if (!isLayoutEditor(req)) return res.status(403).json({ error: "Krever admin-rolle" });
       const frontId = frontIdOf(req);
       const widgets = sanitizeWidgets(role, req.body?.widgets);
       const hidden = sanitizeWidgets(role, req.body?.hidden);
       const userId = req.session.userId ?? null;
 
-      const existing = await getLayout(frontId, role);
+      // Task #869 — `scope` styrer hvor layouten lagres. Default er
+      // "personal" (per bruker) — ingen rolle-tilgang kreves siden brukeren
+      // kun overstyrer for seg selv. "role" lagrer rolle-default for alle
+      // brukere med samme rolle og krever derfor admin/superadmin.
+      const rawScope = typeof req.body?.scope === "string" ? req.body.scope : "personal";
+      const scope: "personal" | "role" = rawScope === "role" ? "role" : "personal";
+
+      if (scope === "role" && !isLayoutEditor(req)) {
+        return res.status(403).json({ error: "Krever admin-rolle for rolle-default" });
+      }
+      if (scope === "personal" && !userId) {
+        return res.status(401).json({ error: "Ikke autorisert" });
+      }
+      // Task #869 — Least-privilege: ikke-admins kan kun lagre personlig
+      // layout for sin egen rolle (de har likevel ingen meningsfull bruk
+      // av andre roller).
+      if (scope === "personal" && !isLayoutEditor(req) && role !== req.session.role) {
+        return res.status(403).json({ error: "Kan kun lagre personlig layout for egen rolle" });
+      }
+
+      const targetUserId = scope === "personal" ? userId : null;
+      const existing = await getLayoutRow(frontId, role, targetUserId);
       if (existing) {
         await db.update(adminHomeLayouts)
           .set({ widgets, hidden, updatedAt: new Date(), updatedBy: userId })
@@ -175,12 +246,13 @@ export function registerAdminHomeRoutes(app: Express) {
         await db.insert(adminHomeLayouts).values({
           frontId,
           role,
+          userId: targetUserId,
           widgets,
           hidden,
           updatedBy: userId,
         });
       }
-      res.json({ ok: true, role, frontId, widgets, hidden });
+      res.json({ ok: true, role, frontId, widgets, hidden, scope });
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke lagre layout", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke lagre layout" });
@@ -192,13 +264,30 @@ export function registerAdminHomeRoutes(app: Express) {
       await ensureReady();
       const role = req.params.role;
       if (!isValidRole(role)) return res.status(400).json({ error: "Ukjent rolle" });
-      if (!isLayoutEditor(req)) return res.status(403).json({ error: "Krever admin-rolle" });
       const frontId = frontIdOf(req);
-      const where = frontId
-        ? and(eq(adminHomeLayouts.frontId, frontId), eq(adminHomeLayouts.role, role))
-        : and(isNull(adminHomeLayouts.frontId), eq(adminHomeLayouts.role, role));
-      await db.delete(adminHomeLayouts).where(where);
-      res.json({ ok: true, role, widgets: defaultLayoutForRole(role) });
+      const userId = req.session.userId ?? null;
+
+      // Task #869 — Reset følger samme scope-modell som PUT. "personal"
+      // (default) sletter kun brukerens egen overstyring; "role" sletter
+      // rolle-defaulten og krever admin/superadmin.
+      const rawScope = typeof req.body?.scope === "string" ? req.body.scope : "personal";
+      const scope: "personal" | "role" = rawScope === "role" ? "role" : "personal";
+
+      if (scope === "role" && !isLayoutEditor(req)) {
+        return res.status(403).json({ error: "Krever admin-rolle for rolle-default" });
+      }
+      if (scope === "personal" && !userId) {
+        return res.status(401).json({ error: "Ikke autorisert" });
+      }
+
+      const frontWhere = frontId
+        ? eq(adminHomeLayouts.frontId, frontId)
+        : isNull(adminHomeLayouts.frontId);
+      const userWhere = scope === "personal" && userId
+        ? eq(adminHomeLayouts.userId, userId)
+        : isNull(adminHomeLayouts.userId);
+      await db.delete(adminHomeLayouts).where(and(frontWhere, eq(adminHomeLayouts.role, role), userWhere));
+      res.json({ ok: true, role, scope, widgets: defaultLayoutForRole(role) });
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke nullstille layout", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke nullstille layout" });

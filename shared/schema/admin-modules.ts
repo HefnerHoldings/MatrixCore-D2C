@@ -1362,6 +1362,9 @@ export type FrontBnplConfigEvent = typeof frontBnplConfigEvents.$inferSelect;
 //
 // `admin_home_layouts` lagrer hvilke widgets en rolle ser, i hvilken
 // rekkefølge, per (front, rolle). En rad pr. (frontId | NULL, role).
+// Task #869 — utvidet med `userId`-kolonne for personlige overstyringer:
+//   userId IS NULL  → rolle-default (gjelder alle med samme rolle)
+//   userId IS NOT NULL → personlig layout som overstyrer rolle-defaulten
 // `admin_user_prefs` lagrer per-bruker UX-preferanser: nylig besøkte
 // admin-ruter (FIFO, max 12) og favoritter (bruker-styrt).
 // ---------------------------------------------------------------------
@@ -1369,15 +1372,15 @@ export const adminHomeLayouts = pgTable("admin_home_layouts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   frontId: varchar("front_id"),
   role: text("role").notNull(),
+  // Task #869 — NULL = rolle-default, satt = personlig overstyring.
+  userId: varchar("user_id"),
   widgets: text("widgets").array().notNull().default(sql`ARRAY[]::text[]`),
   hidden: text("hidden").array().notNull().default(sql`ARRAY[]::text[]`),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
   updatedBy: varchar("updated_by"),
 }, (table) => [
   index("admin_home_layouts_front_role_idx").on(table.frontId, table.role),
-  // Task #819 — sikrer at det kun finnes én layout per (front, rolle).
-  // Forhindrer duplikat-rader hvis to admins lagrer samtidig (race).
-  uniqueIndex("admin_home_layouts_front_role_uniq").on(table.frontId, table.role),
+  index("admin_home_layouts_user_idx").on(table.userId),
 ]);
 
 export const insertAdminHomeLayoutSchema = createInsertSchema(adminHomeLayouts).omit({

@@ -44,7 +44,13 @@ type LayoutResponse = {
   hidden: AdminHomeWidgetKey[];
   isDefault: boolean;
   updatedAt: string | null;
+  // Task #869 — kilden til den returnerte layouten.
+  source?: "personal" | "role" | "default";
+  hasPersonal?: boolean;
+  hasRoleDefault?: boolean;
 };
+
+type LayoutScope = "personal" | "role";
 
 function useHomeLayout(role: AdminRole | null) {
   return useQuery<LayoutResponse>({
@@ -55,14 +61,28 @@ function useHomeLayout(role: AdminRole | null) {
   });
 }
 
-async function putLayout(role: AdminRole, widgets: AdminHomeWidgetKey[]): Promise<void> {
+// Task #869 — `scope` styrer om layouten lagres per bruker (default) eller
+// som rolle-default for alle med samme rolle. Sistnevnte krever admin.
+async function putLayout(role: AdminRole, widgets: AdminHomeWidgetKey[], scope: LayoutScope = "personal"): Promise<void> {
   const res = await fetch(`/api/admin/home/layout/${role}`, {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ widgets, hidden: [] }),
+    body: JSON.stringify({ widgets, hidden: [], scope }),
   });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Kunne ikke lagre");
+}
+
+// Task #869 — Nullstiller personlig overstyring slik at brukeren faller
+// tilbake til rolle-defaulten igjen.
+async function resetPersonalLayout(role: AdminRole): Promise<void> {
+  const res = await fetch(`/api/admin/home/layout/${role}/reset`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "personal" }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Kunne ikke nullstille");
 }
 
 type UserPrefsResponse = { recentRoutes: string[]; favorites: string[] };
@@ -554,7 +574,11 @@ export default function HjemskjermRouter() {
   const role = (user?.role ?? "viewer") as AdminRole;
   const layoutQ = useHomeLayout(role);
   const qc = useQueryClient();
-  const canEdit = role === "admin" || role === "superadmin";
+  // Task #869 — Alle innloggede brukere kan nå redigere sin personlige
+  // layout. Kun admin/superadmin får velge "rolle-default" som scope, men
+  // selve rediger-knappen er tilgjengelig for alle.
+  const canEdit = !!user?.id;
+  const canEditRoleDefault = role === "admin" || role === "superadmin";
 
   const widgets: AdminHomeWidgetKey[] = useMemo(() => {
     const allowed = new Set(widgetsForRole(role).map((w) => w.key));
@@ -578,6 +602,10 @@ export default function HjemskjermRouter() {
   const [dragKey, setDragKey] = useState<AdminHomeWidgetKey | null>(null);
   const [overKey, setOverKey] = useState<AdminHomeWidgetKey | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // Task #869 — Default-scope er "personal" så individuelle endringer ikke
+  // sprer seg til andre med samme rolle. Admin kan veksle til "role" for å
+  // oppdatere standard-oppsettet.
+  const [scope, setScope] = useState<LayoutScope>("personal");
 
   // Holder draft synkronisert med server-data så lenge vi ikke aktivt redigerer.
   useEffect(() => {
@@ -590,7 +618,20 @@ export default function HjemskjermRouter() {
   }, [draft, widgets]);
 
   const saveMut = useMutation({
-    mutationFn: () => putLayout(role, draft),
+    mutationFn: () => putLayout(role, draft, scope),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${role}`] });
+      setEditMode(false);
+      setDragKey(null);
+      setOverKey(null);
+    },
+  });
+
+  // Task #869 — Sletter brukerens personlige overstyring og faller tilbake
+  // til rolle-defaulten. Knappen vises kun når brukeren faktisk har en
+  // personlig layout lagret.
+  const resetPersonalMut = useMutation({
+    mutationFn: () => resetPersonalLayout(role),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${role}`] });
       setEditMode(false);
@@ -603,6 +644,7 @@ export default function HjemskjermRouter() {
     setDraft(widgets);
     setEditMode(true);
     setAddOpen(false);
+    setScope("personal");
   };
   const cancelEdit = () => {
     setDraft(widgets);
@@ -610,6 +652,7 @@ export default function HjemskjermRouter() {
     setDragKey(null);
     setOverKey(null);
     setAddOpen(false);
+    setScope("personal");
   };
 
   // Task #868 — fjerner widget fra draft. Selve lagringen skjer fortsatt via
@@ -664,15 +707,52 @@ export default function HjemskjermRouter() {
   };
 
   const nav = useMemo(() => matrixcoreNav("start"), []);
+  const layoutSource = layoutQ.data?.source ?? (layoutQ.data?.isDefault ? "default" : "role");
+  const hasPersonal = !!layoutQ.data?.hasPersonal;
+  // Task #869 — Subtitle reflekterer hvilken kilde layouten kommer fra:
+  //   personal → din egen overstyring, role → rolle-default, default → katalog-default.
   const subtitle = editMode
-    ? "Redigeringsmodus — dra widgets for å endre rekkefølge"
-    : layoutQ.data?.isDefault
-      ? `Rolle-tilpasset hjemskjerm — standard oppsett for ${user?.roleLabel ?? role}`
-      : `Rolle-tilpasset hjemskjerm — egen oppsett for ${user?.roleLabel ?? role}`;
+    ? scope === "role"
+      ? `Redigeringsmodus — endrer rolle-default for ${user?.roleLabel ?? role}`
+      : "Redigeringsmodus — endrer din personlige hjemskjerm"
+    : layoutSource === "personal"
+      ? `Personlig hjemskjerm — kun for deg`
+      : layoutSource === "role"
+        ? `Hjemskjerm — rolle-default for ${user?.roleLabel ?? role}`
+        : `Hjemskjerm — standard oppsett for ${user?.roleLabel ?? role}`;
 
+  const saveLabel = scope === "role" ? "Lagre for rolle" : "Lagre personlig";
   const headerActions = canEdit ? (
     editMode ? (
       <div className="flex items-center gap-2">
+        {/* Task #869 — admin/superadmin kan veksle scope ved lagring. */}
+        {canEditRoleDefault && (
+          <div
+            className="flex items-center rounded border border-slate-300 bg-white text-[11px] font-mono overflow-hidden"
+            data-testid="scope-toggle"
+            role="group"
+            aria-label="Scope for lagring"
+          >
+            <button
+              type="button"
+              onClick={() => setScope("personal")}
+              className={`px-2.5 py-1.5 ${scope === "personal" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-50"}`}
+              data-testid="btn-scope-personal"
+              aria-pressed={scope === "personal"}
+            >
+              Personlig
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope("role")}
+              className={`px-2.5 py-1.5 border-l border-slate-300 ${scope === "role" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-50"}`}
+              data-testid="btn-scope-role"
+              aria-pressed={scope === "role"}
+            >
+              Rolle-default
+            </button>
+          </div>
+        )}
         <button
           type="button"
           onClick={cancelEdit}
@@ -689,7 +769,7 @@ export default function HjemskjermRouter() {
           className={`text-[11px] font-mono px-3 py-1.5 rounded ${dirty && !saveMut.isPending ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-slate-100 text-slate-400 cursor-not-allowed"}`}
           data-testid="btn-edit-save"
         >
-          {saveMut.isPending ? "Lagrer…" : "Lagre layout"}
+          {saveMut.isPending ? "Lagrer…" : saveLabel}
         </button>
         <Link
           href="/admin/matrixcore/hjemskjerm-oppsett"
@@ -701,6 +781,24 @@ export default function HjemskjermRouter() {
       </div>
     ) : (
       <div className="flex items-center gap-2">
+        {/* Task #869 — Når brukeren har en personlig overstyring, kan de
+            tilbakestille for å falle tilbake til rolle-defaulten. */}
+        {hasPersonal && (
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm("Tilbakestille personlig hjemskjerm? Du vil få rolle-standarden tilbake.")) {
+                resetPersonalMut.mutate();
+              }
+            }}
+            disabled={resetPersonalMut.isPending}
+            className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+            data-testid="btn-reset-personal"
+            title="Slett din personlige overstyring og bruk rolle-standarden"
+          >
+            ⟲ Bruk rolle-standard
+          </button>
+        )}
         <button
           type="button"
           onClick={enterEdit}
@@ -743,7 +841,7 @@ export default function HjemskjermRouter() {
             <div className="flex items-center justify-between gap-3">
               <span>
                 <span className="font-mono mr-2">⋮⋮</span>
-                Dra widgets for å endre rekkefølgen, fjern med ✕, eller legg til nye fra knappen til høyre. Endringer vises live, og lagres når du trykker «Lagre layout».
+                Dra widgets for å endre rekkefølgen, fjern med ✕, eller legg til nye fra knappen til høyre. Endringer vises live, og lagres {scope === "role" ? "som rolle-default for alle med samme rolle" : "som din personlige hjemskjerm"} når du trykker «Lagre».
               </span>
               <div className="flex items-center gap-2">
                 {dirty && (
