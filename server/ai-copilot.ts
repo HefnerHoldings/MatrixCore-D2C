@@ -5,9 +5,11 @@ import { logger } from "./logger";
 import {
   adCampaigns,
   aiActionSuggestions,
+  articles,
   auditLogs,
   communicationLogs,
   dropoutProfiles,
+  invoiceReminders,
   productInventory,
   productReviews,
   subscriptions,
@@ -506,6 +508,243 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       return { message: `Gjenopprettet status på ${snapshot.length} abonnementer.` };
     },
   },
+
+  // -------------------------------------------------------------------
+  // Task #769 — Flere datakilder for AI-copilot
+  // -------------------------------------------------------------------
+  send_inkasso_notice: {
+    type: "send_inkasso_notice",
+    label: "Send inkasso-varsel for forfalte fakturaer",
+    description:
+      "Oppretter en `inkasso_notice`-rad i invoice_reminders for fakturaer der " +
+      "vennlig påminnelse (`reminder_1`) ble sendt for ≥14 dager siden og " +
+      "lovens ventetid er ute. Reverseres ved å slette varslene igjen (kø-tilstand).",
+    defaultRoles: SUPERADMIN_ONLY,
+    modifiableFields: ["invoiceIds"],
+    defaultThresholds: { batchLimit: 25 },
+    async execute({ tx, suggestion, adminUserId, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { invoiceIds?: string[] };
+      const ids = Array.isArray(ctx.invoiceIds)
+        ? ctx.invoiceIds.filter((s) => typeof s === "string")
+        : [];
+      if (ids.length === 0) return { message: "Ingen fakturaer å varsle." };
+      const batchLimit = Math.min(
+        HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+        Math.max(1, Math.floor(thresholds.batchLimit ?? 25)),
+      );
+      if (ids.length > batchLimit) {
+        throw new Error(`Forslaget overstiger grensen (${batchLimit}).`);
+      }
+      // Re-validér mot live state: bare fakturaer der reminder_1.dueByLawAt
+      // er passert OG som ikke allerede har inkasso_notice/handoff blir
+      // varslet. Forhindrer dobbel-utsending uansett overrides.
+      const eligible = await tx.execute<{ invoice_id: string }>(sql`
+        SELECT DISTINCT r1.invoice_id FROM ${invoiceReminders} r1
+        WHERE r1.invoice_id = ANY(${ids})
+          AND r1.kind = 'reminder_1'
+          AND r1.due_by_law_at IS NOT NULL
+          AND r1.due_by_law_at < NOW()
+          AND NOT EXISTS (
+            SELECT 1 FROM ${invoiceReminders} r2
+            WHERE r2.invoice_id = r1.invoice_id
+              AND r2.kind IN ('inkasso_notice', 'handoff')
+          )
+      `);
+      const eligibleIds = eligible.rows.map((r) => r.invoice_id);
+      if (eligibleIds.length === 0) {
+        throw new Error("Ingen av fakturaene er fortsatt kvalifisert for inkasso-varsel.");
+      }
+      const inserted: string[] = [];
+      const dueByLawAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      // Bruk onConflictDoNothing() for å håndtere idempotens på (invoiceId,
+      // kind)-unike indeksen. Andre DB-feil bobler opp og ruller hele
+      // transaksjonen tilbake — vi vil ikke skjule reelle problemer.
+      const rows = await tx
+        .insert(invoiceReminders)
+        .values(
+          eligibleIds.map((invoiceId) => ({
+            invoiceId,
+            kind: "inkasso_notice",
+            dueByLawAt,
+            channel: "email",
+            templateType: "inkasso_notice",
+            snapshot: { aiSuggested: true, suggestionId: suggestion.id },
+            createdBy: `ai_copilot:${adminUserId}`,
+          })),
+        )
+        .onConflictDoNothing({
+          target: [invoiceReminders.invoiceId, invoiceReminders.kind],
+        })
+        .returning({ id: invoiceReminders.id });
+      for (const r of rows) inserted.push(r.id);
+      if (inserted.length === 0) {
+        throw new Error("Ingen nye inkasso-varsler ble opprettet.");
+      }
+      return {
+        message: `Opprettet ${inserted.length} inkasso-varsler (kø).`,
+        revertPayload: { reminderIds: inserted },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const ids = (revertPayload.reminderIds as string[] | undefined) ?? [];
+      if (ids.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .delete(invoiceReminders)
+        .where(and(sql`id = ANY(${ids})`, eq(invoiceReminders.kind, "inkasso_notice")));
+      return { message: `Slettet ${ids.length} inkasso-varsler.` };
+    },
+  },
+
+  reactivate_cancelled_subscription: {
+    type: "reactivate_cancelled_subscription",
+    label: "Send vinn-tilbake til nylig kansellerte abonnenter",
+    description:
+      "Køer en `subscription_winback`-melding i communicationLogs til kunder " +
+      "som kansellerte sitt abonnement i nylig tidsrom. Reverseres ved å " +
+      "annullere kø-radene (status='cancelled').",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["subscriptionIds", "discountPct"],
+    defaultThresholds: { lookbackDays: 30, defaultDiscountPct: 15, batchLimit: 50 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as {
+        subscriptionIds?: string[];
+        discountPct?: number;
+      };
+      const ids = Array.isArray(ctx.subscriptionIds)
+        ? ctx.subscriptionIds.filter((s) => typeof s === "string")
+        : [];
+      if (ids.length === 0) return { message: "Ingen abonnementer å reaktivere." };
+      const batchLimit = Math.min(
+        HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+        Math.max(1, Math.floor(thresholds.batchLimit ?? 50)),
+      );
+      if (ids.length > batchLimit) {
+        throw new Error(`Forslaget overstiger grensen (${batchLimit}).`);
+      }
+      const lookback = Math.max(1, Math.floor(thresholds.lookbackDays ?? 30));
+      const pct = Math.max(
+        1,
+        Math.min(50, Math.floor(ctx.discountPct ?? thresholds.defaultDiscountPct ?? 15)),
+      );
+      // Re-validér mot live state: bare abonnementer som FORTSATT er
+      // kansellert nylig OG som IKKE allerede har en aktiv winback-melding
+      // (queued/sent/bouncing/failed) blir kontaktet. Forhindrer duplikat-
+      // utsending uansett overrides eller gjentatte forslag.
+      const eligible = await tx
+        .select({ id: subscriptions.id, customerId: subscriptions.customerId })
+        .from(subscriptions)
+        .where(
+          and(
+            sql`id = ANY(${ids})`,
+            sql`${subscriptions.status} IN ('cancelled', 'canceled')`,
+            sql`${subscriptions.cancelledDate} > NOW() - INTERVAL '1 day' * ${lookback}`,
+            sql`NOT EXISTS (
+              SELECT 1 FROM ${communicationLogs} cl
+              WHERE cl.related_entity_type = 'subscription'
+                AND cl.related_entity_id = ${subscriptions.id}
+                AND cl.type = 'subscription_winback'
+                AND cl.status IN ('queued', 'sent', 'bouncing', 'failed')
+            )`,
+          ),
+        );
+      if (eligible.length === 0) {
+        throw new Error("Ingen av abonnementene er fortsatt kvalifisert for vinn-tilbake.");
+      }
+      const inserted: string[] = [];
+      for (const row of eligible) {
+        const [logRow] = await tx
+          .insert(communicationLogs)
+          .values({
+            channel: "email",
+            type: "subscription_winback",
+            status: "queued",
+            recipientAddress: `subscription:${row.id}`,
+            relatedEntityType: "subscription",
+            relatedEntityId: row.id,
+            metadata: {
+              subscriptionId: row.id,
+              customerId: row.customerId,
+              discountPct: pct,
+              suggestionId: suggestion.id,
+            },
+          })
+          .returning({ id: communicationLogs.id });
+        if (logRow) inserted.push(logRow.id);
+      }
+      return {
+        message: `Køet ${inserted.length} vinn-tilbake-meldinger (${pct}% rabatt).`,
+        revertPayload: { logIds: inserted },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const logIds = (revertPayload.logIds as string[] | undefined) ?? [];
+      if (logIds.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(communicationLogs)
+        .set({ status: "cancelled" })
+        .where(and(sql`id = ANY(${logIds})`, eq(communicationLogs.status, "queued")));
+      return { message: `Annullerte ${logIds.length} vinn-tilbake-meldinger.` };
+    },
+  },
+
+  flag_articles_for_translation: {
+    type: "flag_articles_for_translation",
+    label: "Flagg mangelfulle artikler for oversettelse",
+    description:
+      "Setter `reviewStatus='needs_translation'` på publiserte artikler som " +
+      "mangler meta-tittel eller meta-beskrivelse, slik at redaksjonen kan " +
+      "oversette/komplettere dem. Reverseres ved å gjenopprette forrige status.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["articleIds"],
+    defaultThresholds: { batchLimit: 50 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { articleIds?: string[] };
+      const ids = Array.isArray(ctx.articleIds)
+        ? ctx.articleIds.filter((s) => typeof s === "string")
+        : [];
+      if (ids.length === 0) return { message: "Ingen artikler å flagge." };
+      const batchLimit = Math.max(1, Math.floor(thresholds.batchLimit ?? 50));
+      if (ids.length > batchLimit) {
+        throw new Error(`Forslaget overstiger grensen (${batchLimit}).`);
+      }
+      // Re-validér mot live state: bare publiserte artikler som FORTSATT
+      // mangler meta-felt og ikke allerede har en review_status blir flagget.
+      const previous = await tx
+        .select({ id: articles.id, reviewStatus: articles.reviewStatus })
+        .from(articles)
+        .where(
+          and(
+            sql`id = ANY(${ids})`,
+            eq(articles.status, "published"),
+            isNull(articles.deletedAt),
+            sql`(${articles.metaTitle} IS NULL OR ${articles.metaTitle} = ''
+                 OR ${articles.metaDescription} IS NULL OR ${articles.metaDescription} = '')`,
+            isNull(articles.reviewStatus),
+          ),
+        );
+      if (previous.length === 0) {
+        throw new Error("Ingen av artiklene er fortsatt kvalifisert (meta-felt eller status endret).");
+      }
+      const eligibleIds = previous.map((p) => p.id);
+      await tx
+        .update(articles)
+        .set({ reviewStatus: "needs_translation", updatedAt: new Date() })
+        .where(sql`id = ANY(${eligibleIds})`);
+      return {
+        message: `Flagget ${eligibleIds.length} artikler for oversettelse.`,
+        revertPayload: { articleIds: eligibleIds },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const ids = (revertPayload.articleIds as string[] | undefined) ?? [];
+      if (ids.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(articles)
+        .set({ reviewStatus: null, updatedAt: new Date() })
+        .where(and(sql`id = ANY(${ids})`, eq(articles.reviewStatus, "needs_translation")));
+      return { message: `Fjernet oversettelses-flagg på ${ids.length} artikler.` };
+    },
+  },
 };
 
 // =====================================================================
@@ -762,11 +1001,130 @@ async function generateFailedSubscriptionSuggestions(): Promise<SuggestionCandid
   ];
 }
 
+async function generateInkassoQueueSuggestions(): Promise<SuggestionCandidate[]> {
+  const { thresholds } = await getEffectivePolicyFor("send_inkasso_notice");
+  const batchLimit = Math.min(
+    HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+    Math.max(1, Math.floor(thresholds.batchLimit ?? 25)),
+  );
+  // Hent fakturaer der reminder_1 er sendt og lov-fristen er passert,
+  // men ingen inkasso_notice/handoff er sendt enda. Inkassoloven §9.
+  const result = await db.execute<{ invoice_id: string }>(sql`
+    SELECT DISTINCT r1.invoice_id FROM ${invoiceReminders} r1
+    WHERE r1.kind = 'reminder_1'
+      AND r1.due_by_law_at IS NOT NULL
+      AND r1.due_by_law_at < NOW()
+      AND NOT EXISTS (
+        SELECT 1 FROM ${invoiceReminders} r2
+        WHERE r2.invoice_id = r1.invoice_id
+          AND r2.kind IN ('inkasso_notice', 'handoff')
+      )
+    ORDER BY r1.invoice_id
+    LIMIT ${batchLimit}
+  `);
+  const ids = result.rows.map((r) => r.invoice_id);
+  if (ids.length === 0) return [];
+  return [
+    {
+      type: "send_inkasso_notice",
+      contextKey: `inkasso:${ids.sort().join(",")}`,
+      title: `${ids.length} fakturaer venter på inkasso-varsel (§9)`,
+      consequenceText:
+        `Oppretter inkasso-varsel (kø) på ${ids.length} fakturaer der lovens 14-dagers ` +
+        `frist er ute. Ingen e-post sendes selv — outbox-flushen plukker opp varslene. ` +
+        `Reverseres ved å slette kø-radene.`,
+      context: { invoiceIds: ids },
+      score: 75,
+    },
+  ];
+}
+
+async function generateReactivateSubscriptionSuggestions(): Promise<SuggestionCandidate[]> {
+  const { thresholds } = await getEffectivePolicyFor("reactivate_cancelled_subscription");
+  const lookback = Math.max(1, Math.floor(thresholds.lookbackDays ?? 30));
+  const batchLimit = Math.min(
+    HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+    Math.max(1, Math.floor(thresholds.batchLimit ?? 50)),
+  );
+  const rows = await db
+    .select({ id: subscriptions.id })
+    .from(subscriptions)
+    .where(
+      and(
+        sql`${subscriptions.status} IN ('cancelled', 'canceled')`,
+        sql`${subscriptions.cancelledDate} > NOW() - INTERVAL '1 day' * ${lookback}`,
+        // Hopp over abonnementer som allerede har en aktiv winback-melding,
+        // så samme abonnement ikke foreslås gang på gang.
+        sql`NOT EXISTS (
+          SELECT 1 FROM ${communicationLogs} cl
+          WHERE cl.related_entity_type = 'subscription'
+            AND cl.related_entity_id = ${subscriptions.id}
+            AND cl.type = 'subscription_winback'
+            AND cl.status IN ('queued', 'sent', 'bouncing', 'failed')
+        )`,
+      ),
+    )
+    .orderBy(desc(subscriptions.cancelledDate))
+    .limit(batchLimit);
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  return [
+    {
+      type: "reactivate_cancelled_subscription",
+      contextKey: `winback:${ids.sort().join(",")}`,
+      title: `${ids.length} kansellerte abonnementer kan vinnes tilbake`,
+      consequenceText:
+        `Køer en personlig vinn-tilbake-melding (med rabatt-tilbud) til ${ids.length} ` +
+        `kunder som kansellerte de siste ${lookback} dagene. Ingen e-post sendes selv — ` +
+        `outbox-flushen står for utsending. Reverseres ved å annullere kø-radene.`,
+      context: { subscriptionIds: ids },
+      score: 65,
+    },
+  ];
+}
+
+async function generateArticlesNeedingTranslationSuggestions(): Promise<SuggestionCandidate[]> {
+  const { thresholds } = await getEffectivePolicyFor("flag_articles_for_translation");
+  const batchLimit = Math.max(1, Math.floor(thresholds.batchLimit ?? 50));
+  const rows = await db
+    .select({ id: articles.id, title: articles.title })
+    .from(articles)
+    .where(
+      and(
+        eq(articles.status, "published"),
+        isNull(articles.deletedAt),
+        isNull(articles.reviewStatus),
+        sql`(${articles.metaTitle} IS NULL OR ${articles.metaTitle} = ''
+             OR ${articles.metaDescription} IS NULL OR ${articles.metaDescription} = '')`,
+      ),
+    )
+    .limit(batchLimit);
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const examples = rows.slice(0, 3).map((r) => `"${r.title}"`).join(", ");
+  return [
+    {
+      type: "flag_articles_for_translation",
+      contextKey: `articletranslate:${ids.sort().join(",")}`,
+      title: `${rows.length} publiserte artikler mangler meta-felt for oversettelse`,
+      consequenceText:
+        `Setter reviewStatus='needs_translation' på ${rows.length} artikler så ` +
+        `redaksjonen kan oversette/komplettere dem. Eksempler: ${examples}. ` +
+        `Reverseres ved å fjerne flagget.`,
+      context: { articleIds: ids },
+      score: 45,
+    },
+  ];
+}
+
 const GENERATORS: Array<() => Promise<SuggestionCandidate[]>> = [
   generateLowStockSuggestions,
   generateLowCtrCampaignSuggestions,
   generate5StarReviewSuggestions,
   generateFailedSubscriptionSuggestions,
+  generateInkassoQueueSuggestions,
+  generateReactivateSubscriptionSuggestions,
+  generateArticlesNeedingTranslationSuggestions,
 ];
 
 export async function generateSuggestions(): Promise<{ inserted: number; skipped: number }> {
