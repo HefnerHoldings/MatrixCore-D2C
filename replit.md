@@ -110,4 +110,5 @@ Royal Tan is a luxury e-commerce platform for subscription-based beta-carotene s
 - **TensorFlow.js:** [https://www.tensorflow.org/js](https://www.tensorflow.org/js)
 - **Xyflow (ReactFlow):** [https://xyflow.com/](https://xyflow.com/)
 - **Royal Tan Architecture Docs:** `docs/architecture/`
+- **Partner-portal deploy/CORS-runbook:** `docs/partner-portal.md`
 - **Survey Analysis:** `.local/analyse-tilfredshet-undersokelse-2026.md`
