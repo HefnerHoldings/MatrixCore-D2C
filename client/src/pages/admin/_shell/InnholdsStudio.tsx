@@ -623,6 +623,11 @@ export default function InnholdsStudio() {
   const [upcomingError, setUpcomingError] = useState<string | null>(null);
   const [upcomingAutoFillPending, setUpcomingAutoFillPending] = useState(false);
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+  // Task #1158 — Angre-toast etter omplanlegging fra tidslinjen.
+  const [undoToast, setUndoToast] = useState<
+    | { articleId: string; previousScheduledAt: string; newScheduledAt: string }
+    | null
+  >(null);
 
   // Task #1155 + #1157 — drag-and-drop reschedule for både artikler
   // (scheduledAt) og auto-fyll-plan-items (publishDate).
@@ -636,6 +641,7 @@ export default function InnholdsStudio() {
     }: {
       target: RescheduleTarget;
       scheduledAt: string;
+      isUndo?: boolean;
     }) => {
       const url =
         target.kind === "article"
@@ -658,6 +664,16 @@ export default function InnholdsStudio() {
       const queryKey = ["/api/admin/content/upcoming?hours=24"];
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<ContentUpcomingResponse>(queryKey);
+      // Snappshot av forrige scheduledAt for ev. Angre-toast (kun fra
+      // 'scheduled'-prikker for artikler — det er disse som faktisk kan dras
+      // og angres). Auto-fyll-plan-items har ikke en meningsfull undo.
+      const previousScheduledItem =
+        target.kind === "article"
+          ? previous?.items.find(
+              (it) => it.articleId === target.articleId && it.type === "scheduled",
+            )
+          : undefined;
+      const previousScheduledAt = previousScheduledItem?.eta ?? null;
       if (previous) {
         // Optimistisk: oppdater matchende items. For artikler oppdaterer vi
         // både 'scheduled' og 'ai_queue_eta' (deler scheduledAt-anker). For
@@ -678,17 +694,44 @@ export default function InnholdsStudio() {
         };
         queryClient.setQueryData(queryKey, next);
       }
-      return { previous };
+      return { previous, previousScheduledAt };
+    },
+    onSuccess: (_data, vars, ctx) => {
+      // Vis Angre-toast kun for vanlige drops (ikke når brukeren selv klikker
+      // Angre) og kun når vi faktisk har en forrige scheduledAt å gå tilbake til.
+      if (vars.isUndo) {
+        setUndoToast(null);
+        return;
+      }
+      if (
+        vars.target.kind === "article" &&
+        ctx?.previousScheduledAt &&
+        ctx.previousScheduledAt !== vars.scheduledAt
+      ) {
+        setUndoToast({
+          articleId: vars.target.articleId,
+          previousScheduledAt: ctx.previousScheduledAt,
+          newScheduledAt: vars.scheduledAt,
+        });
+      }
     },
     onError: (e, _vars, ctx) => {
       const queryKey = ["/api/admin/content/upcoming?hours=24"];
       if (ctx?.previous) queryClient.setQueryData(queryKey, ctx.previous);
       setRescheduleError(e instanceof Error ? e.message : String(e));
+      setUndoToast(null);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/upcoming?hours=24"] });
     },
   });
+
+  // Task #1158 — Auto-skjul Angre-toast etter 8 sekunder.
+  useEffect(() => {
+    if (!undoToast) return;
+    const t = window.setTimeout(() => setUndoToast(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [undoToast]);
 
   const upcomingActionMut = useMutation({
     mutationFn: async ({ articleId, action }: { articleId: string; action: "image" | "source" | "postpone" }) => {
@@ -1473,6 +1516,36 @@ export default function InnholdsStudio() {
           )}
         </Card>
       </div>
+      {/* Task #1158 — Angre-toast etter omplanlegging fra tidslinjen */}
+      {undoToast && (
+        <div
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-slate-900 text-white text-[12px] rounded-lg shadow-xl px-4 py-2.5"
+          data-testid="toast-reschedule-undo"
+          role="status"
+          aria-live="polite"
+        >
+          <span data-testid="text-reschedule-undo-body">
+            Flyttet til {formatRelative(undoToast.newScheduledAt)}
+          </span>
+          <span aria-hidden className="text-slate-500">·</span>
+          <button
+            type="button"
+            onClick={() => {
+              const t = undoToast;
+              setUndoToast(null);
+              upcomingRescheduleMut.mutate({
+                target: { kind: "article", articleId: t.articleId },
+                scheduledAt: t.previousScheduledAt,
+                isUndo: true,
+              });
+            }}
+            className="text-violet-300 hover:text-violet-200 font-semibold"
+            data-testid="btn-reschedule-undo"
+          >
+            Angre
+          </button>
+        </div>
+      )}
     </NerveShell>
   );
 }
