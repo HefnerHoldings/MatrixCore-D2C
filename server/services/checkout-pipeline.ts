@@ -204,6 +204,7 @@ async function shouldRequireVerification(args: {
   identityFlags: string[];
   paymentMethod: string;
   policyAlwaysVerify?: boolean;
+  frontId?: string | null;
 }): Promise<boolean> {
   // Customer-bypass (90 dager)
   if (await hasValidBypass(args.phone)) return false;
@@ -215,6 +216,21 @@ async function shouldRequireVerification(args: {
   if (args.fraudScore >= 31) return true;
   // Stor sum → krever
   if (args.orderAmount >= 200000) return true; // 2000 NOK
+  // Faktura-verifisering: hvis fronten har skrudd på `invoice_verification`
+  // krever vi SMS-kode for ALLE fakturakjøp (ikke bare nye kunder). Bypass-
+  // sjekken over hopper allerede over de som har vært verifisert siste 90
+  // dager, så returnerende kunder slipper bryet.
+  if (args.paymentMethod === "invoice" && args.frontId) {
+    try {
+      const { isFrontFeatureEnabled } = await import("./front-features");
+      if (await isFrontFeatureEnabled(args.frontId, "invoice_verification")) {
+        return true;
+      }
+    } catch {
+      // Feil i feature-oppslag skal aldri blokkere checkout — vi faller
+      // tilbake til original-policy under.
+    }
+  }
   // Faktura-fallback default: ny kunde → krever
   if (args.paymentMethod === "invoice" && !args.customerId) return true;
   return false;
@@ -367,6 +383,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     fraudScore: totalScore,
     identityFlags: graphPre.flags,
     paymentMethod: input.paymentMethod,
+    frontId: input.frontId ?? null,
   });
 
   let verificationStatus: OrderVerificationStatus = verifNeeded ? "required" : "not_required";

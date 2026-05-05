@@ -21,6 +21,11 @@ import {
 import { customers } from "@shared/schema/orders";
 import { logger } from "../logger";
 import { normalizePhone } from "../checkout/normalize";
+import {
+  isTwilioVerifyEnabled,
+  startTwilioVerification,
+  checkTwilioVerification,
+} from "./twilio-verify-adapter";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const TOKEN_TTL_MS = 15 * 60 * 1000;
@@ -117,9 +122,32 @@ export async function requestVerificationCode(input: RequestInput): Promise<Requ
     return { ok: false, code: "rate_limited", reason: limit.reason };
   }
 
-  const code = generateCode();
-  const codeHash = await bcrypt.hash(code, 10);
+  // Hvis Twilio Verify er konfigurert lar vi Twilio holde state og sende
+  // SMS-en. Vi lagrer bare verification-id-en deres i providerSid-feltet
+  // (gjenbruker confirmationToken-kolonnen som transport-felt — den er
+  // allerede satt for å holde en opaque streng). Lokal codeHash settes
+  // til en sentinel slik at confirmVerificationCode kan rute riktig.
+  const useTwilioVerify = isTwilioVerifyEnabled();
+
+  const code = useTwilioVerify ? "" : generateCode();
+  const codeHash = useTwilioVerify ? "twilio-verify" : await bcrypt.hash(code, 10);
   const expiresAt = new Date(Date.now() + CODE_TTL_MS);
+
+  let smsSent = false;
+  let verifySid: string | null = null;
+
+  if (useTwilioVerify) {
+    const result = await startTwilioVerification(phone);
+    if (result.ok && result.verificationSid) {
+      smsSent = true;
+      verifySid = result.verificationSid;
+    } else {
+      logger.error("SmsVerification", "Twilio Verify start failed", {
+        phone,
+        error: result.error,
+      });
+    }
+  }
 
   const [row] = await db
     .insert(checkoutVerifications)
@@ -132,32 +160,33 @@ export async function requestVerificationCode(input: RequestInput): Promise<Requ
       expiresAt,
       ipAddress: input.ipAddress,
       userAgent: input.userAgent,
+      // Lagrer Twilio Verify SID i confirmationToken-feltet så
+      // confirmVerificationCode kan finne det igjen. Konsumeres ikke før
+      // brukeren har tastet inn riktig kode.
+      confirmationToken: verifySid,
     })
     .returning({ id: checkoutVerifications.id });
 
-  // Send SMS — gjenbruker Twilio-mønsteret fra customer_login_codes.
-  const text = `Din matrixCORE-bekreftelseskode er ${code}. Gyldig i 10 minutter. Ikke del koden.`;
-  let smsSent = false;
-  try {
-    const { sendLoginCodeSMS } = await import("../sms");
-    // sendLoginCodeSMS bygger sin egen tekst; vi bruker en ny dedikert helper
-    // for å beholde policy-tekst. Hvis noen senere refactorer SMS-laget kan
-    // det erstattes med en generisk send().
-    const { default: twilioMod } = await import("twilio");
-    const twilioClient = twilioMod(process.env.TWILIO_ACCOUNT_SID ?? "", process.env.TWILIO_AUTH_TOKEN ?? "");
-    const fromNumber = process.env.TWILIO_PHONE_NUMBER ?? "";
-    if (process.env.NODE_ENV === "production" && fromNumber) {
-      await twilioClient.messages.create({ body: text, from: fromNumber, to: phone });
-      smsSent = true;
-    } else {
-      logger.info("SmsVerification", `[DEV] Verification code for ${phone}: ${code}`);
-      smsSent = true;
+  if (!useTwilioVerify) {
+    // Custom-flyt: vi sender vår egen SMS via Twilio Messaging API.
+    const text = `Din matrixCORE-bekreftelseskode er ${code}. Gyldig i 10 minutter. Ikke del koden.`;
+    try {
+      const { default: twilioMod } = await import("twilio");
+      const twilioClient = twilioMod(process.env.TWILIO_ACCOUNT_SID ?? "", process.env.TWILIO_AUTH_TOKEN ?? "");
+      const fromNumber = process.env.TWILIO_PHONE_NUMBER ?? "";
+      if (process.env.NODE_ENV === "production" && fromNumber) {
+        await twilioClient.messages.create({ body: text, from: fromNumber, to: phone });
+        smsSent = true;
+      } else {
+        logger.info("SmsVerification", `[DEV] Verification code for ${phone}: ${code}`);
+        smsSent = true;
+      }
+    } catch (err) {
+      logger.error("SmsVerification", "Twilio send failed", {
+        phone,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
-  } catch (err) {
-    logger.error("SmsVerification", "Twilio send failed", {
-      phone,
-      error: err instanceof Error ? err.message : String(err),
-    });
   }
 
   if (!smsSent) {
@@ -198,7 +227,16 @@ export async function confirmVerificationCode(input: ConfirmInput): Promise<Conf
   }
 
   const cleanCode = String(input.code ?? "").trim();
-  const ok = await bcrypt.compare(cleanCode, row.codeHash);
+
+  // Twilio Verify-rad: row.codeHash === "twilio-verify". Sjekk koden mot
+  // Twilio i stedet for bcrypt — Twilio holder state og rate-limit selv.
+  let ok: boolean;
+  if (row.codeHash === "twilio-verify") {
+    const verifyResult = await checkTwilioVerification(row.phone, cleanCode);
+    ok = verifyResult.ok;
+  } else {
+    ok = await bcrypt.compare(cleanCode, row.codeHash);
+  }
 
   if (!ok) {
     await db
