@@ -1,0 +1,141 @@
+LeadEasy — Fullstendig produktbeskrivelse
+Oppdatert 5. mai 2026 — inkluderer Twilio-utvidelsen (Tasks #817–#821)
+
+1. Hva LeadEasy er
+LeadEasy er et B2B salgs- og kunderelasjons-OS bygget for nordiske team. I én plattform finner du riktige kunder, vinner dem, og holder dem som kunder lenger — uten å bytte mellom et halvt dusin verktøy.
+
+Vi dekker hele kundereisen i fire produktlinjer som spiller naturlig sammen:
+
+Linje	Hva den gjør	Hvem den er for
+Discover	Finn riktige B2B-leads i Norden og Europa	Selgere, SDR-er, marketing
+Outreach	Engasjer prospekter på riktig kanal til riktig tid	Selgere, SDR-er
+Deals	Vinn flere deals med samtale-innsikt og AI-coaching	Selgere, RevOps, sales managers
+Grow	Behold og utvid eksisterende kunder	Customer Success, account managers
+Plattformen er multi-tenant, GDPR-compliant, og leveres på norsk, svensk, dansk og engelsk.
+
+2. Hva som er nytt (Twilio-utvidelsen)
+Den største utvidelsen siden lansering er at LeadEasy går fra e-post-tung outreach til ekte multi-kanal kommunikasjon på tvers av hele kundereisen:
+
+SMS, WhatsApp og voice som likeverdige kanaler med e-post — ikke som plugins, men som førsteklasses borgere i sekvenser, Innboks og workflows.
+Conversation Intelligence — hver samtale med en kunde transkriberes, analyseres og blir læring for hele teamet (Gong/Chorus-mønsteret, men integrert i CRM-en).
+Selger-Copilot — AI-assistent som gir pre-call brief, in-call coaching og auto wrap-up etter hver samtale.
+Deal Rooms — delte rom hvor selger og kjøper-team samarbeider gjennom hele salgsprosessen.
+Signal-respons — når en kontakt på en åpen deal besøker pris-siden, får selgeren SMS innen 60 sekunder.
+Grow-motor — ekspansjons-signaler fra Brreg, Visit-aktivitet og samtaler driver renewal-radar og advocacy-loop for eksisterende kunder.
+WhatsApp Business via Tech Provider Program — selgere bruker allerede WhatsApp uoffisielt mot B2B-kontakter; vi gjør det loggført og compliance-trygt uten at hver kunde må håndtere Meta selv.
+Designprinsipp: utvidelsen skaper null nye topp-nivå sider i sidebaren. Alt nytt går som tabs, drawer/sidepanel, widgets eller steg i eksisterende verktøy. Kun ett ekstern view (Deal Room magic-link til kjøper) ligger utenfor LeShell.
+
+3. Plattform-arkitektur i bruker-perspektiv
+LeadEasy er organisert i seks hubs som matcher selgerens arbeidsdag:
+
+3.1 Workdesk — selgerens dag
+Dagsplan — dagens prioriterte oppgaver, møter, signaler.
+Mitt dashbord — pipeline-status, KPI-er.
+Sales Queue — neste-beste-aksjon-kø, AI-rangert.
+Pipeline / Deals / Helsemonitor / Prognose — hele pipeline-eksekveringen.
+Team-dashbord — sales managers ser teamet, inkl. ny coaching-tab med AI-utvalgte samtale-klipp per coaching-tema.
+3.2 Discover — finn riktige kunder
+Søk & Finn — bedrifter/personer på tvers av 13 europeiske registre (Brreg + tilsvarende NO/SE/DK/FI/UK/DE/...).
+Lead-lister & Bedrifter — organiserte lister, bedrifts-rollups.
+Datakvalitet — dedupliserings-, fullstendighets- og berikelses-rapporter.
+Enrich Hub & Fire Enrich — multi-source berikelse (Google Places, registre, Hunter, Apollo, Clearbit) med provider-waterfall og budsjett-kontroll.
+ICP Studio — definer ideell-kunde-profil med AI-assistent og match-scoring.
+Beslutningstakere — stakeholder-kart per account med D3 force-directed graf.
+Triggers & Mønster-funn — intelligens-feed som finner kjøps-signaler i Brreg-endringer, ansettelser, finansielle hendelser.
+3.3 Outreach — engasjer på riktig kanal
+Bygg med copilot — samtalebasert kampanjebygging fra mål til lansering.
+Kampanjer / Sekvenser / Maler / Bibliotek / Blueprint — full sekvens-motor med dry-run, A/B og deliverability-stack.
+Innboks — kanal-agnostisk: e-post, SMS, WhatsApp og voice-meldinger samlet per account, ikke per e-postadresse. Flere stakeholders på samme deal vises som én tråd-tidslinje med tydelig avsender-merking. Selger kan bytte kanal i samme tråd via kanalvelger.
+Samtaler — alle dialoger på tvers av kanaler.
+Smart Send / Timing / Avsendere / Strategi — sender-pool, warmup, deliverability-overvåking.
+Live Chat — chat-widget på kundens nettsted.
+Godkjenninger / Dual-AI kø — generator + validator-kø før utsending.
+Blokkerte leads — opt-out og bounce-håndtering.
+Nye kapabiliteter i Outreach:
+
+Sekvens-bygger har nå send_email, send_sms, send_whatsapp og voice_task som likeverdige steg-typer. Hvert steg kan ha "fallback til {kanal} hvis ingen respons innen X dager".
+AI-rec foreslår foretrukket kanal per kontakt basert på siste 90 dagers åpning/respons-data.
+WhatsApp-templates fra pre-godkjent template-pakke (møte-bekreftelse, deck-deling, forslag-oppfølging, intro-via-kollega, signaturet-kontrakt).
+Signal-respons-trigger: kjent kontakt på åpen deal besøker pris/demo/signup-side → SMS + in-app-push til lead-eier innen 60 sekunder.
+Personal opt-out og List-Unsubscribe-stack utvidet til SMS (STOP-keyword) og WhatsApp.
+3.4 CRM — pipeline og deal-eksekvering
+Pipeline / Deals / Sales Queue — kanban og listevisninger.
+Deal-detail har nå fire faner i tillegg til de eksisterende:
+Samtaler — alle innspilte samtaler med transcription, AI-sammendrag (commitments / objections / next-steps / sentiment), klikkbar tidslinje.
+Delt rom (Deal Room) — felles arbeidsrom med kjøper-team. Selger genererer signert magic-link; kjøper åpner ekstern view (/deal-room/:token) uten pålogging og ser dokumenter, kommentartråd, signering-status. Kjøper-meldinger lander automatisk i samme account-tråd i Innboks.
+Click-to-call-knapp på lead- og deal-record. Twilio ringer selgers mobil først, kobler så til mottaker, opptak starter automatisk etter samtykke-sjekk. Inn-/utgående anrop logges på samme tidslinje.
+Inbound-nummer per selger eller workspace — innkomne samtaler logges identisk med utgående.
+Pipeline-helse-radar — widget på /le/crm/pipeline og full liste på /le/crm/health viser deals i risiko basert på samtale-frekvens, sentiment-trend, stakeholder-bredde, dager siden siste signal.
+Analytics, Forecast, Konkurrenter — eksisterende, nå med samtale-data som ny dimensjon.
+3.5 Innsikt & Analyse
+Analytics Hub — performance på tvers av hubs.
+Automatisering — visual workflow-builder (xyflow) med dry-run-mønster. Nye actions: send_sms, send_whatsapp, voice_task. Nye triggers: signal-respons, renewal_checkpoint (120/90/60/30 dager før fornyelse).
+Influence / Community Intelligence — sosial-/community-signaler.
+Vekst (/growth) har nå tre faner:
+Ekspansjons-signaler — feed fra Brreg-overvåkning av eksisterende kunder (oppkjøp, kapital, ny CFO/CRO), Visit-aktivitet på Enterprise/API-sider, og samtale-utdrag der oppgradering nevnes.
+Advocacy — NPS-resultater (1-tap SMS-svar etter levering), referrals-pipeline med attribusjon ("Kari ble lead via Lars hos kunde X").
+Renewal-radar — kommende fornyelser med 120/90/60/30-dagers checkpoint-status, automatisert handling per checkpoint, parametrisert av health-score.
+3.6 AI / Agenter
+AI-agenter — autonomous agent-rammeverk med skill-registry.
+AI Canvas — dokument- og deck-generering.
+Selger-Copilot drawer — sidepanel som åpnes fra lead, deal eller dagsplan. Tre faner:
+Pre-call brief — siste 3 e-poster, siste samtale-sammendrag, åpne deals, signal-aktivitet siste 7 dager, Brreg-endringer siste 30 dager, alle stakeholders med rolle.
+Live-notater — felt for selger mens samtale pågår; AI gir kontekstuelle pop-ups (batte-card mot konkurrent når nevnt, etc.).
+Wrap-up — etter samtale: AI-foreslåtte tasks (fra commitments), stage-update-forslag, neste-steg. Selger godkjenner med ett klikk.
+Hei Orben (wake-word) — håndfri tilgang til AI-assistenten.
+Smart Compose, AI-rec på lead-nivå, Campaign Copilot — eksisterende.
+Integration Hub — koble HubSpot, Pipedrive, Slack, Teams, Salesforce, Microsoft/Google.
+4. Datalaget — én account-modell
+Alle hubs deler samme account-/lead-/deal-/conversation-datamodell:
+
+Lead — person eller bedrift, dedupliseres via storage.upsertLead (eneste skrive-vei).
+Account — kunde-organisasjon med stakeholder-graf, signal-historikk, helse-score.
+Deal — pipeline-stage, forventet verdi, fornyelses-dato, helse-faktorer.
+Conversation — kanal-agnostisk tråd per account (e-post, SMS, WhatsApp, voice). Hver melding har kanal-merke. Voice-meldinger er transcripted og analysert via Conversation Intelligence-pipeline.
+Signal — typert hendelse (Visit-pixel-besøk, Brreg-endring, e-post-åpning, kontaktendring, intent-co-op). Signaler er input til scoring, triggers og prognose.
+Conversation Intelligence-pipelinen lagrer commitments, objections, nextSteps, sentiment, score per samtale. Disse er førsteklasses datapunkter for både Pipeline-helse, Selger-Copilot wrap-up, Grow-helse, og coaching-snippets.
+
+5. Compliance og personvern
+Vi tar dette på alvor — det er et eksplisitt salgsargument i Norden:
+
+GDPR-samtykke for samtaleopptak per land: workspace velger samtykke-modus (notify-only / one-party / two-party / explicit-opt-in). Voice-stacken sjekker samtykke før opptak starter og legger inn lovpålagt åpningsvarsling der det kreves.
+Lead-/kontakt-samtykke — eksplisitt recordingConsentGivenAt-felt, sporbart og slettbart.
+Personal opt-out — alle personlige varsler (ikke bare marketing) har egne opt-out-markers og RFC 8058 List-Unsubscribe-headere. SMS støtter STOP-keyword. WhatsApp respekterer Meta-policy.
+Admin-overflate for opt-out-rate — produkt-eiere ser tidlig hvis en kategori har høy opt-out.
+CSRF-beskyttelse — synkronizer-token + origin/referer på alle unsafe-routes; webhooks bruker signatur-/HMAC-verifisering.
+ISO 27001-dokumentasjon under docs/iso27001/, GDPR-dokumentasjon under docs/gdpr-verified/, public trust-endpoint på /api/public/trust og side på /sikkerhet.
+WhatsApp-onboarding via Tech Provider Program — Markato er BSP, kunde-workspace får sin egen WABA uten å snakke med Meta direkte.
+CPaaS-budget per workspace — workspace-eier setter mnd-tak per kanal. 80 % varsler, 100 % stopper nye sendings (eksisterende meldinger og inn-svar fortsetter).
+CPaaS-kostnadsovervåkning i admin — bruk per workspace siste 30 dager, fakturerbar margin, advarsler ved unormal vekst.
+6. Pakker og prising
+Pakke	Innhold	Pris/sete/mnd
+Discover	Lead-database, ICP, registre	590 NOK
+Discover + Outreach	+ e-post-sekvenser	990 NOK
+Discover + Outreach Multi-Channel	+ SMS, WhatsApp, voice-task, signal-respons, kanalvalg-AI	1 590 NOK
+Sales Suite	+ Conversation Intelligence, Selger-Copilot, Deal Rooms, helse-radar	2 990 NOK
+Revenue Suite	+ Grow (renewal-radar, advocacy, ekspansjons-signaler)	3 990 NOK + 1 290 NOK/CSM-sete
+Compliance Add-on	Mobile capture, retention-policy, audit-eksport	+ 990 NOK/sete + bruk
+CPaaS-bruk (SMS, WhatsApp-conversations, voice-min, transcription) faktureres separat med 30–50 % påslag.
+
+7. Hvem produktet er for
+Primær-segment: nordiske B2B-team med 5–50 selgere som selger til andre bedrifter (SaaS, profesjonelle tjenester, industri, finans, eiendom). Selgersyklusen er 30–180 dager med flere stakeholders per deal.
+
+Hvorfor de bytter til oss:
+
+Eneste plattform med ekte nordisk lead-database (Brreg + 13 registre) integrert i salgsverktøyet.
+Conversation Intelligence på norsk, svensk og dansk — Gong/Chorus har dårlig språkdekning.
+Multi-kanal sekvenser inkl. WhatsApp — Outreach.io og Salesloft mangler europeisk WhatsApp.
+Pre- og post-sale i samme datamodell — HubSpot Sales Hub + Service Hub er to systemer; vi er ett.
+Norden-pris (1 500 NOK vs 1 800 USD/sete for Gong+CRM-stack).
+Sekundær-segment: byråer som driver salg på vegne av kunder. Egen agency-modus med shared resources, branded pages og konsolidert billing.
+
+8. Tekniske grunnsteiner (kort)
+Frontend: React + Vite, wouter, shadcn UI, @dnd-kit, D3.
+Backend: Express + Drizzle ORM + PostgreSQL.
+AI: multi-provider (OpenAI + fallback) med pinned modell-versjoner og 1-times prompt-cache for kostnads-kontroll. Whisper for transcription (NO/SE/DK/EN).
+Telefoni/messaging: Twilio (Voice + Programmable Messaging + Conversations API + Content API), SendGrid (transactional templates + Marketing Campaigns), Resend (eksisterende sender-pool).
+Workers: PostgreSQL advisory locks for distribuert konkurransekontroll.
+Validering: Zod på alle API-grenser.
+Multi-tenant: workspace som isolasjon-grense, per-workspace credentials for Twilio (forberedt for Tech Provider Program).
+9. Sammendrag i én setning
+LeadEasy er det eneste B2B salgs- og kunderelasjons-OS-et som finner nordiske kunder, hjelper deg vinne dem på den kanalen de faktisk svarer på, gjør hver samtale smartere, og holder dem som kunder lenger — alt i én datamodell, på norsk.
