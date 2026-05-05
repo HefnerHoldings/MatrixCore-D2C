@@ -35,35 +35,26 @@ import {
 import { adminNotifications } from "@shared/schema/system";
 import { extractValue, applyTransform, type Transform } from "./mapping-evaluator";
 import { recordAudit } from "./audit";
+import { ensureCriticalConnectorIndexes } from "./schema-self-heal";
 import { logger } from "../../logger";
 
 const TAG = "MappingHealthMonitor";
 
 const SAMPLE_WINDOW = 100;
 
-// Task #580 — selv-helbredende schema-sjekk for `connector_mapping_alerts`.
-// Insert-en under bruker `onConflictDoNothing({ target: mappingId })`, som
-// krever at det finnes et unikt index/constraint på `mapping_id`. Schemaet i
-// `shared/schema/connectors.ts` deklarerer
-// `uniqueIndex("connector_mapping_alerts_mapping_uq").on(mappingId)`, men i
-// miljøer der `drizzle-kit push` enten ikke har rukket å opprette indeksen
-// (f.eks. fordi en tidligere prompt blokkerte) feiler ON CONFLICT med
-// "there is no unique or exclusion constraint matching the ON CONFLICT
-// specification" og INGEN alarmer blir skrevet. Vi sikrer derfor selv at
-// index-en finnes før første monitor-kjøring i prosessen. `IF NOT EXISTS`
-// gjør operasjonen idempotent og trygg å repetere.
-let schemaEnsured = false;
-async function ensureMappingAlertsSchema(): Promise<void> {
-  if (schemaEnsured) return;
+// Task #580 / Task #877 — selv-helbredende schema-sjekk for
+// `connector_mapping_alerts` er nå konsolidert i `schema-self-heal.ts`
+// sammen med alle andre kritiske connector-indekser. Den lokale ensure-
+// funksjonen her dekker derfor KUN ack-kolonnene (Task #988), som ikke
+// er en index og dermed ikke hører hjemme i `CRITICAL_CONNECTOR_INDEXES`.
+// `runMappingHealthMonitor` kaller `ensureCriticalConnectorIndexes()`
+// først for unique-indexen som ON CONFLICT lener seg på, og deretter
+// `ensureMappingAlertColumns()` for ack-kolonnene. Begge er memoisert
+// pr. prosess.
+let columnsEnsured = false;
+async function ensureMappingAlertColumns(): Promise<void> {
+  if (columnsEnsured) return;
   try {
-    await db.execute(sql`
-      CREATE UNIQUE INDEX IF NOT EXISTS connector_mapping_alerts_mapping_uq
-      ON connector_mapping_alerts (mapping_id)
-    `);
-    await db.execute(sql`
-      CREATE INDEX IF NOT EXISTS connector_mapping_alerts_connector_idx
-      ON connector_mapping_alerts (connector_id)
-    `);
     // Task #988 — sørg for at ack-kolonnene finnes i miljøer der
     // `drizzle-kit push` ikke har rukket å oppdatere tabellen. Dette
     // gjør at ack-API-et virker på første request uten manuelt schema-
@@ -75,13 +66,13 @@ async function ensureMappingAlertsSchema(): Promise<void> {
         ADD COLUMN IF NOT EXISTS ack_comment text,
         ADD COLUMN IF NOT EXISTS snooze_until timestamp
     `);
-    schemaEnsured = true;
+    columnsEnsured = true;
   } catch (err) {
     // Ikke fatal — DB kan f.eks. mangle tabellen helt i et nyoppsatt miljø,
     // og da vil de senere insert-ene uansett feile på en mer talende måte.
     // Vi logger og lar runMappingHealthMonitor fortsette så feilen blir
     // synlig i samme telemetri som før.
-    logger.warn(TAG, "ensureMappingAlertsSchema feilet", {
+    logger.warn(TAG, "ensureMappingAlertColumns feilet", {
       error: err instanceof Error ? err.message : String(err),
     });
   }
@@ -263,9 +254,12 @@ export async function runMappingHealthMonitor(): Promise<MonitorRunSummary> {
   // ikke kjører delete på hvert 5-minutters monitor-kall.
   summary.historyRowsDeleted = await cleanupMappingAlertHistory();
 
-  // Task #580 — sørg for at unik-indeksen for ON CONFLICT-mål eksisterer
-  // før vi gjør den første insert-en. Idempotent og memoisert.
-  await ensureMappingAlertsSchema();
+  // Task #580 / Task #877 — sørg for at unik-indeksen for ON CONFLICT-mål
+  // eksisterer før vi gjør den første insert-en, samt at ack-kolonnene
+  // (Task #988) finnes. Index-helperen er konsolidert i schema-self-heal.ts;
+  // begge ensure-kallene er idempotente og memoisert pr. prosess.
+  await ensureCriticalConnectorIndexes();
+  await ensureMappingAlertColumns();
 
   const connectors = await db
     .select({
