@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "../../../hooks/useAdminApi";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
@@ -22,7 +22,20 @@ interface WeeklyAggregateResponse {
   front: string | null;
   frontSlug: string | null;
   weeks: number;
+  product: string | null;
+  productSlug: string | null;
+  productName: string | null;
   rows: WeeklyAggregateRow[];
+}
+
+interface ProductsListRow {
+  id: string;
+  slug: string;
+  name: string;
+  invitationCount: number;
+}
+interface ProductsListResponse {
+  rows: ProductsListRow[];
 }
 
 const FRONT_LABELS: Record<FrontKey, string> = {
@@ -139,6 +152,10 @@ async function postFlag(body: { responseId: string; frontId: string; status: Fla
 export default function Undersokelser() {
   const [front, setFront] = useState<FrontKey>("vita-pura");
   const [vindu, setVindu] = useState<WindowKey>("8uker");
+  // Task #871 — produkt/SKU-filter. "alle" = ingen filter (samme aggregat
+  // som før). Når et spesifikt produkt er valgt sender vi slug-en til
+  // backend som filtrerer survey_invitations.product_id.
+  const [product, setProduct] = useState<string>("alle");
   const queryClient = useQueryClient();
 
   // Lest- og oppfølgings-flagg hentes fra DB ved load og persisteres
@@ -192,12 +209,32 @@ export default function Undersokelser() {
 
   const weeks = WINDOW_WEEKS[vindu];
   const frontParam = front === "alle" ? "all" : front;
-  const url = `/api/admin/surveys-weekly-aggregate?front=${encodeURIComponent(frontParam)}&weeks=${weeks}`;
+  const productParam = product === "alle" ? "all" : product;
+  const url = `/api/admin/surveys-weekly-aggregate?front=${encodeURIComponent(frontParam)}&weeks=${weeks}&product=${encodeURIComponent(productParam)}`;
   const { data, isLoading, error } = useQuery<WeeklyAggregateResponse>({
     queryKey: [url],
     queryFn: () => fetchJson<WeeklyAggregateResponse>(url),
     refetchInterval: 60_000,
   });
+
+  // Produkt-velger fylles fra invitasjoner i valgt front. Henter på nytt
+  // når front-en endres slik at velgeren kun viser produkter som faktisk
+  // har invitasjoner i det aktuelle scope-et.
+  const productsUrl = `/api/admin/surveys-products-list?front=${encodeURIComponent(frontParam)}`;
+  const { data: productsData } = useQuery<ProductsListResponse>({
+    queryKey: [productsUrl],
+    queryFn: () => fetchJson<ProductsListResponse>(productsUrl),
+    refetchInterval: 5 * 60_000,
+  });
+  const productOptions = productsData?.rows ?? [];
+
+  // Hvis valgt produkt forsvinner fra listen (f.eks. når front byttes),
+  // faller vi tilbake til "alle" så vi ikke ender med tomt aggregat
+  // pga. et ubrukelig filter.
+  const selectedProductExists = product === "alle" || productOptions.some((p) => p.slug === product);
+  useEffect(() => {
+    if (!selectedProductExists) setProduct("alle");
+  }, [selectedProductExists]);
 
   const filtered: WeeklyAggregateRow[] = useMemo(() => data?.rows ?? [], [data]);
 
@@ -227,6 +264,13 @@ export default function Undersokelser() {
 
   const errorMessage = error instanceof Error ? error.message : error ? String(error) : null;
   const isEmpty = !isLoading && !errorMessage && filtered.length === 0;
+  // Task #871 — egen tom-tilstand-tekst når et produkt-filter er aktivt slik
+  // at admin forstår hvorfor tabellen er tom (ingen invitasjoner for det
+  // produktet i valgt periode), ikke at hele undersøkelsen mangler data.
+  const productLabel = data?.productName ?? productOptions.find((p) => p.slug === product)?.name ?? product;
+  const emptyCopy = product !== "alle"
+    ? `Ingen invitasjoner for «${productLabel}» i valgt periode.`
+    : "Ingen invitasjoner i valgt periode.";
 
   // Per-spørsmål-aggregat + fritekst-feed fra ekte database (Task #874).
   // Backend filtrerer på samme front + dato-vindu (weeks), beregner trend
@@ -335,6 +379,22 @@ export default function Undersokelser() {
               </button>
             ))}
           </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Produkt</span>
+          <select
+            value={product}
+            onChange={(e) => setProduct(e.target.value)}
+            data-testid="select-product-filter"
+            className="text-[12px] rounded-md border border-slate-200 px-2 py-1 bg-white text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-slate-300"
+          >
+            <option value="alle">Alle produkter</option>
+            {productOptions.map((p) => (
+              <option key={p.id} value={p.slug} data-testid={`option-product-${p.slug}`}>
+                {p.name} ({p.invitationCount.toLocaleString("no-NO")})
+              </option>
+            ))}
+          </select>
         </div>
         <div className="ml-auto text-[11px] text-slate-500" data-testid="text-row-count">
           {isLoading ? "Henter…" : `${filtered.length} uker · ${sum.invitasjoner.toLocaleString("no-NO")} invitasjoner`}
@@ -640,7 +700,7 @@ export default function Undersokelser() {
               {isEmpty && (
                 <tr>
                   <td colSpan={8} className="py-6 text-center text-[12px] text-slate-500" data-testid="row-empty">
-                    Ingen invitasjoner i valgt periode.
+                    {emptyCopy}
                   </td>
                 </tr>
               )}

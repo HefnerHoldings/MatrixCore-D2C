@@ -28,6 +28,7 @@ import {
   surveySubjectVariantAudit,
   giftCards,
   fronts,
+  products,
   SENTIMENT_BUCKETS,
   type SentimentBucket,
 } from "@shared/schema";
@@ -984,11 +985,66 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
     }
   });
 
+  // Task #871 — Liste over produkter som faktisk har survey-invitasjoner,
+  // brukt av Undersokelser-dashbordet for å fylle produkt-velgeren. Filtreres
+  // per front (samme regler som weekly-aggregate-endepunktet) slik at ikke-
+  // superadmins kun ser produkter som er knyttet til invitasjoner i deres
+  // egen front.
+  app.get("/api/admin/surveys-products-list", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const session = sessionOf(req);
+      const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
+
+      let frontIdFilter: string | null = null;
+      const wantsAll = requestedFront === "" || requestedFront === "all" || requestedFront === "alle";
+      if (session.role !== "superadmin") {
+        if (!session.frontId) return res.json({ rows: [] });
+        frontIdFilter = session.frontId;
+      } else if (!wantsAll) {
+        const [f] = await db.select({ id: fronts.id }).from(fronts).where(eq(fronts.slug, requestedFront)).limit(1);
+        if (!f) return res.json({ rows: [] });
+        if (!userCanAccessFront(req, f.id)) return res.status(403).json({ error: "forbidden" });
+        frontIdFilter = f.id;
+      }
+
+      const filterParts: ReturnType<typeof sql>[] = [sql`si.product_id IS NOT NULL`];
+      if (frontIdFilter) filterParts.push(sql`si.front_id = ${frontIdFilter}`);
+      const whereClause = filterParts.reduce<ReturnType<typeof sql>>(
+        (acc, part, i) => (i === 0 ? part : sql`${acc} AND ${part}`),
+        sql``,
+      );
+
+      const result = await db.execute(sql`
+        SELECT p.id AS id, p.slug AS slug, p.name AS name,
+               COUNT(DISTINCT si.id)::int AS invitation_count
+          FROM survey_invitations si
+          JOIN products p ON p.id = si.product_id
+         WHERE ${whereClause}
+         GROUP BY p.id, p.slug, p.name
+         ORDER BY invitation_count DESC, p.name ASC
+         LIMIT 200
+      `);
+      const rows = ((result as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? []).map((r) => ({
+        id: String(r.id ?? ""),
+        slug: String(r.slug ?? ""),
+        name: String(r.name ?? ""),
+        invitationCount: Number(r.invitation_count ?? 0),
+      }));
+      res.json({ rows });
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-products-list feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
   // Task #860 — Per-uke aggregat for tilfredshets-undersøkelse-dashbordet.
-  // Query: ?front=<slug|all>&weeks=<1-52>
+  // Query: ?front=<slug|all>&weeks=<1-52>&product=<slug|id|all>
   // Front-scope:
   //   - Superadmin (uten frontId i session) kan be om "all" eller en spesifikk slug.
   //   - Andre admin-roller låses til sin egen frontId (uavhengig av query-param).
+  // Task #871 — valgfritt produkt-filter (slug eller id). Filtrerer
+  // invitasjoner til de som er knyttet til ett bestemt produkt/SKU.
   app.get("/api/admin/surveys-weekly-aggregate", requireAdmin, async (req: Request, res: Response) => {
     try {
       await ensureSurveyTables();
@@ -997,6 +1053,7 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
       const format = (typeof req.query.format === "string" ? req.query.format.toLowerCase() : "json").trim();
       const wantsCsv = format === "csv";
+      const requestedProduct = typeof req.query.product === "string" ? req.query.product.trim() : "";
 
       // Resolve frontId-filter. Mockup-en sender "alle"/"all"/"" for hele
       // bakside-aggregatet. Ikke-superadmin får alltid sin egen frontId.
@@ -1009,7 +1066,7 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
           if (wantsCsv) {
             return sendWeeklyAggregateCsv(res, { frontSlug: null, weeks, rows: [] });
           }
-          return res.json({ front: null, frontSlug: null, weeks, rows: [] });
+          return res.json({ front: null, frontSlug: null, weeks, product: null, productSlug: null, productName: null, rows: [] });
         }
         frontIdFilter = session.frontId;
         const [f] = await db.select({ slug: fronts.slug }).from(fronts).where(eq(fronts.id, session.frontId)).limit(1);
@@ -1021,13 +1078,53 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
           if (wantsCsv) {
             return sendWeeklyAggregateCsv(res, { frontSlug: requestedFront, weeks, rows: [] });
           }
-          return res.json({ front: null, frontSlug: requestedFront, weeks, rows: [] });
+          return res.json({ front: null, frontSlug: requestedFront, weeks, product: null, productSlug: null, productName: null, rows: [] });
         }
         if (!userCanAccessFront(req, f.id)) {
           return res.status(403).json({ error: "forbidden" });
         }
         frontIdFilter = f.id;
         frontSlug = f.slug;
+      }
+
+      // Resolve produkt-filter. Aksepterer både slug og id; "alle"/"all"/"" = ingen filter.
+      // Task #871-hardening — produktet må faktisk ha minst én invitasjon
+      // innenfor admin-ens effektive front-scope; ellers returnerer vi
+      // tomt resultat uten å lekke produkt-metadata på tvers av fronter.
+      let productIdFilter: string | null = null;
+      let productSlug: string | null = null;
+      let productName: string | null = null;
+      const wantsAllProducts = requestedProduct === "" || requestedProduct === "all" || requestedProduct === "alle";
+      if (!wantsAllProducts) {
+        const scopeFilter = frontIdFilter
+          ? sql`AND si.front_id = ${frontIdFilter}`
+          : sql``;
+        const lookup = await db.execute(sql`
+          SELECT p.id AS id, p.slug AS slug, p.name AS name
+            FROM products p
+           WHERE (p.slug = ${requestedProduct} OR p.id = ${requestedProduct})
+             AND EXISTS (
+               SELECT 1 FROM survey_invitations si
+                WHERE si.product_id = p.id
+                  ${scopeFilter}
+             )
+           LIMIT 1
+        `);
+        const row = ((lookup as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [])[0];
+        if (!row) {
+          return res.json({
+            front: frontIdFilter,
+            frontSlug,
+            weeks,
+            product: null,
+            productSlug: null,
+            productName: null,
+            rows: [],
+          });
+        }
+        productIdFilter = String(row.id);
+        productSlug = String(row.slug);
+        productName = String(row.name);
       }
 
       // Cutoff = mandag i ISO-uka som ligger `weeks - 1` uker bakover, slik at
@@ -1043,6 +1140,9 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       ];
       if (frontIdFilter) {
         filterParts.push(sql`si.front_id = ${frontIdFilter}`);
+      }
+      if (productIdFilter) {
+        filterParts.push(sql`si.product_id = ${productIdFilter}`);
       }
       const whereClause = filterParts.reduce<ReturnType<typeof sql>>((acc, part, i) => {
         return i === 0 ? part : sql`${acc} AND ${part}`;
@@ -1089,6 +1189,9 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         front: frontIdFilter,
         frontSlug,
         weeks,
+        product: productIdFilter,
+        productSlug,
+        productName,
         rows,
       });
     } catch (err) {

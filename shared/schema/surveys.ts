@@ -135,6 +135,9 @@ export const surveyInvitations = pgTable(
     customerEmail: text("customer_email"),
     customerPhone: text("customer_phone"),
     customerId: varchar("customer_id"),
+    // Task #871 — knytter invitasjonen til produktet ordren gjaldt slik at
+    // ukentlig aggregat kan filtreres per produkt/SKU i admin-dashbordet.
+    productId: varchar("product_id"),
     status: text("status").notNull().default("pending"),
     state: jsonb("state").notNull().default(sql`'{}'::jsonb`),
     sentAt: timestamp("sent_at"),
@@ -156,6 +159,8 @@ export const surveyInvitations = pgTable(
     index("survey_invitations_status_idx").on(table.status),
     index("survey_invitations_dispatch_idx").on(table.status, table.expiresAt),
     index("survey_invitations_reminder_idx").on(table.status, table.sentAt, table.reminderSentAt),
+    // Task #871 — raske aggregat-spørringer per produkt/SKU.
+    index("survey_invitations_product_idx").on(table.productId),
   ],
 );
 export const insertSurveyInvitationSchema = createInsertSchema(surveyInvitations).omit({

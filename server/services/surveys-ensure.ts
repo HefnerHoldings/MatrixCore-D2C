@@ -79,6 +79,9 @@ export async function ensureSurveyTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE survey_invitations ADD COLUMN IF NOT EXISTS message_id TEXT`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_message_idx ON survey_invitations (message_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_variant_idx ON survey_invitations (survey_id, subject_variant_key)`);
+      // Task #871 — knytt invitasjon til produkt for per-SKU-aggregat.
+      await db.execute(sql`ALTER TABLE survey_invitations ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_product_idx ON survey_invitations (product_id)`);
 
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS survey_responses (

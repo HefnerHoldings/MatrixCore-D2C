@@ -103,8 +103,10 @@ const invitationsBody = z.object({
     email: z.string().email().max(200).optional(),
     phone: z.string().min(4).max(32).optional(),
     customerId: z.string().max(80).optional(),
+    productId: z.string().max(80).optional(),
   })).min(1).max(500),
   expiresInDays: z.number().int().min(1).max(60).default(14),
+  productId: z.string().max(80).optional(),
 });
 
 export function registerAdminSurveysRoutes(app: Express): void {
@@ -269,6 +271,7 @@ export function registerAdminSurveysRoutes(app: Express): void {
           customerEmail: r.email ?? null,
           customerPhone: r.phone ?? null,
           customerId: r.customerId ?? null,
+          productId: r.productId ?? body.productId ?? null,
           status: "pending",
           subjectVariantKey: variant.key,
           expiresAt,
