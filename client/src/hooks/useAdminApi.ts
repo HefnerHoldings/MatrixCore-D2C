@@ -1663,6 +1663,9 @@ export interface SiteSettings {
   seoDefaultKeywords: string | null;
   seoOgImage: string | null;
   orgNumber: string | null;
+  envProdHost: string | null;
+  envStagingHost: string | null;
+  envDevHost: string | null;
 }
 
 export function useSiteSettings() {
@@ -1683,6 +1686,7 @@ export function useUpdateSiteSettingsMutation() {
       qc.invalidateQueries({ queryKey: ["/api/admin/site-settings"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/org-settings"] });
       qc.invalidateQueries({ queryKey: ["/api/site-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/environments"] });
     },
   });
 }
