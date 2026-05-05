@@ -127,6 +127,7 @@ import {
   getTryOnSessionView,
   TryOnError,
 } from "../services/try-on-service";
+import { applyOrderAddLineEffects } from "../services/order-add-line-effects";
 
 // Task #570 — Test-hook: integrasjonstester må kunne fange den oversatte
 // legacy-shape-body-en som v1-handlerne sender til de uthevede handler-
@@ -1436,7 +1437,8 @@ export function registerStorefrontV1Routes(app: Express): void {
       // konvensjon som checkout-pipelinen bruker). Vi runder fra øre
       // til nærmeste hele krone for å bevare totalsum-konsistens.
       const unitPriceWhole = Math.round(unitPriceMinor / 100);
-      await storage.createOrderItems([{
+      const previousTotal = Number(order.orderValue ?? 0);
+      const [addedItem] = await storage.createOrderItems([{
         orderId: order.id,
         productId: product.id,
         productName: product.name,
@@ -1460,6 +1462,26 @@ export function registerStorefrontV1Routes(app: Express): void {
         .where(eq(ordersTable.id, order.id));
 
       const refreshed = await storage.getOrderById(order.id);
+
+      // Task #1129 — propagér endringen ut til audit-log, regnskaps-/
+      // 3PL-konnektorer og en e-post-bekreftelse til kunden. Gjøres
+      // best-effort etter at ordren er konsistent oppdatert i DB-en
+      // slik at en feil i e-post eller connector-signal aldri velter
+      // selve add-line-responsen.
+      if (addedItem) {
+        const ipAddress =
+          (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
+          ?? req.socket?.remoteAddress
+          ?? null;
+        await applyOrderAddLineEffects({
+          order: refreshed ?? order,
+          addedItem,
+          previousTotal,
+          newTotal: newTotalWhole,
+          ipAddress,
+        });
+      }
+
       const data = await buildOrderConfirmationPayload(refreshed ?? order);
       ok(res, orderConfirmationResponse, data);
     } catch (err) {

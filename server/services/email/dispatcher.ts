@@ -50,6 +50,9 @@ export const DEFAULT_ENGINE_POLICIES: Record<string, "always" | "never" | "if_wo
   shipment_out_for_delivery: "always",
   shipment_delivered: "always",
   withdrawal_returned_at_warehouse: "always",
+  // Task #1129 — kunden la til en linje på Takk-siden etter at ordren
+  // var opprettet. Woo har ingen tilsvarende trigger, så vi sender alltid.
+  order_addition: "always",
 };
 
 export interface EmailAttachment {

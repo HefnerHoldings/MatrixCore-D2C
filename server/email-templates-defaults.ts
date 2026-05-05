@@ -1010,6 +1010,45 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
+// Task #1129 — bekreftelse til kunden når de legger en linje til på en
+// allerede eksisterende ordre via Takk-sidens "Vil du ha mer?"-blokk.
+// Vi viser den nye linjen, gammel og ny totalsum, og minner om at
+// ordren fortsatt sendes som én pakke (ingen ekstra fraktgebyr).
+DEFAULT_TEMPLATES.push({
+  type: "order_addition",
+  name: "Vare lagt til ordren",
+  subject: "Vi har lagt {{addedProductName}} til ordre #{{orderNumber}}",
+  variables: [
+    "firstName",
+    "orderNumber",
+    "addedProductName",
+    "addedQuantity",
+    "addedLineTotalFormatted",
+    "previousTotalFormatted",
+    "newTotalFormatted",
+    "supportEmail",
+    "minSideUrl",
+  ],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har lagt en ny vare til ordre <strong>#{{orderNumber}}</strong>. Den blir sendt sammen med resten av bestillingen — du betaler ikke ekstra frakt.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:18px 22px;margin-bottom:16px">
+    <p style="margin:0 0 4px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Ny linje</p>
+    <p style="margin:0 0 6px;color:#1C1C1C;font-size:15px;font-family:Georgia,serif">{{addedQuantity}} × {{addedProductName}}</p>
+    <p style="margin:0;color:#666;font-size:13px">Sum for tilleggslinjen: <strong style="color:#1C1C1C">{{addedLineTotalFormatted}}</strong></p>
+  </div>
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fff;border:1px solid #e8e4de;border-radius:8px;margin-bottom:16px">
+    <tr><td style="padding:12px 22px;color:#666;font-size:13px">Tidligere total</td><td style="padding:12px 22px;text-align:right;color:#666;font-size:13px;text-decoration:line-through">{{previousTotalFormatted}}</td></tr>
+    <tr><td style="padding:12px 22px;color:#1C1C1C;font-size:14px;font-weight:600;border-top:1px solid #e8e4de">Ny total</td><td style="padding:12px 22px;text-align:right;color:#C9A432;font-size:16px;font-weight:600;border-top:1px solid #e8e4de">{{newTotalFormatted}}</td></tr>
+  </table>
+  <div style="background:#1C1C1C;border-radius:8px;padding:16px 22px;text-align:center">
+    <p style="color:#aaa;margin:0;font-size:12px">Spørsmål? <a href="mailto:{{supportEmail}}" style="color:#D4AF37;text-decoration:none">{{supportEmail}}</a> · <a href="{{minSideUrl}}" style="color:#D4AF37;text-decoration:none">Min side</a></p>
+  </div>
+</div>`),
+});
+
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
   return DEFAULT_TEMPLATES.find(t => t.type === type);
 }
@@ -1056,4 +1095,5 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   shipment_out_for_delivery: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   shipment_delivered: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "Royal Tan Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
 };
