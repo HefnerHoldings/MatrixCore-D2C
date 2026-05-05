@@ -12,13 +12,16 @@ import { strict as assert } from "node:assert";
 import {
   computePromptNovelty,
   computeArticleNovelty,
+  persistArticleNovelty,
+  getArticleNoveltyReport,
+  getBlueprintNoveltyReport,
   buildBlueprintPromptText,
   extractIntro,
   extractConclusion,
   __setNoveltyTestOverrides,
   __resetNoveltyTestOverrides,
 } from "./novelty-engine";
-import type { ArticleBlueprint } from "@shared/schema";
+import type { ArticleBlueprint, NoveltyReport } from "@shared/schema";
 
 // Typesikret fabrikk: returnerer en gyldig ArticleBlueprint-instans for
 // tester. Mange kolonner er ikke relevante for `buildBlueprintPromptText`,
@@ -323,6 +326,163 @@ test("buildBlueprintPromptText skips null/empty fields cleanly", () => {
   assert.match(text, /Hovedord: bare ord/);
   assert.ok(!/Målgruppe/.test(text), "skal ikke nevne målgruppe når null");
   assert.ok(!/Disposisjon/.test(text), "skal ikke nevne disposisjon når outline er null");
+});
+
+// ---------------------------------------------------------------------------
+// persistArticleNovelty — Task #648
+//
+// Vi mocker insert/update via override-sømmen og verifiserer at:
+//   - alle 3 embeddings (full + intro + conclusion) skrives når de finnes
+//   - kun de som faktisk ble generert blir innskrevet (null-felter hoppes over)
+//   - rapporten lagres i sin helhet på `articles.noveltyReport`
+// ---------------------------------------------------------------------------
+
+function makeReport(): NoveltyReport {
+  return {
+    score: 0.42,
+    status: "green",
+    thresholds: { red: 0.82, yellow: 0.75 },
+    scope: "article",
+    nearestNeighbors: [],
+    suggestion: null,
+    segments: {
+      intro: { score: 0.1, status: "green" },
+      conclusion: { score: 0.2, status: "green" },
+    },
+    computedAt: "2026-05-05T00:00:00.000Z",
+  };
+}
+
+test("persistArticleNovelty writes 3 embeddings (full + intro + conclusion) when all present", async (t) => {
+  const inserts: Array<{ articleId: string; kind: string; sourceText: string; embedding: number[] }> = [];
+  let updated: { articleId: string; report: NoveltyReport } | null = null;
+  __setNoveltyTestOverrides({
+    persistArticleEmbedding: async (args) => { inserts.push(args); },
+    persistArticleNoveltyReport: async (args) => { updated = args; },
+  });
+  t.after(__resetNoveltyTestOverrides);
+
+  const report = makeReport();
+  await persistArticleNovelty(
+    "art_self",
+    {
+      report,
+      embeddings: { full: [0.1, 0.2], intro: [0.3, 0.4], conclusion: [0.5, 0.6] },
+    },
+    ARTICLE_HTML,
+    "Min artikkel",
+  );
+
+  assert.equal(inserts.length, 3, "skal kalle insert tre ganger");
+  const kinds = inserts.map((i) => i.kind).sort();
+  assert.deepEqual(kinds, ["conclusion", "full", "intro"]);
+  for (const ins of inserts) {
+    assert.equal(ins.articleId, "art_self");
+    assert.ok(ins.sourceText.length > 0, `kind=${ins.kind} skal ha sourceText`);
+    assert.ok(Array.isArray(ins.embedding) && ins.embedding.length > 0);
+  }
+  // Full bruker title + plain content (max 8000), intro/conclusion bruker
+  // henholdsvis første og siste 800 tegn av plain-tekst.
+  const full = inserts.find((i) => i.kind === "full")!;
+  assert.ok(full.sourceText.startsWith("Min artikkel."));
+  assert.ok(updated, "skal oppdatere noveltyReport");
+  assert.equal(updated!.articleId, "art_self");
+  assert.deepEqual(updated!.report, report, "rapport skal lagres uendret");
+});
+
+test("persistArticleNovelty only inserts embeddings that were generated", async (t) => {
+  const inserts: Array<{ kind: string }> = [];
+  let updated = false;
+  __setNoveltyTestOverrides({
+    persistArticleEmbedding: async (args) => { inserts.push({ kind: args.kind }); },
+    persistArticleNoveltyReport: async () => { updated = true; },
+  });
+  t.after(__resetNoveltyTestOverrides);
+
+  await persistArticleNovelty(
+    "art_self",
+    {
+      report: makeReport(),
+      embeddings: { full: [0.1, 0.2], intro: null, conclusion: null },
+    },
+    ARTICLE_HTML,
+    "Min artikkel",
+  );
+
+  assert.equal(inserts.length, 1, "kun full-embedding skal insertes");
+  assert.equal(inserts[0]!.kind, "full");
+  assert.ok(updated, "rapport skal fortsatt lagres");
+});
+
+test("persistArticleNovelty stores the full report object on articles.noveltyReport", async (t) => {
+  let captured: NoveltyReport | null = null;
+  __setNoveltyTestOverrides({
+    persistArticleEmbedding: async () => {/* no-op */},
+    persistArticleNoveltyReport: async ({ report }) => { captured = report; },
+  });
+  t.after(__resetNoveltyTestOverrides);
+
+  const report = makeReport();
+  await persistArticleNovelty(
+    "art_self",
+    { report, embeddings: { full: [0.1], intro: null, conclusion: null } },
+    ARTICLE_HTML,
+    "Min artikkel",
+  );
+
+  assert.deepEqual(captured, report);
+});
+
+// ---------------------------------------------------------------------------
+// getArticleNoveltyReport / getBlueprintNoveltyReport — Task #648
+// ---------------------------------------------------------------------------
+
+test("getArticleNoveltyReport returns null when row is missing", async (t) => {
+  __setNoveltyTestOverrides({
+    loadArticleNoveltyReport: async (_id) => null,
+  });
+  t.after(__resetNoveltyTestOverrides);
+
+  const r = await getArticleNoveltyReport("missing");
+  assert.equal(r, null);
+});
+
+test("getArticleNoveltyReport returns the stored report unchanged", async (t) => {
+  const report = makeReport();
+  __setNoveltyTestOverrides({
+    loadArticleNoveltyReport: async (id) => {
+      assert.equal(id, "art_self");
+      return report;
+    },
+  });
+  t.after(__resetNoveltyTestOverrides);
+
+  const r = await getArticleNoveltyReport("art_self");
+  assert.deepEqual(r, report);
+});
+
+test("getBlueprintNoveltyReport returns null when row is missing", async (t) => {
+  __setNoveltyTestOverrides({
+    loadBlueprintNoveltyReport: async () => null,
+  });
+  t.after(__resetNoveltyTestOverrides);
+
+  const r = await getBlueprintNoveltyReport("missing");
+  assert.equal(r, null);
+});
+
+test("getBlueprintNoveltyReport returns the stored report unchanged", async (t) => {
+  const report = makeReport();
+  __setNoveltyTestOverrides({
+    loadBlueprintNoveltyReport: async (id) => {
+      assert.equal(id, "bp_self");
+      return report;
+    },
+  });
+  t.after(__resetNoveltyTestOverrides);
+
+  const r = await getBlueprintNoveltyReport("bp_self");
+  assert.deepEqual(r, report);
 });
 
 test("extractIntro/extractConclusion strip tags and bound to ~800 chars", () => {

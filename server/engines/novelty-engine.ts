@@ -51,6 +51,17 @@ export interface NoveltyTestOverrides {
     articleIds: string[],
   ) => Promise<Map<string, { title: string; slug: string | null }>>;
   loadThresholds?: () => Promise<{ prompt: number; article: number }>;
+  persistArticleEmbedding?: (args: {
+    articleId: string;
+    kind: "full" | "intro" | "conclusion";
+    sourceText: string;
+    embedding: number[];
+  }) => Promise<void>;
+  persistArticleNoveltyReport?: (args: {
+    articleId: string; report: NoveltyReport;
+  }) => Promise<void>;
+  loadArticleNoveltyReport?: (articleId: string) => Promise<NoveltyReport | null>;
+  loadBlueprintNoveltyReport?: (blueprintId: string) => Promise<NoveltyReport | null>;
 }
 
 let __overrides: NoveltyTestOverrides = {};
@@ -368,36 +379,56 @@ export async function persistArticleNovelty(
   const conclusionText = extractConclusion(contentHtml);
   const fullText = `${title}. ${htmlToPlain(contentHtml)}`.slice(0, 8000);
 
+  const persistEmbedding = __overrides.persistArticleEmbedding
+    ?? (async (args) => {
+      await db.insert(articleEmbeddings).values({
+        articleId: args.articleId,
+        kind: args.kind,
+        sourceText: args.sourceText,
+        embedding: args.embedding,
+      });
+    });
+
   const inserts: Array<Promise<unknown>> = [];
   if (result.embeddings.full) {
-    inserts.push(db.insert(articleEmbeddings).values({
+    inserts.push(persistEmbedding({
       articleId, kind: "full", sourceText: fullText, embedding: result.embeddings.full,
     }));
   }
   if (result.embeddings.intro) {
-    inserts.push(db.insert(articleEmbeddings).values({
+    inserts.push(persistEmbedding({
       articleId, kind: "intro", sourceText: introText, embedding: result.embeddings.intro,
     }));
   }
   if (result.embeddings.conclusion) {
-    inserts.push(db.insert(articleEmbeddings).values({
+    inserts.push(persistEmbedding({
       articleId, kind: "conclusion", sourceText: conclusionText, embedding: result.embeddings.conclusion,
     }));
   }
   await Promise.all(inserts);
 
-  await db.update(articles)
-    .set({ noveltyReport: result.report, updatedAt: new Date() })
-    .where(eq(articles.id, articleId));
+  if (__overrides.persistArticleNoveltyReport) {
+    await __overrides.persistArticleNoveltyReport({ articleId, report: result.report });
+  } else {
+    await db.update(articles)
+      .set({ noveltyReport: result.report, updatedAt: new Date() })
+      .where(eq(articles.id, articleId));
+  }
 }
 
 export async function getArticleNoveltyReport(articleId: string): Promise<NoveltyReport | null> {
+  if (__overrides.loadArticleNoveltyReport) {
+    return await __overrides.loadArticleNoveltyReport(articleId);
+  }
   const [a] = await db.select({ noveltyReport: articles.noveltyReport })
     .from(articles).where(eq(articles.id, articleId)).limit(1);
   return (a?.noveltyReport as NoveltyReport | null) ?? null;
 }
 
 export async function getBlueprintNoveltyReport(blueprintId: string): Promise<NoveltyReport | null> {
+  if (__overrides.loadBlueprintNoveltyReport) {
+    return await __overrides.loadBlueprintNoveltyReport(blueprintId);
+  }
   const [b] = await db.select({ noveltyReport: articleBlueprints.noveltyReport })
     .from(articleBlueprints).where(eq(articleBlueprints.id, blueprintId)).limit(1);
   return (b?.noveltyReport as NoveltyReport | null) ?? null;
