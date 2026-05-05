@@ -916,6 +916,41 @@ export function NerveShell({
     retry: false,
   });
   const envHostsData = envHostsQ.data ?? null;
+
+  // Task #944 — Henter ekte build-info fra `/api/admin/build-info` slik at
+  // miljø-velgeren og system-status-footeren viser faktisk app-versjon
+  // (fra package.json) og siste deploy (fra git-commit / build-mtime /
+  // env-overstyring). Mens query-en laster viser UI-et "—" i stedet for
+  // en hardkodet placeholder.
+  type BuildInfoResponse = {
+    version: string;
+    lastDeployAt: string;
+    commitSha: string | null;
+    source: "env" | "git" | "dist-mtime" | "process-start";
+  };
+  const buildInfoQ = useQuery<BuildInfoResponse>({
+    queryKey: ["/api/admin/build-info"],
+    queryFn: async (): Promise<BuildInfoResponse> => {
+      const res = await fetch("/api/admin/build-info", { credentials: "include" });
+      if (!res.ok) throw new Error(`build-info: ${res.status}`);
+      return res.json();
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const buildInfo = buildInfoQ.data ?? null;
+  const buildVersionLabel = buildInfo ? `v${buildInfo.version}` : "—";
+  const buildDeployLabel = useMemo(() => {
+    if (!buildInfo) return "—";
+    const d = new Date(buildInfo.lastDeployAt);
+    if (Number.isNaN(d.getTime())) return "—";
+    const months = ["JAN", "FEB", "MAR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DES"];
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = months[d.getMonth()];
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${dd} ${mm} ${hh}:${mi}`;
+  }, [buildInfo]);
   const onPaletteSelect = useNervePaletteSelect();
 
   // Task #336 — Live sidebar-tellere fra `/api/admin/sidebar-counts`. Polls
@@ -1950,8 +1985,8 @@ export function NerveShell({
                   })}
                 </div>
                 <div className="px-4 py-2.5 border-t border-white/5 text-[10px] font-mono text-zinc-500 tracking-wider flex items-center justify-between">
-                  <span>Sist deploy: 24 APR 18:42</span>
-                  <span className="text-zinc-600">v2.4.1</span>
+                  <span data-testid="text-env-last-deploy">Sist deploy: {buildDeployLabel}</span>
+                  <span className="text-zinc-600" data-testid="text-env-version">{buildVersionLabel}</span>
                 </div>
               </div>
             )}
@@ -2389,7 +2424,7 @@ export function NerveShell({
               </span>
               SYSTEM ONLINE
             </div>
-            <div className="text-zinc-600 font-mono">v2.4.1</div>
+            <div className="text-zinc-600 font-mono" data-testid="text-system-version">{buildVersionLabel}</div>
           </div>
           <div className="mt-2 grid grid-cols-3 gap-1">
             {[78, 92, 64].map((v, i) => (
