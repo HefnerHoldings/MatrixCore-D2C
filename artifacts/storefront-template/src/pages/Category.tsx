@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useRoute } from "wouter";
 import { sdk } from "@/lib/sdk";
+import { CurrencyPill } from "@/components/CurrencyPill";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
 import { useTracking } from "@/hooks/useTracking";
+import { useI18n } from "@/lib/i18n";
 import type { Category as CategoryT, Product } from "@matrixcore/storefront-sdk";
 
 export default function Category() {
@@ -16,6 +18,7 @@ export default function Category() {
   // Stabil track-ref fra useTracking — onClick triggrer ikke duplikat-
   // events ved re-render fordi referansen er memoisert.
   const { track } = useTracking();
+  const { formatPrice, currency, baseCurrency } = useI18n();
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
@@ -36,7 +39,18 @@ export default function Category() {
           <h1>{cat.name}</h1>
           {cat.description && <p>{cat.description}</p>}
         </DesignSlot>
-        <DesignSlot id="category-filters" label="Filter / sortering" hint="Sortering og filter-chips." />
+        <DesignSlot id="category-filters" label="Filter / sortering" hint="Sortering og filter-chips.">
+          {/* Task #919 — la kunden se og bytte visningsvaluta også her,
+              ikke bare i headeren/kassen. Pillen er render-gated på antall
+              støttede valutaer, så fronter med kun én valuta beholder
+              ren filter-rad. */}
+          <div
+            data-testid="category-currency-row"
+            style={{ display: "flex", justifyContent: "flex-end", margin: "0.25rem 0 0.5rem" }}
+          >
+            <CurrencyPill testIdSuffix="category" label="Vis priser i" />
+          </div>
+        </DesignSlot>
         <DesignSlot id="category-grid" label="Produkt-grid" hint="Kategoriens produkter i grid-visning.">
           {products.length > 0 && (
             <ul
@@ -79,8 +93,22 @@ export default function Category() {
                     }}
                   >
                     <strong data-testid={`text-category-product-name-${p.slug}`}>{p.name}</strong>
-                    <div data-testid={`text-category-product-price-${p.slug}`} style={{ fontSize: "0.85em", color: "#475569", marginTop: 4 }}>
-                      {(p.priceMinor / 100).toFixed(2)} {p.currency}
+                    {/* Task #919 — pris vises nå i kundens valgte
+                        visningsvaluta via useI18n().formatPrice. Når
+                        valutaen er en annen enn fronten sin base-valuta
+                        markerer vi kortet med en liten "i {currency}"-
+                        chip slik at kunden får visuell bekreftelse på
+                        at hele grid-en er omregnet. */}
+                    <div data-testid={`text-category-product-price-${p.slug}`} style={{ fontSize: "0.85em", color: "#475569", marginTop: 4, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      <span>{formatPrice(p.priceMinor, p.currency)}</span>
+                      {currency !== baseCurrency && (
+                        <span
+                          data-testid={`badge-category-product-currency-${p.slug}`}
+                          style={{ fontSize: "0.75em", padding: "1px 6px", borderRadius: 999, background: "#f1f5f9", color: "#0f172a" }}
+                        >
+                          {`i ${currency}`}
+                        </span>
+                      )}
                     </div>
                     {/* Task #1051 — Gjenbruker `ProductStars` fra detalj-
                         siden. `product.rating` er null når fronten ikke

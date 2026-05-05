@@ -3,6 +3,7 @@ import { useRoute, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { CurrencyPill } from "@/components/CurrencyPill";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
@@ -126,7 +127,14 @@ export default function Product() {
       <DesignSlot id="product-summary" label="Produkt-sammendrag" hint="Navn, kort beskrivelse, pris og hovedhandling.">
         <h1 data-testid="text-product-name">{product.name}</h1>
         <p data-testid="text-product-description">{product.shortDescription}</p>
-        <p><strong data-testid="text-product-price">{formatPrice(product.priceMinor, product.currency)}</strong></p>
+        <p style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <strong data-testid="text-product-price">{formatPrice(product.priceMinor, product.currency)}</strong>
+          {/* Task #919 — diskret valuta-pille rett ved pris-elementet
+              som åpner samme picker som headeren/kassen. Skjult når
+              fronten kun støtter én valuta (CurrencyPill håndterer
+              gating selv). */}
+          <CurrencyPill testIdSuffix="product" />
+        </p>
 
         {/* Task #622 — stjerne-visning per produkt. Server returnerer
             null når det ikke finnes godkjente anmeldelser; vi skiller
