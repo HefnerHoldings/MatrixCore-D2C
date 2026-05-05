@@ -4259,11 +4259,14 @@ export const adminModulesApi = {
   updateAutomationFlow: (id: string, body: Record<string, unknown>) => patchJson<AutomationFlowRow>(`/api/admin/automation/flows/${id}`, body),
   deleteAutomationFlow: (id: string) => deleteRequest(`/api/admin/automation/flows/${id}`),
   runAutomationFlow: (id: string) => postJson<{ ok: boolean; matchCount?: number; error?: string }>(`/api/admin/automation/flows/${id}/run`, {}),
-  automationRuns: (q: { kind?: string; referenceId?: string; limit?: number } = {}) => {
+  automationRuns: (q: { kind?: string; referenceId?: string; limit?: number; offset?: number; status?: string; since?: string } = {}) => {
     const sp = new URLSearchParams();
     if (q.kind) sp.set("kind", q.kind);
     if (q.referenceId) sp.set("referenceId", q.referenceId);
     if (q.limit) sp.set("limit", String(q.limit));
+    if (q.offset) sp.set("offset", String(q.offset));
+    if (q.status) sp.set("status", q.status);
+    if (q.since) sp.set("since", q.since);
     return fetchJson<{ rows: AutomationRunRow[]; total: number }>(`/api/admin/automation/runs${sp.toString() ? `?${sp}` : ""}`);
   },
 
@@ -4669,7 +4672,7 @@ export function useAutomationFlows(opts: { page?: number; search?: string } = {}
     queryFn: () => adminModulesApi.automationFlows(opts),
   });
 }
-export function useAutomationRuns(opts: { kind?: string; referenceId?: string; limit?: number } = {}) {
+export function useAutomationRuns(opts: { kind?: string; referenceId?: string; limit?: number; offset?: number; status?: string; since?: string } = {}) {
   return useQuery<{ rows: AutomationRunRow[]; total: number }>({
     queryKey: ["/api/admin/automation/runs", opts],
     queryFn: () => adminModulesApi.automationRuns(opts),

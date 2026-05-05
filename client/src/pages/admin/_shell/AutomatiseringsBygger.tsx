@@ -1027,9 +1027,58 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // forsvinner etter 1.8s slik at det ikke maskerer normalt selektert-
   // ring. Ikke samme som `visited` (som er kjøringsspor).
   const [flashId, setFlashId] = useState<string | null>(null);
-  const runsQ = useAutomationRuns({ kind: "automation_flow", referenceId: flow.id, limit: 50 });
-  const flowRuns = runsQ.data?.rows ?? [];
+  // Task #678 — Filter-strip + ekte offset-paginering. Vi henter én side
+  // (50 runs) om gangen og akkumulerer i `accumulatedRuns` lokalt slik
+  // at "Last flere" kan gå forbi server-takets `limit`-cap (200) og
+  // hente vilkårlig dypt bakover i historikken. Filter-bytte og flow-
+  // bytte tømmer akkumulatoren og nullstiller offset.
+  type RunsFilter = "all" | "failed" | "last24h" | "last7d";
+  const [runsFilter, setRunsFilter] = useState<RunsFilter>("all");
+  const [runsPage, setRunsPage] = useState(0); // 0-indeksert side
+  const [accumulatedRuns, setAccumulatedRuns] = useState<AutomationRunRow[]>([]);
+  const PAGE_SIZE = 50;
+  useEffect(() => {
+    setRunsPage(0);
+    setAccumulatedRuns([]);
+  }, [runsFilter, flow.id]);
+  const runsSince = useMemo(() => {
+    if (runsFilter === "last24h") return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    if (runsFilter === "last7d") return new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    return undefined;
+  }, [runsFilter]);
+  const runsStatus = runsFilter === "failed" ? "failed" : undefined;
+  const runsOffset = runsPage * PAGE_SIZE;
+  const runsQ = useAutomationRuns({
+    kind: "automation_flow",
+    referenceId: flow.id,
+    limit: PAGE_SIZE,
+    offset: runsOffset,
+    status: runsStatus,
+    since: runsSince,
+  });
+  // Akkumulér rader når en ny side er hentet. Side 0 erstatter (slik at
+  // refresh() invalidate fortsatt kan oppdatere de nyeste runsene), mens
+  // senere sider appendes med id-dedup for å håndtere overlapp dersom
+  // nye runs skyves inn mellom sidene.
+  const runsRows = runsQ.data?.rows;
+  useEffect(() => {
+    if (!runsRows) return;
+    setAccumulatedRuns((prev) => {
+      if (runsOffset === 0) return runsRows;
+      const seen = new Set(prev.map((r) => r.id));
+      const merged = [...prev];
+      for (const r of runsRows) if (!seen.has(r.id)) merged.push(r);
+      return merged;
+    });
+  }, [runsRows, runsOffset]);
+  const flowRuns = accumulatedRuns;
+  const flowRunsTotal = runsQ.data?.total ?? flowRuns.length;
   const selectedRun = flowRuns.find((r) => r.id === selectedRunId) ?? flowRuns[0] ?? null;
+  const canLoadMoreRuns = flowRuns.length < flowRunsTotal && !runsQ.isFetching;
+  const onLoadMoreRuns = () => {
+    if (!canLoadMoreRuns) return;
+    setRunsPage((p) => p + 1);
+  };
   // Task #671 — Zoom/pan i flow-canvas. Vi transformer en indre "world"-
   // div via translate+scale slik at SVG-edges, noder og rutenettet beveger
   // seg sammen. Pan: hold mellomromstast + drag eller middle-mouse-knapp.
@@ -2709,7 +2758,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
       {tab === "runs" && (
         <FlowRunsPanel
           runs={flowRuns}
+          total={flowRunsTotal}
           loading={runsQ.isLoading}
+          fetching={runsQ.isFetching}
           isError={runsQ.isError}
           errorMessage={runsQ.error instanceof Error ? runsQ.error.message : null}
           selectedRun={selectedRun}
@@ -2717,6 +2768,10 @@ function FlowEditor({ flow, onClose, onSaved }: {
           onSelectRun={selectRun}
           nodes={nodes}
           onJumpToNode={jumpToNode}
+          filter={runsFilter}
+          onFilterChange={setRunsFilter}
+          canLoadMore={canLoadMoreRuns}
+          onLoadMore={onLoadMoreRuns}
         />
       )}
     </div>
@@ -2730,11 +2785,13 @@ function FlowEditor({ flow, onClose, onSaved }: {
 // "Hopp til node" sender admin tilbake til canvas + scroller + flasher
 // noden — slik at debugging av en send_email-feil tar 2 klikk.
 function FlowRunsPanel({
-  runs, loading, isError, errorMessage, selectedRun, selectedRunId,
-  onSelectRun, nodes, onJumpToNode,
+  runs, total, loading, fetching, isError, errorMessage, selectedRun, selectedRunId,
+  onSelectRun, nodes, onJumpToNode, filter, onFilterChange, canLoadMore, onLoadMore,
 }: {
   runs: AutomationRunRow[];
+  total: number;
   loading: boolean;
+  fetching: boolean;
   isError: boolean;
   errorMessage: string | null;
   selectedRun: AutomationRunRow | null;
@@ -2742,14 +2799,48 @@ function FlowRunsPanel({
   onSelectRun: (r: AutomationRunRow) => void;
   nodes: CanvasNode[];
   onJumpToNode: (id: string) => void;
+  filter: "all" | "failed" | "last24h" | "last7d";
+  onFilterChange: (f: "all" | "failed" | "last24h" | "last7d") => void;
+  canLoadMore: boolean;
+  onLoadMore: () => void;
 }) {
+  // Task #678 — Filter-strip + "Last flere"-paginering. Filter-knappene
+  // setter `status` / `since` på query-en og resetter siden til 1 i
+  // parent. "Last flere" øker akkumulert limit med 50 inntil rows.length
+  // når totalen som endepunktet rapporterer.
+  const filterOptions: Array<{ key: typeof filter; label: string }> = [
+    { key: "all", label: "Alle" },
+    { key: "failed", label: "Bare feilede" },
+    { key: "last24h", label: "Siste 24 t" },
+    { key: "last7d", label: "Siste 7 dager" },
+  ];
   return (
     <div className="flex-1 grid grid-cols-12 gap-0 min-h-0" data-testid="panel-flow-runs-tab">
       {/* Liste */}
       <aside className="col-span-4 bg-white border-r border-slate-200 overflow-y-auto" data-testid="panel-flow-runs-list">
         <div className="px-4 py-3 border-b border-slate-100">
           <div className="text-[10px] tracking-wider uppercase text-slate-500">Kjørings-historikk</div>
-          <div className="text-[12px] text-slate-700 mt-0.5">Siste {runs.length} kjøringer for denne flow-en</div>
+          <div className="text-[12px] text-slate-700 mt-0.5" data-testid="text-flow-runs-summary">
+            Viser {runs.length} av {total} kjøringer
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1" data-testid="strip-flow-runs-filter">
+            {filterOptions.map((opt) => {
+              const active = filter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  onClick={() => onFilterChange(opt.key)}
+                  className={`text-[11px] rounded-full px-2.5 py-1 border ${active
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}
+                  data-testid={`btn-flow-runs-filter-${opt.key}`}
+                  aria-pressed={active}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
         {loading && <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-runs-loading">Henter kjørings-logg…</div>}
         {isError && <div className="p-4 text-[12px] text-rose-600" data-testid="state-flow-runs-error">Klarte ikke hente kjørings-logg{errorMessage ? `: ${errorMessage}` : "."}</div>}
@@ -2790,6 +2881,18 @@ function FlowRunsPanel({
               );
             })}
           </ul>
+        )}
+        {!loading && !isError && (canLoadMore || fetching) && (
+          <div className="p-3 border-t border-slate-100">
+            <button
+              onClick={onLoadMore}
+              disabled={!canLoadMore || fetching}
+              className="w-full text-[12px] rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed py-1.5"
+              data-testid="btn-flow-runs-load-more"
+            >
+              {fetching ? "Henter…" : canLoadMore ? `Last flere (${total - runs.length} igjen)` : "Alle lastet"}
+            </button>
+          </div>
         )}
       </aside>
 
