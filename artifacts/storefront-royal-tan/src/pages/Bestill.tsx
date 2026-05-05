@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from "react";
 import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import type { Product, CheckoutSubmitRequest } from "@matrixcore/storefront-sdk";
@@ -354,6 +354,8 @@ export default function Bestill() {
 // thumbnail) over en stripe med thumbnails for hele `product.gallery`.
 // Faller tilbake til `imageUrl` hvis fronten ikke har levert et galleri
 // (gamle admin-data uten `product_images`-rader).
+// Task #929 — Klikk på hovedbildet åpner lightbox med zoom og
+// navigasjon mellom alle bildene i galleriet.
 function ProductGallery({
   product,
   activeIdx,
@@ -368,27 +370,52 @@ function ProductGallery({
     gallery.length === 0 && product.imageUrl
       ? [{ url: product.imageUrl, alt: product.imageAlt ?? null }]
       : gallery;
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const mainBtnRef = useRef<HTMLButtonElement | null>(null);
   if (images.length === 0) return null;
   const safeIdx = Math.min(Math.max(activeIdx, 0), images.length - 1);
   const active = images[safeIdx];
+  const closeLightbox = () => {
+    setLightboxOpen(false);
+    requestAnimationFrame(() => mainBtnRef.current?.focus());
+  };
   return (
     <div
       style={{ marginTop: 12 }}
       data-testid="wrap-product-image"
     >
-      <img
-        src={active.url}
-        alt={active.alt ?? product.name}
-        data-testid={`img-product-${product.slug}`}
+      <button
+        ref={mainBtnRef}
+        type="button"
+        onClick={() => setLightboxOpen(true)}
+        data-testid={`button-open-lightbox-${product.slug}`}
+        aria-label={`Åpne større visning av ${active.alt ?? product.name}`}
         style={{
           display: "block",
+          padding: 0,
+          margin: 0,
+          border: 0,
+          background: "transparent",
           width: "100%",
           maxWidth: 320,
-          height: "auto",
+          cursor: "zoom-in",
           borderRadius: 8,
-          objectFit: "cover",
+          overflow: "hidden",
         }}
-      />
+      >
+        <img
+          src={active.url}
+          alt={active.alt ?? product.name}
+          data-testid={`img-product-${product.slug}`}
+          style={{
+            display: "block",
+            width: "100%",
+            height: "auto",
+            borderRadius: 8,
+            objectFit: "cover",
+          }}
+        />
+      </button>
       {images.length > 1 && (
         <div
           data-testid={`thumbs-product-${product.slug}`}
@@ -433,6 +460,310 @@ function ProductGallery({
               </button>
             );
           })}
+        </div>
+      )}
+      {lightboxOpen && (
+        <ProductLightbox
+          images={images}
+          activeIdx={safeIdx}
+          onSelectIdx={onSelectIdx}
+          onClose={closeLightbox}
+          productName={product.name}
+        />
+      )}
+    </div>
+  );
+}
+
+// Task #929 — Lightbox med tastatur-/sveip-navigasjon, hover-zoom på
+// desktop og pinch-zoom på touch. Fokus-felle holder Tab inne i
+// dialogen, ESC og bakgrunnsklikk lukker.
+function ProductLightbox({
+  images,
+  activeIdx,
+  onSelectIdx,
+  onClose,
+  productName,
+}: {
+  images: { url: string; alt: string | null }[];
+  activeIdx: number;
+  onSelectIdx: (idx: number) => void;
+  onClose: () => void;
+  productName: string;
+}) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const zoomWrapRef = useRef<HTMLDivElement | null>(null);
+  const [hoverZoom, setHoverZoom] = useState(false);
+  const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
+  const [pinchScale, setPinchScale] = useState(1);
+  const pinchStartRef = useRef<{ dist: number; scale: number } | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const total = images.length;
+  const current = images[activeIdx];
+
+  const goPrev = () => onSelectIdx((activeIdx - 1 + total) % total);
+  const goNext = () => onSelectIdx((activeIdx + 1) % total);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === "ArrowLeft" && total > 1) {
+        e.preventDefault();
+        goPrev();
+        return;
+      }
+      if (e.key === "ArrowRight" && total > 1) {
+        e.preventDefault();
+        goNext();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button, [href], [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && activeEl === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && activeEl === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [activeIdx, total, onClose]);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeBtnRef.current?.focus();
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  useEffect(() => {
+    setPinchScale(1);
+    setZoomPos({ x: 50, y: 50 });
+  }, [activeIdx]);
+
+  function onMouseMove(e: ReactMouseEvent<HTMLDivElement>) {
+    if (!zoomWrapRef.current) return;
+    const rect = zoomWrapRef.current.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    setZoomPos({
+      x: Math.max(0, Math.min(100, x)),
+      y: Math.max(0, Math.min(100, y)),
+    });
+  }
+
+  function onTouchStart(e: ReactTouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartRef.current = {
+        dist: Math.hypot(dx, dy),
+        scale: pinchScale,
+      };
+      swipeStartRef.current = null;
+    } else if (e.touches.length === 1) {
+      swipeStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      };
+    }
+  }
+
+  function onTouchMove(e: ReactTouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 2 && pinchStartRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const ratio = dist / pinchStartRef.current.dist;
+      const next = Math.max(1, Math.min(4, pinchStartRef.current.scale * ratio));
+      setPinchScale(next);
+    }
+  }
+
+  function onTouchEnd(e: ReactTouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 0 && pinchStartRef.current) {
+      pinchStartRef.current = null;
+      return;
+    }
+    if (
+      pinchScale === 1 &&
+      swipeStartRef.current &&
+      e.changedTouches.length > 0 &&
+      total > 1
+    ) {
+      const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
+      const dy = e.changedTouches[0].clientY - swipeStartRef.current.y;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+        if (dx < 0) goNext();
+        else goPrev();
+      }
+      swipeStartRef.current = null;
+    }
+  }
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Forstørret visning av ${productName}`}
+      data-testid="lightbox-product"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(20, 14, 8, 0.92)",
+        zIndex: 1000,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <button
+        ref={closeBtnRef}
+        type="button"
+        onClick={onClose}
+        data-testid="button-lightbox-close"
+        aria-label="Lukk forstørret visning"
+        style={{
+          position: "absolute",
+          top: 12,
+          right: 12,
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          border: "1px solid rgba(255,255,255,0.4)",
+          background: "rgba(0,0,0,0.4)",
+          color: "white",
+          fontSize: 20,
+          cursor: "pointer",
+        }}
+      >
+        ×
+      </button>
+      {total > 1 && (
+        <button
+          type="button"
+          onClick={goPrev}
+          data-testid="button-lightbox-prev"
+          aria-label="Forrige bilde"
+          style={{
+            position: "absolute",
+            left: 12,
+            top: "50%",
+            transform: "translateY(-50%)",
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            border: "1px solid rgba(255,255,255,0.4)",
+            background: "rgba(0,0,0,0.4)",
+            color: "white",
+            fontSize: 22,
+            cursor: "pointer",
+          }}
+        >
+          ‹
+        </button>
+      )}
+      <div
+        ref={zoomWrapRef}
+        onMouseEnter={() => setHoverZoom(true)}
+        onMouseLeave={() => setHoverZoom(false)}
+        onMouseMove={onMouseMove}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        data-testid="lightbox-zoom-area"
+        style={{
+          maxWidth: "min(90vw, 1100px)",
+          maxHeight: "85vh",
+          overflow: "hidden",
+          touchAction: "none",
+          cursor: hoverZoom ? "zoom-out" : "zoom-in",
+          background: "#000",
+          borderRadius: 8,
+        }}
+      >
+        <img
+          src={current.url}
+          alt={current.alt ?? productName}
+          data-testid="img-lightbox-active"
+          style={{
+            display: "block",
+            maxWidth: "min(90vw, 1100px)",
+            maxHeight: "85vh",
+            width: "auto",
+            height: "auto",
+            transition: pinchScale === 1 ? "transform 120ms ease-out" : "none",
+            transform: hoverZoom
+              ? `scale(2)`
+              : pinchScale > 1
+                ? `scale(${pinchScale})`
+                : "scale(1)",
+            transformOrigin: hoverZoom
+              ? `${zoomPos.x}% ${zoomPos.y}%`
+              : "center center",
+          }}
+        />
+      </div>
+      {total > 1 && (
+        <button
+          type="button"
+          onClick={goNext}
+          data-testid="button-lightbox-next"
+          aria-label="Neste bilde"
+          style={{
+            position: "absolute",
+            right: 12,
+            top: "50%",
+            transform: "translateY(-50%)",
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            border: "1px solid rgba(255,255,255,0.4)",
+            background: "rgba(0,0,0,0.4)",
+            color: "white",
+            fontSize: 22,
+            cursor: "pointer",
+          }}
+        >
+          ›
+        </button>
+      )}
+      {total > 1 && (
+        <div
+          data-testid="text-lightbox-counter"
+          style={{
+            position: "absolute",
+            bottom: 16,
+            color: "white",
+            fontSize: 13,
+            background: "rgba(0,0,0,0.5)",
+            padding: "4px 10px",
+            borderRadius: 12,
+          }}
+        >
+          {activeIdx + 1} / {total}
         </div>
       )}
     </div>

@@ -474,7 +474,7 @@ export default function Undersokelser() {
             className="text-[12px] rounded-md border border-slate-200 px-2 py-1 bg-white text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-slate-300"
           >
             <option value="alle">Alle produkter</option>
-            {productOptions.map((p) => (
+            {(productOptions ?? []).map((p) => (
               <option key={p.id} value={p.slug} data-testid={`option-product-${p.slug}`}>
                 {p.name} ({p.invitationCount.toLocaleString("no-NO")})
               </option>
@@ -683,7 +683,7 @@ export default function Undersokelser() {
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">AI-sentiment</span>
             <div className="inline-flex flex-wrap rounded-md border border-slate-200 overflow-hidden">
-              {SENTIMENT_FILTERS.map((k) => {
+              {(SENTIMENT_FILTERS ?? []).map((k) => {
                 const isActive = sentimentFilter === k;
                 const count = k === "alle" ? baseComments.length : sentimentCounts[k];
                 const tone = k !== "alle" ? SENTIMENT_TONE[k] : null;
