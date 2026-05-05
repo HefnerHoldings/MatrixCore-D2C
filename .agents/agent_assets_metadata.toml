@@ -77,3 +77,9 @@ id = "ut7JKK5yk5oLnp2ZScb4E"
 uri = "file://docs/strategy/MATRIXCORE-TWILIO-FORRETNINGSPLAN.md"
 type = "text"
 title = "Konsern-forretningsplan: plattformer + merkeportefølje + Twilio"
+
+[[outputs]]
+id = "u-Ft5EdJrsoz_YYm6RjOy"
+uri = "file://docs/strategy/PLATTFORM-BESKRIVELSE.md"
+type = "text"
+title = "Plattformbeskrivelse — konsernets tre stack-er"
