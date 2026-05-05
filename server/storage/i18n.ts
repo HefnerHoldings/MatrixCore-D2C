@@ -214,6 +214,48 @@ export async function deleteI18nString(id: string): Promise<boolean> {
   return (result.rowCount ?? 0) > 0;
 }
 
+// Task #927 — bulk import. Tar inn en liste {locale, key, value} for én
+// scope (frontId eller NULL=global). Tom/whitespace value betyr "slett
+// override" (faller tilbake til DEFAULT). Returnerer counts pr. operasjon.
+export async function bulkApplyI18nStrings(
+  frontId: string | null,
+  entries: Array<{ locale: string; key: string; value: string }>,
+  updatedBy: string | null,
+): Promise<{ upserted: number; deleted: number; skipped: number }> {
+  let upserted = 0;
+  let deleted = 0;
+  let skipped = 0;
+  // Last eksisterende rader for scope én gang så vi kan finne IDer for
+  // sletting uten å spørre per rad.
+  const existing = await listI18nStrings(frontId);
+  const existingByKey = new Map<string, I18nString>();
+  for (const r of existing) existingByKey.set(`${r.locale}|${r.key}`, r);
+
+  for (const entry of entries) {
+    const trimmed = (entry.value ?? "").trim();
+    const compositeKey = `${entry.locale}|${entry.key}`;
+    if (trimmed === "") {
+      const existingRow = existingByKey.get(compositeKey);
+      if (existingRow) {
+        await deleteI18nString(existingRow.id);
+        deleted += 1;
+      } else {
+        skipped += 1;
+      }
+      continue;
+    }
+    await upsertI18nString({
+      frontId,
+      locale: entry.locale,
+      key: entry.key,
+      value: trimmed,
+      updatedBy,
+    });
+    upserted += 1;
+  }
+  return { upserted, deleted, skipped };
+}
+
 // Slå sammen DEFAULT_I18N_STRINGS + global (frontId=NULL) + per-front
 // overrides til én flat map. Brukes av storefront /i18n-endepunktet.
 export async function resolveI18nForFront(

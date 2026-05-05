@@ -112,6 +112,44 @@ export function registerI18nRoutes(app: Express): void {
     res.json(row);
   }));
 
+  // Task #927 — bulk-eksport: alle (locale, key) for valgt scope. Brukes
+  // av admin-UI til CSV-nedlasting og som baseline for diff-preview før
+  // import.
+  app.get("/api/admin/i18n/fronts/:frontId/strings/all", requireAdmin, asyncHandler(async (req, res) => {
+    if (!assertFrontAccess(req, res, req.params.frontId)) return;
+    const useGlobal = req.params.frontId === "global";
+    const rows = await store.listI18nStrings(useGlobal ? null : req.params.frontId);
+    res.json(rows);
+  }));
+
+  // Task #927 — bulk-import. Body: { rows: [{locale, key, value}] }.
+  // Tom value sletter eksisterende override (faller tilbake til DEFAULT).
+  const bulkImportSchema = z.object({
+    rows: z.array(z.object({
+      locale: z.enum(SUPPORTED_LOCALES),
+      key: z.string().min(1).max(200),
+      value: z.string().max(2000),
+    })).max(5000),
+  });
+  app.post("/api/admin/i18n/fronts/:frontId/strings/bulk", requireAdmin, asyncHandler(async (req, res) => {
+    if (!assertFrontAccess(req, res, req.params.frontId)) return;
+    const parsed = bulkImportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const userId = req.session?.userId ?? null;
+    const useGlobal = req.params.frontId === "global";
+    const result = await store.bulkApplyI18nStrings(
+      useGlobal ? null : req.params.frontId,
+      parsed.data.rows,
+      userId,
+    );
+    await logAudit(req, "bulk_import", "i18n_strings", req.params.frontId, {
+      upserted: result.upserted, deleted: result.deleted, skipped: result.skipped,
+    }).catch(() => undefined);
+    res.json(result);
+  }));
+
   app.delete("/api/admin/i18n/strings/:id", requireAdmin, asyncHandler(async (req, res) => {
     // Sjekk eierskap først — IDOR-vern.
     const existing = await store.getI18nStringById(req.params.id);
