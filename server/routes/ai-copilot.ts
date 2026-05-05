@@ -13,6 +13,7 @@ import {
   getPendingSuggestions,
   listEffectivePolicy,
   listWhitelist,
+  previewSuggestion,
   revertSuggestion,
   updatePolicy,
   REVERT_WINDOW_MS,
@@ -147,6 +148,28 @@ export function registerAiCopilotRoutes(app: Express): void {
       const msg = e instanceof Error ? e.message : String(e);
       logger.error("ai-copilot", `execute route failed: ${msg}`);
       res.status(500).json({ error: "Kunne ikke utføre forslaget" });
+    }
+  });
+
+  app.post("/api/admin/ai-copilot/:id/preview", requireAdmin, async (req, res) => {
+    const idParse = idSchema.safeParse(req.params.id);
+    if (!idParse.success) return res.status(400).json({ error: "Ugyldig id" });
+    const bodyParse = executeBodySchema.safeParse(req.body ?? {});
+    if (!bodyParse.success) return res.status(400).json({ error: "Ugyldig body" });
+    try {
+      const result = await previewSuggestion({
+        id: idParse.data,
+        adminRole: roleFor(req),
+        overrides: bodyParse.data?.overrides,
+      });
+      res.json(result);
+    } catch (e) {
+      if (e instanceof CopilotError) {
+        return res.status(statusFromError(e)).json({ error: e.message, code: e.code });
+      }
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error("ai-copilot", `preview route failed: ${msg}`);
+      res.status(500).json({ error: "Kunne ikke forhåndsvise forslaget" });
     }
   });
 

@@ -1465,3 +1465,316 @@ export async function revertSuggestion(opts: {
 export function getHardLimits() {
   return HARD_LIMITS;
 }
+
+// =====================================================================
+// FORHÅNDSVISNING (DRY-RUN)
+// =====================================================================
+// Kjører validerings-spørringene fra hver handler uten å skrive, slik at
+// admin kan se hvor mange rader en justert handling vil påvirke før de
+// trykker "Utfør med endringer". All overrides filtreres på samme måte
+// som i executeSuggestion, så preview ser nøyaktig det samme settet som
+// utføringen ville gjort.
+
+export interface PreviewResult {
+  count: number;
+  examples: string[];
+  warning?: string;
+}
+
+export async function previewSuggestion(opts: {
+  id: string;
+  adminRole: UserRole | null;
+  overrides?: Record<string, unknown>;
+}): Promise<PreviewResult> {
+  const [row] = await db
+    .select()
+    .from(aiActionSuggestions)
+    .where(eq(aiActionSuggestions.id, opts.id))
+    .limit(1);
+  if (!row) throw new CopilotError("Forslaget finnes ikke", "not_found");
+  if (row.status !== "pending") {
+    throw new CopilotError(
+      `Forslaget er '${row.status}', kan ikke forhåndsvises`,
+      "wrong_status",
+    );
+  }
+  const entry = WHITELIST[row.type];
+  if (!entry) {
+    throw new CopilotError(
+      `Handlings-typen '${row.type}' er ikke på copilot-whitelisten`,
+      "not_whitelisted",
+    );
+  }
+  const { allowedRoles, thresholds } = await getEffectivePolicyFor(row.type);
+  assertRoleAllowed(allowedRoles, opts.adminRole);
+
+  const filtered: Record<string, unknown> = {};
+  if (opts.overrides && entry.modifiableFields) {
+    for (const k of entry.modifiableFields) {
+      if (Object.prototype.hasOwnProperty.call(opts.overrides, k)) {
+        filtered[k] = opts.overrides[k];
+      }
+    }
+  }
+  const effectiveContext: Record<string, unknown> = {
+    ...((row.context as Record<string, unknown>) ?? {}),
+    ...filtered,
+  };
+  return runPreview(row.type, effectiveContext, thresholds);
+}
+
+function asStringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
+async function runPreview(
+  type: string,
+  ctx: Record<string, unknown>,
+  thresholds: Record<string, number>,
+): Promise<PreviewResult> {
+  switch (type) {
+    case "setup_restock_alert": {
+      const skus = asStringArray(ctx.skus);
+      if (skus.length === 0) return { count: 0, examples: [], warning: "Ingen SKU-er oppgitt." };
+      const limit = thresholds.lowStockBelow ?? 10;
+      const rows = await db
+        .select({
+          sku: productInventory.sku,
+          name: productInventory.productName,
+          qty: productInventory.stockQuantity,
+        })
+        .from(productInventory)
+        .where(
+          and(
+            inArray(productInventory.sku, skus),
+            eq(productInventory.stockStatus, "instock"),
+            eq(productInventory.manageStock, true),
+            sql`${productInventory.stockQuantity} < ${limit}`,
+          ),
+        );
+      return {
+        count: rows.length,
+        examples: rows.slice(0, 3).map((r) => `${r.name} (${r.qty} stk)`),
+      };
+    }
+    case "pause_low_ctr_campaign": {
+      const campaignId = typeof ctx.campaignId === "string" ? ctx.campaignId : null;
+      if (!campaignId) return { count: 0, examples: [], warning: "Mangler campaignId." };
+      const minSpend = thresholds.minSpendOere ?? 50000;
+      const [c] = await db
+        .select({
+          name: adCampaigns.name,
+          status: adCampaigns.status,
+          spend: adCampaigns.totalSpend,
+          conv: adCampaigns.totalConversions,
+        })
+        .from(adCampaigns)
+        .where(eq(adCampaigns.id, campaignId))
+        .limit(1);
+      if (!c) return { count: 0, examples: [], warning: "Kampanjen finnes ikke lenger." };
+      if (c.status !== "active") {
+        return { count: 0, examples: [], warning: `Kampanje '${c.name}' har status '${c.status}'.` };
+      }
+      if ((c.spend ?? 0) <= minSpend || (c.conv ?? 0) > 0) {
+        return {
+          count: 0,
+          examples: [],
+          warning: `Kampanje '${c.name}' oppfyller ikke lenger pause-kriteriene.`,
+        };
+      }
+      return { count: 1, examples: [c.name] };
+    }
+    case "auto_approve_5star_reviews": {
+      const ids = asStringArray(ctx.reviewIds);
+      if (ids.length === 0) return { count: 0, examples: [], warning: "Ingen anmeldelser oppgitt." };
+      const rows = await db
+        .select({ id: productReviews.id })
+        .from(productReviews)
+        .where(
+          and(
+            inArray(productReviews.id, ids),
+            eq(productReviews.status, "pending"),
+            eq(productReviews.rating, 5),
+            isNull(productReviews.rejectionReason),
+          ),
+        );
+      return { count: rows.length, examples: rows.slice(0, 3).map((r) => r.id) };
+    }
+    case "pause_subscription_proactive": {
+      const id = typeof ctx.subscriptionId === "string" ? ctx.subscriptionId : null;
+      if (!id) return { count: 0, examples: [], warning: "Mangler subscriptionId." };
+      const [s] = await db
+        .select({ id: subscriptions.id, status: subscriptions.status })
+        .from(subscriptions)
+        .where(eq(subscriptions.id, id))
+        .limit(1);
+      if (!s) return { count: 0, examples: [], warning: "Abonnementet finnes ikke." };
+      if (s.status !== "active") {
+        return { count: 0, examples: [], warning: `Abonnementet har status '${s.status}'.` };
+      }
+      return { count: 1, examples: [s.id] };
+    }
+    case "restock_alert_create": {
+      const skus = asStringArray(ctx.skus);
+      if (skus.length === 0) return { count: 0, examples: [], warning: "Ingen SKU-er oppgitt." };
+      const rows = await db
+        .select({ sku: productInventory.sku, name: productInventory.productName })
+        .from(productInventory)
+        .where(
+          and(
+            inArray(productInventory.sku, skus),
+            eq(productInventory.stockStatus, "outofstock"),
+            eq(productInventory.manageStock, true),
+          ),
+        );
+      return { count: rows.length, examples: rows.slice(0, 3).map((r) => r.name) };
+    }
+    case "send_drop_off_discount": {
+      const ids = asStringArray(ctx.dropoutIds);
+      if (ids.length === 0) return { count: 0, examples: [], warning: "Ingen drop-off-profiler oppgitt." };
+      const batchLimit = Math.min(
+        HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+        Math.max(1, Math.floor(thresholds.batchLimit ?? 50)),
+      );
+      let warning: string | undefined;
+      if (ids.length > batchLimit) warning = `Forslaget overstiger grensen (${batchLimit}).`;
+      const rows = await db
+        .select({ id: dropoutProfiles.id })
+        .from(dropoutProfiles)
+        .where(and(inArray(dropoutProfiles.id, ids), eq(dropoutProfiles.converted, false)));
+      return { count: rows.length, examples: rows.slice(0, 3).map((r) => r.id), warning };
+    }
+    case "assign_review_response": {
+      const ids = asStringArray(ctx.reviewIds);
+      if (ids.length === 0) return { count: 0, examples: [], warning: "Ingen anmeldelser oppgitt." };
+      const maxRating = Math.max(1, Math.min(5, Math.floor(thresholds.maxRating ?? 3)));
+      const rows = await db
+        .select({ id: productReviews.id })
+        .from(productReviews)
+        .where(
+          and(
+            inArray(productReviews.id, ids),
+            eq(productReviews.status, "pending"),
+            sql`${productReviews.rating} <= ${maxRating}`,
+            isNull(productReviews.rejectionReason),
+          ),
+        );
+      return { count: rows.length, examples: rows.slice(0, 3).map((r) => r.id) };
+    }
+    case "flag_failed_subscriptions": {
+      const ids = asStringArray(ctx.subscriptionIds);
+      if (ids.length === 0) return { count: 0, examples: [], warning: "Ingen abonnementer oppgitt." };
+      const staleDays = Math.max(1, Math.floor(thresholds.staleDays ?? 7));
+      let warning: string | undefined;
+      if (ids.length > HARD_LIMITS.MAX_EMAIL_RECIPIENTS) {
+        warning = `Forslaget overstiger hard grense på ${HARD_LIMITS.MAX_EMAIL_RECIPIENTS} kunder.`;
+      }
+      const rows = await db
+        .select({ id: subscriptions.id })
+        .from(subscriptions)
+        .where(
+          and(
+            inArray(subscriptions.id, ids),
+            sql`${subscriptions.status} IN ('failed', 'payment-failed')`,
+            sql`${subscriptions.updatedAt} < NOW() - INTERVAL '1 day' * ${staleDays}`,
+          ),
+        );
+      return { count: rows.length, examples: rows.slice(0, 3).map((r) => r.id), warning };
+    }
+    case "send_inkasso_notice": {
+      const ids = asStringArray(ctx.invoiceIds);
+      if (ids.length === 0) return { count: 0, examples: [], warning: "Ingen fakturaer oppgitt." };
+      const batchLimit = Math.min(
+        HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+        Math.max(1, Math.floor(thresholds.batchLimit ?? 25)),
+      );
+      let warning: string | undefined;
+      if (ids.length > batchLimit) warning = `Forslaget overstiger grensen (${batchLimit}).`;
+      const idsList = sql.join(ids.map((i) => sql`${i}`), sql`, `);
+      const result = await db.execute<{ invoice_id: string }>(sql`
+        SELECT DISTINCT r1.invoice_id FROM ${invoiceReminders} r1
+        WHERE r1.invoice_id IN (${idsList})
+          AND r1.kind = 'reminder_1'
+          AND r1.due_by_law_at IS NOT NULL
+          AND r1.due_by_law_at < NOW()
+          AND NOT EXISTS (
+            SELECT 1 FROM ${invoiceReminders} r2
+            WHERE r2.invoice_id = r1.invoice_id
+              AND r2.kind IN ('inkasso_notice', 'handoff')
+          )
+      `);
+      return {
+        count: result.rows.length,
+        examples: result.rows.slice(0, 3).map((r) => r.invoice_id),
+        warning,
+      };
+    }
+    case "reactivate_cancelled_subscription": {
+      const ids = asStringArray(ctx.subscriptionIds);
+      if (ids.length === 0) return { count: 0, examples: [], warning: "Ingen abonnementer oppgitt." };
+      const batchLimit = Math.min(
+        HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+        Math.max(1, Math.floor(thresholds.batchLimit ?? 50)),
+      );
+      let warning: string | undefined;
+      if (ids.length > batchLimit) warning = `Forslaget overstiger grensen (${batchLimit}).`;
+      const lookback = Math.max(1, Math.floor(thresholds.lookbackDays ?? 30));
+      const rows = await db
+        .select({ id: subscriptions.id })
+        .from(subscriptions)
+        .where(
+          and(
+            inArray(subscriptions.id, ids),
+            sql`${subscriptions.status} IN ('cancelled', 'canceled')`,
+            sql`${subscriptions.cancelledDate} > NOW() - INTERVAL '1 day' * ${lookback}`,
+            sql`NOT EXISTS (
+              SELECT 1 FROM ${communicationLogs} cl
+              WHERE cl.related_entity_type = 'subscription'
+                AND cl.related_entity_id = ${subscriptions.id}
+                AND cl.type = 'subscription_winback'
+                AND cl.status IN ('queued', 'sent', 'bouncing', 'failed')
+            )`,
+          ),
+        );
+      return { count: rows.length, examples: rows.slice(0, 3).map((r) => r.id), warning };
+    }
+    case "auto_assign_review": {
+      return {
+        count: 0,
+        examples: [],
+        warning: "Auto-tildeling utføres av scheduleren og kan ikke forhåndsvises manuelt.",
+      };
+    }
+    case "flag_articles_for_translation": {
+      const ids = asStringArray(ctx.articleIds);
+      if (ids.length === 0) return { count: 0, examples: [], warning: "Ingen artikler oppgitt." };
+      const batchLimit = Math.max(1, Math.floor(thresholds.batchLimit ?? 50));
+      let warning: string | undefined;
+      if (ids.length > batchLimit) warning = `Forslaget overstiger grensen (${batchLimit}).`;
+      const rows = await db
+        .select({ id: articles.id, title: articles.title })
+        .from(articles)
+        .where(
+          and(
+            inArray(articles.id, ids),
+            eq(articles.status, "published"),
+            isNull(articles.deletedAt),
+            sql`(${articles.metaTitle} IS NULL OR ${articles.metaTitle} = ''
+                 OR ${articles.metaDescription} IS NULL OR ${articles.metaDescription} = '')`,
+            isNull(articles.reviewStatus),
+          ),
+        );
+      return {
+        count: rows.length,
+        examples: rows.slice(0, 3).map((r) => `"${r.title}"`),
+        warning,
+      };
+    }
+    default:
+      return {
+        count: 0,
+        examples: [],
+        warning: "Forhåndsvisning er ikke støttet for denne handlings-typen.",
+      };
+  }
+}

@@ -51,6 +51,12 @@ interface RecentExecution {
   title: string;
 }
 
+interface PreviewResult {
+  count: number;
+  examples: string[];
+  warning?: string;
+}
+
 export function AiCopilotWidget() {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -60,6 +66,9 @@ export function AiCopilotWidget() {
   const [editFields, setEditFields] = useState<EditField[]>([]);
   const [editValues, setEditValues] = useState<Record<string, string>>({});
   const [editError, setEditError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
 
   const q = useQuery<SuggestionsResponse>({
     queryKey: ["/api/admin/ai-copilot/suggestions"],
@@ -101,6 +110,8 @@ export function AiCopilotWidget() {
       toast({ title: "Handling utført", description: data.message });
       setEditingId(null);
       setEditError(null);
+      setPreview(null);
+      setPreviewError(null);
       qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/suggestions"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/audit-logs"] });
     },
@@ -156,9 +167,17 @@ export function AiCopilotWidget() {
     setBusyId(id);
     dismissMutation.mutate(id);
   };
+  const closeEditor = () => {
+    setEditingId(null);
+    setEditError(null);
+    setPreview(null);
+    setPreviewError(null);
+  };
   const openEditor = (s: AiActionSuggestion) => {
     setEditingId(s.id);
     setEditError(null);
+    setPreview(null);
+    setPreviewError(null);
     const wl = whitelistQ.data?.whitelist.find((w) => w.type === s.type);
     const fieldNames = wl?.modifiableFields ?? [];
     const fields: EditField[] = [];
@@ -195,8 +214,7 @@ export function AiCopilotWidget() {
     setEditFields(fields);
     setEditValues(values);
   };
-  const submitEdit = () => {
-    if (!editingId) return;
+  const buildOverrides = (): Record<string, unknown> | { error: string } => {
     const overrides: Record<string, unknown> = {};
     for (const f of editFields) {
       const raw = (editValues[f.name] ?? "").trim();
@@ -204,8 +222,7 @@ export function AiCopilotWidget() {
       if (f.kind === "number") {
         const n = Number(raw);
         if (!Number.isFinite(n)) {
-          setEditError(`'${f.name}' må være et tall.`);
-          return;
+          return { error: `'${f.name}' må være et tall.` };
         }
         overrides[f.name] = n;
       } else if (f.kind === "string-array") {
@@ -217,8 +234,41 @@ export function AiCopilotWidget() {
         overrides[f.name] = raw;
       }
     }
+    return overrides;
+  };
+  const submitEdit = () => {
+    if (!editingId) return;
+    const built = buildOverrides();
+    if ("error" in built) {
+      setEditError(built.error);
+      return;
+    }
     setEditError(null);
-    handleExecute(editingId, overrides);
+    handleExecute(editingId, built);
+  };
+  const runPreview = async () => {
+    if (!editingId) return;
+    const built = buildOverrides();
+    if ("error" in built) {
+      setEditError(built.error);
+      return;
+    }
+    setEditError(null);
+    setPreviewError(null);
+    setPreview(null);
+    setPreviewing(true);
+    try {
+      const res = await apiRequest("POST", `/api/admin/ai-copilot/${editingId}/preview`, {
+        overrides: built,
+      });
+      const data = (await res.json()) as PreviewResult;
+      setPreview(data);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setPreviewError(msg);
+    } finally {
+      setPreviewing(false);
+    }
   };
 
   const suggestions = q.data?.suggestions ?? [];
@@ -401,7 +451,7 @@ export function AiCopilotWidget() {
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 grid place-items-center p-4"
           data-testid="modal-edit-suggestion"
-          onClick={() => setEditingId(null)}
+          onClick={closeEditor}
         >
           <div
             className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-lg w-full p-5"
@@ -461,14 +511,55 @@ export function AiCopilotWidget() {
                 {editError}
               </div>
             )}
+            {(preview || previewError || previewing) && (
+              <div
+                className={`mt-3 rounded-md border px-3 py-2 text-[12px] ${
+                  previewError
+                    ? "border-rose-200 bg-rose-50 text-rose-800"
+                    : preview && preview.count === 0
+                      ? "border-amber-200 bg-amber-50 text-amber-900"
+                      : "border-violet-200 bg-violet-50 text-violet-900"
+                }`}
+                data-testid="text-preview-result"
+              >
+                {previewing && <span>Beregner …</span>}
+                {!previewing && previewError && <span>Forhåndsvisning feilet: {previewError}</span>}
+                {!previewing && preview && (
+                  <div>
+                    <div className="font-medium" data-testid="text-preview-count">
+                      {preview.count === 0
+                        ? "Vil ikke påvirke noen rader"
+                        : `Vil påvirke ${preview.count} ${preview.count === 1 ? "rad" : "rader"}`}
+                    </div>
+                    {preview.warning && (
+                      <div className="mt-0.5">{preview.warning}</div>
+                    )}
+                    {preview.examples.length > 0 && (
+                      <div className="mt-0.5 text-[11px] opacity-80">
+                        Eksempler: {preview.examples.join(", ")}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex justify-end gap-2 mt-3">
               <button
                 type="button"
-                onClick={() => setEditingId(null)}
+                onClick={closeEditor}
                 className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-1.5"
                 data-testid="btn-edit-cancel"
               >
                 Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={runPreview}
+                disabled={previewing || busyId !== null}
+                className="text-[12px] border border-violet-300 text-violet-700 hover:bg-violet-50 rounded-md px-3 py-1.5 disabled:opacity-50"
+                data-testid="btn-edit-preview"
+              >
+                {previewing ? "Beregner …" : "Forhåndsvis"}
               </button>
               <button
                 type="button"
