@@ -19,6 +19,15 @@ interface TrackingEnvVar {
   present: boolean;
 }
 
+interface TrackingTestHistoryItem {
+  id: string;
+  ok: boolean;
+  message: string;
+  latencyMs: number | null;
+  userLabel: string | null;
+  createdAt: string;
+}
+
 interface TrackingIntegration {
   slug: string;
   name: string;
@@ -29,6 +38,7 @@ interface TrackingIntegration {
   envVars: TrackingEnvVar[];
   manageUrl?: string;
   setupDocsUrl: string;
+  recentTests: TrackingTestHistoryItem[];
 }
 
 interface TrackingResponse {
@@ -54,6 +64,23 @@ function statusLabel(status: TrackingStatus): string {
   if (status === "on") return "● på";
   if (status === "error") return "! feil";
   return "○ av";
+}
+
+// Formater "x sek/min/t/d siden" for historikk-linja. Holder UI-en
+// kompakt og gir en intuitiv følelse av nylighet.
+function formatRelative(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return iso;
+  const diff = Date.now() - then;
+  if (diff < 0) return "akkurat nå";
+  const sec = Math.round(diff / 1000);
+  if (sec < 60) return `${sec} sek siden`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} min siden`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${hr} t siden`;
+  const days = Math.round(hr / 24);
+  return `${days} d siden`;
 }
 
 // Replit Secrets ligger som workspace-tool — vi kan ikke dyp-lenke til
@@ -394,6 +421,52 @@ export function TrackingVeiviser() {
                           </span>
                           {test.message}
                         </p>
+                      )}
+
+                      {it.recentTests.length > 0 && (
+                        <div
+                          className="mt-3 border border-slate-200 bg-slate-50/60 px-3 py-2"
+                          data-testid={`test-history-${it.slug}`}
+                        >
+                          <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">
+                            Siste {it.recentTests.length} testkjøringer
+                          </p>
+                          <ul className="space-y-1">
+                            {it.recentTests.map((h) => (
+                              <li
+                                key={h.id}
+                                className="text-[11px] text-slate-700 flex items-start gap-2"
+                                data-testid={`test-history-item-${it.slug}-${h.id}`}
+                                title={new Date(h.createdAt).toLocaleString("nb-NO")}
+                              >
+                                <span
+                                  className={`shrink-0 font-mono ${
+                                    h.ok ? "text-emerald-700" : "text-rose-700"
+                                  }`}
+                                  aria-label={h.ok ? "ok" : "feilet"}
+                                >
+                                  {h.ok ? "✓" : "✕"}
+                                </span>
+                                <span className="text-slate-500 shrink-0 tabular-nums">
+                                  {formatRelative(h.createdAt)}
+                                </span>
+                                {h.userLabel && (
+                                  <span className="text-slate-500 shrink-0">
+                                    av {h.userLabel}
+                                  </span>
+                                )}
+                                <span className="text-slate-700 truncate" title={h.message}>
+                                  — {h.message}
+                                </span>
+                                {typeof h.latencyMs === "number" && (
+                                  <span className="text-slate-400 shrink-0 tabular-nums ml-auto">
+                                    {h.latencyMs} ms
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       )}
                     </div>
                   );

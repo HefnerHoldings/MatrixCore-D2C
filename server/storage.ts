@@ -7,6 +7,7 @@ import * as marketing from "./storage/marketing";
 import * as system from "./storage/system";
 import * as frontsModule from "./storage/fronts";
 import * as storefront from "./storage/storefront";
+import * as trackingTestResultsStore from "./storage/tracking-test-results";
 import { statsCache, CACHE_KEYS } from "./cache";
 
 export class DatabaseStorage implements IStorage {
@@ -469,6 +470,10 @@ export class DatabaseStorage implements IStorage {
   deleteProductImage = storefront.deleteProductImage;
   // Task #898 — drag-and-drop reorder av produktbilder.
   reorderProductImages = storefront.reorderProductImages;
+  // Task #712 — historikk for «Test nå» i tracking-veiviseren.
+  recordTrackingTestResult = trackingTestResultsStore.recordTrackingTestResult;
+  getRecentTrackingTestResults = trackingTestResultsStore.getRecentTrackingTestResults;
+  getRecentTrackingTestResultsForSlugs = trackingTestResultsStore.getRecentTrackingTestResultsForSlugs;
 }
 
 export const storage = new DatabaseStorage();
