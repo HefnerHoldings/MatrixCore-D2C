@@ -1,9 +1,29 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
-import { Loader2, AlertTriangle, ArrowDown, ArrowUp, Minus } from "lucide-react";
+import { Loader2, AlertTriangle, ArrowDown, ArrowUp, Minus, X, ExternalLink } from "lucide-react";
+import { Link } from "wouter";
 import type { NoveltyReport, NoveltyStatus } from "@shared/schema";
 import { QualityAlertsWidget } from "./QualityAlertsWidget";
+
+interface WidgetArticleMatch {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  category: string | null;
+  cluster: string | null;
+  injected: boolean;
+  confidence: number;
+  position: string;
+  reason: string;
+  updatedAt: string;
+}
+
+interface WidgetArticlesResponse {
+  filters: { days: number; clusterId: string | null; categoryId: string | null; widgetType: string };
+  articles: WidgetArticleMatch[];
+}
 
 // Task #661 — Vis kvalitets-dashbordet (Task #639) i Article Hub-oversikten.
 // Henter aggregert novelty/widget-statistikk fra
@@ -278,6 +298,8 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId, artic
   const [days, setDays] = useState<7 | 30>(7);
   const [clusterId, setClusterId] = useState<string>(articleClusterId ?? "");
   const [categoryId, setCategoryId] = useState<string>(articleCategoryId ?? "");
+  // Task #668 — drill-down: hvilken widget-type er åpen i drawer-en?
+  const [drillWidgetType, setDrillWidgetType] = useState<string | null>(null);
 
   const clustersQ = useQuery<ClusterRow[]>({
     queryKey: ["/api/admin/topic-clusters"],
@@ -560,23 +582,31 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId, artic
                         : "bg-stone-100 text-stone-600 border-stone-200";
                   return (
                     <li key={t.widgetType} data-testid={`hub-row-widget-${i}`}>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[11px] font-mono text-stone-400 w-5 tabular-nums">#{i + 1}</span>
-                          <span className="text-sm font-medium text-stone-800 truncate">{label}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDrillWidgetType(t.widgetType)}
+                        className="w-full text-left group hover:bg-stone-50 -mx-1 px-1 py-1 transition-colors"
+                        data-testid={`hub-btn-drill-widget-${t.widgetType}`}
+                        title="Vis artikler med dette widget-forslaget"
+                      >
+                        <div className="flex items-center justify-between mb-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-[11px] font-mono text-stone-400 w-5 tabular-nums">#{i + 1}</span>
+                            <span className="text-sm font-medium text-stone-800 truncate group-hover:underline">{label}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-stone-500 shrink-0">
+                            <span className="tabular-nums">
+                              {t.injected} / {t.suggested}
+                            </span>
+                            <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 border ${pillTone}`}>
+                              {injectedPct} % injisert
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] text-stone-500 shrink-0">
-                          <span className="tabular-nums">
-                            {t.injected} / {t.suggested}
-                          </span>
-                          <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 border ${pillTone}`}>
-                            {injectedPct} % injisert
-                          </span>
+                        <div className="h-2 w-full overflow-hidden bg-stone-100">
+                          <div className="h-full bg-stone-700" style={{ width: `${suggestedPct}%` }} />
                         </div>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden bg-stone-100">
-                        <div className="h-full bg-stone-700" style={{ width: `${suggestedPct}%` }} />
-                      </div>
+                      </button>
                     </li>
                   );
                 })}
@@ -585,6 +615,182 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId, artic
           </div>
         </>
       )}
+
+      {drillWidgetType && (
+        <WidgetArticlesDrawer
+          widgetType={drillWidgetType}
+          widgetLabel={WIDGET_LABEL[drillWidgetType] ?? drillWidgetType}
+          days={days}
+          clusterId={clusterId || null}
+          categoryId={categoryId || null}
+          onClose={() => setDrillWidgetType(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// Task #668 — Drill-down drawer som viser hvilke artikler i utvalget
+// faktisk har et forslag for den valgte widget-typen, med status
+// (foreslått / injisert) og lenke til Article Hub.
+function WidgetArticlesDrawer({
+  widgetType,
+  widgetLabel,
+  days,
+  clusterId,
+  categoryId,
+  onClose,
+}: {
+  widgetType: string;
+  widgetLabel: string;
+  days: number;
+  clusterId: string | null;
+  categoryId: string | null;
+  onClose: () => void;
+}) {
+  const url = useMemo(() => {
+    const p = new URLSearchParams();
+    p.set("type", widgetType);
+    p.set("days", String(days));
+    if (clusterId) p.set("clusterId", clusterId);
+    if (categoryId) p.set("categoryId", categoryId);
+    return `/api/admin/article-hub/quality-stats/widget-articles?${p.toString()}`;
+  }, [widgetType, days, clusterId, categoryId]);
+
+  const q = useQuery<WidgetArticlesResponse>({
+    queryKey: ["article-hub-widget-articles", widgetType, days, clusterId, categoryId],
+    queryFn: () => apiRequest<WidgetArticlesResponse>(url),
+  });
+
+  const articles = q.data?.articles ?? [];
+  const injectedCount = articles.filter((a) => a.injected).length;
+  const suggestedOnly = articles.length - injectedCount;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex"
+      data-testid="hub-widget-drill-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Artikler med widget-forslag: ${widgetLabel}`}
+    >
+      <button
+        type="button"
+        className="flex-1 bg-stone-900/30"
+        onClick={onClose}
+        aria-label="Lukk"
+        data-testid="hub-btn-drill-backdrop"
+      />
+      <div className="w-full max-w-xl bg-white border-l border-stone-200 h-full overflow-y-auto shadow-xl">
+        <div className="sticky top-0 bg-white border-b border-stone-200 px-5 py-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold">
+              Widget-drill-down
+            </div>
+            <h3 className="text-base font-serif text-stone-900 truncate" data-testid="hub-drill-title">
+              {widgetLabel}
+            </h3>
+            <p className="text-[11px] text-stone-500 mt-0.5" data-testid="hub-drill-sub">
+              Siste {days} dager
+              {clusterId ? " · valgt klynge" : ""}
+              {categoryId ? " · valgt kategori" : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-stone-500 hover:text-stone-900 p-1"
+            aria-label="Lukk"
+            data-testid="hub-btn-drill-close"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="px-5 py-4 space-y-3">
+          {q.isLoading && (
+            <div
+              className="flex items-center gap-2 text-[12px] text-stone-500"
+              data-testid="hub-drill-loading"
+            >
+              <Loader2 size={14} className="animate-spin" />
+              Henter artikler…
+            </div>
+          )}
+
+          {q.isError && (
+            <div
+              className="border border-rose-200 bg-rose-50/60 p-3 text-[12px] text-rose-800 flex items-center gap-2"
+              data-testid="hub-drill-error"
+            >
+              <AlertTriangle size={14} />
+              Kunne ikke hente artikkel-listen: {(q.error as Error).message}
+            </div>
+          )}
+
+          {q.isSuccess && articles.length === 0 && (
+            <div className="py-8 text-center" data-testid="hub-drill-empty">
+              <div className="text-sm text-stone-700 font-medium">
+                Ingen artikler i utvalget har dette widget-forslaget.
+              </div>
+              <div className="text-[12px] text-stone-500 mt-1">
+                Prøv å utvide tidsrommet eller fjerne filtrene i panelet bak.
+              </div>
+            </div>
+          )}
+
+          {q.isSuccess && articles.length > 0 && (
+            <>
+              <div
+                className="text-[11px] text-stone-500"
+                data-testid="hub-drill-summary"
+              >
+                {articles.length} artikler · {injectedCount} injisert · {suggestedOnly} kun foreslått
+              </div>
+              <ul className="divide-y divide-stone-200 border border-stone-200">
+                {articles.map((a) => {
+                  const statusTone = a.injected
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-amber-50 text-amber-800 border-amber-200";
+                  const statusLabel = a.injected ? "Injisert" : "Foreslått";
+                  return (
+                    <li
+                      key={a.id}
+                      className="px-3 py-2.5"
+                      data-testid={`hub-drill-row-${a.id}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={`/admin/artikkel/${a.id}`}
+                            className="text-sm font-medium text-stone-900 hover:underline inline-flex items-center gap-1 group"
+                            data-testid={`hub-link-drill-article-${a.id}`}
+                            onClick={onClose}
+                          >
+                            <span className="truncate">{a.title}</span>
+                            <ExternalLink size={11} className="text-stone-400 group-hover:text-stone-700 shrink-0" />
+                          </Link>
+                          <div className="text-[11px] text-stone-500 mt-0.5 flex flex-wrap gap-x-2">
+                            {a.cluster && <span>Klynge: {a.cluster}</span>}
+                            {a.category && <span>Kategori: {a.category}</span>}
+                            <span>Confidence: {Math.round(a.confidence * 100)} %</span>
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[10px] uppercase tracking-wider px-2 py-0.5 border shrink-0 ${statusTone}`}
+                          data-testid={`hub-drill-status-${a.id}`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

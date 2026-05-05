@@ -48,6 +48,7 @@ import {
 import { formatKr } from "@/lib/admin-utils";
 import { BehaviorScoreWhyPopover } from "./BehaviorScoreWhyPopover";
 import { TrackingTimeline } from "./TrackingTimeline";
+import { EmailNotificationPill, type EmailNotificationStatus } from "./EmailNotificationPill";
 
 // Task #301 — adferds-score farger samkjørt med /admin/fraud/profiles.
 function compositeScoreClass(score: number): string {
@@ -261,6 +262,8 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       recipient: string | null;
       dispatchStatus: string | null;
     }>;
+    // Task #630 — siste email_outbox-rad for shipping_label_ready.
+    notification?: EmailNotificationStatus | null;
   };
   const shipmentQueryKey = ["order-shipment", order.id] as const;
   const { data: shipmentInfo } = useQuery<ShipmentInfo>({
@@ -281,6 +284,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
     },
     onSuccess: (data) => {
       // Task #1044 — refetch så historikk-listen oppdateres umiddelbart.
+      // Task #630 — refetch så varslings-pillen oppdateres umiddelbart.
       queryClient.invalidateQueries({ queryKey: shipmentQueryKey });
       const parts: string[] = [];
       if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
@@ -839,6 +843,11 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   <span className="text-stone-500 text-xs uppercase tracking-wider">{shipmentInfo.shipment.carrier ?? "ukjent"}</span>
                   <span className="font-mono text-stone-800" data-testid="text-tracking-number">{shipmentInfo.shipment.trackingNumber}</span>
                   <span className="text-[11px] px-1.5 py-0.5 bg-stone-100 border border-stone-200 text-stone-600">{shipmentInfo.shipment.status}</span>
+                  {/* Task #630 — varslingsstatus for fraktlapp-e-posten. */}
+                  <EmailNotificationPill
+                    notification={shipmentInfo.notification ?? null}
+                    testId="pill-shipping-label-notification"
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   {shipmentInfo.trackingUrl && (

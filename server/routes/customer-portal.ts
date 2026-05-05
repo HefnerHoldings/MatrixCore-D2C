@@ -2071,6 +2071,12 @@ export function registerCustomerPortalRoutes(app: Express) {
           orderId: owned.order.id,
           variables: {
             carrierName: carrierDisplayName(labelEmailPayload.carrier),
+            // Task #633 — eksponér rå carrier-id og tracking-nummer slik at
+            // admin-redigerte SMS-maler kan bruke `{{carrier}}`/
+            // `{{trackingNumber}}`-plassholderne uten å falle tilbake til rå
+            // `{{var}}`-tekst i utsendelsen.
+            carrier: labelEmailPayload.carrier,
+            trackingNumber: labelEmailPayload.trackingNumber ?? "",
             trackingUrl: labelEmailPayload.trackingUrl ?? "",
           },
         });

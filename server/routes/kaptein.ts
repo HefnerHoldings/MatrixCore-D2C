@@ -10,13 +10,15 @@ import {
 } from "../kaptein-context";
 import { KAPTEIN_TOOLS, executeKapteinTool } from "../kaptein-tools";
 import { db } from "../db";
-import { sql } from "drizzle-orm";
+import { sql, inArray } from "drizzle-orm";
+import { users } from "@shared/schema/core";
 import { generateDailySummary, checkForAnomalies } from "../kaptein-proactive";
 import { getSystemSetting, setSystemSetting } from "../storage/fronts";
 import {
   SYSTEM_SETTING_KEYS,
   EMPTY_KAPTEIN_VOICE_OVERRIDE,
   kapteinVoiceOverrideSchema,
+  type KapteinVoiceOverride,
 } from "@shared/schema/fronts";
 import { requireAdmin } from "../auth";
 
@@ -288,6 +290,56 @@ interface VoiceConfigMeta {
   updatedBy?: string | null;
 }
 
+// Task #625 — Versjons-historikk for AI-stemme.
+//
+// Hver gang noen lagrer en ny KAPTEIN_VOICE_OVERRIDE pusher vi den FORRIGE
+// verdien (med metadata) inn i en bounded array (siste 10 versjoner). Det
+// gir admin et audit-spor og en "rull tilbake"-knapp for å gjenopprette en
+// tidligere fungerende konfig hvis et eksperiment forringer chat-kvaliteten.
+interface VoiceHistoryEntry {
+  id: string;
+  value: KapteinVoiceOverride;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+const VOICE_HISTORY_LIMIT = 10;
+
+function newHistoryId(): string {
+  return `vh_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function loadVoiceHistory(): Promise<VoiceHistoryEntry[]> {
+  const raw = await getSystemSetting<VoiceHistoryEntry[]>(
+    SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE_HISTORY,
+  );
+  return Array.isArray(raw) ? raw : [];
+}
+
+async function pushVoiceHistory(entry: VoiceHistoryEntry): Promise<void> {
+  const current = await loadVoiceHistory();
+  const next = [entry, ...current].slice(0, VOICE_HISTORY_LIMIT);
+  await setSystemSetting(SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE_HISTORY, next);
+}
+
+async function resolveUserNames(
+  ids: Array<string | null | undefined>,
+): Promise<Record<string, string>> {
+  const unique = Array.from(
+    new Set(ids.filter((x): x is string => typeof x === "string" && x.length > 0)),
+  );
+  if (unique.length === 0) return {};
+  const rows = await db
+    .select({ id: users.id, displayName: users.displayName, email: users.email })
+    .from(users)
+    .where(inArray(users.id, unique));
+  const map: Record<string, string> = {};
+  for (const r of rows) {
+    map[r.id] = r.displayName || r.email || r.id;
+  }
+  return map;
+}
+
 router.get("/voice-config", requireAdmin, async (_req, res) => {
   try {
     const override = await loadKapteinVoiceOverride();
@@ -438,6 +490,23 @@ router.put("/voice-config", requireAdmin, async (req, res) => {
         issues: parsed.error.issues,
       });
     }
+    // Task #625 — Push FORRIGE verdi inn i historikk-loggen før vi
+    // overskriver. Hopper over første gang (når ingen tidligere meta finnes)
+    // for å unngå en tom "alt var blanke felter"-entry.
+    const previousValue = await loadKapteinVoiceOverride();
+    const previousMeta =
+      (await getSystemSetting<VoiceConfigMeta>(
+        `${SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE}__meta`,
+      )) ?? null;
+    if (previousMeta?.updatedAt) {
+      await pushVoiceHistory({
+        id: newHistoryId(),
+        value: previousValue,
+        updatedAt: previousMeta.updatedAt,
+        updatedBy: previousMeta.updatedBy ?? null,
+      });
+    }
+
     const value = { ...EMPTY_KAPTEIN_VOICE_OVERRIDE, ...parsed.data };
     await setSystemSetting(SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE, value);
     const updatedBy: string | null = req.session?.userId ?? null;
@@ -451,6 +520,75 @@ router.put("/voice-config", requireAdmin, async (req, res) => {
     const msg = error instanceof Error ? error.message : "Unknown error";
     logger.error("Kaptein voice-config PUT error", msg);
     res.status(500).json({ error: "Feil ved lagring av AI-stemme-konfig" });
+  }
+});
+
+// Task #625 — Hent siste 10 versjonene av AI-stemme-konfigen.
+// Returnerer hver entry med verdien og hvem som lagret den (display name
+// resolved fra users-tabellen) slik at admin kan velge hva de vil rulle
+// tilbake til.
+router.get("/voice-config/history", requireAdmin, async (_req, res) => {
+  try {
+    const history = await loadVoiceHistory();
+    const names = await resolveUserNames(history.map((h) => h.updatedBy));
+    res.json(
+      history.map((h) => ({
+        id: h.id,
+        value: h.value,
+        updatedAt: h.updatedAt,
+        updatedBy: h.updatedBy,
+        updatedByName: h.updatedBy ? names[h.updatedBy] ?? null : null,
+      })),
+    );
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    logger.error("Kaptein voice-config history error", msg);
+    res.status(500).json({ error: "Feil ved henting av AI-stemme-historikk" });
+  }
+});
+
+// Task #625 — Rull tilbake til en tidligere versjon. Pusher gjeldende verdi
+// inn på historikk-stacken (slik at rollback selv kan rulles tilbake) før
+// den valgte historikk-entryen settes som ny aktiv konfig.
+router.post("/voice-config/history/:id/rollback", requireAdmin, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const history = await loadVoiceHistory();
+    const target = history.find((h) => h.id === targetId);
+    if (!target) {
+      return res.status(404).json({ error: "Fant ikke versjonen" });
+    }
+
+    // Push current as a new history entry so rollback is reversible.
+    const currentValue = await loadKapteinVoiceOverride();
+    const currentMeta =
+      (await getSystemSetting<VoiceConfigMeta>(
+        `${SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE}__meta`,
+      )) ?? null;
+    if (currentMeta?.updatedAt) {
+      await pushVoiceHistory({
+        id: newHistoryId(),
+        value: currentValue,
+        updatedAt: currentMeta.updatedAt,
+        updatedBy: currentMeta.updatedBy ?? null,
+      });
+    }
+
+    // Restore the target version as the active config.
+    const restored = { ...EMPTY_KAPTEIN_VOICE_OVERRIDE, ...target.value };
+    await setSystemSetting(SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE, restored);
+    const updatedBy: string | null = req.session?.userId ?? null;
+    const meta: VoiceConfigMeta = {
+      updatedAt: new Date().toISOString(),
+      updatedBy,
+    };
+    await setSystemSetting(`${SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE}__meta`, meta);
+
+    res.json({ override: restored, rolledBackTo: target.id });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    logger.error("Kaptein voice-config rollback error", msg);
+    res.status(500).json({ error: "Feil ved tilbakerulling" });
   }
 });
 

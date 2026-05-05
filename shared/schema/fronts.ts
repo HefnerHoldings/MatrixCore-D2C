@@ -52,6 +52,11 @@ export const SYSTEM_SETTING_KEYS = {
   // updatedBy }. `buildSystemPrompt` i server/kaptein-context.ts smelter
   // disse inn i den hardkodede malen før forespørsler sendes til OpenAI.
   KAPTEIN_VOICE_OVERRIDE: "kaptein_voice_override",
+  // Task #625 — Versjons-historikk for KAPTEIN_VOICE_OVERRIDE. Lagres som
+  // JSONB-array med inntil 10 entries, slik at admin kan rulle tilbake til
+  // tidligere fungerende AI-stemme-konfig hvis et eksperiment forringer
+  // chat-kvaliteten. Hver entry: { id, value, updatedAt, updatedBy }.
+  KAPTEIN_VOICE_OVERRIDE_HISTORY: "kaptein_voice_override_history",
   // Task #575 — Storefront deployment-konfig. Lar drift bytte hvilken admin-URL
   // (og front-slug + dist-dir) Royal-Tan-fronten "tror" den prater med, fra
   // admin-UI-en uten å SSH-e inn i deployment-targetet. Storefront-prosessen
@@ -61,6 +66,11 @@ export const SYSTEM_SETTING_KEYS = {
   // `STOREFRONT_ADMIN_BASE_URL` vinner fortsatt om den er satt direkte.
   // Skjema: storefrontDeployConfigSchema (under).
   STOREFRONT_DEPLOY_CONFIG: "storefront_deploy_config",
+  // Task #713 — Snapshot fra hourly tracking-health-watch-jobben.
+  // Skjema: { integrations: { [slug]: { status, message, since, lastAlertAt } }, lastRunAt }
+  // Brukes av scheduleren til å sammenligne forrige kjøring med
+  // gjeldende slik at vi kun varsler ved ekte status-overganger.
+  TRACKING_HEALTH_WATCH: "tracking_health_watch",
 } as const;
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både

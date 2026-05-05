@@ -10,7 +10,7 @@
 // så admin kan se nøyaktig hva som havner i OpenAI-kallet.
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Save, Mic, AlertCircle, RotateCcw } from "lucide-react";
+import { Loader2, Save, Mic, AlertCircle, RotateCcw, History, Undo2 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -270,7 +270,189 @@ function Field({
   );
 }
 
+// Task #625 — Versjons-historikk for AI-stemme.
+//
+// Lar admin se siste 10 lagrede konfigurasjoner og rulle tilbake til en av
+// dem hvis et eksperiment har forringet chat-kvaliteten. Hver historikk-rad
+// viser hvem som lagret, når, og en kort preview av hver overstyringsfelt.
+interface VoiceHistoryEntry {
+  id: string;
+  value: KapteinVoiceOverride;
+  updatedAt: string;
+  updatedBy: string | number | null;
+  updatedByName: string | null;
+}
+
+function VoiceHistoryPanel() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { data, isLoading, error } = useQuery<VoiceHistoryEntry[]>({
+    queryKey: ["/api/admin/kaptein/voice-config/history"],
+    queryFn: () =>
+      apiRequest<VoiceHistoryEntry[]>("/api/admin/kaptein/voice-config/history"),
+  });
+
+  const rollbackMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<{ override: KapteinVoiceOverride; rolledBackTo: string }>(
+        `/api/admin/kaptein/voice-config/history/${encodeURIComponent(id)}/rollback`,
+        { method: "POST" },
+      ),
+    onSuccess: () => {
+      toast({
+        title: "Versjon gjenopprettet",
+        description: "AI-stemme-konfigen er rullet tilbake. Endringen gjelder umiddelbart.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/kaptein/voice-config"] });
+      queryClient.invalidateQueries({
+        queryKey: ["/api/admin/kaptein/voice-config/history"],
+      });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke rulle tilbake",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-12" data-testid="loading-voice-history">
+        <Loader2 size={20} className="animate-spin text-stone-400" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div
+        className="flex items-start gap-3 border border-red-200 bg-red-50 p-4"
+        data-testid="error-voice-history"
+      >
+        <AlertCircle size={16} className="text-red-600 mt-0.5" />
+        <div className="text-sm text-red-700">
+          Kunne ikke laste historikk: {(error as Error).message}
+        </div>
+      </div>
+    );
+  }
+
+  const entries = data ?? [];
+
+  return (
+    <div className="bg-white border border-stone-200 p-5" data-testid="panel-voice-history">
+      <div className="flex items-start gap-2 mb-4">
+        <History size={16} className="text-[#D4AF37] mt-0.5" />
+        <div>
+          <h2 className="text-sm font-semibold text-stone-800 uppercase tracking-wide">
+            Historikk over AI-stemme-endringer
+          </h2>
+          <p className="text-xs text-stone-500 mt-1.5 max-w-2xl">
+            De siste {entries.length === 0 ? "10" : entries.length} lagrede versjonene av
+            AI-stemme-konfigen. Klikk &laquo;Rull tilbake&raquo; for å gjenopprette en
+            tidligere fungerende versjon — gjeldende verdi blir lagret som et nytt
+            historikk-punkt slik at handlingen er reversibel.
+          </p>
+        </div>
+      </div>
+
+      {entries.length === 0 ? (
+        <div
+          className="text-xs text-stone-500 italic py-6 text-center border border-dashed border-stone-200"
+          data-testid="empty-voice-history"
+        >
+          Ingen tidligere versjoner registrert ennå. Endre og lagre AI-stemmen for å
+          bygge opp en historikk.
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {entries.map((entry) => (
+            <HistoryRow
+              key={entry.id}
+              entry={entry}
+              onRollback={() => rollbackMutation.mutate(entry.id)}
+              isPending={rollbackMutation.isPending && rollbackMutation.variables === entry.id}
+              disabled={rollbackMutation.isPending}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function HistoryRow({
+  entry,
+  onRollback,
+  isPending,
+  disabled,
+}: {
+  entry: VoiceHistoryEntry;
+  onRollback: () => void;
+  isPending: boolean;
+  disabled: boolean;
+}) {
+  const who = entry.updatedByName || (entry.updatedBy ? `Bruker #${entry.updatedBy}` : "Ukjent");
+  const when = new Date(entry.updatedAt).toLocaleString("nb-NO");
+  return (
+    <li
+      className="border border-stone-200 bg-stone-50 p-4"
+      data-testid={`row-voice-history-${entry.id}`}
+    >
+      <div className="flex items-start justify-between gap-4 mb-3">
+        <div className="text-xs">
+          <div className="text-stone-700 font-medium" data-testid={`text-history-author-${entry.id}`}>
+            {who}
+          </div>
+          <div className="text-stone-500 font-mono text-[11px]" data-testid={`text-history-time-${entry.id}`}>
+            {when}
+          </div>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onRollback}
+          disabled={disabled}
+          data-testid={`button-rollback-${entry.id}`}
+        >
+          {isPending ? (
+            <Loader2 size={12} className="animate-spin mr-1.5" />
+          ) : (
+            <Undo2 size={12} className="mr-1.5" />
+          )}
+          Rull tilbake
+        </Button>
+      </div>
+      <dl className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+        <HistoryFieldPreview label="Rolle / persona" value={entry.value.rolePersona} />
+        <HistoryFieldPreview label="Merkevarestemme" value={entry.value.brandVoice} />
+        <HistoryFieldPreview
+          label="Ekstra retningslinjer"
+          value={entry.value.additionalGuidelines}
+        />
+      </dl>
+    </li>
+  );
+}
+
+function HistoryFieldPreview({ label, value }: { label: string; value: string | undefined }) {
+  const text = (value ?? "").trim();
+  return (
+    <div>
+      <dt className="text-stone-500 uppercase tracking-wide mb-1">{label}</dt>
+      <dd className="font-mono text-stone-700 whitespace-pre-wrap break-words leading-relaxed line-clamp-4">
+        {text.length > 0 ? text : <span className="italic text-stone-400">(tom)</span>}
+      </dd>
+    </div>
+  );
+}
+
+type AiStemmeTab = "editor" | "historikk";
+
 export default function AiStemme() {
+  const [tab, setTab] = useState<AiStemmeTab>("editor");
   return (
     <NerveShell
       activeHub="matrixcore"
@@ -284,10 +466,64 @@ export default function AiStemme() {
     >
       <div className="bg-stone-50 -m-6 p-6 min-h-full" data-testid="container-ai-stemme">
         <MerkevareInfoBanner />
-        <VoiceConfigEditor />
-        <KapteinSisteSvarPanel />
+        <div
+          className="flex items-center gap-1 border-b border-stone-200 mb-5"
+          data-testid="tabs-ai-stemme"
+        >
+          <TabButton
+            active={tab === "editor"}
+            onClick={() => setTab("editor")}
+            testId="tab-editor"
+          >
+            Editor
+          </TabButton>
+          <TabButton
+            active={tab === "historikk"}
+            onClick={() => setTab("historikk")}
+            testId="tab-historikk"
+          >
+            <History size={12} className="mr-1.5" />
+            Historikk
+          </TabButton>
+        </div>
+        {tab === "editor" ? (
+          <>
+            <VoiceConfigEditor />
+            <KapteinSisteSvarPanel />
+          </>
+        ) : (
+          <VoiceHistoryPanel />
+        )}
         <MerkevareCrossLinks currentSlug="ai-stemme" />
       </div>
     </NerveShell>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  testId,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  testId: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      className={
+        "inline-flex items-center px-4 py-2 text-xs font-medium uppercase tracking-wide border-b-2 -mb-px transition-colors " +
+        (active
+          ? "border-[#D4AF37] text-stone-900"
+          : "border-transparent text-stone-500 hover:text-stone-700")
+      }
+    >
+      {children}
+    </button>
   );
 }

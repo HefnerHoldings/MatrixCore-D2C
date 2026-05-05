@@ -2,7 +2,7 @@
 // rendret hardkodede arrays. Hver ressurs er scoped på `frontId` og
 // returnerer paginert listeresultat for storage-tunge sider.
 import type { Express, Request, Response } from "express";
-import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
@@ -813,24 +813,41 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   // Run-history. `kind` og `referenceId` er query-filter slik at
   // status-pillene kan hente "siste run" for én spesifikk konfig-rad.
+  // Task #678 — i tillegg støtter endepunktet `status` (whitelisted),
+  // `since` (ISO timestamp, oversettes til startedAt >= since) og
+  // `offset` slik at Kjørings-logg-fanen kan paginere ut over de første
+  // 50 og filtrere på "Bare feilede" / "Siste 24 t" / "Siste 7 dager".
   app.get("/api/admin/automation/runs", requireAdmin, async (req, res) => {
     try {
       const kind = (req.query.kind as string)?.trim();
       const referenceId = (req.query.referenceId as string)?.trim();
       const frontId = getFrontId(req);
       const limit = Math.min(parseInt((req.query.limit as string) ?? "50", 10) || 50, 200);
+      const offset = Math.max(parseInt((req.query.offset as string) ?? "0", 10) || 0, 0);
+      const statusRaw = (req.query.status as string)?.trim();
+      const allowedStatus = new Set(["running", "completed", "failed", "skipped"]);
+      const status = statusRaw && allowedStatus.has(statusRaw) ? statusRaw : undefined;
+      const sinceRaw = (req.query.since as string)?.trim();
+      let sinceDate: Date | undefined;
+      if (sinceRaw) {
+        const d = new Date(sinceRaw);
+        if (!Number.isNaN(d.getTime())) sinceDate = d;
+      }
       const cond = and(
         kind ? eq(automationRuns.kind, kind) : undefined,
         referenceId ? eq(automationRuns.referenceId, referenceId) : undefined,
+        status ? eq(automationRuns.status, status) : undefined,
+        sinceDate ? gte(automationRuns.startedAt, sinceDate) : undefined,
         frontId ? or(eq(automationRuns.frontId, frontId), isNull(automationRuns.frontId)) : undefined,
       );
-      const rows = await db
-        .select()
-        .from(automationRuns)
-        .where(cond)
-        .orderBy(desc(automationRuns.startedAt))
-        .limit(limit);
-      res.json({ rows, total: rows.length });
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(automationRuns).where(cond)
+          .orderBy(desc(automationRuns.startedAt))
+          .limit(limit)
+          .offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(automationRuns).where(cond),
+      ]);
+      res.json({ rows, total: totalRow[0]?.c ?? rows.length });
     } catch (err) { fail(res, "GET automation/runs", err); }
   });
 

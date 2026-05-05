@@ -311,6 +311,28 @@ export const pipelineSettings = pgTable("pipeline_settings", {
 
 export type PipelineSettings = typeof pipelineSettings.$inferSelect;
 
+// Task #664 — historikk over endringer i `pipelineSettings`. Brukes som
+// datakilde for "pipeline-versjon-bytter" som vises som vertikale linjer
+// i kvalitets-dashbordets tidsserie. Hver rad er én logisk versjons-
+// endring (én eller flere felt-bytter samlet i samme upsert), slik at
+// redaksjonen kan korrelere regresjoner i novelty-fordelingen med en
+// konkret konfig-endring.
+export const pipelineSettingsChanges = pgTable("pipeline_settings_changes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  changedAt: timestamp("changed_at").defaultNow().notNull(),
+  /** Kort, lesbar oppsummering — f.eks. "promptNoveltyThreshold: 0.85 → 0.90".
+   *  Vises i tooltip på markørlinjen i tidsserien. */
+  summary: text("summary").notNull(),
+  /** Detaljert diff: { feltnavn: { from, to } } for hvert sporet felt
+   *  som ble endret. Holdes som jsonb slik at vi kan utvide settet med
+   *  sporede felt uten migrasjoner. */
+  changedFields: jsonb("changed_fields").notNull().default({}),
+}, (table) => [
+  index("pipeline_settings_changes_changed_at_idx").on(table.changedAt),
+]);
+
+export type PipelineSettingsChange = typeof pipelineSettingsChanges.$inferSelect;
+
 // ----------------------------------------------------------------------------
 // Task #637 — Novelty engine + smart widget recommender
 // ----------------------------------------------------------------------------

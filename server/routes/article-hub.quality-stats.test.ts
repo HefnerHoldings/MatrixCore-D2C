@@ -16,6 +16,7 @@ import {
   aggregateQualityStats,
   buildClusterArticleIds,
   buildNoveltyWindow,
+  buildPipelineChangeMarkers,
   type QualityStatsRow,
   type QualityStatsFilters,
 } from "./article-hub";
@@ -77,6 +78,7 @@ test("aggregateQualityStats: tomt rad-sett → null avgScore + 0 i alle teller",
   assert.equal(result.widgets.totalSuggestions, 0);
   assert.equal(result.widgets.totalInjected, 0);
   assert.deepEqual(result.widgets.topTypes, []);
+  assert.deepEqual(result.pipelineChanges, [], "tom shape skal også ha tom pipelineChanges");
 });
 
 // ---------------------------------------------------------------------------
@@ -385,4 +387,62 @@ test("aggregateQualityStats: bøtter teller pr UTC-dag basert på computedAt, me
   assert.equal(byDate["2026-04-29"].green, 1);
   assert.equal(byDate["2026-04-30"].red, 1, "fallback til updatedAt-dagen");
   assert.equal(byDate["2026-05-01"].yellow, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Task #664 — pipeline-versjon-bytter som markørlinjer i tidsserien
+// ---------------------------------------------------------------------------
+
+test("buildPipelineChangeMarkers: filtrerer bort endringer utenfor vinduet", () => {
+  const dayKeys = ["2026-04-29", "2026-04-30", "2026-05-01"];
+  const markers = buildPipelineChangeMarkers(
+    [
+      { changedAt: new Date("2026-04-20T12:00:00.000Z"), summary: "for tidlig" },
+      { changedAt: new Date("2026-04-30T08:30:00.000Z"), summary: "promptNoveltyThreshold: 0.85 → 0.9" },
+      { changedAt: new Date("2026-05-02T12:00:00.000Z"), summary: "for sent" },
+    ],
+    dayKeys,
+  );
+  assert.equal(markers.length, 1);
+  assert.equal(markers[0].date, "2026-04-30");
+  assert.equal(markers[0].summary, "promptNoveltyThreshold: 0.85 → 0.9");
+});
+
+test("buildPipelineChangeMarkers: slår sammen flere endringer på samme UTC-dag", () => {
+  const dayKeys = ["2026-04-30", "2026-05-01"];
+  const markers = buildPipelineChangeMarkers(
+    [
+      { changedAt: new Date("2026-04-30T08:00:00.000Z"), summary: "A" },
+      { changedAt: new Date("2026-04-30T20:00:00.000Z"), summary: "B" },
+    ],
+    dayKeys,
+  );
+  assert.equal(markers.length, 1);
+  assert.equal(markers[0].date, "2026-04-30");
+  assert.ok(markers[0].summary.includes("A"));
+  assert.ok(markers[0].summary.includes("B"));
+});
+
+test("buildPipelineChangeMarkers: ignorerer rader uten summary eller med ugyldig dato", () => {
+  const dayKeys = ["2026-04-30", "2026-05-01"];
+  const markers = buildPipelineChangeMarkers(
+    [
+      { changedAt: new Date("2026-04-30T08:00:00.000Z"), summary: null },
+      { changedAt: null, summary: "ingen dato" },
+      { changedAt: new Date("invalid"), summary: "også ugyldig" },
+    ],
+    dayKeys,
+  );
+  assert.deepEqual(markers, []);
+});
+
+test("aggregateQualityStats: pipelineChanges inkluderes i responsen og er sortert stigende", () => {
+  const now = new Date("2026-05-01T00:00:00.000Z");
+  const result = aggregateQualityStats([], BASE_FILTERS, now, [
+    { changedAt: new Date("2026-05-01T01:00:00.000Z"), summary: "to" },
+    { changedAt: new Date("2026-04-28T01:00:00.000Z"), summary: "en" },
+  ]);
+  assert.equal(result.pipelineChanges.length, 2);
+  assert.equal(result.pipelineChanges[0].date, "2026-04-28");
+  assert.equal(result.pipelineChanges[1].date, "2026-05-01");
 });

@@ -56,6 +56,15 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
   const [trigger, setTrigger] = useState(editing?.trigger ?? "manual");
   const [description, setDescription] = useState(editing?.description ?? "");
   const [isActive, setIsActive] = useState(editing?.isActive ?? true);
+  // Task #680 — Terskel for streak-varsling: send admin-notifikasjon når
+  // flow-en har feilet N påfølgende kjøringer. Lagres på
+  // settings.failureStreakThreshold; default 3, klamp [2, 20] (server-side).
+  const initialThreshold = (() => {
+    const s = editing?.settings as Record<string, unknown> | undefined;
+    const v = s && typeof s.failureStreakThreshold === "number" ? s.failureStreakThreshold : 3;
+    return Math.max(2, Math.min(20, Math.floor(v)));
+  })();
+  const [failureStreakThreshold, setFailureStreakThreshold] = useState<number>(initialThreshold);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,6 +96,22 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
             <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} data-testid="checkbox-autoflow-active" />
             Aktivér automatisering (kjøres av scheduler)
           </label>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Varsel etter feil på rad</label>
+            <input
+              type="number"
+              min={2}
+              max={20}
+              value={failureStreakThreshold}
+              onChange={(e) => {
+                const n = Math.floor(Number(e.target.value));
+                if (Number.isFinite(n)) setFailureStreakThreshold(Math.max(2, Math.min(20, n)));
+              }}
+              className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2"
+              data-testid="input-autoflow-failure-streak-threshold"
+            />
+            <div className="text-[11px] text-slate-500 mt-1">Send admin-varsel når flow-en feiler dette antall ganger på rad. Tillatt: 2–20.</div>
+          </div>
           {error && <div className="text-[12px] text-rose-600" data-testid="text-autoflow-error">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
@@ -95,7 +120,13 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
               onClick={async () => {
                 setSaving(true); setError(null);
                 try {
-                  const body = { name: name.trim(), trigger, description: description || null, isActive };
+                  // Merger inn eksisterende settings så andre nøkler
+                  // (f.eks. canvas-areas fra Task #694) ikke overskrives.
+                  const existingSettings = (editing?.settings && typeof editing.settings === "object")
+                    ? (editing.settings as Record<string, unknown>)
+                    : {};
+                  const settings = { ...existingSettings, failureStreakThreshold };
+                  const body = { name: name.trim(), trigger, description: description || null, isActive, settings };
                   if (editing) await adminModulesApi.updateAutomationFlow(editing.id, body);
                   else await adminModulesApi.createAutomationFlow(body);
                   onSaved(); onClose();
@@ -134,6 +165,11 @@ type CanvasNode = {
   // automation_flows.nodes som vanlig — engine ignorerer dem.
   w?: number;
   h?: number;
+  // Task #697 — Eksplisitt medlemskap i et område. Settes/nulles automatisk
+  // når en node slippes innenfor (eller utenfor) et område, og brukes
+  // primært (foran ren geometri-sjekk) ved område-drag og visuell markering
+  // slik at gruppering blir forutsigbar og synlig. Engine ignorerer feltet.
+  areaId?: string;
 };
 // `branch` på edge: kun satt for kanter ut av branch-noder. Engine
 // følger bare den grenen som matcher evalueringsresultatet.
@@ -909,6 +945,10 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
     // nodeW/nodeH-fallbacken, så ingen migrasjon trengs.
     const rawW = typeof n.w === "number" && n.w >= MIN_NODE_W ? (n.w as number) : undefined;
     const rawH = typeof n.h === "number" && n.h >= MIN_NODE_H ? (n.h as number) : undefined;
+    // Task #697 — Bevar lagret areaId hvis present. Vi validerer mot
+    // faktiske områder lenger ned slik at en stale id (f.eks. etter at
+    // et område er slettet utenfor UI-en) ikke gir en "død" markør.
+    const rawAreaId = typeof n.areaId === "string" ? (n.areaId as string) : undefined;
     return {
       id: typeof n.id === "string" ? n.id : `n_${i}`,
       type,
@@ -919,6 +959,7 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
       y: hasY ? (n.y as number) : 0,
       ...(rawW !== undefined ? { w: rawW } : {}),
       ...(rawH !== undefined ? { h: rawH } : {}),
+      ...(rawAreaId !== undefined ? { areaId: rawAreaId } : {}),
     };
   });
   const validIds = new Set(nodes.map((n) => n.id));
@@ -930,8 +971,31 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
         ? { from: e.from as string, to: e.to as string, branch }
         : { from: e.from as string, to: e.to as string };
     });
-  const finalNodes = needsAutoLayout ? autoLayoutNodes(nodes, edges) : nodes;
+  // Task #697 — Sanitiser areaId mot faktiske områder. Stale referanser
+  // (f.eks. til et område som er slettet utenfor UI-en, eller via en
+  // eldre lagring) tømmes så vi ikke ender opp med node-ringer i en
+  // farge som ikke svarer til noe synlig område.
+  const validAreaIds = new Set(areas.map((a) => a.id));
+  const sanitisedNodes = nodes.map((n) =>
+    n.areaId && !validAreaIds.has(n.areaId) ? { ...n, areaId: undefined } : n,
+  );
+  const finalNodes = needsAutoLayout ? autoLayoutNodes(sanitisedNodes, edges) : sanitisedNodes;
   return { nodes: finalNodes, edges, areas };
+}
+
+// Task #697 — Sentralt oppslag for hvilket område en node tilhører:
+//   1) Hvis noden har et `areaId` som matcher et eksisterende område,
+//      vinner det. Dette gjør medlemskapet eksplisitt og overlever
+//      f.eks. resize av et område som strekker seg utenfor noden.
+//   2) Ellers faller vi tilbake til geometri-sjekk (`nodeIsInsideArea`).
+//      Hvis flere områder dekker noden vinner det første matchende
+//      i `areas`-rekkefølgen — godt nok for visuell markering.
+function resolveAreaForNode(n: CanvasNode, areas: CanvasArea[]): CanvasArea | null {
+  if (n.areaId) {
+    const explicit = areas.find((a) => a.id === n.areaId);
+    if (explicit) return explicit;
+  }
+  return areas.find((a) => nodeIsInsideArea(n, a)) ?? null;
 }
 
 function nodeLabel(n: CanvasNode): string {
@@ -954,13 +1018,56 @@ function nodeTypeLabel(t: CanvasNode["type"]): string {
   return "Handling";
 }
 
-function FlowEditor({ flow, onClose, onSaved }: {
+function FlowEditor({ flow, onClose, onSaved, initialTab }: {
   flow: AutomationFlowRow; onClose: () => void; onSaved: () => void;
+  // Task #680 — Streak-varselet sender admin hit via deep-link
+  // (`?flowId=…&tab=runs`); parent oversetter `tab=runs` til `initialTab="runs"`
+  // slik at editoren åpner direkte på Kjørings-logg-fanen.
+  initialTab?: "canvas" | "runs";
 }) {
   const initial = useMemo(() => normaliseGraph(flow), [flow.id]);
   const [nodes, setNodes] = useState<CanvasNode[]>(initial.nodes);
   const [edges, setEdges] = useState<CanvasEdge[]>(initial.edges);
   const [selectedId, setSelectedId] = useState<string | null>(initial.nodes[0]?.id ?? null);
+  // Task #696 — Multi-select-state. selectedIds er settet av noder som er
+  // markert (typisk via Shift/Cmd-klikk). selectedId er fortsatt den
+  // primære/inspector-noden og ligger alltid i selectedIds når satt.
+  // Når selectedIds.size > 1 kan resize fra ett håndtak skalere alle
+  // valgte noder rundt samme anker (Figma/Miro-stil).
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() =>
+    initial.nodes[0] ? new Set([initial.nodes[0].id]) : new Set(),
+  );
+  function selectSingleNode(id: string) {
+    setSelectedId(id);
+    setSelectedIds(new Set([id]));
+    setSelectedAreaId(null);
+  }
+  function toggleNodeSelection(id: string) {
+    setSelectedAreaId(null);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      // Hold selectedId synkronisert: foretrekk klikket node hvis det
+      // fortsatt er i settet, ellers bruk en gjenværende node, ellers null.
+      if (next.has(id)) {
+        setSelectedId(id);
+      } else if (next.size > 0) {
+        const arr = Array.from(next);
+        setSelectedId(arr[arr.length - 1]);
+      } else {
+        setSelectedId(null);
+      }
+      return next;
+    });
+  }
+  function clearSelection() {
+    setSelectedId(null);
+    setSelectedIds(new Set());
+  }
   // Task #694 — Områder (grupper) som visuelt rammer inn noder. Lagres i
   // `flow.settings.areas` slik at runner-en (som kun leser nodes/edges +
   // type/kind/config) ignorerer dem fullstendig. selectedAreaId er
@@ -1015,21 +1122,85 @@ function FlowEditor({ flow, onClose, onSaved }: {
     pointerY: number;
     dir: ResizeDir;
   } | null>(null);
+  // Task #696 — Multi-resize-state. Settes når resize-håndtaket på en
+  // node som ligger i selectedIds (og selectedIds.size > 1) klikkes.
+  // Holder gruppe-bbox-en + per-node start-x/y/w/h slik at vi kan
+  // skalere alle valgte noder proporsjonalt rundt det fastlåste hjørnet
+  // (anchor) — samme oppførsel som Figma/Miro når flere noder er valgt.
+  const multiResizeStartRef = useRef<{
+    ids: string[];
+    origIds: Set<string>;
+    dir: ResizeDir;
+    pointerX: number;
+    pointerY: number;
+    gx: number; gy: number; gw: number; gh: number;
+    anchorX: number; anchorY: number;
+    perNode: Record<string, { x: number; y: number; w: number; h: number }>;
+  } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   // Task #657 — Kjørings-logg-fane. Per-flow runs leses via samme
   // /api/admin/automation/runs-endepunkt (limit=50, referenceId=flow.id).
   // Parent kaller refresh() → invalidate("/api/admin/automation/runs")
   // som matcher denne queryn også, så Lagre/Kjør-knappene oppdaterer
   // listen automatisk uten ekstra wiring.
-  const [tab, setTab] = useState<"canvas" | "runs">("canvas");
+  const [tab, setTab] = useState<"canvas" | "runs">(initialTab ?? "canvas");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   // Flash-highlight når admin hopper fra log → node i canvas. Auto-
   // forsvinner etter 1.8s slik at det ikke maskerer normalt selektert-
   // ring. Ikke samme som `visited` (som er kjøringsspor).
   const [flashId, setFlashId] = useState<string | null>(null);
-  const runsQ = useAutomationRuns({ kind: "automation_flow", referenceId: flow.id, limit: 50 });
-  const flowRuns = runsQ.data?.rows ?? [];
+  // Task #678 — Filter-strip + ekte offset-paginering. Vi henter én side
+  // (50 runs) om gangen og akkumulerer i `accumulatedRuns` lokalt slik
+  // at "Last flere" kan gå forbi server-takets `limit`-cap (200) og
+  // hente vilkårlig dypt bakover i historikken. Filter-bytte og flow-
+  // bytte tømmer akkumulatoren og nullstiller offset.
+  type RunsFilter = "all" | "failed" | "last24h" | "last7d";
+  const [runsFilter, setRunsFilter] = useState<RunsFilter>("all");
+  const [runsPage, setRunsPage] = useState(0); // 0-indeksert side
+  const [accumulatedRuns, setAccumulatedRuns] = useState<AutomationRunRow[]>([]);
+  const PAGE_SIZE = 50;
+  useEffect(() => {
+    setRunsPage(0);
+    setAccumulatedRuns([]);
+  }, [runsFilter, flow.id]);
+  const runsSince = useMemo(() => {
+    if (runsFilter === "last24h") return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    if (runsFilter === "last7d") return new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    return undefined;
+  }, [runsFilter]);
+  const runsStatus = runsFilter === "failed" ? "failed" : undefined;
+  const runsOffset = runsPage * PAGE_SIZE;
+  const runsQ = useAutomationRuns({
+    kind: "automation_flow",
+    referenceId: flow.id,
+    limit: PAGE_SIZE,
+    offset: runsOffset,
+    status: runsStatus,
+    since: runsSince,
+  });
+  // Akkumulér rader når en ny side er hentet. Side 0 erstatter (slik at
+  // refresh() invalidate fortsatt kan oppdatere de nyeste runsene), mens
+  // senere sider appendes med id-dedup for å håndtere overlapp dersom
+  // nye runs skyves inn mellom sidene.
+  const runsRows = runsQ.data?.rows;
+  useEffect(() => {
+    if (!runsRows) return;
+    setAccumulatedRuns((prev) => {
+      if (runsOffset === 0) return runsRows;
+      const seen = new Set(prev.map((r) => r.id));
+      const merged = [...prev];
+      for (const r of runsRows) if (!seen.has(r.id)) merged.push(r);
+      return merged;
+    });
+  }, [runsRows, runsOffset]);
+  const flowRuns = accumulatedRuns;
+  const flowRunsTotal = runsQ.data?.total ?? flowRuns.length;
   const selectedRun = flowRuns.find((r) => r.id === selectedRunId) ?? flowRuns[0] ?? null;
+  const canLoadMoreRuns = flowRuns.length < flowRunsTotal && !runsQ.isFetching;
+  const onLoadMoreRuns = () => {
+    if (!canLoadMoreRuns) return;
+    setRunsPage((p) => p + 1);
+  };
   // Task #671 — Zoom/pan i flow-canvas. Vi transformer en indre "world"-
   // div via translate+scale slik at SVG-edges, noder og rutenettet beveger
   // seg sammen. Pan: hold mellomromstast + drag eller middle-mouse-knapp.
@@ -1070,15 +1241,57 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // Task #685 — Kort, transient melding som forklarer hvorfor vi flyttet
   // eller rullet tilbake et drop. Vises som en badge i topplinjen og
   // ryddes opp av en timer (~3s). null = ingen melding.
-  const [bumpInfo, setBumpInfo] = useState<{ kind: "snapped" | "rolledback" | "resize-rolledback"; ts: number } | null>(null);
+  // Task #691 — `revert` (valgfritt) lar admin rulle bumpen tilbake med
+  // ett klikk via en sekundær handling i badgen. Settes kun for "snapped"
+  // siden de andre tilstandene allerede er rullet tilbake til origo.
+  // `undoLenAfter` er undo-stack-lengden RETT ETTER at bumpens drag-
+  // snapshot ble pushet — vi bruker den til å verifisere at bump-entryen
+  // fortsatt er på toppen når brukeren klikker. Hvis admin har gjort en
+  // annen undo-bar handling i mellomtiden, faller vi tilbake til å
+  // behandle reverten som en helt ny operasjon (push eget snapshot)
+  // i stedet for å poppe en urelatert entry og korrupte historikken.
+  const [bumpInfo, setBumpInfo] = useState<{
+    kind: "snapped" | "rolledback" | "resize-rolledback";
+    ts: number;
+    revert?: { nodeId: string; x: number; y: number; undoLenAfter: number };
+  } | null>(null);
   const bumpTimerRef = useRef<number | null>(null);
-  function flashBump(kind: "snapped" | "rolledback" | "resize-rolledback") {
-    setBumpInfo({ kind, ts: Date.now() });
+  function flashBump(
+    kind: "snapped" | "rolledback" | "resize-rolledback",
+    revert?: { nodeId: string; x: number; y: number; undoLenAfter: number },
+  ) {
+    setBumpInfo({ kind, ts: Date.now(), revert });
     if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
     bumpTimerRef.current = window.setTimeout(() => {
       setBumpInfo(null);
       bumpTimerRef.current = null;
     }, 3000);
+  }
+  // Task #691 — Rull en bump tilbake til pre-drag-posisjon med ett klikk.
+  // To stier:
+  //   (a) Hvis bump-entryen fortsatt er på toppen av undo-stacken (admin
+  //       har ikke gjort noe annet siden), popper vi den entryen — da
+  //       blir nettoeffekten av drag+revert null i historikken og admin
+  //       slipper å ende opp med en "tom" Ctrl+Z-entry.
+  //   (b) Hvis stacken har vokst videre (annen flytting/resize/edit etter
+  //       bumpen, men før badgen forsvant), behandler vi reverten som en
+  //       ny operasjon og pusher eget snapshot. Da bevares historikkens
+  //       rekkefølge intakt og senere Ctrl+Z fungerer deterministisk.
+  function undoBump() {
+    if (!bumpInfo?.revert) return;
+    const { nodeId, x, y, undoLenAfter } = bumpInfo.revert;
+    if (undoStack.length === undoLenAfter) {
+      setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, x, y } : n)));
+      setUndoStack((s) => s.slice(0, -1));
+    } else {
+      pushUndoSnapshot(nodes);
+      setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, x, y } : n)));
+    }
+    if (bumpTimerRef.current !== null) {
+      window.clearTimeout(bumpTimerRef.current);
+      bumpTimerRef.current = null;
+    }
+    setBumpInfo(null);
   }
   useEffect(() => () => {
     if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
@@ -1187,6 +1400,22 @@ function FlowEditor({ flow, onClose, onSaved }: {
       return computeDragGuides(d, areas);
     }
     if (resizeId) {
+      // Task #696 — Hvis multi-resize er aktiv, bygg en syntetisk gruppe-
+      // bbox av alle valgte noder og snap mot ikke-valgte naboer. Slik
+      // får admin de samme stiplede hjelpelinjene mot ikke-valgte
+      // naboer som ved enkelt-resize.
+      const m = multiResizeStartRef.current;
+      if (m) {
+        const sel = nodes.filter((n) => m.origIds.has(n.id));
+        if (sel.length === 0) return null;
+        const gx = Math.min(...sel.map((s) => s.x));
+        const gy = Math.min(...sel.map((s) => s.y));
+        const gxMax = Math.max(...sel.map((s) => s.x + nodeW(s)));
+        const gyMax = Math.max(...sel.map((s) => s.y + nodeH(s)));
+        const synthetic: SnapRect = { id: "__multi_resize__", x: gx, y: gy, w: gxMax - gx, h: gyMax - gy };
+        const others = nodes.filter((n) => !m.origIds.has(n.id));
+        return computeResizeGuides(synthetic, others, m.dir);
+      }
       const r = nodes.find((n) => n.id === resizeId);
       if (!r) return null;
       // Task #693 — Bruker faktisk retning fra resizeStartRef slik at vi
@@ -1309,8 +1538,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     // setNodes — closure-en `nodes` er fremdeles pre-add her.
     pushUndoSnapshot(nodes);
     setNodes((prev) => [...prev, n]);
-    setSelectedId(id);
-    setSelectedAreaId(null);
+    selectSingleNode(id);
   }
 
   function updateNode(id: string, patch: Partial<CanvasNode>) {
@@ -1328,6 +1556,12 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setNodes((prev) => prev.filter((n) => n.id !== id));
     setEdges((prev) => prev.filter((e) => e.from !== id && e.to !== id));
     if (selectedId === id) setSelectedId(null);
+    setSelectedIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
   }
 
   // ── Task #694 — Områder (grupper) ──────────────────────────────────────
@@ -1350,8 +1584,17 @@ function FlowEditor({ flow, onClose, onSaved }: {
     };
     pushUndoSnapshot(nodes);
     setAreas((prev) => [...prev, next]);
+    // Task #697 — Adopter alle noder hvis bbox allerede ligger inni det
+    // nye områdets ramme. Vi rører kun noder som ikke allerede har et
+    // eksplisitt `areaId` (mister ikke en bevisst gruppering ved at et
+    // nytt område legges oppå et eldre).
+    setNodes((prev) => prev.map((n) => {
+      if (n.areaId) return n;
+      return nodeIsInsideArea(n, next) ? { ...n, areaId: id } : n;
+    }));
     setSelectedAreaId(id);
     setSelectedId(null);
+    setSelectedIds(new Set());
   }
   function updateArea(id: string, patch: Partial<CanvasArea>) {
     setAreas((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
@@ -1359,6 +1602,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
   function removeArea(id: string) {
     pushUndoSnapshot(nodes);
     setAreas((prev) => prev.filter((a) => a.id !== id));
+    // Task #697 — Frigjør medlemsnoder slik at de ikke beholder en stale
+    // farget ring etter at området er borte.
+    setNodes((prev) => prev.map((n) => (n.areaId === id ? { ...n, areaId: undefined } : n)));
     if (selectedAreaId === id) setSelectedAreaId(null);
   }
 
@@ -1378,8 +1624,15 @@ function FlowEditor({ flow, onClose, onSaved }: {
     areaDragOffset.current = { dx: worldX - a.x, dy: worldY - a.y };
     const memberIds: string[] = [];
     const memberOriginById: Record<string, { x: number; y: number }> = {};
+    // Task #697 — Medlemskap er primært drevet av eksplisitt `areaId`,
+    // med geometri-sjekk som fallback for noder som ennå ikke er
+    // adoptert (f.eks. nyopprettet eller importert fra eldre rader).
+    // Resultatet er at en node som er bevisst gruppert blir med selv
+    // om den senere er resizet til å stikke utenfor området.
     for (const n of nodes) {
-      if (nodeIsInsideArea(n, a)) {
+      const matchesId = n.areaId === a.id;
+      const matchesGeom = !n.areaId && nodeIsInsideArea(n, a);
+      if (matchesId || matchesGeom) {
         memberIds.push(n.id);
         memberOriginById[n.id] = { x: n.x, y: n.y };
       }
@@ -1394,6 +1647,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setDragAreaId(a.id);
     setSelectedAreaId(a.id);
     setSelectedId(null);
+    setSelectedIds(new Set());
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   }
   // Pointer-down på område-resize-handtaket. Symmetrisk med node-resize.
@@ -1403,6 +1657,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setResizeAreaId(a.id);
     setSelectedAreaId(a.id);
     setSelectedId(null);
+    setSelectedIds(new Set());
     resizeAreaStartRef.current = {
       id: a.id,
       w: a.w,
@@ -1459,8 +1714,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     const node = nodes.find((n) => n.id === nodeId);
     if (!node) return;
     setTab("canvas");
-    setSelectedId(nodeId);
-    setSelectedAreaId(null);
+    selectSingleNode(nodeId);
     setFlashId(nodeId);
     window.setTimeout(() => {
       setFlashId((cur) => (cur === nodeId ? null : cur));
@@ -1486,6 +1740,14 @@ function FlowEditor({ flow, onClose, onSaved }: {
     // Når brukeren panner (mellomrom eller middle-mouse) skal node-drag
     // ikke starte — la canvas-handleren ta over via bobling.
     if (spaceDownRef.current || e.button === 1) return;
+    // Task #696 — Shift/Cmd/Ctrl-klikk toggler noden i multi-select-
+    // settet uten å starte drag. La pointer-capture være — admin
+    // forventer ren markering (Figma/Miro-stil).
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      e.stopPropagation();
+      toggleNodeSelection(n.id);
+      return;
+    }
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     // Task #671 — Konverter viewport-koordinater til world-koordinater
@@ -1500,8 +1762,15 @@ function FlowEditor({ flow, onClose, onSaved }: {
     // kan rulles tilbake hit hvis vi ikke finner en ledig grid-celle.
     dragOriginRef.current = { id: n.id, x: n.x, y: n.y };
     setDragId(n.id);
-    setSelectedId(n.id);
-    setSelectedAreaId(null);
+    // Task #696 — Hvis noden allerede er en del av multi-select, behold
+    // settet (men gjør den klikkede til primær for inspector). Hvis
+    // ikke, kollaps til kun denne noden.
+    if (selectedIds.has(n.id) && selectedIds.size > 1) {
+      setSelectedId(n.id);
+      setSelectedAreaId(null);
+    } else {
+      selectSingleNode(n.id);
+    }
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   }
   function onPointerDownCanvas(e: React.PointerEvent) {
@@ -1574,6 +1843,57 @@ function FlowEditor({ flow, onClose, onSaved }: {
     // mens admin har zoomet inn/ut, og kjører snapResizeSize for å lime
     // høyre/bunn-kanten til naboers linjer.
     if (resizeId) {
+      // Task #696 — Multi-resize. Vi skalerer hele gruppe-bbox-en
+      // proporsjonalt rundt det fastlåste hjørnet (anchor) — samme
+      // matematikk som snapResizeSize, men anvendt på en syntetisk
+      // gruppe-rect. Snap mot ikke-valgte noder så hjelpelinjer og
+      // limeoppførsel matcher enkelt-resize.
+      const m = multiResizeStartRef.current;
+      if (m) {
+        const dx = (e.clientX - m.pointerX) / zoom;
+        const dy = (e.clientY - m.pointerY) / zoom;
+        const dir = m.dir;
+        let rawGX = m.gx, rawGY = m.gy, rawGW = m.gw, rawGH = m.gh;
+        if (dir.includes("e")) rawGW = m.gw + dx;
+        if (dir.includes("w")) { rawGX = m.gx + dx; rawGW = m.gw - dx; }
+        if (dir.includes("s")) rawGH = m.gh + dy;
+        if (dir.includes("n")) { rawGY = m.gy + dy; rawGH = m.gh - dy; }
+        // Per-node min-skala — gruppen kan ikke skaleres mindre enn at
+        // den minste noden faller under MIN_NODE_W/MIN_NODE_H.
+        let minScaleX = 0;
+        let minScaleY = 0;
+        for (const id of m.ids) {
+          const o = m.perNode[id];
+          if (!o) continue;
+          if (o.w > 0) minScaleX = Math.max(minScaleX, MIN_NODE_W / o.w);
+          if (o.h > 0) minScaleY = Math.max(minScaleY, MIN_NODE_H / o.h);
+        }
+        const groupMinW = Math.max(MIN_NODE_W, m.gw * minScaleX);
+        const groupMinH = Math.max(MIN_NODE_H, m.gh * minScaleY);
+        const synthetic: SnapRect = { id: "__multi_resize__", x: rawGX, y: rawGY, w: rawGW, h: rawGH };
+        const others = nodes.filter((n) => !m.origIds.has(n.id));
+        const { x: gxN, y: gyN, w: gwN, h: ghN } = snapResizeSize(
+          rawGX, rawGY, rawGW, rawGH, dir, synthetic, others, groupMinW, groupMinH,
+        );
+        const sx = m.gw > 0 ? gwN / m.gw : 1;
+        const sy = m.gh > 0 ? ghN / m.gh : 1;
+        const hasE = dir.includes("e"), hasW = dir.includes("w");
+        const hasN = dir.includes("n"), hasS = dir.includes("s");
+        const horiz = hasE || hasW;
+        const vert = hasN || hasS;
+        const newAnchorX = hasW && !hasE ? gxN + gwN : gxN;
+        const newAnchorY = hasN && !hasS ? gyN + ghN : gyN;
+        setNodes((prev) => prev.map((nn) => {
+          const orig = m.perNode[nn.id];
+          if (!orig) return nn;
+          const nx = horiz ? newAnchorX + (orig.x - m.anchorX) * sx : orig.x;
+          const nw = horiz ? Math.max(MIN_NODE_W, orig.w * sx) : orig.w;
+          const ny = vert ? newAnchorY + (orig.y - m.anchorY) * sy : orig.y;
+          const nh = vert ? Math.max(MIN_NODE_H, orig.h * sy) : orig.h;
+          return { ...nn, x: nx, y: ny, w: nw, h: nh };
+        }));
+        return;
+      }
       const start = resizeStartRef.current;
       const target = nodes.find((n) => n.id === resizeId);
       if (!start || !target) return;
@@ -1628,7 +1948,42 @@ function FlowEditor({ flow, onClose, onSaved }: {
     e.stopPropagation();
     e.preventDefault();
     setResizeId(n.id);
-    setSelectedId(n.id);
+    // Task #696 — Hvis håndtaket starter på en node som er en del av
+    // multi-select-settet (med >1 node), bygger vi multi-resize-state
+    // slik at samme drag skalerer alle valgte noder rundt samme anker.
+    // Hvis ikke, kollaps til ren enkelt-resize på denne noden.
+    const isMulti = selectedIds.has(n.id) && selectedIds.size > 1;
+    if (isMulti) {
+      setSelectedId(n.id);
+      setSelectedAreaId(null);
+      const sel = nodes.filter((nn) => selectedIds.has(nn.id));
+      const ids = sel.map((s) => s.id);
+      const gx = Math.min(...sel.map((s) => s.x));
+      const gy = Math.min(...sel.map((s) => s.y));
+      const gxMax = Math.max(...sel.map((s) => s.x + nodeW(s)));
+      const gyMax = Math.max(...sel.map((s) => s.y + nodeH(s)));
+      const gw = gxMax - gx;
+      const gh = gyMax - gy;
+      const hasE = dir.includes("e"), hasW = dir.includes("w");
+      const hasN = dir.includes("n"), hasS = dir.includes("s");
+      const anchorX = hasW && !hasE ? gx + gw : gx;
+      const anchorY = hasN && !hasS ? gy + gh : gy;
+      const perNode: Record<string, { x: number; y: number; w: number; h: number }> = {};
+      for (const s of sel) perNode[s.id] = { x: s.x, y: s.y, w: nodeW(s), h: nodeH(s) };
+      multiResizeStartRef.current = {
+        ids,
+        origIds: new Set(ids),
+        dir,
+        pointerX: e.clientX,
+        pointerY: e.clientY,
+        gx, gy, gw, gh,
+        anchorX, anchorY,
+        perNode,
+      };
+    } else {
+      multiResizeStartRef.current = null;
+      selectSingleNode(n.id);
+    }
     resizeStartRef.current = {
       id: n.id,
       x: n.x,
@@ -1669,7 +2024,20 @@ function FlowEditor({ flow, onClose, onSaved }: {
             n.id === dragId ? { ...n, x: target.x, y: target.y } : n,
           );
           setNodes(resolvedNodes);
-          flashBump(free ? "snapped" : "rolledback");
+          // Task #691 — For "snapped" bærer vi pre-drag-posisjonen med
+          // i badgen slik at admin kan rulle bumpen tilbake med ett klikk.
+          // "rolledback" trenger ikke revert-data — noden er allerede der.
+          // `undoLenAfter` = stack-lengden etter at denne dragens
+          // pre-drag-snapshot blir pushet lenger ned i handleren
+          // (`changed` blir true for snapped siden posisjonen endret seg
+          // fra origin til ledig celle), slik at undoBump kan verifisere
+          // at bump-entryen fortsatt er på toppen før den popper.
+          flashBump(
+            free ? "snapped" : "rolledback",
+            free && origin && origin.id === dragId
+              ? { nodeId: dragId, x: origin.x, y: origin.y, undoLenAfter: undoStack.length + 1 }
+              : undefined,
+          );
         }
       }
     }
@@ -1681,17 +2049,62 @@ function FlowEditor({ flow, onClose, onSaved }: {
     // venstre/topp-anker; ellers ville et avvist resize-resultat etterlatt
     // noden flyttet uten å være endret i størrelse.
     if (resizeId) {
-      const start = resizeStartRef.current;
-      const target = resolvedNodes.find((n) => n.id === resizeId);
-      const overlaps = target
-        ? resolvedNodes.some((other) => other.id !== resizeId && nodesOverlap(target, other))
-        : false;
-      if (target && overlaps && start && start.id === resizeId) {
-        resolvedNodes = resolvedNodes.map((n) =>
-          n.id === resizeId ? { ...n, x: start.x, y: start.y, w: start.w, h: start.h } : n,
-        );
-        setNodes(resolvedNodes);
-        flashBump("resize-rolledback");
+      // Task #696 — Multi-resize-overlap. Hvis noen av de skalerte
+      // nodene har endt opp oppå en ikke-valgt nabo, ruller vi hele
+      // operasjonen tilbake til pre-resize-størrelser/posisjoner — én
+      // node krasjet ⇒ alle ruller tilbake (se Done-kriteriene).
+      const m = multiResizeStartRef.current;
+      if (m) {
+        const sel = resolvedNodes.filter((n) => m.origIds.has(n.id));
+        const others = resolvedNodes.filter((n) => !m.origIds.has(n.id));
+        let overlaps = false;
+        for (const s of sel) {
+          for (const o of others) {
+            if (nodesOverlap(s, o)) { overlaps = true; break; }
+          }
+          if (overlaps) break;
+        }
+        if (overlaps) {
+          resolvedNodes = resolvedNodes.map((n) => {
+            const o = m.perNode[n.id];
+            return o ? { ...n, x: o.x, y: o.y, w: o.w, h: o.h } : n;
+          });
+          setNodes(resolvedNodes);
+          flashBump("resize-rolledback");
+        }
+      } else {
+        const start = resizeStartRef.current;
+        const target = resolvedNodes.find((n) => n.id === resizeId);
+        const overlaps = target
+          ? resolvedNodes.some((other) => other.id !== resizeId && nodesOverlap(target, other))
+          : false;
+        if (target && overlaps && start && start.id === resizeId) {
+          resolvedNodes = resolvedNodes.map((n) =>
+            n.id === resizeId ? { ...n, x: start.x, y: start.y, w: start.w, h: start.h } : n,
+          );
+          setNodes(resolvedNodes);
+          flashBump("resize-rolledback");
+        }
+      }
+    }
+    // Task #697 — Etter at posisjonen er ferdig stabilisert (anti-overlap
+    // og resize-rollback har kjørt), oppdaterer vi `areaId` på den dratte
+    // / resizede noden basert på FINAL bbox. Hvis den nå ligger fullt ut
+    // inni et område får den eksplisitt medlemskap (markeres visuelt og
+    // blir med ved senere område-drag); hvis ikke nulles eventuell
+    // gammel `areaId` så grupperingen blir bevisst og synlig.
+    const movedId = dragId ?? resizeId;
+    if (movedId) {
+      const moved = resolvedNodes.find((n) => n.id === movedId);
+      if (moved) {
+        const containing = areas.find((a) => nodeIsInsideArea(moved, a));
+        const newAreaId = containing ? containing.id : undefined;
+        if (newAreaId !== moved.areaId) {
+          resolvedNodes = resolvedNodes.map((n) =>
+            n.id === movedId ? { ...n, areaId: newAreaId } : n,
+          );
+          setNodes(resolvedNodes);
+        }
       }
     }
     // Task #669 — Push pre-drag snapshot til undo-stacken kun hvis
@@ -1709,7 +2122,11 @@ function FlowEditor({ flow, onClose, onSaved }: {
         return !b
           || b.x !== n.x || b.y !== n.y
           || (b.w ?? NODE_W) !== (n.w ?? NODE_W)
-          || (b.h ?? NODE_H) !== (n.h ?? NODE_H);
+          || (b.h ?? NODE_H) !== (n.h ?? NODE_H)
+          // Task #697 — Inkluder areaId så et drag som KUN endret
+          // gruppe-medlemskap (uten å flytte noden i grid-celler) også
+          // blir undo-bart.
+          || b.areaId !== n.areaId;
       });
       if (changed) {
         // Task #694 — Områdene er ikke endret av en ren node-drag/-resize,
@@ -1774,6 +2191,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     dragStartNodesRef.current = null;
     dragOriginRef.current = null;
     resizeStartRef.current = null;
+    multiResizeStartRef.current = null;
     dragAreaStartRef.current = null;
     resizeAreaStartRef.current = null;
     setDragId(null);
@@ -1949,14 +2367,29 @@ function FlowEditor({ flow, onClose, onSaved }: {
           {bumpInfo && (
             <span
               key={bumpInfo.ts}
-              className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5"
+              className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 inline-flex items-center gap-1.5"
               data-testid="badge-flow-bump"
             >
-              {bumpInfo.kind === "snapped"
-                ? "Plassen var opptatt — flyttet til nærmeste ledige celle"
-                : bumpInfo.kind === "resize-rolledback"
-                  ? "Ny størrelse overlappet en nabo — rullet tilbake"
-                  : "Plassen var opptatt — rullet tilbake"}
+              <span>
+                {bumpInfo.kind === "snapped"
+                  ? "Plassen var opptatt — flyttet til nærmeste ledige celle"
+                  : bumpInfo.kind === "resize-rolledback"
+                    ? "Ny størrelse overlappet en nabo — rullet tilbake"
+                    : "Plassen var opptatt — rullet tilbake"}
+              </span>
+              {/* Task #691 — Sekundær handling: rull bumpen tilbake til
+                  pre-drag-posisjonen uten at admin må huske Ctrl+Z. */}
+              {bumpInfo.revert && (
+                <button
+                  type="button"
+                  onClick={undoBump}
+                  className="underline decoration-dotted text-rose-800 hover:text-rose-900"
+                  data-testid="btn-flow-bump-undo"
+                  title="Flytt noden tilbake til posisjonen før dragget startet"
+                >
+                  Angre flytting
+                </button>
+              )}
             </span>
           )}
           {/* Task #657 — fane-bryter mellom Canvas og Kjørings-logg. */}
@@ -2082,7 +2515,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
             onClick={addArea}
             className="w-full text-left text-[12px] border border-dashed border-slate-300 rounded-md px-2.5 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
             data-testid="btn-add-area"
-            title="Legg til et nytt visuelt område som kan ramme inn noder"
+            title="Legg til et nytt visuelt område. Dra noder inn i området for å gruppere dem — gruppemedlemmer får en tynn ramme i områdets farge, og blir med når du senere drar selve området."
           >
             <span className="w-5 h-5 grid place-items-center rounded bg-amber-50 text-amber-700 text-[11px]">▭</span>
             <span className="truncate">+ Nytt område</span>
@@ -2095,7 +2528,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
                 return (
                   <li key={a.id}>
                     <button
-                      onClick={() => { setSelectedAreaId(a.id); setSelectedId(null); }}
+                      onClick={() => { setSelectedAreaId(a.id); setSelectedId(null); setSelectedIds(new Set()); }}
                       className={`w-full text-left text-[11px] rounded-md px-2 py-1 flex items-center gap-2 ${active ? "bg-cyan-50 border border-cyan-200" : "border border-transparent hover:bg-slate-50"}`}
                       data-testid={`btn-flow-area-list-${a.id}`}
                     >
@@ -2119,7 +2552,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
           onPointerMove={onPointerMoveCanvas}
           onPointerUp={onPointerUpCanvas}
           onPointerLeave={onPointerUpCanvas}
-          onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setSelectedAreaId(null); setConnect(null); } }}
+          onClick={(e) => { if (e.target === e.currentTarget) { clearSelection(); setSelectedAreaId(null); setConnect(null); } }}
           className="col-span-7 relative overflow-hidden bg-slate-50"
           style={{
             minHeight: 0,
@@ -2130,7 +2563,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
           {/* Task #671 — World-laget transformeres med translate+scale.
               SVG-edges, noder og bakgrunnsruter ligger inni og følger pan/zoom. */}
           <div
-            onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setSelectedAreaId(null); setConnect(null); } }}
+            onClick={(e) => { if (e.target === e.currentTarget) { clearSelection(); setSelectedAreaId(null); setConnect(null); } }}
             className="absolute top-0 left-0 bg-[radial-gradient(circle,_#e2e8f0_1px,_transparent_1px)] [background-size:24px_24px]"
             style={{
               width: 10000,
@@ -2283,10 +2716,25 @@ function FlowEditor({ flow, onClose, onSaved }: {
             const isAreaDragging = dragAreaId === a.id;
             const isAreaResizing = resizeAreaId === a.id;
             const colorMeta = AREA_COLORS.find((c) => c.value === a.color) ?? AREA_COLORS[0];
+            // Task #700 — Områder skal få samme nabo-ring og kant-markører
+            // som noder under drag/resize. matchedNeighbors er felles for
+            // noder og områder (dragGuides bygges på samme SnapRect-logikk),
+            // så vi slår opp på area-id og bruker identisk regel: selected-
+            // ringen vinner over guide-ringen, og markørene følger samme
+            // farge-tone (cyan = én kant snapper, amber = flere).
+            const areaGuideMatch = matchedNeighbors.get(a.id);
+            const areaGuideTone = areaGuideMatch?.tone;
+            const areaRing = isAreaSelected
+              ? "ring-2 ring-cyan-500"
+              : areaGuideTone === "amber"
+                ? "ring-2 ring-amber-300/70"
+                : areaGuideTone === "cyan"
+                  ? "ring-2 ring-cyan-300/70"
+                  : "";
             return (
               <div
                 key={a.id}
-                className={`absolute rounded-lg border-2 ${isAreaSelected ? "ring-2 ring-cyan-500" : ""}`}
+                className={`absolute rounded-lg border-2 ${areaRing}`}
                 style={{
                   left: a.x,
                   top: a.y,
@@ -2299,12 +2747,13 @@ function FlowEditor({ flow, onClose, onSaved }: {
                 data-testid={`flow-area-${a.id}`}
                 data-area-selected={isAreaSelected ? "true" : undefined}
                 data-area-dragging={isAreaDragging ? "true" : undefined}
+                data-guide-match={areaGuideTone ?? undefined}
               >
                 {/* Header — drag-handle + navn. pointer-events:auto slik at
                     den er klikkbar selv om kroppen ignorerer mus. */}
                 <div
                   onPointerDown={(e) => onPointerDownAreaHeader(e, a)}
-                  onClick={(e) => { e.stopPropagation(); setSelectedAreaId(a.id); setSelectedId(null); }}
+                  onClick={(e) => { e.stopPropagation(); setSelectedAreaId(a.id); setSelectedId(null); setSelectedIds(new Set()); }}
                   className="flex items-center gap-2 px-2 text-[11px] font-semibold select-none"
                   style={{
                     height: AREA_HEADER_H,
@@ -2341,13 +2790,65 @@ function FlowEditor({ flow, onClose, onSaved }: {
                   title="Dra for å endre størrelse"
                   data-testid={`flow-area-resize-handle-${a.id}`}
                 />
+                {/* Task #700 — Kant-markører for områder. Identisk regel
+                    som for noder (#699): når dette området er en av
+                    "naboene" som ringes inn, tegner vi en kort strek på
+                    den/de kantene (V/M/H, T/M/B) som faktisk satt i
+                    hjelpelinjen. Brukes både ved drag og resize av et
+                    annet område. pointer-events:none så de ikke
+                    konkurrerer med header/resize-handle, og overflow er
+                    "visible" på area-div-en så streken får ligge i
+                    kanten uten å klippes. */}
+                {areaGuideMatch && (() => {
+                  const markerBg = areaGuideMatch.tone === "amber" ? "bg-amber-400/85" : "bg-cyan-400/85";
+                  const T = 3;
+                  const longSide = (px: number) => Math.max(12, Math.round(px * 0.55));
+                  const vLen = longSide(a.h);
+                  const hLen = longSide(a.w);
+                  const vTop = (a.h - vLen) / 2;
+                  const hLeft = (a.w - hLen) / 2;
+                  const markers: React.ReactNode[] = [];
+                  if (areaGuideMatch.vert.has("V")) {
+                    markers.push(<span key="v-V" data-testid={`flow-area-edge-match-${a.id}-V`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ left: -T / 2, top: vTop, width: T, height: vLen }} />);
+                  }
+                  if (areaGuideMatch.vert.has("M")) {
+                    markers.push(<span key="v-M" data-testid={`flow-area-edge-match-${a.id}-MV`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ left: a.w / 2 - T / 2, top: vTop, width: T, height: vLen }} />);
+                  }
+                  if (areaGuideMatch.vert.has("H")) {
+                    markers.push(<span key="v-H" data-testid={`flow-area-edge-match-${a.id}-H`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ left: a.w - T / 2, top: vTop, width: T, height: vLen }} />);
+                  }
+                  if (areaGuideMatch.horz.has("T")) {
+                    markers.push(<span key="h-T" data-testid={`flow-area-edge-match-${a.id}-T`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ top: -T / 2, left: hLeft, height: T, width: hLen }} />);
+                  }
+                  if (areaGuideMatch.horz.has("M")) {
+                    markers.push(<span key="h-M" data-testid={`flow-area-edge-match-${a.id}-MH`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ top: a.h / 2 - T / 2, left: hLeft, height: T, width: hLen }} />);
+                  }
+                  if (areaGuideMatch.horz.has("B")) {
+                    markers.push(<span key="h-B" data-testid={`flow-area-edge-match-${a.id}-B`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ top: a.h - T / 2, left: hLeft, height: T, width: hLen }} />);
+                  }
+                  return markers;
+                })()}
               </div>
             );
           })}
 
           {/* Nodes */}
           {nodes.map((n) => {
-            const isSelected = n.id === selectedId;
+            // Task #696 — Multi-select: alle noder i selectedIds får
+            // cyan ring, ikke bare den primære (selectedId).
+            const isSelected = selectedIds.has(n.id) || n.id === selectedId;
             const isSource = connect?.from === n.id;
             const wasVisited = visited.has(n.id);
             const isFlash = flashId === n.id;
@@ -2392,23 +2893,61 @@ function FlowEditor({ flow, onClose, onSaved }: {
             const nw = nodeW(n);
             const nh = nodeH(n);
             const isResizing = resizeId === n.id;
+            // Task #697 — Visuell markør for områdemedlemskap. Vi tegner
+            // en tynn boxShadow-inset i områdets farge — boxShadow tar
+            // ikke plass i layout (slik border ville gjort) og lever
+            // fredelig oppå Tailwind-ringene over (de er separate lag).
+            // Vises også et lite fargekvadrat ved siden av node-ikonet
+            // slik at koblingen er åpenbar selv når kortet er trukket
+            // litt utenfor området (f.eks. mens admin er midt i et drag).
+            // Bruker `resolveAreaForNode` slik at legacy/importerte noder
+            // som geometrisk ligger inni et område (men ennå ikke har fått
+            // satt `areaId`) også får synlig markør — symmetrisk med
+            // `onPointerDownAreaHeader` som inkluderer dem i drag-snapshotet.
+            const memberArea = resolveAreaForNode(n, areas);
+            const memberAreaColor = memberArea
+              ? (AREA_COLORS.find((c) => c.value === memberArea.color)?.value ?? memberArea.color)
+              : null;
+            const memberShadow = memberAreaColor ? `inset 0 0 0 1.5px ${memberAreaColor}` : undefined;
             return (
               <div
                 key={n.id}
                 onPointerDown={(e) => onPointerDownNode(e, n)}
-                onClick={(e) => { e.stopPropagation(); if (connect) tryFinishConnect(n.id); else { setSelectedId(n.id); setSelectedAreaId(null); } }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (connect) { tryFinishConnect(n.id); return; }
+                  // Task #696 — Shift/Cmd/Ctrl-klikk håndteres allerede i
+                  // onPointerDownNode (toggler i selectedIds). For rene
+                  // klikk kollapser vi til kun denne noden.
+                  if (e.shiftKey || e.metaKey || e.ctrlKey) return;
+                  selectSingleNode(n.id);
+                }}
                 className={`absolute select-none rounded-lg border shadow-sm ${accentBg} ${ring}`}
                 // Task #689 — `width`/`height` (ikke minHeight) slik at
                 // resize faktisk endrer kortets faktiske bbox; flex-content
                 // inni krymper/vokser tilsvarende.
-                style={{ left: n.x, top: n.y, width: nw, height: nh, cursor: dragId === n.id ? "grabbing" : "grab" }}
+                style={{
+                  left: n.x, top: n.y, width: nw, height: nh,
+                  cursor: dragId === n.id ? "grabbing" : "grab",
+                  ...(memberShadow ? { boxShadow: memberShadow } : {}),
+                }}
                 data-testid={`flow-node-${n.id}`}
                 data-overlapping={isOverlapping ? "true" : undefined}
                 data-resizing={isResizing ? "true" : undefined}
                 data-guide-match={guideTone ?? undefined}
+                data-area-member={memberArea ? memberArea.id : undefined}
+                title={memberArea ? `Medlem av område: ${memberArea.name}` : undefined}
               >
                 <div className="px-3 py-2 flex items-center gap-2 border-b border-slate-100">
                   <span className="w-6 h-6 grid place-items-center rounded bg-white border border-slate-200 text-slate-700 text-[13px]">{nodeIcon(n)}</span>
+                  {memberAreaColor && (
+                    <span
+                      className="inline-block w-2 h-2 rounded-sm flex-shrink-0"
+                      style={{ backgroundColor: memberAreaColor }}
+                      aria-label={memberArea ? `Medlem av ${memberArea.name}` : undefined}
+                      data-testid={`flow-node-area-marker-${n.id}`}
+                    />
+                  )}
                   <div className="flex-1 min-w-0">
                     <div className="text-[9px] tracking-wider uppercase text-slate-500">{nodeTypeLabel(n.type)}</div>
                     <div className="text-[12px] font-medium text-slate-800 truncate" data-testid={`text-flow-node-label-${n.id}`}>{nodeLabel(n)}</div>
@@ -2620,7 +3159,17 @@ function FlowEditor({ flow, onClose, onSaved }: {
             );
           })()}
           {!selectedAreaId && (
-            <div className="text-[10px] tracking-wider uppercase text-slate-500">Valgt node</div>
+            <div className="text-[10px] tracking-wider uppercase text-slate-500 flex items-center justify-between">
+              <span>Valgt node</span>
+              {selectedIds.size > 1 && (
+                <span
+                  className="text-[10px] font-semibold text-cyan-700 bg-cyan-50 border border-cyan-200 rounded px-1.5 py-0.5 normal-case tracking-normal"
+                  data-testid="badge-multi-select-count"
+                >
+                  {selectedIds.size} valgt
+                </span>
+              )}
+            </div>
           )}
           {!selectedAreaId && !selected && <div className="text-[12px] text-slate-500" data-testid="text-no-selection">Ingen node valgt — klikk en node i canvas-en.</div>}
           {!selectedAreaId && selected && (
@@ -2709,7 +3258,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
       {tab === "runs" && (
         <FlowRunsPanel
           runs={flowRuns}
+          total={flowRunsTotal}
           loading={runsQ.isLoading}
+          fetching={runsQ.isFetching}
           isError={runsQ.isError}
           errorMessage={runsQ.error instanceof Error ? runsQ.error.message : null}
           selectedRun={selectedRun}
@@ -2717,6 +3268,10 @@ function FlowEditor({ flow, onClose, onSaved }: {
           onSelectRun={selectRun}
           nodes={nodes}
           onJumpToNode={jumpToNode}
+          filter={runsFilter}
+          onFilterChange={setRunsFilter}
+          canLoadMore={canLoadMoreRuns}
+          onLoadMore={onLoadMoreRuns}
         />
       )}
     </div>
@@ -2730,11 +3285,13 @@ function FlowEditor({ flow, onClose, onSaved }: {
 // "Hopp til node" sender admin tilbake til canvas + scroller + flasher
 // noden — slik at debugging av en send_email-feil tar 2 klikk.
 function FlowRunsPanel({
-  runs, loading, isError, errorMessage, selectedRun, selectedRunId,
-  onSelectRun, nodes, onJumpToNode,
+  runs, total, loading, fetching, isError, errorMessage, selectedRun, selectedRunId,
+  onSelectRun, nodes, onJumpToNode, filter, onFilterChange, canLoadMore, onLoadMore,
 }: {
   runs: AutomationRunRow[];
+  total: number;
   loading: boolean;
+  fetching: boolean;
   isError: boolean;
   errorMessage: string | null;
   selectedRun: AutomationRunRow | null;
@@ -2742,14 +3299,48 @@ function FlowRunsPanel({
   onSelectRun: (r: AutomationRunRow) => void;
   nodes: CanvasNode[];
   onJumpToNode: (id: string) => void;
+  filter: "all" | "failed" | "last24h" | "last7d";
+  onFilterChange: (f: "all" | "failed" | "last24h" | "last7d") => void;
+  canLoadMore: boolean;
+  onLoadMore: () => void;
 }) {
+  // Task #678 — Filter-strip + "Last flere"-paginering. Filter-knappene
+  // setter `status` / `since` på query-en og resetter siden til 1 i
+  // parent. "Last flere" øker akkumulert limit med 50 inntil rows.length
+  // når totalen som endepunktet rapporterer.
+  const filterOptions: Array<{ key: typeof filter; label: string }> = [
+    { key: "all", label: "Alle" },
+    { key: "failed", label: "Bare feilede" },
+    { key: "last24h", label: "Siste 24 t" },
+    { key: "last7d", label: "Siste 7 dager" },
+  ];
   return (
     <div className="flex-1 grid grid-cols-12 gap-0 min-h-0" data-testid="panel-flow-runs-tab">
       {/* Liste */}
       <aside className="col-span-4 bg-white border-r border-slate-200 overflow-y-auto" data-testid="panel-flow-runs-list">
         <div className="px-4 py-3 border-b border-slate-100">
           <div className="text-[10px] tracking-wider uppercase text-slate-500">Kjørings-historikk</div>
-          <div className="text-[12px] text-slate-700 mt-0.5">Siste {runs.length} kjøringer for denne flow-en</div>
+          <div className="text-[12px] text-slate-700 mt-0.5" data-testid="text-flow-runs-summary">
+            Viser {runs.length} av {total} kjøringer
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1" data-testid="strip-flow-runs-filter">
+            {filterOptions.map((opt) => {
+              const active = filter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  onClick={() => onFilterChange(opt.key)}
+                  className={`text-[11px] rounded-full px-2.5 py-1 border ${active
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}
+                  data-testid={`btn-flow-runs-filter-${opt.key}`}
+                  aria-pressed={active}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
         {loading && <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-runs-loading">Henter kjørings-logg…</div>}
         {isError && <div className="p-4 text-[12px] text-rose-600" data-testid="state-flow-runs-error">Klarte ikke hente kjørings-logg{errorMessage ? `: ${errorMessage}` : "."}</div>}
@@ -2790,6 +3381,18 @@ function FlowRunsPanel({
               );
             })}
           </ul>
+        )}
+        {!loading && !isError && (canLoadMore || fetching) && (
+          <div className="p-3 border-t border-slate-100">
+            <button
+              onClick={onLoadMore}
+              disabled={!canLoadMore || fetching}
+              className="w-full text-[12px] rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed py-1.5"
+              data-testid="btn-flow-runs-load-more"
+            >
+              {fetching ? "Henter…" : canLoadMore ? `Last flere (${total - runs.length} igjen)` : "Alle lastet"}
+            </button>
+          </div>
         )}
       </aside>
 
@@ -3037,6 +3640,32 @@ export default function AutomatiseringsBygger() {
   const [running, setRunning] = useState<string | null>(null);
   // Task #641 — Visuell flow-editor (full-skjerm overlay).
   const [editorFlow, setEditorFlow] = useState<AutomationFlowRow | null>(null);
+  // Task #680 — Initial tab for editor (settes fra deep-link
+  // `?flowId=…&tab=runs` som streak-varselet sender admin via).
+  const [editorInitialTab, setEditorInitialTab] = useState<"canvas" | "runs">("canvas");
+
+  // Task #680 — Deep-link-handler for streak-varsel-notifikasjoner.
+  // URL-formatet er `/admin/matrixcore/auto?flowId=<uuid>&tab=runs`.
+  // Når flow-listen er lastet finner vi raden, åpner FlowEditor på
+  // Kjørings-logg-fanen, og rydder query-paramene fra URLen slik at
+  // refresh ikke gjenåpner editoren ved et uhell.
+  useEffect(() => {
+    if (!flowsQ.isSuccess || flows.length === 0) return;
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const flowId = params.get("flowId");
+    const tab = params.get("tab");
+    if (!flowId) return;
+    const target = flows.find((f) => f.id === flowId);
+    if (!target) return;
+    setEditorInitialTab(tab === "runs" ? "runs" : "canvas");
+    setEditorFlow(target);
+    params.delete("flowId");
+    params.delete("tab");
+    const qs = params.toString();
+    const newUrl = window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash;
+    window.history.replaceState(null, "", newUrl);
+  }, [flowsQ.isSuccess, flows]);
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["/api/admin/automation/flows"] });
@@ -3216,8 +3845,9 @@ export default function AutomatiseringsBygger() {
         <FlowEditor
           key={editorFlow.id}
           flow={flows.find((f) => f.id === editorFlow.id) ?? editorFlow}
-          onClose={() => setEditorFlow(null)}
+          onClose={() => { setEditorFlow(null); setEditorInitialTab("canvas"); }}
           onSaved={refresh}
+          initialTab={editorInitialTab}
         />
       )}
     </NerveShell>

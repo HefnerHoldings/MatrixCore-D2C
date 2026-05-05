@@ -53,6 +53,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "mcp-klienter": "McpKlienter",
       innst: "Innstillinger",
       epostmaler: "EpostMalerSide",
+      // Task #633 — SMS-mal-overstyringer (mirror av EpostMalerSide).
+      "sms-maler": "SmsMalerSide",
       // Multi-front fundament (Task #222)
       setup: "Setup",
       fronts: "Fronts",

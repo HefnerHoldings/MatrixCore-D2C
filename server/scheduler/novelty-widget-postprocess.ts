@@ -15,6 +15,21 @@ export interface NoveltyWidgetPostprocessArgs {
   content: string;
   /** Valgfri stage-callback; brukes av wizard for live-status */
   setStage?: (msg: string) => Promise<void> | void;
+  /** Test-only dependency overrides. Lar enhetstester bytte ut de
+   *  dynamiske importene av novelty-engine, widget-recommender og
+   *  Anthropic-klienten, samt DB- og storage-effekter. Brukes ikke i
+   *  produksjonskall — defaultene importerer modulene som vanlig. */
+  deps?: NoveltyWidgetPostprocessDeps;
+}
+
+export interface NoveltyWidgetPostprocessDeps {
+  computeArticleNovelty?: (typeof import("../engines/novelty-engine"))["computeArticleNovelty"];
+  persistArticleNovelty?: (typeof import("../engines/novelty-engine"))["persistArticleNovelty"];
+  recommendWidgets?: (typeof import("../engines/widget-recommender"))["recommendWidgets"];
+  autoInjectHighConfidence?: (typeof import("../engines/widget-recommender"))["autoInjectHighConfidence"];
+  reviseArticleSection?: (typeof import("../anthropic"))["reviseArticleSection"];
+  updateArticle?: (id: string, patch: Record<string, unknown>) => Promise<unknown>;
+  insertAuditLog?: (row: Record<string, unknown>) => Promise<unknown>;
 }
 
 export interface NoveltyWidgetPostprocessResult {
@@ -39,7 +54,7 @@ export interface NoveltyWidgetPostprocessResult {
 export async function runNoveltyAndWidgetPostprocess(
   args: NoveltyWidgetPostprocessArgs,
 ): Promise<NoveltyWidgetPostprocessResult> {
-  const { articleId, title, setStage } = args;
+  const { articleId, title, setStage, deps } = args;
   let currentContent = args.content;
   let autoRegenAttempted = false;
   let widgetSuggestionCount = 0;
@@ -48,9 +63,18 @@ export async function runNoveltyAndWidgetPostprocess(
   try {
     if (setStage) await setStage("Sjekker tekstnovelty og widget-forslag...");
 
-    const { computeArticleNovelty, persistArticleNovelty } = await import("../engines/novelty-engine");
-    const { recommendWidgets, autoInjectHighConfidence } = await import("../engines/widget-recommender");
-    const { reviseArticleSection } = await import("../anthropic");
+    const noveltyMod = await import("../engines/novelty-engine");
+    const widgetMod = await import("../engines/widget-recommender");
+    const anthropicMod = await import("../anthropic");
+    const computeArticleNovelty = deps?.computeArticleNovelty ?? noveltyMod.computeArticleNovelty;
+    const persistArticleNovelty = deps?.persistArticleNovelty ?? noveltyMod.persistArticleNovelty;
+    const recommendWidgets = deps?.recommendWidgets ?? widgetMod.recommendWidgets;
+    const autoInjectHighConfidence = deps?.autoInjectHighConfidence ?? widgetMod.autoInjectHighConfidence;
+    const reviseArticleSection = deps?.reviseArticleSection ?? anthropicMod.reviseArticleSection;
+    const updateArticle = deps?.updateArticle ?? ((id: string, patch: Record<string, unknown>) =>
+      storage.updateArticle(id, patch as Parameters<typeof storage.updateArticle>[1]));
+    const insertAuditLog = deps?.insertAuditLog ?? ((row: Record<string, unknown>) =>
+      db.insert(aiAuditLogs).values(row as any));
 
     let noveltyResult = await computeArticleNovelty(articleId, currentContent, title);
 
@@ -84,7 +108,7 @@ export async function runNoveltyAndWidgetPostprocess(
             currentContent = currentContent.replace(lastP[0], newConclusion);
           }
         }
-        await storage.updateArticle(articleId, { content: currentContent });
+        await updateArticle(articleId, { content: currentContent });
 
         // Snapshot FØR-verdiene før vi overskriver `noveltyResult`,
         // ellers logger vi (feilaktig) etter==før i audit-loggen.
@@ -97,7 +121,7 @@ export async function runNoveltyAndWidgetPostprocess(
         }
         autoRegenAttempted = true;
 
-        await db.insert(aiAuditLogs).values({
+        await insertAuditLog({
           articleId,
           action: "novelty_auto_regen",
           userMessage: null,
@@ -125,9 +149,9 @@ export async function runNoveltyAndWidgetPostprocess(
         autoInjectHighConfidence(currentContent, suggestions, 0.8);
       if (injectedHtml !== currentContent) {
         currentContent = injectedHtml;
-        await storage.updateArticle(articleId, { content: currentContent });
+        await updateArticle(articleId, { content: currentContent });
       }
-      await storage.updateArticle(articleId, { widgetSuggestions: finalSuggestions });
+      await updateArticle(articleId, { widgetSuggestions: finalSuggestions });
       widgetAutoInjectedCount = finalSuggestions.filter(s => s.injected).length;
       logger.info("Scheduler", "Widget recommender", {
         articleId,

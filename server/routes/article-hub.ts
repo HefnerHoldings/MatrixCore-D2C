@@ -10,6 +10,7 @@ import {
   aiAuditLogs,
   articleVersions,
   pipelineSettings,
+  pipelineSettingsChanges,
   topicClusters,
 } from "@shared/schema";
 import { isValidId } from "./shared";
@@ -175,6 +176,16 @@ export type NoveltyTimeseriesBucket = {
   red: number;
 };
 
+// Task #664 — pipeline-versjon-bytter innenfor samme vindu som tidsserien.
+// `date` er UTC-dagsnøkkel (YYYY-MM-DD) som matcher bøtte-nøklene fra
+// `buildNoveltyWindow`, slik at frontend kan plassere ReferenceLine direkte
+// på X-aksen uten ekstra mapping. Flere endringer samme dag slås sammen
+// til ett objekt med begge oppsummeringene.
+export type PipelineChangeMarker = {
+  date: string;
+  summary: string;
+};
+
 export type QualityStatsResponse = {
   filters: QualityStatsFilters;
   articlesAnalyzed: number;
@@ -190,6 +201,10 @@ export type QualityStatsResponse = {
    *  `filters.days` definerer. Alltid nøyaktig `filters.days` bøtter,
    *  sortert stigende på dato (UTC), siste bøtte = dagens UTC-dato. */
   buckets: NoveltyTimeseriesBucket[];
+  /** Task #664 — pipeline-versjon-bytter innenfor samme vindu, sortert
+   *  stigende på dato. Frontend tegner én vertikal markørlinje per rad.
+   *  Tom liste = ingen sporede konfig-endringer i vinduet. */
+  pipelineChanges: PipelineChangeMarker[];
   widgets: {
     totalSuggestions: number;
     totalInjected: number;
@@ -239,10 +254,41 @@ function ymdUtc(d: Date): string {
  *    bare-foreslåtte med samme injected-tall).
  *  - Når aggregert sett er tomt, returnerer vi en stabil tom shape som
  *    matcher fast-path-en i handleren ved tom klynge. */
+// Task #664 — pure helper: bygger pipeline-markørene som returneres til
+// frontend. Filtrerer endringer som faller utenfor vinduet, bøtter dem
+// pr UTC-dag (samme dagsnøkler som novelty-bøttene), og slår sammen flere
+// endringer på samme dag til én oppsummering.
+export function buildPipelineChangeMarkers(
+  changes: Array<{ changedAt: Date | string | null; summary: string | null }>,
+  dayKeys: string[],
+): PipelineChangeMarker[] {
+  if (dayKeys.length === 0) return [];
+  const dayKeySet = new Set(dayKeys);
+  const byDate = new Map<string, string[]>();
+  for (const c of changes) {
+    if (!c.summary) continue;
+    const d = c.changedAt instanceof Date ? c.changedAt : c.changedAt ? new Date(c.changedAt) : null;
+    if (!d || !Number.isFinite(d.getTime())) continue;
+    const key = ymdUtc(d);
+    if (!dayKeySet.has(key)) continue;
+    const arr = byDate.get(key) ?? [];
+    arr.push(c.summary);
+    byDate.set(key, arr);
+  }
+  const markers: PipelineChangeMarker[] = [];
+  for (const key of dayKeys) {
+    const summaries = byDate.get(key);
+    if (!summaries || summaries.length === 0) continue;
+    markers.push({ date: key, summary: summaries.join(" • ") });
+  }
+  return markers;
+}
+
 export function aggregateQualityStats(
   rows: QualityStatsRow[],
   filters: QualityStatsFilters,
   now: Date = new Date(),
+  pipelineChanges: Array<{ changedAt: Date | string | null; summary: string | null }> = [],
 ): QualityStatsResponse {
   const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
   let scoreSum = 0;
@@ -326,6 +372,7 @@ export function aggregateQualityStats(
       autoRegenSuccess,
     },
     buckets,
+    pipelineChanges: buildPipelineChangeMarkers(pipelineChanges, dayKeys),
     widgets: {
       totalSuggestions,
       totalInjected,
@@ -380,6 +427,19 @@ export function registerArticleHubRoutes(app: Express): void {
 
       const filters = { days, clusterId, categoryId };
 
+      // Task #664 — pipeline-versjon-bytter i samme vindu. Hentes uavhengig
+      // av artikkel-filteret (klynge/kategori) siden en pipeline-endring er
+      // global og påvirker alle artikler. Begrenset til samme tidsvindu som
+      // bøttene slik at markørene alltid er innenfor X-aksen.
+      const pipelineChangeRows = await db
+        .select({
+          changedAt: pipelineSettingsChanges.changedAt,
+          summary: pipelineSettingsChanges.summary,
+        })
+        .from(pipelineSettingsChanges)
+        .where(gte(pipelineSettingsChanges.changedAt, since))
+        .orderBy(pipelineSettingsChanges.changedAt);
+
       const conditions = [
         gte(articles.updatedAt, since),
         isNotNull(articles.noveltyReport),
@@ -390,8 +450,10 @@ export function registerArticleHubRoutes(app: Express): void {
           // Ingen artikler i klyngen → tomt resultat uten ekstra DB-runde.
           // `aggregateQualityStats([], filters)` gir også tomme `buckets`-rader
           // (fyllt med 0/0/0) for hele vinduet, slik at frontend-grafen
-          // håndterer tom-tilstanden uten ekstra spesial-logikk.
-          return res.json(aggregateQualityStats([], filters));
+          // håndterer tom-tilstanden uten ekstra spesial-logikk. Pipeline-
+          // markørene tas likevel med — de er globale og hjelper å forklare
+          // hvorfor en klynge-spesifikk fordeling endret seg.
+          return res.json(aggregateQualityStats([], filters, new Date(), pipelineChangeRows));
         }
         conditions.push(inArray(articles.id, clusterArticleIds));
       }
@@ -415,6 +477,8 @@ export function registerArticleHubRoutes(app: Express): void {
           updatedAt: r.updatedAt ?? null,
         })),
         filters,
+        new Date(),
+        pipelineChangeRows,
       ));
     } catch (error) {
       logger.error("ArticleHub", "Quality stats error", { error: String(error) });

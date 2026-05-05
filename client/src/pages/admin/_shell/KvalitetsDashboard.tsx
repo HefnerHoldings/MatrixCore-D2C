@@ -10,6 +10,7 @@ import {
   CartesianGrid,
   Tooltip as RTooltip,
   Legend,
+  ReferenceLine,
 } from "recharts";
 import { NerveShell, KpiCard, Card, StatusPill, ACCENTS, innholdNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -35,6 +36,10 @@ interface QualityStats {
     autoRegenSuccess: number;
   };
   buckets?: { date: string; green: number; yellow: number; red: number }[];
+  // Task #664 — pipeline-versjon-bytter i samme vindu (UTC-dagsnøkkel
+  // matcher buckets[].date). Vises som vertikale ReferenceLine-er i
+  // tidsserien, med tooltip-summary på hover.
+  pipelineChanges?: { date: string; summary: string }[];
   widgets: {
     totalSuggestions: number;
     totalInjected: number;
@@ -249,6 +254,10 @@ export default function KvalitetsDashboard() {
   const [categoryId, setCategoryId] = useState<string>("");
   // Task #650 — hvilken widget-rad som er åpnet for drill-down (null = ingen).
   const [openWidgetType, setOpenWidgetType] = useState<string | null>(null);
+  // Task #659 — klient-side filtre for drill-down-listen.
+  const [drilldownInjected, setDrilldownInjected] = useState<"all" | "injected" | "suggested">("all");
+  const [drilldownStatus, setDrilldownStatus] = useState<string>("all");
+  const [drilldownSearch, setDrilldownSearch] = useState<string>("");
 
   const clustersQ = useQuery<TopicClusterRow[]>({
     queryKey: ["/api/admin/topic-clusters"],
@@ -309,6 +318,7 @@ export default function KvalitetsDashboard() {
 
   const buckets = stats?.buckets ?? [];
   const bucketsHaveData = buckets.some((b) => b.green + b.yellow + b.red > 0);
+  const pipelineChanges = stats?.pipelineChanges ?? [];
 
   const headerActions = (
     <div className="flex items-center gap-2">
@@ -465,6 +475,25 @@ export default function KvalitetsDashboard() {
             </div>
           </div>
         )}
+        {statsQ.isSuccess && bucketsHaveData && pipelineChanges.length > 0 && (
+          <ul
+            className="mb-3 flex flex-wrap gap-2"
+            data-testid="list-pipeline-changes"
+          >
+            {pipelineChanges.map((c) => (
+              <li
+                key={`pipeline-legend-${c.date}`}
+                className="text-[10.5px] text-violet-700 bg-violet-50 border border-violet-100 rounded-md px-2 py-1"
+                data-testid={`legend-pipeline-change-${c.date}`}
+                title={c.summary}
+              >
+                <span className="font-mono mr-1">⚙</span>
+                <span className="tabular-nums mr-1">{c.date}:</span>
+                <span className="text-violet-900">{c.summary}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {statsQ.isSuccess && bucketsHaveData && (
           <div className="h-64 w-full" data-testid="chart-novelty-timeseries">
             <ResponsiveContainer width="100%" height="100%">
@@ -494,6 +523,29 @@ export default function KvalitetsDashboard() {
                 <Bar dataKey="green" name="Unik" stackId="novelty" fill="#10b981" radius={[0, 0, 0, 0]} />
                 <Bar dataKey="yellow" name="Noe likhet" stackId="novelty" fill="#f59e0b" />
                 <Bar dataKey="red" name="Høy likhet" stackId="novelty" fill="#f43f5e" radius={[3, 3, 0, 0]} />
+                {/* Task #664 — vertikal markørlinje for hver dag pipelineSettings
+                    ble endret. ReferenceLine på en kategorisk X-akse plasseres
+                    direkte på datoens tick. Tooltip viser hvilken innstilling
+                    som endret seg. */}
+                {pipelineChanges.map((c) => (
+                  <ReferenceLine
+                    key={`pipeline-change-${c.date}`}
+                    x={c.date}
+                    stroke="#7c3aed"
+                    strokeDasharray="4 3"
+                    strokeWidth={1.5}
+                    ifOverflow="extendDomain"
+                    label={{
+                      value: "⚙",
+                      position: "top",
+                      fill: "#7c3aed",
+                      fontSize: 11,
+                    }}
+                    data-testid={`pipeline-change-line-${c.date}`}
+                  >
+                    <title>{`Pipeline-endring ${c.date}: ${c.summary}`}</title>
+                  </ReferenceLine>
+                ))}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -528,7 +580,12 @@ export default function KvalitetsDashboard() {
                 <li key={t.widgetType} data-testid={`row-widget-${i}`}>
                   <button
                     type="button"
-                    onClick={() => setOpenWidgetType(isOpen ? null : t.widgetType)}
+                    onClick={() => {
+                      setOpenWidgetType(isOpen ? null : t.widgetType);
+                      setDrilldownInjected("all");
+                      setDrilldownStatus("all");
+                      setDrilldownSearch("");
+                    }}
                     aria-expanded={isOpen}
                     className="w-full text-left rounded-md hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-violet-300 transition px-1.5 py-1 -mx-1.5"
                     data-testid={`button-widget-${t.widgetType}`}
@@ -566,24 +623,88 @@ export default function KvalitetsDashboard() {
                           Ingen artikler matchet «{label}» i valgt tidsvindu.
                         </div>
                       )}
-                      {drilldownQ.isSuccess && drilldownQ.data.articles.length > 0 && (
+                      {drilldownQ.isSuccess && drilldownQ.data.articles.length > 0 && (() => {
+                        const allArticles = drilldownQ.data.articles;
+                        const statusOptions = Array.from(new Set(allArticles.map((a) => a.status))).sort();
+                        const searchTrim = drilldownSearch.trim().toLowerCase();
+                        const filteredArticles = allArticles.filter((a) => {
+                          if (drilldownInjected === "injected" && !a.injected) return false;
+                          if (drilldownInjected === "suggested" && a.injected) return false;
+                          if (drilldownStatus !== "all" && a.status !== drilldownStatus) return false;
+                          if (searchTrim && !a.title.toLowerCase().includes(searchTrim)) return false;
+                          return true;
+                        });
+                        const isFiltered =
+                          drilldownInjected !== "all" ||
+                          drilldownStatus !== "all" ||
+                          searchTrim.length > 0;
+                        return (
                         <>
+                          <div className="mb-2 grid grid-cols-1 sm:grid-cols-3 gap-2" data-testid={`drilldown-filters-${t.widgetType}`}>
+                            <div className="inline-flex rounded-md border border-slate-200 overflow-hidden text-[11px]" role="group" aria-label="Filtrer på injisert">
+                              {(["all", "injected", "suggested"] as const).map((opt) => {
+                                const lbl = opt === "all" ? "Alle" : opt === "injected" ? "Injisert" : "Foreslått";
+                                const active = drilldownInjected === opt;
+                                return (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    onClick={() => setDrilldownInjected(opt)}
+                                    className={`flex-1 px-2 py-1 transition ${active ? `${accent.bg} text-white` : "text-slate-600 hover:bg-slate-50"}`}
+                                    data-testid={`btn-drilldown-injected-${opt}`}
+                                  >
+                                    {lbl}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <select
+                              value={drilldownStatus}
+                              onChange={(e) => setDrilldownStatus(e.target.value)}
+                              className="text-[11px] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-violet-500 bg-white"
+                              data-testid={`select-drilldown-status-${t.widgetType}`}
+                              aria-label="Filtrer på status"
+                            >
+                              <option value="all">Alle statuser</option>
+                              {statusOptions.map((s) => (
+                                <option key={s} value={s}>{STATUS_LABEL[s] ?? s}</option>
+                              ))}
+                            </select>
+                            <input
+                              type="search"
+                              value={drilldownSearch}
+                              onChange={(e) => setDrilldownSearch(e.target.value)}
+                              placeholder="Søk i tittel…"
+                              className="text-[11px] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-violet-500 bg-white"
+                              data-testid={`input-drilldown-search-${t.widgetType}`}
+                              aria-label="Søk i tittel"
+                            />
+                          </div>
                           <div className="flex items-center justify-between mb-1.5 gap-3">
-                            <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500">
-                              {drilldownQ.data.articles.length} artikler
+                            <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500" data-testid={`text-drilldown-count-${t.widgetType}`}>
+                              {isFiltered
+                                ? `Viser ${filteredArticles.length} av ${allArticles.length} artikler`
+                                : `${allArticles.length} artikler`}
                             </div>
                             <button
                               type="button"
-                              onClick={() => downloadDrilldownCsv(t.widgetType, days, drilldownQ.data.articles)}
-                              className="text-[11px] border border-slate-200 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 hover:text-violet-700 hover:border-violet-200 transition"
+                              onClick={() => downloadDrilldownCsv(t.widgetType, days, filteredArticles)}
+                              disabled={filteredArticles.length === 0}
+                              className="text-[11px] border border-slate-200 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 hover:text-violet-700 hover:border-violet-200 transition disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-slate-600 disabled:hover:border-slate-200"
                               data-testid={`button-download-csv-${t.widgetType}`}
                               title="Last ned listen som CSV"
                             >
                               ↓ Last ned CSV
                             </button>
                           </div>
+                          {filteredArticles.length === 0 && (
+                            <div className="text-[11px] text-slate-500 py-2" data-testid={`empty-drilldown-filtered-${t.widgetType}`}>
+                              Ingen artikler matchet filteret. Prøv å nullstille filtrene.
+                            </div>
+                          )}
+                          {filteredArticles.length > 0 && (
                           <ul className="space-y-1.5" data-testid="list-drilldown-articles">
-                            {drilldownQ.data.articles.map((a) => (
+                            {filteredArticles.map((a) => (
                               <li
                                 key={a.id}
                                 className="flex items-start justify-between gap-3 border border-slate-100 rounded-md bg-white px-2.5 py-2 hover:border-violet-200 transition"
@@ -615,8 +736,10 @@ export default function KvalitetsDashboard() {
                               </li>
                             ))}
                           </ul>
+                          )}
                         </>
-                      )}
+                        );
+                      })()}
                     </div>
                   )}
                 </li>

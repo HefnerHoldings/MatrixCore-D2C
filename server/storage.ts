@@ -7,6 +7,7 @@ import * as marketing from "./storage/marketing";
 import * as system from "./storage/system";
 import * as frontsModule from "./storage/fronts";
 import * as storefront from "./storage/storefront";
+import * as trackingTestResultsStore from "./storage/tracking-test-results";
 import { statsCache, CACHE_KEYS } from "./cache";
 
 export class DatabaseStorage implements IStorage {
@@ -403,6 +404,10 @@ export class DatabaseStorage implements IStorage {
   getEmailEventsForOutbox = system.getEmailEventsForOutbox;
   upsertSmsLogOnSend = system.upsertSmsLogOnSend;
   applyTwilioDlr = system.applyTwilioDlr;
+  // Task #634 — sms-suppressions (STOP / opted-out) helpers
+  isSmsSuppressed = system.isSmsSuppressed;
+  addSmsSuppression = system.addSmsSuppression;
+  removeSmsSuppression = system.removeSmsSuppression;
   getSmsDlrStatsByNumber = system.getSmsDlrStatsByNumber;
   getSmsDlrStatsByFlow = system.getSmsDlrStatsByFlow;
   getEmailTemplates = system.getEmailTemplates;
@@ -410,6 +415,13 @@ export class DatabaseStorage implements IStorage {
   upsertEmailTemplate = system.upsertEmailTemplate;
   deleteEmailTemplate = system.deleteEmailTemplate;
   setEmailTemplateActive = system.setEmailTemplateActive;
+
+  // Task #633 — SMS-mal-overstyringer (admin-redigerbare).
+  getSmsTemplates = system.getSmsTemplates;
+  getSmsTemplateByType = system.getSmsTemplateByType;
+  upsertSmsTemplate = system.upsertSmsTemplate;
+  deleteSmsTemplate = system.deleteSmsTemplate;
+  setSmsTemplateActive = system.setSmsTemplateActive;
 
   // User invites (Task #340)
   listUserInvites = system.listUserInvites;
@@ -458,6 +470,10 @@ export class DatabaseStorage implements IStorage {
   deleteProductImage = storefront.deleteProductImage;
   // Task #898 — drag-and-drop reorder av produktbilder.
   reorderProductImages = storefront.reorderProductImages;
+  // Task #712 — historikk for «Test nå» i tracking-veiviseren.
+  recordTrackingTestResult = trackingTestResultsStore.recordTrackingTestResult;
+  getRecentTrackingTestResults = trackingTestResultsStore.getRecentTrackingTestResults;
+  getRecentTrackingTestResultsForSlugs = trackingTestResultsStore.getRecentTrackingTestResultsForSlugs;
 }
 
 export const storage = new DatabaseStorage();

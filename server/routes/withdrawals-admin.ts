@@ -9,7 +9,7 @@ import { db } from "../db";
 import { eq, desc, and, inArray, sql } from "drizzle-orm";
 import {
   withdrawalRequests, orders, customers, customerDocuments, fronts,
-  shipmentTrackingEvents, auditLogs,
+  shipmentTrackingEvents, auditLogs, emailOutbox,
 } from "@shared/schema";
 import { users } from "@shared/schema/core";
 import { asc } from "drizzle-orm";
@@ -38,16 +38,42 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
           order: orders,
           customer: customers,
           front: fronts,
+          // Task #630 — siste e-postvarsling for return_label_ready (én rad
+          // per (orderId, kind) takket være unique index i email_outbox).
+          // UI i Returbehandling viser pille "E-post sendt / Levert / Bounce".
+          notification: {
+            id: emailOutbox.id,
+            status: emailOutbox.status,
+            toEmail: emailOutbox.toEmail,
+            sentAt: emailOutbox.sentAt,
+            deliveredAt: emailOutbox.deliveredAt,
+            bouncedAt: emailOutbox.bouncedAt,
+            complainedAt: emailOutbox.complainedAt,
+            lastError: emailOutbox.lastError,
+            updatedAt: emailOutbox.updatedAt,
+          },
         })
         .from(withdrawalRequests)
         .leftJoin(orders, eq(orders.id, withdrawalRequests.orderId))
         .leftJoin(customers, eq(customers.id, withdrawalRequests.customerId))
         .leftJoin(fronts, eq(fronts.id, withdrawalRequests.frontId))
+        .leftJoin(emailOutbox, and(
+          eq(emailOutbox.relatedOrderId, withdrawalRequests.orderId),
+          eq(emailOutbox.kind, "return_label_ready"),
+        ))
         .where(conds.length > 0 ? and(...conds) : undefined)
         .orderBy(desc(withdrawalRequests.requestedAt))
         .limit(limit);
 
-      res.json({ withdrawals: rows });
+      // Drizzle returnerer alle felter som null på no-match leftJoin —
+      // normaliser slik at `notification` blir null i stedet for et
+      // objekt fullt av null-felter (lettere å sjekke i UI).
+      const normalized = rows.map((r) => ({
+        ...r,
+        notification: r.notification && r.notification.id ? r.notification : null,
+      }));
+
+      res.json({ withdrawals: normalized });
     } catch (err: unknown) {
       logger.error(TAG, "list failed", { error: String(err) });
       res.status(500).json({ error: String(err) });

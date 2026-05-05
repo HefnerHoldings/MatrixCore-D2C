@@ -183,6 +183,14 @@ const ORDERS_DATA_SOURCE = defineDataSource({
     phone:         { expr: orders.phone },
     email:         { expr: orders.email },
     orderValue:    { expr: orders.orderValue },
+    // Task #652 — legacy-alias. Eldre rapporter (lagret før kolonne-
+    // navnet ble standardisert) refererer `totalAmount` i
+    // `filters.columns`. Dagens orders-tabell har ingen slik kolonne;
+    // uten denne aliasen ble `totalAmount` filtrert bort av
+    // resolveColumns() og admin så bare en tom verdi i CSV-en. Vi
+    // mapper aliasen til `orderValue` slik at legacy-rapporter får
+    // samme tall ut uten at admin må redigere definisjonen på nytt.
+    totalAmount:   { expr: orders.orderValue },
     wooStatus:     { expr: orders.wooStatus },
     paymentStatus: { expr: orders.paymentStatus },
     utmSource:     { expr: orders.utmSource },

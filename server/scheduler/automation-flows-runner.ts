@@ -30,9 +30,97 @@ import {
 } from "@shared/schema";
 import { automationRuns } from "@shared/schema/admin-modules";
 import { startRun, finishRun } from "../services/automation/run-history";
+import {
+  computeFailureStreak,
+  readFailureStreakThreshold,
+  streakAlreadyAlerted,
+  type StreakRun,
+} from "../services/automation/failure-streak";
+import { createAdminNotification } from "../notifications";
 import { logger } from "../logger";
 
 const TAG = "AutomationFlowsRunner";
+
+// Task #680 — Streak-baserte admin-varsler. Idempotens-tilstanden
+// (`activeFailureStreakAlerted`) lagres på selve flow-en
+// (`automation_flows.settings`) — ikke på run-rader — slik at guarden
+// fungerer for vilkårlig lange streaker uten å være avhengig av
+// hvor mange historiske runs vi rekker å lese.
+//
+// Lifecycle:
+//   - completed-run → clearStreakAlertFlag() (gir grønt lys for ny
+//     varsling neste gang streaken når terskelen)
+//   - failed-run + streak ≥ terskel + flag=false → send notifikasjon
+//     + setStreakAlertFlag(true). Hver påfølgende failure ser flag=true
+//     og hopper stille over.
+async function mergeFlowSettings(
+  flowId: string,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  // Re-les for å få latest settings — andre samtidige skrivere
+  // (canvas-areas etc.) skal ikke overskrives av vår merge.
+  const [row] = await db.select({ settings: automationFlows.settings }).from(automationFlows).where(eq(automationFlows.id, flowId)).limit(1);
+  const current = (row?.settings ?? {}) as Record<string, unknown>;
+  await db
+    .update(automationFlows)
+    .set({ settings: { ...current, ...patch }, updatedAt: new Date() })
+    .where(eq(automationFlows.id, flowId));
+}
+
+async function clearStreakAlertFlag(flow: AutomationFlow): Promise<void> {
+  const settings = (flow.settings ?? {}) as Record<string, unknown>;
+  // Skriv kun hvis flagget faktisk er satt — sparer en write per
+  // happy-path-tick.
+  if (settings.activeFailureStreakAlerted !== true) return;
+  await mergeFlowSettings(flow.id, { activeFailureStreakAlerted: false });
+}
+
+async function maybeNotifyFailureStreak(
+  flow: AutomationFlow,
+  currentRunId: string,
+): Promise<void> {
+  try {
+    const settings = (flow.settings ?? {}) as Record<string, unknown>;
+    const threshold = readFailureStreakThreshold(settings);
+    if (streakAlreadyAlerted(settings)) return;
+
+    // Vi trenger bare å vite om de siste `threshold` runs alle er
+    // failed. Henter litt ekstra (×2) som buffer for skipped-rader
+    // som ikke bryter streaken.
+    const limit = Math.max(threshold * 2, 10);
+    const recent = await db
+      .select({ id: automationRuns.id, status: automationRuns.status })
+      .from(automationRuns)
+      .where(and(
+        eq(automationRuns.kind, "automation_flow"),
+        eq(automationRuns.referenceId, flow.id),
+      ))
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(limit);
+    const streak = computeFailureStreak(recent as unknown as StreakRun[]);
+    if (streak < threshold) return;
+
+    await createAdminNotification(
+      "automation_failed",
+      `Automatisering har feilet ${streak} ganger på rad: ${flow.name}`,
+      `Terskelen for varsling er ${threshold} påfølgende feil. Åpne Kjørings-loggen for å se detaljer.`,
+      `/admin/matrixcore/auto?flowId=${flow.id}&tab=runs`,
+    );
+
+    // Sett flow-level flag (idempotens for resten av streaken) +
+    // stample current run med diagnose-info så Kjørings-loggen kan
+    // vise "Streak-varsel sendt" på akkurat den raden.
+    await mergeFlowSettings(flow.id, { activeFailureStreakAlerted: true });
+    const [cur] = await db.select({ details: automationRuns.details }).from(automationRuns).where(eq(automationRuns.id, currentRunId)).limit(1);
+    const curDetails = (cur?.details ?? {}) as Record<string, unknown>;
+    await db
+      .update(automationRuns)
+      .set({ details: { ...curDetails, streakAlertSent: true, streakLength: streak, streakThreshold: threshold } })
+      .where(eq(automationRuns.id, currentRunId));
+  } catch (err) {
+    logger.warn(TAG, `Streak-notify failed for flow ${flow.id}: ${String(err)}`);
+  }
+}
 
 export interface FlowNode {
   id: string;
@@ -411,6 +499,11 @@ export async function processAutomationFlowsJob(): Promise<void> {
       // Kjøringen markeres som failed hvis NOEN action feilet — slik
       // får admin en ærlig pille i UI (ikke "OK" når action feilet).
       const status = failures > 0 ? "failed" : "completed";
+      // Task #680 — Vi suppresser per-run-notifikasjonen fra
+      // finishRun og lar maybeNotifyFailureStreak være eneste
+      // alerting-path for automation flows. Det forhindrer dobbelt-
+      // varsling: admin får én notifikasjon når streaken når
+      // terskelen, ikke en notifikasjon per failed-tick.
       await finishRun({
         runId,
         status,
@@ -420,18 +513,19 @@ export async function processAutomationFlowsJob(): Promise<void> {
         // `visited` lagres så UI kan markere ALLE besøkte noder
         // (trigger + branch + action), ikke bare action-IDene.
         details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds },
-        notifyTitle: failures > 0 ? `Automatisering feilet: ${flow.name}` : undefined,
-        notifyLink: failures > 0 ? "/admin/matrixcore/auto" : undefined,
+        suppressNotification: true,
       });
+      if (failures > 0) await maybeNotifyFailureStreak(flow, runId);
+      else await clearStreakAlertFlag(flow);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       await finishRun({
         runId,
         status: "failed",
         errorMessage: msg,
-        notifyTitle: `Automatisering feilet: ${flow.name}`,
-        notifyLink: "/admin/matrixcore/auto",
+        suppressNotification: true,
       });
+      await maybeNotifyFailureStreak(flow, runId);
       logger.error(TAG, `Flow "${flow.name}" failed: ${msg}`);
     }
   }

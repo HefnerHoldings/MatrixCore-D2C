@@ -17,10 +17,12 @@ import {
   type AdminNotification, type InsertAdminNotification, adminNotifications,
   type CommunicationLog, type InsertCommunicationLog, communicationLogs,
   type EmailTemplate, type InsertEmailTemplate, emailTemplates,
+  type SmsTemplate, type InsertSmsTemplate, smsTemplates,
   type UserInvite, type InsertUserInvite, userInvites,
   type DiscountCode, type InsertDiscountCode, discountCodes,
   type EmailEvent, type InsertEmailEvent, emailEvents,
   type SmsLog, type InsertSmsLog, smsLog,
+  type SmsSuppression, smsSuppressions,
   emailOutbox,
   orderItems,
   products,
@@ -865,6 +867,56 @@ export async function setEmailTemplateActive(type: string, isActive: boolean, de
 }
 
 // =====================================================================
+// SMS templates (Task #633) — admin-overstyrte SMS-maler. Mirror av
+// e-post-malenes lagrings-API, men uten subject/html.
+// =====================================================================
+
+export async function getSmsTemplates(): Promise<SmsTemplate[]> {
+  return db.select().from(smsTemplates).orderBy(smsTemplates.type);
+}
+
+export async function getSmsTemplateByType(type: string): Promise<SmsTemplate | undefined> {
+  const [template] = await db.select().from(smsTemplates).where(eq(smsTemplates.type, type));
+  return template;
+}
+
+export async function upsertSmsTemplate(data: InsertSmsTemplate): Promise<SmsTemplate> {
+  const existing = await getSmsTemplateByType(data.type);
+  if (existing) {
+    const [updated] = await db.update(smsTemplates)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(smsTemplates.type, data.type))
+      .returning();
+    return updated;
+  }
+  const [created] = await db.insert(smsTemplates).values(data).returning();
+  return created;
+}
+
+export async function deleteSmsTemplate(type: string): Promise<void> {
+  await db.delete(smsTemplates).where(eq(smsTemplates.type, type));
+}
+
+export async function setSmsTemplateActive(type: string, isActive: boolean, defaults: { name: string; body: string; variables: string[] }): Promise<SmsTemplate> {
+  const existing = await getSmsTemplateByType(type);
+  if (existing) {
+    const [updated] = await db.update(smsTemplates)
+      .set({ isActive, updatedAt: new Date() })
+      .where(eq(smsTemplates.type, type))
+      .returning();
+    return updated;
+  }
+  const [created] = await db.insert(smsTemplates).values({
+    type,
+    name: defaults.name,
+    body: defaults.body,
+    variables: defaults.variables,
+    isActive,
+  }).returning();
+  return created;
+}
+
+// =====================================================================
 // User invites
 // =====================================================================
 
@@ -1506,6 +1558,58 @@ export async function applyTwilioDlr(args: {
   }
 
   return updated ?? null;
+}
+
+// Task #634 — sms_suppressions helpers. Single source of truth for opted-out
+// MSISDNs. Brukes av sms-dispatcher (skip før Twilio-kall) og av Twilio-DLR-
+// webhook (legg til ved STOP / ErrorCode 21610).
+
+export async function isSmsSuppressed(phone: string): Promise<boolean> {
+  if (!phone) return false;
+  const [row] = await db
+    .select({ phone: smsSuppressions.phone })
+    .from(smsSuppressions)
+    .where(eq(smsSuppressions.phone, phone))
+    .limit(1);
+  return !!row;
+}
+
+export async function addSmsSuppression(args: {
+  phone: string;
+  reason: string;
+  source?: string;
+  providerSid?: string | null;
+  metadata?: Record<string, unknown> | null;
+}): Promise<SmsSuppression> {
+  const now = new Date();
+  const [row] = await db
+    .insert(smsSuppressions)
+    .values({
+      phone: args.phone,
+      reason: args.reason,
+      source: args.source ?? "twilio_dlr",
+      providerSid: args.providerSid ?? null,
+      metadata: (args.metadata ?? {}) as Record<string, unknown>,
+    })
+    .onConflictDoUpdate({
+      target: smsSuppressions.phone,
+      set: {
+        reason: args.reason,
+        source: args.source ?? "twilio_dlr",
+        providerSid: args.providerSid ?? null,
+        updatedAt: now,
+      },
+    })
+    .returning();
+  return row;
+}
+
+export async function removeSmsSuppression(phone: string): Promise<boolean> {
+  const result = await db
+    .delete(smsSuppressions)
+    .where(eq(smsSuppressions.phone, phone))
+    .returning({ phone: smsSuppressions.phone });
+  return result.length > 0;
 }
 
 export interface SmsDlrStats {

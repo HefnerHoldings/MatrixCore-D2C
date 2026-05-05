@@ -78,6 +78,24 @@ test("resolveColumns: filtrerer bort ukjente og beholder de gyldige", () => {
   assert.deepEqual(cols, ["title", "publishedAt"]);
 });
 
+// Task #675 — admin kan sortere kolonne-rekkefølgen i drawer-en. Den
+// rekkefølgen MÅ bevares ende-til-ende: `resolveColumns` skal ikke
+// sortere alfabetisk eller normalisere mot registry-rekkefølgen, og
+// CSV-headeren må speile det admin valgte.
+test("resolveColumns: bevarer admin-sortert rekkefølge (ikke registry-rekkefølge)", () => {
+  // Registry-rekkefølge for orders starter med ["id", ...]; vi snur den.
+  const reversed = resolveColumns("orders", {
+    columns: ["wooStatus", "orderValue", "id"],
+  });
+  assert.deepEqual(reversed, ["wooStatus", "orderValue", "id"]);
+
+  // Filtrering av ugyldige skal ikke endre rekkefølgen på de gyldige.
+  const mixed = resolveColumns("articles", {
+    columns: ["publishedAt", "fake_col", "title"],
+  });
+  assert.deepEqual(mixed, ["publishedAt", "title"]);
+});
+
 // Task #653 — manifest-funksjonen mater RapportBygger-drawer-ens kolonne-
 // velger. Den må dekke alle støttede dataSource og kun inneholde kolonner
 // som faktisk er kjente i runneren (ellers slipper vi ugyldige valg
@@ -263,6 +281,22 @@ for (const ds of REPORT_DATA_SOURCES) {
     assert.ok(
       lines[1].includes(String(firstValue)),
       `CSV body for ${ds} skal inneholde ${cols[0]}=${firstValue}, fikk: ${lines[1]}`,
+    );
+  });
+
+  // Task #675 — admin-sortert rekkefølge skal speiles i CSV-headeren
+  // (og dermed også i HTML/PDF, som bygges av samme `columns`-liste).
+  test(`rowsToCsv: bevarer admin-sortert kolonne-rekkefølge for dataSource="${ds}"`, () => {
+    const allDefault = resolveColumns(ds, {});
+    if (allDefault.length < 2) return;
+    const reversed = [...allDefault].reverse();
+    const cols = resolveColumns(ds, { columns: reversed });
+    assert.deepEqual(cols, reversed, `resolveColumns må bevare admin-rekkefølgen for ${ds}`);
+    const csv = rowsToCsv({ columns: cols, rows: MOCK_ROWS[ds], summary: "test" });
+    assert.equal(
+      csv.split("\n")[0],
+      reversed.join(","),
+      `CSV-header for ${ds} må speile admin-sortert rekkefølge`,
     );
   });
 
