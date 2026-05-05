@@ -3,10 +3,12 @@
 // Brukes i Checkout.tsx når front-feature `invoice_verification` er på OG
 // kunden har valgt fakturakjøp. Stegene:
 //
-//   1. Kunden taster tlf og trykker "Fortsett"
+//   1. Kunden taster tlf og trykker "Send SMS-kode"
 //   2. Vi POST-er parallelt:
-//        - /api/checkout/sms/request  → starter SMS-koden
-//        - /api/checkout/phone-lookup → henter navn/adresse til auto-fill
+//        - /api/checkout/sms/request          → starter SMS-koden
+//        - /api/order/lookup-token + /lookup  → henter navn/adresse
+//          (samme system som det eksisterende Royal Tan bestillingsskjema
+//          bruker — signert engangs-token, 5 min TTL, rate-limit)
 //   3. Vi viser steg 2: pre-fylte felt + 6-sifret kode-input
 //   4. Kunden taster koden → POST /api/checkout/sms/confirm → vi får token
 //   5. Token sendes med på den endelige /api/checkout/submit-kallet
@@ -18,15 +20,12 @@
 import { useState } from "react";
 
 export interface VerifiedPrefill {
-  fullName: string | null;
   firstName: string | null;
   lastName: string | null;
   address: string | null;
-  postalCode: string | null;
+  zipCode: string | null;
   city: string | null;
-  country: string | null;
-  source: string;
-  riskHint: "spoofed" | "blocked" | null;
+  email: string | null;
 }
 
 export interface VerifiedResult {
@@ -44,6 +43,59 @@ interface Props {
 
 type Step = "phone" | "code";
 
+const EMPTY_PREFILL: VerifiedPrefill = {
+  firstName: null,
+  lastName: null,
+  address: null,
+  zipCode: null,
+  city: null,
+  email: null,
+};
+
+// Henter signert engangs-token fra eksisterende /api/order/lookup-token.
+async function fetchLookupToken(): Promise<string | null> {
+  try {
+    const r = await fetch("/api/order/lookup-token", {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!r.ok) return null;
+    const data = (await r.json()) as { token?: string };
+    return data?.token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function lookupPhoneViaOrderApi(phone: string): Promise<VerifiedPrefill | null> {
+  const token = await fetchLookupToken();
+  if (!token) return null;
+  try {
+    const r = await fetch("/api/order/lookup", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Lookup-Token": token,
+      },
+      body: JSON.stringify({ phone }),
+    });
+    const data = await r.json();
+    if (!r.ok || !data?.found || !data?.customer) return null;
+    const c = data.customer ?? {};
+    return {
+      firstName: c.firstName ?? null,
+      lastName: c.lastName ?? null,
+      address: c.address ?? null,
+      zipCode: c.zipCode ?? null,
+      city: c.city ?? null,
+      email: c.email ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function PhoneVerificationPanel({ initialPhone = "", onVerified, title = "Verifiser tlf-nummer" }: Props) {
   const [step, setStep] = useState<Step>("phone");
   const [phone, setPhone] = useState(initialPhone);
@@ -53,7 +105,6 @@ export function PhoneVerificationPanel({ initialPhone = "", onVerified, title = 
   const [prefill, setPrefill] = useState<VerifiedPrefill | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
 
   async function startVerification() {
     if (!phone || phone.length < 8) {
@@ -62,39 +113,35 @@ export function PhoneVerificationPanel({ initialPhone = "", onVerified, title = 
     }
     setBusy(true);
     setError(null);
-    setInfo(null);
 
-    // /sms/request returnerer både verificationId OG et redacted lookup-
-    // resultat (kun fornavn, ingen adresse). Adressen henter vi etter at
-    // koden er bekreftet — se confirmCode().
-    let smsRes: { ok: boolean; verificationId?: string; phoneMasked?: string; message?: string; lookup?: VerifiedPrefill | null };
-    try {
-      const r = await fetch("/api/checkout/sms/request", {
+    // Parallell: SMS-koden og oppslaget skjer samtidig så brukeren får rask
+    // feedback. Oppslaget bruker det eksisterende /api/order/lookup-systemet
+    // (signert engangs-token + rate-limit) — vi dupliserer ikke den flyten.
+    const [smsResSettled, lookupResult] = await Promise.allSettled([
+      fetch("/api/checkout/sms/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone }),
-      });
-      smsRes = await r.json();
-    } catch {
-      setBusy(false);
-      setError("Nettverksfeil — prøv igjen.");
-      return;
-    }
+      }).then((r) => r.json()),
+      lookupPhoneViaOrderApi(phone),
+    ]);
+
     setBusy(false);
 
-    if (!smsRes?.ok || !smsRes.verificationId) {
-      setError(smsRes?.message ?? "Kunne ikke sende SMS-kode.");
+    if (smsResSettled.status === "rejected" || !smsResSettled.value?.ok) {
+      const msg =
+        smsResSettled.status === "fulfilled"
+          ? smsResSettled.value?.message ?? "Kunne ikke sende SMS-kode."
+          : "Nettverksfeil — prøv igjen.";
+      setError(msg);
       return;
     }
 
-    setVerificationId(smsRes.verificationId);
-    setPhoneMasked(smsRes.phoneMasked ?? null);
+    setVerificationId(smsResSettled.value.verificationId);
+    setPhoneMasked(smsResSettled.value.phoneMasked ?? null);
 
-    if (smsRes.lookup) {
-      setPrefill(smsRes.lookup);
-      if (smsRes.lookup.riskHint === "spoofed") {
-        setInfo("Dette nummeret ser ut som et VOIP-/anonymt nummer. Vi krever derfor SMS-bekreftelse før ordren slipper gjennom.");
-      }
+    if (lookupResult.status === "fulfilled" && lookupResult.value) {
+      setPrefill(lookupResult.value);
     }
 
     setStep("code");
@@ -128,42 +175,20 @@ export function PhoneVerificationPanel({ initialPhone = "", onVerified, title = 
         return;
       }
 
-      // Hent FULL prefill nå som vi har en bekreftet verifisering. Dette
-      // er det eneste tidspunktet adressen returneres fra serveren.
-      let fullPrefill: VerifiedPrefill | null = prefill;
-      try {
-        const lookupRes = await fetch(
-          `/api/checkout/phone-lookup?phone=${encodeURIComponent(phone)}&verificationId=${encodeURIComponent(verificationId)}`,
-        );
-        const lookupData = await lookupRes.json();
-        if (lookupRes.ok && lookupData.ok && lookupData.lookup) {
-          fullPrefill = lookupData.lookup as VerifiedPrefill;
-          setPrefill(fullPrefill);
-        }
-      } catch {
-        // Lookup-feil skal ikke blokkere — kunden kan fortsatt fylle ut selv.
-      }
-
       onVerified({
         token: data.token,
         phone: data.phone,
-        prefill: fullPrefill ?? {
-          fullName: null,
-          firstName: null,
-          lastName: null,
-          address: null,
-          postalCode: null,
-          city: null,
-          country: null,
-          source: "stub",
-          riskHint: null,
-        },
+        prefill: prefill ?? EMPTY_PREFILL,
       });
     } catch {
       setError("Nettverksfeil — prøv igjen.");
       setBusy(false);
     }
   }
+
+  const fullName = prefill
+    ? [prefill.firstName, prefill.lastName].filter(Boolean).join(" ").trim()
+    : "";
 
   return (
     <div className="rounded-lg border bg-white p-4" data-testid="panel-phone-verification">
@@ -200,19 +225,18 @@ export function PhoneVerificationPanel({ initialPhone = "", onVerified, title = 
           <p className="text-sm text-gray-600" data-testid="text-verification-phone-masked">
             Vi har sendt en 6-sifret kode til <strong>{phoneMasked ?? phone}</strong>.
           </p>
-          {prefill && prefill.fullName ? (
+          {prefill && fullName ? (
             <div className="rounded bg-amber-50 p-3 text-sm" data-testid="text-verification-prefill">
-              <p className="font-medium">Forhåndsutfylt fra oppslag ({prefill.source}):</p>
-              <p>{prefill.fullName}</p>
+              <p className="font-medium">Forhåndsutfylt fra oppslag:</p>
+              <p>{fullName}</p>
               {prefill.address ? <p>{prefill.address}</p> : null}
-              {prefill.postalCode || prefill.city ? (
+              {prefill.zipCode || prefill.city ? (
                 <p>
-                  {prefill.postalCode ?? ""} {prefill.city ?? ""}
+                  {prefill.zipCode ?? ""} {prefill.city ?? ""}
                 </p>
               ) : null}
             </div>
           ) : null}
-          {info ? <p className="text-sm text-amber-700" data-testid="text-verification-info">{info}</p> : null}
           <input
             type="text"
             inputMode="numeric"
@@ -241,7 +265,6 @@ export function PhoneVerificationPanel({ initialPhone = "", onVerified, title = 
                 setStep("phone");
                 setCode("");
                 setError(null);
-                setInfo(null);
               }}
               className="rounded border px-4 py-2"
               data-testid="button-verification-back"
