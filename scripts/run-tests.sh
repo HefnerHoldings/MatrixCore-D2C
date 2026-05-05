@@ -94,30 +94,104 @@ else
   echo "No client Vitest config at $CLIENT_VITEST_CONFIG, skipping client tests."
 fi
 
-# Task #638 — Kontrakt-smoke for Hello-Front. Kjøres bare når serveren
-# faktisk er oppe (workflow `Start application` lytter på :5000), ellers
-# ville smoke-en alltid feile i en ren CI-kjøring. Vi pinger /api/health
-# og hopper over hvis ingen server svarer — dette holder run-tests.sh
-# trygg å kjøre lokalt og som validation step.
+# Task #638 / #645 — Kontrakt-smoke for Hello-Front, alltid en del av
+# test-suiten. Strategi:
+#   1. Hvis det allerede kjører en server på CONTRACT_SMOKE_BASE
+#      (default :5000 — workflow «Start application»), bruker vi den.
+#   2. Ellers booter vi en egen test-server med `tsx server/index.ts`
+#      på en ledig port og venter på `/api/health`. Den ekte boot-en
+#      kjører `ensureHelloFront`, så `hello-front`-slug-en finnes når
+#      smoke-en kjører. Vi rydder alltid opp prosessen i exit-trap.
+#   3. Smoke-feil propagerer til OVERALL_EXIT — CI/test-runs faller
+#      hvis en front bryter storefront-kontrakten.
+#
+# Kan skippes med SKIP_CONTRACT_SMOKE=1 (f.eks. når DATABASE_URL ikke er
+# satt og man bare vil kjøre rene unit-tester lokalt).
 SMOKE_BASE="${CONTRACT_SMOKE_BASE:-http://localhost:5000}"
 SMOKE_SLUG="${CONTRACT_SMOKE_SLUG:-hello-front}"
+SMOKE_SERVER_PID=""
+SMOKE_SERVER_LOG=""
+
+cleanup_smoke_server() {
+  if [ -n "$SMOKE_SERVER_PID" ] && kill -0 "$SMOKE_SERVER_PID" 2>/dev/null; then
+    echo "Stopper midlertidig kontrakt-smoke-server (pid=$SMOKE_SERVER_PID)..."
+    kill "$SMOKE_SERVER_PID" 2>/dev/null || true
+    # Gi den et sekund på å rydde opp før vi tvinger.
+    for _ in 1 2 3 4 5; do
+      kill -0 "$SMOKE_SERVER_PID" 2>/dev/null || break
+      sleep 1
+    done
+    kill -9 "$SMOKE_SERVER_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup_smoke_server EXIT
+
+# Finn en ledig TCP-port (Python er alltid tilgjengelig i Replit-imaget).
+find_free_port() {
+  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
+}
+
+# Vent på /api/health i opp til ~60s.
+wait_for_health() {
+  local url="$1"
+  for _ in $(seq 1 60); do
+    if curl --silent --fail --max-time 2 "$url" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 if [ "${SKIP_CONTRACT_SMOKE:-0}" = "1" ]; then
   echo
   echo "SKIP_CONTRACT_SMOKE=1 — hopper over Hello-Front kontrakt-smoke."
-elif curl --silent --fail --max-time 2 "$SMOKE_BASE/api/health" >/dev/null 2>&1; then
-  echo
-  echo "Kjører Hello-Front kontrakt-smoke mot $SMOKE_BASE (slug=$SMOKE_SLUG)..."
-  BASE_URL="$SMOKE_BASE" npx tsx "$REPO_ROOT/scripts/contract-smoke.ts" --slug="$SMOKE_SLUG"
-  SMOKE_EXIT=$?
-  if [ "$SMOKE_EXIT" -ne 0 ]; then
-    OVERALL_EXIT=$SMOKE_EXIT
-    echo
-    echo "::: Hello-Front kontrakt-smoke FAILED (exit $SMOKE_EXIT)."
-  fi
 else
   echo
-  echo "Ingen lokal server på $SMOKE_BASE/api/health — hopper over kontrakt-smoke."
-  echo "Sett SMOKE_BASE eller start workflow «Start application» for å kjøre den."
+  if curl --silent --fail --max-time 2 "$SMOKE_BASE/api/health" >/dev/null 2>&1; then
+    echo "Bruker eksisterende server på $SMOKE_BASE for kontrakt-smoke."
+  elif [ -z "${DATABASE_URL:-}" ]; then
+    echo "DATABASE_URL ikke satt — kan ikke boote test-server for kontrakt-smoke."
+    echo "::: Hello-Front kontrakt-smoke FAILED (mangler DATABASE_URL)."
+    OVERALL_EXIT=1
+    SMOKE_BASE=""
+  else
+    SMOKE_PORT="$(find_free_port)"
+    SMOKE_BASE="http://127.0.0.1:${SMOKE_PORT}"
+    SMOKE_SERVER_LOG="$(mktemp -t contract-smoke-server.XXXXXX.log)"
+    echo "Ingen kjørende server — booter midlertidig test-server på port $SMOKE_PORT."
+    echo "Server-log: $SMOKE_SERVER_LOG"
+    # NODE_ENV=development er bevisst valgt slik at server/index.ts ikke
+    # forsøker å bygge dist/-static og slik at vite-dev-middleware kan
+    # boote uten et bygg-steg. Smoke-en treffer kun /api/* og bryr seg
+    # ikke om frontend-html.
+    NODE_ENV=development PORT="$SMOKE_PORT" \
+      npx tsx "$REPO_ROOT/server/index.ts" >"$SMOKE_SERVER_LOG" 2>&1 &
+    SMOKE_SERVER_PID=$!
+    if ! wait_for_health "$SMOKE_BASE/api/health"; then
+      echo "::: Test-serveren kom aldri til /api/health innen tidsfristen."
+      echo "--- siste 80 linjer fra $SMOKE_SERVER_LOG ---"
+      tail -n 80 "$SMOKE_SERVER_LOG" || true
+      echo "::: Hello-Front kontrakt-smoke FAILED (server-boot)."
+      OVERALL_EXIT=1
+      SMOKE_BASE=""
+    fi
+  fi
+
+  if [ -n "$SMOKE_BASE" ]; then
+    echo
+    echo "Kjører Hello-Front kontrakt-smoke mot $SMOKE_BASE (slug=$SMOKE_SLUG)..."
+    BASE_URL="$SMOKE_BASE" npx tsx "$REPO_ROOT/scripts/contract-smoke.ts" --slug="$SMOKE_SLUG"
+    SMOKE_EXIT=$?
+    if [ "$SMOKE_EXIT" -ne 0 ]; then
+      OVERALL_EXIT=$SMOKE_EXIT
+      echo
+      echo "::: Hello-Front kontrakt-smoke FAILED (exit $SMOKE_EXIT)."
+    fi
+  fi
 fi
+
+cleanup_smoke_server
+SMOKE_SERVER_PID=""
 
 exit "$OVERALL_EXIT"
