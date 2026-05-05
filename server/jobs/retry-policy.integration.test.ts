@@ -36,6 +36,7 @@ import {
 import {
   processInvoiceRemindersFlush,
   type InkassoCustomerEmailSender,
+  type InkassoOrderEmailSender,
 } from "./invoice-reminders";
 import { processFlushFailureAlerts } from "../scheduler/flush-failure-alerts";
 import { MAX_ATTEMPTS, BACKOFF_MS } from "./retry-policy";
@@ -367,13 +368,16 @@ test("outbox-flush: no_recipient_email markeres permanent failed uten retry", as
 async function seedInkassoReminder(opts: {
   customerId: string;
   retryCount?: number;
+  orderId?: string;
 }): Promise<{ reminderId: string; invoiceId: string }> {
   const marker = nextMarker();
   // Lag en faktura UTEN orderId så flushen velger customerEmailSender-stien
   // (vi stubber bare den; orderEmailSender-stien dekkes av sin egen sti
-  // via samme retry-logikk).
+  // via samme retry-logikk). Hvis `orderId` settes, velger flushen
+  // orderEmailSender-stien i stedet (Task #1148-dekning).
   const [inv] = await db.insert(invoices).values({
     customerId: opts.customerId,
+    orderId: opts.orderId ?? null,
     invoiceNumber: `INV_${marker}`,
     notes: `runMarker=${RUN_ID}`,
     amount: 64400,
@@ -454,4 +458,102 @@ test("invoice-reminders: etter MAX_ATTEMPTS permanent failed, og processFlushFai
   const [refreshed] = await db.select().from(invoiceReminders).where(eq(invoiceReminders.id, reminderId));
   const refreshedSnap = refreshed.snapshot as Record<string, unknown>;
   assert.ok(refreshedSnap.alertedAt, "snapshot.alertedAt skal være satt etter første alert");
+});
+
+// ---------------------------------------------------------------------------
+// 6. Inkasso via ORDRE-stien — Task #1148.
+//
+// De fleste fakturaer i produksjon har `orderId` satt, og da velger
+// `processInvoiceRemindersFlush` `orderEmailSender` i stedet for
+// `customerEmailSender` (se invoice-reminders.ts ~linje 263). Test #4/#5
+// over dekker bare customer-stien (orderId=null). Denne testen seedeer en
+// faktura MED orderId og verifiserer at samme retry/backoff-state-
+// overganger gjelder via orderEmailSender-DI-seamen — én forbigående feil
+// schedulerer retry med BACKOFF_MS[0], neste flush re-sender og
+// persisterer emailMessageId akkurat som customer-stien.
+// ---------------------------------------------------------------------------
+test("invoice-reminders ordre-stien: forbigående feil → retry → re-sendt via orderEmailSender (samme state-overganger som kunde-stien)", async () => {
+  const customer = await seedCustomer();
+  // orderId er bare en varchar — flushen slår ikke opp orders-tabellen,
+  // den sender bare orderId videre til orderEmailSender. Vi trenger
+  // derfor ingen ekte order-rad for å trene retry-stien.
+  const orderId = `order_${nextMarker()}`;
+  const { reminderId } = await seedInkassoReminder({
+    customerId: customer.id,
+    orderId,
+  });
+
+  // Egen sender-stub for ordre-stien — speiler buildEmailSender, men
+  // typet som InkassoOrderEmailSender. Verifiserer samtidig at
+  // customerEmailSender ALDRI kalles for fakturaer som har orderId.
+  const orderCalls: Array<{ orderId: string }> = [];
+  const orderQueue: EmailDispatchResult[] = [sendFail("resend_503"), sendOk("msg_inkasso_order_ok")];
+  const orderSender: InkassoOrderEmailSender = async (args) => {
+    orderCalls.push({ orderId: args.orderId });
+    const next = orderQueue.shift();
+    if (!next) throw new Error(`orderSender: ingen flere planlagte resultater (kall #${orderCalls.length})`);
+    return next;
+  };
+  const customerSender: InkassoCustomerEmailSender = async () => {
+    throw new Error("customerEmailSender skulle ikke vært kalt — fakturaen har orderId");
+  };
+
+  // ---- Flush #1 — forventer retry, ikke sent ----
+  const t0 = new Date("2026-05-05T11:00:00Z");
+  const r1 = await processInvoiceRemindersFlush({
+    now: t0,
+    orderEmailSender: orderSender,
+    customerEmailSender: customerSender,
+  });
+  assert.equal(r1.processed, 1);
+  assert.equal(r1.retried, 1, "forbigående feil skal schedulere retry");
+  assert.equal(r1.sent, 0);
+  assert.equal(r1.failed, 0);
+  assert.equal(orderCalls.length, 1, "orderEmailSender skal være kalt nøyaktig én gang");
+  assert.equal(orderCalls[0].orderId, orderId, "orderId skal videreformidles til senderen");
+
+  const [after1] = await db.select().from(invoiceReminders).where(eq(invoiceReminders.id, reminderId));
+  assert.equal(after1.retryCount, 1, "retryCount skal være bumpet til 1 (samme som kunde-stien)");
+  assert.ok(after1.nextRetryAt, "nextRetryAt skal være satt");
+  assert.equal(after1.emailMessageId, null, "emailMessageId skal IKKE settes ved feil");
+  assert.ok(
+    after1.nextRetryAt!.getTime() - t0.getTime() >= BACKOFF_MS[0] - 1000,
+    "nextRetryAt skal ligge ~15 min fram (samme første backoff-trinn som kunde-stien)",
+  );
+  const snap1 = after1.snapshot as Record<string, unknown>;
+  assert.ok(snap1.flushError, "snapshot.flushError skal logge feilen");
+  assert.ok(!snap1.flushFinalFailedAt, "skal ikke være final-failed etter ett mislykket forsøk");
+
+  // ---- Flush #1.5 — backoff-vinduet ikke utløpt → ingen ny prosessering ----
+  const r1b = await processInvoiceRemindersFlush({
+    now: t0,
+    orderEmailSender: orderSender,
+    customerEmailSender: customerSender,
+  });
+  assert.equal(r1b.processed, 0, "raden skal være låst ute til nextRetryAt har passert");
+  assert.equal(orderCalls.length, 1, "orderSender skal ikke være kalt på nytt");
+
+  // ---- Flush #2 — etter backoff-vinduet ----
+  const t1 = new Date(after1.nextRetryAt!.getTime() + 1000);
+  const r2 = await processInvoiceRemindersFlush({
+    now: t1,
+    orderEmailSender: orderSender,
+    customerEmailSender: customerSender,
+  });
+  assert.equal(r2.processed, 1);
+  assert.equal(r2.sent, 1, "andre forsøk skal lykkes via ordre-stien");
+  assert.equal(r2.retried, 0);
+  assert.equal(r2.failed, 0);
+  assert.equal(orderCalls.length, 2, "orderSender skal nå være kalt totalt to ganger");
+
+  const [after2] = await db.select().from(invoiceReminders).where(eq(invoiceReminders.id, reminderId));
+  assert.equal(
+    after2.emailMessageId,
+    "msg_inkasso_order_ok",
+    "emailMessageId fra orderEmailSender skal være persistert (samme felt som kunde-stien)",
+  );
+  assert.equal(after2.nextRetryAt, null, "nextRetryAt skal være ryddet etter suksess");
+  const snap2 = after2.snapshot as Record<string, unknown>;
+  assert.ok(snap2.flushedAt, "snapshot.flushedAt skal være satt ved suksess");
+  assert.equal(snap2.dispatchStatus, "sent");
 });
