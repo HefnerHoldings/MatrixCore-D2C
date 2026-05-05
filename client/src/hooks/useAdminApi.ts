@@ -560,6 +560,64 @@ export function useContentJobStatus() {
   });
 }
 
+// Task #1138 — Auto-fyll AI-kø fra SEO-radar og cluster-gap.
+export interface ContentAutoFillSettingsDto {
+  id: string;
+  enabled: boolean;
+  threshold: number;
+  dailyCap: number;
+  monthlyBudgetNok: number;
+  sourcesEnabled: { seoGap?: boolean; clusterGap?: boolean; seasonal?: boolean };
+  updatedAt: string;
+  budget?: { ok: boolean; spentNok: number; capNok: number; remainingNok: number };
+}
+
+export interface ContentAutoFillRecentEntryDto {
+  source: string;
+  topic: string;
+  reason: string;
+}
+
+export function useContentAutoFillSettings() {
+  return useQuery<ContentAutoFillSettingsDto>({
+    queryKey: ["/api/admin/content/autofill/settings"],
+    queryFn: () => fetchJson<ContentAutoFillSettingsDto>("/api/admin/content/autofill/settings"),
+  });
+}
+
+export interface ContentAutoFillTodayItem {
+  id: string;
+  source: string;
+  topic: string;
+  planItemId: string | null;
+  articleId: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export function useContentAutoFillToday() {
+  return useQuery<{ count: number; items: ContentAutoFillTodayItem[] }>({
+    queryKey: ["/api/admin/content/autofill/today"],
+    queryFn: () => fetchJson<{ count: number; items: ContentAutoFillTodayItem[] }>("/api/admin/content/autofill/today"),
+    refetchInterval: 60_000,
+  });
+}
+
+export interface ContentAutoFillRecentDto {
+  planItemIds: string[];
+  articleIds: string[];
+  byPlanItemId: Record<string, ContentAutoFillRecentEntryDto>;
+  byArticleId: Record<string, ContentAutoFillRecentEntryDto>;
+}
+
+export function useContentAutoFillRecent() {
+  return useQuery<ContentAutoFillRecentDto>({
+    queryKey: ["/api/admin/content/autofill/recent"],
+    queryFn: () => fetchJson<ContentAutoFillRecentDto>("/api/admin/content/autofill/recent"),
+    staleTime: 5 * 60_000,
+  });
+}
+
 export interface ContentVolumePoint {
   month: string;
   generated: number;

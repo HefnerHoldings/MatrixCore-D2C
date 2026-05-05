@@ -3,7 +3,7 @@ import { useSearch } from "wouter";
 import { NerveShell, innholdNav, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEditorFullskjerm";
 import { useOverlayParam } from "./useOverlayParam";
-import { useArticles, useContentStats, formatRelative, type ArticleSummary } from "@/hooks/useAdminApi";
+import { useArticles, useContentStats, useContentAutoFillRecent, formatRelative, type ArticleSummary } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -92,6 +92,7 @@ export default function Artikler() {
 
   const articlesQ = useArticles({ limit: 200 });
   const statsQ = useContentStats();
+  const autoFillRecentQ = useContentAutoFillRecent();
 
   const allArticles = useMemo(() => articlesQ.data ?? [], [articlesQ.data]);
 
@@ -266,7 +267,23 @@ export default function Artikler() {
                 const spark = views > 0 ? [Math.floor(sparkSeed * 0.4), Math.floor(sparkSeed * 0.55), Math.floor(sparkSeed * 0.7), Math.floor(sparkSeed * 0.8), Math.floor(sparkSeed * 0.9), sparkSeed, sparkSeed] : [0, 0, 0, 0, 0, 0, 0];
                 return (
                   <tr key={r.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setValgtArtikkel({ id: r.id, tittel: r.title, forfatter: auth.navn, status: status.label }, r.id)} data-testid={`row-article-${r.id}`}>
-                    <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.title}</td>
+                    <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">
+                      <span>{r.title}</span>
+                      {(() => {
+                        const entry = autoFillRecentQ.data?.byArticleId?.[r.id];
+                        if (!entry) return null;
+                        const label = entry.source === "cluster_gap" ? "Auto · Cluster-gap" : entry.source === "seasonal" ? "Auto · Sesong" : "Auto · SEO-gap";
+                        return (
+                          <span
+                            className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            data-testid={`badge-autosuggested-${r.id}`}
+                            title={entry.reason || "Auto-foreslått fra SEO-radar / cluster-gap"}
+                          >
+                            {label}
+                          </span>
+                        );
+                      })()}
+                    </td>
                     <td>
                       <div className="flex items-center gap-2">
                         <div

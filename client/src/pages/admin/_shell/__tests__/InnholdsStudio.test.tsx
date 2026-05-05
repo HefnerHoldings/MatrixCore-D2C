@@ -156,6 +156,18 @@ vi.mock("@/hooks/useAdminApi", () => ({
       ],
     },
   }),
+  useContentAutoFillToday: () => ({
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+    data: { count: 0, items: [] },
+  }),
+  useContentAutoFillRecent: () => ({
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+    data: { planItemIds: [], articleIds: [] },
+  }),
 }));
 
 import InnholdsStudio from "../InnholdsStudio";

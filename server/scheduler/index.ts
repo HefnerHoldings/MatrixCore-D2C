@@ -202,6 +202,8 @@ async function runQuickTasks(): Promise<void> {
     // radene fra admin-modulene og loggfører hver kjøring i automation_runs.
     const { processSmsFlowsJob } = await import("./sms-flows-runner");
     const { processContentPipelinesJob } = await import("./content-pipelines-runner");
+    // Task #1138 — Auto-fyll AI-kø fra SEO-radar og cluster-gap.
+    const { processContentAutoFillJob } = await import("./content-autofill-runner");
     const { processReportDefinitionsJob } = await import("./report-definitions-runner");
     const { processAutomationFlowsJob } = await import("./automation-flows-runner");
     // Task #784 — Smart inbox-AI signal-generator. Kjøres maks hvert
@@ -241,6 +243,7 @@ async function runQuickTasks(): Promise<void> {
       processSslIssuanceQueue(),
       processSmsFlowsJob(),
       processContentPipelinesJob(),
+      processContentAutoFillJob(),
       processReportDefinitionsJob(),
       processAutomationFlowsJob(),
       runInboxSignalsTick(),
@@ -250,7 +253,7 @@ async function runQuickTasks(): Promise<void> {
       processStorefrontHealthCheck(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "StorefrontHealthCheck"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "StorefrontHealthCheck"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

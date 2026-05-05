@@ -26,6 +26,8 @@ import {
   useContentTopicGaps,
   useContentAiQueueAnomaly,
   useContentJobStatus,
+  useContentAutoFillToday,
+  useContentAutoFillRecent,
   formatRelative,
   type ArticleSummary,
   type AiActivityItem,
@@ -236,6 +238,8 @@ export default function InnholdsStudio() {
   const topicGapsQ = useContentTopicGaps();
   const anomalyQ = useContentAiQueueAnomaly();
   const jobStatusQ = useContentJobStatus();
+  const autoFillTodayQ = useContentAutoFillToday();
+  const autoFillRecentQ = useContentAutoFillRecent();
 
   const stats = statsQ.data;
   const reviewArticles = useMemo(() => reviewQ.data ?? [], [reviewQ.data]);
@@ -415,6 +419,24 @@ export default function InnholdsStudio() {
             ? `${stats.totalArticles} artikler totalt — ${stats.published} publisert, ${stats.drafts} utkast, ${stats.needsReview} til review, ${stats.queued} i AI-kø.`
             : "Henter innholds-statistikk…"}
         </div>
+        {autoFillTodayQ.isSuccess && (
+          <div className="mt-2 inline-flex items-center gap-2">
+            <span
+              className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"
+              title={
+                autoFillTodayQ.data!.items.length > 0
+                  ? autoFillTodayQ.data!.items
+                      .slice(0, 5)
+                      .map((it) => `• ${it.topic} (${it.source})`)
+                      .join("\n")
+                  : "Ingen auto-fyll i dag"
+              }
+              data-testid="badge-autofill-today"
+            >
+              ⚡ Auto-fylt: {autoFillTodayQ.data!.count} i dag
+            </span>
+          </div>
+        )}
       </div>
 
       {/* AI redaksjonell brief */}
@@ -751,6 +773,9 @@ export default function InnholdsStudio() {
                 const status = reviewStatus(r);
                 const ai = r.aiQualityScore;
                 const seo = r.seoScore;
+                const autoEntry = autoFillRecentQ.data?.byArticleId?.[r.id];
+                const isAutoFilled = !!autoEntry;
+                const autoLabel = autoEntry?.source === "cluster_gap" ? "Auto · Cluster-gap" : autoEntry?.source === "seasonal" ? "Auto · Sesong" : "Auto · SEO-gap";
                 return (
                   <tr
                     key={r.id}
@@ -758,7 +783,18 @@ export default function InnholdsStudio() {
                     onClick={goto("review")}
                     data-testid={`row-review-${r.id}`}
                   >
-                    <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.title}</td>
+                    <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">
+                      <span>{r.title}</span>
+                      {isAutoFilled && (
+                        <span
+                          className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          data-testid={`badge-autosuggested-review-${r.id}`}
+                          title={autoEntry?.reason || "Auto-foreslått fra SEO-radar / cluster-gap"}
+                        >
+                          {autoLabel}
+                        </span>
+                      )}
+                    </td>
                     <td>
                       <StatusPill tone={status.tone}>{status.label}</StatusPill>
                     </td>
