@@ -71,7 +71,35 @@ interface ReportData {
     buckets: Array<{ value: string; count: number; ratio: number }>;
   }>;
   sentimentTrend: Array<{ date: string; score: number; count: number }>;
+  configChanges?: Array<{
+    id: string;
+    at: string;
+    date: string;
+    actorName: string | null;
+    actorId: string | null;
+    summary: string;
+    changedKeys: string[];
+  }>;
   approvalQueue: { pending: number; approved: number; rejected: number };
+}
+
+interface VariantAuditEvent {
+  id: string;
+  createdAt: string;
+  actorId: string | null;
+  actorName: string | null;
+  before: Array<{ key: string; subject: string; weight: number; enabled: boolean }>;
+  after: Array<{ key: string; subject: string; weight: number; enabled: boolean }>;
+  diff: {
+    added?: Array<{ key: string; subject: string; weight: number; enabled: boolean }>;
+    removed?: Array<{ key: string; subject: string; weight: number; enabled: boolean }>;
+    changed?: Array<{
+      key: string;
+      fields: string[];
+      before: { key: string; subject: string; weight: number; enabled: boolean };
+      after: { key: string; subject: string; weight: number; enabled: boolean };
+    }>;
+  };
 }
 
 interface Drilldown {
@@ -341,13 +369,22 @@ export default function TilfredshetsRapport(): JSX.Element {
               )}
             </Card>
 
-            <Card title="Sentiment-trend" subtitle="Daglig snitt-bucket-vekt (-1 … +1)">
+            <Card
+              title="Sentiment-trend"
+              subtitle="Daglig snitt-bucket-vekt (-1 … +1). Vertikale linjer markerer variant-konfig-endringer."
+            >
               {reportQ.data.sentimentTrend.length === 0 ? (
                 <div className="text-[12px] text-slate-500">Ingen svar i perioden.</div>
               ) : (
-                <SentimentSparkline points={reportQ.data.sentimentTrend} />
+                <SentimentSparkline
+                  points={reportQ.data.sentimentTrend}
+                  configChanges={reportQ.data.configChanges ?? []}
+                />
               )}
             </Card>
+
+            <VariantAuditTimeline surveyId={surveyId!} />
+
 
             <Card
               title="Eksport"
@@ -534,6 +571,7 @@ function SubjectVariantsEditor({ surveyId }: { surveyId: string }): JSX.Element 
         })),
       );
       queryClient.invalidateQueries({ queryKey: ["/api/admin/surveys", surveyId, "subject-variants"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/surveys", surveyId, "subject-variants", "audit"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/surveys", surveyId, "report"] });
     },
     onError: (err: Error) => setErrorMsg(err.message),
@@ -683,15 +721,51 @@ function SubjectVariantsEditor({ surveyId }: { surveyId: string }): JSX.Element 
   );
 }
 
-function SentimentSparkline({ points }: { points: Array<{ date: string; score: number; count: number }> }) {
+function SentimentSparkline({
+  points,
+  configChanges,
+}: {
+  points: Array<{ date: string; score: number; count: number }>;
+  configChanges?: Array<{ id: string; date: string; at: string; summary: string; actorName: string | null }>;
+}) {
   const W = 800, H = 120, pad = 12;
   const max = 1, min = -1;
   const xAt = (i: number) => pad + (i / Math.max(1, points.length - 1)) * (W - 2 * pad);
   const yAt = (v: number) => pad + (1 - (v - min) / (max - min)) * (H - 2 * pad);
   const poly = points.map((p, i) => `${xAt(i)},${yAt(p.score)}`).join(" ");
+  // Plassér markørene på nærmeste dato i trenden — fall tilbake til
+  // proporsjonal posisjon mellom første/siste dato hvis ingen match.
+  const dateIndex = new Map(points.map((p, i) => [p.date, i] as const));
+  const firstDate = points[0]?.date;
+  const lastDate = points[points.length - 1]?.date;
+  function markerX(date: string): number | null {
+    const exact = dateIndex.get(date);
+    if (exact !== undefined) return xAt(exact);
+    if (!firstDate || !lastDate || firstDate === lastDate) return null;
+    const t = new Date(date).getTime();
+    const a = new Date(firstDate).getTime();
+    const b = new Date(lastDate).getTime();
+    if (!isFinite(t) || t < a || t > b) return null;
+    return pad + ((t - a) / (b - a)) * (W - 2 * pad);
+  }
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" data-testid="svg-sentiment-trend">
       <line x1={pad} y1={yAt(0)} x2={W - pad} y2={yAt(0)} stroke="#e2e8f0" strokeDasharray="2 2" />
+      {(configChanges ?? []).map((c) => {
+        const x = markerX(c.date);
+        if (x === null) return null;
+        return (
+          <g key={c.id} data-testid={`marker-config-change-${c.id}`}>
+            <line x1={x} y1={pad} x2={x} y2={H - pad} stroke="#f59e0b" strokeDasharray="3 2" strokeWidth="1" />
+            <circle cx={x} cy={pad} r="3" fill="#f59e0b">
+              <title>
+                {new Date(c.at).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" })}
+                {c.actorName ? ` · ${c.actorName}` : ""} — {c.summary}
+              </title>
+            </circle>
+          </g>
+        );
+      })}
       <polyline points={poly} fill="none" stroke="#0891b2" strokeWidth="1.5" />
       {points.map((p, i) => (
         <circle key={i} cx={xAt(i)} cy={yAt(p.score)} r="2" fill="#0891b2">
@@ -699,5 +773,115 @@ function SentimentSparkline({ points }: { points: Array<{ date: string; score: n
         </circle>
       ))}
     </svg>
+  );
+}
+
+// Task #867 — Drawer/timeline med siste endringer per variant. Vises rett
+// under sentiment-trend-grafen slik at admin kan koble bevegelser i åpne-
+// rate / sentiment til konkrete variant-endringer.
+function VariantAuditTimeline({ surveyId }: { surveyId: string }): JSX.Element {
+  const [open, setOpen] = useState(true);
+  const auditQ = useQuery({
+    enabled: !!surveyId,
+    queryKey: ["/api/admin/surveys", surveyId, "subject-variants", "audit"],
+    queryFn: () =>
+      fetchJson<{ events: VariantAuditEvent[] }>(
+        `/api/admin/surveys/${surveyId}/subject-variants/audit?limit=50`,
+      ),
+  });
+  const events = auditQ.data?.events ?? [];
+  return (
+    <Card
+      title="Variant-historikk"
+      subtitle="Siste endringer av A/B-emnefelt-konfigurasjonen — hvem, når og før/etter-snapshot."
+      action={
+        <button
+          onClick={() => setOpen((v) => !v)}
+          className="text-[12px] px-2 py-1 border rounded hover:bg-slate-50"
+          data-testid="btn-variant-audit-toggle"
+        >
+          {open ? "Skjul" : "Vis"}
+        </button>
+      }
+    >
+      {!open ? null : auditQ.isLoading ? (
+        <div className="text-[12px] text-slate-500">Henter …</div>
+      ) : events.length === 0 ? (
+        <div className="text-[12px] text-slate-500" data-testid="text-audit-empty">
+          Ingen endringer registrert ennå.
+        </div>
+      ) : (
+        <ol className="space-y-3" data-testid="list-variant-audit">
+          {events.map((ev) => {
+            const added = ev.diff.added ?? [];
+            const removed = ev.diff.removed ?? [];
+            const changed = ev.diff.changed ?? [];
+            return (
+              <li
+                key={ev.id}
+                className="border-l-2 border-amber-400 pl-3 text-[12px]"
+                data-testid={`audit-event-${ev.id}`}
+              >
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-medium text-slate-700" data-testid={`audit-when-${ev.id}`}>
+                    {new Date(ev.createdAt).toLocaleString("nb-NO", {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                  <span className="text-slate-500">
+                    {ev.actorName || ev.actorId || "ukjent eier"}
+                  </span>
+                </div>
+                <div className="mt-1 space-y-1 text-slate-600">
+                  {added.length > 0 && (
+                    <div data-testid={`audit-added-${ev.id}`}>
+                      <span className="text-emerald-700 font-medium">+ Lagt til:</span>{" "}
+                      {added
+                        .map((v) => `${v.key} (vekt ${v.weight}${v.enabled ? "" : ", deaktivert"})`)
+                        .join(", ")}
+                    </div>
+                  )}
+                  {removed.length > 0 && (
+                    <div data-testid={`audit-removed-${ev.id}`}>
+                      <span className="text-rose-700 font-medium">− Fjernet:</span>{" "}
+                      {removed.map((v) => v.key).join(", ")}
+                    </div>
+                  )}
+                  {changed.length > 0 && (
+                    <div data-testid={`audit-changed-${ev.id}`}>
+                      <span className="text-amber-700 font-medium">∆ Endret:</span>
+                      <ul className="list-disc list-inside ml-2 space-y-0.5">
+                        {changed.map((c) => (
+                          <li key={c.key}>
+                            <span className="font-mono">{c.key}</span>:{" "}
+                            {c.fields.map((f) => {
+                              const before = (c.before as unknown as Record<string, unknown>)[f];
+                              const after = (c.after as unknown as Record<string, unknown>)[f];
+                              return (
+                                <span key={f} className="mr-2">
+                                  {f}{" "}
+                                  <span className="line-through text-slate-400">
+                                    {String(before)}
+                                  </span>{" "}
+                                  → <span className="text-slate-700">{String(after)}</span>
+                                </span>
+                              );
+                            })}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {added.length === 0 && removed.length === 0 && changed.length === 0 && (
+                    <div className="text-slate-400">Ingen synlig endring.</div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Card>
   );
 }

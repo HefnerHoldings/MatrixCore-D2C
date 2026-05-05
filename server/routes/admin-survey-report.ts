@@ -25,6 +25,7 @@ import {
   surveyApprovalQueue,
   surveyUgcSubmissions,
   surveyInterviewIntents,
+  surveySubjectVariantAudit,
   giftCards,
   fronts,
   SENTIMENT_BUCKETS,
@@ -693,11 +694,54 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([date, v]) => ({ date, score: v.n > 0 ? Math.round((v.sum / v.n) * 100) / 100 : 0, count: v.n }));
 
+      // Task #867 — hent variant-konfig-endringer i samme periode slik at
+      // sentiment-trend-grafen kan markere når en endring inntraff.
+      const auditRows = await db
+        .select({
+          id: surveySubjectVariantAudit.id,
+          createdAt: surveySubjectVariantAudit.createdAt,
+          actorName: surveySubjectVariantAudit.actorName,
+          actorId: surveySubjectVariantAudit.actorId,
+          diff: surveySubjectVariantAudit.diffJson,
+        })
+        .from(surveySubjectVariantAudit)
+        .where(and(
+          eq(surveySubjectVariantAudit.surveyId, survey.id),
+          gte(surveySubjectVariantAudit.createdAt, since),
+        ))
+        .orderBy(desc(surveySubjectVariantAudit.createdAt));
+      const configChanges = auditRows.map((r) => {
+        const created = r.createdAt instanceof Date ? r.createdAt : new Date(r.createdAt as unknown as string);
+        const d = (r.diff ?? {}) as {
+          added?: Array<{ key: string }>;
+          removed?: Array<{ key: string }>;
+          changed?: Array<{ key: string; fields: string[] }>;
+        };
+        const parts: string[] = [];
+        if (d.added && d.added.length > 0) parts.push(`+${d.added.length} ny${d.added.length === 1 ? "" : "e"}`);
+        if (d.removed && d.removed.length > 0) parts.push(`−${d.removed.length} fjernet`);
+        if (d.changed && d.changed.length > 0) parts.push(`${d.changed.length} endret`);
+        return {
+          id: r.id,
+          at: created.toISOString(),
+          date: created.toISOString().slice(0, 10),
+          actorName: r.actorName,
+          actorId: r.actorId,
+          summary: parts.join(", ") || "ingen endring",
+          changedKeys: [
+            ...(d.added ?? []).map((v) => v.key),
+            ...(d.removed ?? []).map((v) => v.key),
+            ...(d.changed ?? []).map((v) => v.key),
+          ],
+        };
+      });
+
       res.json({
         survey: { id: survey.id, title: survey.title, slug: survey.slug, frontId: survey.frontId, status: survey.status },
         days,
         totals,
         subjectVariants,
+        configChanges,
         questionDistribution,
         sentimentTrend,
         approvalQueue: {

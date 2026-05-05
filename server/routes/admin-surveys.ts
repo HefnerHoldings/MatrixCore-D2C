@@ -24,6 +24,8 @@ import {
   surveyResponses,
   surveyChecklist,
   surveySubjectVariant,
+  surveySubjectVariantAudit,
+  type SurveySubjectVariant,
 } from "@shared/schema";
 import { sql as dsql } from "drizzle-orm";
 import { ensureSurveyTables } from "../services/surveys-ensure";
@@ -378,18 +380,72 @@ export function registerAdminSurveysRoutes(app: Express): void {
         return res.status(400).json({ error: "no_active_weight" });
       }
       const existingConfig = ((survey as { config?: unknown }).config ?? {}) as Record<string, unknown>;
+      const { parseSubjectVariants } = await import("../services/survey-subject-variants");
+      const beforeVariants = parseSubjectVariants(existingConfig);
       const nextConfig = { ...existingConfig, subjectVariants: body.subjectVariants };
-      const [updated] = await db
-        .update(surveys)
-        .set({ config: nextConfig, updatedAt: new Date() })
-        .where(eq(surveys.id, survey.id))
-        .returning();
+      const diff = diffSubjectVariants(beforeVariants, body.subjectVariants);
+      const hasChange =
+        diff.added.length + diff.removed.length + diff.changed.length > 0;
+      const session = (req as Request & { session?: SessionShape }).session ?? {};
+      // Task #867 — config-update + audit-insert i samme transaksjon, så
+      // vi aldri ender opp med en endring uten audit-rad (eller omvendt).
+      const updated = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(surveys)
+          .set({ config: nextConfig, updatedAt: new Date() })
+          .where(eq(surveys.id, survey.id))
+          .returning();
+        if (hasChange) {
+          await tx.insert(surveySubjectVariantAudit).values({
+            surveyId: survey.id,
+            frontId: survey.frontId,
+            actorId: session.userId ?? null,
+            actorName: (session as { userName?: string }).userName ?? null,
+            beforeJson: beforeVariants,
+            afterJson: body.subjectVariants,
+            diffJson: diff,
+          });
+        }
+        return row;
+      });
       res.json({
         subjectVariants: ((updated as { config?: { subjectVariants?: unknown[] } }).config?.subjectVariants) ?? [],
       });
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
       logger.error(TAG, "subject-variants put failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #867 — Hent audit-trail for endringer i subject-variants.
+  app.get("/api/admin/surveys/:id/subject-variants/audit", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const limitRaw = Number(req.query.limit ?? 50);
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(200, Math.trunc(limitRaw))) : 50;
+      const rows = await db
+        .select()
+        .from(surveySubjectVariantAudit)
+        .where(eq(surveySubjectVariantAudit.surveyId, survey.id))
+        .orderBy(desc(surveySubjectVariantAudit.createdAt))
+        .limit(limit);
+      res.json({
+        events: rows.map((r) => ({
+          id: r.id,
+          createdAt: (r.createdAt instanceof Date ? r.createdAt : new Date(r.createdAt as unknown as string)).toISOString(),
+          actorId: r.actorId,
+          actorName: r.actorName,
+          before: r.beforeJson,
+          after: r.afterJson,
+          diff: r.diffJson,
+        })),
+      });
+    } catch (e) {
+      logger.error(TAG, "subject-variants audit get failed", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
     }
   });
@@ -614,6 +670,42 @@ export function registerAdminSurveysRoutes(app: Express): void {
       res.status(500).json({ error: "internal_error", message: String(e instanceof Error ? e.message : e) });
     }
   });
+}
+
+// Task #867 — kompakt diff mellom to subject-variants-snapshots.
+function diffSubjectVariants(
+  before: SurveySubjectVariant[],
+  after: SurveySubjectVariant[],
+): {
+  added: SurveySubjectVariant[];
+  removed: SurveySubjectVariant[];
+  changed: Array<{
+    key: string;
+    fields: string[];
+    before: SurveySubjectVariant;
+    after: SurveySubjectVariant;
+  }>;
+} {
+  const beforeMap = new Map(before.map((v) => [v.key, v]));
+  const afterMap = new Map(after.map((v) => [v.key, v]));
+  const added = after.filter((v) => !beforeMap.has(v.key));
+  const removed = before.filter((v) => !afterMap.has(v.key));
+  const changed: Array<{
+    key: string;
+    fields: string[];
+    before: SurveySubjectVariant;
+    after: SurveySubjectVariant;
+  }> = [];
+  for (const a of after) {
+    const b = beforeMap.get(a.key);
+    if (!b) continue;
+    const fields: string[] = [];
+    if (b.subject !== a.subject) fields.push("subject");
+    if (b.weight !== a.weight) fields.push("weight");
+    if (b.enabled !== a.enabled) fields.push("enabled");
+    if (fields.length > 0) changed.push({ key: a.key, fields, before: b, after: a });
+  }
+  return { added, removed, changed };
 }
 
 function isoWeekLabel(d: Date): string {

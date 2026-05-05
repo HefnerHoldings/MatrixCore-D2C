@@ -656,3 +656,30 @@ export const surveyResponseFlagAudit = pgTable(
   ],
 );
 export type SurveyResponseFlagAudit = typeof surveyResponseFlagAudit.$inferSelect;
+
+// =====================================================================
+// Task #867 — Audit-trail for endringer i `surveys.config.subjectVariants`.
+//
+// Hver gang en eier lagrer nye varianter (vekter, emnefelt, enabled/key)
+// via PUT /api/admin/surveys/:id/subject-variants skriver vi en rad her
+// med før-/etter-snapshot og en kompakt diff slik at admin kan forklare
+// endringer i åpne-rate over tid og koble dem til sentiment-trend-grafen.
+// =====================================================================
+export const surveySubjectVariantAudit = pgTable(
+  "survey_subject_variant_audit",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    surveyId: varchar("survey_id").notNull(),
+    frontId: varchar("front_id").notNull(),
+    actorId: varchar("actor_id"),
+    actorName: text("actor_name"),
+    beforeJson: jsonb("before_json").notNull().default(sql`'[]'::jsonb`),
+    afterJson: jsonb("after_json").notNull().default(sql`'[]'::jsonb`),
+    diffJson: jsonb("diff_json").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("survey_subject_variant_audit_survey_idx").on(table.surveyId, table.createdAt),
+  ],
+);
+export type SurveySubjectVariantAudit = typeof surveySubjectVariantAudit.$inferSelect;
