@@ -11,7 +11,6 @@ const getProductMock = vi.fn();
 const listReviewsMock = vi.fn();
 const getCapabilitiesMock = vi.fn();
 const listBundlesMock = vi.fn();
-const listProductsMock = vi.fn();
 const trackEventMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
@@ -20,7 +19,6 @@ vi.mock("@/lib/sdk", () => ({
     listReviews: (...args: unknown[]) => listReviewsMock(...args),
     getCapabilities: (...args: unknown[]) => getCapabilitiesMock(...args),
     listBundles: (...args: unknown[]) => listBundlesMock(...args),
-    listProducts: (...args: unknown[]) => listProductsMock(...args),
     trackEvent: (...args: unknown[]) => trackEventMock(...args),
   },
 }));
@@ -39,9 +37,9 @@ const sampleProduct = {
   inStock: true,
 };
 
-// Server-respons for /bundles — kontrakten (bundleComponent) har
-// productId men IKKE productSlug. useBundles slår opp slug via
-// sdk.listProducts() etter bundle-lasting.
+// Server-respons for /bundles — Task #939: kontrakten leverer nå
+// productSlug direkte per komponent, så useBundles trenger ikke et
+// eget sdk.listProducts()-oppslag for å rendre /produkt/:slug-lenker.
 const sampleBundle = {
   id: "b1",
   bundleSku: "DUO",
@@ -56,27 +54,10 @@ const sampleBundle = {
       name: "Komponent A",
       unitPriceMinor: 12900,
       productId: "comp-1",
+      productSlug: "komp-a",
     },
   ],
 };
-
-// Katalog-respons for slug-oppslaget i useBundles.
-const catalogProducts = [
-  {
-    id: "comp-1",
-    slug: "komp-a",
-    name: "Komponent A",
-    shortDescription: null,
-    longDescription: null,
-    priceMinor: 12900,
-    comparePriceMinor: null,
-    currency: "NOK",
-    imageUrl: null,
-    imageAlt: null,
-    inStock: true,
-    rating: null,
-  },
-];
 
 function renderAt(path: string) {
   const { hook } = memoryLocation({ path, static: true });
@@ -93,7 +74,6 @@ describe("<Product /> — bundle_component product_click-tracking", () => {
     listReviewsMock.mockReset();
     getCapabilitiesMock.mockReset();
     listBundlesMock.mockReset();
-    listProductsMock.mockReset();
     trackEventMock.mockReset();
     getProductMock.mockResolvedValue(sampleProduct);
     listReviewsMock.mockResolvedValue({ reviews: [] });
@@ -103,7 +83,6 @@ describe("<Product /> — bundle_component product_click-tracking", () => {
       features: {},
     });
     listBundlesMock.mockResolvedValue({ bundles: [sampleBundle] });
-    listProductsMock.mockResolvedValue({ products: catalogProducts, total: catalogProducts.length });
     trackEventMock.mockResolvedValue({});
   });
 

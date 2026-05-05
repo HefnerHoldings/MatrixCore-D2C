@@ -957,6 +957,20 @@ export function registerStorefrontV1Routes(app: Express): void {
           : [];
         const invBySku = new Map(inventoryRows.map((r) => [r.sku, r]));
 
+        // Task #939: slå opp slug for hver komponent som peker til et
+        // katalog-produkt, så fronten kan rendre /produkt/:slug-lenker
+        // direkte uten et ekstra listProducts-kall.
+        const productIds = Array.from(
+          new Set(inventoryRows.map((r) => r.productId).filter((id): id is string => !!id)),
+        );
+        const productRows = productIds.length
+          ? await db
+              .select({ id: productsTable.id, slug: productsTable.slug })
+              .from(productsTable)
+              .where(inArray(productsTable.id, productIds))
+          : [];
+        const slugByProductId = new Map(productRows.map((p) => [p.id, p.slug]));
+
         const componentsByBundle = new Map<string, typeof allComponents>();
         for (const c of allComponents) {
           const arr = componentsByBundle.get(c.bundleId) ?? [];
@@ -975,10 +989,12 @@ export function registerStorefrontV1Routes(app: Express): void {
             currency: "NOK",
             components: comps.map((c) => {
               const inv = invBySku.get(c.componentSku);
+              const productId = inv?.productId ?? null;
               return {
                 componentSku: c.componentSku,
                 quantity: c.quantity,
-                productId: inv?.productId ?? null,
+                productId,
+                productSlug: productId ? slugByProductId.get(productId) ?? null : null,
                 name: inv?.productName ?? null,
                 unitPriceMinor: inv?.priceOre ?? null,
               };

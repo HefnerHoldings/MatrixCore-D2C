@@ -637,6 +637,10 @@ export const bundleComponent = z.object({
   componentSku: z.string(),
   quantity: z.number().int().positive(),
   productId: uuid.nullable(),
+  // Task #939: katalog-slug for komponenten — gjør det mulig for fronten
+  // å rendre /produkt/:slug-lenker direkte uten ekstra `listProducts`-
+  // oppslag. NULL hvis komponenten ikke er knyttet til et katalog-produkt.
+  productSlug: z.string().nullable(),
   name: z.string().nullable(),
   unitPriceMinor: moneyMinor.nullable(),
 });
