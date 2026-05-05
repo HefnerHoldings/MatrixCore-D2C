@@ -912,6 +912,54 @@ export function registerCustomerPortalRoutes(app: Express) {
     });
   });
 
+  // Task #1047 — Live leverings-tidslinje. Returnerer normaliserte
+  // tracking-events (subjectType=shipment) for alle shipments knyttet til
+  // ordren, sortert kronologisk. Min side-UI bygger et visuelt steg-løp
+  // (Bestilt → Pakket → Sendt → Ute for levering → Levert) på toppen av
+  // dette. `orderedAt` returneres separat slik at fronten alltid kan
+  // markere "Bestilt"-steget som nådd, selv før carrier har plukket
+  // pakken og generert sin første event.
+  app.get("/api/customer-portal/orders/:orderId/tracking", requireCustomerSession, async (req, res) => {
+    const owned = await loadOwnedOrder(req, req.params.orderId);
+    if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+    const { order } = owned;
+
+    const { shipments, shipmentTrackingEvents } = await import("@shared/schema");
+    const { asc } = await import("drizzle-orm");
+
+    const shipRows = await db.select().from(shipments).where(eq(shipments.orderId, order.id));
+    const shipmentIds = shipRows.map((s) => s.id);
+
+    const events = shipmentIds.length === 0
+      ? []
+      : await db.select().from(shipmentTrackingEvents)
+        .where(and(
+          eq(shipmentTrackingEvents.subjectType, "shipment"),
+          inArray(shipmentTrackingEvents.subjectId, shipmentIds),
+        ))
+        .orderBy(asc(shipmentTrackingEvents.occurredAt));
+
+    return res.json({
+      orderId: order.id,
+      orderedAt: order.createdAt,
+      shipments: shipRows.map((s) => ({
+        id: s.id,
+        carrier: s.carrier,
+        trackingNumber: s.trackingNumber,
+      })),
+      events: events.map((ev) => ({
+        id: ev.id,
+        shipmentId: ev.subjectId,
+        carrier: ev.carrier,
+        type: ev.type,
+        status: ev.status,
+        occurredAt: ev.occurredAt,
+        location: ev.location,
+        description: ev.description,
+      })),
+    });
+  });
+
   // POST: kunde melder bruk av angreretten.
   const withdrawalRequestSchema = z.object({
     reason: z.string().max(2000).optional(),
