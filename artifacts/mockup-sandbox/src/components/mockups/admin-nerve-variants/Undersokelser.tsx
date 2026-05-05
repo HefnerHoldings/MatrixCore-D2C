@@ -33,80 +33,48 @@ const FRONT_LABELS: Record<FrontKey, string> = {
 };
 
 // =============================================================
-// Snitt-score per kvantitativt spørsmål (star + nps).
-// Verdiene under er ferdig-aggregerte mockup-tall — i et ekte
-// uttrekk hentes de fra `survey_responses.starScores` per
-// `versionId` og question-id, gruppert på iso-uke + front.
+// Per-spørsmål-snitt + fritekst-feed hentes fra
+// /api/admin/surveys-question-feed (Task #874). Backend henter
+// `survey_responses.starScores` per versionId/questionId og
+// `survey_responses.freeText` for valgt front + dato-vindu, og
+// beregner trend mot forrige periode på server-siden.
 // =============================================================
-type QuantQuestion = { id: string; text: string; type: "star" | "nps" };
-const QUANT_QUESTIONS: QuantQuestion[] = [
-  { id: "q1", text: "Hvor fornøyd er du med produktet samlet sett?", type: "star" },
-  { id: "q2", text: "Hvor sannsynlig er det at du anbefaler oss til en venn?", type: "nps" },
-  { id: "q3", text: "Hvor lett var det å forstå dosering og bruk?", type: "star" },
-  { id: "q4", text: "Hvor fornøyd er du med leveransen?", type: "star" },
-  { id: "q5", text: "Hvor enkelt var det å gjennomføre kjøpet?", type: "star" },
-];
+interface QuestionScoreRow {
+  id: string;
+  text: string;
+  type: "star" | "nps" | string;
+  current: number;
+  previous: number;
+  responseCount: number;
+  previousCount: number;
+}
 
-type QuantBucket = { cur: number; prev: number; n: number };
-const QUANT_BASE: Record<Exclude<FrontKey, "alle">, Record<string, QuantBucket>> = {
-  "vita-pura": {
-    q1: { cur: 4.6, prev: 4.4, n: 312 },
-    q2: { cur: 8.4, prev: 7.9, n: 308 },
-    q3: { cur: 4.1, prev: 4.3, n: 296 },
-    q4: { cur: 4.7, prev: 4.6, n: 314 },
-    q5: { cur: 4.5, prev: 4.5, n: 311 },
-  },
-  "royal-tan": {
-    q1: { cur: 4.3, prev: 4.5, n: 71 },
-    q2: { cur: 7.8, prev: 7.6, n: 70 },
-    q3: { cur: 4.0, prev: 3.9, n: 69 },
-    q4: { cur: 4.6, prev: 4.5, n: 71 },
-    q5: { cur: 4.4, prev: 4.3, n: 70 },
-  },
-  "nordic-glow": {
-    q1: { cur: 4.5, prev: 4.4, n: 46 },
-    q2: { cur: 8.0, prev: 8.1, n: 45 },
-    q3: { cur: 4.2, prev: 4.1, n: 44 },
-    q4: { cur: 4.7, prev: 4.7, n: 46 },
-    q5: { cur: 4.5, prev: 4.4, n: 46 },
-  },
-};
-
-// =============================================================
-// Fritekst-kommentarer (questionId = "qf"). Hver kommentar er
-// låst til samme iso-uke som responsen, slik at dato-vinduet
-// over kan filtrere både volum-tabell og kommentar-listen.
-// =============================================================
-type Comment = {
+interface FreetextCommentRow {
   id: string;
   iso: string;
-  createdAt: string;   // ISO timestamp — autoritativ kronologisk sortering
-  date: string;        // human-readable (kun visning)
-  front: Exclude<FrontKey, "alle">;
+  createdAt: string;
+  date: string;
+  frontId: string;
+  frontSlug: string | null;
   customerAlias: string;
-  rating: number;      // 1..5 (snitt av star-spørsmål for samme respons)
+  rating: number;
   text: string;
-};
-const COMMENTS: Comment[] = [
-  { id: "c-2026-w18-vp-1", iso: "2026-W18", createdAt: "2026-04-29T14:12:00Z", date: "29. apr", front: "vita-pura",  customerAlias: "Kunde 1284", rating: 5, text: "Perfekt resultat etter 4 uker. Hud-en min har aldri vært bedre. Anbefaler virkelig." },
-  { id: "c-2026-w18-vp-2", iso: "2026-W18", createdAt: "2026-04-28T19:47:00Z", date: "28. apr", front: "vita-pura",  customerAlias: "Kunde 1276", rating: 2, text: "Fungerte ikke for meg — fikk utslett etter 3 dager. Sluttet å bruke det. Skulle gjerne hatt et alternativ." },
-  { id: "c-2026-w18-rt-1", iso: "2026-W18", createdAt: "2026-04-28T09:21:00Z", date: "28. apr", front: "royal-tan",  customerAlias: "Kunde 0942", rating: 4, text: "Liker fargen og det dufter godt, men flasken er litt vanskelig å holde i dusjen." },
-  { id: "c-2026-w18-ng-1", iso: "2026-W18", createdAt: "2026-04-27T16:03:00Z", date: "27. apr", front: "nordic-glow",customerAlias: "Kunde 0413", rating: 5, text: "Veldig fornøyd! Dosering var lett å forstå takket være den lille kalkulatoren på nettsiden." },
-  { id: "c-2026-w17-vp-1", iso: "2026-W17", createdAt: "2026-04-24T11:08:00Z", date: "24. apr", front: "vita-pura",  customerAlias: "Kunde 1259", rating: 3, text: "Greit produkt, men leveringen tok 8 dager. Trodde det skulle gå raskere basert på det som sto på siden." },
-  { id: "c-2026-w17-vp-2", iso: "2026-W17", createdAt: "2026-04-22T20:14:00Z", date: "22. apr", front: "vita-pura",  customerAlias: "Kunde 1244", rating: 5, text: "Beste vita-tilskuddet jeg har prøvd. Skal definitivt fortsette med abonnement." },
-  { id: "c-2026-w17-rt-1", iso: "2026-W17", createdAt: "2026-04-22T08:52:00Z", date: "22. apr", front: "royal-tan",  customerAlias: "Kunde 0934", rating: 4, text: "Fin farge og dufter behagelig. Holder ca. 4 dager før jeg må påføre på nytt." },
-  { id: "c-2026-w17-ng-1", iso: "2026-W17", createdAt: "2026-04-21T13:36:00Z", date: "21. apr", front: "nordic-glow",customerAlias: "Kunde 0407", rating: 4, text: "God effekt etter ca. 2 uker. Ønsker meg en større pakning." },
-  { id: "c-2026-w16-vp-1", iso: "2026-W16", createdAt: "2026-04-17T10:24:00Z", date: "17. apr", front: "vita-pura",  customerAlias: "Kunde 1218", rating: 1, text: "Ikke fornøyd. Pakken kom ødelagt og kundeservice svarte ikke før etter 5 dager. Dette må dere fikse." },
-  { id: "c-2026-w16-vp-2", iso: "2026-W16", createdAt: "2026-04-16T18:09:00Z", date: "16. apr", front: "vita-pura",  customerAlias: "Kunde 1203", rating: 4, text: "Bra produkt, men prisen begynner å bli litt høy med abonnement." },
-  { id: "c-2026-w16-rt-1", iso: "2026-W16", createdAt: "2026-04-15T07:41:00Z", date: "15. apr", front: "royal-tan",  customerAlias: "Kunde 0921", rating: 5, text: "Veldig naturlig farge! Ingen som ser at det er selvbruning." },
-  { id: "c-2026-w15-vp-1", iso: "2026-W15", createdAt: "2026-04-10T15:55:00Z", date: "10. apr", front: "vita-pura",  customerAlias: "Kunde 1178", rating: 2, text: "Smaken er ikke bra. Måtte slutte å ta det fordi jeg ble kvalm hver morgen." },
-  { id: "c-2026-w15-ng-1", iso: "2026-W15", createdAt: "2026-04-09T12:17:00Z", date: "9. apr",  front: "nordic-glow",customerAlias: "Kunde 0392", rating: 5, text: "Anbefaler! Hud-en glød-er etter en uke." },
-  { id: "c-2026-w14-vp-1", iso: "2026-W14", createdAt: "2026-04-03T09:48:00Z", date: "3. apr",  front: "vita-pura",  customerAlias: "Kunde 1142", rating: 3, text: "Ok produkt. Ingenting å klage på, men heller ikke noe spesielt." },
-  { id: "c-2026-w13-vp-1", iso: "2026-W13", createdAt: "2026-03-27T17:32:00Z", date: "27. mar", front: "vita-pura",  customerAlias: "Kunde 1108", rating: 5, text: "Fantastisk! Skal bestille til mor også." },
-  { id: "c-2026-w12-rt-1", iso: "2026-W12", createdAt: "2026-03-20T11:25:00Z", date: "20. mar", front: "royal-tan",  customerAlias: "Kunde 0888", rating: 4, text: "Fin farge og glir godt på huden. Kunne hatt en svakere variant også." },
-];
+  questionId: string;
+}
 
-function fmtScore(n: number, type: "star" | "nps"): string {
+interface QuestionFeedResponse {
+  front: string | null;
+  frontSlug: string | null;
+  weeks: number;
+  windowStart: string | null;
+  windowEnd: string | null;
+  previousStart: string | null;
+  previousEnd: string | null;
+  questions: QuestionScoreRow[];
+  comments: FreetextCommentRow[];
+}
+
+function fmtScore(n: number, type: "star" | "nps" | string): string {
   return `${(n ?? 0).toFixed(1).replace(".", ",")}${type === "nps" ? " / 10" : " / 5"}`;
 }
 
@@ -260,38 +228,20 @@ export default function Undersokelser() {
   const errorMessage = error instanceof Error ? error.message : error ? String(error) : null;
   const isEmpty = !isLoading && !errorMessage && filtered.length === 0;
 
-  // Snitt-score per kvantitativt spørsmål (vektet gjennomsnitt på tvers av valgte fronter)
-  const questionStats = useMemo(() => {
-    const fronts: Exclude<FrontKey, "alle">[] =
-      front === "alle" ? ["vita-pura", "royal-tan", "nordic-glow"] : [front];
-    return (QUANT_QUESTIONS ?? []).map((q) => {
-      let curSum = 0;
-      let prevSum = 0;
-      let n = 0;
-      for (const f of fronts) {
-        const b = QUANT_BASE[f][q.id];
-        if (!b) continue;
-        curSum += b.cur * b.n;
-        prevSum += b.prev * b.n;
-        n += b.n;
-      }
-      return {
-        ...q,
-        current: n > 0 ? curSum / n : 0,
-        previous: n > 0 ? prevSum / n : 0,
-        responseCount: n,
-      };
-    });
-  }, [front]);
+  // Per-spørsmål-aggregat + fritekst-feed fra ekte database (Task #874).
+  // Backend filtrerer på samme front + dato-vindu (weeks), beregner trend
+  // mot forrige periode på server-siden, og leverer kunde-alias + rating
+  // hentet fra samme respons.
+  const feedUrl = `/api/admin/surveys-question-feed?front=${encodeURIComponent(frontParam)}&weeks=${weeks}`;
+  const { data: feedData, isLoading: feedLoading, error: feedError } = useQuery<QuestionFeedResponse>({
+    queryKey: [feedUrl],
+    queryFn: () => fetchJson<QuestionFeedResponse>(feedUrl),
+    refetchInterval: 60_000,
+  });
+  const feedErrorMessage = feedError instanceof Error ? feedError.message : feedError ? String(feedError) : null;
 
-  // Fritekst-kommentarer filtrert per front + dato-vindu (samme iso-uker som tabellen).
-  const allowedIsos = useMemo(() => new Set((filtered ?? []).map((r) => r.isoWeek)), [filtered]);
-  const filteredComments = useMemo(() => {
-    const rows = front === "alle" ? COMMENTS : COMMENTS.filter((c) => c.front === front);
-    return rows
-      .filter((c) => allowedIsos.has(c.iso))
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [front, allowedIsos]);
+  const questionStats = useMemo(() => feedData?.questions ?? [], [feedData]);
+  const filteredComments = useMemo(() => feedData?.comments ?? [], [feedData]);
 
   const followupCount = filteredComments.filter((c) => commentStatus[c.id] === "oppfolging").length;
   const unreadCount = filteredComments.filter((c) => !commentStatus[c.id]).length;
@@ -472,6 +422,27 @@ export default function Undersokelser() {
         title="Snitt-score per spørsmål"
         subtitle={`Aggregert for ${(FRONT_LABELS[front] ?? "").toLowerCase()} · trend mot forrige periode (${(WINDOW_LABELS[vindu] ?? "").toLowerCase()})`}
       >
+        {feedErrorMessage && (
+          <div
+            className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2 mb-2"
+            data-testid="text-question-feed-error"
+          >
+            Kunne ikke hente per-spørsmål-aggregat: {feedErrorMessage}
+          </div>
+        )}
+        {!feedErrorMessage && !feedLoading && questionStats.length === 0 && (
+          <div
+            className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded mb-2"
+            data-testid="text-question-feed-empty"
+          >
+            Ingen kvantitative svar i valgt periode.
+          </div>
+        )}
+        {feedLoading && questionStats.length === 0 && (
+          <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded mb-2" data-testid="text-question-feed-loading">
+            Henter snitt-score fra databasen…
+          </div>
+        )}
         <table className="w-full text-sm" data-testid="table-quant-questions">
           <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
             <tr>
@@ -583,7 +554,7 @@ export default function Undersokelser() {
                         className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-700"
                         data-testid={`text-comment-front-${c.id}`}
                       >
-                        {FRONT_LABELS[c.front]}
+                        {(c.frontSlug && (FRONT_LABELS as Record<string, string>)[c.frontSlug]) ?? c.frontSlug ?? "—"}
                       </span>
                       <span className="font-medium text-slate-700" data-testid={`text-comment-customer-${c.id}`}>
                         {c.customerAlias}

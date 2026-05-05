@@ -33,6 +33,7 @@ import {
 import { ensureSurveyTables } from "../services/surveys-ensure";
 import { ensureSurveyOfferTables } from "../services/survey-offers-ensure";
 import { runTemplate } from "../services/ai-prompts-store";
+import { computeSurveyQuestionFeed } from "../services/survey-insights-service";
 
 const TAG = "AdminSurveyReport";
 
@@ -1048,6 +1049,67 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       });
     } catch (err) {
       logger.error(TAG, "GET /api/admin/surveys-weekly-aggregate feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #874 — Per-spørsmål-snitt + fritekst-feed for admin-Undersokelser-siden.
+  // Query: ?front=<slug|all>&weeks=<1-52>
+  // Front-scope:
+  //   - Superadmin (uten frontId i session) kan be om "all" eller en spesifikk slug.
+  //   - Andre admin-roller låses til sin egen frontId (uavhengig av query-param).
+  app.get("/api/admin/surveys-question-feed", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const session = sessionOf(req);
+      const weeks = Math.max(1, Math.min(52, Number(req.query.weeks) || 8));
+      const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
+      const wantsAll = requestedFront === "" || requestedFront === "all" || requestedFront === "alle";
+
+      let frontIdFilter: string | null = null;
+      let frontSlug: string | null = null;
+
+      if (session.role !== "superadmin") {
+        if (!session.frontId) {
+          return res.json({
+            front: null, frontSlug: null, weeks,
+            windowStart: null, windowEnd: null, previousStart: null, previousEnd: null,
+            questions: [], comments: [],
+          });
+        }
+        frontIdFilter = session.frontId;
+        const [f] = await db.select({ slug: fronts.slug }).from(fronts).where(eq(fronts.id, session.frontId)).limit(1);
+        frontSlug = f?.slug ?? null;
+      } else if (!wantsAll) {
+        const [f] = await db.select({ id: fronts.id, slug: fronts.slug }).from(fronts).where(eq(fronts.slug, requestedFront)).limit(1);
+        if (!f) {
+          return res.json({
+            front: null, frontSlug: requestedFront, weeks,
+            windowStart: null, windowEnd: null, previousStart: null, previousEnd: null,
+            questions: [], comments: [],
+          });
+        }
+        if (!userCanAccessFront(req, f.id)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+        frontIdFilter = f.id;
+        frontSlug = f.slug;
+      }
+
+      const result = await computeSurveyQuestionFeed({ frontId: frontIdFilter, weeks });
+      res.json({
+        front: frontIdFilter,
+        frontSlug,
+        weeks,
+        windowStart: result.windowStart,
+        windowEnd: result.windowEnd,
+        previousStart: result.previousStart,
+        previousEnd: result.previousEnd,
+        questions: result.questions,
+        comments: result.comments,
+      });
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-question-feed feilet", { err: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });
