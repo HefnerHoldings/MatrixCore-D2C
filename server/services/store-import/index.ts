@@ -32,11 +32,13 @@ import {
   previewWooStore,
   streamWooResource,
   normalizeWooBase,
+  fetchWooStoreCurrency,
 } from "./woo-importer";
 import {
   validateShopifyConnection,
   previewShopifyStore,
   streamShopifyResource,
+  fetchShopifyStoreCurrency,
 } from "./shopify-importer";
 import {
   credentialsRefForJob,
@@ -544,9 +546,12 @@ async function runJob(job: StoreImportJob): Promise<RunResult> {
       );
     }
     if (scope.products) {
+      // Task #1102 — Hent butikk-valuta én gang før produktimporten.
+      // Brukes som `currency` for alle produktene i jobben.
+      const storeCurrency = await fetchWooStoreCurrency(c);
       await runEntity(
         productBucket, "Importerer produkter …", (n) => `${n} produkter importert`,
-        (r) => upsertProductFromWoo(r, job.frontId),
+        (r) => upsertProductFromWoo(r, job.frontId, storeCurrency),
         (h) => streamWooResource<Record<string, unknown>>(c, "products", h),
       );
     }
@@ -580,9 +585,11 @@ async function runJob(job: StoreImportJob): Promise<RunResult> {
       }
     }
     if (scope.products) {
+      // Task #1102 — Hent butikk-valuta én gang før produktimporten.
+      const storeCurrency = await fetchShopifyStoreCurrency(c);
       await runEntity(
         productBucket, "Importerer produkter …", (n) => `${n} produkter importert`,
-        (r) => upsertProductFromShopify(r, job.frontId),
+        (r) => upsertProductFromShopify(r, job.frontId, storeCurrency),
         (h) => streamShopifyResource<Record<string, unknown>>(c, "products.json?limit=250", "products", h),
       );
     }
@@ -685,7 +692,11 @@ function parseMinorPrice(raw: unknown): number | null {
   return Math.round(n * 100);
 }
 
-async function upsertProductFromWoo(r: Record<string, unknown>, frontId: string): Promise<void> {
+async function upsertProductFromWoo(
+  r: Record<string, unknown>,
+  frontId: string,
+  storeCurrency: string | null,
+): Promise<void> {
   const externalId = String(r.id ?? "");
   if (!externalId) throw new Error("produkt mangler id");
   const name = String(r.name ?? "(uten navn)");
@@ -702,9 +713,11 @@ async function upsertProductFromWoo(r: Record<string, unknown>, frontId: string)
   // valuta). Faller tilbake på `regular_price` hvis `price` er tomt (typisk
   // ved variabel-produkter uten effektiv pris).
   const basePrice = parseMinorPrice(r.price) ?? parseMinorPrice(r.regular_price);
-  // Woo-produktet bærer ingen valutakode — den ligger i butikk-konfigen.
-  // Vi lagrer null her; UI kan defaultes til NOK på visningstidspunkt.
-  const currency: string | null = null;
+  // Task #1102 — `storeCurrency` hentes én gang per jobb fra
+  // `/system_status` (settings.currency) og brukes for alle produktene
+  // i jobben. Null hvis butikken ikke eksponerer feltet — da bevarer
+  // upsert eksisterende verdi via COALESCE.
+  const currency: string | null = storeCurrency;
   await upsertProductBySource("woocommerce", externalId, frontId, {
     name, slug, description, status,
     weightGrams, lengthCm, widthCm, heightCm,
@@ -712,7 +725,11 @@ async function upsertProductFromWoo(r: Record<string, unknown>, frontId: string)
   });
 }
 
-async function upsertProductFromShopify(r: Record<string, unknown>, frontId: string): Promise<void> {
+async function upsertProductFromShopify(
+  r: Record<string, unknown>,
+  frontId: string,
+  storeCurrency: string | null,
+): Promise<void> {
   const externalId = String(r.id ?? "");
   if (!externalId) throw new Error("produkt mangler id");
   const name = String(r.title ?? "(uten navn)");
@@ -721,15 +738,17 @@ async function upsertProductFromShopify(r: Record<string, unknown>, frontId: str
   const description = typeof r.body_html === "string" ? r.body_html : null;
   // Task #1098 — Shopify legger pris på første variant (decimal-streng).
   // Vi tar første variant som "base price" — det er hva storefront-en viser
-  // som default. Currency på variant er ikke alltid satt; faller tilbake
-  // på null (UI defaultes til NOK på visningstidspunkt).
+  // som default.
   const variants = Array.isArray(r.variants) ? (r.variants as Array<Record<string, unknown>>) : [];
   const firstVariant = variants[0] ?? {};
   const basePrice = parseMinorPrice(firstVariant.price);
+  // Task #1102 — Shopify eksponerer butikk-valuta via /shop.json
+  // (shop.currency). `storeCurrency` hentes én gang per jobb og deles
+  // mellom alle produktene; null bevarer eksisterende verdi via COALESCE.
   await upsertProductBySource("shopify", externalId, frontId, {
     name, slug: handle, description, status,
     weightGrams: null, lengthCm: null, widthCm: null, heightCm: null,
-    basePrice, currency: null,
+    basePrice, currency: storeCurrency,
   });
 }
 

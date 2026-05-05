@@ -94,6 +94,18 @@ export async function validateShopifyConnection(
   }
 }
 
+export async function fetchShopifyStoreCurrency(c: ShopifyImportCredentials): Promise<string | null> {
+  const normalized: ShopifyImportCredentials = { ...c, shopDomain: normalizeShopifyShop(c.shopDomain) };
+  try {
+    const { res, body } = await shopifyFetch(`${shopifyBase(normalized)}/shop.json`, normalized);
+    if (!res.ok) return null;
+    const code = (body as { shop?: { currency?: string } } | null)?.shop?.currency;
+    return typeof code === "string" && code.length > 0 ? code.toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function countResource(
   c: ShopifyImportCredentials,
   resource: "products" | "customers" | "orders",
