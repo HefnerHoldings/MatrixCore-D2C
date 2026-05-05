@@ -25,9 +25,47 @@ const VITA_PURA_SURVEY_SLUG = "tilfredshets-undersokelse-2026";
 const REMINDER_DAYS = 7;
 const BATCH = 200;
 
+// Task #854 — Test-seam for å unngå Resend-konnektoren i integrasjonstester.
+// Stubbes via `processVitaPuraSurveyReminders(now, { sender: ... })` slik at
+// vi kan verifisere idempotens, answeredAt-filtrering og feature-flagg uten
+// å treffe ekte e-post-leverandør.
+export interface VitaPuraReminderSender {
+  (params: {
+    to: string;
+    surveyTitle: string;
+    surveyUrl: string;
+    invitationId: string;
+  }): Promise<boolean>;
+}
+
+const defaultSender: VitaPuraReminderSender = async (params) => {
+  try {
+    const { sendCustomerPortalEmail } = await import("../email");
+    return await sendCustomerPortalEmail({
+      to: params.to,
+      templateType: "survey_reminder_satisfaction",
+      variables: {
+        firstName: "",
+        surveyTitle: params.surveyTitle,
+        surveyUrl: params.surveyUrl,
+        rewardDescription:
+          "100 kr gavekort utstedes automatisk når du fullfører undersøkelsen.",
+      },
+    });
+  } catch (mailErr) {
+    logger.warn(TAG, "påminnelses-epost feilet", {
+      err: String(mailErr),
+      invitationId: params.invitationId,
+    });
+    return false;
+  }
+};
+
 export async function processVitaPuraSurveyReminders(
   now: Date = new Date(),
+  opts: { sender?: VitaPuraReminderSender } = {},
 ): Promise<{ scanned: number; sent: number; skipped: number; failed: number }> {
+  const sender = opts.sender ?? defaultSender;
   try {
     await ensureSurveyTables();
   } catch (err) {
@@ -155,17 +193,11 @@ export async function processVitaPuraSurveyReminders(
 
     let ok = false;
     try {
-      const { sendCustomerPortalEmail } = await import("../email");
-      ok = await sendCustomerPortalEmail({
+      ok = await sender({
         to: email,
-        templateType: "survey_reminder_satisfaction",
-        variables: {
-          firstName: "",
-          surveyTitle,
-          surveyUrl,
-          rewardDescription:
-            "100 kr gavekort utstedes automatisk når du fullfører undersøkelsen.",
-        },
+        surveyTitle,
+        surveyUrl,
+        invitationId: inv.id,
       });
     } catch (mailErr) {
       logger.warn(TAG, "påminnelses-epost feilet", {
