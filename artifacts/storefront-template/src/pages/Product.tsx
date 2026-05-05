@@ -41,6 +41,15 @@ export default function Product() {
   // annet produkt (samme komponent-instans, ny slug) sender et nytt
   // event. `useTracking` håndterer tracking_pixels-feature-gaten.
   const viewItemSentForRef = useRef<string | null>(null);
+  // Task #921 — scroll-depth-tracking. Fyrer `view_item_scroll` på 50%
+  // og 90% av produkt-siden, maksimalt én gang per terskel per
+  // produkt-mount. Refen holder hvilke terskler som er fyrt for
+  // gjeldende `${slug}|${productId}`-nøkkel; den nullstilles når
+  // produktet (eller slug) bytter slik at neste produkt får friske
+  // terskler. Vi gater på samme nøkkel som `view_item` for å unngå at
+  // en mellom-render under route-bytte sender event med utdatert
+  // payload.
+  const scrollSentForRef = useRef<{ key: string; thresholds: Set<number> } | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -89,6 +98,81 @@ export default function Product() {
         productSlug: product.slug,
       },
     });
+  }, [product, slug, track]);
+
+  // Task #921 — scroll-depth-tracking. Setter opp en scroll-listener
+  // når produktet er lastet og fyrer `view_item_scroll` på 50% og 90%
+  // av side-høyden. Hver terskel fyres maksimalt én gang per
+  // produkt-mount; navigasjon til et annet produkt (samme
+  // komponent-instans) gir nye, ferske terskler. `useTracking`
+  // håndterer tracking_pixels-feature-gaten — er den slått av blir
+  // alle videre kall no-ops.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!product || !slug) return;
+    if (product.slug !== slug) return;
+    const key = `${slug}|${product.id}`;
+    if (scrollSentForRef.current?.key !== key) {
+      scrollSentForRef.current = { key, thresholds: new Set() };
+    }
+
+    const thresholds = [50, 90] as const;
+
+    function computeDepthPct(): number {
+      const doc = document.documentElement;
+      const body = document.body;
+      const scrollTop = window.scrollY || doc.scrollTop || body.scrollTop || 0;
+      const viewport = window.innerHeight || doc.clientHeight || 0;
+      const fullHeight = Math.max(
+        doc.scrollHeight,
+        body.scrollHeight,
+        doc.offsetHeight,
+        body.offsetHeight,
+      );
+      const scrollable = Math.max(fullHeight - viewport, 0);
+      if (scrollable <= 0) {
+        // Siden er kortere enn viewporten — det er ingen reell
+        // scroll-interaksjon å spore, så vi returnerer -1 for å
+        // markere "ikke målbar". Data-teamet vil ikke ha kunstige
+        // 100%-events som skiller "engasjert leser" fra "korte sider".
+        return -1;
+      }
+      const pct = ((scrollTop + viewport) / fullHeight) * 100;
+      return Math.min(100, Math.max(0, pct));
+    }
+
+    function check() {
+      const state = scrollSentForRef.current;
+      if (!state || state.key !== key) return;
+      const depth = computeDepthPct();
+      for (const t of thresholds) {
+        if (depth >= t && !state.thresholds.has(t)) {
+          state.thresholds.add(t);
+          void track({
+            eventName: "view_item_scroll",
+            url: window.location.pathname,
+            valueMinor: product!.priceMinor,
+            currency: product!.currency,
+            payload: {
+              productId: product!.id,
+              productSlug: product!.slug,
+              threshold: t,
+            },
+          });
+        }
+      }
+    }
+
+    // Vi sjekker IKKE ved mount — `view_item_scroll` skal måle reell
+    // scroll-engasjement, ikke bare det at sida ble lastet (der har
+    // vi allerede `view_item`). Første reelle scroll/resize utløser
+    // sjekk og terskel-fyring.
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
   }, [product, slug, track]);
 
   if (error) return <div data-testid="text-product-error">Fant ikke produktet ({error}).</div>;
