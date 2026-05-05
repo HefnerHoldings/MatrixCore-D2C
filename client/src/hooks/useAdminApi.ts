@@ -4466,6 +4466,11 @@ export interface LoyaltyLedgerRow {
   referralId: string | null;
   rewardId: string | null;
   note: string | null;
+  // Task #1080 — fyltes for `manual_adjust`-events. `adminUserName` er
+  // displayName fra users (falls back til username) og brukes til å vise
+  // "Justert av <navn>" i ledger-listen.
+  adminUserId: string | null;
+  adminUserName: string | null;
   createdAt: string;
 }
 export interface LoyaltyResolvedTier {

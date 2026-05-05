@@ -292,9 +292,34 @@ export function registerAdminModulesRoutes(app: Express): void {
       const customerId = req.params.customerId;
       const limit = Math.min(500, Math.max(1, parseInt((req.query.limit as string) ?? "100", 10) || 100));
       const loyaltySvc = await import("../services/loyalty-service");
+      const { loyaltyPointsLedger } = await import("@shared/schema");
+      const { users } = await import("@shared/schema/core");
+      const safeLimit = Math.min(200, Math.max(1, limit));
       const [snapshot, ledger] = await Promise.all([
         loyaltySvc.getCustomerSnapshot(customerId),
-        loyaltySvc.getLedger(customerId, limit),
+        // Task #1080 — left-join users for å vise hvilken admin som
+        // utførte hver manuell justering ("Justert av <navn>").
+        db
+          .select({
+            id: loyaltyPointsLedger.id,
+            programId: loyaltyPointsLedger.programId,
+            customerId: loyaltyPointsLedger.customerId,
+            eventKind: loyaltyPointsLedger.eventKind,
+            points: loyaltyPointsLedger.points,
+            balanceAfter: loyaltyPointsLedger.balanceAfter,
+            orderId: loyaltyPointsLedger.orderId,
+            referralId: loyaltyPointsLedger.referralId,
+            rewardId: loyaltyPointsLedger.rewardId,
+            note: loyaltyPointsLedger.note,
+            adminUserId: loyaltyPointsLedger.adminUserId,
+            adminUserName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+            createdAt: loyaltyPointsLedger.createdAt,
+          })
+          .from(loyaltyPointsLedger)
+          .leftJoin(users, eq(users.id, loyaltyPointsLedger.adminUserId))
+          .where(eq(loyaltyPointsLedger.customerId, customerId))
+          .orderBy(desc(loyaltyPointsLedger.createdAt))
+          .limit(safeLimit),
       ]);
       res.json({
         balance: snapshot.pointsBalance,

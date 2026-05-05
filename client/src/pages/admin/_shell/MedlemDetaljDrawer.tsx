@@ -371,6 +371,14 @@ function LedgerList({
                   data-testid={`text-ledger-points-${row.id}`}
                 >{positive ? "+" : ""}{row.points.toLocaleString("nb-NO")}</div>
                 <div className="text-[10px] text-slate-500 tabular-nums">Saldo {row.balanceAfter.toLocaleString("nb-NO")}</div>
+                {row.eventKind === "manual_adjust" && (row.adminUserName || row.adminUserId) && (
+                  <div
+                    className="text-[10px] text-slate-600"
+                    data-testid={`text-ledger-admin-${row.id}`}
+                  >
+                    Justert av {row.adminUserName ?? row.adminUserId}
+                  </div>
+                )}
                 {canReverse && (
                   <button
                     type="button"
