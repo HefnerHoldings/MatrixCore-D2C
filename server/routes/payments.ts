@@ -15,6 +15,7 @@ import { sql as drizzleSql } from "drizzle-orm";
 import { resolveProvider, getPublishableKey, getProviderPublicConfig } from "../services/payments/registry";
 import { handleStripeEvent } from "../services/payments/stripe-webhook-handler";
 import { handleVippsEvent } from "../services/payments/vipps-webhook-handler";
+import { handleVippsSenereEvent } from "../services/payments/vipps-senere-webhook-handler";
 import { handleKlarnaEvent } from "../services/payments/klarna-webhook-handler";
 import { KlarnaAdapter } from "../services/payments/klarna-adapter";
 import { KustomAdapter } from "../services/payments/kustom-adapter";
@@ -257,6 +258,57 @@ export function registerPaymentRoutes(app: Express): void {
       }
       const event = verified.data as Record<string, unknown>;
       const result = await handleVippsEvent({ ...event, id: verified.eventId } as never, frontId);
+      if (!result.ok) {
+        res.status(500).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json({ ok: true, deduped: result.deduped, eventType: result.eventType });
+    }),
+  );
+
+  // ===================================================================
+  // Webhook — Vipps Senere. URL: /api/webhooks/vipps-senere/:frontId
+  // Task #835. Bruker samme HMAC-SHA256 (`Authorization: HMAC <base64>`)
+  // som vanlig Vipps og delegerer til `handleVippsSenereEvent` slik at
+  // dispatcher-laget gjenbrukes mens `payments`-lookup treffer rader
+  // med `provider="vipps_senere"`.
+  // ===================================================================
+  app.post(
+    "/api/webhooks/vipps-senere/:frontId",
+    asyncHandler(async (req: Request, res: Response) => {
+      const frontIdParam = req.params.frontId;
+      const frontId = frontIdParam === "default" ? null : frontIdParam;
+      const signature = (req.headers["authorization"] as string | undefined)
+        ?? (req.headers["vipps-signature"] as string | undefined);
+      if (!signature) {
+        res.status(400).json({ ok: false, error: "missing signature header" });
+        return;
+      }
+      let provider;
+      try {
+        provider = await resolveProvider(frontId, "vipps_senere");
+      } catch (err: unknown) {
+        const code = err instanceof PaymentProviderError ? err.code : "unknown";
+        logger.error(TAG, `vipps_senere webhook resolve failed`, { frontId, code, error: String(err) });
+        res.status(503).json({ ok: false, error: code });
+        return;
+      }
+      const rawBody = req.rawBody as Buffer | string | undefined;
+      if (!rawBody) {
+        res.status(400).json({ ok: false, error: "raw body unavailable" });
+        return;
+      }
+      let verified;
+      try {
+        verified = provider.verifyWebhook(rawBody, signature);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error(TAG, `vipps_senere webhook signature failed`, { frontId, error: msg });
+        res.status(400).json({ ok: false, error: "signature_invalid" });
+        return;
+      }
+      const event = verified.data as Record<string, unknown>;
+      const result = await handleVippsSenereEvent({ ...event, id: verified.eventId } as never, frontId);
       if (!result.ok) {
         res.status(500).json({ ok: false, error: result.error });
         return;
