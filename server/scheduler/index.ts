@@ -362,6 +362,11 @@ async function runHourlyTasks(): Promise<void> {
     const { processInvoiceRemindersFlush } = await import("../jobs/invoice-reminders");
     // Task #1136 — auto-tildeling av review for utkast uten editor.
     const { processAutoAssignReview } = await import("./content-auto-assign");
+    // Task #713 — hourly health-check av tracking-integrasjoner
+    // (Meta CAPI / GA4 / VAPID / PostNord / Bring) som varsler drift når
+    // en integrasjon plutselig går over til feilstatus. Egen intern
+    // guard så vi ikke spammer ved hyppige tikk.
+    const { processTrackingHealthWatch } = await import("./tracking-health-watch");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -376,9 +381,10 @@ async function runHourlyTasks(): Promise<void> {
       processCommunicationOutboxFlush(),
       processInvoiceRemindersFlush(),
       processAutoAssignReview(),
+      processTrackingHealthWatch(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

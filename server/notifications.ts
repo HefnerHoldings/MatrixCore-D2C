@@ -18,9 +18,14 @@ export type NotificationType =
   // Task #900 — Storefront-prosessen svarer ikke på `/healthz` etter X
   // mislykkede prober på rad. Behandles som kritisk så drift får rød
   // venstre-rail-pil + websocket-broadcast.
-  | "storefront_down";
+  | "storefront_down"
+  // Task #713 — En tracking-integrasjon (Meta CAPI, GA4, VAPID, PostNord,
+  // Bring) gikk uventet over til feilstatus i den hourly health-check'en.
+  // Behandles som kritisk så drift får rød venstre-rail-pil + websocket-
+  // broadcast.
+  | "tracking_integration_error";
 
-const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down"];
+const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error"];
 
 export async function createAdminNotification(
   type: NotificationType,

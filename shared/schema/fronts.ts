@@ -61,6 +61,11 @@ export const SYSTEM_SETTING_KEYS = {
   // `STOREFRONT_ADMIN_BASE_URL` vinner fortsatt om den er satt direkte.
   // Skjema: storefrontDeployConfigSchema (under).
   STOREFRONT_DEPLOY_CONFIG: "storefront_deploy_config",
+  // Task #713 — Snapshot fra hourly tracking-health-watch-jobben.
+  // Skjema: { integrations: { [slug]: { status, message, since, lastAlertAt } }, lastRunAt }
+  // Brukes av scheduleren til å sammenligne forrige kjøring med
+  // gjeldende slik at vi kun varsler ved ekte status-overganger.
+  TRACKING_HEALTH_WATCH: "tracking_health_watch",
 } as const;
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både
