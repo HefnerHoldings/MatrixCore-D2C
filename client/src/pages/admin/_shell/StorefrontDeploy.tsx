@@ -108,6 +108,24 @@ interface RestartResult {
   config: StorefrontDeployConfig;
 }
 
+// Task #910 — én rad i probe-historikken (storefront_health_probes).
+interface ProbeRow {
+  id: string;
+  probedAt: string;
+  ok: boolean;
+  status: number | null;
+  error: string | null;
+  durationMs: number | null;
+  url: string | null;
+}
+
+// Task #910 — uptime-prosent siste 24t/7d, regnet ut i SQL.
+interface UptimeWindow {
+  total: number;
+  ok: number;
+  uptime: number | null;
+}
+
 interface DeployConfigResponse {
   config: StorefrontDeployConfig;
   events: AuditEvent[];
@@ -116,6 +134,9 @@ interface DeployConfigResponse {
   health: StorefrontHealthConfig;
   // Task #900 — effektive verdier inkl. eventuelle env-overrides.
   healthEffective: HealthEffective;
+  // Task #910 — historikk + uptime-aggregat fra storefront_health_probes.
+  probes: ProbeRow[];
+  uptime: { last24h: UptimeWindow; last7d: UptimeWindow };
   env: {
     STOREFRONT_PUBLIC_URL: string | null;
     STOREFRONT_ADMIN_BASE_URL: string | null;
@@ -723,6 +744,154 @@ function StorefrontDeployPanel() {
                   {health.lastAlertAt ? formatTime(health.lastAlertAt) : <span className="text-stone-400">—</span>}
                 </dd>
               </dl>
+
+              {/* Task #910 — uptime-prosent siste 24t/7d + tidslinje med
+                  siste 50 prober. Gir drift mønster-kontekst (hver natt?
+                  akutt?) når de åpner panelet etter et utfall. */}
+              <div
+                className="border-t border-stone-100 pt-4 space-y-3"
+                data-testid="block-health-history"
+              >
+                <div className="text-xs font-medium text-stone-700">
+                  Utfalls-historikk
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["last24h", "last7d"] as const).map((key) => {
+                    const w = data.uptime[key];
+                    const label = key === "last24h" ? "Siste 24 timer" : "Siste 7 dager";
+                    const failed = Math.max(0, w.total - w.ok);
+                    const pctText =
+                      w.uptime == null ? "—" : `${(w.uptime * 100).toFixed(w.uptime >= 0.999 ? 2 : 1)}%`;
+                    const tone =
+                      w.uptime == null
+                        ? "text-stone-500"
+                        : w.uptime >= 0.999
+                          ? "text-emerald-700"
+                          : w.uptime >= 0.95
+                            ? "text-amber-700"
+                            : "text-red-700";
+                    return (
+                      <div
+                        key={key}
+                        className="border border-stone-200 bg-stone-50 px-3 py-2"
+                        data-testid={`block-uptime-${key}`}
+                      >
+                        <div className="text-[10px] uppercase tracking-wide text-stone-500">
+                          {label}
+                        </div>
+                        <div
+                          className={`mt-0.5 font-mono text-lg font-semibold ${tone}`}
+                          data-testid={`text-uptime-${key}`}
+                        >
+                          {pctText}
+                        </div>
+                        <div className="text-[11px] text-stone-500 mt-0.5">
+                          {w.total === 0 ? (
+                            "Ingen prober ennå"
+                          ) : (
+                            <>
+                              {w.ok}/{w.total} OK
+                              {failed > 0 && (
+                                <span className="text-red-700"> · {failed} feil</span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <div className="text-[11px] text-stone-500 mb-1">
+                    Tidslinje — siste {data.probes.length} prober
+                    {data.probes.length === 0 && " (ingen historikk ennå)"}
+                  </div>
+                  <div
+                    className="flex items-end gap-[2px] h-6 border border-stone-200 bg-white px-1 py-0.5"
+                    data-testid="block-probe-timeline"
+                  >
+                    {data.probes.length === 0 ? (
+                      <div className="text-[10px] text-stone-400 self-center px-2">
+                        Tidslinjen fylles etter hvert som bakgrunnsjobben kjører.
+                      </div>
+                    ) : (
+                      // Eldste til venstre, nyeste til høyre — derfor reversert.
+                      [...data.probes].reverse().map((p) => (
+                        <div
+                          key={p.id}
+                          className={`flex-1 min-w-[3px] max-w-[8px] h-full ${
+                            p.ok ? "bg-emerald-500" : "bg-red-500"
+                          }`}
+                          title={`${formatTime(p.probedAt)} — ${p.ok ? "OK" : "FEIL"}${
+                            p.status != null ? ` (HTTP ${p.status})` : ""
+                          }${p.durationMs != null ? `, ${p.durationMs}ms` : ""}${
+                            p.error ? ` — ${p.error}` : ""
+                          }`}
+                          data-testid={`probe-bar-${p.id}`}
+                        />
+                      ))
+                    )}
+                  </div>
+                  <div className="flex justify-between text-[10px] text-stone-400 mt-1">
+                    <span>Eldst</span>
+                    <span>Nyest</span>
+                  </div>
+                </div>
+
+                {data.probes.length > 0 && (
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-[11px] text-stone-600 hover:text-stone-800">
+                      Vis detaljert historikk
+                    </summary>
+                    <div className="overflow-x-auto mt-2">
+                      <table
+                        className="w-full text-[11px]"
+                        data-testid="table-probe-history"
+                      >
+                        <thead>
+                          <tr className="text-left text-stone-500 border-b border-stone-200">
+                            <th className="py-1 pr-3 font-medium">Når</th>
+                            <th className="py-1 pr-3 font-medium">Status</th>
+                            <th className="py-1 pr-3 font-medium">HTTP</th>
+                            <th className="py-1 pr-3 font-medium">ms</th>
+                            <th className="py-1 font-medium">Feil</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.probes.map((p) => (
+                            <tr
+                              key={p.id}
+                              className="border-b border-stone-100 align-top"
+                              data-testid={`row-probe-${p.id}`}
+                            >
+                              <td className="py-1 pr-3 text-stone-700 whitespace-nowrap font-mono">
+                                {formatTime(p.probedAt)}
+                              </td>
+                              <td className="py-1 pr-3 whitespace-nowrap">
+                                {p.ok ? (
+                                  <span className="text-emerald-700">OK</span>
+                                ) : (
+                                  <span className="text-red-700">FEIL</span>
+                                )}
+                              </td>
+                              <td className="py-1 pr-3 text-stone-600 font-mono">
+                                {p.status ?? "—"}
+                              </td>
+                              <td className="py-1 pr-3 text-stone-600 font-mono">
+                                {p.durationMs ?? "—"}
+                              </td>
+                              <td className="py-1 text-stone-600 break-all">
+                                {p.error ?? <span className="text-stone-400">—</span>}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
+                )}
+              </div>
 
               <div className="border-t border-stone-100 pt-4 space-y-3">
                 <div className="text-xs font-medium text-stone-700">Innstillinger</div>

@@ -46,6 +46,8 @@ import { logger } from "../logger";
 import {
   getSystemSetting,
   setSystemSetting,
+  listStorefrontHealthProbes,
+  computeStorefrontHealthUptime,
 } from "../storage/fronts";
 import { createAuditLog, getAuditLogs } from "../storage/system";
 import {
@@ -496,12 +498,31 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
       },
     };
     const hook = readRestartHookConfig();
+    // Task #910 — siste 50 prober + uptime-prosent siste 24t/7d. Lese-
+    // kallene er best-effort: hvis tabellen mangler (typisk i test som
+    // ikke har kjørt db:push) eller spørringen feiler, leverer vi tomme
+    // verdier slik at panelet fortsatt rendres.
+    let probes: Awaited<ReturnType<typeof listStorefrontHealthProbes>> = [];
+    let uptime: Awaited<ReturnType<typeof computeStorefrontHealthUptime>> = {
+      last24h: { total: 0, ok: 0, uptime: null },
+      last7d:  { total: 0, ok: 0, uptime: null },
+    };
+    try {
+      [probes, uptime] = await Promise.all([
+        listStorefrontHealthProbes(50),
+        computeStorefrontHealthUptime(),
+      ]);
+    } catch (err) {
+      logger.warn(TAG, "Klarte ikke lese probe-historikk", { error: String(err) });
+    }
     res.json({
       config: cfg,
       events,
       live,
       health,
       healthEffective: effective,
+      probes,
+      uptime,
       env: {
         STOREFRONT_PUBLIC_URL: liveUrl || null,
         STOREFRONT_ADMIN_BASE_URL: process.env.STOREFRONT_ADMIN_BASE_URL ?? null,

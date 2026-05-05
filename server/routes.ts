@@ -429,6 +429,18 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #910 — sørg for at storefront_health_probes-tabellen finnes
+  // (live-statussjekken skriver dit hver tikk og admin-panelet leser
+  // tidslinje + uptime). Egen try/catch så et tabell-problem ikke
+  // forhindrer resten av oppstarten.
+  try {
+    const frontsStore = await import("./storage/fronts");
+    await frontsStore.ensureStorefrontHealthProbesTable();
+    logger.info("StorefrontHealth", "storefront_health_probes verified");
+  } catch (err: unknown) {
+    logger.error("StorefrontHealth", "ensureStorefrontHealthProbesTable failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #741 — sørg for at source_platform/source_id-kolonner finnes på
   // products/customers/orders + at store_import_jobs-tabellen finnes.
   try {

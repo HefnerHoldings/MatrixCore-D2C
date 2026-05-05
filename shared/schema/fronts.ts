@@ -182,6 +182,37 @@ export const EMPTY_STOREFRONT_DEPLOY_CONFIG: StorefrontDeployConfig = {
   health: EMPTY_STOREFRONT_HEALTH_CONFIG,
 };
 
+// =====================================================================
+// storefront_health_probes — Task #910.
+//
+// Hver kjøring av `processStorefrontHealthCheck` skriver én rad her,
+// slik at drift kan se utfalls-historikk over tid (mønster: hver natt?
+// akutt?). `health.lastProbe*`-feltene over viser bare siste tikk —
+// denne tabellen gir tidslinjen og uptime-prosent.
+//
+// Trimming: scheduleren sletter rader eldre enn 30 dager etter hver
+// skriv slik at tabellen ikke vokser ut av kontroll. Indeks på
+// `probedAt DESC` så både list-spørringen og trimmingen er rask.
+// =====================================================================
+export const storefrontHealthProbes = pgTable("storefront_health_probes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  probedAt: timestamp("probed_at").defaultNow().notNull(),
+  ok: boolean("ok").notNull(),
+  status: integer("status"),
+  error: text("error"),
+  durationMs: integer("duration_ms"),
+  url: text("url"),
+}, (table) => [
+  index("storefront_health_probes_probed_at_idx").on(table.probedAt),
+]);
+
+export const insertStorefrontHealthProbeSchema = createInsertSchema(storefrontHealthProbes).omit({
+  id: true,
+  probedAt: true,
+});
+export type InsertStorefrontHealthProbe = z.infer<typeof insertStorefrontHealthProbeSchema>;
+export type StorefrontHealthProbe = typeof storefrontHealthProbes.$inferSelect;
+
 export const PLATFORM_MODES = ["woo_only", "hybrid", "standalone"] as const;
 export type PlatformMode = typeof PLATFORM_MODES[number];
 
