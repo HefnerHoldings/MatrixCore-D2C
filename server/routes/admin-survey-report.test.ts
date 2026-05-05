@@ -16,6 +16,7 @@ import { strict as assert } from "node:assert";
 import {
   aggregateReportTotals,
   buildSubjectVariantBreakdown,
+  buildSurveyComparison,
   buildWeeklyAggregateCsv,
   buildWeeklyAggregateFilename,
   csvEscape,
@@ -23,6 +24,7 @@ import {
   formatWeeklyAggregateLabel,
   rowsToCsv,
   twoProportionZ,
+  type ComparisonInputEntry,
 } from "./admin-survey-report";
 
 describe("twoProportionZ", () => {
@@ -315,5 +317,95 @@ describe("buildWeeklyAggregateCsv / buildWeeklyAggregateFilename", () => {
     assert.equal(buildWeeklyAggregateFilename("", 4), "satisfaction-weekly-alle-4uker.csv");
     // Sanitize: ingen path-traversal eller andre tegn enn a-z/0-9/-.
     assert.equal(buildWeeklyAggregateFilename("Royal Tan / NO", 12), "satisfaction-weekly-royal-tan-no-12uker.csv");
+  });
+});
+
+describe("buildSurveyComparison (Task #859)", () => {
+  function entry(over: Partial<ComparisonInputEntry>): ComparisonInputEntry {
+    return {
+      surveyId: "s", title: "S", slug: "s", status: "published",
+      invitationsSent: 0, invitationsOpened: 0, invitationsAnswered: 0,
+      npsScore: null, responses: 0, positives: 0, negatives: 0,
+      ...over,
+    };
+  }
+
+  it("returnerer tom liste for tom input", () => {
+    assert.deepEqual(buildSurveyComparison([]), []);
+  });
+
+  it("første undersøkelse er baseline og får significance=baseline på alle KPI-er", () => {
+    const rows = buildSurveyComparison([
+      entry({ surveyId: "a", invitationsSent: 100, invitationsOpened: 30, invitationsAnswered: 10 }),
+      entry({ surveyId: "b", invitationsSent: 100, invitationsOpened: 32, invitationsAnswered: 11 }),
+    ]);
+    assert.equal(rows[0].isBaseline, true);
+    assert.equal(rows[0].openRate.significance, "baseline");
+    assert.equal(rows[0].completionRate.significance, "baseline");
+    assert.equal(rows[0].npsScore.significance, "baseline");
+    assert.equal(rows[1].isBaseline, false);
+  });
+
+  it("flagger signifikant bedre åpne-rate vs baseline (60/100 vs 30/100)", () => {
+    const rows = buildSurveyComparison([
+      entry({ surveyId: "a", invitationsSent: 100, invitationsOpened: 30 }),
+      entry({ surveyId: "b", invitationsSent: 100, invitationsOpened: 60 }),
+    ]);
+    assert.equal(rows[1].openRate.significance, "better");
+    assert.ok((rows[1].openRate.pValue ?? 1) < 0.05);
+    assert.ok((rows[1].openRate.delta ?? 0) > 0);
+  });
+
+  it("flagger signifikant dårligere svar-rate vs baseline (5/100 vs 25/100)", () => {
+    const rows = buildSurveyComparison([
+      entry({ surveyId: "a", invitationsSent: 100, invitationsAnswered: 25 }),
+      entry({ surveyId: "b", invitationsSent: 100, invitationsAnswered: 5 }),
+    ]);
+    assert.equal(rows[1].completionRate.significance, "worse");
+  });
+
+  it("ns når forskjellen er liten (12% vs 10%)", () => {
+    const rows = buildSurveyComparison([
+      entry({ surveyId: "a", invitationsSent: 100, invitationsOpened: 10 }),
+      entry({ surveyId: "b", invitationsSent: 100, invitationsOpened: 12 }),
+    ]);
+    assert.equal(rows[1].openRate.significance, "ns");
+  });
+
+  it("for negativ andel — lavere er bedre, så sig flippes", () => {
+    // baseline: 50% negative; b: 10% negative → b er bedre (sig=better)
+    const rows = buildSurveyComparison([
+      entry({ surveyId: "a", responses: 100, negatives: 50 }),
+      entry({ surveyId: "b", responses: 100, negatives: 10 }),
+    ]);
+    assert.equal(rows[1].negativeShare.significance, "better");
+  });
+
+  it("NPS uten z-test: directional_up når delta ≥ 5", () => {
+    const rows = buildSurveyComparison([
+      entry({ surveyId: "a", npsScore: 30 }),
+      entry({ surveyId: "b", npsScore: 36 }),
+      entry({ surveyId: "c", npsScore: 32 }),
+      entry({ surveyId: "d", npsScore: 20 }),
+    ]);
+    assert.equal(rows[1].npsScore.significance, "directional_up");
+    assert.equal(rows[2].npsScore.significance, "ns");
+    assert.equal(rows[3].npsScore.significance, "directional_down");
+  });
+
+  it("håndterer null NPS uten å feile (significance=na)", () => {
+    const rows = buildSurveyComparison([
+      entry({ surveyId: "a", npsScore: null }),
+      entry({ surveyId: "b", npsScore: 40 }),
+    ]);
+    assert.equal(rows[1].npsScore.significance, "na");
+  });
+
+  it("na for proporsjon når en gruppe har null nevner", () => {
+    const rows = buildSurveyComparison([
+      entry({ surveyId: "a", invitationsSent: 0 }),
+      entry({ surveyId: "b", invitationsSent: 50, invitationsOpened: 25 }),
+    ]);
+    assert.equal(rows[1].openRate.significance, "na");
   });
 });

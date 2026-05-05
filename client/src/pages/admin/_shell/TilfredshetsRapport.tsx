@@ -127,6 +127,9 @@ export default function TilfredshetsRapport(): JSX.Element {
   const [surveyId, setSurveyId] = useState<string | null>(null);
   const [days, setDays] = useState<number>(30);
   const [filter, setFilter] = useState<string>("");
+  // Task #859 — sammenligningsmodus: 2-4 undersøkelser side-om-side.
+  const [compareMode, setCompareMode] = useState<boolean>(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
 
   // Pre-velg fra ?survey=…
   useEffect(() => {
@@ -211,8 +214,35 @@ export default function TilfredshetsRapport(): JSX.Element {
                 <StatusPill tone={reportQ.data.survey.status === "published" ? "ok" : "warn"}>{reportQ.data.survey.status}</StatusPill>
               </span>
             )}
+            <label className="flex items-center gap-1.5 text-[12px] text-slate-700 ml-auto" data-testid="toggle-compare-wrapper">
+              <input
+                type="checkbox"
+                checked={compareMode}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setCompareMode(on);
+                  if (on && compareIds.length === 0 && surveyId) {
+                    // Pre-velg den aktive + neste undersøkelse i listen.
+                    const list = listQ.data?.rows ?? [];
+                    const second = list.find((r) => r.id !== surveyId)?.id;
+                    setCompareIds(second ? [surveyId, second] : [surveyId]);
+                  }
+                }}
+                data-testid="toggle-compare"
+              />
+              Sammenlign-modus (2-4 undersøkelser)
+            </label>
           </div>
         </Card>
+
+        {compareMode && (
+          <SammenlignPanel
+            surveys={listQ.data?.rows ?? []}
+            selectedIds={compareIds}
+            setSelectedIds={setCompareIds}
+            days={days}
+          />
+        )}
 
         {!surveyId ? (
           <Card title="Ingen undersøkelse valgt"><div className="text-[12px] text-slate-500">Velg en undersøkelse fra listen over.</div></Card>
@@ -883,5 +913,250 @@ function VariantAuditTimeline({ surveyId }: { surveyId: string }): JSX.Element {
         </ol>
       )}
     </Card>
+  );
+}
+
+// =====================================================================
+// Task #859 — Sammenligning-panel: 2-4 undersøkelser side-om-side med
+// signifikans-markering og CSV/XLSX-eksport. Den første velgte
+// undersøkelsen er baseline (referansen), og signifikans (to-proporsjons-
+// z-test, p<0.05) beregnes i backend pr. KPI mot den.
+// =====================================================================
+interface CompareKpiCell {
+  value: number | null;
+  display: string;
+  delta?: number | null;
+  significance: "baseline" | "better" | "worse" | "ns" | "directional_up" | "directional_down" | "na";
+  pValue?: number | null;
+  numerator?: number;
+  denominator?: number;
+}
+interface CompareRow {
+  surveyId: string;
+  title: string;
+  slug: string;
+  status: string;
+  invitationsSent: CompareKpiCell;
+  openRate: CompareKpiCell;
+  completionRate: CompareKpiCell;
+  npsScore: CompareKpiCell;
+  positiveShare: CompareKpiCell;
+  negativeShare: CompareKpiCell;
+  responses: number;
+  isBaseline: boolean;
+}
+interface CompareResponse {
+  days: number;
+  baselineId: string | null;
+  rows: CompareRow[];
+}
+
+function sigClass(s: CompareKpiCell["significance"]): string {
+  switch (s) {
+    case "better": return "bg-emerald-50 text-emerald-800 border-l-2 border-emerald-500";
+    case "worse": return "bg-rose-50 text-rose-800 border-l-2 border-rose-500";
+    case "directional_up": return "bg-emerald-50/50 text-emerald-700";
+    case "directional_down": return "bg-rose-50/50 text-rose-700";
+    case "baseline": return "bg-slate-100 text-slate-700";
+    case "na": return "text-slate-400";
+    default: return "";
+  }
+}
+function sigBadge(s: CompareKpiCell["significance"]): string {
+  switch (s) {
+    case "better": return "▲ signifikant bedre";
+    case "worse": return "▼ signifikant dårligere";
+    case "directional_up": return "▲ retning";
+    case "directional_down": return "▼ retning";
+    case "baseline": return "baseline";
+    case "ns": return "ingen sig. forskjell";
+    case "na": return "—";
+    default: return "";
+  }
+}
+function fmtDeltaPct(d: number | null | undefined): string {
+  if (d === null || d === undefined || !Number.isFinite(d)) return "";
+  const sign = d > 0 ? "+" : "";
+  return `${sign}${(d * 100).toFixed(1)} pp`;
+}
+function fmtDeltaNum(d: number | null | undefined): string {
+  if (d === null || d === undefined || !Number.isFinite(d)) return "";
+  const sign = d > 0 ? "+" : "";
+  return `${sign}${d.toFixed(1)}`;
+}
+
+function SammenlignPanel({
+  surveys, selectedIds, setSelectedIds, days,
+}: {
+  surveys: SurveyOption[];
+  selectedIds: string[];
+  setSelectedIds: (ids: string[]) => void;
+  days: number;
+}): JSX.Element {
+  const toggle = (id: string) => {
+    if (selectedIds.includes(id)) {
+      setSelectedIds(selectedIds.filter((x) => x !== id));
+    } else if (selectedIds.length < 4) {
+      setSelectedIds([...selectedIds, id]);
+    }
+  };
+  const moveBaselineTo = (id: string) => {
+    if (!selectedIds.includes(id)) return;
+    setSelectedIds([id, ...selectedIds.filter((x) => x !== id)]);
+  };
+
+  const enabled = selectedIds.length >= 2;
+  const compareQ = useQuery({
+    enabled,
+    queryKey: ["/api/admin/surveys-compare", selectedIds.join(","), days],
+    queryFn: () => fetchJson<CompareResponse>(
+      `/api/admin/surveys-compare?ids=${selectedIds.join(",")}&days=${days}`,
+    ),
+  });
+
+  const exportUrl = (fmt: "csv" | "xlsx") =>
+    enabled ? `/api/admin/surveys-compare-export.${fmt}?ids=${selectedIds.join(",")}&days=${days}` : "#";
+
+  const titleById = new Map(surveys.map((s) => [s.id, s.title]));
+
+  return (
+    <Card
+      title="Sammenligning av undersøkelser"
+      subtitle={`Velg 2-4 undersøkelser. Den første er baseline. Signifikans er to-proporsjons-z-test (p<0.05) for åpne-rate, svar-rate og sentiment-andeler.`}
+    >
+      <div className="space-y-3" data-testid="compare-panel">
+        <div>
+          <div className="text-[11px] uppercase text-slate-400 mb-1">Velg undersøkelser ({selectedIds.length}/4)</div>
+          <div className="flex flex-wrap gap-1.5" data-testid="compare-survey-checkboxes">
+            {surveys.map((s) => {
+              const isSel = selectedIds.includes(s.id);
+              const isBase = isSel && selectedIds[0] === s.id;
+              const idx = isSel ? selectedIds.indexOf(s.id) + 1 : null;
+              const limited = !isSel && selectedIds.length >= 4;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => toggle(s.id)}
+                  disabled={limited}
+                  className={`text-[11px] px-2 py-1 rounded border ${
+                    isBase ? "bg-slate-800 text-white border-slate-800" :
+                    isSel ? "bg-slate-100 text-slate-800 border-slate-400" :
+                    limited ? "bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed" :
+                    "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                  }`}
+                  title={s.slug}
+                  data-testid={`compare-toggle-${s.id}`}
+                >
+                  {idx ? `${idx}. ` : ""}{s.title}{isBase ? " (baseline)" : ""}
+                </button>
+              );
+            })}
+          </div>
+          {selectedIds.length >= 2 && (
+            <div className="text-[11px] text-slate-500 mt-1.5">
+              Klikk en valgt undersøkelse for å fjerne den. Bytt baseline:{" "}
+              {selectedIds.map((id) => (
+                <button
+                  key={id}
+                  onClick={() => moveBaselineTo(id)}
+                  className={`mx-1 underline ${selectedIds[0] === id ? "text-slate-400" : "text-slate-700 hover:text-slate-900"}`}
+                  disabled={selectedIds[0] === id}
+                  data-testid={`set-baseline-${id}`}
+                >
+                  {titleById.get(id) ?? id.slice(0, 6)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {!enabled ? (
+          <div className="text-[12px] text-slate-500" data-testid="compare-empty">Velg minst 2 undersøkelser for å se sammenligningen.</div>
+        ) : compareQ.isLoading ? (
+          <div className="text-[12px] text-slate-500">Henter sammenligning …</div>
+        ) : !compareQ.data ? (
+          <div className="text-[12px] text-rose-700">{String((compareQ.error as Error)?.message ?? "Klarte ikke å hente sammenligning")}</div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px] border-collapse" data-testid="compare-table">
+                <thead>
+                  <tr className="text-left text-slate-500 border-b">
+                    <th className="py-1.5 pr-3 font-medium">KPI</th>
+                    {compareQ.data.rows.map((r) => (
+                      <th key={r.surveyId} className="py-1.5 px-3 font-medium" data-testid={`compare-col-${r.surveyId}`}>
+                        <div className="text-slate-800">{r.title}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">{r.slug}{r.isBaseline ? " · baseline" : ""}</div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <CompareRowRender label="Invitasjoner sendt" rows={compareQ.data.rows} pick={(r) => r.invitationsSent} kind="num" rowKey="invSent" />
+                  <CompareRowRender label="Åpne-rate" rows={compareQ.data.rows} pick={(r) => r.openRate} kind="pct" rowKey="openRate" />
+                  <CompareRowRender label="Svar-rate" rows={compareQ.data.rows} pick={(r) => r.completionRate} kind="pct" rowKey="completionRate" />
+                  <CompareRowRender label="NPS" rows={compareQ.data.rows} pick={(r) => r.npsScore} kind="raw" rowKey="nps" />
+                  <CompareRowRender label="Andel positive (sentiment)" rows={compareQ.data.rows} pick={(r) => r.positiveShare} kind="pct" rowKey="positive" />
+                  <CompareRowRender label="Andel negative (sentiment)" rows={compareQ.data.rows} pick={(r) => r.negativeShare} kind="pct" rowKey="negative" />
+                  <tr className="border-t text-slate-500">
+                    <td className="py-1.5 pr-3">Antall svar i perioden</td>
+                    {compareQ.data.rows.map((r) => (
+                      <td key={r.surveyId} className="py-1.5 px-3 tabular-nums" data-testid={`compare-cell-responses-${r.surveyId}`}>{r.responses}</td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap gap-2 text-[12px] items-center pt-2 border-t" data-testid="compare-export-buttons">
+              <span className="text-slate-500">Eksport:</span>
+              <a href={exportUrl("csv")} className="px-2 py-1 border rounded hover:bg-slate-50" data-testid="btn-compare-export-csv">CSV</a>
+              <a href={exportUrl("xlsx")} className="px-2 py-1 border rounded hover:bg-slate-50" data-testid="btn-compare-export-xlsx">Excel</a>
+              <span className="text-[11px] text-slate-400 ml-auto">
+                Forklaring: <span className="px-1.5 rounded bg-emerald-50 text-emerald-800 mx-1">▲ bedre</span>
+                <span className="px-1.5 rounded bg-rose-50 text-rose-800 mx-1">▼ dårligere</span> = signifikant (p&lt;0.05) vs. baseline
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function CompareRowRender({
+  label, rows, pick, kind, rowKey,
+}: {
+  label: string;
+  rows: CompareRow[];
+  pick: (r: CompareRow) => CompareKpiCell;
+  kind: "pct" | "num" | "raw";
+  rowKey: string;
+}): JSX.Element {
+  return (
+    <tr className="border-t align-top" data-testid={`compare-row-${rowKey}`}>
+      <td className="py-1.5 pr-3 text-slate-700">{label}</td>
+      {rows.map((r) => {
+        const cell = pick(r);
+        const cls = sigClass(cell.significance);
+        const delta = kind === "pct" ? fmtDeltaPct(cell.delta) : kind === "raw" ? fmtDeltaNum(cell.delta) : "";
+        return (
+          <td
+            key={r.surveyId}
+            className={`py-1.5 px-3 ${cls}`}
+            data-testid={`compare-cell-${rowKey}-${r.surveyId}`}
+            data-significance={cell.significance}
+          >
+            <div className="tabular-nums font-medium">{cell.display}</div>
+            <div className="text-[10px] opacity-80">
+              {r.isBaseline ? "baseline" : sigBadge(cell.significance)}
+              {delta && !r.isBaseline ? ` · ${delta}` : ""}
+              {cell.pValue !== undefined && cell.pValue !== null && !r.isBaseline ? ` · p=${cell.pValue.toFixed(3)}` : ""}
+            </div>
+          </td>
+        );
+      })}
+    </tr>
   );
 }

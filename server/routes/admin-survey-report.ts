@@ -342,6 +342,164 @@ export function decorateWeeklyAggregateRows(
 }
 
 // =====================================================================
+// Task #859 — Sammenligning av flere undersøkelser side-om-side.
+//
+// Eier velger 2-4 undersøkelser i admin og får KPI-tabell hvor hver
+// undersøkelse er en kolonne. Den første velgte undersøkelsen er
+// referansen ("baseline"). For proporsjons-baserte KPI-er (åpne-rate,
+// svar-rate, andel positive/negative) brukes to-proporsjons-z-test mot
+// baselinen for å markere signifikant bedre/dårligere (p<0.05). For NPS
+// gir vi en retnings-indikator når delta er substansielt (≥5 poeng).
+// =====================================================================
+export type ComparisonSignificance = "baseline" | "better" | "worse" | "ns" | "directional_up" | "directional_down" | "na";
+
+export interface ComparisonKpiCell {
+  value: number | null;
+  display: string;
+  numerator?: number;
+  denominator?: number;
+  delta?: number | null;
+  significance: ComparisonSignificance;
+  pValue?: number | null;
+}
+
+export interface ComparisonRow {
+  surveyId: string;
+  title: string;
+  slug: string;
+  status: string;
+  invitationsSent: ComparisonKpiCell;
+  openRate: ComparisonKpiCell;
+  completionRate: ComparisonKpiCell;
+  npsScore: ComparisonKpiCell;
+  positiveShare: ComparisonKpiCell;
+  negativeShare: ComparisonKpiCell;
+  responses: number;
+  isBaseline: boolean;
+}
+
+export interface ComparisonInputEntry {
+  surveyId: string;
+  title: string;
+  slug: string;
+  status: string;
+  invitationsSent: number;
+  invitationsOpened: number;
+  invitationsAnswered: number;
+  npsScore: number | null;
+  responses: number;
+  positives: number;
+  negatives: number;
+}
+
+function fmtPctCmp(p: number | null): string {
+  if (p === null || !Number.isFinite(p)) return "—";
+  return `${(p * 100).toFixed(1)}%`;
+}
+function fmtNumCmp(n: number | null, digits = 1): string {
+  if (n === null || !Number.isFinite(n)) return "—";
+  return n.toFixed(digits);
+}
+
+function classifyProportion(
+  numA: number, denA: number,
+  numB: number, denB: number,
+  baselineRate: number,
+  thisRate: number,
+): { significance: ComparisonSignificance; pValue: number | null } {
+  if (denA === 0 || denB === 0) return { significance: "na", pValue: null };
+  const z = twoProportionZ(numA, denA, numB, denB);
+  if (!z) return { significance: "ns", pValue: null };
+  if (z.p < 0.05) {
+    return { significance: thisRate > baselineRate ? "better" : "worse", pValue: z.p };
+  }
+  return { significance: "ns", pValue: z.p };
+}
+
+export function buildSurveyComparison(entries: ComparisonInputEntry[]): ComparisonRow[] {
+  if (entries.length === 0) return [];
+  const baseline = entries[0];
+  const baseOpen = baseline.invitationsSent > 0 ? baseline.invitationsOpened / baseline.invitationsSent : 0;
+  const baseCompl = baseline.invitationsSent > 0 ? baseline.invitationsAnswered / baseline.invitationsSent : 0;
+  const basePos = baseline.responses > 0 ? baseline.positives / baseline.responses : 0;
+  const baseNeg = baseline.responses > 0 ? baseline.negatives / baseline.responses : 0;
+
+  return entries.map((e, idx): ComparisonRow => {
+    const isBaseline = idx === 0;
+    const openRate = e.invitationsSent > 0 ? e.invitationsOpened / e.invitationsSent : 0;
+    const complRate = e.invitationsSent > 0 ? e.invitationsAnswered / e.invitationsSent : 0;
+    const posShare = e.responses > 0 ? e.positives / e.responses : 0;
+    const negShare = e.responses > 0 ? e.negatives / e.responses : 0;
+
+    const openCell: ComparisonKpiCell = isBaseline
+      ? { value: openRate, display: fmtPctCmp(openRate), numerator: e.invitationsOpened, denominator: e.invitationsSent, significance: "baseline" }
+      : (() => {
+          const c = classifyProportion(e.invitationsOpened, e.invitationsSent, baseline.invitationsOpened, baseline.invitationsSent, baseOpen, openRate);
+          return { value: openRate, display: fmtPctCmp(openRate), numerator: e.invitationsOpened, denominator: e.invitationsSent, delta: openRate - baseOpen, ...c };
+        })();
+
+    const complCell: ComparisonKpiCell = isBaseline
+      ? { value: complRate, display: fmtPctCmp(complRate), numerator: e.invitationsAnswered, denominator: e.invitationsSent, significance: "baseline" }
+      : (() => {
+          const c = classifyProportion(e.invitationsAnswered, e.invitationsSent, baseline.invitationsAnswered, baseline.invitationsSent, baseCompl, complRate);
+          return { value: complRate, display: fmtPctCmp(complRate), numerator: e.invitationsAnswered, denominator: e.invitationsSent, delta: complRate - baseCompl, ...c };
+        })();
+
+    const posCell: ComparisonKpiCell = isBaseline
+      ? { value: posShare, display: fmtPctCmp(posShare), numerator: e.positives, denominator: e.responses, significance: "baseline" }
+      : (() => {
+          const c = classifyProportion(e.positives, e.responses, baseline.positives, baseline.responses, basePos, posShare);
+          return { value: posShare, display: fmtPctCmp(posShare), numerator: e.positives, denominator: e.responses, delta: posShare - basePos, ...c };
+        })();
+
+    const negCell: ComparisonKpiCell = isBaseline
+      ? { value: negShare, display: fmtPctCmp(negShare), numerator: e.negatives, denominator: e.responses, significance: "baseline" }
+      : (() => {
+          const c = classifyProportion(e.negatives, e.responses, baseline.negatives, baseline.responses, baseNeg, negShare);
+          // For "negativ andel" er lavere bedre — flip retning.
+          let sig = c.significance;
+          if (sig === "better") sig = "worse";
+          else if (sig === "worse") sig = "better";
+          return { value: negShare, display: fmtPctCmp(negShare), numerator: e.negatives, denominator: e.responses, delta: negShare - baseNeg, significance: sig, pValue: c.pValue };
+        })();
+
+    let npsCell: ComparisonKpiCell;
+    if (isBaseline) {
+      npsCell = { value: e.npsScore, display: fmtNumCmp(e.npsScore, 1), significance: "baseline" };
+    } else if (e.npsScore === null || baseline.npsScore === null) {
+      npsCell = { value: e.npsScore, display: fmtNumCmp(e.npsScore, 1), significance: "na", delta: null };
+    } else {
+      const delta = e.npsScore - baseline.npsScore;
+      let significance: ComparisonSignificance = "ns";
+      if (Math.abs(delta) >= 5) significance = delta > 0 ? "directional_up" : "directional_down";
+      npsCell = { value: e.npsScore, display: fmtNumCmp(e.npsScore, 1), delta, significance };
+    }
+
+    const sentCell: ComparisonKpiCell = {
+      value: e.invitationsSent,
+      display: e.invitationsSent.toString(),
+      significance: isBaseline ? "baseline" : "na",
+      delta: isBaseline ? undefined : e.invitationsSent - baseline.invitationsSent,
+    };
+
+    return {
+      surveyId: e.surveyId,
+      title: e.title,
+      slug: e.slug,
+      status: e.status,
+      invitationsSent: sentCell,
+      openRate: openCell,
+      completionRate: complCell,
+      npsScore: npsCell,
+      positiveShare: posCell,
+      negativeShare: negCell,
+      responses: e.responses,
+      isBaseline,
+    };
+  });
+}
+
+// =====================================================================
 // CSV-helper
 // =====================================================================
 export function csvEscape(value: unknown): string {
@@ -935,6 +1093,136 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       res.send(buf);
     } catch (err) {
       logger.error(TAG, "export feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #859 — Sammenligning av flere undersøkelser side-om-side.
+  app.get("/api/admin/surveys-compare", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const idsRaw = typeof req.query.ids === "string" ? req.query.ids : "";
+      const ids = Array.from(new Set(idsRaw.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 4);
+      if (ids.length < 2) {
+        return res.status(400).json({ error: "min_two_surveys", message: "Velg minst 2 undersøkelser" });
+      }
+      const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+      const entries: ComparisonInputEntry[] = [];
+      for (const id of ids) {
+        const [s] = await db.select().from(surveysTable).where(eq(surveysTable.id, id)).limit(1);
+        if (!s) continue;
+        if (!userCanAccessFront(req, s.frontId)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+        const [invs, resps] = await Promise.all([
+          db.select().from(surveyInvitations).where(and(eq(surveyInvitations.surveyId, s.id), gte(surveyInvitations.createdAt, since))),
+          db.select().from(surveyResponses).where(and(eq(surveyResponses.surveyId, s.id), gte(surveyResponses.completedAt, since))),
+        ]);
+        const totals = aggregateReportTotals({
+          invitations: invs.map((i) => ({ status: i.status, openedAt: i.openedAt, answeredAt: i.answeredAt })),
+          responses: resps.map((r) => ({ starScores: r.starScores, aiBucket: r.aiBucket })),
+          offers: [],
+          approvedGiftCardsOreById: new Map(),
+        });
+        const positives = (totals.sentimentDistribution.veldig_positiv ?? 0) + (totals.sentimentDistribution.positiv ?? 0);
+        const negatives = (totals.sentimentDistribution.negativ ?? 0) + (totals.sentimentDistribution.krever_oppfolging ?? 0);
+        entries.push({
+          surveyId: s.id, title: s.title, slug: s.slug, status: s.status,
+          invitationsSent: totals.invitationsSent,
+          invitationsOpened: totals.invitationsOpened,
+          invitationsAnswered: totals.invitationsAnswered,
+          npsScore: totals.npsScore,
+          responses: resps.length,
+          positives, negatives,
+        });
+      }
+      if (entries.length < 2) {
+        return res.status(400).json({ error: "min_two_surveys", message: "Velg minst 2 gyldige undersøkelser" });
+      }
+      const rows = buildSurveyComparison(entries);
+      res.json({ days, baselineId: entries[0]?.surveyId ?? null, rows });
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-compare feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #859 — Eksport av sammenligning til CSV/XLSX.
+  app.get("/api/admin/surveys-compare-export.:format(csv|xlsx)", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const idsRaw = typeof req.query.ids === "string" ? req.query.ids : "";
+      const ids = Array.from(new Set(idsRaw.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 4);
+      if (ids.length < 2) {
+        return res.status(400).json({ error: "min_two_surveys" });
+      }
+      const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const format = req.params.format as "csv" | "xlsx";
+
+      const entries: ComparisonInputEntry[] = [];
+      for (const id of ids) {
+        const [s] = await db.select().from(surveysTable).where(eq(surveysTable.id, id)).limit(1);
+        if (!s) continue;
+        if (!userCanAccessFront(req, s.frontId)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+        const [invs, resps] = await Promise.all([
+          db.select().from(surveyInvitations).where(and(eq(surveyInvitations.surveyId, s.id), gte(surveyInvitations.createdAt, since))),
+          db.select().from(surveyResponses).where(and(eq(surveyResponses.surveyId, s.id), gte(surveyResponses.completedAt, since))),
+        ]);
+        const totals = aggregateReportTotals({
+          invitations: invs.map((i) => ({ status: i.status, openedAt: i.openedAt, answeredAt: i.answeredAt })),
+          responses: resps.map((r) => ({ starScores: r.starScores, aiBucket: r.aiBucket })),
+          offers: [],
+          approvedGiftCardsOreById: new Map(),
+        });
+        const positives = (totals.sentimentDistribution.veldig_positiv ?? 0) + (totals.sentimentDistribution.positiv ?? 0);
+        const negatives = (totals.sentimentDistribution.negativ ?? 0) + (totals.sentimentDistribution.krever_oppfolging ?? 0);
+        entries.push({
+          surveyId: s.id, title: s.title, slug: s.slug, status: s.status,
+          invitationsSent: totals.invitationsSent,
+          invitationsOpened: totals.invitationsOpened,
+          invitationsAnswered: totals.invitationsAnswered,
+          npsScore: totals.npsScore,
+          responses: resps.length,
+          positives, negatives,
+        });
+      }
+      if (entries.length < 2) {
+        return res.status(400).json({ error: "min_two_surveys" });
+      }
+      const rows = buildSurveyComparison(entries);
+      const header = ["kpi", ...rows.map((r) => `${r.title} (${r.slug})${r.isBaseline ? " [baseline]" : ""}`)];
+      const dataRows: Array<Array<unknown>> = [
+        ["Invitasjoner sendt", ...rows.map((r) => r.invitationsSent.display)],
+        ["Åpne-rate", ...rows.map((r) => `${r.openRate.display}${r.isBaseline ? "" : ` (${r.openRate.significance})`}`)],
+        ["Svar-rate", ...rows.map((r) => `${r.completionRate.display}${r.isBaseline ? "" : ` (${r.completionRate.significance})`}`)],
+        ["NPS", ...rows.map((r) => `${r.npsScore.display}${r.isBaseline ? "" : ` (${r.npsScore.significance})`}`)],
+        ["Andel positive", ...rows.map((r) => `${r.positiveShare.display}${r.isBaseline ? "" : ` (${r.positiveShare.significance})`}`)],
+        ["Andel negative", ...rows.map((r) => `${r.negativeShare.display}${r.isBaseline ? "" : ` (${r.negativeShare.significance})`}`)],
+        ["Antall svar i perioden", ...rows.map((r) => r.responses)],
+      ];
+      const filenameBase = `tilfredshet-sammenligning-${days}d`;
+      if (format === "csv") {
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${filenameBase}.csv"`);
+        res.send(rowsToCsv(header, dataRows));
+        return;
+      }
+      const XLSX = await import("xlsx");
+      const data = [header, ...dataRows.map((r) => r.map((v) => v ?? ""))];
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "sammenligning");
+      const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="${filenameBase}.xlsx"`);
+      res.send(buf);
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-compare-export feilet", { err: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });
