@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -696,6 +696,15 @@ export default function HjemskjermRouter() {
   // sprer seg til andre med samme rolle. Admin kan veksle til "role" for å
   // oppdatere standard-oppsettet.
   const [scope, setScope] = useState<LayoutScope>("personal");
+  // Task #917 — refs for klikk-utenfor-deteksjon og fokus-retur når popoveren
+  // for «+ Legg til widget» lukkes.
+  const addPopoverRef = useRef<HTMLDivElement | null>(null);
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+  // Holder styr på om lukkingen ble trigget av brukerinteraksjon (klikk-utenfor
+  // eller Esc) slik at vi kun returnerer fokus i de tilfellene — ikke når
+  // popoveren lukkes som følge av at edit-modus avsluttes eller en widget
+  // legges til.
+  const returnFocusRef = useRef(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -707,6 +716,42 @@ export default function HjemskjermRouter() {
   useEffect(() => {
     if (!editMode) setDraft(widgets);
   }, [widgets, editMode]);
+
+  // Task #917 — lukk popover ved klikk utenfor eller Esc, og returner fokus
+  // til åpne-knappen. Bruker `mousedown` for å unngå å konkurrere med
+  // tile-drag eller klikk-handlere som hub-snarveiene under.
+  useEffect(() => {
+    if (!addOpen) return;
+    const handlePointer = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (addPopoverRef.current?.contains(target)) return;
+      if (addButtonRef.current?.contains(target)) return;
+      returnFocusRef.current = true;
+      setAddOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      returnFocusRef.current = true;
+      setAddOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointer);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handlePointer);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [addOpen]);
+
+  // Task #917 — etter at popoveren har lukket pga. klikk utenfor / Esc,
+  // flytt fokus tilbake til åpne-knappen for tastatur-brukere.
+  useEffect(() => {
+    if (addOpen) return;
+    if (!returnFocusRef.current) return;
+    returnFocusRef.current = false;
+    addButtonRef.current?.focus();
+  }, [addOpen]);
 
   const dirty = useMemo(() => {
     if (draft.length !== widgets.length) return true;
@@ -942,6 +987,7 @@ export default function HjemskjermRouter() {
                 )}
                 <div className="relative">
                   <button
+                    ref={addButtonRef}
                     type="button"
                     onClick={() => setAddOpen((v) => !v)}
                     disabled={availableToAdd.length === 0}
@@ -953,6 +999,7 @@ export default function HjemskjermRouter() {
                   </button>
                   {addOpen && availableToAdd.length > 0 && (
                     <div
+                      ref={addPopoverRef}
                       className="absolute right-0 mt-1 w-80 max-h-80 overflow-auto rounded border border-slate-200 bg-white shadow-lg z-20"
                       data-testid="popover-add-widget"
                     >
