@@ -3229,6 +3229,40 @@ export function useRequeueFinalFailedLog() {
   });
 }
 
+// Task #1150 — Bulk-variant av useRequeueFinalFailedLog. Re-trigger alle
+// "gitt opp"-rader (status='failed' OG retryCount >= MAX) for en kanal/type
+// i én operasjon. Brukes av "Prøv igjen alle"-knappen i Markedsføring →
+// Utboks når Permanent feilet-filteret er aktivt.
+export function useBulkRequeueFinalFailedLogs() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; updated: number; limit: number }, Error, {
+    channel?: string;
+    type?: string;
+    limit?: number;
+  }>({
+    mutationFn: async (opts) => {
+      const params = new URLSearchParams();
+      if (opts.channel) params.set("channel", opts.channel);
+      if (opts.type) params.set("type", opts.type);
+      if (opts.limit) params.set("limit", String(opts.limit));
+      const qs = params.toString();
+      const url = `/api/admin/email-outbox/bulk-requeue${qs ? `?${qs}` : ""}`;
+      const res = await apiRequest("POST", url);
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && (
+          k.startsWith("/api/admin/communication-log") ||
+          k.startsWith("/api/admin/email-outbox/stats")
+        );
+      }});
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
+}
+
 export function useBulkRetryEmailOutbox() {
   const qc = useQueryClient();
   return useMutation<BulkRetryResponse, Error, {
