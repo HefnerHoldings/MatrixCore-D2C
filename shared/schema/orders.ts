@@ -71,6 +71,14 @@ export const customers = pgTable("customers", {
   vatExempt: boolean("vat_exempt").notNull().default(false),
   // ISO 3166-1 alpha-2 (NO, SE, DK, DE, …). Brukes til OSS/IOSS-håndtering.
   countryCode: text("country_code").default("NO"),
+  // Task #1046 — kundens opt-out for proaktive sporings-varsler
+  // (`shipment_out_for_delivery`, `shipment_delivered`,
+  // `withdrawal_returned_at_warehouse`). Default true så eksisterende
+  // kunder fortsatt får varsler. EmailDispatcher leser dette feltet og
+  // hopper over de tre sporings-malene når det er false. Andre malene
+  // (ordrebekreftelse, faktura, refusjon, withdrawal-flow) påvirkes
+  // ikke — kunden kan ikke skru av forretnings-kritiske varsler.
+  trackingNotificationsEnabled: boolean("tracking_notifications_enabled").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

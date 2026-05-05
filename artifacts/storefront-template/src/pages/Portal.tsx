@@ -89,6 +89,11 @@ export default function Portal() {
         <h2>Mine tilbud</h2>
         <PortalSurveyOffers />
       </DesignSlot>
+
+      <DesignSlot id="portal-notifications" label="Varsler" hint="La kunden skru av proaktive sporings-e-poster (Task #1046).">
+        <h2>Varsler</h2>
+        <PortalNotificationPreferences />
+      </DesignSlot>
     </section>
     </DesignSlotsProvider>
   );
@@ -251,6 +256,100 @@ function PortalGiftCards() {
         </li>
       ))}
     </ul>
+  );
+}
+
+interface NotificationPreferences {
+  trackingNotificationsEnabled: boolean;
+}
+
+function PortalNotificationPreferences() {
+  const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/customer-portal/me/notification-preferences", { credentials: "include" })
+      .then(async (r) => {
+        if (r.status === 401) { if (!cancelled) setError("not_logged_in"); return null; }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => { if (!cancelled && data) setPrefs(data.preferences); })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function toggleTracking(next: boolean) {
+    if (!prefs) return;
+    setSaving(true);
+    setError(null);
+    const previous = prefs;
+    setPrefs({ ...prefs, trackingNotificationsEnabled: next });
+    try {
+      const res = await fetch("/api/customer-portal/me/notification-preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ trackingNotificationsEnabled: next }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setPrefs(data.preferences);
+      setSavedAt(Date.now());
+    } catch (e) {
+      setPrefs(previous);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (error === "not_logged_in") {
+    return <p data-testid="text-notification-prefs-need-login"><em>Logg inn for å endre varsler.</em></p>;
+  }
+  if (error && !prefs) {
+    return <p data-testid="text-notification-prefs-error">Klarte ikke å hente preferanser.</p>;
+  }
+  if (!prefs) {
+    return <p data-testid="text-notification-prefs-loading">Laster …</p>;
+  }
+  return (
+    <div data-testid="panel-notification-preferences" style={{ marginTop: 8 }}>
+      <label
+        style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}
+      >
+        <input
+          type="checkbox"
+          data-testid="toggle-tracking-notifications"
+          checked={prefs.trackingNotificationsEnabled}
+          disabled={saving}
+          onChange={(e) => toggleTracking(e.target.checked)}
+          style={{ marginTop: 3 }}
+        />
+        <span>
+          <strong>Sporings-varsler på e-post</strong>
+          <div style={{ fontSize: 12, color: "#666", marginTop: 2 }}>
+            Vi sender deg e-post når pakken er ute til levering, levert,
+            eller returnert til lageret. Skru av hvis fraktselskapets app
+            allerede holder deg oppdatert. Ordrebekreftelse, faktura og
+            refusjon sender vi uansett.
+          </div>
+        </span>
+      </label>
+      {error && (
+        <p data-testid="text-notification-prefs-save-error" style={{ fontSize: 12, color: "#a33", marginTop: 6 }}>
+          Kunne ikke lagre: {error}
+        </p>
+      )}
+      {savedAt && !error && (
+        <p data-testid="text-notification-prefs-saved" style={{ fontSize: 12, color: "#1c4f3a", marginTop: 6 }}>
+          Lagret.
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -1295,6 +1295,67 @@ export function registerCustomerPortalRoutes(app: Express) {
     },
   );
 
+  // ---------- Notification preferences (Task #1046) ----------
+  // Eneste preferansen i dag er sporings-varsler (out_for_delivery,
+  // delivered, withdrawal_returned_at_warehouse). Holder formen åpen for
+  // å legge til flere kategorier senere uten å bryte UI-kontrakten.
+
+  app.get(
+    "/api/customer-portal/me/notification-preferences",
+    requireCustomerSession,
+    async (req, res) => {
+      const [customer] = await db
+        .select({
+          trackingNotificationsEnabled: customers.trackingNotificationsEnabled,
+        })
+        .from(customers)
+        .where(eq(customers.id, req.session.customerId!))
+        .limit(1);
+      if (!customer) return res.status(401).json({ error: "Konto finnes ikke" });
+      return res.json({
+        preferences: {
+          trackingNotificationsEnabled:
+            customer.trackingNotificationsEnabled ?? true,
+        },
+      });
+    },
+  );
+
+  const updateNotificationPreferencesSchema = z.object({
+    trackingNotificationsEnabled: z.boolean(),
+  });
+
+  app.put(
+    "/api/customer-portal/me/notification-preferences",
+    requireCustomerSession,
+    async (req, res) => {
+      const parsed = updateNotificationPreferencesSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res
+          .status(400)
+          .json({ error: "Ugyldig preferanse", details: parsed.error.issues });
+      }
+      const [updated] = await db
+        .update(customers)
+        .set({
+          trackingNotificationsEnabled: parsed.data.trackingNotificationsEnabled,
+          updatedAt: new Date(),
+        })
+        .where(eq(customers.id, req.session.customerId!))
+        .returning({
+          trackingNotificationsEnabled: customers.trackingNotificationsEnabled,
+        });
+      if (!updated) return res.status(401).json({ error: "Konto finnes ikke" });
+      return res.json({
+        ok: true,
+        preferences: {
+          trackingNotificationsEnabled:
+            updated.trackingNotificationsEnabled ?? true,
+        },
+      });
+    },
+  );
+
   // ---------- Address ----------
 
   app.put("/api/customer-portal/me/address", requireCustomerSession, async (req, res) => {

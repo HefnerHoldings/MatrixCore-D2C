@@ -368,6 +368,27 @@ export async function sendOrderEmail(args: SendOrderEmailArgs): Promise<EmailDis
   const frontId = order.frontId ?? null;
   const ctx = frontId ? await resolveFrontById(frontId) : await resolveDefaultFront();
 
+  // Task #1046 — kundens opt-out for proaktive sporings-varsler. Sjekkes
+  // før vi reserverer outbox-rad slik at det ikke etterlates noe spor av
+  // utsendelsen (kravet i task: "uten å skrive outbox-rad"). De tre
+  // kindene under er de eneste som kan skrus av — andre maler er
+  // forretningskritiske og påvirkes ikke.
+  if (
+    customer &&
+    customer.trackingNotificationsEnabled === false &&
+    (args.kind === "shipment_out_for_delivery" ||
+      args.kind === "shipment_delivered" ||
+      args.kind === "withdrawal_returned_at_warehouse")
+  ) {
+    return {
+      outboxId: null,
+      messageId: null,
+      status: "skipped",
+      reason: "customer_opted_out",
+      attachmentDocumentIds: [],
+    };
+  }
+
   // Sjekk for eksisterende rad — idempotens før vi gjør noe dyrt.
   const [existing] = await db
     .select()
