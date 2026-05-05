@@ -153,6 +153,7 @@ export type ArticleSummary = Pick<Article,
   | "authorId" | "createdAt" | "updatedAt" | "keywords" | "metaTitle" | "metaDescription"
   | "imageStatus" | "deletedAt" | "scheduledAt" | "unpublishAt"
   | "seoScore" | "readabilityScore" | "aiQualityScore"
+  | "sourceArticleId"
 >;
 
 export const keywordSuggestions = pgTable("keyword_suggestions", {

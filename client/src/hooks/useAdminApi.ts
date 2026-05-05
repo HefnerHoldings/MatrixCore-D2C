@@ -734,6 +734,7 @@ export interface AdCampaign {
   endDate: string | null;
   createdAt: string;
   updatedAt: string;
+  sourceCampaignId?: string | null;
 }
 
 export function useAdCampaigns() {
@@ -1134,6 +1135,7 @@ export interface ArticleSummary {
   seoScore: number | null;
   readabilityScore: number | null;
   aiQualityScore: number | null;
+  sourceArticleId: string | null;
 }
 
 export interface ArticleDetail extends ArticleSummary {

@@ -258,7 +258,18 @@ export default function MarkedsPlassen() {
                       onClick={() => setValgtKampanje(resolveKampanje(r.id) ?? { kode: r.id, navn: r.name, kanal: r.platform }, r.id)}
                       data-testid={`row-kampanje-${i}`}
                     >
-                      <td className="py-2.5 font-medium text-slate-800">{r.name}</td>
+                      <td className="py-2.5 font-medium text-slate-800">
+                        <span>{r.name}</span>
+                        {r.sourceCampaignId && (
+                          <span
+                            className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200"
+                            data-testid={`badge-synced-from-${r.id}`}
+                            title="Denne kampanjen er en kopi synket fra en annen front"
+                          >
+                            Synket fra
+                          </span>
+                        )}
+                      </td>
                       <td className="text-slate-500">{r.platform}</td>
                       <td><StatusPill tone={tone}>{statusLabel(r)}</StatusPill></td>
                       <td className="text-right tabular-nums text-slate-500">{r.spent != null ? `kr ${formatNok(r.spent)}` : "—"}</td>

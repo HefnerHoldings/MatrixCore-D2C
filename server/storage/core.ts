@@ -121,6 +121,7 @@ const articleSummaryColumns = {
   seoScore: articles.seoScore,
   readabilityScore: articles.readabilityScore,
   aiQualityScore: articles.aiQualityScore,
+  sourceArticleId: articles.sourceArticleId,
 };
 
 export async function getArticlesSummary(options?: { status?: string; categoryId?: string; limit?: number; includeDeleted?: boolean }): Promise<ArticleSummary[]> {
