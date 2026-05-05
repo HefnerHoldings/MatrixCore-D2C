@@ -109,3 +109,14 @@ export const setupChecks: SetupChecks = {
     }));
   },
 };
+
+/**
+ * Task #811 — Sentral helper som returnerer hvilke setup-krav som faktisk
+ * er oppfylt på serversiden. Brukes av `applyToggleUpdates`/`applyPreset`
+ * (og rutene foran dem) slik at admin aldri kan "lyve på" en bryter ved
+ * å sende inn `satisfiedSetupKeys` selv. Alle kjente nøkler verifiseres
+ * mot ekte konfig (env, DB, connector-installasjoner).
+ */
+export async function getSatisfiedSetupKeys(): Promise<Set<string>> {
+  return setupChecks.resolveSatisfied();
+}

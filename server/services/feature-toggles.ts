@@ -37,6 +37,7 @@ import {
   type StorefrontFeatureMeta,
 } from "../../shared/schema/fronts";
 import { logger } from "../logger";
+import { getSatisfiedSetupKeys } from "./setup-checks";
 
 const TTL_MS = 30_000;
 interface CacheEntry {
@@ -455,7 +456,15 @@ export async function applyToggleUpdates(
   actorId: string | null,
   options: { satisfiedSetupKeys?: string[]; presetId?: string | null } = {},
 ): Promise<void> {
-  const satisfied = new Set(options.satisfiedSetupKeys ?? []);
+  // Task #811 — Server-verifiserte setup-nøkler hentes ALLTID inn i tillegg
+  // til (potensiell) klient-input. Slik kan en caller ikke "lyve på" en
+  // bryter ved å sende inn falske `satisfiedSetupKeys`, og vi blokkerer
+  // også når en caller bare glemmer å sende dem inn (defaults til {}).
+  const verified = await getSatisfiedSetupKeys();
+  const satisfied = new Set<string>([
+    ...verified,
+    ...(options.satisfiedSetupKeys ?? []).filter((k) => verified.has(k)),
+  ]);
   // Pre-load eksisterende rader (per (scope, targetId)) for diff/audit.
   const groups = new Map<string, FeatureToggle[]>();
   for (const u of updates) {
