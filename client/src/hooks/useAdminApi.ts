@@ -1297,6 +1297,7 @@ export interface AuditLogFilters {
   adminUser?: string;
   startDate?: string;
   endDate?: string;
+  aiSuggested?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -1338,6 +1339,7 @@ export function useAuditLogs(filters: AuditLogFilters = {}) {
   if (filters.adminUser) params.set("adminUser", filters.adminUser);
   if (filters.startDate) params.set("startDate", filters.startDate);
   if (filters.endDate) params.set("endDate", filters.endDate);
+  if (filters.aiSuggested) params.set("aiSuggested", "true");
   if (typeof filters.limit === "number") params.set("limit", String(filters.limit));
   if (typeof filters.offset === "number") params.set("offset", String(filters.offset));
   const qs = params.toString();
