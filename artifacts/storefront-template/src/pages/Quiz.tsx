@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { DesignSlot } from "@/components/DesignSlot";
+import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { sdk } from "@/lib/sdk";
 import { isFeatureDisabled, type QuizQuestion, type QuizPublicResponse, type QuizRecommendation, type QuizDiscountAward } from "@matrixcore/storefront-sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
@@ -200,6 +201,7 @@ export default function Quiz() {
   }
 
   return (
+    <DesignSlotsProvider surface="page:quiz">
     <section>
       <h1 data-testid="text-quiz-title">{quiz?.title ?? "Finn riktig produkt"}</h1>
 
@@ -469,5 +471,6 @@ export default function Quiz() {
         ) : null}
       </DesignSlot>
     </section>
+    </DesignSlotsProvider>
   );
 }

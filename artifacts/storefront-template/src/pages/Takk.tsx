@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useRoute } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
+import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
 import { useI18n } from "@/lib/i18n";
 import type { OrderConfirmationResponse, OrderRecommendation } from "@matrixcore/storefront-sdk";
@@ -19,6 +20,7 @@ export default function Takk() {
   if (error) return <div>Fant ikke ordren.</div>;
   if (!order) return <div>Laster ordrebekreftelse …</div>;
   return (
+    <DesignSlotsProvider surface="page:takk">
     <section data-testid="page-takk">
       <DesignSlot id="takk-summary" label="Ordrebekreftelse" hint="Takke-melding + ordre-detaljer.">
         <h1>Takk for bestillingen!</h1>
@@ -62,6 +64,7 @@ export default function Takk() {
         />
       </DesignSlot>
     </section>
+    </DesignSlotsProvider>
   );
 }
 

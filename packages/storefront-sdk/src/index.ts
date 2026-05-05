@@ -54,6 +54,7 @@ import {
   type LiveShowEventRequest,
   landingPage,
   cookieBannerConfig,
+  designSlotsResponse,
   bundleListResponse,
   exitIntentConfig,
   exitIntentLeadRequest,
@@ -308,6 +309,13 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     getTheme: () => get(STOREFRONT_ROUTES.theme.path, theme),
     getCapabilities: () => get(STOREFRONT_ROUTES.capabilities.path, frontCapabilities),
     getCookieBanner: () => get(STOREFRONT_ROUTES.cookieBanner.path, cookieBannerConfig),
+
+    /** Task #780 — Per-front design-slot innhold for én side. */
+    getDesignSlots: (surface: string) =>
+      get(
+        STOREFRONT_ROUTES.designSlots.path.replace(":surface", encodeURIComponent(surface)),
+        designSlotsResponse,
+      ),
 
     // ---- Konvertering ----
     listBundles: (opts?: { productSku?: string; productId?: string }) => {

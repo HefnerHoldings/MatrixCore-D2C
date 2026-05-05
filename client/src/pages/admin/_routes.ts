@@ -95,6 +95,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #575 — Drift-konfig for storefront-deployment (admin-URL,
       // front-slug, dist-dir) — endres fra UI uten SSH.
       "storefront-deploy": "StorefrontDeploy",
+      // Task #780 — Admin styrer per-front design-slot-innhold (tittel/tekst/CTA).
+      "design-slot-innhold": "DesignSlotInnhold",
       // Task #821 — Multi-valuta og multi-locale per front.
       "valuta-sprak": "ValutaSprak",
       backup:              "Backup",

@@ -570,6 +570,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "designer-oversikt",     label: "Designer-Oversikt",    icon: <span>▦</span>, active: isActive("designer-oversikt") },
         // Task #575 — Endre storefront-prosessens admin-URL fra UI uten SSH.
         { id: "storefront-deploy",     label: "Storefront-deploy",    icon: <span>⇆</span>, active: isActive("storefront-deploy") },
+        // Task #780 — Per-front innhold for hver design-slot.
+        { id: "design-slot-innhold",   label: "Design-slot-innhold",  icon: <span>✎</span>, active: isActive("design-slot-innhold") },
         // Task #607 — Network-admin og Plattform-fakturering er flyttet til
         // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
       ],

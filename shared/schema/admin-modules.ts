@@ -836,6 +836,157 @@ export type InsertFrontDesignProgress = z.infer<typeof insertFrontDesignProgress
 export type FrontDesignProgress = typeof frontDesignProgress.$inferSelect;
 
 // ---------------------------------------------------------------------
+// Task #780 — Per-front design-slot innhold.
+//
+// `front_design_slots` lagrer redaktør-tekst (tittel + brødtekst + valgfri
+// CTA) per (frontId, surface, slotId). Surface peker på en
+// storefront-side, f.eks. `page:home`. SlotId er den interne id-en
+// `<DesignSlot id="...">` allerede bruker. Når admin lagrer innhold
+// kalles `markSlotConfigured()` slik at Designer-Oversikten øyeblikkelig
+// teller slot-en som "configured" — uten å vente på neste DOM-skann.
+// ---------------------------------------------------------------------
+export const designSlotContentSchema = z.object({
+  title: z.string().max(200).optional(),
+  body: z.string().max(4000).optional(),
+  ctaLabel: z.string().max(80).optional(),
+  ctaHref: z.string().max(500).optional(),
+});
+export type DesignSlotContent = z.infer<typeof designSlotContentSchema>;
+
+export const frontDesignSlots = pgTable("front_design_slots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  surface: text("surface").notNull(),
+  slotId: text("slot_id").notNull(),
+  content: jsonb("content").notNull(),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("front_design_slots_front_idx").on(table.frontId),
+  uniqueIndex("front_design_slots_unique_idx").on(table.frontId, table.surface, table.slotId),
+]);
+
+export type FrontDesignSlot = typeof frontDesignSlots.$inferSelect;
+
+// Katalog over slot-er fronten faktisk har — én sannhet for både admin
+// (vise-listen) og storefront-template (matchet på id). Holdes manuelt
+// i takt med `<DesignSlot id="...">` i `artifacts/storefront-template`.
+export interface DesignSlotCatalogEntry {
+  slotId: string;
+  label: string;
+  hint?: string;
+}
+export interface DesignSlotCatalogSurface {
+  surface: string;
+  pageLabel: string;
+  slots: DesignSlotCatalogEntry[];
+}
+export const DESIGN_SLOT_CATALOG: DesignSlotCatalogSurface[] = [
+  {
+    surface: "page:home", pageLabel: "Forside", slots: [
+      { slotId: "hero", label: "Hero-banner", hint: "Hovedbudskap øverst på siden." },
+      { slotId: "usp-strip", label: "USP-stripe", hint: "3-5 fordeler (gratis frakt, fri retur, lokalt produsert)." },
+      { slotId: "featured-products", label: "Fremhevede produkter", hint: "Tekst over fremhevet utvalg." },
+      { slotId: "latest-articles", label: "Siste artikler", hint: "Intro-tekst over artikkellisten." },
+      { slotId: "footer", label: "Footer", hint: "Lenker, kontakt-info, sosiale medier." },
+    ],
+  },
+  {
+    surface: "page:product", pageLabel: "Produktside", slots: [
+      { slotId: "product-gallery", label: "Produkt-galleri" },
+      { slotId: "product-summary", label: "Produkt-sammendrag" },
+      { slotId: "product-reviews", label: "Anmeldelser" },
+      { slotId: "product-bundles", label: "Kjøpes ofte sammen" },
+      { slotId: "product-recommendations", label: "AI-anbefalinger" },
+    ],
+  },
+  {
+    surface: "page:landing", pageLabel: "Landingsside", slots: [
+      { slotId: "landing-hero", label: "Landings-hero" },
+      { slotId: "landing-usp", label: "USP-stripe" },
+      { slotId: "landing-social-proof", label: "Social proof" },
+      { slotId: "landing-product", label: "Produkt-blokk" },
+      { slotId: "landing-faq", label: "FAQ" },
+      { slotId: "landing-footer", label: "Footer/legal" },
+    ],
+  },
+  {
+    surface: "page:category", pageLabel: "Kategoriside", slots: [
+      { slotId: "category-hero", label: "Kategori-hero" },
+      { slotId: "category-filters", label: "Filter / sortering" },
+      { slotId: "category-grid", label: "Produkt-grid" },
+      { slotId: "category-seo-text", label: "Kategori SEO-tekst" },
+    ],
+  },
+  {
+    surface: "page:checkout", pageLabel: "Kasse", slots: [
+      { slotId: "checkout-trust", label: "Kasse-trust-strip" },
+      { slotId: "checkout-express", label: "Express-betaling" },
+      { slotId: "checkout-cart", label: "Kurv" },
+      { slotId: "checkout-loyalty", label: "Lojalitet" },
+      { slotId: "checkout-discount", label: "Rabattkode" },
+      { slotId: "checkout-giftcard", label: "Gavekort" },
+      { slotId: "checkout-totals", label: "Totaler" },
+      { slotId: "checkout-bnpl", label: "Delbetaling og senere" },
+      { slotId: "checkout-submit", label: "Send-knapp" },
+      { slotId: "checkout-bundles", label: "Bundle-upsell" },
+      { slotId: "checkout-legal", label: "Juridisk note" },
+    ],
+  },
+  {
+    surface: "page:kontakt", pageLabel: "Kontakt", slots: [
+      { slotId: "contact-channels", label: "Kontakt-kanaler" },
+      { slotId: "contact-form", label: "Kontakt-skjema" },
+      { slotId: "contact-faq-link", label: "FAQ-lenke" },
+      { slotId: "contact-address", label: "Adresse / kart" },
+    ],
+  },
+  {
+    surface: "page:om-oss", pageLabel: "Om oss", slots: [
+      { slotId: "about-story", label: "Vår historie" },
+      { slotId: "about-team", label: "Team / grunnleggere" },
+      { slotId: "about-values", label: "Verdier" },
+      { slotId: "about-press", label: "Presse / utmerkelser" },
+    ],
+  },
+  {
+    surface: "page:portal", pageLabel: "Kunde-portal", slots: [
+      { slotId: "portal-auth", label: "Innlogging" },
+      { slotId: "portal-orders", label: "Ordrehistorikk" },
+      { slotId: "portal-loyalty", label: "Lojalitet" },
+      { slotId: "portal-gift-cards", label: "Mine gavekort" },
+      { slotId: "portal-subscription", label: "Abonnement" },
+      { slotId: "portal-referral", label: "Inviter en venn" },
+      { slotId: "portal-survey-offers", label: "Mine tilbud" },
+    ],
+  },
+  {
+    surface: "page:quiz", pageLabel: "Quiz", slots: [
+      { slotId: "quiz-intro", label: "Quiz-intro" },
+      { slotId: "quiz-progress", label: "Quiz-progresjon" },
+      { slotId: "quiz-question", label: "Quiz-spørsmål" },
+      { slotId: "quiz-email", label: "Quiz-kontakt (valgfri)" },
+      { slotId: "quiz-result", label: "Quiz-resultat" },
+    ],
+  },
+  {
+    surface: "page:takk", pageLabel: "Takkeside", slots: [
+      { slotId: "takk-summary", label: "Ordrebekreftelse" },
+      { slotId: "takk-next-steps", label: "Neste steg" },
+      { slotId: "takk-upsell", label: "Same-order-upsell" },
+      { slotId: "takk-share", label: "Del / referral" },
+    ],
+  },
+  {
+    surface: "page:vilkar", pageLabel: "Vilkår", slots: [
+      { slotId: "vilkar-intro", label: "Vilkår-intro" },
+      { slotId: "vilkar-body", label: "Vilkår-tekst" },
+      { slotId: "vilkar-contact", label: "Vilkår-kontakt" },
+    ],
+  },
+];
+
+// ---------------------------------------------------------------------
 // Task #772 — Quiz-svar fra storefront-quiz-flyten.
 //
 // Hver innsending lagrer alle svarene fra ett quiz-løp som JSON-payload

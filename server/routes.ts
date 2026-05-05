@@ -134,6 +134,7 @@ import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
+import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminSurveyReportRoutes } from "./routes/admin-survey-report";
@@ -552,6 +553,7 @@ export async function registerRoutes(
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
   registerStorefrontV1Routes(app);
   registerConversionConfigRoutes(app);
+  registerDesignSlotsAdminRoutes(app);
   registerQuizFunnelReportRoutes(app);
   // Undersøkelse-bygger og storefront-renderer.
   registerAdminSurveysRoutes(app);

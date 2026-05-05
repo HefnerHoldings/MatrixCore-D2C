@@ -4,6 +4,7 @@ import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
+import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
 import { TryOnModal } from "@/components/TryOnModal";
 import { useBundles } from "@/hooks/useBundles";
@@ -104,6 +105,7 @@ export default function Product() {
     caps.features.invoice_only !== true;
 
   return (
+    <DesignSlotsProvider surface="page:product">
     <article>
       <DesignSlot id="product-gallery" label="Produkt-galleri" hint="Bilder/video-galleri øverst på siden.">
         <ProductGallery
@@ -207,6 +209,7 @@ export default function Product() {
           : <p data-testid="text-recommendations-placeholder"><em>Personaliserte produktanbefalinger kommer her.</em></p>}
       </DesignSlot>
     </article>
+    </DesignSlotsProvider>
   );
 }
 

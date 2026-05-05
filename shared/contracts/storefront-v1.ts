@@ -520,6 +520,22 @@ export const cookieBannerConfig = z.object({
 });
 export type CookieBannerConfig = z.infer<typeof cookieBannerConfig>;
 
+// Task #780 — Per-front design-slot innhold. Returneres som et map per
+// surface (én side om gangen) slik at storefront-template kan lese det
+// enkelt og pages bare trenger ett SDK-kall per side.
+export const designSlotContent = z.object({
+  title: z.string().max(200).optional(),
+  body: z.string().max(4000).optional(),
+  ctaLabel: z.string().max(80).optional(),
+  ctaHref: z.string().max(500).optional(),
+});
+export type DesignSlotContent = z.infer<typeof designSlotContent>;
+export const designSlotsResponse = z.object({
+  surface: z.string(),
+  slots: z.record(z.string(), designSlotContent),
+});
+export type DesignSlotsResponse = z.infer<typeof designSlotsResponse>;
+
 // ---------------------------------------------------------------------
 // (h2) I18n — språk- og valuta-velger på fronten (Task #828)
 // ---------------------------------------------------------------------
@@ -894,6 +910,9 @@ export const STOREFRONT_ROUTES = {
   liveShowEvent:      { method: "POST", path: "/live/:slug/event" },
   // Task #826 — sanntids-tilstand: deltakerteller, reaksjoner, chat.
   liveShowLive:       { method: "GET",  path: "/live/:slug/live" },
+
+  // Task #780 — Per-front design-slot innhold (admin-styrt tekst per side).
+  designSlots:        { method: "GET",  path: "/design-slots/:surface" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;

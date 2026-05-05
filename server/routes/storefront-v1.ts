@@ -54,6 +54,7 @@ import {
   consentRequest,
   trackingEventRequest,
   cookieBannerConfig,
+  designSlotsResponse as designSlotsResponseSchema,
   portalAuthRequest as portalAuthRequestSchema,
   portalAuthVerify as portalAuthVerifySchema,
   portalCustomer as portalCustomerSchema,
@@ -2566,6 +2567,38 @@ export function registerStorefrontV1Routes(app: Express): void {
       }
     },
   );
+
+  // Task #780 — GET /design-slots/:surface
+  // Returnerer admin-redaktør-tekst for én side (surface). Public, ingen
+  // feature-gate (siden tom-skinn er lovlig fallback). Cache 60s.
+  app.get(`${base}/design-slots/:surface`, async (req: Request, res: Response) => {
+    try {
+      const { DESIGN_SLOT_CATALOG, frontDesignSlots } = await import("@shared/schema");
+      const { ensureDesignSlotsTable } = await import("../services/design-slots-ensure");
+      const surface = req.params.surface;
+      const known = (DESIGN_SLOT_CATALOG as Array<{ surface: string }>).find(
+        (s) => s.surface === surface,
+      );
+      if (!known) return notFound(res, "surface_not_found");
+      const frontId = req.front?.front?.id ?? null;
+      if (!frontId) {
+        res.set("Cache-Control", "public, max-age=30");
+        return ok(res, designSlotsResponseSchema, { surface, slots: {} });
+      }
+      await ensureDesignSlotsTable();
+      const rows = await db
+        .select()
+        .from(frontDesignSlots)
+        .where(and(eq(frontDesignSlots.frontId, frontId), eq(frontDesignSlots.surface, surface)));
+      const slots: Record<string, unknown> = {};
+      for (const r of rows) slots[r.slotId] = r.content;
+      res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
+      return ok(res, designSlotsResponseSchema, { surface, slots });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /design-slots/:surface feilet", { error: String(err) });
+      return res.status(500).json({ error: "internal_error" });
+    }
+  });
 
   app.post(
     `${base}/gift-card/apply`,
