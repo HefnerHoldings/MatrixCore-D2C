@@ -304,6 +304,40 @@ export const checkoutSubmitRequest = z.object({
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 
+// Task #766 — Express-kasse start. Klienten sender de samme line-radene
+// (med `unitPriceMinor`/`bundleId`) som en checkout-draft, sammen med
+// `expectedTotalMinor` fra det forrige draft-svaret. Server re-priser med
+// nøyaktig samme logikk som /checkout/drafts og avviser hvis totalen
+// ikke matcher — slik at Vipps-arket ALDRI viser et beløp som avviker
+// fra det kunden så i kassen. Server oppretter en placeholder-ordre +
+// order_items (Vipps fyller inn ekte kundedata via webhook ved
+// completion) og initierer Vipps eCom v2 redirect-flyt.
+export const expressCheckoutStartRequest = z.object({
+  lines: z.array(cartLine).min(1),
+  provider: z.enum(["vipps"]),
+  // Autoritativ totalsum fra forrige checkoutDraft-svar. Server avviser
+  // requesten hvis re-prising ikke gir nøyaktig samme beløp.
+  expectedTotalMinor: moneyMinor,
+  // Relativ path på storefronten — server bygger absolutt URL via
+  // konfigurert front-domene (ikke fra request-Origin) for å hindre
+  // open-redirect via forfalsket header. `:orderId` byttes ut med
+  // faktisk ordre-id før den sendes til PSP.
+  successPath: z.string().min(1).max(500),
+  cancelPath: z.string().min(1).max(500),
+  displayCurrency: z.string().length(3).nullable().optional(),
+  displayLocale: z.string().min(2).max(10).nullable().optional(),
+});
+export type ExpressCheckoutStartRequest = z.infer<typeof expressCheckoutStartRequest>;
+
+export const expressCheckoutStartResponse = z.object({
+  orderId: uuid,
+  redirectUrl: z.string().url(),
+  provider: z.string(),
+  amountMinor: moneyMinor,
+  currency: z.string().length(3),
+});
+export type ExpressCheckoutStartResponse = z.infer<typeof expressCheckoutStartResponse>;
+
 export const checkoutSubmitResponse = z.object({
   orderId: uuid,
   orderNumber: z.string(),
@@ -868,6 +902,10 @@ export const STOREFRONT_ROUTES = {
   // Checkout / ordre (b)
   checkoutDraft:      { method: "POST", path: "/checkout/drafts" },
   checkoutSubmit:     { method: "POST", path: "/checkout/submit" },
+  // Task #766 — express-kasse (Vipps redirect). Apple Pay går helt
+  // klient-side via PaymentRequest + checkoutSubmit, så vi trenger ingen
+  // egen rute for det.
+  checkoutExpressStart: { method: "POST", path: "/checkout/express-start" },
   orderConfirmation:  { method: "GET",  path: "/orders/:orderId" },
   // Task #767 — same-order-add: legg en vare til en eksisterende ordre
   // i samme fakturagrunnlag (uten ny kasse, uten nytt fraktgebyr).

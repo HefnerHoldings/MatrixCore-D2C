@@ -27,6 +27,9 @@ import {
   checkoutDraftResponse,
   checkoutSubmitRequest,
   checkoutSubmitResponse,
+  expressCheckoutStartRequest,
+  expressCheckoutStartResponse,
+  type ExpressCheckoutStartRequest,
   orderConfirmationResponse,
   orderAddLineRequest,
   type OrderAddLineRequest,
@@ -360,6 +363,20 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         body,
         checkoutSubmitRequest,
         checkoutSubmitResponse,
+        idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      ),
+    // Task #766 — Express-kasse (Vipps redirect). Server oppretter en
+    // placeholder-ordre med stub-kunde og returnerer Vipps eCom v2
+    // redirect-URL. Klienten gjør så `window.location.href = redirectUrl`.
+    // Apple Pay går ikke via dette endepunktet — det åpner Web
+    // PaymentRequest-arket lokalt og kaller `submitCheckout` med
+    // wallet-data etter at brukeren autoriserer.
+    startExpressCheckout: (body: ExpressCheckoutStartRequest, idempotencyKey?: string) =>
+      post(
+        STOREFRONT_ROUTES.checkoutExpressStart.path,
+        body,
+        expressCheckoutStartRequest,
+        expressCheckoutStartResponse,
         idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       ),
     getOrderConfirmation: (orderId: string) =>

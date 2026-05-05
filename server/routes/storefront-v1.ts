@@ -42,6 +42,8 @@ import {
   checkoutDraftResponse,
   checkoutSubmitRequest,
   checkoutSubmitResponse,
+  expressCheckoutStartRequest,
+  expressCheckoutStartResponse,
   orderConfirmationResponse,
   orderAddLineRequest,
   type OrderRecommendation,
@@ -68,6 +70,8 @@ import { bundles as bundlesTable, bundleComponents } from "@shared/schema";
 import { productInventory } from "@shared/schema";
 import { products as productsTable } from "@shared/schema";
 import { orders as ordersTable } from "@shared/schema";
+import { fronts as frontsTable } from "@shared/schema";
+import { orderItems as orderItemsTable } from "@shared/schema/orders";
 import { subscriptions as subscriptionsTable } from "@shared/schema";
 import { and, sql } from "drizzle-orm";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
@@ -1386,6 +1390,306 @@ export function registerStorefrontV1Routes(app: Express): void {
     } catch (err) {
       logger.error("StorefrontV1", "GET /orders/:id feilet", { error: String(err) });
       res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #766 — Express-kasse start. Bygger en placeholder-ordre med
+  // stub-kunde direkte i DB (vi kan ikke kjøre legacy /order/create fordi
+  // Vipps-arket fyller inn ekte kundedata først ved completion via
+  // webhook). Server kaller deretter Vipps eCom v2-adapteren via samme
+  // resolver som /api/checkout/psp-session, og returnerer redirect-URL-en
+  // som klienten skal navigere til. SuccessUrl bygges av Origin + path
+  // klienten oppga, slik at Vipps redirecter brukeren tilbake til
+  // /takk/:orderId på samme storefront-domene.
+  app.post(`${base}/checkout/express-start`, async (req, res) => {
+    const parsed = expressCheckoutStartRequest.safeParse(req.body);
+    if (!parsed.success) return badRequest(res, "Ugyldig express-start", parsed.error.issues);
+    const v = parsed.data;
+    const frontId = frontIdOf(req);
+
+    // ---------------------------------------------------------------
+    // (1) Re-pris linjene med EKSAKT samme logikk som /checkout/drafts.
+    //     Bundle-linjer slås opp i DB og krever at innsendte
+    //     komponenter matcher konfigurasjonen; standalone-linjer bruker
+    //     klientens unitPriceMinor (samme tillit som drafts gir, og som
+    //     submit-pipelinen senere re-snapshotter mot katalogen). Til
+    //     slutt sammenlignes summen mot klientens `expectedTotalMinor`
+    //     fra siste draft-svar — mismatch ⇒ 400, så Vipps-arket aldri
+    //     viser et annet beløp enn det kunden så i kassen.
+    // ---------------------------------------------------------------
+    type BundleGroup = { bundleId: string; lines: typeof v.lines };
+    const bundleGroups = new Map<string, BundleGroup>();
+    const standaloneLines: typeof v.lines = [];
+    for (const l of v.lines) {
+      if (l.bundleInstanceId && l.bundleId) {
+        const g = bundleGroups.get(l.bundleInstanceId);
+        if (g) {
+          if (g.bundleId !== l.bundleId) {
+            return badRequest(res, "Bundle-instans inneholder linjer fra ulike bundles", { bundleInstanceId: l.bundleInstanceId });
+          }
+          g.lines.push(l);
+        } else {
+          bundleGroups.set(l.bundleInstanceId, { bundleId: l.bundleId, lines: [l] });
+        }
+      } else if (l.bundleId || l.bundleInstanceId) {
+        return badRequest(res, "Bundle-linje mangler bundleId eller bundleInstanceId", { productId: l.productId });
+      } else {
+        standaloneLines.push(l);
+      }
+    }
+
+    let bundlePriceTotal = 0;
+    const bundleOrderItemRows: typeof orderItemsTable.$inferInsert[] = [];
+    if (bundleGroups.size > 0) {
+      const uniqueBundleIds = Array.from(new Set(Array.from(bundleGroups.values()).map((g) => g.bundleId)));
+      let bundleRows: { id: string; name: string | null; priceOre: number | null; status: string }[] = [];
+      let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
+      try {
+        bundleRows = await db
+          .select({ id: bundlesTable.id, name: bundlesTable.name, priceOre: bundlesTable.priceOre, status: bundlesTable.status })
+          .from(bundlesTable)
+          .where(inArray(bundlesTable.id, uniqueBundleIds));
+        componentRows = await db
+          .select({ bundleId: bundleComponents.bundleId, componentSku: bundleComponents.componentSku, quantity: bundleComponents.quantity })
+          .from(bundleComponents)
+          .where(inArray(bundleComponents.bundleId, uniqueBundleIds));
+      } catch (err) {
+        logger.error("StorefrontV1", "express-start: bundle DB-oppslag feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
+      const bundleById = new Map(bundleRows.map((r) => [r.id, r]));
+      const componentsByBundle = new Map<string, { componentSku: string; quantity: number }[]>();
+      for (const c of componentRows) {
+        const arr = componentsByBundle.get(c.bundleId) ?? [];
+        arr.push({ componentSku: c.componentSku, quantity: c.quantity });
+        componentsByBundle.set(c.bundleId, arr);
+      }
+      for (const [instanceId, group] of bundleGroups) {
+        const b = bundleById.get(group.bundleId);
+        if (!b || b.status !== "active" || typeof b.priceOre !== "number") {
+          return badRequest(res, "Ukjent eller inaktivt bundle", { bundleId: group.bundleId, bundleInstanceId: instanceId });
+        }
+        const expected = componentsByBundle.get(group.bundleId) ?? [];
+        if (expected.length === 0) {
+          return badRequest(res, "Bundle har ingen komponenter konfigurert", { bundleId: group.bundleId });
+        }
+        const expectedMap = new Map<string, number>();
+        for (const c of expected) expectedMap.set(c.componentSku, (expectedMap.get(c.componentSku) ?? 0) + c.quantity);
+        const submittedMap = new Map<string, number>();
+        for (const l of group.lines) submittedMap.set(l.productId, (submittedMap.get(l.productId) ?? 0) + l.qty);
+        if (expectedMap.size !== submittedMap.size) {
+          return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", { bundleId: group.bundleId, bundleInstanceId: instanceId });
+        }
+        for (const [sku, qty] of expectedMap) {
+          if (submittedMap.get(sku) !== qty) {
+            return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", {
+              bundleId: group.bundleId, bundleInstanceId: instanceId, componentSku: sku, expectedQty: qty, submittedQty: submittedMap.get(sku) ?? 0,
+            });
+          }
+        }
+        bundlePriceTotal += b.priceOre;
+        // Persistér én order_items-linje per bundle-komponent. unit_price
+        // settes til 0 — bundle-prisen ligger på en egen "bundle-marker"
+        // linje under for å bevare totalsum-konsistens med checkout-
+        // pipelinen. Snapshotter productName fra hver komponent-linje.
+        for (const l of group.lines) {
+          bundleOrderItemRows.push({
+            orderId: "" /* fylles inn etter insert */,
+            productId: l.productId,
+            productName: `${b.name ?? "Bundle"} — komponent`,
+            productSlug: null,
+            sku: null,
+            quantity: l.qty,
+            unitPrice: 0,
+          });
+        }
+        bundleOrderItemRows.push({
+          orderId: "",
+          productId: null,
+          productName: `Bundle: ${b.name ?? group.bundleId}`,
+          productSlug: null,
+          sku: null,
+          quantity: 1,
+          unitPrice: Math.round(b.priceOre / 100),
+        });
+      }
+    }
+
+    // Standalone-linjer: re-pris med klientens unitPriceMinor (samme
+    // som draft); slå opp produktnavn for snapshot på order_items.
+    const standaloneIds = Array.from(new Set(standaloneLines.map((l) => l.productId)));
+    let productRows: { id: string; name: string; slug: string }[] = [];
+    if (standaloneIds.length > 0) {
+      try {
+        productRows = await db
+          .select({ id: productsTable.id, name: productsTable.name, slug: productsTable.slug })
+          .from(productsTable)
+          .where(inArray(productsTable.id, standaloneIds));
+      } catch (err) {
+        logger.error("StorefrontV1", "express-start: produkt-oppslag feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
+    }
+    const productById = new Map(productRows.map((r) => [r.id, r]));
+    const standaloneOrderItemRows: typeof orderItemsTable.$inferInsert[] = [];
+    let standaloneTotal = 0;
+    for (const l of standaloneLines) {
+      const unit = l.unitPriceMinor ?? 0;
+      if (unit <= 0) {
+        return badRequest(res, "Linje mangler gyldig unitPriceMinor", { productId: l.productId });
+      }
+      const p = productById.get(l.productId);
+      if (!p) return badRequest(res, "Ukjent produkt", { productId: l.productId });
+      standaloneTotal += unit * l.qty;
+      standaloneOrderItemRows.push({
+        orderId: "",
+        productId: p.id,
+        productName: p.name,
+        productSlug: p.slug,
+        sku: null,
+        quantity: l.qty,
+        unitPrice: Math.round(unit / 100),
+      });
+    }
+
+    const amountMinor = bundlePriceTotal + standaloneTotal;
+    if (amountMinor <= 0) {
+      return badRequest(res, "Ordre-totalen må være positiv");
+    }
+    if (amountMinor !== v.expectedTotalMinor) {
+      return badRequest(res, "Total-sum stemmer ikke med checkout-draft", {
+        expectedTotalMinor: v.expectedTotalMinor, computedTotalMinor: amountMinor,
+      });
+    }
+
+    const productName = standaloneOrderItemRows[0]?.productName ?? bundleOrderItemRows[0]?.productName ?? "Ordre";
+
+    // ---------------------------------------------------------------
+    // (2) Opprett ordre + order_items i én transaksjon. Stub-kunde-
+    //     feltene overskrives av Vipps-webhooken med ekte data ved
+    //     completion (se follow-up #1369).
+    // ---------------------------------------------------------------
+    const stubPhone = `+47-EXPRESS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    let orderId: string;
+    try {
+      orderId = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(ordersTable)
+          .values({
+            firstName: "Express", lastName: "(Vipps)",
+            email: "express-pending@matrixcore.no", phone: stubPhone,
+            orderValue: Math.round(amountMinor / 100),
+            currency: "NOK",
+            displayCurrency: v.displayCurrency ?? null,
+            displayLocale: v.displayLocale ?? null,
+            status: "pending_express",
+            paymentMethod: "vipps", paymentStatus: "pending",
+            frontId: frontId ?? null,
+            verificationStatus: "not_required",
+            trackingGateStatus: "approved",
+            kind: "online",
+          })
+          .returning({ id: ordersTable.id });
+        const newOrderId = inserted.id;
+        const allRows = [...bundleOrderItemRows, ...standaloneOrderItemRows].map((r) => ({
+          ...r, orderId: newOrderId,
+        }));
+        if (allRows.length > 0) {
+          await tx.insert(orderItemsTable).values(allRows);
+        }
+        return newOrderId;
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "express-start: ordre-insert feilet", { error: String(err) });
+      return res.status(500).json({ error: "internal_error" });
+    }
+
+    // ---------------------------------------------------------------
+    // (3) Bygg absolutte success/cancel-URL-er. Vi tillater BARE
+    //     relative paths fra klienten, og host hentes fra fronts.domain
+    //     (admin-konfigurert) for fronten — ikke fra request-Origin —
+    //     for å hindre at en forfalsket Origin-header får PSP-en til å
+    //     redirecte fullført Vipps-betaling til en angriper-host. Hvis
+    //     fronten ikke har konfigurert domain faller vi tilbake til
+    //     request-Origin men kun hvis hostnavnet matcher request-host
+    //     (samme-opprinnelse-sjekk).
+    // ---------------------------------------------------------------
+    function safePath(p: string, label: string): string | { error: string } {
+      if (typeof p !== "string" || !p.startsWith("/") || p.startsWith("//")) {
+        return { error: `${label} må være en relativ path som starter med '/'` };
+      }
+      if (/^\/+(?:https?:|\\)/i.test(p) || p.includes("\\")) {
+        return { error: `${label} ugyldig` };
+      }
+      return p.replace(":orderId", encodeURIComponent(orderId));
+    }
+    const sp = safePath(v.successPath, "successPath");
+    const cp = safePath(v.cancelPath, "cancelPath");
+    if (typeof sp !== "string") return badRequest(res, sp.error);
+    if (typeof cp !== "string") return badRequest(res, cp.error);
+
+    let trustedOrigin: string | null = null;
+    if (frontId) {
+      try {
+        const [front] = await db
+          .select({ domain: frontsTable.domain, hostAliases: frontsTable.hostAliases })
+          .from(frontsTable)
+          .where(eq(frontsTable.id, frontId))
+          .limit(1);
+        if (front?.domain) {
+          trustedOrigin = `https://${front.domain}`;
+        }
+      } catch (err) {
+        logger.warn("StorefrontV1", "express-start: front-oppslag feilet", { error: String(err) });
+      }
+    }
+    if (!trustedOrigin) {
+      // Fallback: bruk request-host (ikke Origin-header) for default-front
+      // eller dev. Dette er trygt fordi host-headeren er den nettleseren
+      // faktisk koblet til.
+      const host = req.get("host");
+      if (host) {
+        trustedOrigin = `${req.protocol}://${host}`;
+      } else {
+        await db.update(ordersTable).set({ status: "cancelled" }).where(eq(ordersTable.id, orderId)).catch(() => {});
+        return res.status(500).json({ error: "no_trusted_origin", message: "Front mangler konfigurert domain" });
+      }
+    }
+    const successUrl = `${trustedOrigin}${sp}`;
+    const cancelUrl = `${trustedOrigin}${cp}`;
+
+    try {
+      const { resolveCheckoutProvider } = await import("../checkout/checkout-provider-resolver");
+      const { provider } = await resolveCheckoutProvider(frontId ?? null);
+      const session = await provider.createCheckoutSession({
+        orderId,
+        amount: amountMinor,
+        currency: "NOK",
+        customer: { customerId: null, email: null, name: null, phone: null },
+        successUrl,
+        cancelUrl,
+        description: `Express-kjøp: ${productName}`,
+        metadata: { express: "true", source: "storefront-express-start" },
+      });
+      if (!session.redirectUrl) {
+        logger.error("StorefrontV1", "express-start: PSP returnerte ingen redirectUrl", { orderId });
+        return res.status(502).json({ error: "psp_no_redirect" });
+      }
+      ok(res, expressCheckoutStartResponse, {
+        orderId,
+        redirectUrl: session.redirectUrl,
+        provider: v.provider,
+        amountMinor,
+        currency: "NOK",
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "express-start: PSP-session feilet", { error: String(err), orderId });
+      // Marker ordren som kansellert så den ikke henger som "pending_express"
+      // for alltid om PSP-en feiler.
+      try {
+        await db.update(ordersTable).set({ status: "cancelled" }).where(eq(ordersTable.id, orderId));
+      } catch { /* best-effort */ }
+      return res.status(502).json({ error: "psp_unavailable" });
     }
   });
 

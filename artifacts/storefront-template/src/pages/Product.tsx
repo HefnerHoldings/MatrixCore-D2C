@@ -414,35 +414,130 @@ function ExpressCheckoutButtons({
   const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [, setLocation] = useLocation();
   const { locale, currency: displayCurrency } = useI18n();
+  // Task #766 — Apple Pay-knappen er midlertidig deaktivert: vi har
+  // implementert wallet-arket via Web PaymentRequest API, men ingen av
+  // PSP-adaptrene (Stripe/Vipps/Klarna/Kustom) har enda en metode for
+  // å autorisere et Apple Pay payment-token på serversiden. Å vise
+  // knappen uten å faktisk belaste kortet ville vært å lyve overfor
+  // kunden og brutt Apple sine retningslinjer. Knappen reaktiveres når
+  // backend-wallet-integrasjonen er på plass (oppfølging #1370 utvidet
+  // til å dekke hele wallet→PSP-flyten).
+  const APPLE_PAY_BACKEND_READY = false;
   const applePaySupported =
+    APPLE_PAY_BACKEND_READY &&
     typeof window !== "undefined" &&
-    typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
-      .ApplePaySession?.canMakePayments === "function";
+    typeof window.PaymentRequest === "function";
 
-  async function start(provider: "vipps" | "applepay") {
-    setBusy(provider);
+  async function startVipps() {
+    setBusy("vipps");
+    setMsg(null);
+    setError(null);
+    try {
+      // Først lager vi en checkout-draft slik at server-siden får logget
+      // express-intensjonen og at klienten ser autoritativ totalpris før
+      // brukeren sendes ut av siden.
+      const draft = await sdk.createCheckoutDraft({
+        lines: [{ productId, qty: 1 }],
+        customer: {},
+        displayCurrency,
+        displayLocale: locale,
+      });
+      const result = await sdk.startExpressCheckout({
+        lines: [{ productId, qty: 1 }],
+        provider: "vipps",
+        // Send draft-totalen som autoritativt beløp; server avviser hvis
+        // re-prisingen ikke matcher.
+        expectedTotalMinor: draft.totalMinor,
+        successPath: "/takk/:orderId",
+        cancelPath: "/produkt",
+        displayCurrency,
+        displayLocale: locale,
+      });
+      setMsg(`Vipps hurtigkjøp (${priceText}) — draft ${draft.draftId}, sender deg til Vipps…`);
+      // Naviger ut av SPA — Vipps tar over og redirecter tilbake til
+      // /takk/:orderId via successUrl ved fullført betaling.
+      window.location.href = result.redirectUrl;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(null);
+    }
+  }
+
+  async function startApplePay() {
+    setBusy("applepay");
     setMsg(null);
     setError(null);
     try {
       const draft = await sdk.createCheckoutDraft({
         lines: [{ productId, qty: 1 }],
         customer: {},
-        // Task #828 — express-flytene må også sende valgt valuta/locale
-        // så ordren lagres med samme display_currency/display_locale.
         displayCurrency,
         displayLocale: locale,
       });
-      setMsg(
-        provider === "vipps"
-          ? `Vipps hurtigkjøp klar (${priceText}) — draft ${draft.draftId}.`
-          : `Apple Pay klar (${priceText}) — draft ${draft.draftId}.`,
-      );
+      if (typeof window.PaymentRequest !== "function") {
+        throw new Error("Apple Pay er ikke tilgjengelig på denne enheten.");
+      }
+      const totalKr = (draft.totalMinor / 100).toFixed(2);
+      const methods: PaymentMethodData[] = [
+        {
+          supportedMethods: "https://apple.com/apple-pay",
+          data: {
+            version: 3,
+            merchantIdentifier: "merchant.matrixcore.royaltan",
+            merchantCapabilities: ["supports3DS"],
+            supportedNetworks: ["visa", "masterCard", "amex"],
+            countryCode: "NO",
+          },
+        },
+      ];
+      const details: PaymentDetailsInit = {
+        total: { label: "Royal Tan", amount: { currency: draft.currency, value: totalKr } },
+      };
+      const pr = new window.PaymentRequest(methods, details, {
+        requestPayerName: true,
+        requestPayerEmail: true,
+        requestPayerPhone: true,
+        requestShipping: true,
+        shippingType: "shipping",
+      });
+      const response = await pr.show();
+      // Plukk kontakt-/leverings-data fra wallet-arket og lever en ekte
+      // ordre via vanlig submitCheckout — Apple Pay-arket er kun en
+      // hurtig-vei rundt skjemaet, ikke rundt vår ordreflyt.
+      const ship = response.shippingAddress as PaymentAddress | null;
+      const fullName = ship?.recipient ?? response.payerName ?? "Apple Pay-kunde";
+      const [firstName, ...rest] = fullName.split(" ");
+      const lastName = rest.join(" ") || firstName;
+      const submit = await sdk.submitCheckout({
+        lines: [{ productId, qty: 1 }],
+        customer: {
+          email: response.payerEmail ?? "apple-pay@matrixcore.no",
+          firstName: firstName || "Apple",
+          lastName: lastName || "Pay",
+          phone: response.payerPhone ?? "+47-APPLEPAY",
+          address: ship?.addressLine?.join(", ") ?? "Apple Pay",
+          zipCode: ship?.postalCode ?? "0000",
+          city: ship?.city ?? "Oslo",
+          country: ship?.country ?? "NO",
+        },
+        displayCurrency,
+        displayLocale: locale,
+      });
+      await response.complete("success");
+      setMsg(`Apple Pay fullført — ordre ${submit.orderId}.`);
+      setLocation(`/takk/${encodeURIComponent(submit.orderId)}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
+  }
+
+  function start(provider: "vipps" | "applepay") {
+    if (provider === "vipps") return startVipps();
+    return startApplePay();
   }
   return (
     <div
