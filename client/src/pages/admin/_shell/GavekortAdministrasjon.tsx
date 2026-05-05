@@ -5,6 +5,7 @@ import {
   useGiftCards,
   useGiftCardTransactions,
   useGiftCardLiability,
+  useGiftCardReminderReport,
   useIssueGiftCard,
   useAdjustGiftCard,
   useSetGiftCardStatus,
@@ -47,6 +48,8 @@ export default function GavekortAdministrasjon() {
   const cardsQ = useGiftCards({ status: statusFilter || undefined, search: search || undefined });
   const txQ = useGiftCardTransactions(selectedId);
   const liabilityQ = useGiftCardLiability();
+  const reminderReportQ = useGiftCardReminderReport();
+  const frontsListQ = useFronts();
   const issueMut = useIssueGiftCard();
   const adjustMut = useAdjustGiftCard();
   const statusMut = useSetGiftCardStatus();
@@ -122,6 +125,12 @@ export default function GavekortAdministrasjon() {
             </div>
           </Card>
         </div>
+
+        <ReminderReport
+          report={reminderReportQ.data}
+          isLoading={reminderReportQ.isLoading}
+          fronts={frontsListQ.data ?? []}
+        />
 
         <Card title="Kort">
           <div className="flex gap-2 mb-3">
@@ -290,6 +299,143 @@ export default function GavekortAdministrasjon() {
         )}
       </div>
     </NerveShell>
+  );
+}
+
+// Task #947 — Påminnelses-rapport. Viser per terskel (30/7d) hvor mange
+// utløp-påminnelser som ble sendt, åpnet og brukt før utløp. Tillater
+// filtrering pr front slik at eier kan vurdere om en gitt terskel faktisk
+// driver konvertering på akkurat den butikken.
+function ReminderReport({
+  report,
+  isLoading,
+  fronts,
+}: {
+  report: import("@/hooks/useAdminApi").GiftCardReminderReport | undefined;
+  isLoading: boolean;
+  fronts: Array<{ id: string; name: string }>;
+}) {
+  const [frontFilter, setFrontFilter] = useState<string>("");
+  // Hent på nytt med filter (super-admin har lov til å filtrere; front-
+  // bundne admins får uansett kun egen front fra serveren).
+  const filteredQ = useGiftCardReminderReport({ frontId: frontFilter || undefined });
+  const data = frontFilter ? filteredQ.data : report;
+  const loading = frontFilter ? filteredQ.isLoading : isLoading;
+
+  const fmtPct = (v: number) => `${(v * 100).toFixed(1)} %`;
+  const frontName = (id: string | null) => {
+    if (!id) return "(ingen front)";
+    return fronts.find((f) => f.id === id)?.name ?? id;
+  };
+
+  return (
+    <Card
+      title="Påminnelses-rapport"
+      subtitle="Konvertering pr terskel: ble kortet faktisk brukt etter at vi sendte varselet?"
+    >
+      <div className="flex items-center gap-2 mb-3 text-[12px]">
+        <label className="text-slate-600">Filtrér front:</label>
+        <select
+          value={frontFilter}
+          onChange={(e) => setFrontFilter(e.target.value)}
+          className="border border-slate-300 rounded px-2 py-1"
+          data-testid="select-reminder-front-filter"
+        >
+          <option value="">Alle fronter</option>
+          {fronts.map((f) => (
+            <option key={f.id} value={f.id}>{f.name}</option>
+          ))}
+        </select>
+        {data?.frontFilter && (
+          <span className="text-slate-500" data-testid="text-reminder-active-front">
+            (viser kun front: {frontName(data.frontFilter)})
+          </span>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="text-slate-500 text-[12px]" data-testid="text-reminder-loading">Laster…</div>
+      ) : !data || data.byThreshold.length === 0 ? (
+        <div className="text-slate-500 text-[12px]" data-testid="text-reminder-empty">
+          Ingen utsendte påminnelser ennå. Tallene fylles ut etter hvert som scheduleren kjører.
+        </div>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]" data-testid="table-reminder-summary">
+              <thead className="text-left text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-1">Terskel</th>
+                  <th className="text-right">Sendt</th>
+                  <th className="text-right">Levert</th>
+                  <th className="text-right">Åpnet</th>
+                  <th className="text-right">Åpne-rate</th>
+                  <th className="text-right">Brukt før utløp</th>
+                  <th className="text-right">Konvertering</th>
+                  <th className="text-right">Bounced</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.byThreshold.map((t) => (
+                  <tr
+                    key={t.thresholdDays}
+                    className="border-b border-slate-100"
+                    data-testid={`row-reminder-summary-${t.thresholdDays}`}
+                  >
+                    <td className="py-1 font-medium">{t.thresholdDays} dager før utløp</td>
+                    <td className="text-right" data-testid={`text-reminder-sent-${t.thresholdDays}`}>{t.sent}</td>
+                    <td className="text-right">{t.delivered}</td>
+                    <td className="text-right" data-testid={`text-reminder-opened-${t.thresholdDays}`}>{t.opened}</td>
+                    <td className="text-right">{fmtPct(t.openRate)}</td>
+                    <td className="text-right" data-testid={`text-reminder-used-${t.thresholdDays}`}>{t.usedBeforeExpiry}</td>
+                    <td className="text-right font-semibold" data-testid={`text-reminder-conversion-${t.thresholdDays}`}>
+                      {fmtPct(t.conversionRate)}
+                    </td>
+                    <td className="text-right text-rose-600">{t.bounced}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {!data.frontFilter && data.byThresholdAndFront.length > 0 && (
+            <details className="mt-4 text-[12px]" data-testid="details-reminder-by-front">
+              <summary className="cursor-pointer text-slate-600 select-none">
+                Vis fordeling pr front ({data.byThresholdAndFront.length} kombinasjoner)
+              </summary>
+              <table className="w-full mt-2">
+                <thead className="text-left text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="py-1">Front</th>
+                    <th className="text-right">Terskel</th>
+                    <th className="text-right">Sendt</th>
+                    <th className="text-right">Åpnet</th>
+                    <th className="text-right">Brukt</th>
+                    <th className="text-right">Konvertering</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.byThresholdAndFront.map((r) => (
+                    <tr
+                      key={`${r.frontId ?? "null"}-${r.thresholdDays}`}
+                      className="border-b border-slate-100"
+                      data-testid={`row-reminder-front-${r.frontId ?? "null"}-${r.thresholdDays}`}
+                    >
+                      <td className="py-1 font-mono">{frontName(r.frontId)}</td>
+                      <td className="text-right">{r.thresholdDays}d</td>
+                      <td className="text-right">{r.sent}</td>
+                      <td className="text-right">{r.opened}</td>
+                      <td className="text-right">{r.usedBeforeExpiry}</td>
+                      <td className="text-right font-semibold">{fmtPct(r.conversionRate)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          )}
+        </>
+      )}
+    </Card>
   );
 }
 

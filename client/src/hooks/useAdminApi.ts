@@ -6030,6 +6030,46 @@ export function useGiftCardLiability() {
   });
 }
 
+// Task #947 — Påminnelses-rapport: per terskel og front, hvor mange
+// påminnelser ble sendt, åpnet og hvor mange førte til faktisk bruk
+// av kortet før utløp.
+export interface GiftCardReminderReportRow {
+  thresholdDays: number;
+  frontId: string | null;
+  sent: number;
+  delivered: number;
+  opened: number;
+  bounced: number;
+  usedBeforeExpiry: number;
+  openRate: number;
+  conversionRate: number;
+}
+export interface GiftCardReminderAggregateRow {
+  thresholdDays: number;
+  sent: number;
+  delivered: number;
+  opened: number;
+  bounced: number;
+  usedBeforeExpiry: number;
+  openRate: number;
+  conversionRate: number;
+}
+export interface GiftCardReminderReport {
+  frontFilter: string | null;
+  byThreshold: GiftCardReminderAggregateRow[];
+  byThresholdAndFront: GiftCardReminderReportRow[];
+}
+
+export function useGiftCardReminderReport(opts: { frontId?: string | null } = {}) {
+  const sp = new URLSearchParams();
+  if (opts.frontId) sp.set("frontId", opts.frontId);
+  const url = `/api/admin/gift-cards/reminders/report${sp.toString() ? `?${sp}` : ""}`;
+  return useQuery<GiftCardReminderReport>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
 export function useIssueGiftCard() {
   const qc = useQueryClient();
   return useMutation<GiftCardRow, Error, {

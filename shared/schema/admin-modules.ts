@@ -382,6 +382,41 @@ export const insertGiftCardTransactionSchema = createInsertSchema(giftCardTransa
 export type InsertGiftCardTransaction = z.infer<typeof insertGiftCardTransactionSchema>;
 export type GiftCardTransaction = typeof giftCardTransactions.$inferSelect;
 
+// Task #947 — Påminnelses-events for gavekort-utløp.
+// Hver utsendt påminnelse logges med (giftCardId, thresholdDays, messageId)
+// slik at vi kan koble Resend webhook-events (delivered/opened) til kortet,
+// og deretter måle om kortet ble brukt før utløp. Gjør konvertering per
+// terskel mulig (f.eks. droppe 30-dagers hvis bare 7-dagers gir effekt).
+export const giftCardReminderEvents = pgTable("gift_card_reminder_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  giftCardId: varchar("gift_card_id").notNull(),
+  thresholdDays: integer("threshold_days").notNull(),
+  messageId: text("message_id"),
+  // Snapshot ved sending — gjør rapporten uavhengig av senere endringer
+  // på selve gavekort-raden (saldo trekkes ned, expiresAt kan justeres).
+  frontId: varchar("front_id"),
+  recipientEmail: text("recipient_email"),
+  balanceAtSendOre: integer("balance_at_send_ore").notNull(),
+  expiresAt: timestamp("expires_at"),
+  sentAt: timestamp("sent_at").defaultNow().notNull(),
+  deliveredAt: timestamp("delivered_at"),
+  openedAt: timestamp("opened_at"),
+  bouncedAt: timestamp("bounced_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("gift_card_reminder_events_card_idx").on(table.giftCardId),
+  index("gift_card_reminder_events_message_idx").on(table.messageId),
+  index("gift_card_reminder_events_front_idx").on(table.frontId),
+  index("gift_card_reminder_events_threshold_idx").on(table.thresholdDays),
+]);
+
+export const insertGiftCardReminderEventSchema = createInsertSchema(giftCardReminderEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertGiftCardReminderEvent = z.infer<typeof insertGiftCardReminderEventSchema>;
+export type GiftCardReminderEvent = typeof giftCardReminderEvents.$inferSelect;
+
 // ---------------------------------------------------------------------
 // 6. RabattSkaper — discount_definitions.
 // ---------------------------------------------------------------------

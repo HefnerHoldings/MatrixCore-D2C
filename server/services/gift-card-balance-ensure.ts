@@ -73,6 +73,31 @@ export async function ensureGiftCardBalanceTables(): Promise<void> {
       // Migrer gammel `depleted` → ny `exhausted`-status (idempotent).
       await db.execute(sql`UPDATE gift_cards SET status = 'exhausted' WHERE status = 'depleted'`);
 
+      // Task #947 — påminnelses-events. Sporer hver utsendt utløp-påminnelse
+      // med (kort, terskel, messageId) slik at Resend webhook kan oppdatere
+      // åpne-status og admin kan se konvertering per terskel.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS gift_card_reminder_events (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          gift_card_id VARCHAR NOT NULL,
+          threshold_days INTEGER NOT NULL,
+          message_id TEXT,
+          front_id VARCHAR,
+          recipient_email TEXT,
+          balance_at_send_ore INTEGER NOT NULL,
+          expires_at TIMESTAMP,
+          sent_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          delivered_at TIMESTAMP,
+          opened_at TIMESTAMP,
+          bounced_at TIMESTAMP,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS gift_card_reminder_events_card_idx ON gift_card_reminder_events (gift_card_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS gift_card_reminder_events_message_idx ON gift_card_reminder_events (message_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS gift_card_reminder_events_front_idx ON gift_card_reminder_events (front_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS gift_card_reminder_events_threshold_idx ON gift_card_reminder_events (threshold_days)`);
+
       logger.info(TAG, "gift_cards og gift_card_transactions verifisert");
     } catch (err) {
       logger.error(TAG, "ensureGiftCardBalanceTables failed", { err: err instanceof Error ? err.message : String(err) });
