@@ -32,7 +32,7 @@ export async function createAdminNotification(
   title: string,
   message: string,
   link?: string,
-): Promise<void> {
+): Promise<{ id: string } | null> {
   try {
     const notif = await storage.createAdminNotification({
       type,
@@ -51,7 +51,10 @@ export async function createAdminNotification(
         link: link ?? null,
       });
     }
+
+    return { id: notif.id };
   } catch (err) {
     console.error("[Notifications] Failed to create notification:", err);
+    return null;
   }
 }
