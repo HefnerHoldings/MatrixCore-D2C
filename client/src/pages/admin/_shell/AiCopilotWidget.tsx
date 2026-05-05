@@ -36,6 +36,13 @@ interface WhitelistResponse {
   limits: Record<string, unknown>;
 }
 
+type EditFieldKind = "text" | "number" | "string-array";
+interface EditField {
+  name: string;
+  kind: EditFieldKind;
+  helper: string;
+}
+
 interface RecentExecution {
   suggestionId: string;
   reversalToken: string;
@@ -50,7 +57,8 @@ export function AiCopilotWidget() {
   const [recent, setRecent] = useState<RecentExecution[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editJson, setEditJson] = useState<string>("");
+  const [editFields, setEditFields] = useState<EditField[]>([]);
+  const [editValues, setEditValues] = useState<Record<string, string>>({});
   const [editError, setEditError] = useState<string | null>(null);
 
   const q = useQuery<SuggestionsResponse>({
@@ -152,27 +160,65 @@ export function AiCopilotWidget() {
     setEditingId(s.id);
     setEditError(null);
     const wl = whitelistQ.data?.whitelist.find((w) => w.type === s.type);
-    const fields = wl?.modifiableFields ?? [];
-    const subset: Record<string, unknown> = {};
-    for (const f of fields) {
-      if (Object.prototype.hasOwnProperty.call(s.context, f)) subset[f] = s.context[f];
+    const fieldNames = wl?.modifiableFields ?? [];
+    const fields: EditField[] = [];
+    const values: Record<string, string> = {};
+    for (const name of fieldNames) {
+      const v = (s.context as Record<string, unknown>)[name];
+      let kind: EditFieldKind = "text";
+      let helper = "";
+      let value = "";
+      if (Array.isArray(v)) {
+        kind = "string-array";
+        helper = "Komma-separert liste";
+        value = v.filter((x) => typeof x === "string" || typeof x === "number").join(", ");
+      } else if (typeof v === "number") {
+        kind = "number";
+        helper = "Tall";
+        value = String(v);
+      } else if (typeof v === "string") {
+        kind = "text";
+        helper = "Tekst";
+        value = v;
+      } else if (v === undefined || v === null) {
+        kind = "text";
+        helper = "Tekst (ikke satt)";
+        value = "";
+      } else {
+        kind = "text";
+        helper = "Tekst";
+        value = JSON.stringify(v);
+      }
+      fields.push({ name, kind, helper });
+      values[name] = value;
     }
-    setEditJson(JSON.stringify(subset, null, 2));
+    setEditFields(fields);
+    setEditValues(values);
   };
   const submitEdit = () => {
     if (!editingId) return;
-    let parsed: Record<string, unknown>;
-    try {
-      const obj = JSON.parse(editJson);
-      if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
-        throw new Error("Forventet et objekt");
+    const overrides: Record<string, unknown> = {};
+    for (const f of editFields) {
+      const raw = (editValues[f.name] ?? "").trim();
+      if (raw === "") continue;
+      if (f.kind === "number") {
+        const n = Number(raw);
+        if (!Number.isFinite(n)) {
+          setEditError(`'${f.name}' må være et tall.`);
+          return;
+        }
+        overrides[f.name] = n;
+      } else if (f.kind === "string-array") {
+        overrides[f.name] = raw
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+      } else {
+        overrides[f.name] = raw;
       }
-      parsed = obj as Record<string, unknown>;
-    } catch (e) {
-      setEditError(e instanceof Error ? e.message : String(e));
-      return;
     }
-    handleExecute(editingId, parsed);
+    setEditError(null);
+    handleExecute(editingId, overrides);
   };
 
   const suggestions = q.data?.suggestions ?? [];
@@ -367,18 +413,46 @@ export function AiCopilotWidget() {
             <div className="text-sm font-semibold text-slate-900 mt-1 mb-2">
               {q.data?.suggestions.find((s) => s.id === editingId)?.title ?? "Forslag"}
             </div>
-            <p className="text-[12px] text-slate-600 mb-2">
+            <p className="text-[12px] text-slate-600 mb-3">
               Du kan justere feltene under før utføring. Bare felter som er
               eksplisitt markert som endringsbare for denne handlings-typen
-              blir tatt med — andre verdier ignoreres.
+              vises her — andre verdier kan ikke overstyres.
             </p>
-            <textarea
-              value={editJson}
-              onChange={(e) => setEditJson(e.target.value)}
-              rows={8}
-              className="w-full font-mono text-[12px] border border-slate-300 rounded-md p-2"
-              data-testid="textarea-edit-overrides"
-            />
+            {editFields.length === 0 ? (
+              <div
+                className="text-[12px] text-slate-500 italic"
+                data-testid="text-edit-no-fields"
+              >
+                Denne handlingen har ingen felter som kan justeres før
+                utføring.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {editFields.map((f) => (
+                  <div key={f.name}>
+                    <label
+                      className="block text-[11px] font-mono uppercase tracking-wider text-slate-600 mb-1"
+                      htmlFor={`edit-field-${f.name}`}
+                    >
+                      {f.name}
+                    </label>
+                    <input
+                      id={`edit-field-${f.name}`}
+                      type={f.kind === "number" ? "number" : "text"}
+                      value={editValues[f.name] ?? ""}
+                      onChange={(e) =>
+                        setEditValues((v) => ({ ...v, [f.name]: e.target.value }))
+                      }
+                      className="w-full text-[13px] border border-slate-300 rounded-md p-2"
+                      data-testid={`input-edit-field-${f.name}`}
+                    />
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {f.helper}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             {editError && (
               <div
                 className="text-[12px] text-rose-700 mt-2"
