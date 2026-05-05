@@ -287,6 +287,20 @@ function ToggleTable({
   );
 }
 
+interface ToggleAuditEntry {
+  id: string;
+  scope: FeatureToggleScope;
+  targetId: string | null;
+  key: string;
+  fromMode: FeatureToggleMode;
+  toMode: FeatureToggleMode;
+  fromRolloutPercent: number | null;
+  toRolloutPercent: number | null;
+  presetId: string | null;
+  actorId: string | null;
+  createdAt: string;
+}
+
 function ToggleRow({
   row,
   disabled,
@@ -300,6 +314,7 @@ function ToggleRow({
 }) {
   const [mode, setMode] = useState<FeatureToggleMode>(row.mode);
   const [pct, setPct] = useState(row.rolloutPercent);
+  const [auditOpen, setAuditOpen] = useState(false);
   const dirty = mode !== row.mode || (mode === "rollout" && pct !== row.rolloutPercent);
   const requiresSetup = row.requiresSetupKeys.length > 0;
   // Task #1074 — Beregn hvilke setup-nøkler som mangler basert på katalog-
@@ -386,6 +401,15 @@ function ToggleRow({
         )}
       </div>
       <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setAuditOpen(true)}
+          className="text-[12px] px-2 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+          data-testid={`button-audit-${row.key}`}
+          title="Vis historikk"
+        >
+          Historikk
+        </button>
         <select
           value={mode}
           onChange={(e) => setMode(e.target.value as FeatureToggleMode)}
@@ -418,8 +442,137 @@ function ToggleRow({
           Lagre
         </button>
       </div>
+      {auditOpen && (
+        <AuditDrawer
+          toggleKey={row.key}
+          toggleLabel={row.label}
+          onClose={() => setAuditOpen(false)}
+        />
+      )}
     </li>
   );
+}
+
+function AuditDrawer({
+  toggleKey,
+  toggleLabel,
+  onClose,
+}: {
+  toggleKey: string;
+  toggleLabel: string;
+  onClose: () => void;
+}) {
+  const auditQ = useQuery({
+    queryKey: ["/api/admin/feature-toggles/audit", toggleKey],
+    queryFn: () =>
+      fetchJson<{ key: string; events: ToggleAuditEntry[] }>(
+        `/api/admin/feature-toggles/audit/${encodeURIComponent(toggleKey)}?limit=50`,
+      ),
+  });
+  const events = auditQ.data?.events ?? [];
+  return (
+    <div
+      className="fixed inset-0 z-50 flex"
+      data-testid={`drawer-audit-${toggleKey}`}
+      onClick={onClose}
+    >
+      <div className="flex-1 bg-slate-900/40" />
+      <div
+        className="w-full max-w-md bg-white shadow-xl border-l border-slate-200 flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between px-5 py-4 border-b border-slate-200">
+          <div className="min-w-0">
+            <div className="text-[12px] uppercase tracking-wide text-slate-500">Historikk</div>
+            <div className="text-[14px] font-semibold text-slate-900 truncate" data-testid={`text-audit-title-${toggleKey}`}>
+              {toggleLabel}
+            </div>
+            <code className="text-[10px] text-slate-500 bg-slate-100 px-1 rounded">{toggleKey}</code>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[12px] px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+            data-testid={`button-close-audit-${toggleKey}`}
+          >
+            Lukk
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-3">
+          {auditQ.isLoading && <LoadingPanel label="Henter historikk …" />}
+          {auditQ.isError && <ErrorBanner detail={describeError(auditQ.error)} />}
+          {auditQ.isSuccess && events.length === 0 && (
+            <div
+              className="text-[12px] text-slate-500 py-6 text-center"
+              data-testid={`text-audit-empty-${toggleKey}`}
+            >
+              Ingen endringer logget enda
+            </div>
+          )}
+          {auditQ.isSuccess && events.length > 0 && (
+            <ul className="divide-y divide-slate-100" data-testid={`list-audit-${toggleKey}`}>
+              {events.map((ev) => (
+                <li
+                  key={ev.id}
+                  className="py-3"
+                  data-testid={`row-audit-${toggleKey}-${ev.id}`}
+                >
+                  <div className="flex items-center gap-2 text-[12px]">
+                    <span className="font-mono text-slate-500 tabular-nums">
+                      {formatAuditTime(ev.createdAt)}
+                    </span>
+                    {ev.presetId && (
+                      <span
+                        className="text-[10px] font-semibold text-cyan-700 bg-cyan-50 border border-cyan-100 px-1 rounded"
+                        title={`Preset: ${ev.presetId}`}
+                      >
+                        PRESET
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[13px] text-slate-900 mt-1">
+                    <span className="font-mono text-slate-700">{ev.fromMode}</span>
+                    {ev.fromMode === "rollout" && ev.fromRolloutPercent != null && (
+                      <span className="text-slate-500"> ({ev.fromRolloutPercent}%)</span>
+                    )}
+                    <span className="mx-1 text-slate-400">→</span>
+                    <span className="font-mono text-slate-900 font-semibold">{ev.toMode}</span>
+                    {ev.toMode === "rollout" && ev.toRolloutPercent != null && (
+                      <span className="text-slate-500"> ({ev.toRolloutPercent}%)</span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Av: <span className="text-slate-700">{ev.actorId ?? "ukjent"}</span>
+                    {ev.presetId && (
+                      <>
+                        {" "}· Preset: <span className="text-slate-700">{ev.presetId}</span>
+                      </>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function formatAuditTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString("nb-NO", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
 }
 
 // =====================================================================
