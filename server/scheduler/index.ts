@@ -458,6 +458,9 @@ async function runDailyTasks(): Promise<void> {
     // isFrontFeatureEnabled-callback'en.
     const { generateReplenishmentPredictions } = await import("../services/replenishment-service");
     const { isFrontFeatureEnabled } = await import("../services/front-features");
+    // Task #1142 — daglig varsel om flush-rader (subscription_winback +
+    // inkasso_notice) som har gitt opp etter MAX_ATTEMPTS retries.
+    const { processFlushFailureAlerts } = await import("./flush-failure-alerts");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -492,6 +495,7 @@ async function runDailyTasks(): Promise<void> {
           return isFrontFeatureEnabled(frontId, "replenishment_prediction");
         },
       }),
+      processFlushFailureAlerts(),
     ]);
 
     const tasks = [
@@ -519,6 +523,7 @@ async function runDailyTasks(): Promise<void> {
       "GiftCardExpiry",
       "IncomeForecast",
       "ReplenishmentPredictions",
+      "FlushFailureAlerts",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

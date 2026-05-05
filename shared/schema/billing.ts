@@ -447,12 +447,21 @@ export const invoiceReminders = pgTable("invoice_reminders", {
   // Hva utsendingen viste — snapshot for revisjon.
   snapshot: jsonb("snapshot").default(sql`'{}'::jsonb`),
   createdBy: text("created_by").default("system"), // 'system' | admin-username
+  // Task #1142 — Retry/backoff-state for inkasso-flush. `retryCount`
+  // teller hvor mange ganger flush-jobben har forsøkt utsending uten
+  // suksess. `nextRetryAt` styrer eksponentiell backoff (15min/1h/6h).
+  // Når `retryCount` >= MAX_INKASSO_RETRY_ATTEMPTS markeres raden som
+  // permanent feilet i `snapshot.flushFinalFailedAt` og daglig alert-
+  // jobben varsler driftsteamet.
+  retryCount: integer("retry_count").notNull().default(0),
+  nextRetryAt: timestamp("next_retry_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("invoice_reminders_uq").on(table.invoiceId, table.kind),
   index("invoice_reminders_invoice_idx").on(table.invoiceId),
   index("invoice_reminders_kind_idx").on(table.kind),
   index("invoice_reminders_sent_idx").on(table.sentAt),
+  index("invoice_reminders_next_retry_idx").on(table.nextRetryAt),
 ]);
 
 export const insertInvoiceReminderSchema = createInsertSchema(invoiceReminders).omit({

@@ -7,8 +7,16 @@
 // Resend message-id på raden så vi aldri sender samme inkassovarsel
 // to ganger (idempotens). Inkassoloven §9 krever at varselet sendes
 // minst 14 dager før eventuell handoff til inkassopartner.
+//
+// Task #1142 — Forbigående feil (Resend nede, render-feil) skal IKKE
+// la raden bli liggende uten retry. Etter en feil oppdateres
+// `retryCount` og `nextRetryAt` (15min/1h/6h backoff). Raden plukkes
+// opp igjen når `nextRetryAt <= NOW()`. Etter MAX_ATTEMPTS markeres
+// raden permanent feilet (`snapshot.flushFinalFailedAt` settes) og
+// daglig alert-jobben varsler driftsteamet — kritisk fordi inkasso-
+// varselet er lovpålagt og 14-dagers-fristen tikker.
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { invoiceReminders, invoiceArchive } from "@shared/schema/billing";
 import { invoices } from "@shared/schema/fronts";
@@ -19,11 +27,13 @@ import {
   type EmailAttachment,
 } from "../services/email/dispatcher";
 import { logger } from "../logger";
+import { computeRetryDecision, MAX_ATTEMPTS } from "./retry-policy";
 
 export interface InvoiceReminderFlushResult {
   processed: number;
   sent: number;
   failed: number;
+  retried: number;
   skipped: number;
 }
 
@@ -54,10 +64,70 @@ function readSnapshot<T extends Record<string, unknown>>(value: unknown): T {
   return {} as T;
 }
 
+async function markFinalFailed(
+  reminderId: string,
+  snapshot: Record<string, unknown>,
+  errorMessage: string,
+  attempts: number,
+): Promise<void> {
+  await db
+    .update(invoiceReminders)
+    .set({
+      retryCount: attempts,
+      nextRetryAt: null,
+      snapshot: {
+        ...snapshot,
+        flushError: errorMessage.slice(0, 1000),
+        flushFinalFailedAt: new Date().toISOString(),
+        attempts,
+      },
+    })
+    .where(eq(invoiceReminders.id, reminderId));
+}
+
+async function scheduleRetry(
+  reminderId: string,
+  snapshot: Record<string, unknown>,
+  errorMessage: string,
+  nextRetryCount: number,
+  nextRetryAt: Date,
+): Promise<void> {
+  await db
+    .update(invoiceReminders)
+    .set({
+      retryCount: nextRetryCount,
+      nextRetryAt,
+      snapshot: {
+        ...snapshot,
+        flushError: errorMessage.slice(0, 1000),
+        flushAttemptedAt: new Date().toISOString(),
+        attempts: nextRetryCount,
+      },
+    })
+    .where(eq(invoiceReminders.id, reminderId));
+}
+
+async function handleFailure(
+  reminderId: string,
+  snapshot: Record<string, unknown>,
+  errorMessage: string,
+  currentRetryCount: number,
+  now: Date,
+): Promise<"retried" | "failed"> {
+  const decision = computeRetryDecision(currentRetryCount, now);
+  if (decision.shouldRetry && decision.nextRetryAt) {
+    await scheduleRetry(reminderId, snapshot, errorMessage, decision.nextRetryCount, decision.nextRetryAt);
+    return "retried";
+  }
+  await markFinalFailed(reminderId, snapshot, errorMessage, decision.nextRetryCount);
+  return "failed";
+}
+
 export async function processInvoiceRemindersFlush(
-  opts: { limit?: number } = {},
+  opts: { limit?: number; now?: Date } = {},
 ): Promise<InvoiceReminderFlushResult> {
   const limit = opts.limit ?? 50;
+  const now = opts.now ?? new Date();
 
   const rows = await db
     .select()
@@ -67,16 +137,25 @@ export async function processInvoiceRemindersFlush(
         eq(invoiceReminders.kind, "inkasso_notice"),
         eq(invoiceReminders.channel, "email"),
         isNull(invoiceReminders.emailMessageId),
+        // Hopp over rader som har gitt opp (retryCount >= MAX) — de
+        // fanges av daily-alert-jobben i stedet for å re-sende seg sjøl.
+        sql`${invoiceReminders.retryCount} < ${MAX_ATTEMPTS}`,
+        or(
+          isNull(invoiceReminders.nextRetryAt),
+          lte(invoiceReminders.nextRetryAt, now),
+        ),
       ),
     )
     .limit(limit);
 
   let sent = 0;
   let failed = 0;
+  let retried = 0;
   let skipped = 0;
 
   for (const reminder of rows) {
     const snapshot = readSnapshot<Record<string, unknown>>(reminder.snapshot);
+    const currentRetryCount = reminder.retryCount ?? 0;
 
     const [invoice] = await db
       .select()
@@ -85,9 +164,11 @@ export async function processInvoiceRemindersFlush(
       .limit(1);
 
     if (!invoice) {
+      // Permanent skip — fakturaen er borte, retry hjelper ikke.
       await db
         .update(invoiceReminders)
         .set({
+          nextRetryAt: null,
           snapshot: {
             ...snapshot,
             flushSkipped: "invoice_not_found",
@@ -182,6 +263,7 @@ export async function processInvoiceRemindersFlush(
         await db
           .update(invoiceReminders)
           .set({
+            nextRetryAt: null,
             snapshot: {
               ...snapshot,
               flushSkipped: "no_recipient",
@@ -202,6 +284,7 @@ export async function processInvoiceRemindersFlush(
           .update(invoiceReminders)
           .set({
             emailMessageId: messageId,
+            nextRetryAt: null,
             snapshot: {
               ...snapshot,
               flushedAt: new Date().toISOString(),
@@ -216,6 +299,7 @@ export async function processInvoiceRemindersFlush(
         await db
           .update(invoiceReminders)
           .set({
+            nextRetryAt: null,
             snapshot: {
               ...snapshot,
               flushSkipped: result.reason ?? "engine_policy",
@@ -225,39 +309,55 @@ export async function processInvoiceRemindersFlush(
           .where(eq(invoiceReminders.id, reminder.id));
         skipped++;
       } else {
-        await db
-          .update(invoiceReminders)
-          .set({
-            snapshot: {
-              ...snapshot,
-              flushError: (result.reason ?? "send_failed").slice(0, 1000),
-              flushAttemptedAt: new Date().toISOString(),
-            },
-          })
-          .where(eq(invoiceReminders.id, reminder.id));
-        failed++;
+        const outcome = await handleFailure(
+          reminder.id,
+          snapshot,
+          result.reason ?? "send_failed",
+          currentRetryCount,
+          now,
+        );
+        if (outcome === "retried") retried++;
+        else failed++;
       }
     } catch (err) {
-      await db
-        .update(invoiceReminders)
-        .set({
-          snapshot: {
-            ...snapshot,
-            flushError: String(err).slice(0, 1000),
-            flushAttemptedAt: new Date().toISOString(),
-          },
-        })
-        .where(eq(invoiceReminders.id, reminder.id));
-      failed++;
+      const outcome = await handleFailure(reminder.id, snapshot, String(err), currentRetryCount, now);
+      if (outcome === "retried") retried++;
+      else failed++;
     }
   }
 
   if (rows.length > 0) {
     logger.info(
       "InvoiceReminderFlush",
-      `inkasso_notice: ${rows.length} rader behandlet — ${sent} sendt, ${failed} feilet, ${skipped} skippet`,
+      `inkasso_notice: ${rows.length} rader behandlet — ${sent} sendt, ${retried} schedulert for retry, ${failed} permanent feilet, ${skipped} skippet`,
     );
   }
 
-  return { processed: rows.length, sent, failed, skipped };
+  return { processed: rows.length, sent, failed, retried, skipped };
+}
+
+/** Eksportert for daily-alert-jobben: inkasso-rader som har gitt opp
+ *  etter MAX_ATTEMPTS forsøk. Filtrerer på `retryCount >= MAX` OG at
+ *  `emailMessageId` fortsatt er null (dvs. utsending aldri lyktes). */
+export async function listFinalFailedInkassoReminders(opts: { limit?: number } = {}) {
+  const limit = opts.limit ?? 100;
+  return db
+    .select({
+      id: invoiceReminders.id,
+      invoiceId: invoiceReminders.invoiceId,
+      kind: invoiceReminders.kind,
+      retryCount: invoiceReminders.retryCount,
+      dueByLawAt: invoiceReminders.dueByLawAt,
+      snapshot: invoiceReminders.snapshot,
+      createdAt: invoiceReminders.createdAt,
+    })
+    .from(invoiceReminders)
+    .where(
+      and(
+        eq(invoiceReminders.kind, "inkasso_notice"),
+        isNull(invoiceReminders.emailMessageId),
+        sql`${invoiceReminders.retryCount} >= ${MAX_ATTEMPTS}`,
+      ),
+    )
+    .limit(limit);
 }
