@@ -30,12 +30,24 @@ export async function ensureReorderOrdersLink(): Promise<void> {
         ALTER TABLE orders
           ADD COLUMN IF NOT EXISTS reorder_invitation_id varchar
       `);
+      // Task #1109 — sjekk på kolonne-FK (uansett navn) i stedet for et
+      // hardkodet conname. drizzle-kit push gir constraint-en sitt eget
+      // auto-navn (`orders_reorder_invitation_id_reorder_invitations_id_fk`),
+      // mens den manuelle migrasjonen brukte
+      // `orders_reorder_invitation_id_fkey`. Vi vil ikke at ensure-en skal
+      // legge på en duplikat FK når Drizzle allerede har laget sin variant.
       await db.execute(sql`
         DO $$
         BEGIN
           IF NOT EXISTS (
-            SELECT 1 FROM pg_constraint
-             WHERE conname = 'orders_reorder_invitation_id_fkey'
+            SELECT 1
+              FROM pg_constraint c
+              JOIN pg_attribute a
+                ON a.attrelid = c.conrelid
+               AND a.attnum   = ANY (c.conkey)
+             WHERE c.conrelid = 'orders'::regclass
+               AND c.contype  = 'f'
+               AND a.attname  = 'reorder_invitation_id'
           ) THEN
             ALTER TABLE orders
               ADD CONSTRAINT orders_reorder_invitation_id_fkey
