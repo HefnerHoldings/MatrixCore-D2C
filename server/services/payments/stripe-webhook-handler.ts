@@ -15,6 +15,7 @@ import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice
 import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapPaymentIntentStatus } from "./stripe-adapter";
+import { paymentEventBus } from "./payment-event-bus";
 import { logger } from "../../logger";
 
 const TAG = "StripeWebhookHandler";
@@ -205,6 +206,13 @@ async function onPaymentIntentSucceeded(intent: Stripe.PaymentIntent): Promise<v
   } catch (err: unknown) {
     logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
   }
+
+  // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
+  paymentEventBus.publish({
+    orderId: payment.orderId,
+    status: "succeeded",
+    provider: "stripe",
+  });
 }
 
 async function onPaymentIntentFailed(intent: Stripe.PaymentIntent): Promise<void> {
@@ -222,6 +230,12 @@ async function onPaymentIntentFailed(intent: Stripe.PaymentIntent): Promise<void
       await db.update(orders).set({
         paymentStatus: "psp_failed",
       }).where(eq(orders.id, payment.orderId));
+      // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
+      paymentEventBus.publish({
+        orderId: payment.orderId,
+        status: "failed",
+        provider: "stripe",
+      });
     }
   }
 }
