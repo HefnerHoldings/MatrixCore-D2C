@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 interface CustomerOption {
   id: string;
@@ -31,6 +32,54 @@ function customerLabel(c: CustomerOption): string {
 function customerSubLabel(c: CustomerOption): string {
   const parts = [c.email, c.phone].filter((v): v is string => !!v && v.trim().length > 0);
   return parts.join(" · ");
+}
+
+// Task #1105 — "Nylig brukt"-snarveier for manuell utsending. Vi husker
+// inntil 5 nylig valgte kunder og 5 nylig valgte produkter per nettleser
+// (localStorage), og rydder bort poster eldre enn 30 dager.
+const RECENT_LIMIT = 5;
+const RECENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+// Nøkler scopes per innlogget admin-bruker slik at to support-medarbeidere
+// som deler nettleserprofil ikke ser hverandres «nylig brukt»-historikk.
+function recentCustomersKey(userId: string): string {
+  return `reorder-invitations:${userId}:recent-customers`;
+}
+function recentProductsKey(userId: string): string {
+  return `reorder-invitations:${userId}:recent-products`;
+}
+
+interface RecentEntry<T> {
+  item: T;
+  ts: number;
+}
+
+function loadRecent<T extends { id: string }>(key: string | null): RecentEntry<T>[] {
+  if (!key || typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as RecentEntry<T>[];
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Date.now() - RECENT_TTL_MS;
+    return parsed
+      .filter((e) => e && e.item && typeof e.ts === "number" && e.ts >= cutoff)
+      .slice(0, RECENT_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent<T extends { id: string }>(key: string | null, item: T): RecentEntry<T>[] {
+  if (!key || typeof window === "undefined") return [];
+  const existing = loadRecent<T>(key).filter((e) => e.item.id !== item.id);
+  const next: RecentEntry<T>[] = [{ item, ts: Date.now() }, ...existing].slice(0, RECENT_LIMIT);
+  try {
+    window.localStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    // Ignore quota / private mode errors.
+  }
+  return next;
 }
 
 function useDebounced<T>(value: T, delayMs: number): T {
@@ -236,6 +285,19 @@ export default function RebestillingsInvitasjoner() {
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerOption | null>(null);
   const [productQuery, setProductQuery] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<ProductOption | null>(null);
+  const { user: adminUser } = useAdminMe();
+  const customerStorageKey = adminUser ? recentCustomersKey(adminUser.id) : null;
+  const productStorageKey = adminUser ? recentProductsKey(adminUser.id) : null;
+  const [recentCustomers, setRecentCustomers] = useState<RecentEntry<CustomerOption>[]>([]);
+  const [recentProducts, setRecentProducts] = useState<RecentEntry<ProductOption>[]>([]);
+
+  // Hydrer fra localStorage når innlogget bruker er kjent. Bytter brukeren
+  // (eller logger ut/inn på samme nettleserprofil) re-hydreres listene fra
+  // den nye nøkkelen, slik at lister ikke lekker mellom support-medarbeidere.
+  useEffect(() => {
+    setRecentCustomers(loadRecent<CustomerOption>(customerStorageKey));
+    setRecentProducts(loadRecent<ProductOption>(productStorageKey));
+  }, [customerStorageKey, productStorageKey]);
 
   const debouncedCustomerQuery = useDebounced(customerQuery, 200);
   const debouncedProductQuery = useDebounced(productQuery, 200);
@@ -318,10 +380,14 @@ export default function RebestillingsInvitasjoner() {
       showFeedback("Velg både kunde og produkt.", "err");
       return;
     }
+    const customer = selectedCustomer;
+    const product = selectedProduct;
     sendMutation.mutate(
-      { customerId: selectedCustomer.id, productId: selectedProduct.id },
+      { customerId: customer.id, productId: product.id },
       {
         onSuccess: () => {
+          setRecentCustomers(saveRecent<CustomerOption>(customerStorageKey, customer));
+          setRecentProducts(saveRecent<ProductOption>(productStorageKey, product));
           setSelectedCustomer(null);
           setSelectedProduct(null);
           setCustomerQuery("");
@@ -418,6 +484,29 @@ export default function RebestillingsInvitasjoner() {
                 testIdPrefix="customer"
                 inputWidth="20rem"
               />
+              {!selectedCustomer && recentCustomers.length > 0 && (
+                <div
+                  className="mt-1.5 flex flex-wrap items-center gap-1 max-w-[20rem]"
+                  data-testid="recent-customers"
+                >
+                  <span className="text-[11px] text-slate-500 mr-1">Nylig:</span>
+                  {recentCustomers.map((entry) => (
+                    <button
+                      key={entry.item.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCustomer(entry.item);
+                        setCustomerQuery("");
+                      }}
+                      title={customerSubLabel(entry.item) || customerLabel(entry.item)}
+                      className="text-[11px] px-2 py-0.5 rounded-full bg-cyan-50 border border-cyan-200 text-cyan-800 hover:bg-cyan-100"
+                      data-testid={`chip-recent-customer-${entry.item.id}`}
+                    >
+                      {customerLabel(entry.item)}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="text-[12px] flex flex-col">
               <span>Produkt</span>
@@ -434,6 +523,29 @@ export default function RebestillingsInvitasjoner() {
                 testIdPrefix="product"
                 inputWidth="20rem"
               />
+              {!selectedProduct && recentProducts.length > 0 && (
+                <div
+                  className="mt-1.5 flex flex-wrap items-center gap-1 max-w-[20rem]"
+                  data-testid="recent-products"
+                >
+                  <span className="text-[11px] text-slate-500 mr-1">Nylig:</span>
+                  {recentProducts.map((entry) => (
+                    <button
+                      key={entry.item.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedProduct(entry.item);
+                        setProductQuery("");
+                      }}
+                      title={entry.item.slug}
+                      className="text-[11px] px-2 py-0.5 rounded-full bg-cyan-50 border border-cyan-200 text-cyan-800 hover:bg-cyan-100"
+                      data-testid={`chip-recent-product-${entry.item.id}`}
+                    >
+                      {entry.item.name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <button
               type="button"
