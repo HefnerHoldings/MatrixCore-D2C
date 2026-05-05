@@ -10,7 +10,8 @@
 
 import { db } from "../db";
 import { sessions, orders, gscMetrics } from "@shared/schema";
-import { gte, sql, and } from "drizzle-orm";
+import { gte, sql, and, eq } from "drizzle-orm";
+import { getFrontById } from "../storage/fronts";
 import {
   classifyTraffic,
   extractDomain,
@@ -614,7 +615,10 @@ export function aggregateTrafficConversion(
 // DB-laget — henter rader og kaller helperen.
 // ---------------------------------------------------------------------------
 
-export async function getTrafficConversionReport(days: number): Promise<TrafficConversionReport> {
+export async function getTrafficConversionReport(
+  days: number,
+  frontId?: string | null,
+): Promise<TrafficConversionReport> {
   const now = new Date();
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
@@ -622,6 +626,46 @@ export async function getTrafficConversionReport(days: number): Promise<TrafficC
   const priorStart = new Date(start);
   priorStart.setDate(priorStart.getDate() - days);
   const priorEnd = new Date(start.getTime() - 1);
+
+  // Task #1163 — Multi-tenant: når en front er valgt skal sessions,
+  // orders og gsc_metrics filtreres slik at tallene kun reflekterer
+  // den valgte fronten.
+  //
+  //   * orders har `front_id`-kolonnen — direkte WHERE-filter.
+  //   * sessions/gsc_metrics har ikke `front_id`. Vi matcher i stedet
+  //     hostnavnet som er bakt inn i `landing_page`/`page_url` mot
+  //     front.domain + front.host_aliases. Rader uten identifiserbar
+  //     vert blir utelatt for valgt-front-visningen, hvilket er ønsket
+  //     oppførsel: ukjent eierskap skal ikke krediteres til en spesifikk
+  //     front.
+  let frontHosts: string[] | null = null;
+  if (frontId) {
+    const front = await getFrontById(frontId);
+    if (front) {
+      const hosts = new Set<string>();
+      if (front.domain) hosts.add(front.domain.toLowerCase());
+      for (const alias of front.hostAliases ?? []) {
+        if (alias) hosts.add(String(alias).toLowerCase());
+      }
+      frontHosts = Array.from(hosts);
+    } else {
+      // Ukjent front-id → tom rapport (ingen treff). Bedre enn å
+      // stille faller tilbake til "alle fronter".
+      frontHosts = [];
+    }
+  }
+
+  // Postgres-uttrykk som plukker host-delen ut av en URL og lower-caser.
+  // `landing_page` kan være full URL ("https://host/path"), bare path
+  // ("/foo") eller NULL. SUBSTRING returnerer NULL når mønsteret ikke
+  // matcher, slik at relative paths blir filtrert bort under host-match.
+  const sessionHostMatch = frontHosts !== null
+    ? sql`LOWER(SUBSTRING(${sessions.landingPage} FROM '://([^/?#]+)')) = ANY(${frontHosts}::text[])`
+    : sql`true`;
+  const gscHostMatch = frontHosts !== null
+    ? sql`LOWER(SUBSTRING(${gscMetrics.pageUrl} FROM '://([^/?#]+)')) = ANY(${frontHosts}::text[])`
+    : sql`true`;
+  const orderFrontMatch = frontId ? eq(orders.frontId, frontId) : sql`true`;
 
   // Hent sessions i begge vinduer. Filtrer bort intern admin-trafikk slik
   // at tallene matcher SeoRadar/Attribusjon.
@@ -640,6 +684,7 @@ export async function getTrafficConversionReport(days: number): Promise<TrafficC
       .where(and(
         gte(sessions.firstSeen, start),
         sql`${sessions.isAdmin} = false`,
+        sessionHostMatch,
       )),
     db
       .select({
@@ -656,6 +701,7 @@ export async function getTrafficConversionReport(days: number): Promise<TrafficC
         gte(sessions.firstSeen, priorStart),
         sql`${sessions.firstSeen} <= ${priorEnd}`,
         sql`${sessions.isAdmin} = false`,
+        sessionHostMatch,
       )),
     db
       .select({
@@ -667,7 +713,10 @@ export async function getTrafficConversionReport(days: number): Promise<TrafficC
         createdAt: orders.createdAt,
       })
       .from(orders)
-      .where(gte(orders.createdAt, start)),
+      .where(and(
+        gte(orders.createdAt, start),
+        orderFrontMatch,
+      )),
     db
       .select({
         id: orders.id,
@@ -681,6 +730,7 @@ export async function getTrafficConversionReport(days: number): Promise<TrafficC
       .where(and(
         gte(orders.createdAt, priorStart),
         sql`${orders.createdAt} <= ${priorEnd}`,
+        orderFrontMatch,
       )),
     db
       .select({
@@ -689,7 +739,10 @@ export async function getTrafficConversionReport(days: number): Promise<TrafficC
         clicks: gscMetrics.clicks,
       })
       .from(gscMetrics)
-      .where(gte(gscMetrics.date, start)),
+      .where(and(
+        gte(gscMetrics.date, start),
+        gscHostMatch,
+      )),
   ]);
 
   const toSessionLite = (r: typeof curSess[number]): SessionLite => ({

@@ -8,9 +8,10 @@
 // og AOV, 3) topp landingssider med GSC-keywords (kun for SEO-rader),
 // 4) LLM deep-dive per plattform.
 
-import { useState, useMemo } from "react";
-import { NerveShell, KpiCard, Card, Sparkline, ACCENTS, markedNav, useNerveNavSelect } from "./_shell";
-import { formatNok, useTrafficConversion, type TrafficConversionPage, type TrafficConversionDailyPoint } from "@/hooks/useAdminApi";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { NerveShell, KpiCard, Card, Sparkline, ACCENTS, markedNav, useNerveNavSelect, useNerveAdminUser } from "./_shell";
+import { fetchJson, formatNok, useTrafficConversion, type TrafficConversionPage, type TrafficConversionDailyPoint } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -161,11 +162,64 @@ function StackedAreaChart({
   );
 }
 
+// Task #1163 — admin/me/fronts svaret. `activeFrontId === null` for
+// super-admin uten valgt aktiv front (= "Alle fronter").
+type ApiFront = { id: string; slug: string; name: string };
+type ApiFrontsResponse = { activeFrontId: string | null; fronts: ApiFront[] };
+
+// "all" = vis alle fronter (kun mulig for super-admin), ellers konkret id.
+type FrontSelection = "all" | string;
+
 export default function TrafikkKonvertering() {
   const [days, setDays] = useState<PeriodDays>(30);
   const navSelect = useNerveNavSelect();
-  const query = useTrafficConversion(days);
+  const user = useNerveAdminUser();
+  const isSuperAdmin = user?.role === "superadmin";
+
+  const frontsQuery = useQuery<ApiFrontsResponse>({
+    queryKey: ["/api/admin/me/fronts"],
+    queryFn: () => fetchJson<ApiFrontsResponse>("/api/admin/me/fronts"),
+  });
+  const fronts = frontsQuery.data?.fronts ?? [];
+  const sessionActiveFrontId = frontsQuery.data?.activeFrontId ?? null;
+
+  // Super-admin har en lokal velger (default = sesjonens aktive front
+  // hvis satt, ellers "alle fronter"). Vanlig admin har ikke valg —
+  // backend bruker alltid sesjonens egen frontId.
+  //
+  // NB: `useState` initialiseres bare én gang, og /api/admin/me/fronts
+  // er ikke ferdig på første render. Vi seeder derfor defaulten via
+  // en `useEffect` så snart svaret kommer — men kun før brukeren har
+  // gjort et eget valg, slik at vi ikke overstyrer manuell interaksjon.
+  const [superSelection, setSuperSelection] = useState<FrontSelection>("all");
+  const userTouchedRef = useRef(false);
+  useEffect(() => {
+    if (userTouchedRef.current) return;
+    if (frontsQuery.data) {
+      setSuperSelection(frontsQuery.data.activeFrontId ?? "all");
+    }
+  }, [frontsQuery.data]);
+  const handleSuperSelectionChange = (value: FrontSelection) => {
+    userTouchedRef.current = true;
+    setSuperSelection(value);
+  };
+  const effectiveSelection: FrontSelection = isSuperAdmin
+    ? superSelection
+    : (sessionActiveFrontId ?? "all");
+
+  // Send som null til hooken når valget er "alle fronter" (super-admin),
+  // ellers konkret id. Vanlig admin sender undefined så backend bruker
+  // sesjonens frontId (forhindrer cross-tenant lekkasje uansett).
+  const frontIdParam: string | null | undefined = isSuperAdmin
+    ? (effectiveSelection === "all" ? null : effectiveSelection)
+    : undefined;
+
+  const query = useTrafficConversion(days, frontIdParam);
   const data = query.data;
+
+  const activeFrontName = effectiveSelection === "all"
+    ? "Alle fronter"
+    : (fronts.find((f) => f.id === effectiveSelection)?.name ?? "Aktiv front");
 
   const stripe = data?.topStripe;
   const seoCr = stripe && stripe.seoSessions > 0
@@ -199,21 +253,50 @@ export default function TrafikkKonvertering() {
       nav={markedNav("trafikk-konvertering")}
       accent={accent}
       headerActions={
-        <div className="flex items-center gap-2" data-testid="period-switcher">
-          {PERIOD_OPTIONS.map((p) => (
-            <button
-              key={p.value}
-              onClick={() => setDays(p.value)}
-              className={`text-sm border rounded-md px-3 py-1.5 ${
-                days === p.value
-                  ? "border-violet-300 bg-violet-50 text-violet-700"
-                  : "border-slate-200 hover:bg-slate-50"
-              }`}
-              data-testid={`button-period-${p.value}`}
+        <div className="flex items-center gap-2">
+          {/* Task #1163 — multi-tenant front-velger. Super-admin får
+              dropdown med "Alle fronter" + hver front; vanlig admin ser
+              kun et statisk merke for sin aktive front. */}
+          {isSuperAdmin ? (
+            <select
+              value={superSelection}
+              onChange={(e) => handleSuperSelectionChange(e.target.value as FrontSelection)}
+              className="text-sm border border-slate-200 rounded-md px-2 py-1.5 bg-white hover:bg-slate-50"
+              data-testid="select-front"
+              aria-label="Filtrer rapporten på front"
             >
-              {p.label}
-            </button>
-          ))}
+              <option value="all" data-testid="option-front-all">Alle fronter</option>
+              {fronts.map((f) => (
+                <option key={f.id} value={f.id} data-testid={`option-front-${f.slug}`}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span
+              className="text-xs uppercase tracking-wider border border-slate-200 rounded-md px-2 py-1.5 text-slate-600 bg-slate-50"
+              data-testid="text-active-front"
+              title="Rapporten er begrenset til din aktive front"
+            >
+              Front: {activeFrontName}
+            </span>
+          )}
+          <div className="flex items-center gap-2" data-testid="period-switcher">
+            {PERIOD_OPTIONS.map((p) => (
+              <button
+                key={p.value}
+                onClick={() => setDays(p.value)}
+                className={`text-sm border rounded-md px-3 py-1.5 ${
+                  days === p.value
+                    ? "border-violet-300 bg-violet-50 text-violet-700"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+                data-testid={`button-period-${p.value}`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
       }
     >

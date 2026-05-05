@@ -915,10 +915,19 @@ export interface TrafficConversionResponse {
   topPages: TrafficConversionPage[];
   llmDeepDive: TrafficConversionLlm[];
   dailyTrend: TrafficConversionDailyPoint[];
+  // Task #1163 — fronten rapporten ble filtrert på (null = alle fronter,
+  // kun mulig for super-admin).
+  frontId?: string | null;
 }
 
-export function useTrafficConversion(days = 30) {
-  const url = `/api/analytics/traffic-conversion?days=${days}`;
+export function useTrafficConversion(days = 30, frontId?: string | null) {
+  // Task #1163 — `frontId` styrer multi-tenant-filteret. `undefined` lar
+  // backend velge basert på sesjonen (vanlig admin); `null`/"all" tvinger
+  // "alle fronter" (kun honorert for super-admin); ellers en konkret id.
+  const params = new URLSearchParams({ days: String(days) });
+  if (frontId === null) params.set("frontId", "all");
+  else if (typeof frontId === "string" && frontId.length > 0) params.set("frontId", frontId);
+  const url = `/api/analytics/traffic-conversion?${params.toString()}`;
   return useQuery<TrafficConversionResponse>({
     queryKey: [url],
     queryFn: () => fetchJson<TrafficConversionResponse>(url),

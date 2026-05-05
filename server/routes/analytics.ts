@@ -477,9 +477,34 @@ export function registerAnalyticsRoutes(app: Express) {
   app.get("/api/analytics/traffic-conversion", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      // Task #1163 — multi-tenant filter. Standard er den fronten admin
+      // er logget inn på (session-frontId). Super-admin uten aktiv front
+      // ser «alle fronter» (frontId=null) og kan eksplisitt velge én via
+      // `?frontId=<id>` eller tvinge "alle" med `?frontId=all`.
+      const role = req.session.role;
+      const sessionFrontId = req.session.frontId ?? null;
+      const queryFrontId = (req.query.frontId as string | undefined) ?? null;
+      let frontId: string | null;
+      if (role === "superadmin") {
+        if (queryFrontId === null) frontId = sessionFrontId;
+        else if (queryFrontId === "" || queryFrontId === "all") frontId = null;
+        else frontId = queryFrontId;
+      } else {
+        // Vanlig admin: alltid bundet til sin egen aktive front. Ignorer
+        // klient-overstyringer for å unngå cross-tenant data-lekkasje.
+        // Hvis sesjonen mangler frontId vil et `null`-filter degenerere
+        // til "alle fronter" inne i tjenesten — som er broken access
+        // control. Vi avviser i stedet eksplisitt med 403.
+        if (!sessionFrontId) {
+          return res.status(403).json({
+            error: "Ingen aktiv front for denne brukeren — kan ikke vise rapporten",
+          });
+        }
+        frontId = sessionFrontId;
+      }
       const { getTrafficConversionReport } = await import("../services/traffic-conversion-service");
-      const result = await getTrafficConversionReport(days);
-      res.json(result);
+      const result = await getTrafficConversionReport(days, frontId);
+      res.json({ ...result, frontId });
     } catch (error) {
       console.error("Traffic-conversion error:", error);
       res.status(500).json({ error: "Kunne ikke hente trafikk-konverterings-rapport" });
