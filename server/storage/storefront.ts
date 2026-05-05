@@ -26,6 +26,7 @@ import {
 } from "@shared/schema";
 import { ensureCampaignLandingBlocksTable } from "../services/landing-blocks-ensure";
 import { logger } from "../logger";
+import { SharedCache } from "../cache/shared-cache";
 
 // ---------------------------------------------------------------------
 // Produkter
@@ -176,29 +177,19 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
 
 const RATING_CACHE_TTL_MS = 60_000;
 
-interface RatingCacheEntry {
-  value: StorefrontProductRating | null;
-  expiresAt: number;
-}
-
-const ratingCache = new Map<string, RatingCacheEntry>();
-
-let ratingCacheHits = 0;
-let ratingCacheMisses = 0;
-let ratingCacheLogCounter = 0;
-const RATING_CACHE_LOG_EVERY = 50;
+// Task #1070 — Cachen lever bak `SharedCache`-abstraksjonen så
+// invaliderings-events propagerer til andre prosesser (Postgres
+// LISTEN/NOTIFY når `CACHE_TRANSPORT=postgres-notify`, ellers in-memory
+// med samme oppførsel som tidligere). TTL og hit-rate-logg er uendret.
+const ratingCache = new SharedCache<StorefrontProductRating | null>({
+  name: "Rating aggregate cache",
+  channel: "storefront_rating_cache",
+  ttlMs: RATING_CACHE_TTL_MS,
+  logEvery: 50,
+});
 
 export function invalidateRatingAggregateCache(slug?: string | null): void {
-  if (slug == null) {
-    const size = ratingCache.size;
-    ratingCache.clear();
-    logger.info("StorefrontCache", "Rating aggregate cache fully invalidated", { evicted: size });
-    return;
-  }
-  const existed = ratingCache.delete(slug);
-  if (existed) {
-    logger.info("StorefrontCache", "Rating aggregate cache entry invalidated", { slug });
-  }
+  ratingCache.invalidate(slug);
 }
 
 export function getRatingAggregateCacheStats(): {
@@ -207,27 +198,17 @@ export function getRatingAggregateCacheStats(): {
   size: number;
   hitRate: number;
 } {
-  const total = ratingCacheHits + ratingCacheMisses;
-  return {
-    hits: ratingCacheHits,
-    misses: ratingCacheMisses,
-    size: ratingCache.size,
-    hitRate: total > 0 ? ratingCacheHits / total : 0,
-  };
+  return ratingCache.getStats();
 }
 
 export function _resetRatingAggregateCacheForTests(): void {
-  ratingCache.clear();
-  ratingCacheHits = 0;
-  ratingCacheMisses = 0;
-  ratingCacheLogCounter = 0;
+  ratingCache._resetForTests();
 }
 
 async function getRatingAggregates(slugs: string[]): Promise<Map<string, StorefrontProductRating>> {
   const out = new Map<string, StorefrontProductRating>();
   if (slugs.length === 0) return out;
 
-  const now = Date.now();
   const missing: string[] = [];
   // Dedup input — caller (storefront-listen) sender alltid unike slugs,
   // men vi vil ikke dobbel-telle hits/misses hvis noen senere kaller
@@ -236,14 +217,18 @@ async function getRatingAggregates(slugs: string[]): Promise<Map<string, Storefr
   for (const slug of slugs) {
     if (requested.has(slug)) continue;
     requested.add(slug);
-    const entry = ratingCache.get(slug);
-    if (entry && entry.expiresAt > now) {
-      ratingCacheHits++;
-      if (entry.value) out.set(slug, entry.value);
-    } else {
-      if (entry) ratingCache.delete(slug);
+    // SharedCache.get returnerer undefined både ved cache-miss OG ved
+    // cachet "ingen anmeldelser"-svar (verdien er da `null` inni cachen).
+    // Vi skiller med `has` ved miss vs. cached-null nedenfor — enklere
+    // er å bruke en sentinel: undefined = miss, null = cached-null.
+    // SharedCache lagrer vår V som `StorefrontProductRating | null`, så
+    // `get()` returnerer `null | undefined`. undefined = miss; null =
+    // cached "ingen rating".
+    const cached = ratingCache.get(slug);
+    if (cached === undefined) {
       missing.push(slug);
-      ratingCacheMisses++;
+    } else if (cached !== null) {
+      out.set(slug, cached);
     }
   }
 
@@ -273,30 +258,19 @@ async function getRatingAggregates(slugs: string[]): Promise<Map<string, Storefr
       const average = Math.round(Number(r.avg) * 100) / 100;
       fetched.set(r.slug, { average, count });
     }
-    const expiresAt = now + RATING_CACHE_TTL_MS;
     // Cache både treff og "ingen anmeldelser" (null) — ellers ville hver
     // request for en uanmeldt produkt fortsatt slå mot DB selv om svaret
     // er stabilt.
     for (const slug of missing) {
       const value = fetched.get(slug) ?? null;
-      ratingCache.set(slug, { value, expiresAt });
+      ratingCache.set(slug, value);
       if (value) out.set(slug, value);
     }
   }
 
-  ratingCacheLogCounter += requested.size;
-  if (ratingCacheLogCounter >= RATING_CACHE_LOG_EVERY) {
-    const total = ratingCacheHits + ratingCacheMisses;
-    const hitRatePct = total > 0 ? Math.round((ratingCacheHits / total) * 1000) / 10 : 0;
-    logger.info("StorefrontCache", "Rating aggregate cache stats", {
-      hits: ratingCacheHits,
-      misses: ratingCacheMisses,
-      hitRate: `${hitRatePct}%`,
-      size: ratingCache.size,
-      ttlMs: RATING_CACHE_TTL_MS,
-    });
-    ratingCacheLogCounter = 0;
-  }
+  // Hit-rate-loggen øker med antall slug-er denne batchen så telleren
+  // matcher faktisk arbeidsmengde (ikke antall HTTP-requests).
+  ratingCache.bumpLogCounter(requested.size);
 
   return out;
 }
@@ -341,24 +315,20 @@ async function getRatingAggregates(slugs: string[]): Promise<Map<string, Storefr
 
 const STOREFRONT_LIST_CACHE_TTL_MS = 60_000;
 
-interface StorefrontListCacheEntry {
-  value: StorefrontProduct[];
-  expiresAt: number;
-}
-
-const storefrontListCache = new Map<number, StorefrontListCacheEntry>();
-
-let storefrontListCacheHits = 0;
-let storefrontListCacheMisses = 0;
-let storefrontListCacheLogCounter = 0;
-const STOREFRONT_LIST_CACHE_LOG_EVERY = 50;
+// Task #1070 — Listen lever bak `SharedCache` på samme måte som
+// rating-cachen. Nøkkelen er `String(limit)` siden ulike limits gir
+// ulikt antall rader. Invalideringer fra én prosess (admin-edits,
+// woocommerce-sync, bulk-pris-import, image-CRUD) propagerer til
+// andre prosesser via pub/sub-kanalen.
+const storefrontListCache = new SharedCache<StorefrontProduct[]>({
+  name: "Storefront product list cache",
+  channel: "storefront_list_cache",
+  ttlMs: STOREFRONT_LIST_CACHE_TTL_MS,
+  logEvery: 50,
+});
 
 export function invalidateStorefrontProductsCache(): void {
-  const size = storefrontListCache.size;
-  storefrontListCache.clear();
-  if (size > 0) {
-    logger.info("StorefrontCache", "Storefront product list cache invalidated", { evicted: size });
-  }
+  storefrontListCache.invalidate();
 }
 
 export function getStorefrontProductsCacheStats(): {
@@ -367,36 +337,11 @@ export function getStorefrontProductsCacheStats(): {
   size: number;
   hitRate: number;
 } {
-  const total = storefrontListCacheHits + storefrontListCacheMisses;
-  return {
-    hits: storefrontListCacheHits,
-    misses: storefrontListCacheMisses,
-    size: storefrontListCache.size,
-    hitRate: total > 0 ? storefrontListCacheHits / total : 0,
-  };
+  return storefrontListCache.getStats();
 }
 
 export function _resetStorefrontProductsCacheForTests(): void {
-  storefrontListCache.clear();
-  storefrontListCacheHits = 0;
-  storefrontListCacheMisses = 0;
-  storefrontListCacheLogCounter = 0;
-}
-
-function bumpStorefrontListLogCounter(): void {
-  storefrontListCacheLogCounter += 1;
-  if (storefrontListCacheLogCounter >= STOREFRONT_LIST_CACHE_LOG_EVERY) {
-    const total = storefrontListCacheHits + storefrontListCacheMisses;
-    const hitRatePct = total > 0 ? Math.round((storefrontListCacheHits / total) * 1000) / 10 : 0;
-    logger.info("StorefrontCache", "Storefront product list cache stats", {
-      hits: storefrontListCacheHits,
-      misses: storefrontListCacheMisses,
-      hitRate: `${hitRatePct}%`,
-      size: storefrontListCache.size,
-      ttlMs: STOREFRONT_LIST_CACHE_TTL_MS,
-    });
-    storefrontListCacheLogCounter = 0;
-  }
+  storefrontListCache._resetForTests();
 }
 
 function mapRow(
@@ -460,20 +405,16 @@ const productSelectFields = {
 
 export async function getStorefrontProducts(opts?: { limit?: number }): Promise<StorefrontProduct[]> {
   const limit = Math.max(1, Math.min(200, opts?.limit ?? 100));
-  // Task #1061 — TTL-cache på selve listen (joinen + bilder + rating).
-  // Cache-treff returnerer ferdig flettede `StorefrontProduct[]` uten å
-  // røre DB. Vi bumper hits/misses-tellere her så hit-rate-loggen
-  // dekker alle limit-varianter samlet.
-  const now = Date.now();
-  const cached = storefrontListCache.get(limit);
-  if (cached && cached.expiresAt > now) {
-    storefrontListCacheHits++;
-    bumpStorefrontListLogCounter();
-    return cached.value;
+  // Task #1061 / #1070 — TTL-cache på selve listen (joinen + bilder +
+  // rating), nå bak `SharedCache` så invalideringer fra andre prosesser
+  // bobler inn via pub/sub. Cache-treff returnerer ferdig flettede
+  // `StorefrontProduct[]` uten å røre DB.
+  const cacheKey = String(limit);
+  const cached = storefrontListCache.get(cacheKey);
+  storefrontListCache.bumpLogCounter(1);
+  if (cached !== undefined) {
+    return cached;
   }
-  if (cached) storefrontListCache.delete(limit);
-  storefrontListCacheMisses++;
-  bumpStorefrontListLogCounter();
 
   // Et produkt kan ha flere inventory-rader (per SKU/run). For å gi
   // deterministisk pris/lager bestiller vi inventory desc på updatedAt
@@ -507,7 +448,7 @@ export async function getStorefrontProducts(opts?: { limit?: number }): Promise<
   // Task #1061 — cache hele resultatet under denne `limit`-en. Vi bruker
   // én konstant TTL slik at admin-edits er synlige innen ~60s selv om
   // ingen invaliderings-hook skulle bli glemt på en framtidig skrivested.
-  storefrontListCache.set(limit, { value: result, expiresAt: now + STOREFRONT_LIST_CACHE_TTL_MS });
+  storefrontListCache.set(cacheKey, result);
   return result;
 }
 
