@@ -141,7 +141,7 @@ export function registerOrderRoutes(app: Express) {
   function buildAdminOrdersOptions(req: Parameters<typeof requireAdmin>[0]): AdminOptionsResult {
     const q = req.query as Record<string, unknown>;
     const sortByRaw = typeof q.sortBy === "string" ? q.sortBy : "createdAt";
-    const allowedSort = new Set(["createdAt", "orderValue", "status", "customer", "fraudScore"]);
+    const allowedSort = new Set(["createdAt", "orderValue", "status", "customer", "fraudScore", "displayCurrency"]);
     const sortBy = (allowedSort.has(sortByRaw) ? sortByRaw : "createdAt") as AdminOptionsResult extends infer T ? T extends { sortBy?: infer S } ? S : never : never;
     const sortDir = q.sortDir === "asc" ? "asc" : "desc";
     const customerType = q.customerType === "new" || q.customerType === "returning" || q.customerType === "subscriber"

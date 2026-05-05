@@ -5372,7 +5372,7 @@ export interface AdminOrdersResult {
   offset: number;
 }
 
-export type AdminOrderSortBy = "createdAt" | "orderValue" | "status" | "customer" | "fraudScore";
+export type AdminOrderSortBy = "createdAt" | "orderValue" | "status" | "customer" | "fraudScore" | "displayCurrency";
 
 export interface UseOrdersListParams {
   limit?: number;

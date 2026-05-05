@@ -183,7 +183,8 @@ export type AdminOrderSortBy =
   | "orderValue"
   | "status"
   | "customer"
-  | "fraudScore";
+  | "fraudScore"
+  | "displayCurrency";
 
 export interface AdminOrderItemSummary {
   productId: string | null;
@@ -268,6 +269,7 @@ const ALLOWED_SORT_BY: Record<AdminOrderSortBy, true> = {
   status: true,
   customer: true,
   fraudScore: true,
+  displayCurrency: true,
 };
 
 // Bygger ORDER BY ut fra et hvitliste-sett (aldri direkte fra brukeren).
@@ -283,6 +285,8 @@ function adminOrdersSortFragment(sortBy: AdminOrderSortBy, sortDir: "asc" | "des
       return sql`COALESCE(NULLIF(TRIM(CONCAT_WS(' ', o.first_name, o.last_name)), ''), o.email, o.phone) ${dir} NULLS LAST, o.created_at DESC`;
     case "fraudScore":
       return sql`COALESCE(o.composite_fraud_score, o.fraud_score, 0) ${dir}, o.created_at DESC`;
+    case "displayCurrency":
+      return sql`o.display_currency ${dir} NULLS LAST, o.created_at DESC`;
     case "createdAt":
     default:
       return sql`o.created_at ${dir}`;

@@ -188,7 +188,7 @@ function readFiltersFromUrl(): UseOrdersListParams & { page: number } {
   const limit = num("limit", 20);
   const page = num("page", 1);
   const sortByRaw = sp.get("sortBy") ?? "createdAt";
-  const allowedSort: AdminOrderSortBy[] = ["createdAt", "orderValue", "status", "customer", "fraudScore"];
+  const allowedSort: AdminOrderSortBy[] = ["createdAt", "orderValue", "status", "customer", "fraudScore", "displayCurrency"];
   const sortBy = (allowedSort as string[]).includes(sortByRaw) ? (sortByRaw as AdminOrderSortBy) : "createdAt";
   const sortDir = sp.get("sortDir") === "asc" ? "asc" : "desc";
   return {
@@ -698,7 +698,9 @@ export default function Ordre() {
                     {columns.has("belop") && <th className="text-right">
                       <button onClick={() => sortClick("orderValue")} className="hover:text-slate-700" data-testid="btn-sort-belop">Beløp{sortIndicator("orderValue")}</button>
                     </th>}
-                    {columns.has("valuta") && <th className="text-left pl-4">Visningsvaluta</th>}
+                    {columns.has("valuta") && <th className="text-left pl-4">
+                      <button onClick={() => sortClick("displayCurrency")} className="hover:text-slate-700" data-testid="btn-sort-display-currency">Visningsvaluta{sortIndicator("displayCurrency")}</button>
+                    </th>}
                     {columns.has("status") && <th className="text-left pl-4">
                       <button onClick={() => sortClick("status")} className="hover:text-slate-700" data-testid="btn-sort-status">Status{sortIndicator("status")}</button>
                     </th>}
