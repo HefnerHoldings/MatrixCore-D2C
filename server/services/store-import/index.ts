@@ -13,8 +13,9 @@
 //   - getJob(id) / listJobs(frontId)          — lese-API for UI
 
 import { db } from "../../db";
-import { sql, eq, and, lt, desc } from "drizzle-orm";
+import { sql, eq, and, lt, desc, gte } from "drizzle-orm";
 import { logger } from "../../logger";
+import { dispatchAdHocAlert } from "../notifications/driftsko-alerts";
 import {
   storeImportJobs,
   storeImportPreviewCache,
@@ -257,6 +258,26 @@ export async function listAllJobs(opts: {
     .limit(limit);
 }
 
+// Task #1100 — Antall import-jobber som er i status=failed innenfor de siste
+// `hours` timene. Drives av drift-konsoll-badgen på "store-import.process-
+// pending"-raden, slik at superadmin ser hvor mange feilede jobber som venter
+// på handling uten å åpne /admin/matrixcore/store-imports. Når en jobb
+// retries (failed → pending) eller cancelles (failed → cancelled) faller den
+// naturlig ut av denne tellingen — det fungerer som "kvittering" på varselet.
+export async function countRecentFailedJobs(hours = 24): Promise<number> {
+  const since = new Date(Date.now() - Math.max(1, hours) * 60 * 60 * 1000);
+  const rows = await db
+    .select({ id: storeImportJobs.id })
+    .from(storeImportJobs)
+    .where(
+      and(
+        eq(storeImportJobs.status, "failed"),
+        gte(storeImportJobs.updatedAt, since),
+      ),
+    );
+  return rows.length;
+}
+
 export async function cancelJob(id: string): Promise<StoreImportJob | undefined> {
   const [row] = await db.select().from(storeImportJobs).where(eq(storeImportJobs.id, id)).limit(1);
   if (!row) return undefined;
@@ -366,6 +387,21 @@ export async function processPendingImportJobs(): Promise<ProcessPendingResult> 
     if (fatal) {
       // Behold credentials — brukeren kan trykke "retry" manuelt etter
       // diagnose. Slettes når brukeren cancel-er eller jobben succeeds.
+      // Task #1100 — varsle superadmin (Resend e-post + drift-konsoll badge)
+      // når en jobb går fra running → failed. EntityKey inkluderer attempts
+      // slik at en re-fail etter retry gir et nytt varsel (ikke blokkert av
+      // dedup-vinduet).
+      try {
+        await dispatchAdHocAlert({
+          kind: "store_import_failed",
+          entityKey: `${job.id}:${job.attempts + 1}`,
+          title: `Butikk-import feilet (${job.platform})`,
+          message: `Front: ${job.frontId}\nKilde: ${job.sourceUrl}\nForsøk: ${job.attempts + 1}/${MAX_AUTOMATIC_RETRIES}\nFeilmelding: ${msg.slice(0, 500)}`,
+          link: "/admin/matrixcore/store-imports",
+        });
+      } catch (notifyErr) {
+        logger.warn(TAG, `Klarte ikke sende failed-varsel for ${job.id}: ${notifyErr instanceof Error ? notifyErr.message : String(notifyErr)}`);
+      }
     }
     return { scanned: 1, startedJobId: job.id, status: "failed", errorMessage: msg };
   }
