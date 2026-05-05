@@ -144,6 +144,21 @@ export default function EpostOutbox() {
   // retryCount=0, status=queued for opptil 200 rader). Brukes etter
   // Resend-utfall hvor mange rader har gitt opp samtidig.
   const onBulkRequeue = async () => {
+    // Task #1151 — Bekreftelses-dialog før bulk-requeue. Viser antall rader
+    // (basert på `total` fra communication-log-listen, capped til 200 som
+    // er bulk-endepunktets limit) slik at driften ikke uforvarende re-trigger
+    // hundrevis av e-poster ved et feilklikk eller bredt filter.
+    const willRequeue = Math.min(total, 200);
+    if (willRequeue === 0) {
+      setBulkResult("Ingen permanent-feilede rader å re-trigge.");
+      return;
+    }
+    const ok = window.confirm(
+      `Re-trigge ${willRequeue} permanent-feilet${willRequeue === 1 ? " rad" : "e rader"}?\n\n` +
+        `retryCount nullstilles til 0 og status settes til queued. ` +
+        `Outbox-flush-jobben plukker dem opp ved neste kjøring og forsøker å sende dem på nytt.`,
+    );
+    if (!ok) return;
     setBulkResult(null);
     const typed = typeFilter || undefined;
     const res = await bulkRequeue.mutateAsync({ channel: "email", type: typed, limit: 200 });
