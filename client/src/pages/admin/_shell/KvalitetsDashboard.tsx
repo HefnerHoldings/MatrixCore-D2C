@@ -10,6 +10,7 @@ import {
   CartesianGrid,
   Tooltip as RTooltip,
   Legend,
+  ReferenceLine,
 } from "recharts";
 import { NerveShell, KpiCard, Card, StatusPill, ACCENTS, innholdNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -35,6 +36,10 @@ interface QualityStats {
     autoRegenSuccess: number;
   };
   buckets?: { date: string; green: number; yellow: number; red: number }[];
+  // Task #664 — pipeline-versjon-bytter i samme vindu (UTC-dagsnøkkel
+  // matcher buckets[].date). Vises som vertikale ReferenceLine-er i
+  // tidsserien, med tooltip-summary på hover.
+  pipelineChanges?: { date: string; summary: string }[];
   widgets: {
     totalSuggestions: number;
     totalInjected: number;
@@ -309,6 +314,7 @@ export default function KvalitetsDashboard() {
 
   const buckets = stats?.buckets ?? [];
   const bucketsHaveData = buckets.some((b) => b.green + b.yellow + b.red > 0);
+  const pipelineChanges = stats?.pipelineChanges ?? [];
 
   const headerActions = (
     <div className="flex items-center gap-2">
@@ -465,6 +471,25 @@ export default function KvalitetsDashboard() {
             </div>
           </div>
         )}
+        {statsQ.isSuccess && bucketsHaveData && pipelineChanges.length > 0 && (
+          <ul
+            className="mb-3 flex flex-wrap gap-2"
+            data-testid="list-pipeline-changes"
+          >
+            {pipelineChanges.map((c) => (
+              <li
+                key={`pipeline-legend-${c.date}`}
+                className="text-[10.5px] text-violet-700 bg-violet-50 border border-violet-100 rounded-md px-2 py-1"
+                data-testid={`legend-pipeline-change-${c.date}`}
+                title={c.summary}
+              >
+                <span className="font-mono mr-1">⚙</span>
+                <span className="tabular-nums mr-1">{c.date}:</span>
+                <span className="text-violet-900">{c.summary}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {statsQ.isSuccess && bucketsHaveData && (
           <div className="h-64 w-full" data-testid="chart-novelty-timeseries">
             <ResponsiveContainer width="100%" height="100%">
@@ -494,6 +519,29 @@ export default function KvalitetsDashboard() {
                 <Bar dataKey="green" name="Unik" stackId="novelty" fill="#10b981" radius={[0, 0, 0, 0]} />
                 <Bar dataKey="yellow" name="Noe likhet" stackId="novelty" fill="#f59e0b" />
                 <Bar dataKey="red" name="Høy likhet" stackId="novelty" fill="#f43f5e" radius={[3, 3, 0, 0]} />
+                {/* Task #664 — vertikal markørlinje for hver dag pipelineSettings
+                    ble endret. ReferenceLine på en kategorisk X-akse plasseres
+                    direkte på datoens tick. Tooltip viser hvilken innstilling
+                    som endret seg. */}
+                {pipelineChanges.map((c) => (
+                  <ReferenceLine
+                    key={`pipeline-change-${c.date}`}
+                    x={c.date}
+                    stroke="#7c3aed"
+                    strokeDasharray="4 3"
+                    strokeWidth={1.5}
+                    ifOverflow="extendDomain"
+                    label={{
+                      value: "⚙",
+                      position: "top",
+                      fill: "#7c3aed",
+                      fontSize: 11,
+                    }}
+                    data-testid={`pipeline-change-line-${c.date}`}
+                  >
+                    <title>{`Pipeline-endring ${c.date}: ${c.summary}`}</title>
+                  </ReferenceLine>
+                ))}
               </BarChart>
             </ResponsiveContainer>
           </div>

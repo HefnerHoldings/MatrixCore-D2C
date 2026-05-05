@@ -16,7 +16,7 @@ import {
   type ArticleTemplate, type InsertArticleTemplate, articleTemplates,
   type ContentProposal, type InsertContentProposal, contentProposals,
   type TopicCluster, type InsertTopicCluster, topicClusters,
-  type PipelineSettings, pipelineSettings,
+  type PipelineSettings, pipelineSettings, pipelineSettingsChanges,
   articles,
   contentCosts,
   imageVariants,
@@ -727,6 +727,35 @@ export async function getPipelineSettings(): Promise<PipelineSettings | undefine
   return settings;
 }
 
+// Task #664 — felt vi anser som "pipeline-versjon"-relevante. Endringer
+// her logges i `pipelineSettingsChanges` slik at kvalitets-dashbordet kan
+// tegne en vertikal markørlinje på dagen endringen skjedde.
+const TRACKED_PIPELINE_FIELDS: ReadonlyArray<keyof PipelineSettings> = [
+  "promptNoveltyThreshold",
+  "articleNoveltyThreshold",
+  "noveltyRedAlertPct",
+  "autoRegenSuccessFloor",
+  "noveltyAlertCooldownHours",
+  "useVisualEngineV2",
+  "visualEngineV2Variants",
+  "visualEngineV2SimilarityThreshold",
+  "defaultTone",
+  "defaultLength",
+  "maxRevisionRounds",
+  "imagePreference",
+  "brandMentionLevel",
+  "contentPhase",
+  "styleGuide",
+];
+
+function formatPipelineValue(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "boolean") return value ? "på" : "av";
+  if (typeof value === "number") return String(value);
+  const s = String(value);
+  return s.length > 40 ? `${s.slice(0, 37)}…` : s;
+}
+
 export async function upsertPipelineSettings(settings: Partial<PipelineSettings>): Promise<PipelineSettings> {
   const existing = await getPipelineSettings();
   if (existing) {
@@ -734,6 +763,44 @@ export async function upsertPipelineSettings(settings: Partial<PipelineSettings>
       .set({ ...settings, updatedAt: new Date() })
       .where(eq(pipelineSettings.id, existing.id))
       .returning();
+
+    // Logg sporede felt-endringer som en pipeline-versjon-bytte. Vi
+    // sammenligner mot den gamle radens verdier og hopper over felt som
+    // er logisk uendret. En upsert som bare berører ikke-sporede felt
+    // (f.eks. `lastProposalGeneratedAt`) gir ingen historikk-rad.
+    const changedFields: Record<string, { from: unknown; to: unknown }> = {};
+    const summaries: string[] = [];
+    for (const field of TRACKED_PIPELINE_FIELDS) {
+      const fieldKey = String(field);
+      if (!(fieldKey in settings)) continue;
+      const next = (settings as Record<string, unknown>)[fieldKey];
+      const prev = (existing as Record<string, unknown>)[fieldKey];
+      if (prev === next) continue;
+      // Behandle null/undefined som likt for å unngå støy når UI sender
+      // eksplisitt null der gammel verdi var undefined.
+      if ((prev ?? null) === (next ?? null)) continue;
+      changedFields[fieldKey] = { from: prev ?? null, to: next ?? null };
+      summaries.push(`${fieldKey}: ${formatPipelineValue(prev)} → ${formatPipelineValue(next)}`);
+    }
+    if (summaries.length > 0) {
+      try {
+        await db.insert(pipelineSettingsChanges).values({
+          summary: summaries.join("; "),
+          changedFields,
+        });
+      } catch (error) {
+        // Historikk er rådgivende — vi blokkerer ikke selve lagringen av
+        // innstillingene hvis loggen feiler. Men vi MÅ logge feilen
+        // strukturert, ellers blir mistet historikk usynlig (ingen
+        // markørlinje vises i kvalitets-dashbordet og vi mister
+        // sporbarheten av hvorfor en novelty-regresjon skjedde).
+        // eslint-disable-next-line no-console
+        console.error("[pipelineSettings] failed to persist change history", {
+          error: error instanceof Error ? error.message : String(error),
+          summaries,
+        });
+      }
+    }
     return updated;
   }
   const [created] = await db.insert(pipelineSettings)
