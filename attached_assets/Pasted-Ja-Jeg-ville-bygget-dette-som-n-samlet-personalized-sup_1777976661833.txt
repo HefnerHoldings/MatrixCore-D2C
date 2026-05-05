@@ -1,0 +1,248 @@
+Ja. Jeg ville bygget dette som **én samlet “personalized supplement advisor”-funnel**, ikke seks separate små funnels.
+
+## Kjernestruktur
+
+**Ad → quiz → diagnose → anbefalt produkt → bundle/abonnement → e-post/SMS-retargeting**
+
+Poenget er å la kunden føle at produktet er valgt for dem, ikke at de blir solgt et tilfeldig kosttilskudd.
+
+---
+
+# 1. Segmentering
+
+## Betakaroten-linjen
+
+Domener:
+
+* royaltan.no
+* betakaroten.plus
+* betakaroten.pro
+
+**Hovedvinkel:** hud, sommer, glød, forberedelse.
+
+Unngå å love “brunere hud”, “beskytter mot sol”, “erstatter solkrem”. Det er risikabelt. Bruk heller lovlige/tryggere vinkler rundt vitamin A/betakaroten og normal hud, siden betakaroten er forløper til vitamin A, og vitamin A-relaterte claims finnes i EU-systemet. EU-registeret er referansekilden for godkjente helsepåstander, og Norge følger harmonisert EU-regelverk for kosttilskudd. ([Food Safety][1])
+
+### Quiz-hook
+
+**“Er huden din klar for sommeren?”**
+
+Spørsmål:
+
+1. Når starter du vanligvis med sol-/sommerforberedelser?
+2. Blir huden din lett tørr eller gusten?
+3. Ønsker du mest glød, hudstøtte eller helhetlig skjønnhetsrutine?
+4. Bruker du solkrem daglig om sommeren?
+5. Vil du ha enkel daglig kapsel eller komplett rutine?
+
+### Diagnose-output
+
+“Basert på svarene dine passer du best til Royal Tan / Betakaroten Plus / Betakaroten Pro.”
+
+---
+
+# 2. Multivitamin-linjen
+
+Domener:
+
+* alphaman.no
+* multivitamin.men
+* multivitamin.plus
+
+**Hovedvinkel:** energi, overskudd, mannlig hverdag, normal testosteron, immunforsvar, fokus.
+
+Her er **AlphaMan** premium/masculine angle.
+**Multivitamin.men** er søkeord-/SEO-domene.
+**Multivitamin.plus** er bredere unisex/familie/helhet.
+
+For menn er sink gull, fordi EU-registeret har godkjent claim: “Zinc contributes to the maintenance of normal testosterone levels in the blood”, gitt at produktet oppfyller vilkårene. ([European Commission][2])
+
+### Quiz-hook
+
+**“Mangler kroppen din det den trenger i hverdagen?”**
+
+Spørsmål:
+
+1. Hva vil du helst forbedre: energi, immunforsvar, hud/hår, treningsrutine, generell balanse?
+2. Hvor ofte føler du deg sliten?
+3. Trener du?
+4. Spiser du variert?
+5. Er du mann/kvinne/annet?
+6. Vil du ha standard multivitamin eller premium formula?
+
+### Diagnose-output
+
+“Du matcher best med AlphaMan / Multivitamin Men / Multivitamin Plus.”
+
+---
+
+# 3. Produktarkitektur
+
+Jeg ville strukturert det slik:
+
+| Produkt           | Rolle i funnel            | Posisjonering                              |
+| ----------------- | ------------------------- | ------------------------------------------ |
+| Royal Tan         | Hero produkt              | Premium betakaroten / sommerglød           |
+| Betakaroten Plus  | SEO + prisvennlig inngang | Enkel daglig betakaroten                   |
+| Betakaroten Pro   | Sterkere/premium variant  | For de som vil ha mer komplett formula     |
+| AlphaMan          | Hero produkt for menn     | Premium mannsformula                       |
+| Multivitamin Men  | Søkeordprodukt            | Daglig multivitamin for menn               |
+| Multivitamin Plus | Bred base                 | Komplett multivitamin for flere målgrupper |
+
+---
+
+# 4. Funnel-flow
+
+## Steg 1: Ads
+
+### Betakaroten ads
+
+Hooker:
+
+* “Starter du for sent med sommerforberedelsene?”
+* “Finn riktig betakaroten-rutine for huden din”
+* “Ta 30 sekunders hud- og sommerquiz”
+
+### Multivitamin ads
+
+Hooker:
+
+* “Trøtt, travel og lite struktur på kostholdet?”
+* “Finn multivitaminet som passer hverdagen din”
+* “30 sekunders vitaminquiz for menn”
+
+Ikke kjør for harde sykdoms-/mangelpåstander. Mattilsynet og EU-reglene krever at helsepåstander er godkjente og ikke villedende. ([Food Safety][3])
+
+---
+
+## Steg 2: Quiz
+
+Quiz må ikke føles som skjema. Den må føles som en test.
+
+Tittel:
+**“Finn kosttilskuddet som passer deg best”**
+
+Undertekst:
+“Svar på noen raske spørsmål og få anbefalt riktig produkt basert på mål, rutine og behov.”
+
+---
+
+## Steg 3: Resultatside
+
+Resultatsiden skal ha tre deler:
+
+1. **Din profil**
+
+   * “Sommerglød”
+   * “Travel mann”
+   * “Lav rutine”
+   * “Aktiv livsstil”
+
+2. **Anbefalt produkt**
+
+   * bilde
+   * 3 grunner
+   * trygg claim-basert tekst
+
+3. **Tilbud**
+
+   * 1 stk
+   * 3-pack
+   * abonnement
+
+---
+
+# 5. Abonnement
+
+Her må dere være ryddige. Forbrukertilsynet sier at abonnement må opplyses tydelig og ikke skjules bak “les mer”; ordet “abonnement” bør brukes klart. ([Forbrukertilsynet][4])
+
+Jeg ville hatt:
+
+**Beste valg: Abonnement**
+
+* Leveres hver 30. dag
+* Spar 15–20 %
+* Kan stoppes når som helst
+* Tydelig “Dette er et abonnement”
+
+Ikke gjem det. Det skaper bare klager, chargebacks og annonseproblemer.
+
+---
+
+# 6. Skalering
+
+## Først: én masterfunnel
+
+Lag én quizmotor:
+
+**/quiz**
+
+Der trafikken rutes etter ad angle:
+
+* sommer/hud → betakaroten-resultater
+* menn/energi → AlphaMan/multivitamin
+* generell helse → multivitamin.plus
+
+## Så: egne landingssider
+
+* royaltan.no/sommerquiz
+* betakaroten.plus/quiz
+* betakaroten.pro/quiz
+* alphaman.no/test
+* multivitamin.men/quiz
+* multivitamin.plus/quiz
+
+Samme backend, ulik tekst/design.
+
+---
+
+# 7. Retargeting
+
+## Ikke kjøpt etter quiz
+
+E-post/SMS:
+
+1. “Her er anbefalingen din”
+2. “Hvorfor dette produktet passer profilen din”
+3. “Slik bygger du en enkel 30-dagers rutine”
+4. “Siste sjanse på quiz-tilbudet”
+
+## Kjøpt
+
+1. Dag 0: slik bruker du produktet
+2. Dag 7: bygg rutinen
+3. Dag 21: snart tom?
+4. Dag 25: abonnement/3-pack upsell
+
+---
+
+# 8. Det jeg ville bygget først
+
+MVP:
+
+1. Én quiz
+2. Seks resultatsider
+3. Klaviyo/Mailchimp-flow
+4. Meta pixel + server-side tracking
+5. 10 ad creatives per kategori
+6. Abonnement + 3-pack som hovedtilbud
+
+---
+
+# Brutal vurdering
+
+Dette kan fungere bra, men bare hvis dere ikke prøver å selge “kosttilskudd”.
+
+Dere må selge:
+
+* **sommerforberedelse** for betakaroten
+* **daglig rutine for menn** for AlphaMan
+* **enkel helsebase** for multivitamin
+
+Funnelen skal få kunden til å tenke:
+
+> “Dette er ikke et tilfeldig produkt. Dette er riktig produkt for meg.”
+
+[1]: https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/eu-register-health-claims_en?utm_source=chatgpt.com "EU register of health claims - Food Safety - European Commission"
+[2]: https://ec.europa.eu/food/food-feed-portal/screen/health-claims/eu-register/details/POL-HC-6543?utm_source=chatgpt.com "Food and Feed Information Portal Database | FIP"
+[3]: https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims_en?utm_source=chatgpt.com "Nutrition and Health Claims - Food Safety - European Commission"
+[4]: https://www.forbrukertilsynet.no/forbrukertilsynet-og-mattilsynet-veileder-kosttilskuddsbransjen?utm_source=chatgpt.com "Forbrukertilsynet og Mattilsynet veileder kosttilskuddsbransjen"

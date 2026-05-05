@@ -44,7 +44,7 @@ export interface TrafficClassification {
   platform?: string;
 }
 
-function extractDomain(url: string): string {
+export function extractDomain(url: string): string {
   try {
     const hostname = new URL(url).hostname.toLowerCase();
     return hostname.replace(/^www\./, '');
@@ -57,7 +57,7 @@ function matchesDomainList(domain: string, list: string[]): boolean {
   return list.some(d => domain === d || domain.endsWith('.' + d));
 }
 
-function identifyAIPlatform(domain: string): string | undefined {
+export function identifyAIPlatform(domain: string): string | undefined {
   if (domain.includes('chatgpt') || domain.includes('openai')) return 'ChatGPT';
   if (domain.includes('perplexity')) return 'Perplexity';
   if (domain.includes('claude') || domain.includes('anthropic')) return 'Claude';

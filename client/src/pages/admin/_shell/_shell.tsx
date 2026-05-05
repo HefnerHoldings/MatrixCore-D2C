@@ -312,6 +312,11 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "plass",    label: "Markedsplassen",         icon: <span>⌂</span>, active: isActive("plass"), dot: isActive("plass") },
         { id: "attr",     label: "Attribusjon",            icon: <span>≡</span>, active: isActive("attr") },
+        // Task #1160 — SEO & LLM trafikk-til-konvertering. Bor i samme
+        // OVERSIKT-seksjon som Attribusjon siden begge svarer på
+        // "hvilken kanal driver salg?" — denne fokuserer på SEO-artikler
+        // og AI-plattformer, attribusjons-siden på utm/kampanje-kilder.
+        { id: "trafikk-konvertering", label: "SEO & LLM-konvertering", icon: <span>◉</span>, active: isActive("trafikk-konvertering") },
         { id: "rapport",  label: "Rapporter",              icon: <span>▤</span>, active: isActive("rapport") },
       ],
     },

@@ -13,6 +13,45 @@ import type { CommunicationLog } from "@shared/schema";
 
 const TAG = "CommunicationLog";
 
+// Task #1152 — Hjelpere for å skrive audit-log på admin-utløste requeue-er.
+// Bruker samme stil som `admin-storefront-deploy.ts`: best-effort skriving
+// (fanger feil) slik at audit aldri blokkerer selve operasjonen.
+function adminUserLabel(req: { user?: unknown }): string {
+  const u = req.user as { id?: string; username?: string; email?: string } | undefined;
+  return u?.username ?? u?.email ?? u?.id ?? "ukjent-admin";
+}
+
+function clientIp(req: { ip?: string; headers: Record<string, unknown> }): string | null {
+  const fwd = req.headers["x-forwarded-for"];
+  if (typeof fwd === "string" && fwd.length > 0) return fwd.split(",")[0]!.trim();
+  return req.ip ?? null;
+}
+
+async function writeRequeueAudit(
+  req: { user?: unknown; ip?: string; headers: Record<string, unknown> },
+  opts: {
+    action: "communication_log.requeue" | "communication_log.bulk_requeue";
+    entityId: string;
+    details: Record<string, unknown>;
+  },
+): Promise<void> {
+  try {
+    await storage.createAuditLog({
+      adminUser: adminUserLabel(req),
+      action: opts.action,
+      entityType: "communication_log",
+      entityId: opts.entityId,
+      details: opts.details,
+      ipAddress: clientIp(req),
+    });
+  } catch (err) {
+    logger.warn(TAG, "audit log write failed", {
+      action: opts.action,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 interface ResendCreds { apiKey: string; fromEmail: string }
 let cachedCreds: ResendCreds | null = null;
 
@@ -259,6 +298,16 @@ export function registerCommunicationLogRoutes(app: Express) {
       return;
     }
     logger.info(TAG, "manual requeue of final-failed row", { id: updated.id, type: updated.type });
+    await writeRequeueAudit(req, {
+      action: "communication_log.requeue",
+      entityId: updated.id,
+      details: {
+        type: updated.type,
+        channel: updated.channel,
+        recipientAddress: updated.recipientAddress,
+        previousRetryCount: log.retryCount ?? 0,
+      },
+    });
     res.json({ ok: true, status: updated.status, retryCount: updated.retryCount });
   }));
 
@@ -285,6 +334,16 @@ export function registerCommunicationLogRoutes(app: Express) {
       limit,
     });
     logger.info(TAG, "bulk requeue of final-failed rows", { ...result, channel: channel ?? "email", type, limit });
+    await writeRequeueAudit(req, {
+      action: "communication_log.bulk_requeue",
+      entityId: `bulk:${channel ?? "email"}:${type ?? "all"}`,
+      details: {
+        updated: result.updated,
+        channel: channel ?? "email",
+        type: type ?? null,
+        limit,
+      },
+    });
     res.json({ ok: true, updated: result.updated, limit });
   }));
 

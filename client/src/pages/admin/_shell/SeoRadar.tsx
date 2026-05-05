@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import { useAdminNavSelect } from "../navBridge";
 import { useTrackedKeywords, useAiVisibility, useGscTopPages, formatRelative } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
@@ -19,6 +20,7 @@ function trendTone(delta: number | null | undefined): "up" | "down" | "neutral" 
 
 export default function SeoRadar() {
   const onNavSelect = useNerveNavSelect();
+  const navAdmin = useAdminNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const kwQ = useTrackedKeywords();
   const aiQ = useAiVisibility();
@@ -113,6 +115,13 @@ export default function SeoRadar() {
       accent={accent}
       headerActions={
         <>
+          <button
+            onClick={() => navAdmin("trafikk-konvertering", "marked")}
+            className="text-sm border border-violet-200 text-violet-700 rounded-md px-3 py-1.5 hover:bg-violet-50"
+            data-testid="link-til-trafikk-konvertering"
+          >
+            ◉ Hvilke keywords konverterer? →
+          </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-seo">↧ Eksporter rapport</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-keyword-research">⌕ Søkeords-analyse</button>
         </>
