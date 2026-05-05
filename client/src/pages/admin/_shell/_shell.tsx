@@ -5,15 +5,18 @@ import FrontProvisioningWizard from "./FrontProvisioningWizard";
 import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
 import {
   useSidebarCounts,
-  useGlobalSearch,
+  useGlobalSearchV2,
   useBadgeCounts,
   useActionItems,
   useAdminUserPrefs,
   toggleFavoriteRoute,
   type SidebarHubKey,
-  type GlobalSearchCustomer,
-  type GlobalSearchOrder,
-  type GlobalSearchArticle,
+  type GlobalSearchCustomerHit,
+  type GlobalSearchOrderHit,
+  type GlobalSearchArticleHit,
+  type GlobalSearchProduct,
+  type GlobalSearchSubscription,
+  type GlobalSearchSignal,
 } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
@@ -789,7 +792,7 @@ export type PaletteItem = {
   sub?: string;
   shortcut?: string;
   hub?: HubKey;
-  kind: "page" | "action" | "customer" | "order" | "article";
+  kind: "page" | "action" | "customer" | "order" | "article" | "product" | "subscription" | "signal";
   customerId?: string;
   /**
    * Task #802 — direkte URL for dynamiske treff (kunde-/ordre-/artikkel-rader
@@ -1206,7 +1209,7 @@ export function NerveShell({
 
   // Live globalt søk når paletten er åpen og brukeren har skrevet ≥2 tegn.
   // Hooken er selv enabled-gated på denne grensen, så vi unngår tomme kall.
-  const paletteSearch = useGlobalSearch(paletteOpen ? paletteDebounced : "");
+  const paletteSearch = useGlobalSearchV2(paletteOpen ? paletteDebounced : "");
   const paletteSearchHits = paletteSearch.data;
   // Klamp markert rad til 0 når søk-resultatene endrer seg slik at ↑↓
   // ikke står på en rad som ble fjernet av en nyere respons.
@@ -1214,24 +1217,24 @@ export function NerveShell({
     setPaletteIdx(0);
   }, [paletteDebounced, paletteSearchHits]);
 
-  const customerNameFor = (c: GlobalSearchCustomer): string => {
+  const customerNameFor = (c: GlobalSearchCustomerHit): string => {
     const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim();
     return name || c.email || c.phone || "Ukjent kunde";
   };
-  const orderNameFor = (o: GlobalSearchOrder): string => {
+  const orderNameFor = (o: GlobalSearchOrderHit): string => {
     const name = `${o.firstName ?? ""} ${o.lastName ?? ""}`.trim();
     return name || o.email || o.phone || "Ukjent kunde";
   };
   const fmtNok = (n: number): string => `kr ${Math.round(n).toLocaleString("nb-NO")}`;
 
-  const customerToPaletteItem = (c: GlobalSearchCustomer): PaletteItem => ({
+  const customerToPaletteItem = (c: GlobalSearchCustomerHit): PaletteItem => ({
     id: `cust-${c.id}`,
     label: customerNameFor(c),
     sub: `${c.totalOrders} ordre · ${fmtNok(c.totalRevenue || 0)}${c.rfmSegment ? ` · ${c.rfmSegment}` : ""}`,
     kind: "customer",
     customerId: c.id,
   });
-  const orderToPaletteItem = (o: GlobalSearchOrder): PaletteItem => {
+  const orderToPaletteItem = (o: GlobalSearchOrderHit): PaletteItem => {
     const ordreNr = o.wooOrderId ? `#${o.wooOrderId}` : `#${o.id.slice(0, 6)}`;
     return {
       id: `ord-${o.id}`,
@@ -1242,13 +1245,40 @@ export function NerveShell({
       href: `/admin/nettbutikk/ordre?focus=${encodeURIComponent(o.id)}`,
     };
   };
-  const articleToPaletteItem = (a: GlobalSearchArticle): PaletteItem => ({
+  const articleToPaletteItem = (a: GlobalSearchArticleHit): PaletteItem => ({
     id: `art-${a.id}`,
     label: a.title || a.slug,
-    sub: `Artikkel · ${a.status}${a.publishedAt ? " · publisert" : ""}${a.category ? ` · ${a.category}` : ""}`,
+    sub: `Artikkel · ${a.status}${a.publishedAt ? " · publisert" : ""}`,
     kind: "article",
     hub: "innhold",
     href: `/admin/artikkel/${a.id}`,
+  });
+  const productToPaletteItem = (p: GlobalSearchProduct): PaletteItem => ({
+    id: `prod-${p.id}`,
+    label: p.name,
+    sub: `Produkt · ${p.slug} · ${p.status}`,
+    kind: "product",
+    hub: "nettbutikk",
+    href: `/admin/nettbutikk/prod?focus=${encodeURIComponent(p.id)}`,
+  });
+  const subscriptionToPaletteItem = (s: GlobalSearchSubscription): PaletteItem => {
+    const id = s.wooSubscriptionId ? `#${s.wooSubscriptionId}` : `#${s.id.slice(0, 6)}`;
+    return {
+      id: `sub-${s.id}`,
+      label: `Abonnement ${id}`,
+      sub: `${s.phone ?? "uten tlf"} · ${s.status}${s.recurringAmount ? ` · ${fmtNok(s.recurringAmount)}` : ""}`,
+      kind: "subscription",
+      hub: "nettbutikk",
+      href: `/admin/nettbutikk/abo?focus=${encodeURIComponent(s.id)}`,
+    };
+  };
+  const signalToPaletteItem = (s: GlobalSearchSignal): PaletteItem => ({
+    id: `sig-${s.id}`,
+    label: s.title,
+    sub: `Smart-inbox · ${s.severity} — ${s.body.slice(0, 80)}`,
+    kind: "signal",
+    hub: "nettbutikk",
+    href: `/admin/nettbutikk/smart-inboks?focus=${encodeURIComponent(s.id)}`,
   });
 
   // Task #1111 — Brukerens favoritter og siste besøkte ruter for tom-søk-
@@ -1273,11 +1303,23 @@ export function NerveShell({
       const customers = paletteSearchHits?.customers ?? [];
       const orders = paletteSearchHits?.orders ?? [];
       const articles = paletteSearchHits?.articles ?? [];
+      const products = paletteSearchHits?.products ?? [];
+      const subscriptions = paletteSearchHits?.subscriptions ?? [];
+      const signals = paletteSearchHits?.signals ?? [];
       customers.slice(0, 5).forEach((c) =>
         out.push({ groupLabel: "Kunder", item: customerToPaletteItem(c) }),
       );
       orders.slice(0, 5).forEach((o) =>
         out.push({ groupLabel: "Ordrer", item: orderToPaletteItem(o) }),
+      );
+      products.slice(0, 5).forEach((p) =>
+        out.push({ groupLabel: "Produkter", item: productToPaletteItem(p) }),
+      );
+      subscriptions.slice(0, 5).forEach((s) =>
+        out.push({ groupLabel: "Abonnement", item: subscriptionToPaletteItem(s) }),
+      );
+      signals.slice(0, 5).forEach((s) =>
+        out.push({ groupLabel: "Smart-inbox", item: signalToPaletteItem(s) }),
       );
       articles.slice(0, 5).forEach((a) =>
         out.push({ groupLabel: "Artikler", item: articleToPaletteItem(a) }),
