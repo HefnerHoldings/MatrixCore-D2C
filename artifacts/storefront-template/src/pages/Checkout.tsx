@@ -7,6 +7,7 @@ import {
   type FrontCapabilities,
 } from "@matrixcore/storefront-sdk";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { formatRelativeFetched } from "@/components/LocalePicker";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
@@ -89,8 +90,26 @@ export default function Checkout() {
     supportedCurrencies,
     setCurrency,
     formatPrice,
+    ratesFetchedAt,
     t,
   } = useI18n();
+  // Task #940 — vis "Kurs sist oppdatert"-merket også i kurv-blokken og
+  // i totals-summary, samme trust-signal som currency-velgeren bruker.
+  // Skjul når vi viser base-valutaen eller fronten kjører manuell rateMode
+  // (ratesFetchedAt = null), slik at det ikke flikker for NOK-kunder.
+  const showRatesFreshness =
+    !!ratesFetchedAt &&
+    displayCurrency !== baseCurrency &&
+    supportedCurrencies.length > 1;
+  const ratesFetchedRelative = ratesFetchedAt
+    ? formatRelativeFetched(ratesFetchedAt)
+    : "";
+  const ratesFetchedAbsolute = ratesFetchedAt
+    ? new Date(ratesFetchedAt).toLocaleString("nb-NO")
+    : "";
+  const ratesFreshnessTitle = showRatesFreshness
+    ? `Kursen ble sist oppdatert ${ratesFetchedRelative} (${ratesFetchedAbsolute})`
+    : undefined;
   const fmt = (minor: number, fromCurrency = "NOK") => formatPrice(minor, fromCurrency);
   // Pre-applied kode fra Quiz-trakten — ligger i sessionStorage og
   // skal automatisk fylle ut feltet og forsøke å validere én gang
@@ -511,6 +530,16 @@ export default function Checkout() {
           <p>
             <strong data-testid="text-cart-total">{t("checkout.cart_sum")}: {fmt(cart.totalMinor)}</strong>
           </p>
+          {showRatesFreshness && (
+            <p
+              data-testid="text-cart-rates-fetched-at"
+              title={ratesFreshnessTitle}
+              aria-label={ratesFreshnessTitle}
+              style={{ margin: "0.25rem 0 0", fontSize: "0.8em", color: "#666" }}
+            >
+              Kurs sist oppdatert {ratesFetchedRelative}
+            </p>
+          )}
         </div>
       ) : (
         <p data-testid="text-cart-empty"><em>{t("checkout.cart_empty")}</em></p>
@@ -676,6 +705,16 @@ export default function Checkout() {
             <dt>{t("checkout.totals_total")}</dt>
             <dd data-testid="text-total-net">{fmt(totalAfterOre)}</dd>
           </div>
+          {showRatesFreshness && (
+            <div
+              data-testid="text-totals-rates-fetched-at"
+              title={ratesFreshnessTitle}
+              aria-label={ratesFreshnessTitle}
+              style={{ marginTop: "0.4rem", fontSize: "0.8em", color: "#666", textAlign: "right" }}
+            >
+              Kurs sist oppdatert {ratesFetchedRelative}
+            </div>
+          )}
         </dl>
       )}
       </DesignSlot>
