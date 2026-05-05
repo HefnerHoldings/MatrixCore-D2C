@@ -52,6 +52,11 @@ export const SYSTEM_SETTING_KEYS = {
   // updatedBy }. `buildSystemPrompt` i server/kaptein-context.ts smelter
   // disse inn i den hardkodede malen før forespørsler sendes til OpenAI.
   KAPTEIN_VOICE_OVERRIDE: "kaptein_voice_override",
+  // Task #625 — Versjons-historikk for KAPTEIN_VOICE_OVERRIDE. Lagres som
+  // JSONB-array med inntil 10 entries, slik at admin kan rulle tilbake til
+  // tidligere fungerende AI-stemme-konfig hvis et eksperiment forringer
+  // chat-kvaliteten. Hver entry: { id, value, updatedAt, updatedBy }.
+  KAPTEIN_VOICE_OVERRIDE_HISTORY: "kaptein_voice_override_history",
   // Task #575 — Storefront deployment-konfig. Lar drift bytte hvilken admin-URL
   // (og front-slug + dist-dir) Royal-Tan-fronten "tror" den prater med, fra
   // admin-UI-en uten å SSH-e inn i deployment-targetet. Storefront-prosessen
