@@ -4,7 +4,8 @@ import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
 import { db } from "../db";
 import { eq, and, sql } from "drizzle-orm";
-import { productEconomics, customers, orderItems, products } from "@shared/schema";
+import { productEconomics, customers, orderItems, products, users } from "@shared/schema";
+import { inArray } from "drizzle-orm";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { logger } from "../logger";
 import { sendVideoApprovedEmail } from "../email";
@@ -228,7 +229,28 @@ export function registerReviewRoutes(app: Express) {
         options.missingProductLink = true;
       }
       const reviews = await storage.getProductReviews(options);
-      res.json(reviews);
+      // Task #1067 — Berik hver anmeldelse med visningsnavn på admin
+      // som lenket den til et produkt (eller bekreftet "ingen
+      // tilknytning"). UI bruker dette til "Lenket av X den Y".
+      // Vi henter bare de unike user-id-ene som faktisk forekommer.
+      const reviewerIds = Array.from(
+        new Set(reviews.map((r) => r.productLinkReviewedBy).filter((v): v is string => !!v)),
+      );
+      let displayNameById = new Map<string, string>();
+      if (reviewerIds.length > 0) {
+        const rows = await db
+          .select({ id: users.id, email: users.email, displayName: users.displayName })
+          .from(users)
+          .where(inArray(users.id, reviewerIds));
+        displayNameById = new Map(rows.map((u) => [u.id, u.displayName || u.email]));
+      }
+      const enriched = reviews.map((r) => ({
+        ...r,
+        productLinkReviewedByName: r.productLinkReviewedBy
+          ? displayNameById.get(r.productLinkReviewedBy) ?? null
+          : null,
+      }));
+      res.json(enriched);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke hente anmeldelser", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
@@ -299,7 +321,15 @@ export function registerReviewRoutes(app: Express) {
       // Hent gammel slug før oppdatering så vi kan invalidere
       // rating-cachen for begge produktene (Task #1052-cache).
       const before = await storage.getProductReviewById(req.params.id);
-      const updated = await storage.linkReviewProduct(req.params.id, productSlug);
+      // Task #1067 — Audit-trail krever konkret aktør. `requireAdmin`
+      // setter normalt `session.userId`, men dev-auto-login kan i
+      // teorien feile uten å nekte requesten — vi avviser i så fall
+      // for å unngå "ukjent moderator"-rader i historikken.
+      const actorId = req.session.userId;
+      if (!actorId) {
+        return res.status(401).json({ error: "Mangler aktiv admin-session for audit-logg" });
+      }
+      const updated = await storage.linkReviewProduct(req.params.id, productSlug, actorId);
       if (!updated) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }

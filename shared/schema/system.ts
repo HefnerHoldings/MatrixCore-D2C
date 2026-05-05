@@ -112,6 +112,14 @@ export const productReviews = pgTable("product_reviews", {
   // automatisk) regnes også raden som vurdert, så filteret bare
   // surfacer rader som faktisk trenger handling.
   productLinkReviewed: boolean("product_link_reviewed").default(false).notNull(),
+  // Task #1067 — Liten audit-trail på manuell produkt-tilknytning. Når
+  // en moderator setter eller fjerner `productSlug` via admin-UI lagrer
+  // vi hvem (admin user id) og når. Brukes både for å vise "Lenket av X
+  // den Y" i Reviews-fanen og for å kunne grave i moderatorbeslutninger
+  // ved trust-/rating-disputter. Begge er nullable: eldre rader og
+  // automatisk satte slugs (Task #1050-backfill) har ingen aktør.
+  productLinkReviewedBy: varchar("product_link_reviewed_by"),
+  productLinkReviewedAt: timestamp("product_link_reviewed_at"),
   customerEmail: text("customer_email").notNull(),
   customerName: text("customer_name").notNull(),
   rating: integer("rating").notNull(),
@@ -149,10 +157,34 @@ export const insertProductReviewSchema = createInsertSchema(productReviews).omit
   rewardSent: true,
   rewardSentAt: true,
   productLinkReviewed: true,
+  productLinkReviewedBy: true,
+  productLinkReviewedAt: true,
 });
 
 export type InsertProductReview = z.infer<typeof insertProductReviewSchema>;
 export type ProductReview = typeof productReviews.$inferSelect;
+
+// Task #1067 — Per-handling audit-tabell for manuell produkt-tilknytning.
+// Mens kolonnene `productLinkReviewedBy/At` på `productReviews` viser
+// *siste* moderator-handling, gir denne tabellen full historikk
+// (forrige/ny slug per kall) slik at trust-/rating-disputter kan
+// rekonstrueres. Holdes adskilt fra `auditLogs` for å slippe
+// JSON-graving og for å kunne indeksere på review-id direkte.
+export const productReviewLinkAudits = pgTable("product_review_link_audits", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  reviewId: varchar("review_id").notNull(),
+  actorId: varchar("actor_id").notNull(),
+  previousSlug: text("previous_slug"),
+  newSlug: text("new_slug"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_review_link_audits_review_idx").on(table.reviewId),
+  index("product_review_link_audits_actor_idx").on(table.actorId),
+  index("product_review_link_audits_created_at_idx").on(table.createdAt),
+]);
+
+export type ProductReviewLinkAudit = typeof productReviewLinkAudits.$inferSelect;
+export type InsertProductReviewLinkAudit = typeof productReviewLinkAudits.$inferInsert;
 
 export const videoReviews = pgTable("video_reviews", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

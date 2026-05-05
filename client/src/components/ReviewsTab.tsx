@@ -31,6 +31,12 @@ interface ProductReview {
   orderId: string | null;
   productSlug: string | null;
   productLinkReviewed: boolean;
+  // Task #1067 — Audit-info for manuell produkt-tilknytning. Backend
+  // beriker GET /api/admin/reviews med visningsnavn på admin-en, så
+  // UI slipper å gjøre et ekstra oppslag.
+  productLinkReviewedBy: string | null;
+  productLinkReviewedAt: string | null;
+  productLinkReviewedByName: string | null;
   customerEmail: string;
   customerName: string;
   rating: number;
@@ -612,6 +618,20 @@ export function ReviewsTab() {
                         </span>
                       )}
                     </div>
+                    {/* Task #1067 — Liten audit-linje under badgen for
+                        anmeldelser som er manuelt vurdert (lenket eller
+                        bekreftet uten tilknytning). Vises kun når vi
+                        har en aktør, så automatiske backfills/eldre
+                        rader ikke får misvisende "Lenket av —". */}
+                    {review.productLinkReviewed && review.productLinkReviewedAt && (
+                      <div
+                        className="text-xs text-stone-500 mb-2"
+                        data-testid={`text-product-link-audit-${review.id}`}
+                      >
+                        Lenket av {review.productLinkReviewedByName ?? "ukjent"} den{" "}
+                        {formatDate(review.productLinkReviewedAt)}
+                      </div>
+                    )}
                     <h4 className="font-medium text-[#1C1C1C] mb-1">{review.title}</h4>
                     <p className="text-stone-600 text-sm mb-3">{review.content}</p>
 
