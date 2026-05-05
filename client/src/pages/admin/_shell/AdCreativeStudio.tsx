@@ -1,8 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useLocation, useSearch } from "wouter";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { AdVariantDetaljDrawerOverlay, AdVariantRecord } from "./AdVariantDetaljDrawer";
 import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
 import { useOverlayParam } from "./useOverlayParam";
+import { apiRequest } from "@/lib/admin-utils";
 import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, useCreativeProjects, type AdVariant, type AdCampaign, type AdCreative } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
@@ -55,9 +58,43 @@ export default function AdCreativeStudio() {
     return m;
   }, [creatives.data]);
 
+  // Task #1049 — Når studio åpnes med ?dna=null filtrerer vi variantene til
+  // kun de som mangler creative_dna-kobling. Wouter v3 sin useLocation()
+  // returnerer kun pathname, så vi bruker useSearch() for query-stringen.
+  const [location, setLocation] = useLocation();
+  const search = useSearch();
+  const dnaFilter = useMemo(() => {
+    return new URLSearchParams(search).get("dna");
+  }, [search]);
+
+  // mode=ids returnerer komplett liste over uncovered variantId-er (ingen
+  // limit), slik at filteret i studio dekker hele datasettet.
+  const uncovered = useQuery<{ variantIds: string[]; count: number }>({
+    queryKey: ["/api/creative-intelligence/uncovered-variants", "studio-filter"],
+    queryFn: () =>
+      apiRequest<{ variantIds: string[]; count: number }>(
+        "/api/creative-intelligence/uncovered-variants?mode=ids",
+      ),
+    enabled: dnaFilter === "null",
+  });
+
+  const uncoveredSet = useMemo(() => {
+    if (dnaFilter !== "null" || !uncovered.data) return null;
+    return new Set(uncovered.data.variantIds);
+  }, [dnaFilter, uncovered.data]);
+
   const sorted = useMemo(() => {
-    return [...(variants.data ?? [])].sort((a, b) => (b.roas ?? 0) - (a.roas ?? 0));
-  }, [variants.data]);
+    const base = [...(variants.data ?? [])].sort((a, b) => (b.roas ?? 0) - (a.roas ?? 0));
+    if (uncoveredSet) return base.filter((v) => uncoveredSet.has(v.id));
+    return base;
+  }, [variants.data, uncoveredSet]);
+
+  const clearDnaFilter = useCallback(() => {
+    const params = new URLSearchParams(search);
+    params.delete("dna");
+    const remaining = params.toString();
+    setLocation(location + (remaining ? `?${remaining}` : ""));
+  }, [location, search, setLocation]);
 
   const buildVariant = useCallback((v: AdVariant, idx: number): AdVariantRecord => {
     const cre = creativeById.get(v.creativeId);
@@ -130,6 +167,27 @@ export default function AdCreativeStudio() {
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Ad-creative-studio</div>
+        {dnaFilter === "null" && (
+          <div
+            className="mt-2 inline-flex items-center gap-2 px-2.5 py-1 border border-amber-200 bg-amber-50 text-amber-800 text-[11px]"
+            data-testid="banner-dna-filter"
+          >
+            <span>
+              Filter aktivt: viser{" "}
+              <span className="font-semibold" data-testid="text-dna-filter-count">
+                {uncovered.isLoading ? "…" : sorted.length}
+              </span>{" "}
+              varianter uten DNA-kobling
+            </span>
+            <button
+              onClick={clearDnaFilter}
+              className="underline hover:no-underline"
+              data-testid="btn-clear-dna-filter"
+            >
+              Fjern filter
+            </button>
+          </div>
+        )}
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-studio-summary">
           {isLoading && "Laster varianter …"}
           {isError && "Kunne ikke hente kreative-data."}

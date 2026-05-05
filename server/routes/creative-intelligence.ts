@@ -324,6 +324,73 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
     }
   });
 
+  // Task #1049 — Vis annonser uten DNA-kobling slik at admin kan fikse hull.
+  //
+  // Returnerer antall ad_creative_variants som IKKE har en tilhørende
+  // creative_dna-rad, en sample-liste (id+headline) og en deep-link inn i
+  // ad creative-studio som forhåndsfiltrerer på dna=null.
+  app.get("/api/creative-intelligence/uncovered-variants", requireAdmin, async (req, res) => {
+    try {
+      const sampleLimit = Math.min(Math.max(parseInt(req.query.limit as string) || 20, 1), 100);
+      // mode=ids: returnér komplette variantId-er for studio-filter
+      // (uten å hente fulle rader). Default-mode returnerer sample for UI.
+      const idsOnly = req.query.mode === "ids";
+
+      const countRow = (await db.execute(sql`
+        SELECT COUNT(*)::int AS count
+        FROM ad_creative_variants v
+        WHERE NOT EXISTS (
+          SELECT 1 FROM creative_dna dna WHERE dna.variant_id = v.id
+        )
+      `)).rows[0] as { count: number } | undefined;
+
+      if (idsOnly) {
+        const idRows = (await db.execute(sql`
+          SELECT v.id AS id
+          FROM ad_creative_variants v
+          WHERE NOT EXISTS (
+            SELECT 1 FROM creative_dna dna WHERE dna.variant_id = v.id
+          )
+        `)).rows as Array<{ id: string }>;
+        return res.json({
+          count: countRow?.count ?? 0,
+          linkTarget: "/admin/marked/studio?dna=null",
+          variantIds: idRows.map((r) => r.id),
+          sample: [],
+        });
+      }
+
+      const sample = (await db.execute(sql`
+        SELECT
+          v.id          AS id,
+          v.headline    AS headline,
+          v.status      AS status,
+          camp.name     AS campaign_name
+        FROM ad_creative_variants v
+        LEFT JOIN ad_campaigns camp ON camp.id = v.campaign_id
+        WHERE NOT EXISTS (
+          SELECT 1 FROM creative_dna dna WHERE dna.variant_id = v.id
+        )
+        ORDER BY v.created_at DESC
+        LIMIT ${sampleLimit}
+      `)).rows as Array<Record<string, unknown>>;
+
+      res.json({
+        count: countRow?.count ?? 0,
+        linkTarget: "/admin/marked/studio?dna=null",
+        variantIds: sample.map((r) => r.id as string),
+        sample: sample.map((r) => ({
+          id: r.id as string,
+          headline: r.headline as string | null,
+          status: r.status as string | null,
+          campaignName: r.campaign_name as string | null,
+        })),
+      });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch uncovered variants" });
+    }
+  });
+
   app.post("/api/creative-intelligence/creative-dna", requireAdmin, async (req, res) => {
     try {
       const parsed = insertCreativeDnaSchema.parse(req.body);
