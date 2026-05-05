@@ -181,6 +181,7 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
   marked: {
     plass: { kind: "hub", hub: "marked" },
     attr: { kind: "hubPage", hub: "marked", page: "attr" },
+    "trafikk-konvertering": { kind: "hubPage", hub: "marked", page: "trafikk-konvertering" },
     rapport: { kind: "hubPage", hub: "marked", page: "rapport" },
     // `kamp` har ingen dedikert liste-side — Markedsplassen ER listen.
     // Hovedinngang til wizard er "+ Lansér kampanje"-knappen i MarkedsPlassen.

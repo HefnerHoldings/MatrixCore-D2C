@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, markedNav } from "./_shell";
+import { useAdminNavSelect } from "../navBridge";
 import { formatNok, useAttribution } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
@@ -32,6 +33,7 @@ function formatVarighet(sec: number): string {
 
 export default function Attribusjon() {
   const attribution = useAttribution(30);
+  const navAdmin = useAdminNavSelect();
 
   const totalLastTouchOrders = useMemo(() => (attribution.data?.lastTouch ?? []).reduce((s, r) => s + r.orders, 0), [attribution.data]);
   const totalLastTouchRevenue = useMemo(() => (attribution.data?.lastTouch ?? []).reduce((s, r) => s + r.revenue, 0), [attribution.data]);
@@ -57,6 +59,13 @@ export default function Attribusjon() {
       accent={accent}
       headerActions={
         <>
+          <button
+            onClick={() => navAdmin("trafikk-konvertering", "marked")}
+            className="text-sm border border-violet-200 text-violet-700 rounded-md px-3 py-1.5 hover:bg-violet-50"
+            data-testid="link-til-trafikk-konvertering"
+          >
+            ◉ SEO + LLM-konvertering →
+          </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-compare-models">≡ Sammenlign modeller</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-export-report">↧ Eksporter rapport</button>
         </>

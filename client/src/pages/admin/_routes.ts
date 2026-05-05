@@ -222,6 +222,11 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
     pages: {
       plass: "MarkedsPlassen",
       attr: "Attribusjon",
+      // Task #1160 — SEO & LLM Trafikk-til-Konvertering-rapport.
+      // Samler SEO-trafikk + LLM-henvisninger og kobler dem mot ordrer
+      // slik at vi ser hvilke AI-plattformer og artikler som faktisk
+      // konverterer til salg.
+      "trafikk-konvertering": "TrafikkKonvertering",
       kamp: "MarkedsPlassen",
       ann: "Annonser",
       malg: "Malgrupper",

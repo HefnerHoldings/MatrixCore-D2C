@@ -1,0 +1,354 @@
+// Task #1160 — SEO & LLM Trafikk-til-Konvertering-rapport.
+//
+// En samlet flate som svarer på: "Hvilken organisk SEO-trafikk og hvilke
+// AI-plattform-henvisninger driver faktisk salg?". Bygd på sessions +
+// orders + gsc_metrics-aggregatet i `traffic-conversion-service.ts`.
+//
+// Layout: 1) topp-stripe med SEO/LLM-KPIer, 2) kanal-tabell med konv-rate
+// og AOV, 3) topp landingssider med GSC-keywords (kun for SEO-rader),
+// 4) LLM deep-dive per plattform.
+
+import { useState } from "react";
+import { NerveShell, KpiCard, Card, ACCENTS, markedNav, useNerveNavSelect } from "./_shell";
+import { formatNok, useTrafficConversion, type TrafficConversionPage } from "@/hooks/useAdminApi";
+
+const accent = ACCENTS.violet;
+
+type PeriodDays = 7 | 30 | 90;
+const PERIOD_OPTIONS: { value: PeriodDays; label: string }[] = [
+  { value: 7,  label: "7 dager" },
+  { value: 30, label: "30 dager" },
+  { value: 90, label: "90 dager" },
+];
+
+function formatPct(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  return `${v.toFixed(1).replace(".", ",")} %`;
+}
+function formatDelta(v: number | null): { text: string; tone: "up" | "down" | "neutral" } {
+  if (v === null || !Number.isFinite(v)) return { text: "—", tone: "neutral" };
+  if (v === 0) return { text: "0 %", tone: "neutral" };
+  const sign = v > 0 ? "+" : "";
+  return { text: `${sign}${v} %`, tone: v > 0 ? "up" : "down" };
+}
+function shortenUrl(url: string): string {
+  try {
+    const u = new URL(url, "https://example.org");
+    const path = u.pathname || "/";
+    return path.length > 56 ? path.slice(0, 53) + "…" : path;
+  } catch {
+    return url.length > 56 ? url.slice(0, 53) + "…" : url;
+  }
+}
+function groupBadge(group: "seo" | "llm" | "annet"): { label: string; cls: string } {
+  if (group === "seo") return { label: "SEO", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+  if (group === "llm") return { label: "LLM", cls: "bg-violet-50 text-violet-700 border-violet-200" };
+  return { label: "Annet", cls: "bg-slate-50 text-slate-600 border-slate-200" };
+}
+
+export default function TrafikkKonvertering() {
+  const [days, setDays] = useState<PeriodDays>(30);
+  const navSelect = useNerveNavSelect();
+  const query = useTrafficConversion(days);
+  const data = query.data;
+
+  const stripe = data?.topStripe;
+  const seoCr = stripe && stripe.seoSessions > 0
+    ? (stripe.seoConversions / stripe.seoSessions) * 100
+    : 0;
+  const llmCr = stripe && stripe.llmSessions > 0
+    ? (stripe.llmConversions / stripe.llmSessions) * 100
+    : 0;
+
+  const seoSessionsDelta   = formatDelta(stripe?.deltas.seoSessions ?? null);
+  const llmSessionsDelta   = formatDelta(stripe?.deltas.llmSessions ?? null);
+  const seoRevenueDelta    = formatDelta(stripe?.deltas.seoRevenue ?? null);
+  const llmRevenueDelta    = formatDelta(stripe?.deltas.llmRevenue ?? null);
+
+  return (
+    <NerveShell
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Markedsføring", "SEO & LLM-konvertering"]}
+      pageTitle="SEO & LLM trafikk-til-konvertering"
+      pageSubtitle="Hvilke AI-plattformer og SEO-artikler driver faktisk salg"
+      nav={markedNav("trafikk-konvertering")}
+      accent={accent}
+      headerActions={
+        <div className="flex items-center gap-2" data-testid="period-switcher">
+          {PERIOD_OPTIONS.map((p) => (
+            <button
+              key={p.value}
+              onClick={() => setDays(p.value)}
+              className={`text-sm border rounded-md px-3 py-1.5 ${
+                days === p.value
+                  ? "border-violet-300 bg-violet-50 text-violet-700"
+                  : "border-slate-200 hover:bg-slate-50"
+              }`}
+              data-testid={`button-period-${p.value}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      }
+    >
+      {query.isLoading && (
+        <div className="text-sm text-slate-500 py-8 text-center" data-testid="state-loading">
+          Laster trafikk-konverterings-data …
+        </div>
+      )}
+      {query.error && (
+        <div className="text-sm text-rose-600 py-8 text-center" data-testid="state-error">
+          Klarte ikke å hente data: {String((query.error as Error)?.message ?? query.error)}
+        </div>
+      )}
+
+      {data && (
+        <>
+          {/* Topp-stripe — KPI-er for SEO og LLM */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6" data-testid="top-stripe">
+            <KpiCard
+              label="SEO-sesjoner"
+              value={stripe!.seoSessions.toLocaleString("nb-NO")}
+              sub={`${stripe!.seoConversions} ordrer · ${formatPct(seoCr)} konv-rate`}
+              delta={seoSessionsDelta.text}
+              deltaTone={seoSessionsDelta.tone}
+              accent={ACCENTS.emerald}
+              testId="kpi-seo-sessions"
+            />
+            <KpiCard
+              label="SEO-omsetning"
+              value={formatNok(stripe!.seoRevenue)}
+              sub={`Snitt-ordre ${stripe!.seoConversions > 0 ? formatNok(Math.round(stripe!.seoRevenue / stripe!.seoConversions)) : "—"}`}
+              delta={seoRevenueDelta.text}
+              deltaTone={seoRevenueDelta.tone}
+              accent={ACCENTS.emerald}
+              testId="kpi-seo-revenue"
+            />
+            <KpiCard
+              label="LLM-sesjoner"
+              value={stripe!.llmSessions.toLocaleString("nb-NO")}
+              sub={`${stripe!.llmConversions} ordrer · ${formatPct(llmCr)} konv-rate`}
+              delta={llmSessionsDelta.text}
+              deltaTone={llmSessionsDelta.tone}
+              accent={ACCENTS.violet}
+              testId="kpi-llm-sessions"
+            />
+            <KpiCard
+              label="LLM-omsetning"
+              value={formatNok(stripe!.llmRevenue)}
+              sub={`Snitt-ordre ${stripe!.llmConversions > 0 ? formatNok(Math.round(stripe!.llmRevenue / stripe!.llmConversions)) : "—"}`}
+              delta={llmRevenueDelta.text}
+              deltaTone={llmRevenueDelta.tone}
+              accent={ACCENTS.violet}
+              testId="kpi-llm-revenue"
+            />
+          </div>
+
+          {/* Kanal-split */}
+          <Card className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Kanal-fordeling</div>
+                <div className="text-xs text-slate-500">Sesjoner, konvertering og omsetning per SEO- og LLM-kanal</div>
+              </div>
+              <button
+                onClick={() => navSelect?.("attr", "marked")}
+                className="text-xs text-violet-700 hover:underline"
+                data-testid="link-til-attribusjon"
+              >
+                Filtrer på utm-kilde i Attribusjon →
+              </button>
+            </div>
+            {data.channelSplit.length === 0 ? (
+              <div className="text-sm text-slate-500 py-6 text-center" data-testid="state-channels-empty">
+                Ingen sesjoner registrert i perioden.
+              </div>
+            ) : (
+              <table className="w-full text-sm" data-testid="table-channels">
+                <thead className="text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="text-left py-2 font-medium">Kanal</th>
+                    <th className="text-right py-2 font-medium">Sesjoner</th>
+                    <th className="text-right py-2 font-medium">Ordrer</th>
+                    <th className="text-right py-2 font-medium">Konv-rate</th>
+                    <th className="text-right py-2 font-medium">Omsetning</th>
+                    <th className="text-right py-2 font-medium">AOV</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.channelSplit.map((row, idx) => {
+                    const badge = groupBadge(row.group);
+                    return (
+                      <tr key={`${row.group}-${row.channel}-${idx}`} className="border-b border-slate-100 last:border-0" data-testid={`row-channel-${row.channel}`}>
+                        <td className="py-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className={`text-[10px] uppercase tracking-wider border rounded px-1.5 py-0.5 ${badge.cls}`}>{badge.label}</span>
+                            <span className="font-medium text-slate-900" data-testid={`text-channel-${row.channel}`}>{row.channel}</span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums" data-testid={`text-channel-sessions-${row.channel}`}>{row.sessions.toLocaleString("nb-NO")}</td>
+                        <td className="py-2.5 text-right tabular-nums">{row.conversions.toLocaleString("nb-NO")}</td>
+                        <td className="py-2.5 text-right tabular-nums">{formatPct(row.conversionRate)}</td>
+                        <td className="py-2.5 text-right tabular-nums">{formatNok(row.revenue)}</td>
+                        <td className="py-2.5 text-right tabular-nums text-slate-500">{row.aov > 0 ? formatNok(row.aov) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </Card>
+
+          {/* Topp-sider */}
+          <Card className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Topp landingssider</div>
+                <div className="text-xs text-slate-500">Sortert på omsetning. SEO-sider viser GSC-keywords som driver klikkene.</div>
+              </div>
+            </div>
+            {data.topPages.length === 0 ? (
+              <div className="text-sm text-slate-500 py-6 text-center" data-testid="state-pages-empty">
+                Ingen landingssider med trafikk i perioden.
+              </div>
+            ) : (
+              <div className="space-y-2" data-testid="list-top-pages">
+                {data.topPages.map((p: TrafficConversionPage, idx) => {
+                  const badge = groupBadge(p.primarySource);
+                  return (
+                    <div
+                      key={`${p.pageUrl}-${idx}`}
+                      className="border border-slate-200 rounded-md px-3 py-2.5 grid grid-cols-12 gap-2 items-center"
+                      data-testid={`row-page-${idx}`}
+                    >
+                      <div className="col-span-6 min-w-0">
+                        <div className="flex items-center gap-2 mb-0.5">
+                          <span className={`text-[10px] uppercase tracking-wider border rounded px-1.5 py-0.5 ${badge.cls}`}>{badge.label}</span>
+                          <span className="text-[11px] text-slate-500">{p.primaryChannel}</span>
+                        </div>
+                        <a
+                          href={p.pageUrl.startsWith("http") ? p.pageUrl : p.pageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm text-slate-900 truncate font-medium hover:text-violet-700 hover:underline block"
+                          data-testid={`link-page-${idx}`}
+                          title={p.pageUrl}
+                        >
+                          {shortenUrl(p.pageUrl)}
+                        </a>
+                        {p.keywords.length > 0 && (
+                          <div className="text-[11px] text-slate-500 mt-1 truncate" data-testid={`text-page-keywords-${idx}`}>
+                            {p.keywords.map((k) => `"${k.query}"`).join(" · ")}
+                          </div>
+                        )}
+                      </div>
+                      <div className="col-span-2 text-right text-xs text-slate-500">
+                        <div className="text-sm text-slate-900 tabular-nums">{p.sessions.toLocaleString("nb-NO")}</div>
+                        <div>sesjoner</div>
+                      </div>
+                      <div className="col-span-2 text-right text-xs text-slate-500">
+                        <div className="text-sm text-slate-900 tabular-nums">{p.conversions.toLocaleString("nb-NO")}</div>
+                        <div>ordrer</div>
+                      </div>
+                      <div className="col-span-2 text-right text-xs text-slate-500">
+                        <div className="text-sm text-slate-900 tabular-nums">{formatNok(p.revenue)}</div>
+                        <div>omsetning</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          {/* LLM deep-dive */}
+          <Card>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">LLM-plattformer — dypdykk</div>
+                <div className="text-xs text-slate-500">Per AI-plattform: konv-rate vs Google Organic, topp-sider og referrer-fragmenter</div>
+              </div>
+            </div>
+            {data.llmDeepDive.length === 0 ? (
+              <div className="text-sm text-slate-500 py-6 text-center" data-testid="state-llm-empty">
+                Ingen LLM-trafikk registrert i perioden. Når ChatGPT, Perplexity, Claude eller Gemini sender en bruker hit, dukker den opp her.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="list-llm-platforms">
+                {data.llmDeepDive.map((p, idx) => (
+                  <div key={`${p.platform}-${idx}`} className="border border-slate-200 rounded-md p-4" data-testid={`card-llm-${p.platform}`}>
+                    <div className="flex items-baseline justify-between mb-3">
+                      <div className="text-sm font-semibold text-slate-900" data-testid={`text-llm-platform-${p.platform}`}>{p.platform}</div>
+                      <div className="text-xs text-slate-500">
+                        {p.sessions.toLocaleString("nb-NO")} sesjoner
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 mb-3">
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500">Ordrer</div>
+                        <div className="text-base font-semibold text-slate-900 tabular-nums">{p.conversions}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500">Konv-rate</div>
+                        <div className="text-base font-semibold text-slate-900 tabular-nums">{formatPct(p.conversionRate)}</div>
+                        {p.vsOrganicConversionRate !== null && (
+                          <div className={`text-[10px] tabular-nums ${p.vsOrganicConversionRate >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                            {p.vsOrganicConversionRate >= 0 ? "+" : ""}{p.vsOrganicConversionRate.toFixed(1).replace(".", ",")} pp vs organic
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500">Omsetning</div>
+                        <div className="text-base font-semibold text-slate-900 tabular-nums">{formatNok(p.revenue)}</div>
+                      </div>
+                    </div>
+                    {p.topPages.length > 0 && (
+                      <div className="border-t border-slate-100 pt-2 mt-2">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Topp-sider</div>
+                        <ul className="space-y-1" data-testid={`list-llm-pages-${p.platform}`}>
+                          {p.topPages.map((tp, i) => (
+                            <li key={`${tp.pageUrl}-${i}`} className="flex items-center justify-between text-xs gap-2">
+                              <a
+                                href={tp.pageUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-slate-700 truncate hover:text-violet-700 hover:underline"
+                                title={tp.pageUrl}
+                                data-testid={`link-llm-page-${p.platform}-${i}`}
+                              >
+                                {shortenUrl(tp.pageUrl)}
+                              </a>
+                              <span className="text-slate-500 tabular-nums whitespace-nowrap">
+                                {tp.sessions} ses · {tp.conversions} ord · {formatNok(tp.revenue)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {p.topReferrerFragments.length > 0 && (
+                      <div className="border-t border-slate-100 pt-2 mt-2">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Spørsmål-mønstre fra {p.platform}</div>
+                        <ul className="space-y-1" data-testid={`list-llm-fragments-${p.platform}`}>
+                          {p.topReferrerFragments.map((rf, i) => (
+                            <li key={`${rf.fragment}-${i}`} className="flex items-center justify-between text-xs gap-2">
+                              <span className="text-slate-700 truncate font-mono" title={rf.fragment}>{rf.fragment}</span>
+                              <span className="text-slate-500 tabular-nums whitespace-nowrap">{rf.sessions} ses</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </>
+      )}
+    </NerveShell>
+  );
+}

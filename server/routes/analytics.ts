@@ -474,6 +474,18 @@ export function registerAnalyticsRoutes(app: Express) {
     }
   });
 
+  app.get("/api/analytics/traffic-conversion", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const { getTrafficConversionReport } = await import("../services/traffic-conversion-service");
+      const result = await getTrafficConversionReport(days);
+      res.json(result);
+    } catch (error) {
+      console.error("Traffic-conversion error:", error);
+      res.status(500).json({ error: "Kunne ikke hente trafikk-konverterings-rapport" });
+    }
+  });
+
   app.get("/api/analytics/attribution", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);

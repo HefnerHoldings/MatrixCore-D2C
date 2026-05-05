@@ -851,6 +851,69 @@ export function useAttribution(days = 30) {
   });
 }
 
+// Task #1160 — SEO & LLM trafikk-til-konvertering-rapport.
+// Aggregerer SEO + LLM-trafikk og kobler dem mot ordrer slik at vi ser
+// hvilke AI-plattformer og artikler som faktisk bidrar til salg.
+export interface TrafficConversionStripe {
+  seoSessions: number;
+  llmSessions: number;
+  seoConversions: number;
+  llmConversions: number;
+  seoRevenue: number;
+  llmRevenue: number;
+  deltas: {
+    seoSessions: number | null;
+    llmSessions: number | null;
+    seoConversions: number | null;
+    llmConversions: number | null;
+    seoRevenue: number | null;
+    llmRevenue: number | null;
+  };
+}
+export interface TrafficConversionChannel {
+  channel: string;
+  group: "seo" | "llm" | "annet";
+  sessions: number;
+  conversions: number;
+  conversionRate: number;
+  revenue: number;
+  aov: number;
+}
+export interface TrafficConversionPage {
+  pageUrl: string;
+  primarySource: "seo" | "llm" | "annet";
+  primaryChannel: string;
+  sessions: number;
+  conversions: number;
+  revenue: number;
+  keywords: { query: string; clicks: number }[];
+}
+export interface TrafficConversionLlm {
+  platform: string;
+  sessions: number;
+  conversions: number;
+  conversionRate: number;
+  revenue: number;
+  vsOrganicConversionRate: number | null;
+  topPages: { pageUrl: string; sessions: number; conversions: number; revenue: number }[];
+  topReferrerFragments: { fragment: string; sessions: number }[];
+}
+export interface TrafficConversionResponse {
+  windowDays: number;
+  topStripe: TrafficConversionStripe;
+  channelSplit: TrafficConversionChannel[];
+  topPages: TrafficConversionPage[];
+  llmDeepDive: TrafficConversionLlm[];
+}
+
+export function useTrafficConversion(days = 30) {
+  const url = `/api/analytics/traffic-conversion?days=${days}`;
+  return useQuery<TrafficConversionResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<TrafficConversionResponse>(url),
+  });
+}
+
 export interface EmailTemplateRow {
   type: string;
   name: string;
