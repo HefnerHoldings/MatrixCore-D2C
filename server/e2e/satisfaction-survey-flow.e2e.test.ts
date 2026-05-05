@@ -1068,6 +1068,144 @@ if (!HAS_DB) {
     }
   });
 
+  test("support /reply avviser ugyldige mal-typer (allowlist) — 400 + ingen log-rad", async () => {
+    // Task #906 — regresjons-vakt for SUPPORT_REPLY_TEMPLATES-allowlisten i
+    // replyBody.superRefine. En ugyldig templateType (f.eks. "faktura_purring")
+    // må returnere 400 og IKKE skrive noen communication_logs-rad. En gyldig
+    // templateType ("survey_followup_negative") må slippe gjennom (200).
+    assert.ok(surveyId && versionId);
+
+    const { tokenId } = createSurveyToken();
+    const expiresAt = new Date(Date.now() + 30 * 86400_000);
+    const customerEmail = `e2e-allowlist+${Date.now()}@example.com`;
+    const [inv] = await db.insert(schema.surveyInvitations).values({
+      surveyId: surveyId!,
+      versionId: versionId!,
+      frontId: testFrontId,
+      customerEmail,
+      tokenId,
+      expiresAt,
+      status: "pending",
+    }).returning();
+    createdInvitationIds.push(inv.id);
+
+    const [response] = await db.insert(schema.surveyResponses).values({
+      surveyId: surveyId!,
+      versionId: versionId!,
+      invitationId: inv.id,
+      frontId: testFrontId,
+      starScores: { q_overall: 1 },
+      freeText: { q_improve: "Pakken kom skadet." },
+      choices: {},
+    }).returning();
+    createdResponseIds.push(response.id);
+
+    const { ensureSurveyOfferTables } = await import("../services/survey-offers-ensure");
+    await ensureSurveyOfferTables();
+    const slaDueAt = new Date(Date.now() + 7 * 86400_000);
+    const [queueRow] = await db.insert(schema.surveyApprovalQueue).values({
+      offerId: null,
+      frontId: testFrontId,
+      kind: "support_followup",
+      subjectId: response.id,
+      slaDueAt,
+    }).returning();
+
+    const expressMod = await import("express");
+    const expressFn = (expressMod as { default?: typeof import("express") }).default ?? (expressMod as unknown as typeof import("express"));
+    const { registerAdminSurveyApprovalRoutes } = await import("../routes/admin-survey-approvals");
+    const app = expressFn();
+    app.use(expressFn.json());
+    app.use((req, _res, next) => {
+      (req as typeof req & { session?: Record<string, unknown> }).session = {
+        isAdmin: true,
+        userId: "test-admin",
+        role: "superadmin",
+        frontId: null,
+      };
+      next();
+    });
+    registerAdminSurveyApprovalRoutes(app as never);
+
+    const http = await import("node:http");
+    const server = http.createServer(app);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      // 1) Ugyldig templateType (ikke i allowlist) → 400.
+      const badRes = await fetch(`${base}/api/admin/survey-approval-queue/${queueRow.id}/reply`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          templateType: "faktura_purring",
+          variables: { firstName: "Kunde" },
+        }),
+      });
+      assert.equal(
+        badRes.status,
+        400,
+        `Forventet 400 for ugyldig templateType (faktura_purring), fikk ${badRes.status}`,
+      );
+      const badJson = (await badRes.json()) as { error?: string; issues?: Array<{ path?: unknown[]; message?: string }> };
+      assert.equal(badJson.error, "invalid", `Forventet error="invalid", fikk ${badJson.error}`);
+      assert.ok(
+        Array.isArray(badJson.issues) && badJson.issues.some((i) => Array.isArray(i.path) && i.path.includes("templateType")),
+        "Forventet zod-issue på path=templateType",
+      );
+
+      // 2) Ingen communication_logs-rad må være skrevet av det 400-svaret.
+      const logsAfterBad = await db
+        .select()
+        .from(schema.communicationLogs)
+        .where(and(
+          eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+          eq(schema.communicationLogs.relatedEntityId, response.id),
+        ));
+      assert.equal(
+        logsAfterBad.length,
+        0,
+        `Et 400-svar skal IKKE opprette communication_logs-rad, fant ${logsAfterBad.length}: ${logsAfterBad.map((l) => l.type).join(", ")}`,
+      );
+
+      // 3) Gyldig templateType (i allowlist) → 200.
+      const okRes = await fetch(`${base}/api/admin/survey-approval-queue/${queueRow.id}/reply`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          templateType: "survey_followup_negative",
+          variables: { firstName: "Kunde" },
+        }),
+      });
+      assert.equal(
+        okRes.status,
+        200,
+        `Forventet 200 for gyldig templateType (survey_followup_negative), fikk ${okRes.status}`,
+      );
+      const okJson = (await okRes.json()) as { ok: boolean };
+      assert.equal(okJson.ok, true);
+    } finally {
+      await db
+        .delete(schema.communicationLogs)
+        .where(and(
+          eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+          eq(schema.communicationLogs.relatedEntityId, response.id),
+        ))
+        .catch(() => {});
+      await db
+        .delete(schema.surveyApprovalAudit)
+        .where(eq(schema.surveyApprovalAudit.queueId, queueRow.id))
+        .catch(() => {});
+      await db
+        .delete(schema.surveyApprovalQueue)
+        .where(eq(schema.surveyApprovalQueue.id, queueRow.id))
+        .catch(() => {});
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
   test("survey-token: opprett+verifiser round-trip", () => {
     const { tokenId, token } = createSurveyToken();
     assert.match(token, /^[a-f0-9]+\.[A-Za-z0-9_-]+$/);
