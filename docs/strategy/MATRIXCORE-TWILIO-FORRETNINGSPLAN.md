@@ -1,7 +1,9 @@
-# Strategisk analyse: MatrixCore + Invoyo + Twilio-stacken
-## Forretningsplan-utvidelse — fra multi-tenant e-commerce til kundeengasjements-OS for nordisk D2C/SMB, med Invoyo som innebygd betalings- og B2B-motor
+# Strategisk analyse: MatrixCore + Invoyo + LeadEasy + Twilio-stacken
+## Konsern-forretningsplan — fra tre selvstendige plattformer til ett delt kunde-OS for hele nordisk B2C+B2B-økosystemet
 
-> Komplementært til Invoyo-rapporten. **Invoyo og MatrixCore er søsterselskaper i samme konsern** — det betyr at Invoyo ikke er en parallell stack, men en *innebygd komponent* i MatrixCore-tilbudet (betaling, faktura, inkasso, B2B-bro), og at vi får én delt Brain, én delt CPaaS-konto, og én delt kunde-graf på tvers av B2C og B2B. Der Invoyo (frittstående) droppet outbound markedsføring og agent-kundeservice fordi de B2B-faktura-kjernen ikke trenger det, beholder MatrixCore *begge* som kjernelinjer — og bruker Invoyos data til å gjøre dem skarpere enn noen ren B2C-konkurrent kan.
+> Konsernet eier tre plattformer som dekker hver sin del av kunderelasjonen: **MatrixCore** (D2C e-commerce, multi-tenant fronts), **Invoyo** (B2B-faktura, EHF, egen-inkasso), og **LeadEasy** (B2B salgs- og CRM-OS, med Markato som BSP for WhatsApp). De tre er separate produkter med separate merker og separate målgrupper — men de kan dele Brain, kunde-graf, CPaaS-konto, BSP-status og betalings-/checkout-rør. Det er der konsern-fordelen ligger: ingen konkurrent kan kopiere kombinasjonen uten å kjøpe opp tre selskaper.
+>
+> Spesielt viktig: **LeadEasy har allerede bygget store deler av det Invoyo-rapporten foreslo at "Invoyo Engage + Connect" skulle bli** — Conversation Intelligence, Selger-Copilot, multi-kanal sekvenser med SMS/WhatsApp/voice som likeverdige kanaler, Deal Rooms, signal-respons, renewal-radar, Markato BSP. Det betyr at MatrixCore Engage og Connect (§4–§5) i stor grad blir et arbeid med å *konsumere LeadEasy-motoren i en B2C-kontekst*, ikke å bygge fra null.
 
 ---
 
@@ -94,7 +96,14 @@ Forretningen utvides fra dagens *de facto* "ett-merkes-admin" til en flerlinjet 
 - **Twilio-overflate**: deler CPaaS-konto med MatrixCore (volum-rabatt går opp), deler Brain (voice-tactics fra Invoyos inkasso forbedrer Connect's samtale-skill).
 - **Posisjonering**: *"Eneste D2C-plattformen i Norden hvor faktura, BNPL, inkasso og B2B-checkout er innebygd — ikke et plugin du må integrere selv."*
 
-§3.5 går dypt i hva Invoyo-eierskapet betyr strategisk. §4–§6 går dypt i Engage og Connect.
+### Linje 7 (eksisterende — nå konsern-intern): **LeadEasy** (med Markato som BSP) — B2B salgs- og CRM-OS
+*Konsern-søsterselskapet som dekker hele B2B-salgsreisen: Discover → Outreach → Deals → Grow.*
+
+- **Twilio-overflate**: dyp — SMS + WhatsApp + Voice + Conversations API + Content API + SendGrid alt allerede i produksjon (Tasks #817–#821). Markato er BSP for WhatsApp (Tech Provider).
+- **Allerede bygget**: Conversation Intelligence (Whisper på NO/SE/DK/EN), Selger-Copilot, Deal Rooms, multi-kanal sekvens-bygger, signal-respons-trigger, renewal-radar, advocacy-loop, Innboks per account.
+- **Posisjonering**: *"Eneste nordiske B2B-stack hvor lead-database, multi-kanal outreach, Conversation Intelligence og kunde-pleie ligger i én plattform — på riktig språk."*
+
+§3.5 går dypt i Invoyo som innebygd komponent. §3.6 går dypt i LeadEasy som konsern-motor (og hvordan MatrixCore Engage/Connect plugger inn). §3.7 er konsern-synten. §4–§6 går dypt i de Twilio-spesifikke nye kapabilitetene.
 
 ---
 
@@ -217,6 +226,206 @@ For å være ekte skeptisk:
 | Markedsføre dem som "ett produkt" | **Nei.** To merker, to målgrupper (D2C vs B2B). Konsern-fordelen er bakteppet, ikke salgsfronten. *"MatrixCore med innebygd Invoyo-betaling"* er den riktige formuleringen. |
 
 §4–§6 fortsetter med Engage, Connect og Tech Provider — nå med Invoyo-data og konsern-CPaaS-konto som forsterkere.
+
+---
+
+## 3.6 LeadEasy som konsern-motor (DYPT — fordi MatrixCore Engage og Connect i stor grad er "konsumér LeadEasy", ikke "bygg fra null")
+
+**Det viktigste innsikten i hele dokumentet** er denne: LeadEasy har allerede implementert (Tasks #817–#821) størsteparten av Twilio-stack-utvidelsen jeg foreslo for MatrixCore i §4–§5. Det betyr at §4–§5 må reframes fra "bygg" til "konsumer", med stor reduksjon i estimat og risiko.
+
+### 3.6.1 Hva LeadEasy allerede har bygget som MatrixCore trenger
+
+| MatrixCore-behov (foreslått i §4–§5) | LeadEasy har det allerede | Status |
+|---|---|---|
+| Multi-kanal sekvens-bygger (e-post + SMS + WhatsApp + voice som likeverdige) | ✓ Sekvens-bygger med `send_email`/`send_sms`/`send_whatsapp`/`voice_task` som likeverdige steg-typer + fallback-per-kanal | Produksjon |
+| Conversations API som tråd-modell (én tråd per kunde på tvers av kanaler) | ✓ Innboks er allerede kanal-agnostisk per account | Produksjon |
+| Conversation Intelligence (transcription + sentiment + commitments + objections + nextSteps) | ✓ Whisper-pipeline NO/SE/DK/EN + post-call-analyse + førsteklasses datapunkter | Produksjon |
+| AI-Copilot (pre-call brief + in-call coaching + auto wrap-up) | ✓ Selger-Copilot drawer med tre faner: Pre-call / Live / Wrap-up | Produksjon |
+| Click-to-call + opptak + samtykke-sjekk | ✓ Twilio Voice integrert med per-land-samtykke-modus (notify-only / one-party / two-party / explicit-opt-in) | Produksjon |
+| Inbound voice-nummer per agent/workspace | ✓ | Produksjon |
+| WhatsApp Business via BSP | ✓ **Markato er BSP** — vi har allerede Tech Provider Program-status under konsern-paraplyen | Produksjon |
+| WhatsApp pre-godkjente templates | ✓ Pre-godkjent template-pakke (møte-bekreftelse, deck-deling, oppfølging, intro, signert kontrakt) | Produksjon |
+| Signal-respons-trigger (besøk på pris-side → SMS innen 60s) | ✓ | Produksjon |
+| Compliance-stack (RFC 8058 List-Unsubscribe, STOP-keyword på SMS, WhatsApp Meta-policy, opt-out per kategori) | ✓ Personal opt-out + List-Unsubscribe + STOP for SMS + WhatsApp-policy | Produksjon |
+| CPaaS-budsjett per workspace med 80%/100%-stopp | ✓ | Produksjon |
+| CPaaS-kostnadsovervåkning og margin-rapportering i admin | ✓ | Produksjon |
+| Visual workflow-builder (xyflow) med dry-run | ✓ Automatiserings-Hub | Produksjon |
+| Renewal-radar (120/90/60/30 dagers checkpoints) | ✓ | Produksjon |
+| Advocacy / NPS via 1-tap SMS-svar | ✓ | Produksjon |
+| Multi-tenant Twilio-credentials per workspace (forberedt for BSP) | ✓ | Produksjon |
+
+**Konsekvens**: MatrixCore Engage og Connect er ikke 8-12 ukers nybygging. Det er 4-6 ukers "pakk LeadEasy-motoren som B2C-tjeneste".
+
+### 3.6.2 Hva som må gjøres for å gjenbruke LeadEasy-motoren i MatrixCore
+
+Tre arkitektur-grep, ingen av dem store:
+
+**A. Pakk LeadEasys multi-kanal-motor som `@konsern/comms`-bibliotek**
+
+Trekk ut det LeadEasy har bygget rundt Twilio Conversations + Content API + multi-kanal-dispatcher som et delt service-grensesnitt:
+
+```
+@konsern/comms
+  ├── conversations.ts    (én tråd per kunde, kanal-agnostisk)
+  ├── dispatcher.ts        (send på e-post/SMS/WhatsApp/voice)
+  ├── intelligence.ts      (transcription + sentiment + commitments)
+  ├── compliance.ts        (samtykke + STOP + List-Unsubscribe + opt-out)
+  └── budget.ts            (per-tenant CPaaS-tak)
+```
+
+LeadEasy fortsetter å være primær-konsument; MatrixCore plugger inn samme bibliotek. Ingen av dem eier det — det ligger i konsern-laget.
+
+**B. Pakk LeadEasys Conversation Intelligence som `@konsern/brain`-tjeneste**
+
+Det LeadEasy kaller "Conversation Intelligence" og det MatrixCore har av `voice_knowledge_base`/`voice_tactics`/`voice_conversation_analyses`/Brandbook v2 — slå sammen til ett service-grensesnitt med per-tenant isolasjon. Tre konsumenter:
+
+- **LeadEasy Selger-Copilot** (B2B sales context, batte-cards mot konkurrent, deal-stage-foreslag)
+- **MatrixCore Connect Agent Workspace** (B2C kundeservice, ordrestatus, retur, replenishment)
+- **Invoyo voice-agent** (B2B inkasso-tactics, regulert)
+
+Per-tenant KB isoleres hardt. *Mønster-nivå* læring deles på tvers (f.eks. "denne typen åpning gir 23% bedre svar-rate" — anonymisert).
+
+**C. Bygg adapter-laget som mapper LeadEasys B2B-konsepter til MatrixCores B2C-konsepter**
+
+LeadEasy har `Lead`, `Account`, `Deal`, `Conversation`, `Signal`. MatrixCore har `Customer`, `Order`, `Subscription`, `CommunicationLog`, `BehaviorEvent`. Mapping er rett frem:
+
+| LeadEasy-konsept | MatrixCore-ekvivalent |
+|---|---|
+| `Lead` | `Customer` (med `frontId`-binding) |
+| `Account` | Cross-front kunde-rollup (vi har det allerede via kunde-grafen uten `frontId` på `customers`) |
+| `Deal` | `Subscription` ELLER aktiv kjøps-sesjon ELLER reorder-prediksjon-vindu |
+| `Conversation` | Direkte mapping — én tråd per kunde × per front |
+| `Signal` | `BehaviorEvent` + replenishment-prediksjon-trigger + cart-abandonment + NPS-svar |
+| `renewal_checkpoint` (120/90/60/30 dager) | `subscription_renewal_due` + abonnement-redningsforsøk-flow |
+| Selger-Copilot | "Kundeservice-Copilot" — samme drawer-pattern, andre skills |
+| Deal Room (kjøper-team-samarbeid) | Trolig N/A for B2C ELLER reframes som "delt handlekurv"/"familie-abonnement-deling" — opt-in fremtidig |
+
+Det meste er én-til-én, særlig Conversation, Signal, Copilot-drawer, sekvens-motor, compliance-stack.
+
+### 3.6.3 Cross-pollinering: hva MatrixCore *gir tilbake* til LeadEasy
+
+Dette er ikke en énveis-relasjon. MatrixCore har deler LeadEasy mangler:
+
+| MatrixCore-kapasitet | Hva LeadEasy får ved å gjenbruke |
+|---|---|
+| Brandbook v2 (deterministisk tone-of-voice, kanal-kort, distinctive brand assets) | LeadEasy-merchants får brandbook-driven outreach uten å skrive copy fra null |
+| Visual Engine V2 + Bilde-AI 2.0 + kritiker-AI | LeadEasy Outreach kan generere on-brand visuals til kampanjer |
+| Replenishment-prediksjon-mønster (statistisk modell, ikke regelbasert) | LeadEasy renewal-radar kan styrkes med samme prediksjon-mønster (forutsi cancel før den skjer) |
+| Multi-front kunde-graf (`customers` uten `frontId`) | LeadEasy Account-modellen kan koble account-er som rolles opp på tvers av merchant-fronter |
+| AI Visibility-dashboard (GEO-optimering for AI-søk) | LeadEasy Discover får ny dimensjon: "Hvor ofte nevnes denne accounten i AI-svar?" |
+| Bilde-AI dedupe via embeddings | LeadEasy templates kan unngå at samme kreativ brukes mot samme account to ganger |
+
+Begge plattformene blir bedre i konsern enn hver for seg.
+
+### 3.6.4 LeadEasys data forsterker konsern-Identity Graph (3-veis)
+
+Identity Graph fra §3.5.2 utvides nå til **3-veis** matching: MatrixCore `customers` ↔ Invoyo `debtors` ↔ LeadEasy `leads`/`accounts`/`contacts`, koblet via telefon/epost/org.nr/person-ID.
+
+Hva vi vet om hver person/organisasjon (utvidet fra §3.5.2):
+
+| Datapunkt | Kun ett selskap har det | **Konsern-effekt (alle tre kombinert)** |
+|---|---|---|
+| Person handler privat på Royal Tan | MatrixCore | + LeadEasy vet om personen er beslutningstaker i en account de jobber, + Invoyo vet om personens bedrift har god kreditt |
+| Bedrift er aktiv lead i LeadEasy-pipeline | LeadEasy | + Invoyo kan tilby B2B-vilkår basert på pipeline-stage, + MatrixCore vet om beslutningstakere har private kjøp hos D2C-merker |
+| Bedrift har dårlig betalingsadferd hos Invoyo | Invoyo | + LeadEasy viser kreditt-warning i Selger-Copilot pre-call brief, + MatrixCore Engage ekskluderer beslutningstakerens private telefon fra outbound voice |
+| Person responderer best på WhatsApp (90 d data) | LeadEasy + MatrixCore | + Felles preferanse-modell — kanalvalg-AI lærer på tvers av domener |
+| Bedrift er i ekspansjon (Brreg-overvåking i LeadEasy) | LeadEasy | + Invoyo kan tilby utvidet kreditt, + MatrixCore vet at beslutningstakere kan ha større budsjett til premium-kjøp |
+| Person har høy NPS hos MatrixCore-merchant | MatrixCore | + LeadEasy advocacy-loop kan trigge B2B-referral-foresørsel |
+| Account har lav health-score i LeadEasy | LeadEasy | + Invoyo gir ekstra varsom inkasso-tone, + MatrixCore unngår cross-sell mens situasjonen avklares |
+
+Dette er datamoaten i sin sterkeste form: vi vet ikke bare hvem kunden er, vi vet hvilken *rolle* de spiller i hvilken *relasjon* — privat kjøper, beslutningstaker, betaler, anbefaler — og vi tilpasser tonen, kanalen, tilbudet og compliance-reglene deretter.
+
+### 3.6.5 BSP-status (Markato) — allerede løst
+
+I §6 foreslo jeg "søk WhatsApp Tech Provider-status, lang ledetid". Det er allerede gjort under konsernet — **Markato er BSP**. Det betyr:
+
+- MatrixCore-merchants kan provisjoneres med WABA via embedded flow allerede i dag (når vi bygger adapteren), uten Meta-onboarding-forsinkelse
+- Pre-godkjente WhatsApp-templates fra LeadEasy kan portes — D2C-spesifikke templates må selvsagt nye-godkjennes (utility/marketing for "ordrebekreftelse", "fraktlapp klar", "tomt-snart" etc.)
+- Volum-rabatten på WhatsApp Conversations regnes på *konsern*-volum, ikke per-selskap — alle tre plattformer får bedre pricing
+
+**Konsekvens for §6**: Tech Provider-strategien forenkles. Vi har den. Vi må bruke den.
+
+### 3.6.6 Cross-sell mellom de tre plattformene — ny inntektslinje
+
+| Konsern-kunde-type | Cross-sell-flow |
+|---|---|
+| **MatrixCore D2C-merchant som vil starte B2B-salg** | "Skru på LeadEasy → vi importerer eksisterende kunde-base som accounts, du har Discover/Outreach/Deals klart på dag 1" |
+| **MatrixCore D2C-merchant som vil ha B2B-faktura-checkout** | "Skru på Invoyo-adapter → faktura/EHF/inkasso klart i samme checkout som Vipps/Klarna" |
+| **LeadEasy B2B-kunde som vil bygge D2C-front** | "Skru på MatrixCore → bygg merchant-front på dager, vi kobler eksisterende LeadEasy-Innboks til MatrixCore-kundeservice" |
+| **LeadEasy B2B-kunde som vil ha kontrollert inkasso** | "Skru på Invoyo → samme org-nr-binding, automatisk pre-purring → purring → inkasso uten å selge fordringen" |
+| **Invoyo B2B-kunde som vil aktivere salg** | "Skru på LeadEasy → Discover viser hvilke av dine debitorer er gode case-historier, og finner like prospekter" |
+| **Invoyo B2B-kunde som vil bygge digital salgskanal** | "Skru på MatrixCore → bygg D2C-front for ditt produkt, vi bruker eksisterende Invoyo-betalings-rør" |
+
+Hver cross-sell øker ARPU per konsern-kunde, og hver kombinasjon styrker datamoaten (Identity Graph blir rikere).
+
+### 3.6.7 Pricing-effekt — Konsern-Bundle som ny priskategori
+
+Bundle-pakken (§9) får en konsern-versjon:
+
+> **Konsern-Bundle**: MatrixCore Pro-stack (Storefront+Innhold+Marked+Engage+Connect) + Invoyo betalings-adapter + LeadEasy Sales Suite (10 selger-seter) = **~24.990 NOK/mnd** (~35% rabatt vs sum, og kunden får én faktura, én support-kanal, én Identity Graph)
+
+For typisk nordisk SMB med både D2C-merke og B2B-salg er dette en uten-konkurrent kombinasjon. Klaviyo + Shopify + HubSpot + Lindorff + Outreach.io = 4-5 leverandører, fragmentert data, ingen Identity Graph, USD-pricing. Konsernet leverer alt for ~25k NOK.
+
+### 3.6.8 Hva vi *ikke* skal gjøre med LeadEasy-koblingen
+
+| Idé | Anbefaling |
+|---|---|
+| Slå LeadEasy og MatrixCore til ett produkt | **Nei.** B2B og D2C har fundamentalt ulike brukere, prismodeller, sales cycles og UI-forventninger. Tre merker, tre produkter, tre release-sykluser, ett delt grunnfjell. |
+| Tvinge MatrixCore-merchants til LeadEasy CRM | **Nei.** MatrixCore-merchants har Kunde-Hub som dekker D2C-kunde-360. LeadEasy er for de som vil drive B2B-salg ved siden av. |
+| Migrere MatrixCores `customers`-tabell til LeadEasys `Lead`-modell | **Nei.** De er forskjellige fordi de skal være forskjellige. Mapping skjer i adapter-laget, ikke i kjerne-modellen. |
+| Vise rå LeadEasy Conversation Intelligence-data i MatrixCore Connect | **Nei.** Per-tenant isolasjon er hellig. Mønster-nivå deling er greit, rå-data er det ikke. |
+| Markedsføre konsernet som "ett produkt" | **Nei.** Tre merker, tre nettsteder, tre salgsteam. Konsern-Bundle er for de som *spør* etter alle tre — ikke standard-pitch. |
+| Bygge MatrixCore Engage som greenfield når LeadEasy-motoren finnes | **Nei (det er hele poenget med §3.6).** Konsumér LeadEasy-motoren via `@konsern/comms` + adapter-lag. Bygge fra null er sløsing. |
+
+---
+
+## 3.7 Konsern-syntesen — ett OS, tre forfront-flater
+
+Med MatrixCore + Invoyo + LeadEasy i samme konsern, og med Twilio som felles infrastruktur, ser den faktiske arkitekturen slik ut:
+
+```
+                  ┌─────────────────────────────────────────────┐
+                  │              KONSERN-LAG                     │
+                  │  (eies av holding, ikke av enkelt-produkt)  │
+                  ├─────────────────────────────────────────────┤
+                  │  • @konsern/comms (multi-kanal dispatcher,  │
+                  │    Conversations API, Content API,           │
+                  │    compliance, budget)                       │
+                  │  • @konsern/brain (KB + tactics + Brandbook  │
+                  │    + Conversation Intelligence + pgvector)   │
+                  │  • Identity Graph (3-veis: customer/lead/    │
+                  │    debtor matching via tlf/epost/org.nr)    │
+                  │  • Twilio konsern-konto (volum-rabatt 30-50%)│
+                  │  • SendGrid konsern-konto                    │
+                  │  • Markato BSP (WhatsApp Tech Provider)      │
+                  │  • Anthropic + OpenAI konsern-budsjett       │
+                  └────────────────┬────────────────────────────┘
+                                   │
+        ┌──────────────────────────┼──────────────────────────┐
+        │                          │                          │
+   ┌────┴──────┐            ┌─────┴──────┐            ┌─────┴──────┐
+   │MatrixCore │            │  Invoyo    │            │  LeadEasy  │
+   │ D2C       │            │ B2B        │            │ B2B        │
+   │ e-comm    │            │ faktura/   │            │ salgs-/    │
+   │ multi-    │            │ inkasso    │            │ CRM-OS     │
+   │ tenant    │            │            │            │            │
+   │ fronts    │            │            │            │            │
+   └───────────┘            └────────────┘            └────────────┘
+   B2C-kjøper               B2B-faktura-mottaker      B2B-prospekt
+   privatperson             bedrift                   bedrift
+```
+
+**Tre selvstendige produkter, tre merkenavn, tre salgsfronter, én delt motor.**
+
+Dette er hva som gjør konsernet uten konkurrent i Norden:
+1. **MatrixCore** alene = nordisk Shopify-erstatter
+2. **Invoyo** alene = nordisk faktura/inkasso-spesialist
+3. **LeadEasy** alene = nordisk Outreach.io + Gong-erstatter
+4. **De tre i konsern, med felles Brain + Identity Graph + CPaaS** = et komplett kunde-OS for hele B2C+B2B-økosystemet til en nordisk SMB-gruppe, til en pris og med en datadybde ingen konkurrent kan matche
+
+Klaviyo + Shopify + HubSpot + Outreach + Gong + Lindorff + Apollo dekker de samme bruksområdene — men er 7 leverandører, 7 fakturaer, 7 datasilo-er, ingen Identity Graph, ingen felles tone, ingen compliance-by-design på tvers, og samlet pris i USD som er 3-5x konsern-pris i NOK.
+
+§4–§6 fortsetter — men nå med "konsumér LeadEasy-motoren" som default i stedet for "bygg fra null".
 
 ---
 
@@ -422,20 +631,19 @@ Det Invoyo droppet — vi *beholder* og pakker proaktivt. Bruksaker:
 
 ---
 
-## 6. Tech Provider-strategi (taktisk, men kritisk)
+## 6. Tech Provider-strategi — i stor grad allerede løst via Markato
 
-Twilios SaaS Partner Program og WhatsApp Tech Provider Program er ikke bare brand-merker. De gir:
+Konsernet har allerede **Markato som BSP** for WhatsApp Tech Provider Program (eid og operert under LeadEasy-paraplyen, men teknisk anvendelig på alle tre plattformer). Det betyr at den lange ledetiden i Meta-onboarding er bak oss.
 
-- **Volum-pricing på CPaaS** — opp til 30-50% rabatt ved volum, går rett i marginen
-- **Embedded WhatsApp-onboarding** — vi provisjonerer WABA for hver ny front via iframe-flow direkte i NerveShell, ingen manuell Meta-onboarding for våre merchants
-- **Co-marketing** — Twilio listing, case studies, partner-marketplace
-- **Teknisk support med kortere SLA**
-- **Tidlig tilgang til nye Twilio-funksjoner**
+Det vi får per i dag via Markato:
+- **Embedded WhatsApp-onboarding** — kan provisjonere WABA for nye merchant-fronter (MatrixCore) og nye debitor-portaler (Invoyo) uten at hver kunde må snakke med Meta
+- **Volum-pricing på CPaaS** — Twilio + WhatsApp regnes på *konsern*-volum, 30-50% margin-løft
+- **Pre-godkjente templates** — LeadEasy har et bibliotek for B2B; vi bygger D2C-bibliotek for MatrixCore (utility/marketing for "ordrebekreftelse", "fraktlapp klar", "tomt-snart" etc.) og inkasso-bibliotek for Invoyo (utility for "påminnelse", "purring", "betalingsbekreftelse")
 
-**Konkret handling:**
-1. Søk Twilio Build Partner Status (gratis tier) — *uke 1*
-2. Start WhatsApp Tech Provider-søknaden — *uke 1* (lang ledetid: 2-3 mnd)
-3. Når CPaaS-omsetning passerer terskelen, søk Tier 2/Gold
+**Konkret handling som gjenstår:**
+1. **Konsolider Twilio-konto** under konsern-paraplyen (Markato/holding) for at alle tre plattformer regnes som ett volum — raskest margin-effekt, lite teknisk arbeid
+2. **Søk Twilio Build Partner Tier 2/Gold** når konsern-CPaaS-omsetning er konsolidert (vi vil ha bedre listing/co-marketing-rettigheter)
+3. **Bygg D2C- og inkasso-template-bibliotek** under Markato BSP for godkjenning hos Meta — ledetid er én gang per template, ikke per merchant
 
 ---
 
@@ -522,6 +730,7 @@ Med dette i ryggen kan Engage gjøre ting konkurrenter ikke kan:
 | **Connect Pro** (NY) | + Agent Workspace, ubegrenset samtaler, self-learning KB | 3490 |
 | **Invoyo betalingsadapter** (NY, konsern-intern) | Faktura-checkout + EHF + automatisk pre-purring/purring/inkasso + B2B-checkout-modus + valgfritt fordrings-marketplace | 490 (eller inkludert i Bundle) |
 | **Bundle (alt)** | Storefront Pro + Innhold Pro + Marked + Engage Pro + Connect Pro **+ Invoyo betalingsadapter** | **9990** (~30% rabatt vs sum, og merchant slipper å forholde seg til to vendorer for betaling) |
+| **Konsern-Bundle** (NY) | MatrixCore Bundle + Invoyo betalings-adapter + LeadEasy Sales Suite (10 selger-seter) — for SMB-er med både D2C-merke og B2B-salg | **~24.990** (~35% rabatt vs sum, én faktura, én support, én Identity Graph) |
 
 CPaaS-forbruk (SMS, voice, WhatsApp, e-post over inkludert) faktureres separat med 25-40% margin.
 
@@ -562,7 +771,7 @@ For å være ekte skeptisk: ikke alt vi *kan* bygge bør vi bygge.
 | **Mailchimp** | E-post marketing | Ingen handels-data, ingen voice, ingen WhatsApp BSP |
 | **Spond / Marketo / Adobe** | Enterprise marketing | For tungt og dyrt for D2C-SMB |
 
-**Den unike kombinasjonen MatrixCore (+ Invoyo) har**: nordisk handels-stack (Vipps/Klarna/Bring/PostNord innebygd) + **innebygd faktura/EHF/inkasso via konsern-eide Invoyo** + multi-front kunde-graf + **cross-domain Identity Graph (B2C handel ↔ B2B kreditt)** + AI-content-pipeline + Brandbook-as-code + voice/chat-agent med samme Brain (forsterket av Invoyos voice-tactics) + compliance-by-design + replenishment-intelligence. **Ingen konkurrent har mer enn 3 av 9. Og ingen kan kopiere Invoyo-koblingen uten å kjøpe opp begge typer selskap. Det er forretningsplanen.**
+**Den unike kombinasjonen konsernet (MatrixCore + Invoyo + LeadEasy + Markato BSP) har**: nordisk handels-stack (Vipps/Klarna/Bring/PostNord innebygd) + **innebygd faktura/EHF/inkasso via konsern-eide Invoyo** + multi-front kunde-graf + **3-veis Identity Graph (B2C handel ↔ B2B kreditt ↔ B2B salgs-pipeline)** + AI-content-pipeline + Brandbook-as-code + voice/chat-agent med felles `@konsern/brain` (forsterket av Invoyos inkasso-tactics og LeadEasys Conversation Intelligence) + compliance-by-design + replenishment-intelligence + **WhatsApp BSP allerede operativ (Markato)** + **Conversation Intelligence på NO/SE/DK/EN i produksjon (LeadEasy)**. **Ingen konkurrent har mer enn 3 av 11. Og ingen kan kopiere konsern-koblingen uten å kjøpe opp tre selskaper. Det er forretningsplanen.**
 
 ---
 
@@ -591,12 +800,15 @@ Konsernet har to produkter med to målgrupper og to merkenavn — men én delt i
 
 > MatrixCore går fra å være "Royal Tans interne admin + en partner-portal" til å bli **"operativ-OS for nordiske D2C-merker — med konsern-eide Invoyo som innebygd betalings-, faktura- og B2B-motor"**: vi vet hvem hver kunde er på tvers av hele økosystemet (D2C *og* B2B via Identity Graph), hvilke produkter de trenger neste uke, hvilken kanal de svarer på, hvilken kreditt-status de har, og vi snakker med dem on-brand på alle kanaler — fra første visning til siste reorder, fra B2C-impulskjøp til EHF-faktura — bygd på delt Twilio-stack under panseret og delt Brain over. **Konsern-koblingen er moaten konkurrenter ikke kan replikere uten å kjøpe opp to selskaper.**
 
-**Fem konkrete neste steg, i rekkefølge:**
-1. **Beslutt** om vi vil utvide med Engage + Connect som kommersielle linjer (krever investering i 1-2 nye produktteam)
-2. **Konsolider Twilio + SendGrid + Anthropic + OpenAI til konsern-kontoer** med Invoyo (raskest margin-løft, lite teknisk risiko, 30-50% bedre CPaaS-pricing)
-3. **Søk** Twilio Build Partner og WhatsApp Tech Provider-status under konsern-paraplyen (ingen kostnad, lang ledetid)
-4. **Bygg Identity Graph v0** — match MatrixCore `customers` ↔ Invoyo `debtors` via telefon/epost/org.nr. Dette låser opp alle cross-domain-segmentene i Engage og kontekst-kortene i Connect.
-5. **Bygg Engage MVP + Invoyo betalings-adapter parallelt** — Inbox + multi-kanal dispatcher + 3 ferdige journeys (Replenishment, Pre-purring, Vinn-tilbake) + WhatsApp v0 + faktura-checkout via Invoyo i MatrixCore. Estimat: 10-14 ukers arbeid (det meste fordi Identity Graph + adapter er nytt arbeid; resten gjenbruker dispatcher-pattern, automation_flows-runner, consent_log, og Brandbook v2 *allerede i drift*).
+**Seks konkrete neste steg, i rekkefølge:**
+1. **Konsolider Twilio + SendGrid + Anthropic + OpenAI til konsern-kontoer** under holding/Markato (raskest margin-løft, lite teknisk risiko, 30-50% bedre CPaaS-pricing — gjelder alle tre plattformer)
+2. **Pakk LeadEasys multi-kanal-motor og Conversation Intelligence som `@konsern/comms` + `@konsern/brain`** — to delte biblioteker som MatrixCore og Invoyo plugger inn i. Dette er hovedinvesteringen, og største kilde til hastighet.
+3. **Bygg 3-veis Identity Graph v0** — match MatrixCore `customers` ↔ Invoyo `debtors` ↔ LeadEasy `leads/accounts/contacts` via telefon/epost/org.nr. Dette låser opp alle cross-domain-segmentene, kontekst-kortene og cross-sell-flows.
+4. **Bygg MatrixCore Engage som adapter på `@konsern/comms`** — Inbox + 3 ferdige journeys (Replenishment, Pre-purring, Vinn-tilbake) + WhatsApp via Markato BSP. Estimat: 4-6 uker (var 8-12 — kuttet i halv via LeadEasy-gjenbruk).
+5. **Bygg MatrixCore Connect som adapter på `@konsern/brain`** — Agent Workspace + voice/chat-agent med Brandbook-tone. Estimat: 4-6 uker.
+6. **Bygg Invoyo betalings-adapter i MatrixCore-checkout** — faktura/EHF/inkasso/B2B-checkout-modus. Estimat: 2-3 uker (kjent PSP-adapter-pattern).
+
+**Total estimat for hele utvidelsen: 12-16 uker for et lite konsern-team**, ned fra 30+ uker hvis hver plattform hadde bygget for seg selv.
 
 ---
 
@@ -619,5 +831,12 @@ Konsernet har to produkter med to målgrupper og to merkenavn — men én delt i
 | **Konsern-CPaaS-konto** | Eksisterende Twilio/SendGrid-integrasjoner | Operativt — kontrakt-konsolidering, ikke kode-arbeid |
 | **Brain delt med Invoyo** | `voice_knowledge_base`, `voice_tactics`, pgvector + Invoyos inkasso-tactics | Nytt service-grensesnitt `@matrix/brain` |
 | **Compliance-regler trent på Invoyo-data** | Eksisterende `consent_log` + Invoyos inkasso-status | Ny regel-evaluator i Engage segment-engine |
+| **`@konsern/comms` (multi-kanal dispatcher + Conversations API + compliance + budget)** | **LeadEasy har det allerede i produksjon (Tasks #817–#821)** | Refaktor til delt bibliotek; MatrixCore + Invoyo plugger inn |
+| **`@konsern/brain` (KB + tactics + Brandbook + Conversation Intelligence + pgvector)** | **LeadEasy Conversation Intelligence + MatrixCore voice_knowledge_base/Brandbook v2/pgvector + Invoyo inkasso-tactics** | Slå sammen til ett service-grensesnitt med per-tenant isolasjon |
+| **3-veis Identity Graph** | Cross-front kunde-graf + Invoyo debtors + LeadEasy leads/accounts | Ny `identity_graph_*` i konsern-DB |
+| **Markato BSP** | **Allerede operativ for LeadEasy** | Konfigurer for MatrixCore-merchants (D2C-templates) og Invoyo (inkasso-templates) |
+| **Selger-Copilot → Kundeservice-Copilot** | LeadEasy Selger-Copilot drawer (3 faner: Pre/Live/Wrap-up) | Same drawer-pattern, andre skills, leser fra `@konsern/brain` |
+| **LeadEasy renewal-radar → MatrixCore abonnement-redningsforsøk** | LeadEasy 120/90/60/30-dagers checkpoints med automatisert handling | Mapping `subscription_renewal_due` → checkpoint-modell |
+| **LeadEasy signal-respons → MatrixCore cart-abandonment-respons** | LeadEasy "kontakt på åpen deal besøker pris-side → SMS innen 60s" | Mapping `BehaviorEvent` → samme trigger-pattern |
 
 **Gjenbruks-rate er høy.** Det er nettopp derfor MatrixCore kan bygge Engage+Connect raskere enn en greenfield-konkurrent — de fleste rørene ligger der allerede, vi pakker dem som kommersielle linjer.
