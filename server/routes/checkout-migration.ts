@@ -62,6 +62,38 @@ export function registerCheckoutMigrationRoutes(app: Express): void {
         recentByFront.set(key, arr);
       }
 
+      // Task #1077 — Kustom webhook-helsesjekk: sist mottatt webhook,
+      // antall webhooks siste 24t, og antall signaturfeil siste 24t. Leser
+      // fra payment_events (eventType='webhook_signature_failed' for 401-feil,
+      // alle andre kustom-events teller som mottatt).
+      const kustomLastRows = await db.execute(sql`
+        SELECT DISTINCT ON (front_id)
+               front_id      AS "frontId",
+               event_type    AS "eventType",
+               created_at    AS "lastAt"
+          FROM payment_events
+         WHERE payment_method_code = 'kustom'
+           AND event_type <> 'webhook_signature_failed'
+         ORDER BY front_id, created_at DESC
+      `);
+      const kustomCountRows = await db.execute(sql`
+        SELECT front_id AS "frontId",
+               COUNT(*) FILTER (WHERE event_type <> 'webhook_signature_failed')::int AS "received24h",
+               COUNT(*) FILTER (WHERE event_type  = 'webhook_signature_failed')::int AS "signatureFails24h"
+          FROM payment_events
+         WHERE payment_method_code = 'kustom'
+           AND created_at > now() - interval '24 hours'
+         GROUP BY front_id
+      `);
+      const kustomLastByFront = new Map<string, { eventType: string | null; lastAt: string | null }>();
+      for (const r of kustomLastRows.rows as Array<{ frontId: string | null; eventType: string | null; lastAt: string | null }>) {
+        kustomLastByFront.set(r.frontId ?? "_null", { eventType: r.eventType, lastAt: r.lastAt });
+      }
+      const kustomCountByFront = new Map<string, { received24h: number; signatureFails24h: number }>();
+      for (const r of kustomCountRows.rows as Array<{ frontId: string | null; received24h: number; signatureFails24h: number }>) {
+        kustomCountByFront.set(r.frontId ?? "_null", { received24h: r.received24h, signatureFails24h: r.signatureFails24h });
+      }
+
       const now = Date.now();
       const readiness = await Promise.all(
         visibleFronts.map(async (f) => ({
@@ -84,6 +116,8 @@ export function registerCheckoutMigrationRoutes(app: Express): void {
         else if (ageHours <= 24) health = "ok";
         else if (ageHours <= 72) health = "warn";
         else health = "crit";
+        const kLast = kustomLastByFront.get(f.id) ?? { eventType: null, lastAt: null };
+        const kCount = kustomCountByFront.get(f.id) ?? { received24h: 0, signatureFails24h: 0 };
         return {
           id: f.id,
           slug: f.slug,
@@ -100,8 +134,32 @@ export function registerCheckoutMigrationRoutes(app: Express): void {
           providerReady: activeReady,
           vippsConfigured: ready.vippsConfigured,
           kustomConfigured: ready.kustomConfigured,
+          kustomWebhook: {
+            lastReceivedAt: kLast.lastAt,
+            lastEventType: kLast.eventType,
+            received24h: kCount.received24h,
+            signatureFails24h: kCount.signatureFails24h,
+          },
         };
       });
+
+      // Task #1077 — globale tellere på tvers av synlige fronter (også
+      // null-frontens "default"-bucket teller med via _null-nøkkelen).
+      const nullKLast = kustomLastByFront.get("_null");
+      const nullKCount = kustomCountByFront.get("_null") ?? { received24h: 0, signatureFails24h: 0 };
+      let totalReceived24h = nullKCount.received24h;
+      let totalSignatureFails24h = nullKCount.signatureFails24h;
+      let globalLastReceivedAt: string | null = nullKLast?.lastAt ?? null;
+      let globalLastEventType: string | null = nullKLast?.eventType ?? null;
+      for (const f of out) {
+        totalReceived24h += f.kustomWebhook.received24h;
+        totalSignatureFails24h += f.kustomWebhook.signatureFails24h;
+        const candidate = f.kustomWebhook.lastReceivedAt;
+        if (candidate && (!globalLastReceivedAt || new Date(candidate).getTime() > new Date(globalLastReceivedAt).getTime())) {
+          globalLastReceivedAt = candidate;
+          globalLastEventType = f.kustomWebhook.lastEventType;
+        }
+      }
 
       const summary = {
         total: out.length,
@@ -109,6 +167,12 @@ export function registerCheckoutMigrationRoutes(app: Express): void {
         onVipps: out.filter((f) => f.provider === "vipps_checkout").length,
         crit: out.filter((f) => f.health === "crit").length,
         warn: out.filter((f) => f.health === "warn").length,
+        kustomWebhook: {
+          lastReceivedAt: globalLastReceivedAt,
+          lastEventType: globalLastEventType,
+          received24h: totalReceived24h,
+          signatureFails24h: totalSignatureFails24h,
+        },
       };
 
       res.json({ ok: true, summary, fronts: out, providers: CHECKOUT_PROVIDERS });

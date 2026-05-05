@@ -11,6 +11,13 @@ const accent = ACCENTS.amber;
 
 type CheckoutProvider = "vipps_checkout" | "kustom";
 
+interface KustomWebhookStat {
+  lastReceivedAt: string | null;
+  lastEventType: string | null;
+  received24h: number;
+  signatureFails24h: number;
+}
+
 interface FrontHealth {
   id: string;
   slug: string;
@@ -24,11 +31,19 @@ interface FrontHealth {
   ageHours: number | null;
   health: "ok" | "warn" | "crit" | "unknown";
   recentOrders: Array<{ paymentMethod: string | null; count: number; lastAt: string | null }>;
+  kustomWebhook: KustomWebhookStat;
 }
 
 interface HealthResponse {
   ok: boolean;
-  summary: { total: number; onKustom: number; onVipps: number; crit: number; warn: number };
+  summary: {
+    total: number;
+    onKustom: number;
+    onVipps: number;
+    crit: number;
+    warn: number;
+    kustomWebhook: KustomWebhookStat;
+  };
   fronts: FrontHealth[];
   providers: CheckoutProvider[];
 }
@@ -123,6 +138,8 @@ export default function CheckoutMigrasjon() {
               <SummaryTile label="Treig (24-72t)" value={health.data.summary.warn} tone="warn" testId="kpi-warn" />
               <SummaryTile label="Død (72t+)" value={health.data.summary.crit} tone="crit" testId="kpi-crit" />
             </section>
+
+            <KustomWebhookPanel stat={health.data.summary.kustomWebhook} />
 
             <section className="border border-stone-300 bg-white">
               <div className="border-b border-stone-300 px-3 py-2 text-[11px] uppercase tracking-wider text-stone-600">
@@ -229,6 +246,67 @@ export default function CheckoutMigrasjon() {
         )}
       </div>
     </NerveShell>
+  );
+}
+
+function KustomWebhookPanel({ stat }: { stat: KustomWebhookStat }) {
+  const failHigh = stat.signatureFails24h > 0;
+  return (
+    <section
+      className="border border-stone-300 bg-white"
+      data-testid="section-kustom-webhook-status"
+    >
+      <div className="flex items-center justify-between border-b border-stone-300 px-3 py-2">
+        <div className="text-[11px] uppercase tracking-wider text-stone-600">
+          Kustom webhook-helsesjekk (siste 24t)
+        </div>
+        <div className="text-[10px] text-stone-500">
+          Oppdaterer hvert 30. sekund
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-3">
+        <div className="border border-stone-200 bg-stone-50 p-3" data-testid="tile-kustom-last-received">
+          <div className="text-[10px] uppercase tracking-wider text-stone-500">
+            Sist mottatt webhook
+          </div>
+          <div className="mt-1 text-sm font-semibold text-stone-900" data-testid="text-kustom-last-received">
+            {formatRel(stat.lastReceivedAt)}
+          </div>
+          <div className="text-[11px] text-stone-600" data-testid="text-kustom-last-event-type">
+            {stat.lastEventType ?? <span className="text-stone-400">— ingen event registrert</span>}
+          </div>
+        </div>
+        <div className="border border-stone-200 bg-stone-50 p-3" data-testid="tile-kustom-received-24h">
+          <div className="text-[10px] uppercase tracking-wider text-stone-500">
+            Webhooks mottatt
+          </div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums text-stone-900" data-testid="text-kustom-received-count">
+            {stat.received24h}
+          </div>
+          <div className="text-[11px] text-stone-500">eventer godkjent og logget</div>
+        </div>
+        <div
+          className={`border p-3 ${
+            failHigh
+              ? "border-red-300 bg-red-50 text-red-900"
+              : "border-stone-200 bg-stone-50 text-stone-900"
+          }`}
+          data-testid="tile-kustom-signature-fails-24h"
+        >
+          <div className={`text-[10px] uppercase tracking-wider ${failHigh ? "text-red-700" : "text-stone-500"}`}>
+            401 signaturfeil
+          </div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums" data-testid="text-kustom-signature-fails">
+            {stat.signatureFails24h}
+          </div>
+          <div className={`text-[11px] ${failHigh ? "text-red-700" : "text-stone-500"}`}>
+            {failHigh
+              ? "Sjekk at Kustom bruker riktig secret"
+              : "ingen avviste signaturer"}
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
