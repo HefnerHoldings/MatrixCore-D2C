@@ -24,6 +24,7 @@ interface AccessibleFront {
 interface CloneSummary {
   id: string;
   frontId: string | null;
+  autoRepush?: boolean | null;
 }
 
 interface ClonesResponse {
@@ -482,6 +483,31 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     },
   });
 
+  // Task #1086 — Auto-repush-toggle per kopi.
+  const autoRepushMutation = useMutation({
+    mutationFn: async ({ cloneId, enabled }: { cloneId: string; enabled: boolean }) => {
+      const url = entityType === "article"
+        ? `/api/admin/cross-front/articles/${cloneId}/auto-repush`
+        : `/api/admin/cross-front/campaigns/${cloneId}/auto-repush`;
+      return fetchJson<{ success: boolean; autoRepush: boolean }>(url, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled }),
+      });
+    },
+    onSuccess: (res) => {
+      toast({
+        title: res.autoRepush ? "Auto-sync slått på" : "Auto-sync slått av",
+        description: res.autoRepush
+          ? "Kopien oppdateres automatisk når kilden lagres"
+          : "Kopien må re-pushes manuelt",
+      });
+      qc.invalidateQueries({ queryKey: [clonesUrl] });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke oppdatere auto-sync", description: err.message, variant: "destructive" });
+    },
+  });
+
   if (isLoading) return null;
 
   const clones = data?.clones ?? [];
@@ -514,16 +540,33 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
         </div>
 
         {clones.length > 0 && (
-          <ul className="space-y-1 mb-2">
-            {clones.map((c) => (
-              <li
-                key={c.id}
-                className="text-[11px] text-stone-700 flex items-center justify-between"
-                data-testid={`row-clone-${c.id}`}
-              >
-                <span className="truncate">{frontNameById.get(c.frontId ?? "") ?? "ukjent front"}</span>
-              </li>
-            ))}
+          <ul className="space-y-1.5 mb-2">
+            {clones.map((c) => {
+              const checked = c.autoRepush === true;
+              return (
+                <li
+                  key={c.id}
+                  className="text-[11px] text-stone-700 flex items-center justify-between gap-2"
+                  data-testid={`row-clone-${c.id}`}
+                >
+                  <span className="truncate flex-1">{frontNameById.get(c.frontId ?? "") ?? "ukjent front"}</span>
+                  <label
+                    className="flex items-center gap-1 text-[10px] text-stone-500 cursor-pointer select-none whitespace-nowrap"
+                    title="Push automatisk til denne kopien når kilden lagres"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={autoRepushMutation.isPending}
+                      onChange={(e) => autoRepushMutation.mutate({ cloneId: c.id, enabled: e.target.checked })}
+                      className="h-3 w-3 accent-stone-900"
+                      data-testid={`toggle-auto-repush-${c.id}`}
+                    />
+                    Auto-sync
+                  </label>
+                </li>
+              );
+            })}
           </ul>
         )}
 

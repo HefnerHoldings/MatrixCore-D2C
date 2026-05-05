@@ -213,6 +213,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         frontId: articles.frontId,
         updatedAt: articles.updatedAt,
         publishedAt: articles.publishedAt,
+        autoRepush: articles.autoRepush,
       }).from(articles).where(eq(articles.sourceArticleId, articleId));
 
       let sourceInfo: { id: string; title: string; frontId: string | null } | null = null;
@@ -400,6 +401,52 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
     }
   });
 
+  // Task #1086 — Sett auto_repush-flagget per kopi (artikkel).
+  // Kalles fra UI-toggle i CrossFrontSyncIndicator.
+  app.patch("/api/admin/cross-front/articles/:cloneId/auto-repush", requireAdmin, async (req, res) => {
+    try {
+      const { cloneId } = req.params;
+      if (!isValidId(cloneId)) return res.status(400).json({ error: "Ugyldig kopi-ID" });
+
+      const enabled = (req.body as { enabled?: unknown })?.enabled;
+      if (typeof enabled !== "boolean") {
+        return res.status(400).json({ error: "Forventet { enabled: boolean }" });
+      }
+
+      const [clone] = await db.select({
+        id: articles.id,
+        sourceArticleId: articles.sourceArticleId,
+        frontId: articles.frontId,
+      }).from(articles).where(eq(articles.id, cloneId)).limit(1);
+
+      if (!clone) return res.status(404).json({ error: "Kopi ikke funnet" });
+      if (!clone.sourceArticleId) {
+        return res.status(400).json({ error: "Denne raden er ikke en cross-front-kopi" });
+      }
+      // Tilgangsvakten gjenbruker kilde-front-sjekken — kun brukere med
+      // tilgang til kildens front kan styre auto-repush på kopiene.
+      const [source] = await db.select({ frontId: articles.frontId })
+        .from(articles).where(eq(articles.id, clone.sourceArticleId)).limit(1);
+      if (!source || !(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Ingen tilgang" });
+      }
+
+      await db.update(articles).set({ autoRepush: enabled, updatedAt: new Date() })
+        .where(eq(articles.id, cloneId));
+
+      await logAudit(req, "cross_front_auto_repush_toggle", "article", cloneId, {
+        sourceArticleId: clone.sourceArticleId,
+        frontId: clone.frontId,
+        enabled,
+      });
+
+      res.json({ success: true, autoRepush: enabled });
+    } catch (error) {
+      logger.error("CrossFront", "Toggle auto-repush (artikkel) feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere auto-repush" });
+    }
+  });
+
   // ============================================================
   // KAMPANJER
   // ============================================================
@@ -427,6 +474,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         status: adCampaigns.status,
         frontId: adCampaigns.frontId,
         updatedAt: adCampaigns.updatedAt,
+        autoRepush: adCampaigns.autoRepush,
       }).from(adCampaigns).where(eq(adCampaigns.sourceCampaignId, campaignId));
 
       let sourceInfo: { id: string; name: string; frontId: string | null } | null = null;
@@ -600,6 +648,49 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
     } catch (error) {
       logger.error("CrossFront", "Re-push kampanje feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke re-pushe" });
+    }
+  });
+
+  // Task #1086 — Sett auto_repush-flagget per kopi (kampanje).
+  app.patch("/api/admin/cross-front/campaigns/:cloneId/auto-repush", requireAdmin, async (req, res) => {
+    try {
+      const { cloneId } = req.params;
+      if (!isValidId(cloneId)) return res.status(400).json({ error: "Ugyldig kopi-ID" });
+
+      const enabled = (req.body as { enabled?: unknown })?.enabled;
+      if (typeof enabled !== "boolean") {
+        return res.status(400).json({ error: "Forventet { enabled: boolean }" });
+      }
+
+      const [clone] = await db.select({
+        id: adCampaigns.id,
+        sourceCampaignId: adCampaigns.sourceCampaignId,
+        frontId: adCampaigns.frontId,
+      }).from(adCampaigns).where(eq(adCampaigns.id, cloneId)).limit(1);
+
+      if (!clone) return res.status(404).json({ error: "Kopi ikke funnet" });
+      if (!clone.sourceCampaignId) {
+        return res.status(400).json({ error: "Denne raden er ikke en cross-front-kopi" });
+      }
+      const [source] = await db.select({ frontId: adCampaigns.frontId })
+        .from(adCampaigns).where(eq(adCampaigns.id, clone.sourceCampaignId)).limit(1);
+      if (!source || !(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Ingen tilgang" });
+      }
+
+      await db.update(adCampaigns).set({ autoRepush: enabled, updatedAt: new Date() })
+        .where(eq(adCampaigns.id, cloneId));
+
+      await logAudit(req, "cross_front_auto_repush_toggle", "ad_campaign", cloneId, {
+        sourceCampaignId: clone.sourceCampaignId,
+        frontId: clone.frontId,
+        enabled,
+      });
+
+      res.json({ success: true, autoRepush: enabled });
+    } catch (error) {
+      logger.error("CrossFront", "Toggle auto-repush (kampanje) feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere auto-repush" });
     }
   });
 }

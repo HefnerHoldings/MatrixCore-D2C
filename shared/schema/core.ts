@@ -126,6 +126,12 @@ export const articles = pgTable("articles", {
   // slik at sletting av kilden ikke etterlater dangling FK-er; kopiene
   // lever videre uavhengig.
   sourceArticleId: varchar("source_article_id"),
+  // Task #1086 — Auto-re-push når kilden oppdateres.
+  // Når satt til true på en kopi-rad (en rad med sourceArticleId IS NOT NULL),
+  // vil PUT på kilde-artikkelen automatisk re-pushe innholds-feltene til
+  // denne kopien. Per-front overrides (title/slug/featuredImageUrl) bevares.
+  // Default false — opt-in per kopi via Cross-front sync-panelet.
+  autoRepush: boolean("auto_repush").default(false).notNull(),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),

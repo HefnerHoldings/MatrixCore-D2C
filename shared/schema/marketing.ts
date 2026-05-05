@@ -101,6 +101,12 @@ export const adCampaigns = pgTable("ad_campaigns", {
   // med ON DELETE SET NULL slik at sletting av kilden ikke etterlater
   // dangling FK-er; kopiene lever videre uavhengig.
   sourceCampaignId: varchar("source_campaign_id"),
+  // Task #1086 — Auto-re-push når kilden oppdateres.
+  // Når satt til true på en kopi-rad (sourceCampaignId IS NOT NULL), vil
+  // PATCH/PUT på kilde-kampanjen automatisk re-pushe felter til denne
+  // kopien. Per-front override på `name` bevares. Default false — opt-in
+  // per kopi via Cross-front sync-panelet.
+  autoRepush: boolean("auto_repush").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

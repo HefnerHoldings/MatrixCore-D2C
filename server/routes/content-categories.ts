@@ -494,6 +494,14 @@ export function registerContentCategoryRoutes(app: Express) {
           return res.status(404).json({ error: "Artikkel ikke funnet" });
         }
       }
+
+      // Task #1086 — Auto-re-push til kopier som har auto_repush=true.
+      // Fire-and-forget: en feil her skal ikke ta ned PUT-responsen til
+      // editor; helper-en logger selv eventuelle feil per kopi.
+      import("../services/cross-front-auto-repush").then(({ autoRepushArticle }) => {
+        autoRepushArticle(req, req.params.id).catch(e =>
+          logger.error("CrossFrontAutoRepush", "Auto-repush trigger failed", { error: String(e) }));
+      }).catch(e => logger.error("CrossFrontAutoRepush", "Import failed", { error: String(e) }));
       
       if (parsed.data.featuredImageUrl && existingArticle && article) {
         if (existingArticle.featuredImageUrl && existingArticle.featuredImageUrl !== parsed.data.featuredImageUrl) {
