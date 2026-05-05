@@ -38,6 +38,10 @@ export interface CookieBannerProps {
   /** Egendefinert overskrift for tomt-tilstands-banneret (admin kan
    *  overstyre via `frontCapabilities.disabledMessages.cookie_banner`). */
   disabledTitle?: string;
+  /** Task #574 — egendefinert under-tekst i av-banneret (admin kan
+   *  overstyre via `frontCapabilities.disabledDescriptions.cookie_banner`).
+   *  Når undefined faller FeatureOffBanner tilbake til default-fallback. */
+  disabledDescription?: string;
 }
 
 type State =
@@ -46,7 +50,7 @@ type State =
   | { kind: "disabled" }
   | { kind: "error" };
 
-export function CookieBanner({ previewDisabled, disabledTitle }: CookieBannerProps = {}) {
+export function CookieBanner({ previewDisabled, disabledTitle, disabledDescription }: CookieBannerProps = {}) {
   const adminPreview = useAdminPreview();
   const showDisabledBanner = previewDisabled ?? adminPreview;
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -75,7 +79,7 @@ export function CookieBanner({ previewDisabled, disabledTitle }: CookieBannerPro
 
   if (state.kind === "disabled") {
     if (!showDisabledBanner) return null;
-    return <FeatureOffBanner feature="cookie_banner" title={disabledTitle} />;
+    return <FeatureOffBanner feature="cookie_banner" title={disabledTitle} description={disabledDescription} />;
   }
 
   if (state.kind !== "ready") return null;

@@ -38,6 +38,9 @@ const TTL_MS = 30_000;
 interface FlagEntry {
   isEnabled: boolean;
   disabledMessage: string | null;
+  // Task #574 — butikk-spesifikk under-tekst på av-banneret. Null = bruk
+  // default-fallback.
+  disabledDescription: string | null;
 }
 interface CacheEntry {
   flags: Map<string, FlagEntry>;
@@ -70,6 +73,10 @@ export function ensureFrontFeatureDisabledMessageColumn(): Promise<void> {
       await db.execute(
         sql`ALTER TABLE front_feature_flags ADD COLUMN IF NOT EXISTS disabled_message TEXT`,
       );
+      // Task #574 — butikk-spesifikk under-tekst i av-banneret.
+      await db.execute(
+        sql`ALTER TABLE front_feature_flags ADD COLUMN IF NOT EXISTS disabled_description TEXT`,
+      );
     } catch (err) {
       // Hvis tabellen ikke finnes ennå (frisk db før første push), bare logg
       // og la db:push opprette den. Vi skal ikke kræsje oppstart.
@@ -88,6 +95,7 @@ export function ensureFrontFeatureDisabledMessageColumn(): Promise<void> {
           from_value TEXT NOT NULL,
           to_value TEXT NOT NULL,
           disabled_message TEXT,
+          disabled_description TEXT,
           actor_id VARCHAR,
           created_at TIMESTAMP NOT NULL DEFAULT NOW()
         )
@@ -104,6 +112,10 @@ export function ensureFrontFeatureDisabledMessageColumn(): Promise<void> {
         CREATE INDEX IF NOT EXISTS front_feature_flag_events_created_idx
           ON front_feature_flag_events(created_at)
       `);
+      // Task #574 — under-tekst-snapshot for eldre audit-tabeller.
+      await db.execute(
+        sql`ALTER TABLE front_feature_flag_events ADD COLUMN IF NOT EXISTS disabled_description TEXT`,
+      );
     } catch (err) {
       logger.warn("FrontFeatures", "ensureFrontFeatureFlagEventsTable skipped", {
         error: String(err),
@@ -136,6 +148,7 @@ async function loadFrontFlags(frontId: string): Promise<Map<string, FlagEntry>> 
     map.set(r.featureKey, {
       isEnabled: Boolean(r.isEnabled),
       disabledMessage: r.disabledMessage ?? null,
+      disabledDescription: r.disabledDescription ?? null,
     });
   }
   cache.set(frontId, { flags: map, expiresAt: Date.now() + TTL_MS });
@@ -176,6 +189,25 @@ export async function getFrontDisabledMessages(
 }
 
 /**
+ * Task #574 — Returner alle butikk-spesifikke under-tekster for en front.
+ * Samme form som `getFrontDisabledMessages` men leser
+ * `disabledDescription`-kolonnen. Brukes av /capabilities-endepunktet for å
+ * eksponere feltet til mal-fronten.
+ */
+export async function getFrontDisabledDescriptions(
+  frontId: string,
+): Promise<Record<string, string>> {
+  const map = await loadFrontFlags(frontId);
+  const out: Record<string, string> = {};
+  for (const [key, row] of map.entries()) {
+    if (row.disabledDescription && row.disabledDescription.trim().length > 0) {
+      out[key] = row.disabledDescription;
+    }
+  }
+  return out;
+}
+
+/**
  * Hent en effektiv liste over alle features for en front, med kilde
  * (`override` eller `default`). Brukt av admin-UI.
  */
@@ -189,6 +221,9 @@ export interface ResolvedFeatureRow {
   // Task #537 — butikk-spesifikk tekst som vises i fronten når featuren
   // er av. Null betyr "bruk default-banner".
   disabledMessage: string | null;
+  // Task #574 — butikk-spesifikk under-tekst i av-banneret. Null betyr
+  // "bruk default-fallback" ("Butikken har slått av denne funksjonen.").
+  disabledDescription: string | null;
   // Task #723 — kritisk vs valgfri-merking, eksponeres til admin-UI så
   // utrullings-gap-kortet og FunksjonerPerFront-tabellen kan sortere og
   // filtrere på prioritet uten å duplisere katalog-data i klienten.
@@ -208,6 +243,7 @@ export async function listFrontFeatures(frontId: string): Promise<ResolvedFeatur
       source: hasOverride ? "override" : "default",
       defaultEnabled: meta.defaultEnabled,
       disabledMessage: row?.disabledMessage ?? null,
+      disabledDescription: row?.disabledDescription ?? null,
       severity: meta.severity,
     };
   });
@@ -227,10 +263,11 @@ export async function setFrontFeature(
   isEnabled: boolean | null,
   updatedBy: string | null,
   disabledMessage?: string | null,
+  disabledDescription?: string | null,
 ): Promise<void> {
   await setFrontFeaturesBulk(
     frontId,
-    [{ key, isEnabled, disabledMessage }],
+    [{ key, isEnabled, disabledMessage, disabledDescription }],
     updatedBy,
   );
 }
@@ -243,6 +280,9 @@ export interface BulkFeatureUpdate {
   key: StorefrontFeatureKey;
   isEnabled: boolean | null;
   disabledMessage?: string | null;
+  // Task #574 — valgfri butikk-spesifikk under-tekst. Ikke-satt = uendret;
+  // null/tom streng = nullstill overstyringen.
+  disabledDescription?: string | null;
 }
 
 export async function setFrontFeaturesBulk(
@@ -270,6 +310,12 @@ export async function setFrontFeaturesBulk(
         u.isEnabled === null ? null : normalizeDisabledMessage(u.disabledMessage);
       const prevMessage = prev?.disabledMessage ?? null;
       const messageChanged = (prevMessage ?? null) !== (normalizedMessage ?? null);
+      // Task #574 — håndter under-teksten symmetrisk med hovedteksten.
+      const normalizedDescription =
+        u.isEnabled === null ? null : normalizeDisabledMessage(u.disabledDescription);
+      const prevDescription = prev?.disabledDescription ?? null;
+      const descriptionChanged =
+        (prevDescription ?? null) !== (normalizedDescription ?? null);
 
       if (u.isEnabled === null) {
         await tx
@@ -288,6 +334,7 @@ export async function setFrontFeaturesBulk(
             featureKey: u.key,
             isEnabled: u.isEnabled,
             disabledMessage: normalizedMessage,
+            disabledDescription: normalizedDescription,
             updatedBy: updatedBy ?? null,
           })
           .onConflictDoUpdate({
@@ -295,6 +342,7 @@ export async function setFrontFeaturesBulk(
             set: {
               isEnabled: u.isEnabled,
               disabledMessage: normalizedMessage,
+              disabledDescription: normalizedDescription,
               updatedBy: updatedBy ?? null,
               updatedAt: new Date(),
             },
@@ -302,14 +350,15 @@ export async function setFrontFeaturesBulk(
       }
 
       // Skriv kun et event når noe faktisk endret seg — enten
-      // tristate-verdien eller butikk-meldingen.
-      if (fromValue !== toValue || messageChanged) {
+      // tristate-verdien, hovedteksten eller (Task #574) under-teksten.
+      if (fromValue !== toValue || messageChanged || descriptionChanged) {
         await tx.insert(frontFeatureFlagEvents).values({
           frontId,
           featureKey: u.key,
           fromValue,
           toValue,
           disabledMessage: normalizedMessage,
+          disabledDescription: normalizedDescription,
           actorId: updatedBy ?? null,
         });
       }
@@ -348,6 +397,8 @@ export interface FrontFeatureEvent {
   fromValue: FrontFeatureEventValue;
   toValue: FrontFeatureEventValue;
   disabledMessage: string | null;
+  // Task #574 — under-tekst-snapshot, samme rolle som disabledMessage.
+  disabledDescription: string | null;
   actorId: string | null;
   actorLabel: string;
   createdAt: string;
@@ -375,6 +426,7 @@ export async function listFrontFeatureEvents(
     fromValue: string;
     toValue: string;
     disabledMessage: string | null;
+    disabledDescription: string | null;
     actorId: string | null;
     createdAt: Date;
     actorUsername: string | null;
@@ -388,6 +440,7 @@ export async function listFrontFeatureEvents(
         fromValue: frontFeatureFlagEvents.fromValue,
         toValue: frontFeatureFlagEvents.toValue,
         disabledMessage: frontFeatureFlagEvents.disabledMessage,
+        disabledDescription: frontFeatureFlagEvents.disabledDescription,
         actorId: frontFeatureFlagEvents.actorId,
         createdAt: frontFeatureFlagEvents.createdAt,
         actorUsername: users.username,
@@ -412,6 +465,7 @@ export async function listFrontFeatureEvents(
     fromValue: r.fromValue as FrontFeatureEventValue,
     toValue: r.toValue as FrontFeatureEventValue,
     disabledMessage: r.disabledMessage ?? null,
+    disabledDescription: r.disabledDescription ?? null,
     actorId: r.actorId ?? null,
     actorLabel: r.actorId
       ? (r.actorDisplayName ?? r.actorUsername ?? "Ukjent bruker")

@@ -43,6 +43,11 @@ export default function Portal() {
   // ellers default-banner. Trim for å beskytte mot tomme-streng-overrides.
   const portalCustomMessage = caps.disabledMessages?.customer_portal?.trim() || undefined;
   const loyaltyCustomMessage = caps.disabledMessages?.loyalty?.trim() || undefined;
+  // Task #574 — under-tekst-overstyring per feature, samme mønster som
+  // disabledMessages. undefined = la FeatureOffBanner falle tilbake til
+  // default-fallback ("Butikken har slått av denne funksjonen.").
+  const portalCustomDescription = caps.disabledDescriptions?.customer_portal?.trim() || undefined;
+  const loyaltyCustomDescription = caps.disabledDescriptions?.loyalty?.trim() || undefined;
 
   return (
     <DesignSlotsProvider surface="page:portal">
@@ -50,12 +55,12 @@ export default function Portal() {
       <h1>Min side</h1>
       <DesignSlot id="portal-auth" label="Innlogging" hint="Logg inn med SMS-kode eller e-post.">
         {!portalEnabled && (
-          <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />
+          <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} description={portalCustomDescription} />
         )}
         {portalEnabled && (
           <>
             <p>Logg inn med mobilnummer eller e-post:</p>
-            <PortalAuthForm portalCustomMessage={portalCustomMessage} />
+            <PortalAuthForm portalCustomMessage={portalCustomMessage} portalCustomDescription={portalCustomDescription} />
           </>
         )}
       </DesignSlot>
@@ -66,7 +71,7 @@ export default function Portal() {
         <h2>Mine poeng</h2>
         {loyaltyEnabled
           ? <p data-testid="text-loyalty-placeholder"><em>Lojalitets-saldo og ranger vises her når du er innlogget.</em></p>
-          : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} />}
+          : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} description={loyaltyCustomDescription} />}
       </DesignSlot>
 
       <DesignSlot id="portal-gift-cards" label="Mine gavekort" hint="Saldo og historikk for gavekort utstedt til denne kunden.">
@@ -271,7 +276,7 @@ function PortalReferralCard() {
   return <ReferralShareCard code={code} firstName={firstName} compact />;
 }
 
-function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string }) {
+function PortalAuthForm({ portalCustomMessage, portalCustomDescription }: { portalCustomMessage?: string; portalCustomDescription?: string }) {
   const [identifier, setIdentifier] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -331,7 +336,7 @@ function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string 
       setBusy(false);
     }
   }
-  if (disabled) return <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />;
+  if (disabled) return <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} description={portalCustomDescription} />;
   return (
     <>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>

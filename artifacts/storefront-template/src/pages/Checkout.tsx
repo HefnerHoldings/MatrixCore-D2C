@@ -410,6 +410,11 @@ export default function Checkout() {
   // FeatureOffBanner faller tilbake til default-tekst når title=undefined.
   const subscriptionsCustomMessage =
     caps?.disabledMessages?.subscriptions?.trim() || undefined;
+  // Task #574 — under-tekst-overstyring; FeatureOffBanner faller tilbake
+  // til default-fallback ("Butikken har slått av denne funksjonen.") når
+  // undefined.
+  const subscriptionsCustomDescription =
+    caps?.disabledDescriptions?.subscriptions?.trim() || undefined;
 
   return (
     <DesignSlotsProvider surface="page:checkout">
@@ -419,6 +424,7 @@ export default function Checkout() {
         <FeatureOffBanner
           feature="subscriptions"
           title={subscriptionsCustomMessage}
+          description={subscriptionsCustomDescription}
         />
       )}
       <DesignSlot id="checkout-trust" label="Kasse-trust-strip" hint="Trygghets-elementer (sikker betaling, fri retur, kontakt)." />

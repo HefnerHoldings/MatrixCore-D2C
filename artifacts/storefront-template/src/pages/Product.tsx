@@ -93,6 +93,12 @@ export default function Product() {
 
   const reviewsCustomMessage = caps?.disabledMessages?.reviews?.trim() || undefined;
   const aiRecsCustomMessage = caps?.disabledMessages?.ai_recommendations?.trim() || undefined;
+  // Task #574 — under-tekst-overstyring; faller tilbake til default-fallback
+  // i FeatureOffBanner når undefined.
+  const reviewsCustomDescription =
+    caps?.disabledDescriptions?.reviews?.trim() || undefined;
+  const aiRecsCustomDescription =
+    caps?.disabledDescriptions?.ai_recommendations?.trim() || undefined;
 
   // Task #746 — Express-betaling. Vises kun når fronten har en
   // betalings-policy som ikke er "kun faktura". Capabilities-flagget
@@ -189,7 +195,7 @@ export default function Product() {
       <DesignSlot id="product-reviews" label="Anmeldelser" hint="Liste over kundenes anmeldelser, eller off-banner.">
         <h2>Anmeldelser</h2>
         {reviews === "disabled" && (
-          <FeatureOffBanner feature="reviews" title={reviewsCustomMessage} />
+          <FeatureOffBanner feature="reviews" title={reviewsCustomMessage} description={reviewsCustomDescription} />
         )}
         {reviews && reviews !== "disabled" && (
           reviews.reviews.length === 0
@@ -205,7 +211,7 @@ export default function Product() {
       <DesignSlot id="product-recommendations" label="AI-anbefalinger" hint="Personaliserte produktanbefalinger.">
         <h2>Anbefalt for deg</h2>
         {caps && caps.features.ai_recommendations === false
-          ? <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} />
+          ? <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} description={aiRecsCustomDescription} />
           : <p data-testid="text-recommendations-placeholder"><em>Personaliserte produktanbefalinger kommer her.</em></p>}
       </DesignSlot>
     </article>

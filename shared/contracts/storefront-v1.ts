@@ -172,6 +172,10 @@ export const frontCapabilities = z.object({
   frontSlug: slug,
   features: z.record(z.boolean()),
   disabledMessages: z.record(z.string()).default({}),
+  // Task #574 — butikk-spesifikk under-tekst per feature, parallelt med
+  // `disabledMessages`. Tomme/ukjente nøkler betyr at fronten skal falle
+  // tilbake til default-fallback ("Butikken har slått av denne funksjonen.").
+  disabledDescriptions: z.record(z.string()).default({}),
 });
 export type FrontCapabilities = z.infer<typeof frontCapabilities>;
 

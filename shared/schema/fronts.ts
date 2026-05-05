@@ -978,6 +978,11 @@ export const frontFeatureFlags = pgTable("front_feature_flags", {
   // Task #537 — Valgfri butikk-spesifikk melding som vises på fronten når
   // featuren er av, i stedet for default-banneret. Null = vis default-tekst.
   disabledMessage: text("disabled_message"),
+  // Task #574 — Valgfri butikk-spesifikk under-tekst som vises som en
+  // forklaring under hovedteksten i av-banneret (f.eks. "Vi prioriterer
+  // dette i Q3"). Null = vis default-fallback ("Butikken har slått av
+  // denne funksjonen.").
+  disabledDescription: text("disabled_description"),
   // Hvem skrudde det av/på sist (admin-bruker-id). Null ved system-default.
   updatedBy: varchar("updated_by"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -1021,6 +1026,10 @@ export const frontFeatureFlagEvents = pgTable("front_feature_flag_events", {
   // = bruker default-banner. Tas vare på i loggen så admin kan se hva som
   // sto der den dagen.
   disabledMessage: text("disabled_message"),
+  // Task #574 — Snapshot av butikk-spesifikk under-tekst etter endringen.
+  // Null = bruker default-fallback. Lagres ved siden av disabledMessage så
+  // hele av-banneret kan rekonstrueres fra audit-loggen.
+  disabledDescription: text("disabled_description"),
   // Hvem trykket. Null = systemet (seed, CLI, migrasjon).
   actorId: varchar("actor_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
