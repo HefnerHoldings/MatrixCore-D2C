@@ -118,6 +118,22 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
     if (!manifestRow) return;
     setColumnsByDs((prev) => ({ ...prev, [dataSource]: [...manifestRow.columns] }));
   };
+  // Task #675 — flytt valgt kolonne opp/ned i `selectedColumns`-lista.
+  // Rekkefølgen i denne lista er rekkefølgen runneren bruker i CSV-header
+  // og HTML/PDF-tabellene (se `resolveColumns` som filtrerer requested
+  // og bevarer rekkefølgen). Brukes av Rekkefølge-listen i drawer-en.
+  const moveColumn = (col: string, dir: -1 | 1) => {
+    setColumnsByDs((prev) => {
+      const cur = prev[dataSource] ?? [];
+      const idx = cur.indexOf(col);
+      if (idx < 0) return prev;
+      const target = idx + dir;
+      if (target < 0 || target >= cur.length) return prev;
+      const next = cur.slice();
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return { ...prev, [dataSource]: next };
+    });
+  };
 
   // Task #673 — enum-filter-helpers. Selected = aktive valg pr. nøkkel
   // for valgt dataSource. Toggle = legg til/fjern enkelt-verdi.
@@ -278,6 +294,46 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
                     ? `Ingen valg — bruker default (${manifestRow.defaultColumns.join(", ")})`
                     : `${selectedColumns.length} kolonner valgt`}
                 </div>
+                {/* Task #675 — rekkefølge-liste. Drawer-en viser kolonnene i
+                    den faktiske rekkefølgen som havner i CSV-header og
+                    HTML/PDF-tabellene, og admin kan flytte hver kolonne
+                    opp/ned. `resolveColumns` bevarer rekkefølgen fra
+                    `filters.columns`. */}
+                {selectedColumns.length > 0 && (
+                  <div className="mt-3" data-testid="section-column-order">
+                    <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-1">
+                      Rekkefølge i rapporten
+                    </div>
+                    <ol className="border border-slate-200 rounded-md divide-y divide-slate-100" data-testid="list-column-order">
+                      {selectedColumns.map((col, idx) => (
+                        <li
+                          key={col}
+                          className="flex items-center gap-2 px-2 py-1.5 text-[12px]"
+                          data-testid={`row-column-order-${col}`}
+                        >
+                          <span className="font-mono text-slate-400 w-5 text-right">{idx + 1}.</span>
+                          <span className="flex-1 truncate font-mono text-slate-700">{col}</span>
+                          <button
+                            type="button"
+                            onClick={() => moveColumn(col, -1)}
+                            disabled={idx === 0}
+                            className="text-slate-500 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed px-1"
+                            aria-label={`Flytt ${col} opp`}
+                            data-testid={`btn-column-up-${col}`}
+                          >▲</button>
+                          <button
+                            type="button"
+                            onClick={() => moveColumn(col, 1)}
+                            disabled={idx === selectedColumns.length - 1}
+                            className="text-slate-500 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed px-1"
+                            aria-label={`Flytt ${col} ned`}
+                            data-testid={`btn-column-down-${col}`}
+                          >▼</button>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </>
             )}
           </div>
