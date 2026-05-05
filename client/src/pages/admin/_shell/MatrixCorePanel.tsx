@@ -588,7 +588,7 @@ interface RolloutGapFeaturesResponse {
   rows: RolloutGapFeatureRow[];
 }
 
-function RolloutGapCard() {
+export function RolloutGapCard() {
   const [, setLocation] = useLocation();
 
   const frontsQ = useQuery<RolloutGapFront[]>({
