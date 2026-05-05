@@ -2,25 +2,24 @@ import { useRef, useEffect } from "react";
 import { STATE_CFG, hexToHsl, hslToHex, lerpHsl } from "./OrbWidget-types";
 import type { OrbStateAnim } from "./OrbWidget-types";
 
-// Lexi-orb: én organisme bygget av en sværm små lyse mikropiler
-// fordelt i et 3D-VOLUM (ikke bare på en sfæreflate). Hver partikkel
-// peker i en tilfeldig retning, og hele svermen roterer langsomt
-// som en levende sky.
+// Lexi-orb: én organisme bygget av tusenvis av små hvite mikro-prikker
+// fordelt i et 3D-volum, som danner en sfærisk sværm. Stilen er
+// monokrom hvit; state-fargen vises kun som subtil vignett bak og
+// som kjerne-glød — partiklene selv er alltid lyse, så orben føles
+// som "lysstøv i et kuleformet rom".
 
 interface SwarmDot {
-  // Sfæriske koordinater (r ∈ [0.45, 1.0], theta polar, phi azimut).
+  // Sfæriske koordinater. r ∈ [0.55, 1.0] gir en hul sfærisk skall
+  // (med litt volum) i stedet for en helt fylt kule, akkurat som
+  // Lexi-bildet viser.
   r: number;
   theta: number;
   phi: number;
-  // Pilen peker i en TILFELDIG 2D-retning (uavhengig av posisjon)
-  // — det er det som gir "sværm"-følelsen i stedet for sol-stråler.
-  ang: number;
-  // Per-partikkel flicker-fase.
+  // Per-partikkel flicker.
   phase: number;
+  // Mikrostørrelse — de fleste 0.4–1.1 px-skala.
   size: number;
-  // Tilfeldig spinn så pilen ikke ser statisk ut.
-  spin: number;
-  // ~5 % er sterke highlights med mild glow.
+  // ~3 % er sterke highlights med liten glow.
   bright: boolean;
 }
 
@@ -41,11 +40,6 @@ export function OrbCanvas({
   "data-testid"?: string;
   dragDeltaRef?: React.MutableRefObject<{ x: number; y: number }>;
   audioLevelRef?: React.MutableRefObject<number>;
-  /**
-   * Hub-tintet palett som overstyrer STATE_CFG.idle.colors.
-   * Endring av denne propen rebygger ikke canvas-en — fargene
-   * leses live via `idleColorsRef.current` i animasjonsløkken.
-   */
   idleColors?: string[];
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -65,34 +59,29 @@ export function OrbCanvas({
     const W = size;
     const cx = W / 2;
     const cy = W / 2;
-    const BASE_R = W * 0.42;
+    const BASE_R = W * 0.40;
     const PI2 = Math.PI * 2;
     const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
 
-    // Antall partikler skaleres med størrelse — gir tett "sky" ved
-    // 76 px og er fortsatt synlig ved 24 px.
-    const COUNT = Math.min(2200, Math.max(700, Math.round(W * 12)));
+    // Veldig tett pakket sværm — målet er en synlig sky av lyspunkter.
+    const COUNT = Math.min(3500, Math.max(1500, Math.round(W * 28)));
     const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
     const dots: SwarmDot[] = Array.from({ length: COUNT }, (_, i) => {
-      // Volum-fordeling: bias mot ytre 60 % av sfæren slik at
-      // svermen ser ut som en kuleformet "sky" (litt tettere ved
-      // horisonten enn ved senter).
+      // Hul-volum: bias til ytre 70 % så vi får sfærisk skall med litt
+      // dybde, ikke en fylt ball.
       const u = Math.random();
-      const r = 0.45 + Math.pow(u, 0.55) * 0.55;
-      // Jevn retnings-fordeling med gylden vinkel for å unngå klumper.
-      const phi = GOLDEN * i + Math.random() * 0.4;
+      const r = 0.58 + Math.pow(u, 0.45) * 0.42;
+      const phi = GOLDEN * i + Math.random() * 0.5;
       const cosTheta = 1 - 2 * Math.random();
       const theta = Math.acos(cosTheta);
       return {
         r,
         theta,
         phi,
-        ang: Math.random() * PI2,
         phase: Math.random() * PI2,
-        size: 0.5 + Math.random() * 0.85,
-        spin: (Math.random() - 0.5) * 0.012,
-        bright: Math.random() > 0.95,
+        size: 0.35 + Math.random() * 0.7,
+        bright: Math.random() > 0.97,
       };
     });
 
@@ -108,14 +97,13 @@ export function OrbCanvas({
     let t = 0;
     let yaw = 0;
 
-    // Pre-allokerte buffere — null GC-jitter per frame.
     type Projected = {
       x: number; y: number; z: number;
-      ang: number; size: number; phase: number; bright: boolean;
+      size: number; phase: number; bright: boolean;
       depth01: number;
     };
     const projected: Projected[] = Array.from({ length: COUNT }, () => ({
-      x: 0, y: 0, z: 0, ang: 0, size: 0, phase: 0, bright: false, depth01: 0,
+      x: 0, y: 0, z: 0, size: 0, phase: 0, bright: false, depth01: 0,
     }));
     const order: number[] = Array.from({ length: COUNT }, (_, i) => i);
 
@@ -124,7 +112,6 @@ export function OrbCanvas({
       t++;
 
       const s = STATE_CFG[stateRef.current];
-      // Hub-tintet kun for idle/dreaming.
       const tinted = (stateRef.current === "idle" || stateRef.current === "dreaming") && idleColorsRef.current && idleColorsRef.current.length > 0;
       const activeColors = tinted ? idleColorsRef.current! : s.colors;
       const lerpSpeed = 0.04;
@@ -140,27 +127,28 @@ export function OrbCanvas({
       const col0 = hslToHex(...currentHsl[0]);
 
       const audioLvl = audioLevelRef?.current ?? 0;
-      const breathe = 1 + audioLvl * 0.14 + Math.sin(t * 0.025) * 0.012;
+      const breathe = 1 + audioLvl * 0.12 + Math.sin(t * 0.022) * 0.010;
       const ringR = BASE_R * currentSpreadMult * breathe;
-      const speedM = currentSpeedMult;
+      // Lexi-bevegelsen er ROLIG — saktere spinn enn forrige versjoner.
+      const speedM = currentSpeedMult * 0.55;
 
       const rawDX = dragDeltaRef?.current.x ?? 0;
       const rawDY = dragDeltaRef?.current.y ?? 0;
       smoothDragX += (rawDX - smoothDragX) * 0.12;
       smoothDragY += (rawDY - smoothDragY) * 0.12;
 
-      yaw += 0.0030 * speedM * currentSwirlDir;
-      const tiltX = Math.sin(t * 0.0028) * 0.18;
+      yaw += 0.0022 * speedM * currentSwirlDir;
+      const tiltX = Math.sin(t * 0.0020) * 0.16;
       const cosTilt = Math.cos(tiltX);
       const sinTilt = Math.sin(tiltX);
 
-      // Kuleformet vignett bak svermen — gir den karakteristiske
-      // mørke "rommet" i Lexi-designet og tonerer state-fargen.
-      const vignR = ringR * 1.18;
-      const vignG = ctx.createRadialGradient(cx, cy, ringR * 0.35, cx, cy, vignR);
-      vignG.addColorStop(0, col0 + hex2(currentGlowAlpha * 30));
-      vignG.addColorStop(0.55, col0 + hex2(currentGlowAlpha * 14));
-      vignG.addColorStop(0.92, col0 + hex2(currentGlowAlpha * 4));
+      // Mørk kuleformet vignett bak svermen — gir Lexi sin
+      // karakteristiske "rom"-følelse. State-farge tinter vignetten.
+      const vignR = ringR * 1.25;
+      const vignG = ctx.createRadialGradient(cx, cy, ringR * 0.25, cx, cy, vignR);
+      vignG.addColorStop(0, col0 + hex2(currentGlowAlpha * 35));
+      vignG.addColorStop(0.55, col0 + hex2(currentGlowAlpha * 16));
+      vignG.addColorStop(0.92, col0 + hex2(currentGlowAlpha * 5));
       vignG.addColorStop(1, col0 + "00");
       ctx.fillStyle = vignG;
       ctx.beginPath();
@@ -170,7 +158,6 @@ export function OrbCanvas({
       // Projiser alle dots in-place.
       for (let i = 0; i < COUNT; i++) {
         const d = dots[i];
-        d.ang += d.spin;
         const sx = Math.sin(d.theta) * Math.cos(d.phi + yaw);
         const sy = Math.cos(d.theta);
         const sz = Math.sin(d.theta) * Math.sin(d.phi + yaw);
@@ -181,7 +168,7 @@ export function OrbCanvas({
         const py = cy + ry * r + smoothDragY * 1.0;
         const p = projected[i];
         p.x = px; p.y = py; p.z = rz;
-        p.ang = d.ang; p.size = d.size; p.phase = d.phase;
+        p.size = d.size; p.phase = d.phase;
         p.bright = d.bright;
         p.depth01 = (rz + 1) * 0.5;
       }
@@ -189,89 +176,58 @@ export function OrbCanvas({
       // Z-sorter index-array.
       order.sort((a, b) => projected[a].z - projected[b].z);
 
-      // Tegn hver partikkel som en bittesmå chevron-pil i sin egen
-      // (tilfeldige) retning — hvitt med liten state-farge-tinting.
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      const baseLen = Math.max(1.6, W * 0.038);
+      // Tegn hver partikkel som en bittesm hvit prikk.
+      const baseSize = Math.max(0.55, W * 0.012);
 
       for (let oi = 0; oi < order.length; oi++) {
         const i = order[oi];
         const p = projected[i];
 
-        const flk = 0.7 + 0.3 * Math.sin(t * 0.05 + p.phase * 2.4);
-        // Front mye sterkere enn bak; aldri 0 så svermen kjennes
-        // volumetrisk, ikke som en flate.
-        const baseAlpha = 0.18 + p.depth01 * 0.78;
-        const alpha = baseAlpha * flk * currentGlowAlpha * 1.6 * (1 + audioLvl * 0.2);
-        if (alpha < 0.02) continue;
+        const flk = 0.72 + 0.28 * Math.sin(t * 0.045 + p.phase * 2.4);
+        // Front mye sterkere; bak svakt synlig så volumet føles ekte.
+        const baseAlpha = 0.10 + p.depth01 * 0.85;
+        const alpha = baseAlpha * flk * (0.85 + currentGlowAlpha * 0.35) * (1 + audioLvl * 0.18);
+        if (alpha < 0.03) continue;
 
-        const psize = p.size * (0.85 + p.depth01 * 0.4);
-        const armLen = baseLen * psize;
-        const lineWidth = Math.max(0.45, armLen * 0.22);
+        const dotR = baseSize * p.size * (0.85 + p.depth01 * 0.45);
 
-        // Chevron i partikkelens egen retning (ikke radielt).
-        const ux = Math.cos(p.ang);
-        const uy = Math.sin(p.ang);
-        const ox = -uy;
-        const oy = ux;
-        const tipX = p.x + ux * armLen * 0.5;
-        const tipY = p.y + uy * armLen * 0.5;
-        const baseX = p.x - ux * armLen * 0.4;
-        const baseY = p.y - uy * armLen * 0.4;
-        const armSpread = 0.7;
-        const a1x = baseX + ox * armLen * 0.4 * Math.sin(armSpread);
-        const a1y = baseY + oy * armLen * 0.4 * Math.sin(armSpread);
-        const a2x = baseX - ox * armLen * 0.4 * Math.sin(armSpread);
-        const a2y = baseY - oy * armLen * 0.4 * Math.sin(armSpread);
-
-        // Hvit kjernefarge med subtil state-farge-tint.
-        if (p.bright && p.depth01 > 0.5) {
+        // Hvite prikker — INGEN per-partikkel state-fargelegging.
+        if (p.bright && p.depth01 > 0.65) {
           ctx.save();
           ctx.shadowColor = col0;
-          ctx.shadowBlur = lineWidth * 6;
-          ctx.strokeStyle = "#ffffff" + hex2(Math.min(alpha * 1.3, 1) * 250);
-          ctx.lineWidth = lineWidth * 1.15;
+          ctx.shadowBlur = dotR * 6;
+          ctx.fillStyle = "#ffffff" + hex2(Math.min(alpha * 1.2, 1) * 250);
           ctx.beginPath();
-          ctx.moveTo(a1x, a1y);
-          ctx.lineTo(tipX, tipY);
-          ctx.lineTo(a2x, a2y);
-          ctx.stroke();
+          ctx.arc(p.x, p.y, dotR * 1.2, 0, PI2);
+          ctx.fill();
           ctx.restore();
         } else {
-          // Mix hvit + state-farge for variasjon. Bruker hsl-blanding
-          // ved å ta lyse versjoner av currentHsl[i % 4].
-          const hsl = currentHsl[i % currentHsl.length];
-          const lightCol = hslToHex(hsl[0], Math.max(20, hsl[1] - 20), Math.min(94, hsl[2] + 30));
-          ctx.strokeStyle = lightCol + hex2(Math.min(alpha, 1) * 240);
-          ctx.lineWidth = lineWidth;
+          ctx.fillStyle = "#ffffff" + hex2(Math.min(alpha, 1) * 230);
           ctx.beginPath();
-          ctx.moveTo(a1x, a1y);
-          ctx.lineTo(tipX, tipY);
-          ctx.lineTo(a2x, a2y);
-          ctx.stroke();
+          ctx.arc(p.x, p.y, dotR, 0, PI2);
+          ctx.fill();
         }
       }
 
-      // Liten sentral kjerne — diskret lyspunkt i midten.
-      const corePulse = 1 + 0.18 * Math.sin(t * 0.05) + audioLvl * 0.4;
+      // Sentralt lyspunkt — diskret kjerne med state-farget glød.
+      const corePulse = 1 + 0.16 * Math.sin(t * 0.04) + audioLvl * 0.4;
       const coreR = Math.max(1.0, W * 0.022) * corePulse;
-      const coreG = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 4.5);
+      const coreG = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 5);
       coreG.addColorStop(0, "#ffffff");
-      coreG.addColorStop(0.2, col0 + "cc");
+      coreG.addColorStop(0.18, col0 + "cc");
       coreG.addColorStop(0.55, col0 + "33");
       coreG.addColorStop(1, col0 + "00");
       ctx.fillStyle = coreG;
       ctx.beginPath();
-      ctx.arc(cx, cy, coreR * 4.5, 0, PI2);
+      ctx.arc(cx, cy, coreR * 5, 0, PI2);
       ctx.fill();
 
       // State-spesifikke ringer (listening/thinking signal).
       if (s.ringOut) {
         for (let k = 0; k < 2; k++) {
-          const ph = ((t * 0.027) + k * 0.5) % 1;
-          const r2 = ringR + ph * W * 0.14;
-          const a2 = (1 - ph) * 0.5;
+          const ph = ((t * 0.025) + k * 0.5) % 1;
+          const r2 = ringR + ph * W * 0.13;
+          const a2 = (1 - ph) * 0.45;
           ctx.beginPath();
           ctx.arc(cx, cy, r2, 0, PI2);
           ctx.strokeStyle = col0 + hex2(a2 * 255);
@@ -282,13 +238,13 @@ export function OrbCanvas({
 
       if (s.ringIn) {
         for (let k = 0; k < 2; k++) {
-          const ph = ((t * 0.023) + k * 0.5) % 1;
+          const ph = ((t * 0.022) + k * 0.5) % 1;
           const r2 = W * 0.48 - ph * (W * 0.48 - ringR * 0.65);
-          const a2 = ph * 0.5;
+          const a2 = ph * 0.45;
           ctx.beginPath();
           ctx.arc(cx, cy, r2, 0, PI2);
           ctx.strokeStyle = col0 + hex2(a2 * 255);
-          ctx.lineWidth = 0.85;
+          ctx.lineWidth = 0.8;
           ctx.stroke();
         }
       }
