@@ -2,6 +2,26 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
   ACCENTS,
   Card,
   NerveShell,
@@ -562,6 +582,73 @@ const WIDGET_RENDERERS: Record<AdminHomeWidgetKey, () => JSX.Element> = {
   "tilfredshet": TilfredshetWidget,
 };
 
+// Task #870 — én sortable tile pr. widget. Bruker @dnd-kit/sortable så samme
+// kode dekker mus, touch og keyboard via sensorene satt opp i HjemskjermRouter.
+// Hele tile-en fungerer som drag-target (cursor-move) for å bevare den enkle
+// «trykk og dra»-opplevelsen fra HTML5-versjonen.
+function SortableWidgetTile({
+  widgetKey,
+  meta,
+  span,
+  isOver,
+  onRemove,
+  children,
+}: {
+  widgetKey: AdminHomeWidgetKey;
+  meta: AdminHomeWidgetMeta | undefined;
+  span: string;
+  isOver: boolean;
+  onRemove: () => void;
+  children: React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: widgetKey,
+  });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    touchAction: "none",
+  };
+  const editClass = `relative rounded outline-dashed outline-2 outline-offset-2 ${
+    isDragging ? "outline-cyan-500 opacity-60" : isOver ? "outline-cyan-400" : "outline-slate-300"
+  }`;
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`${span} cursor-move`}
+      data-testid={`widget-${widgetKey}`}
+      {...attributes}
+      {...listeners}
+    >
+      <div className={editClass}>
+        <div
+          className="absolute -top-2 left-2 z-10 rounded bg-slate-900 text-white text-[10px] font-mono px-1.5 py-0.5 shadow"
+          data-testid={`drag-handle-${widgetKey}`}
+        >
+          ⋮⋮ {meta?.label ?? widgetKey}
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          title={`Fjern ${meta?.label ?? widgetKey}`}
+          aria-label={`Fjern ${meta?.label ?? widgetKey}`}
+          className="absolute -top-2 -right-2 z-10 h-6 w-6 rounded-full bg-white border border-slate-300 text-rose-600 hover:bg-rose-50 hover:border-rose-300 text-[12px] leading-none font-mono shadow flex items-center justify-center"
+          data-testid={`btn-remove-widget-${widgetKey}`}
+        >
+          ✕
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function widgetSpan(meta: AdminHomeWidgetMeta | undefined): string {
   if (!meta) return "col-span-1";
   if (meta.size === "lg") return "col-span-1 md:col-span-2 xl:col-span-3";
@@ -597,6 +684,9 @@ export default function HjemskjermRouter() {
   // Lagring sender hele rekkefølgen til den eksisterende PUT-endpointet.
   // Task #868 — utvidet med add/remove direkte i edit-mode (✕ pr. tile,
   // «+ Legg til widget»-popover som viser ikke-aktiverte widgets).
+  // Task #870 — bytter fra HTML5 native drag-and-drop til @dnd-kit slik at
+  // touch-enheter (iPad/iPhone/Android) også kan flytte widgets via
+  // PointerSensor + TouchSensor. KeyboardSensor bevarer tilgjengelighet.
   const [editMode, setEditMode] = useState(false);
   const [draft, setDraft] = useState<AdminHomeWidgetKey[]>([]);
   const [dragKey, setDragKey] = useState<AdminHomeWidgetKey | null>(null);
@@ -606,6 +696,12 @@ export default function HjemskjermRouter() {
   // sprer seg til andre med samme rolle. Admin kan veksle til "role" for å
   // oppdatere standard-oppsettet.
   const [scope, setScope] = useState<LayoutScope>("personal");
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   // Holder draft synkronisert med server-data så lenge vi ikke aktivt redigerer.
   useEffect(() => {
@@ -674,34 +770,31 @@ export default function HjemskjermRouter() {
     return widgetsForRole(role).filter((w) => !inDraft.has(w.key));
   }, [role, draft]);
 
-  const onDragStart = (key: AdminHomeWidgetKey) => (e: React.DragEvent) => {
-    setDragKey(key);
-    e.dataTransfer.effectAllowed = "move";
-    // Kreves av Firefox for at drag skal starte i det hele tatt.
-    try { e.dataTransfer.setData("text/plain", key); } catch { /* noop */ }
+  const onDndDragStart = (e: DragStartEvent) => {
+    setDragKey(e.active.id as AdminHomeWidgetKey);
+    setOverKey(null);
   };
-  const onDragOver = (overKeyArg: AdminHomeWidgetKey) => (e: React.DragEvent) => {
-    if (!dragKey) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    if (dragKey === overKeyArg) return;
-    if (overKey !== overKeyArg) setOverKey(overKeyArg);
+  const onDndDragOver = (e: DragOverEvent) => {
+    const activeId = e.active.id as AdminHomeWidgetKey;
+    const overId = e.over?.id as AdminHomeWidgetKey | undefined;
+    if (!overId) return;
+    if (overKey !== overId) setOverKey(overId);
+    if (activeId === overId) return;
+    // Live preview: omrokker draft kontinuerlig mens brukeren drar over en
+    // annen tile, slik at den nye rekkefølgen ses umiddelbart (parity med
+    // den tidligere HTML5-implementasjonen).
     setDraft((prev) => {
-      const fromIdx = prev.indexOf(dragKey);
-      const toIdx = prev.indexOf(overKeyArg);
+      const fromIdx = prev.indexOf(activeId);
+      const toIdx = prev.indexOf(overId);
       if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
-      const next = [...prev];
-      next.splice(fromIdx, 1);
-      next.splice(toIdx, 0, dragKey);
-      return next;
+      return arrayMove(prev, fromIdx, toIdx);
     });
   };
-  const onDrop = (e: React.DragEvent) => {
-    e.preventDefault();
+  const onDndDragEnd = (_e: DragEndEvent) => {
     setDragKey(null);
     setOverKey(null);
   };
-  const onDragEnd = () => {
+  const onDndDragCancel = () => {
     setDragKey(null);
     setOverKey(null);
   };
@@ -901,57 +994,46 @@ export default function HjemskjermRouter() {
               <span className="font-mono">{role}</span> via <Link className="text-cyan-700 hover:underline" href="/admin/matrixcore/hjemskjerm-oppsett">Hjemskjerm-oppsett</Link>.
             </div>
           </Card>
+        ) : editMode ? (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragStart={onDndDragStart}
+            onDragOver={onDndDragOver}
+            onDragEnd={onDndDragEnd}
+            onDragCancel={onDndDragCancel}
+          >
+            <SortableContext items={renderList} strategy={rectSortingStrategy}>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-widgets">
+                {renderList.map((key) => {
+                  const Renderer = WIDGET_RENDERERS[key];
+                  const meta = metaByKey.get(key);
+                  if (!Renderer) return null;
+                  return (
+                    <SortableWidgetTile
+                      key={key}
+                      widgetKey={key}
+                      meta={meta}
+                      span={widgetSpan(meta)}
+                      isOver={overKey === key && dragKey !== key}
+                      onRemove={() => removeWidget(key)}
+                    >
+                      <Renderer />
+                    </SortableWidgetTile>
+                  );
+                })}
+              </div>
+            </SortableContext>
+          </DndContext>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-widgets">
             {renderList.map((key) => {
               const Renderer = WIDGET_RENDERERS[key];
               const meta = metaByKey.get(key);
               if (!Renderer) return null;
-              const isDragging = editMode && dragKey === key;
-              const isOver = editMode && overKey === key && dragKey !== key;
-              const editClass = editMode
-                ? `relative rounded outline-dashed outline-2 outline-offset-2 ${isDragging ? "outline-cyan-500 opacity-60" : isOver ? "outline-cyan-400" : "outline-slate-300"}`
-                : "";
               return (
-                <div
-                  key={key}
-                  className={`${widgetSpan(meta)} ${editMode ? "cursor-move" : ""}`}
-                  data-testid={`widget-${key}`}
-                  draggable={editMode}
-                  onDragStart={editMode ? onDragStart(key) : undefined}
-                  onDragOver={editMode ? onDragOver(key) : undefined}
-                  onDrop={editMode ? onDrop : undefined}
-                  onDragEnd={editMode ? onDragEnd : undefined}
-                >
-                  <div className={editClass}>
-                    {editMode && (
-                      <>
-                        <div
-                          className="absolute -top-2 left-2 z-10 rounded bg-slate-900 text-white text-[10px] font-mono px-1.5 py-0.5 shadow"
-                          data-testid={`drag-handle-${key}`}
-                        >
-                          ⋮⋮ {meta?.label ?? key}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeWidget(key);
-                          }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          draggable={false}
-                          onDragStart={(e) => e.preventDefault()}
-                          title={`Fjern ${meta?.label ?? key}`}
-                          aria-label={`Fjern ${meta?.label ?? key}`}
-                          className="absolute -top-2 -right-2 z-10 h-6 w-6 rounded-full bg-white border border-slate-300 text-rose-600 hover:bg-rose-50 hover:border-rose-300 text-[12px] leading-none font-mono shadow flex items-center justify-center"
-                          data-testid={`btn-remove-widget-${key}`}
-                        >
-                          ✕
-                        </button>
-                      </>
-                    )}
-                    <Renderer />
-                  </div>
+                <div key={key} className={widgetSpan(meta)} data-testid={`widget-${key}`}>
+                  <Renderer />
                 </div>
               );
             })}
