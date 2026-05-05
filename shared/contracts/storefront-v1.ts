@@ -447,14 +447,25 @@ export type TrackingEventRequest = z.infer<typeof trackingEventRequest>;
 // ---------------------------------------------------------------------
 // (g) Landing-pages / kampanje-innhold
 // ---------------------------------------------------------------------
+// Task #765 — Per-segment overstyring av blokk-props. `props` er Standard
+// (anonymous), og `propsBySegment` kan inneholde fulle prop-sett for
+// returning/subscriber. Render-laget faller tilbake til `props` når et
+// segment mangler. Stilfeltene følger basis-blokken.
+export const landingPageBlock = z.object({
+  kind: z.string(),
+  props: z.record(z.unknown()),
+  styling: z.record(z.unknown()).optional(),
+  propsBySegment: z.object({
+    returning: z.record(z.unknown()).nullable().optional(),
+    subscriber: z.record(z.unknown()).nullable().optional(),
+  }).optional(),
+});
+export type LandingPageBlock = z.infer<typeof landingPageBlock>;
+
 export const landingPage = z.object({
   slug,
   title: z.string(),
-  blocks: z.array(z.object({
-    kind: z.string(),
-    props: z.record(z.unknown()),
-    styling: z.record(z.unknown()).optional(),
-  })),
+  blocks: z.array(landingPageBlock),
   seo: z.object({
     metaTitle: z.string().nullable(),
     metaDescription: z.string().nullable(),

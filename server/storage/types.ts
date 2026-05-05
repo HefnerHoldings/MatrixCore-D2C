@@ -633,7 +633,16 @@ export interface IStorage {
   getStorefrontLandingPageBySlug(slug: string): Promise<{
     slug: string;
     title: string;
-    blocks: Array<{ kind: string; props: Record<string, unknown>; styling?: Record<string, unknown> }>;
+    blocks: Array<{
+      kind: string;
+      props: Record<string, unknown>;
+      styling?: Record<string, unknown>;
+      // Task #765 — Per-segment overstyring av blokk-props.
+      propsBySegment?: {
+        returning?: Record<string, unknown> | null;
+        subscriber?: Record<string, unknown> | null;
+      };
+    }>;
     seo: { metaTitle: string | null; metaDescription: string | null; ogImage: string | null };
   } | undefined>;
   // Task #621 — produktbilder (admin).

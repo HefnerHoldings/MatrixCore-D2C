@@ -747,6 +747,13 @@ export interface StorefrontLandingPage {
     kind: string;
     props: Record<string, unknown>;
     styling?: Record<string, unknown>;
+    // Task #765 — `props` er Standard-varianten (anonymous). Hvis blokken
+    // har konfigurert egne tekster for returning/subscriber inkluderes
+    // de her; ellers utelatt og fronten faller tilbake til `props`.
+    propsBySegment?: {
+      returning?: Record<string, unknown> | null;
+      subscriber?: Record<string, unknown> | null;
+    };
   }>;
   seo: {
     metaTitle: string | null;
