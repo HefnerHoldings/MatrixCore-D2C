@@ -403,6 +403,10 @@ export class DatabaseStorage implements IStorage {
   getEmailEventsForOutbox = system.getEmailEventsForOutbox;
   upsertSmsLogOnSend = system.upsertSmsLogOnSend;
   applyTwilioDlr = system.applyTwilioDlr;
+  // Task #634 — sms-suppressions (STOP / opted-out) helpers
+  isSmsSuppressed = system.isSmsSuppressed;
+  addSmsSuppression = system.addSmsSuppression;
+  removeSmsSuppression = system.removeSmsSuppression;
   getSmsDlrStatsByNumber = system.getSmsDlrStatsByNumber;
   getSmsDlrStatsByFlow = system.getSmsDlrStatsByFlow;
   getEmailTemplates = system.getEmailTemplates;

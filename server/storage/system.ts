@@ -21,6 +21,7 @@ import {
   type DiscountCode, type InsertDiscountCode, discountCodes,
   type EmailEvent, type InsertEmailEvent, emailEvents,
   type SmsLog, type InsertSmsLog, smsLog,
+  type SmsSuppression, smsSuppressions,
   emailOutbox,
   orderItems,
   products,
@@ -1506,6 +1507,58 @@ export async function applyTwilioDlr(args: {
   }
 
   return updated ?? null;
+}
+
+// Task #634 — sms_suppressions helpers. Single source of truth for opted-out
+// MSISDNs. Brukes av sms-dispatcher (skip før Twilio-kall) og av Twilio-DLR-
+// webhook (legg til ved STOP / ErrorCode 21610).
+
+export async function isSmsSuppressed(phone: string): Promise<boolean> {
+  if (!phone) return false;
+  const [row] = await db
+    .select({ phone: smsSuppressions.phone })
+    .from(smsSuppressions)
+    .where(eq(smsSuppressions.phone, phone))
+    .limit(1);
+  return !!row;
+}
+
+export async function addSmsSuppression(args: {
+  phone: string;
+  reason: string;
+  source?: string;
+  providerSid?: string | null;
+  metadata?: Record<string, unknown> | null;
+}): Promise<SmsSuppression> {
+  const now = new Date();
+  const [row] = await db
+    .insert(smsSuppressions)
+    .values({
+      phone: args.phone,
+      reason: args.reason,
+      source: args.source ?? "twilio_dlr",
+      providerSid: args.providerSid ?? null,
+      metadata: (args.metadata ?? {}) as Record<string, unknown>,
+    })
+    .onConflictDoUpdate({
+      target: smsSuppressions.phone,
+      set: {
+        reason: args.reason,
+        source: args.source ?? "twilio_dlr",
+        providerSid: args.providerSid ?? null,
+        updatedAt: now,
+      },
+    })
+    .returning();
+  return row;
+}
+
+export async function removeSmsSuppression(phone: string): Promise<boolean> {
+  const result = await db
+    .delete(smsSuppressions)
+    .where(eq(smsSuppressions.phone, phone))
+    .returning({ phone: smsSuppressions.phone });
+  return result.length > 0;
 }
 
 export interface SmsDlrStats {

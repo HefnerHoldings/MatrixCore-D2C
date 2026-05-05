@@ -1381,6 +1381,35 @@ export const insertSmsOutboxSchema = createInsertSchema(smsOutbox).omit({
 export type InsertSmsOutbox = z.infer<typeof insertSmsOutboxSchema>;
 export type SmsOutbox = typeof smsOutbox.$inferSelect;
 
+// sms_suppressions — Task #634. Single source of truth for "this MSISDN is
+// opted out of SMS". Keyed by E.164-formatert telefonnummer. Når Twilio
+// rapporterer at kunden har svart STOP (ErrorCode 21610 på neste send, eller
+// MessageStatus 'failed'/'undelivered' med samme kode) legger DLR-handleren
+// til en rad her. Dispatcheren konsulterer tabellen før Twilio-kall og
+// hopper over (skipped, reason=recipient_opted_out) hvis nummeret er listet.
+//
+// Vi bruker phone som primærnøkkel slik at gjentatte STOP-events blir en
+// no-op (idempotent). reason holder en menneskelesbar beskrivelse av hvor
+// suppressionen kom fra (f.eks. 'twilio_stop_21610', 'manual').
+export const smsSuppressions = pgTable("sms_suppressions", {
+  phone: text("phone").primaryKey(),
+  reason: text("reason").notNull(),
+  source: text("source").notNull().default("twilio_dlr"),
+  providerSid: text("provider_sid"),
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("sms_suppressions_created_idx").on(table.createdAt),
+]);
+
+export const insertSmsSuppressionSchema = createInsertSchema(smsSuppressions).omit({
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertSmsSuppression = z.infer<typeof insertSmsSuppressionSchema>;
+export type SmsSuppression = typeof smsSuppressions.$inferSelect;
+
 // gsc_metrics — daglig GSC-pull per side (+ valgfri query). Når pageUrl
 // matcher en publisert artikkel sin URL, fylles articleId så SEO-radar
 // kan vise CTR/posisjon per artikkel uten å hente live fra Google.

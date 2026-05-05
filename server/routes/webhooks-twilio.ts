@@ -9,7 +9,7 @@ import express from "express";
 import twilio from "twilio";
 import { storage } from "../storage";
 import { logger } from "../logger";
-import { getTwilioAuthToken } from "../sms";
+import { getTwilioAuthToken, formatNorwegianPhone } from "../sms";
 
 const TAG = "TwilioDLR";
 
@@ -82,6 +82,53 @@ export function registerTwilioWebhookRoutes(app: Express): void {
           // Twilio retrier hvis vi svarer 5xx. For ukjente SID (f.eks.
           // sendt før sms_log fantes) skal vi svare 200 + ignored.
           logger.info(TAG, "DLR for unknown SID — ignored", { messageSid, messageStatus });
+        }
+
+        // Task #634 — Twilio rapporterer 21610 ("attempted to send to an
+        // unsubscribed recipient") når kunden tidligere har svart STOP.
+        // Da skal vi automatisk legge nummeret til sms_suppressions slik
+        // at neste send hopper over kunden uten å treffe Twilio. Vi
+        // bruker recipient fra DLR-payloaden (To) hvis vi har den, ellers
+        // faller vi tilbake til toNumber fra sms_log-raden vi nettopp
+        // oppdaterte.
+        if (errorCode === "21610") {
+          const rawRecipient = String(params.To ?? updated?.toNumber ?? "").trim();
+          // Normaliser til kanonisk E.164 så dispatcher-oppslaget treffer
+          // uavhengig av om Twilio sendte oss "+47…" eller "0047…".
+          let recipient = "";
+          if (rawRecipient) {
+            try {
+              recipient = formatNorwegianPhone(rawRecipient);
+            } catch {
+              recipient = rawRecipient;
+            }
+          }
+          if (recipient) {
+            try {
+              await storage.addSmsSuppression({
+                phone: recipient,
+                reason: "twilio_stop_21610",
+                source: "twilio_dlr",
+                providerSid: messageSid,
+                metadata: {
+                  messageStatus,
+                  errorMessage: errorMessage ?? null,
+                },
+              });
+              logger.info(TAG, "added suppression from STOP/21610", {
+                providerSid: messageSid,
+              });
+            } catch (err) {
+              logger.warn(TAG, "failed to add suppression", {
+                providerSid: messageSid,
+                error: String(err),
+              });
+            }
+          } else {
+            logger.warn(TAG, "21610 received but no recipient on DLR/log", {
+              providerSid: messageSid,
+            });
+          }
         }
 
         res.status(200).type("text/xml").send("<Response/>");

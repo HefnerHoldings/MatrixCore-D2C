@@ -202,6 +202,28 @@ export async function sendDirectSms(args: {
   } catch {
     return { outboxId: null, providerSid: null, status: "skipped", reason: "invalid_phone" };
   }
+  // Task #634 — respekter STOP/opt-out også på direkte SMS (kalde
+  // invitasjoner, re-bestillinger osv.). Hvis nummeret er på
+  // suppressions-listen returnerer vi `skipped` uten å kalle Twilio.
+  try {
+    const { storage } = await import("../../storage");
+    if (await storage.isSmsSuppressed(recipient)) {
+      logger.info(TAG, "sendDirectSms skipped — recipient_opted_out", {
+        kind: args.kind,
+        to: recipient.slice(0, -4) + "****",
+      });
+      return {
+        outboxId: null,
+        providerSid: null,
+        status: "skipped",
+        reason: "recipient_opted_out",
+      };
+    }
+  } catch (err) {
+    logger.warn(TAG, "suppression check failed (sendDirectSms) — fail-open", {
+      error: String(err),
+    });
+  }
   try {
     const creds = await getTwilioCredentials();
     if (!creds.phoneNumber) throw new Error("Twilio from-number ikke konfigurert");
@@ -243,6 +265,23 @@ export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchR
   const customer = await loadCustomer(order.customerId);
   const frontId = order.frontId ?? null;
 
+  // Task #634 — Sjekk suppressions-listen før Twilio-kall. Hvis kunden
+  // har svart STOP (eller manuelt blitt lagt til i sms_suppressions)
+  // hopper vi over og persisterer en `skipped`-rad i sms_outbox slik at
+  // idempotens-sjekken ikke ber consent-/suppression-oppslaget igjen
+  // ved neste forsøk.
+  let isSuppressed = false;
+  try {
+    const { storage: storageMod } = await import("../../storage");
+    isSuppressed = await storageMod.isSmsSuppressed(recipient);
+  } catch (err) {
+    logger.warn(TAG, "suppression check failed — fail-open", {
+      orderId: args.orderId,
+      kind: args.kind,
+      error: String(err),
+    });
+  }
+
   // Idempotens — sjekk for eksisterende rad før dyre operasjoner.
   const [existing] = await db
     .select()
@@ -278,7 +317,9 @@ export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchR
     return { outboxId: null, providerSid: null, status: "skipped", reason: "no_template" };
   }
 
-  const consentReason = await consentBlockReason(order.customerId, frontId, args.kind);
+  const consentReason = isSuppressed
+    ? "recipient_opted_out"
+    : await consentBlockReason(order.customerId, frontId, args.kind);
   if (consentReason) {
     // Persistér en `skipped`-rad slik at idempotens-sjekken over
     // returnerer `skipped` på neste forsøk i stedet for å spamme
@@ -371,6 +412,49 @@ export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchR
     segmentCount = sent.numSegments ? Number(sent.numSegments) : null;
   } catch (err: unknown) {
     const reason = err instanceof Error ? err.message : String(err);
+    // Task #634 — Defense-in-depth: Twilio kan kaste 21610 synkront hvis
+    // suppressions-listen vår er ute av sync (f.eks. en STOP som kom
+    // mellom vårt forrige sjekk og selve send-kallet, eller en DLR vi
+    // aldri mottok). Når det skjer markerer vi outbox-raden som
+    // `skipped` (i stedet for `failed`) OG legger nummeret til
+    // suppressions-listen slik at neste send hopper over uten å treffe
+    // Twilio.
+    const errorCode = (err as { code?: number | string } | null)?.code;
+    const isOptedOut = String(errorCode ?? "") === "21610";
+    if (isOptedOut) {
+      await db
+        .update(smsOutbox)
+        .set({
+          status: "skipped",
+          lastError: "recipient_opted_out",
+          attemptCount: (outboxRow.attemptCount ?? 0) + 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(smsOutbox.id, outboxRow.id));
+      try {
+        const { storage: storageMod } = await import("../../storage");
+        await storageMod.addSmsSuppression({
+          phone: recipient,
+          reason: "twilio_stop_21610",
+          source: "twilio_send_error",
+          metadata: { orderId: args.orderId, kind: args.kind },
+        });
+      } catch (sErr) {
+        logger.warn(TAG, "failed to add suppression after 21610", {
+          error: String(sErr),
+        });
+      }
+      logger.info(TAG, "Twilio 21610 — suppressed recipient", {
+        orderId: args.orderId,
+        kind: args.kind,
+      });
+      return {
+        outboxId: outboxRow.id,
+        providerSid: null,
+        status: "skipped",
+        reason: "recipient_opted_out",
+      };
+    }
     await db
       .update(smsOutbox)
       .set({
