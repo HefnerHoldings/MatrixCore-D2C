@@ -23,7 +23,12 @@ export type NotificationType =
   // Bring) gikk uventet over til feilstatus i den hourly health-check'en.
   // Behandles som kritisk så drift får rød venstre-rail-pil + websocket-
   // broadcast.
-  | "tracking_integration_error";
+  | "tracking_integration_error"
+  // Task #941 — ECB-feeden har vært utilgjengelig så lenge at nyeste kurs
+  // i `currency_rates` er > 24t gammel. Kunder ser potensielt utdaterte
+  // konverterte priser. Varsel kommer fra `processEcbRateStaleWatch`,
+  // throttlet til ett alert per stale-vindu.
+  | "currency_rate_stale";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error"];
 

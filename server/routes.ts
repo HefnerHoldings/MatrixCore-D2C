@@ -905,11 +905,24 @@ export async function registerRoutes(
   app.get("/api/health", asyncHandler(async (_req, res) => {
     try {
       await pool.query('SELECT 1');
+      // Task #941 — Rapporter "degraded" når valutakursene er > 24t gamle
+      // (eller mangler), slik at uptime-monitorer/admin-dashboards ser at
+      // konverterte priser ikke kan stoles på selv om DB-en er oppe.
+      const { getCurrencyConversionHealth } = await import("./scheduler/ecb-rate-stale-watch");
+      const currency = await getCurrencyConversionHealth();
+      const status = currency.ok ? "ok" : "degraded";
       res.json({
-        status: "ok",
+        status,
         uptime: process.uptime(),
         dbConnected: true,
         timestamp: new Date().toISOString(),
+        currency: {
+          ok: currency.ok,
+          status: currency.status,
+          newestRateFetchedAt: currency.newestRateFetchedAt,
+          ageMs: currency.ageMs,
+          thresholdMs: currency.thresholdMs,
+        },
       });
     } catch {
       res.status(503).json({

@@ -328,6 +328,16 @@ async function runHourlyTasks(): Promise<void> {
     // en integrasjon plutselig går over til feilstatus. Egen intern
     // guard så vi ikke spammer ved hyppige tikk.
     const { processTrackingHealthWatch } = await import("./tracking-health-watch");
+    // Task #941 — varsler drift når nyeste ECB-kurs er > 24t gammel
+    // (eller helt mangler). Egen modul-state for throttling så vi ikke
+    // spammer ved langvarige ECB-utfall. Kjøres sekvensielt ETTER
+    // ECB-refresh slik at en vellykket recovery i denne tikken ikke
+    // utløser et falsk stale-varsel pga. parallell race.
+    const { processEcbRateStaleWatch } = await import("./ecb-rate-stale-watch");
+    const ecbRateRefreshAndStaleCheck = (async () => {
+      await processEcbRateRefresh();
+      await processEcbRateStaleWatch();
+    })();
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -337,7 +347,7 @@ async function runHourlyTasks(): Promise<void> {
       pollAllShipmentTracking(),
       (await import("./ai-pulse-prewarm")).runAiPulsePrewarm(),
       processDailyNightReport(),
-      processEcbRateRefresh(),
+      ecbRateRefreshAndStaleCheck,
       processLowStockReport(),
       processCommunicationOutboxFlush(),
       processInvoiceRemindersFlush(),
@@ -345,7 +355,7 @@ async function runHourlyTasks(): Promise<void> {
       processTrackingHealthWatch(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
