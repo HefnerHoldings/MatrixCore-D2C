@@ -4,7 +4,7 @@
 // `display_currency` på orders og oppretter de tre nye tabellene hvis de
 // mangler — kalles fra `registerRoutes()` ved oppstart, idempotent.
 import { db } from "../db";
-import { eq, and, sql, isNull, desc } from "drizzle-orm";
+import { eq, and, sql, isNull, desc, gte, lte, type SQL } from "drizzle-orm";
 import {
   currencyRates, type CurrencyRate, type InsertCurrencyRate,
   frontLocales, type FrontLocaleRow, type InsertFrontLocale,
@@ -108,6 +108,33 @@ export async function listLatestRates(base?: string): Promise<CurrencyRate[]> {
     ORDER BY base_currency, quote_currency, effective_date DESC
   `);
   return (result.rows ?? result) as unknown as CurrencyRate[];
+}
+
+// Task #942 — Historikk-listing for revisjon. Returnerer alle rader i
+// `currency_rates` filtrert på (base, quote, dato-intervall). Sortert
+// nyeste først (effective_date desc, fetched_at desc) slik at finansteamet
+// ser den siste raden for en gitt dag øverst når de blar bakover. Tar
+// `limit` for å unngå at en åpen spørring drar ned hele tabellen.
+export interface RatesHistoryFilter {
+  base?: string;
+  quote?: string;
+  from?: string;  // YYYY-MM-DD inklusiv
+  to?: string;    // YYYY-MM-DD inklusiv
+  limit?: number;
+}
+
+export async function listRatesHistory(filter: RatesHistoryFilter = {}): Promise<CurrencyRate[]> {
+  const conditions: SQL[] = [];
+  if (filter.base) conditions.push(eq(currencyRates.baseCurrency, filter.base));
+  if (filter.quote) conditions.push(eq(currencyRates.quoteCurrency, filter.quote));
+  if (filter.from) conditions.push(gte(currencyRates.effectiveDate, filter.from));
+  if (filter.to) conditions.push(lte(currencyRates.effectiveDate, filter.to));
+  const limit = Math.min(Math.max(filter.limit ?? 1000, 1), 10000);
+  const where = conditions.length ? and(...conditions) : sql`true`;
+  return db.select().from(currencyRates)
+    .where(where)
+    .orderBy(desc(currencyRates.effectiveDate), desc(currencyRates.fetchedAt))
+    .limit(limit);
 }
 
 export async function upsertRate(input: InsertCurrencyRate): Promise<CurrencyRate> {

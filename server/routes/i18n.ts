@@ -177,6 +177,51 @@ export function registerI18nRoutes(app: Express): void {
     res.json(rows);
   }));
 
+  // Task #942 — Read-only historikk over alle ECB/manual-rader for revisjon.
+  // Filtrerbar på base, quote og dato-intervall (effectiveDate). Returnerer
+  // JSON som default; `?format=csv` gir et regnskaps-vennlig CSV-utdrag.
+  // Alle admins kan lese (kursene er globale og ikke sensitive); endringer
+  // er fortsatt begrenset til superadmin via POST /rates.
+  const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const ratesHistoryQuerySchema = z.object({
+    base: z.enum(SUPPORTED_CURRENCIES).optional(),
+    quote: z.enum(SUPPORTED_CURRENCIES).optional(),
+    from: z.string().regex(ISO_DATE_RE).optional(),
+    to: z.string().regex(ISO_DATE_RE).optional(),
+    limit: z.coerce.number().int().positive().max(10000).optional(),
+    format: z.enum(["json", "csv"]).optional(),
+  });
+
+  app.get("/api/admin/i18n/rates/history", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = ratesHistoryQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const { format, ...filter } = parsed.data;
+    if (filter.from && filter.to && filter.from > filter.to) {
+      return res.status(400).json({ error: "validation_failed", reason: "from_after_to" });
+    }
+    const rows = await store.listRatesHistory(filter);
+    if (format === "csv") {
+      const header = "id,base_currency,quote_currency,rate,source,effective_date,fetched_at\n";
+      const escape = (v: string): string => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+      const body = rows.map(r => [
+        r.id,
+        r.baseCurrency,
+        r.quoteCurrency,
+        r.rate,
+        r.source,
+        r.effectiveDate,
+        r.fetchedAt instanceof Date ? r.fetchedAt.toISOString() : String(r.fetchedAt),
+      ].map(escape).join(",")).join("\n");
+      const fname = `currency-rates-history-${new Date().toISOString().slice(0, 10)}.csv`;
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${fname}"`);
+      return res.send(header + body + (body ? "\n" : ""));
+    }
+    res.json(rows);
+  }));
+
   // Manuell kurs-skriving og ECB-sync påvirker ALLE fronter (kursene er
   // globale). Begrenset til superadmin slik at en front-bundet admin
   // ikke kan flytte priser på andre fronter.
