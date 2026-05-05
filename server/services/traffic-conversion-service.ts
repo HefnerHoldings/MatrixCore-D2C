@@ -88,12 +88,29 @@ export interface LlmPlatformDeepDive {
   topReferrerFragments: { fragment: string; sessions: number }[];
 }
 
+export interface DailyTrendPoint {
+  // Bøttedato i `YYYY-MM-DD` (UTC). Frontend bruker den som etikett og
+  // for sortering. Vi holder oss til UTC for å unngå timezone-skred når
+  // sesjoner krysser midnatt lokalt.
+  date: string;
+  seoSessions: number;
+  llmSessions: number;
+  otherSessions: number;
+  seoConversions: number;
+  llmConversions: number;
+  seoRevenue: number;
+  llmRevenue: number;
+}
+
 export interface TrafficConversionReport {
   windowDays: number;
   topStripe: TopStripe;
   channelSplit: ChannelRow[];
   topPages: TopPageRow[];
   llmDeepDive: LlmPlatformDeepDive[];
+  // Task #1162 — daglig trend per gruppe slik at frontend kan tegne
+  // sparklines under KPI-ene og en stacked area-graf for SEO/LLM/annet.
+  dailyTrend: DailyTrendPoint[];
 }
 
 // ---------------------------------------------------------------------------
@@ -211,8 +228,24 @@ function safeDelta(current: number, previous: number): number | null {
 }
 
 /**
+ * Format `Date` til `YYYY-MM-DD` i UTC. Brukes som bøtte-nøkkel for
+ * `dailyTrend` slik at sortering blir leksikografisk.
+ */
+function toIsoDay(d: Date): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
  * Selve aggregator-helperen. Tar inn rene rader fra DB og returnerer
  * den ferdige rapporten. DB-uavhengig så vi kan teste hele kontrakten.
+ *
+ * `windowStart` er valgfri — når den er satt fyller vi `dailyTrend` med
+ * en kontinuerlig serie bøtter (også for dager uten trafikk). Når den
+ * mangler bygger vi bøttene fra dataene som finnes (greit for tester
+ * uten kjent vindu-start).
  */
 export function aggregateTrafficConversion(
   windowDays: number,
@@ -221,6 +254,7 @@ export function aggregateTrafficConversion(
   priorSessions: SessionLite[],
   priorOrders: OrderLite[],
   gscRows: GscRowLite[],
+  windowStart?: Date,
 ): TrafficConversionReport {
   // Indekser sessions per visitor (sortert ASC etter firstSeen) slik at
   // attribusjons-oppslaget blir O(log n) per ordre. Vi er innenfor noen
@@ -491,6 +525,71 @@ export function aggregateTrafficConversion(
     })
     .sort((a, b) => b.revenue - a.revenue || b.sessions - a.sessions);
 
+  // ---- Daglig trend (Task #1162) ----
+  // Bøtt sessions per (dag, gruppe) og ordrer per (dag, attribuert gruppe).
+  // Vi bruker UTC for konsistens med datakilden i DB-laget.
+  interface DailyAcc {
+    seoSessions: number;
+    llmSessions: number;
+    otherSessions: number;
+    seoConversions: number;
+    llmConversions: number;
+    seoRevenue: number;
+    llmRevenue: number;
+  }
+  const dailyAcc = new Map<string, DailyAcc>();
+  const ensureDay = (key: string): DailyAcc => {
+    let d = dailyAcc.get(key);
+    if (!d) {
+      d = { seoSessions: 0, llmSessions: 0, otherSessions: 0, seoConversions: 0, llmConversions: 0, seoRevenue: 0, llmRevenue: 0 };
+      dailyAcc.set(key, d);
+    }
+    return d;
+  };
+
+  // Fyll med kontinuerlig serie hvis vi vet vindu-starten.
+  if (windowStart) {
+    const start = new Date(Date.UTC(
+      windowStart.getUTCFullYear(),
+      windowStart.getUTCMonth(),
+      windowStart.getUTCDate(),
+    ));
+    for (let i = 0; i < windowDays; i++) {
+      const d = new Date(start.getTime());
+      d.setUTCDate(d.getUTCDate() + i);
+      ensureDay(toIsoDay(d));
+    }
+  }
+
+  for (const s of currentSessions) {
+    const key = toIsoDay(s.firstSeen);
+    const d = ensureDay(key);
+    const c = classify(s);
+    if (c.group === "seo") d.seoSessions++;
+    else if (c.group === "llm") d.llmSessions++;
+    else d.otherSessions++;
+  }
+  for (const o of currentOrders) {
+    if (!CONVERTING_STATUSES.has(o.status)) continue;
+    const session = findAttributingSession(o, curByVisitor);
+    if (!session) continue;
+    const c = classify(session);
+    if (c.group !== "seo" && c.group !== "llm") continue;
+    const key = toIsoDay(o.createdAt);
+    const d = ensureDay(key);
+    if (c.group === "seo") {
+      d.seoConversions++;
+      d.seoRevenue += o.orderValue ?? 0;
+    } else {
+      d.llmConversions++;
+      d.llmRevenue += o.orderValue ?? 0;
+    }
+  }
+
+  const dailyTrend: DailyTrendPoint[] = Array.from(dailyAcc.entries())
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([date, d]) => ({ date, ...d }));
+
   const topStripe: TopStripe = {
     seoSessions,
     llmSessions,
@@ -508,7 +607,7 @@ export function aggregateTrafficConversion(
     },
   };
 
-  return { windowDays, topStripe, channelSplit, topPages, llmDeepDive };
+  return { windowDays, topStripe, channelSplit, topPages, llmDeepDive, dailyTrend };
 }
 
 // ---------------------------------------------------------------------------
@@ -618,5 +717,6 @@ export async function getTrafficConversionReport(days: number): Promise<TrafficC
     priorSess.map(toSessionLite),
     priorOrd.map(toOrderLite),
     gsc.map((r) => ({ pageUrl: r.pageUrl, query: r.query, clicks: r.clicks })),
+    start,
   );
 }

@@ -2592,12 +2592,13 @@ export function NerveShell({
 // avviker > 2σ fra rullerende 28-dagers baseline (samme ukedag). Tooltip
 // vises som <title> + en synlig hover-tooltip via en absolutt-posisjonert div.
 export function KpiCard({
-  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId, anomaly,
+  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId, anomaly, sparkline,
 }: {
   label: string; value: string; sub?: string; delta?: string; deltaTone?: "up" | "down" | "neutral"; icon?: ReactNode; accent: NerveAccent;
   onClick?: () => void;
   testId?: string;
   anomaly?: { z: number; expected: number; actual: number; sub?: string } | null;
+  sparkline?: ReactNode;
 }) {
   const toneClass = deltaTone === "up" ? "text-emerald-600" : deltaTone === "down" ? "text-rose-600" : "text-slate-500";
   const arrow = deltaTone === "up" ? "↗" : deltaTone === "down" ? "↘" : "→";
@@ -2632,6 +2633,11 @@ export function KpiCard({
       </div>
       <div className="text-2xl font-semibold text-slate-900 leading-none">{value}</div>
       {sub && <div className="text-[11px] text-slate-500 mt-1">{sub}</div>}
+      {sparkline && (
+        <div className="mt-2" data-testid={testId ? `${testId}-sparkline` : undefined}>
+          {sparkline}
+        </div>
+      )}
       {delta && (
         <div className={`text-[11px] mt-3 ${toneClass}`}>
           {arrow} <span className="font-semibold">{delta}</span>

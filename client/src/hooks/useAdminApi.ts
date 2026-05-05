@@ -898,12 +898,23 @@ export interface TrafficConversionLlm {
   topPages: { pageUrl: string; sessions: number; conversions: number; revenue: number }[];
   topReferrerFragments: { fragment: string; sessions: number }[];
 }
+export interface TrafficConversionDailyPoint {
+  date: string;
+  seoSessions: number;
+  llmSessions: number;
+  otherSessions: number;
+  seoConversions: number;
+  llmConversions: number;
+  seoRevenue: number;
+  llmRevenue: number;
+}
 export interface TrafficConversionResponse {
   windowDays: number;
   topStripe: TrafficConversionStripe;
   channelSplit: TrafficConversionChannel[];
   topPages: TrafficConversionPage[];
   llmDeepDive: TrafficConversionLlm[];
+  dailyTrend: TrafficConversionDailyPoint[];
 }
 
 export function useTrafficConversion(days = 30) {

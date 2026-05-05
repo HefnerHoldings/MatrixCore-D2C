@@ -8,9 +8,9 @@
 // og AOV, 3) topp landingssider med GSC-keywords (kun for SEO-rader),
 // 4) LLM deep-dive per plattform.
 
-import { useState } from "react";
-import { NerveShell, KpiCard, Card, ACCENTS, markedNav, useNerveNavSelect } from "./_shell";
-import { formatNok, useTrafficConversion, type TrafficConversionPage } from "@/hooks/useAdminApi";
+import { useState, useMemo } from "react";
+import { NerveShell, KpiCard, Card, Sparkline, ACCENTS, markedNav, useNerveNavSelect } from "./_shell";
+import { formatNok, useTrafficConversion, type TrafficConversionPage, type TrafficConversionDailyPoint } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -46,6 +46,121 @@ function groupBadge(group: "seo" | "llm" | "annet"): { label: string; cls: strin
   return { label: "Annet", cls: "bg-slate-50 text-slate-600 border-slate-200" };
 }
 
+function shortDay(iso: string): string {
+  // "YYYY-MM-DD" → "DD.MM"
+  const parts = iso.split("-");
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}.${parts[1]}`;
+}
+
+/**
+ * Liten innebygd stacked area-graf som tegner SEO, LLM og «annet»-sesjoner
+ * per dag. Bruker rene SVG-poly­goner — ingen ekstra avhengigheter, samme
+ * visuell stil som `LineChart` i `_shell.tsx`. Y-aksen normaliserer på
+ * høyeste daglige total.
+ */
+function StackedAreaChart({
+  points,
+  colors,
+  height = 200,
+  testId,
+}: {
+  points: TrafficConversionDailyPoint[];
+  colors: { seo: string; llm: string; other: string };
+  height?: number;
+  testId?: string;
+}) {
+  const w = 600;
+  const padTop = 10;
+  const padBottom = 22;
+  const innerH = height - padTop - padBottom;
+  const totals = points.map((p) => p.seoSessions + p.llmSessions + p.otherSessions);
+  const max = Math.max(1, ...totals);
+  const denom = Math.max(points.length - 1, 1);
+
+  const xy = (i: number, v: number): [number, number] => [
+    (i / denom) * w,
+    padTop + innerH - (v / max) * innerH,
+  ];
+
+  // Lag stables: bunn = SEO, midt = +LLM, topp = +annet
+  const seoTop = points.map((p, i) => xy(i, p.seoSessions));
+  const llmTop = points.map((p, i) => xy(i, p.seoSessions + p.llmSessions));
+  const allTop = points.map((p, i) => xy(i, p.seoSessions + p.llmSessions + p.otherSessions));
+  const baseline = points.map((_, i) => xy(i, 0));
+
+  const polyFromBands = (top: [number, number][], bot: [number, number][]) => {
+    const pts: string[] = [];
+    for (const [x, y] of top) pts.push(`${x},${y}`);
+    for (let i = bot.length - 1; i >= 0; i--) pts.push(`${bot[i][0]},${bot[i][1]}`);
+    return pts.join(" ");
+  };
+
+  const seoArea = polyFromBands(seoTop, baseline);
+  const llmArea = polyFromBands(llmTop, seoTop);
+  const otherArea = polyFromBands(allTop, llmTop);
+
+  // Vis maks ~8 x-akse-etiketter selv om vi har 90 bøtter, ellers blir det
+  // umulig å lese.
+  const labelEvery = Math.max(1, Math.ceil(points.length / 8));
+
+  return (
+    <div data-testid={testId}>
+      <svg viewBox={`0 0 ${w} ${height}`} className="w-full">
+        {/* y-akse rutenett */}
+        {[0.25, 0.5, 0.75, 1].map((f, i) => (
+          <line
+            key={i}
+            x1={0}
+            x2={w}
+            y1={padTop + innerH - f * innerH}
+            y2={padTop + innerH - f * innerH}
+            stroke="#E2E8F0"
+            strokeDasharray="2 3"
+            strokeWidth={1}
+          />
+        ))}
+        <polygon points={seoArea} fill={colors.seo} fillOpacity={0.85} />
+        <polygon points={llmArea} fill={colors.llm} fillOpacity={0.85} />
+        <polygon points={otherArea} fill={colors.other} fillOpacity={0.6} />
+        {/* Tooltip-treffområder per dag, viser <title> ved hover */}
+        {points.map((p, i) => {
+          const [x] = xy(i, 0);
+          const bandW = w / Math.max(points.length, 1);
+          return (
+            <rect
+              key={p.date}
+              x={x - bandW / 2}
+              y={padTop}
+              width={bandW}
+              height={innerH}
+              fill="transparent"
+              data-testid={`bar-day-${p.date}`}
+            >
+              <title>
+                {`${p.date}\nSEO: ${p.seoSessions}\nLLM: ${p.llmSessions}\nAnnet: ${p.otherSessions}\nTotalt: ${totals[i]}`}
+              </title>
+            </rect>
+          );
+        })}
+        {/* x-akse-etiketter */}
+        <g className="text-[9px] fill-slate-400">
+          {points.map((p, i) => (
+            i % labelEvery === 0 || i === points.length - 1 ? (
+              <text
+                key={p.date}
+                x={(i / denom) * w}
+                y={height - 6}
+                textAnchor="middle"
+              >{shortDay(p.date)}</text>
+            ) : null
+          ))}
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 export default function TrafikkKonvertering() {
   const [days, setDays] = useState<PeriodDays>(30);
   const navSelect = useNerveNavSelect();
@@ -64,6 +179,14 @@ export default function TrafikkKonvertering() {
   const llmSessionsDelta   = formatDelta(stripe?.deltas.llmSessions ?? null);
   const seoRevenueDelta    = formatDelta(stripe?.deltas.seoRevenue ?? null);
   const llmRevenueDelta    = formatDelta(stripe?.deltas.llmRevenue ?? null);
+
+  const trend = data?.dailyTrend ?? [];
+  const trendSeries = useMemo(() => ({
+    seoSessions: trend.map((d) => d.seoSessions),
+    llmSessions: trend.map((d) => d.llmSessions),
+    seoRevenue:  trend.map((d) => d.seoRevenue),
+    llmRevenue:  trend.map((d) => d.llmRevenue),
+  }), [trend]);
 
   return (
     <NerveShell
@@ -117,6 +240,7 @@ export default function TrafikkKonvertering() {
               deltaTone={seoSessionsDelta.tone}
               accent={ACCENTS.emerald}
               testId="kpi-seo-sessions"
+              sparkline={<Sparkline data={trendSeries.seoSessions} color={ACCENTS.emerald.hex} height={28} />}
             />
             <KpiCard
               label="SEO-omsetning"
@@ -126,6 +250,7 @@ export default function TrafikkKonvertering() {
               deltaTone={seoRevenueDelta.tone}
               accent={ACCENTS.emerald}
               testId="kpi-seo-revenue"
+              sparkline={<Sparkline data={trendSeries.seoRevenue} color={ACCENTS.emerald.hex} height={28} />}
             />
             <KpiCard
               label="LLM-sesjoner"
@@ -135,6 +260,7 @@ export default function TrafikkKonvertering() {
               deltaTone={llmSessionsDelta.tone}
               accent={ACCENTS.violet}
               testId="kpi-llm-sessions"
+              sparkline={<Sparkline data={trendSeries.llmSessions} color={ACCENTS.violet.hex} height={28} />}
             />
             <KpiCard
               label="LLM-omsetning"
@@ -144,8 +270,35 @@ export default function TrafikkKonvertering() {
               deltaTone={llmRevenueDelta.tone}
               accent={ACCENTS.violet}
               testId="kpi-llm-revenue"
+              sparkline={<Sparkline data={trendSeries.llmRevenue} color={ACCENTS.violet.hex} height={28} />}
             />
           </div>
+
+          {/* Daglig trend — stacked area for SEO/LLM/annet sesjoner */}
+          <Card className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Daglig trafikk-trend</div>
+                <div className="text-xs text-slate-500">Sesjoner per dag fordelt på SEO, LLM og øvrig trafikk</div>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-slate-600" data-testid="legend-daily-trend">
+                <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: ACCENTS.emerald.hex }} /> SEO</span>
+                <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: ACCENTS.violet.hex }} /> LLM</span>
+                <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: "#94A3B8" }} /> Annet</span>
+              </div>
+            </div>
+            {trend.length === 0 ? (
+              <div className="text-sm text-slate-500 py-6 text-center" data-testid="state-trend-empty">
+                Ingen daglige bøtter for valgt periode.
+              </div>
+            ) : (
+              <StackedAreaChart
+                points={trend}
+                colors={{ seo: ACCENTS.emerald.hex, llm: ACCENTS.violet.hex, other: "#94A3B8" }}
+                testId="chart-daily-trend"
+              />
+            )}
+          </Card>
 
           {/* Kanal-split */}
           <Card className="mb-6">
