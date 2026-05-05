@@ -405,6 +405,30 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     submitConsent: (body: ConsentRequest) =>
       post(STOREFRONT_ROUTES.consentSubmit.path, body, consentRequest, z.unknown()),
 
+    /** Task #862 — Rapportér besøkerens cookie-valg til back-end slik at
+     *  admin har audit-spor på samtykker. Dette er en tynn wrapper rundt
+     *  `submitConsent` med `kind: "cookies"` — `granted` reflekterer om
+     *  brukeren godtok minst én ikke-nødvendig kategori. Detaljert
+     *  per-kategori-state lagres lokalt av storefront-template (se
+     *  `cookie-consent.ts`); back-end loggen er én rad per valg. */
+    recordCookieConsent: (input: {
+      accepted: boolean;
+      categories?: Record<string, boolean>;
+      customerId?: string | null;
+      orderId?: string | null;
+    }) =>
+      post(
+        STOREFRONT_ROUTES.consentSubmit.path,
+        {
+          kind: "cookies" as const,
+          granted: input.accepted,
+          customerId: input.customerId ?? null,
+          orderId: input.orderId ?? null,
+        },
+        consentRequest,
+        z.unknown(),
+      ),
+
     // ---- Tracking ----
     trackEvent: (body: TrackingEventRequest) =>
       post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
