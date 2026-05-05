@@ -151,6 +151,87 @@ describe("buildSubjectVariantBreakdown", () => {
     assert.equal(rows[0].opens, 1);
     assert.equal(rows[0].openRate, 0.5);
   });
+
+  // Task #865 — dekk de fire forgreningene i isWinner-logikken.
+  // Hjelper for å lage N invitasjoner med gitt variantKey og åpne-andel.
+  function makeInvites(
+    key: string,
+    total: number,
+    opens: number,
+  ): Array<{ subjectVariantKey: string | null; openedAt: Date | null; status: string }> {
+    const out: Array<{ subjectVariantKey: string | null; openedAt: Date | null; status: string }> = [];
+    for (let i = 0; i < total; i += 1) {
+      const isOpen = i < opens;
+      out.push({
+        subjectVariantKey: key,
+        openedAt: isOpen ? new Date() : null,
+        status: isOpen ? "opened" : "sent",
+      });
+    }
+    return out;
+  }
+
+  it("markerer ikke-baseline-variant som vinner når den slår baseline signifikant (p<0.05)", () => {
+    // A er baseline (flest invitasjoner) med åpne-rate 10%.
+    // B har åpne-rate 30% — tydelig signifikant forskjell.
+    const rows = buildSubjectVariantBreakdown([
+      ...makeInvites("A", 200, 20),
+      ...makeInvites("B", 100, 30),
+    ]);
+    const a = rows.find((r) => r.variantKey === "A")!;
+    const b = rows.find((r) => r.variantKey === "B")!;
+    assert.equal(a.isBaseline, true);
+    assert.equal(a.isWinner, false);
+    assert.equal(b.isBaseline, false);
+    assert.equal(b.significant, true);
+    assert.equal(b.isWinner, true);
+    assert.equal(rows.filter((r) => r.isWinner).length, 1);
+  });
+
+  it("markerer baseline som vinner når den har høyest åpne-rate OG en annen variant er signifikant svakere", () => {
+    // A er baseline med åpne-rate 30%. B er signifikant svakere (10%).
+    const rows = buildSubjectVariantBreakdown([
+      ...makeInvites("A", 200, 60),
+      ...makeInvites("B", 100, 10),
+    ]);
+    const a = rows.find((r) => r.variantKey === "A")!;
+    const b = rows.find((r) => r.variantKey === "B")!;
+    assert.equal(a.isBaseline, true);
+    assert.equal(b.significant, true);
+    assert.ok(b.openRate < a.openRate);
+    assert.equal(a.isWinner, true);
+    assert.equal(b.isWinner, false);
+    assert.equal(rows.filter((r) => r.isWinner).length, 1);
+  });
+
+  it("ingen vinner når åpne-ratene er like (p>=0.05)", () => {
+    const rows = buildSubjectVariantBreakdown([
+      ...makeInvites("A", 100, 20),
+      ...makeInvites("B", 100, 20),
+    ]);
+    assert.equal(rows.length, 2);
+    for (const r of rows) {
+      if (!r.isBaseline) {
+        assert.equal(r.significant, false);
+      }
+      assert.equal(r.isWinner, false);
+    }
+  });
+
+  it("ingen vinner når beste ikke-baseline-variant er høyere men forskjellen ikke er signifikant", () => {
+    // A baseline 30% (60/200), B 35% (35/100) — ikke signifikant.
+    const rows = buildSubjectVariantBreakdown([
+      ...makeInvites("A", 200, 60),
+      ...makeInvites("B", 100, 35),
+    ]);
+    const a = rows.find((r) => r.variantKey === "A")!;
+    const b = rows.find((r) => r.variantKey === "B")!;
+    assert.equal(a.isBaseline, true);
+    assert.ok(b.openRate > a.openRate);
+    assert.equal(b.significant, false);
+    assert.equal(a.isWinner, false);
+    assert.equal(b.isWinner, false);
+  });
 });
 
 describe("formatWeeklyAggregateLabel / decorateWeeklyAggregateRows (Task #860)", () => {
