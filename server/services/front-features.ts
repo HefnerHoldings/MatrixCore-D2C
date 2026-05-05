@@ -20,7 +20,7 @@
 // spesifikk tekst i stedet for default-banneret.
 
 import { db } from "../db";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, asc, desc, sql } from "drizzle-orm";
 import {
   frontFeatureFlags,
   frontFeatureFlagEvents,
@@ -472,4 +472,79 @@ export async function listFrontFeatureEvents(
       : "System",
     createdAt: (r.createdAt instanceof Date ? r.createdAt : new Date(r.createdAt)).toISOString(),
   }));
+}
+
+/**
+ * Task #720 — Stream hele toggle-historikken for en front i kronologisk
+ * rekkefølge (eldste først). Brukes av CSV-eksport-endepunktet for revisjon
+ * og GDPR-utlevering. Itererer i sider med `pageSize` rader for ikke å
+ * laste hele tabellen i minnet på en gang. Hver yield er allerede normalisert
+ * til samme form som `listFrontFeatureEvents` slik at CSV-laget bare trenger
+ * å mappe felter til kolonner.
+ */
+export async function* streamAllFrontFeatureEvents(
+  frontId: string,
+  pageSize = 500,
+): AsyncGenerator<FrontFeatureEvent> {
+  let offset = 0;
+  for (;;) {
+    let rows: Array<{
+      id: string;
+      featureKey: string;
+      fromValue: string;
+      toValue: string;
+      disabledMessage: string | null;
+      disabledDescription: string | null;
+      actorId: string | null;
+      createdAt: Date;
+      actorUsername: string | null;
+      actorDisplayName: string | null;
+    }> = [];
+    try {
+      rows = await db
+        .select({
+          id: frontFeatureFlagEvents.id,
+          featureKey: frontFeatureFlagEvents.featureKey,
+          fromValue: frontFeatureFlagEvents.fromValue,
+          toValue: frontFeatureFlagEvents.toValue,
+          disabledMessage: frontFeatureFlagEvents.disabledMessage,
+          disabledDescription: frontFeatureFlagEvents.disabledDescription,
+          actorId: frontFeatureFlagEvents.actorId,
+          createdAt: frontFeatureFlagEvents.createdAt,
+          actorUsername: users.username,
+          actorDisplayName: users.displayName,
+        })
+        .from(frontFeatureFlagEvents)
+        .leftJoin(users, eq(users.id, frontFeatureFlagEvents.actorId))
+        .where(eq(frontFeatureFlagEvents.frontId, frontId))
+        .orderBy(asc(frontFeatureFlagEvents.createdAt), asc(frontFeatureFlagEvents.id))
+        .limit(pageSize)
+        .offset(offset);
+    } catch (err) {
+      logger.warn("FrontFeatures", "streamAllFrontFeatureEvents feilet", {
+        error: String(err),
+        frontId,
+      });
+      return;
+    }
+    if (rows.length === 0) return;
+    for (const r of rows) {
+      yield {
+        id: r.id,
+        featureKey: r.featureKey,
+        featureLabel: FEATURE_LABEL_MAP.get(r.featureKey) ?? r.featureKey,
+        fromValue: r.fromValue as FrontFeatureEventValue,
+        toValue: r.toValue as FrontFeatureEventValue,
+        disabledMessage: r.disabledMessage ?? null,
+        disabledDescription: r.disabledDescription ?? null,
+        actorId: r.actorId ?? null,
+        actorLabel: r.actorId
+          ? (r.actorDisplayName ?? r.actorUsername ?? "Ukjent bruker")
+          : "System",
+        createdAt: (r.createdAt instanceof Date ? r.createdAt : new Date(r.createdAt)).toISOString(),
+      };
+    }
+    if (rows.length < pageSize) return;
+    offset += rows.length;
+  }
 }

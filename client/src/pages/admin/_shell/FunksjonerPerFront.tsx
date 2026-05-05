@@ -664,6 +664,19 @@ export default function FunksjonerPerFront() {
                     Endringer du gjør og lagrer her vises i listen.
                   </div>
                 )}
+                {selectedFrontId && (
+                  <div className="mb-2 flex justify-end">
+                    <a
+                      href={`/api/admin/front-features/${selectedFrontId}/events.csv`}
+                      download
+                      className="inline-flex items-center gap-1.5 rounded-md border border-cyan-300 bg-cyan-50 px-2.5 py-1 text-[11px] font-semibold text-cyan-800 hover:bg-cyan-100"
+                      data-testid="link-download-history-csv"
+                    >
+                      <span aria-hidden>⬇</span>
+                      Last ned full historikk (CSV)
+                    </a>
+                  </div>
+                )}
                 {events.length > 0 && (
                   <ul className="space-y-2" data-testid="list-history">
                     {events.map((e) => (

@@ -16,6 +16,7 @@ import {
   listFrontFeatures,
   listFrontFeatureEvents,
   setFrontFeaturesBulk,
+  streamAllFrontFeatureEvents,
   getStorefrontFeatureCatalog,
 } from "../services/front-features";
 import { getFrontById } from "../storage/fronts";
@@ -37,6 +38,15 @@ const bulkUpdateSchema = z.object({
     disabledDescription: z.string().max(500).nullable().optional(),
   })),
 });
+
+function csvField(value: string): string {
+  // RFC 4180 — siter feltet hvis det inneholder komma, anførselstegn, ny linje
+  // eller carriage return. Eksisterende anførselstegn dobles.
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
 
 export function registerFrontFeaturesAdminRoutes(app: Express): void {
   // GET /api/admin/front-features/catalog
@@ -77,6 +87,39 @@ export function registerFrontFeaturesAdminRoutes(app: Express): void {
       front: { id: front.id, slug: front.slug, name: front.name },
       events,
     });
+  }));
+
+  // Task #720 — GET /api/admin/front-features/:frontId/events.csv
+  // Last ned hele toggle-historikken for en front i kronologisk
+  // rekkefølge (eldste først). Brukes til revisjon, GDPR-utlevering og
+  // månedsrapporter. Streamer rader fra databasen så vi ikke laster hele
+  // tabellen i minnet selv på fronter med mange tusen events.
+  app.get("/api/admin/front-features/:frontId/events.csv", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await getFrontById(req.params.frontId);
+    if (!front) {
+      res.status(404).json({ error: "front_not_found" });
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const safeSlug = (front.slug || front.id).replace(/[^a-z0-9_-]+/gi, "-").toLowerCase();
+    const filename = `front-features-historikk_${safeSlug}_${today}.csv`;
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    // BOM så Excel åpner UTF-8 riktig (norske tegn).
+    res.write("\uFEFF");
+    res.write("tidspunkt,funksjon,fra,til,melding,bruker\n");
+    for await (const e of streamAllFrontFeatureEvents(front.id)) {
+      const row = [
+        e.createdAt,
+        `${e.featureLabel} (${e.featureKey})`,
+        e.fromValue,
+        e.toValue,
+        e.disabledMessage ?? "",
+        e.actorLabel,
+      ].map(csvField).join(",");
+      res.write(row + "\n");
+    }
+    res.end();
   }));
 
   // PATCH /api/admin/front-features/:frontId
