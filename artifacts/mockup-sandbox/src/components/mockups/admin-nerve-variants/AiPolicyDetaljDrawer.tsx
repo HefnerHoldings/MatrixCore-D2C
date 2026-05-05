@@ -62,7 +62,7 @@ export function AiPolicyDetaljDrawerOverlay({ onClose, record }: { onClose: () =
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Begrensninger</div>
             <ul className="space-y-2">
-              {r.begrensninger.map((b, i) => (
+              {(r.begrensninger ?? []).map((b, i) => (
                 <li key={i} className="text-[12px] px-3 py-2 rounded bg-slate-50 text-slate-700 border border-slate-100" data-testid={`text-policy-begrensning-${i}`}>{b}</li>
               ))}
             </ul>

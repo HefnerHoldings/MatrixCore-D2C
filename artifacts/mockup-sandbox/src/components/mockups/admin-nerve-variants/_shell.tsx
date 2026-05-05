@@ -536,7 +536,7 @@ export function NerveShell({
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIdx, setPaletteIdx] = useState(0);
   const [activeEnv, setActiveEnv] = useState<EnvKey>("prod");
-  const [enabledSources, setEnabledSources] = useState<Set<string>>(new Set(SOURCES.map((s) => s.key)));
+  const [enabledSources, setEnabledSources] = useState<Set<string>>(new Set((SOURCES ?? []).map((s) => s.key)));
   const [sourceQuery, setSourceQuery] = useState("");
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceKey>("royal-tan");
@@ -603,14 +603,14 @@ export function NerveShell({
   const enabledCount = enabledSources.size;
 
   const filteredSources = SOURCES.filter((s) =>
-    !sourceQuery ? true : (s.label + " " + s.sub).toLowerCase().includes(sourceQuery.toLowerCase())
+    !sourceQuery ? true : (s.label + " " + s.sub).toLowerCase().includes((sourceQuery ?? "").toLowerCase())
   );
 
   // Property-switcher filter pipeline — kind-tab + free-text search across name/domain/org.
   const filteredProperties = WORKSPACES.filter((w) => {
     if (workspaceFilter !== "all" && w.kind !== workspaceFilter) return false;
     if (!workspaceQuery) return true;
-    const q = workspaceQuery.toLowerCase();
+    const q = (workspaceQuery ?? "").toLowerCase();
     return (w.name + " " + w.domain + " " + w.org).toLowerCase().includes(q);
   });
   const kindCounts: Record<PropertyKind, number> = {
@@ -623,7 +623,7 @@ export function NerveShell({
   const flatPalette: { groupLabel: string; item: PaletteItem }[] = [];
   PALETTE_GROUPS.forEach((g) => {
     g.items.forEach((it) => {
-      if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(paletteQuery.toLowerCase())) {
+      if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes((paletteQuery ?? "").toLowerCase())) {
         flatPalette.push({ groupLabel: g.group, item: it });
       }
     });
@@ -635,7 +635,7 @@ export function NerveShell({
     const handler = (e: KeyboardEvent) => {
       const isMeta = e.metaKey || e.ctrlKey;
       // Global ⌘K — intentional global shortcut, works even from inputs
-      if (isMeta && e.key.toLowerCase() === "k") {
+      if (isMeta && (e.key ?? "").toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((o) => !o);
         setPaletteQuery("");
@@ -854,7 +854,7 @@ export function NerveShell({
                     Ingen treff for «{workspaceQuery}»
                   </div>
                 )}
-                {KIND_ORDER.map((kind) => {
+                {(KIND_ORDER ?? []).map((kind) => {
                   const items = filteredProperties.filter((w) => w.kind === kind);
                   if (items.length === 0) return null;
                   const showHeader = workspaceFilter === "all";
@@ -866,7 +866,7 @@ export function NerveShell({
                           <span className="text-zinc-700">{items.length}</span>
                         </div>
                       )}
-                      {items.map((w) => {
+                      {(items ?? []).map((w) => {
                         const active = w.key === activeWorkspace;
                         const pill = STATUS_PILL[w.status];
                         const isCustom = hasCustomIcon(w);
@@ -1042,7 +1042,7 @@ export function NerveShell({
 
         {/* Hub tabs */}
         <div className="relative z-10 flex items-stretch">
-          {HUBS.map((h) => {
+          {(HUBS ?? []).map((h) => {
             const isActive = activeHub === h.key;
             return (
               <button
@@ -1139,7 +1139,7 @@ export function NerveShell({
                   <div className="text-[12px] text-zinc-200 mt-0.5">Bytt aktivt miljø</div>
                 </div>
                 <div className="py-1.5">
-                  {ENVS.map((e) => {
+                  {(ENVS ?? []).map((e) => {
                     const active = e.key === activeEnv;
                     return (
                       <button
@@ -1257,7 +1257,7 @@ export function NerveShell({
                   {filteredSources.length === 0 && (
                     <div className="px-4 py-6 text-center text-[11px] text-zinc-500">Ingen treff for «{sourceQuery}»</div>
                   )}
-                  {filteredSources.map((s) => {
+                  {(filteredSources ?? []).map((s) => {
                     const on = enabledSources.has(s.key);
                     const st = STATUS_CFG[s.status];
                     return (
@@ -1308,7 +1308,7 @@ export function NerveShell({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setEnabledSources(new Set(SOURCES.map((s) => s.key)))}
+                      onClick={() => setEnabledSources(new Set((SOURCES ?? []).map((s) => s.key)))}
                       className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
                       data-testid="btn-sources-all"
                     >
@@ -1405,11 +1405,11 @@ export function NerveShell({
 
         {/* Nav */}
         <nav className="relative flex-1 overflow-y-auto py-4">
-          {nav.map((section) => (
+          {(nav ?? []).map((section) => (
             <div key={section.label} className="mb-5">
               <div className="px-5 text-[9px] tracking-[0.3em] text-zinc-600 mb-2 font-mono">{section.label}</div>
               <ul className="px-2.5 space-y-0.5">
-                {section.items.map((it) => (
+                {(section.items ?? []).map((it) => (
                   <li key={it.id}>
                     <button
                       data-testid={`nav-${it.id}`}
@@ -1553,7 +1553,7 @@ export function NerveShell({
           <div className="flex-1 min-w-0 flex items-center gap-1.5 text-[10px] text-slate-400 font-mono tracking-wider uppercase">
             <span className="opacity-60 shrink-0">⌂</span>
             <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden whitespace-nowrap">
-              {pageCrumbs.map((c, i) => (
+              {(pageCrumbs ?? []).map((c, i) => (
                 <span key={i} className="flex items-center gap-1.5 min-w-0">
                   <span className="text-slate-300 shrink-0">/</span>
                   <span className={`truncate ${i === pageCrumbs.length - 1 ? "text-slate-700 font-semibold" : ""}`}>{c}</span>
@@ -1561,7 +1561,7 @@ export function NerveShell({
               ))}
             </div>
             <span className="text-slate-300 shrink-0">·</span>
-            <span className="text-slate-400 shrink-0">ID: <span className="text-slate-600">RT-{(Math.abs(pageTitle.split("").reduce((a,c)=>a+c.charCodeAt(0),0)) % 9000 + 1000)}</span></span>
+            <span className="text-slate-400 shrink-0">ID: <span className="text-slate-600">RT-{(Math.abs((pageTitle ?? "").split("").reduce((a,c)=>a+c.charCodeAt(0),0)) % 9000 + 1000)}</span></span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -1713,7 +1713,7 @@ export function NerveShell({
               {(() => {
                 let lastGroup = "";
                 let runningIdx = -1;
-                return flatPalette.map(({ groupLabel, item }) => {
+                return (flatPalette ?? []).map(({ groupLabel, item }) => {
                   runningIdx += 1;
                   const showHeader = groupLabel !== lastGroup;
                   lastGroup = groupLabel;
@@ -1854,7 +1854,7 @@ export function AiInsightRow({
         <div className="text-[10px] tracking-wider text-slate-400">{updated}</div>
       </div>
       <div className="grid grid-cols-3 gap-3">
-        {items.map((it, i) => {
+        {(items ?? []).map((it, i) => {
           const interactive = typeof it.onClick === "function";
           const inner = (
             <>
@@ -1910,7 +1910,7 @@ export function Card({ title, subtitle, action, children, className = "" }: { ti
 export function Sparkline({ data, color = "#2563EB", height = 32 }: { data: number[]; color?: string; height?: number }) {
   const w = 80, max = Math.max(...data), min = Math.min(...data);
   const range = max - min || 1;
-  const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${height - ((v - min) / range) * height}`).join(" ");
+  const pts = (data ?? []).map((v, i) => `${(i / (data.length - 1)) * w},${height - ((v - min) / range) * height}`).join(" ");
   return (
     <svg width={w} height={height} className="overflow-visible">
       <polyline fill="none" stroke={color} strokeWidth="1.5" points={pts} />
@@ -1923,7 +1923,7 @@ export function LineChart({ series, previousSeries, height = 200, color = "#2563
   const all = previousSeries ? [...series, ...previousSeries] : series;
   const max = Math.max(...all), min = Math.min(...all);
   const range = max - min || 1;
-  const toPts = (s: number[]) => s.map((v, i) => `${(i / (s.length - 1)) * w},${height - ((v - min) / range) * (height - 30) - 10}`).join(" ");
+  const toPts = (s: number[]) => (s ?? []).map((v, i) => `${(i / (s.length - 1)) * w},${height - ((v - min) / range) * (height - 30) - 10}`).join(" ");
   const pts = toPts(series);
   const prevPts = previousSeries && previousSeries.length === series.length ? toPts(previousSeries) : null;
   const area = `${pts} ${w},${height} 0,${height}`;
@@ -1942,7 +1942,7 @@ export function LineChart({ series, previousSeries, height = 200, color = "#2563
       <polyline points={pts} fill="none" stroke={color} strokeWidth="2" />
       {labels && (
         <g className="text-[9px] fill-slate-400">
-          {labels.map((l, i) => (
+          {(labels ?? []).map((l, i) => (
             <text key={i} x={(i / (labels.length - 1)) * w} y={height + 14} textAnchor="middle">{l}</text>
           ))}
         </g>
@@ -1956,7 +1956,7 @@ export function Bars({ data, color = "#2563EB", labels, height = 140, highlight 
   return (
     <div className="w-full">
       <div className="flex items-end gap-2" style={{ height }}>
-        {data.map((v, i) => (
+        {(data ?? []).map((v, i) => (
           <div key={i} className="flex-1 flex flex-col items-center justify-end">
             <div
               className="w-full rounded-t-sm transition"
@@ -1971,7 +1971,7 @@ export function Bars({ data, color = "#2563EB", labels, height = 140, highlight 
       </div>
       {labels && (
         <div className="flex gap-2 mt-2">
-          {labels.map((l, i) => (
+          {(labels ?? []).map((l, i) => (
             <div key={i} className="flex-1 text-center text-[10px] text-slate-500">{l}</div>
           ))}
         </div>

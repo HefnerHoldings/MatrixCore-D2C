@@ -361,7 +361,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   const lagreRediger = async (id: string) => {
     const tekst = redigerUtkast.trim();
     if (!tekst) return;
-    const oppdatert = historikk.map((h) =>
+    const oppdatert = (historikk ?? []).map((h) =>
       h.id === id ? { ...h, tekst, endret: nowHM() } : h
     );
     if (!(await persisterHistorikk(oppdatert))) return;
@@ -398,7 +398,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Velg linjer å refundere</div>
               <ul className={`border rounded-md divide-y divide-slate-100 ${apiLinjerFeil ? "border-rose-300" : "border-slate-200"}`}>
-                {detalj.linjer.map((l) => (
+                {(detalj.linjer ?? []).map((l) => (
                   <li key={l.id} className="flex items-center gap-3 px-3 py-2.5" data-testid={`row-linje-${l.id}`}>
                     <input type="checkbox" defaultChecked={l.valgt} className="w-4 h-4 rounded border-slate-300" data-testid={`checkbox-${l.id}`} />
                     <div className="flex-1">
@@ -422,7 +422,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Refusjons-årsak</div>
               <select key={r.id} defaultValue={detalj.arsakValgt} className={`w-full text-sm border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 ${apiArsakFeil ? "border-rose-300 bg-rose-50/40" : "border-slate-200"}`} data-testid="select-arsak">
-                {arsaker.map((a) => <option key={a}>{a}</option>)}
+                {(arsaker ?? []).map((a) => <option key={a}>{a}</option>)}
               </select>
               {apiArsakFeil && (
                 <div className="mt-1 text-[12px] text-rose-700" data-testid="text-arsak-feil">{apiArsakFeil}</div>
@@ -488,7 +488,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                 <div className="mt-3">
                   <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kommentar-historikk</div>
                   <div className="space-y-2">
-                    {historikk.map((h, i) => {
+                    {(historikk ?? []).map((h, i) => {
                       const erRediger = redigerer === h.id;
                       const erBekreft = bekreftSlett === h.id;
                       const visKnapper = kanRedigere(h);

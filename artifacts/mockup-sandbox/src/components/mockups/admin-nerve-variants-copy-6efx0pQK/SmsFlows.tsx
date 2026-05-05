@@ -125,7 +125,7 @@ export default function SmsFlows() {
         action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-sms-flows">Se alle 6 →</button>}
       >
         <ul className="divide-y divide-slate-100">
-          {flows.map((f, i) => (
+          {(flows ?? []).map((f, i) => (
             <li
               key={i}
               className="py-3.5 flex items-center gap-4 hover:bg-slate-50 -mx-3 px-3 rounded transition"
@@ -185,7 +185,7 @@ export default function SmsFlows() {
               </tr>
             </thead>
             <tbody>
-              {ytelseRader.map((r, i) => (
+              {(ytelseRader ?? []).map((r, i) => (
                 <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-sms-perf-${i}`}>
                   <td className="py-2 text-slate-800 font-medium">{r.n}</td>
                   <td className="text-right tabular-nums text-slate-500">{r.sendt}</td>

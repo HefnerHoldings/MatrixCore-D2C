@@ -92,17 +92,17 @@ export default function KommandoPalett() {
           </div>
 
           <div className="max-h-[60vh] overflow-y-auto py-2">
-            {groups.map((g, gi) => (
+            {(groups ?? []).map((g, gi) => (
               <div key={g.label} className="px-2 pt-2">
                 <div className="text-[10px] tracking-wider text-white/40 uppercase px-2 pb-1">{g.label}</div>
                 <ul>
-                  {g.items.map((it, ii) => {
+                  {(g.items ?? []).map((it, ii) => {
                     const isSel = gi === selected.group && ii === selected.idx;
                     return (
                       <li key={it.label}>
                         <button
                           className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-md text-left ${isSel ? "bg-white/10" : "hover:bg-white/5"}`}
-                          data-testid={`btn-palette-${g.label.toLowerCase()}-${ii}`}
+                          data-testid={`btn-palette-${(g.label ?? "").toLowerCase()}-${ii}`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full ${isSel ? "bg-emerald-400" : "bg-white/20"}`} />
                           <span className="flex-1 min-w-0">

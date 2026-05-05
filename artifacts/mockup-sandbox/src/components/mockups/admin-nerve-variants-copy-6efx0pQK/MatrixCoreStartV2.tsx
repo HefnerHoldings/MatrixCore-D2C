@@ -79,7 +79,7 @@ function DualLineChart() {
   const maxY = 2500;
   const xStep = (w - pad * 2) / (actual.length - 1);
   const toPath = (vals: number[]) =>
-    vals.map((v, i) => `${i === 0 ? "M" : "L"} ${pad + i * xStep} ${h - pad - (v / maxY) * (h - pad * 2)}`).join(" ");
+    (vals ?? []).map((v, i) => `${i === 0 ? "M" : "L"} ${pad + i * xStep} ${h - pad - (v / maxY) * (h - pad * 2)}`).join(" ");
   const areaPath = toPath(actual) + ` L ${pad + (actual.length - 1) * xStep} ${h - pad} L ${pad} ${h - pad} Z`;
   const targetY = h - pad - (target / maxY) * (h - pad * 2);
   const lastIdx = actual.length - 1;
@@ -119,7 +119,7 @@ function MiniSpark({ values, color }: { values: number[]; color: string }) {
   const w = 4, gap = 2, h = 26;
   return (
     <svg width={(w + gap) * values.length} height={h}>
-      {values.map((v, i) => {
+      {(values ?? []).map((v, i) => {
         const bh = (v / max) * h;
         return <rect key={i} x={i * (w + gap)} y={h - bh} width={w} height={bh} fill={color} opacity={0.85} />;
       })}
@@ -325,7 +325,7 @@ export default function MatrixCoreStartV2() {
       headerActions={
         <>
           <div className="flex items-center gap-1 mr-1">
-            {periods.map((p, i) => (
+            {(periods ?? []).map((p, i) => (
               <button
                 key={p}
                 className={`text-[11px] px-2.5 py-1.5 rounded transition-colors ${
@@ -371,7 +371,7 @@ export default function MatrixCoreStartV2() {
             </div>
           </div>
           <div className="col-span-4 bg-white">
-            {miniKpis.map((k, i) => (
+            {(miniKpis ?? []).map((k, i) => (
               <MiniKpi
                 key={i}
                 label={k.label}
@@ -388,7 +388,7 @@ export default function MatrixCoreStartV2() {
 
         {/* Drift-stripe — 4 chips */}
         <div className="mt-3 grid grid-cols-4 gap-2">
-          {drift.map((d, i) => (
+          {(drift ?? []).map((d, i) => (
             <DriftChip key={i} count={d.count} label={d.label} drillTo={d.drillTo} severity={d.severity} icon={d.icon} />
           ))}
         </div>
@@ -442,7 +442,7 @@ export default function MatrixCoreStartV2() {
           <span className="text-[10px] text-slate-400 font-mono mb-2.5">KILDE · ALLE ▾</span>
         </div>
         <div className="grid grid-cols-4 gap-3">
-          {hubData.map((h) => (
+          {(hubData ?? []).map((h) => (
             <HubPerspective
               key={h.hub}
               hub={h.hub}
@@ -468,7 +468,7 @@ export default function MatrixCoreStartV2() {
           <a href="#" className="text-[10.5px] text-slate-500 hover:text-slate-900 mb-2.5 font-mono tracking-wider">AI-MINNE · LÆRINGSLOGG ↗</a>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          {actions.map((a, i) => (
+          {(actions ?? []).map((a, i) => (
             <ActionCard key={i} {...a} />
           ))}
         </div>

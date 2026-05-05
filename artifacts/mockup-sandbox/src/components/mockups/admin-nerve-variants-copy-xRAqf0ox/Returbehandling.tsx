@@ -160,7 +160,7 @@ export default function Returbehandling() {
             <div className="flex items-center gap-6">
               <Donut value={cancelled.length > 0 ? Math.round(((cancelByStatus.find((x) => x[0] === "cancelled")?.[1] || 0) / cancelled.length) * 100) : 0} label={String(cancelled.length)} sub="AVBRUTT" color={accent.hex} />
               <ul className="flex-1 text-[12px] space-y-2">
-                {cancelByStatus.map(([s, n], i) => (
+                {(cancelByStatus ?? []).map(([s, n], i) => (
                   <li key={s} className="flex items-center justify-between" data-testid={`legend-status-${i}`}>
                     <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />{s}</span>
                     <span className="text-slate-500 tabular-nums">{n}</span>
@@ -187,7 +187,7 @@ export default function Returbehandling() {
                 </tr>
               </thead>
               <tbody>
-                {cancelByCustomer.map(([navn, n]) => (
+                {(cancelByCustomer ?? []).map(([navn, n]) => (
                   <tr key={navn} className="border-b border-slate-50 last:border-0" data-testid={`row-customer-${navn.replace(/\s+/g, "-").toLowerCase()}`}>
                     <td className="py-2.5 font-medium text-slate-800 text-[13px]">{navn}</td>
                     <td className="text-right tabular-nums">{n}</td>
@@ -202,7 +202,7 @@ export default function Returbehandling() {
 
         <Card title="RMA-policy (ikke koblet)" subtitle="Visuell — backend mangler" className="col-span-5">
           <ul className="divide-y divide-slate-100">
-            {policyToggles.map((p, i) => (
+            {(policyToggles ?? []).map((p, i) => (
               <li key={i} className="py-3 flex items-start gap-3 first:pt-0 last:pb-0">
                 <button
                   className={`relative w-9 h-5 rounded-full shrink-0 transition ${p.paa ? accent.bg : "bg-slate-200"}`}

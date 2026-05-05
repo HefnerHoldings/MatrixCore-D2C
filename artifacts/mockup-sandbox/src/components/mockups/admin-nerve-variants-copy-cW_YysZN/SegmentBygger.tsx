@@ -96,7 +96,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
               </StateNote>
 
               <div className="space-y-3">
-                {klynger.map((k, ki) => (
+                {(klynger ?? []).map((k, ki) => (
                   <div key={ki}>
                     <div className="border border-slate-200 rounded-lg p-3 bg-slate-50/40" data-testid={`klynge-${ki}`}>
                       <div className="flex items-center justify-between mb-2">
@@ -104,13 +104,13 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                         <button className="text-[11px] text-slate-400 hover:text-rose-600" data-testid={`btn-slett-klynge-${ki}`}>Slett klynge</button>
                       </div>
                       <div className="space-y-2">
-                        {k.regler.map((r, ri) => (
+                        {(k.regler ?? []).map((r, ri) => (
                           <div key={ri} className="flex items-center gap-2" data-testid={`row-regel-${ki}-${ri}`}>
                             <select className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white" defaultValue={r.felt} data-testid={`select-felt-${ki}-${ri}`}>
-                              {felter.map((f) => <option key={f}>{f}</option>)}
+                              {(felter ?? []).map((f) => <option key={f}>{f}</option>)}
                             </select>
                             <select className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white w-16" defaultValue={r.op} data-testid={`select-op-${ki}-${ri}`}>
-                              {operatorer.map((o) => <option key={o}>{o}</option>)}
+                              {(operatorer ?? []).map((o) => <option key={o}>{o}</option>)}
                             </select>
                             <input type="text" defaultValue={r.verdi} className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5 flex-1" data-testid={`input-verdi-${ki}-${ri}`} />
                             <button className="text-[11px] text-slate-400 hover:text-rose-600 px-2" data-testid={`btn-slett-regel-${ki}-${ri}`}>Slett</button>
@@ -147,7 +147,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                     </div>
                     <div className="bg-white border border-slate-200 rounded-md p-2 text-center" data-testid="kpi-ordre">
                       <div className="text-[9px] tracking-wider text-slate-500 uppercase">Ordre-snitt</div>
-                      <div className="text-sm font-semibold text-slate-800 mt-0.5 tabular-nums">{aggregate.ordre.toFixed(1)}</div>
+                      <div className="text-sm font-semibold text-slate-800 mt-0.5 tabular-nums">{(aggregate.ordre ?? 0).toFixed(1)}</div>
                     </div>
                     <div className="bg-white border border-slate-200 rounded-md p-2 text-center" data-testid="kpi-aktive">
                       <div className="text-[9px] tracking-wider text-slate-500 uppercase">Andel</div>
@@ -168,7 +168,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                         <tr><th className="text-left px-2 py-1.5">Kunde</th><th className="text-right">Ordre</th><th className="text-right pr-2">CLV</th></tr>
                       </thead>
                       <tbody>
-                        {previewKunder.map((k, i) => (
+                        {(previewKunder ?? []).map((k, i) => (
                           <tr key={k.id} className="border-b border-slate-50 last:border-0" data-testid={`row-forhandskunde-${i}`}>
                             <td className="px-2 py-1.5 text-slate-800">{customerName(k)}</td>
                             <td className="text-right tabular-nums text-slate-600">{k.totalOrders}</td>

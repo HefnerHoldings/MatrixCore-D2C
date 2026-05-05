@@ -74,11 +74,11 @@ export default function ProduktDetalj() {
 
       <div className="bg-white rounded-lg border border-slate-200 px-4">
         <div className="flex gap-1">
-          {faner.map((f, i) => (
+          {(faner ?? []).map((f, i) => (
             <button
               key={f}
               className={`text-[12px] px-3 py-3 border-b-2 transition ${i === 0 ? `${accent.text} border-blue-600 font-semibold` : "border-transparent text-slate-500 hover:text-slate-800"}`}
-              data-testid={`tab-produkt-${f.toLowerCase()}`}
+              data-testid={`tab-produkt-${(f ?? "").toLowerCase()}`}
             >
               {f}{i === 0 ? " ●" : ""}
             </button>
@@ -88,7 +88,7 @@ export default function ProduktDetalj() {
 
       <Card title="Bilder" subtitle="4 ressurser tilknyttet">
         <div className="grid grid-cols-4 gap-3">
-          {bilder.map((b, i) => (
+          {(bilder ?? []).map((b, i) => (
             <div
               key={i}
               className="rounded-md border border-slate-200 overflow-hidden"
@@ -112,7 +112,7 @@ export default function ProduktDetalj() {
           <Card title="Spesifikasjoner">
             <table className="w-full text-[12px]">
               <tbody>
-                {spec.map((s, i) => (
+                {(spec ?? []).map((s, i) => (
                   <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`spec-row-${i}`}>
                     <td className="py-2 text-slate-500 w-1/3">{s.k}</td>
                     <td className="py-2 text-slate-800 font-medium">{s.v}</td>

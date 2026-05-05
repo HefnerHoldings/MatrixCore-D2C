@@ -163,7 +163,7 @@ export default function Annonser() {
           {isReady && (
             <>
               {enriched.length} kreative enheter på tvers av {tilgjPlatformer.length} plattformer ·
-              snitt-CTR {totals.ctr.toFixed(2)} %.
+              snitt-CTR {(totals.ctr ?? 0).toFixed(2)} %.
             </>
           )}
         </div>
@@ -179,7 +179,7 @@ export default function Annonser() {
           sub="trenger ny variant"
           delta={isError ? "feil" : "live"} deltaTone={totals.sliterAntall > 0 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label="GJ.SNITT-CTR"
-          value={isReady ? `${totals.ctr.toFixed(2)} %` : isError ? "—" : "…"}
+          value={isReady ? `${(totals.ctr ?? 0).toFixed(2)} %` : isError ? "—" : "…"}
           sub={isReady ? `${formatNok(totals.impressions)} visninger` : "henter …"}
           delta={isError ? "feil" : "live"} deltaTone="neutral" icon="◎" />
         <KpiCard accent={accent} label="SPEND-PER-CREATIVE"
@@ -192,7 +192,7 @@ export default function Annonser() {
         <AiInsightRow
           items={[
             { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? `${totals.sliterAntall} annonser har CTR under 1,5 % — vurder å bytte` : "Ingen annonser med kritisk lav CTR akkurat nå", sub: totals.sliterAntall > 0 ? "Generer nye varianter via AI-creative-studio." : "Fortsett å overvåke frekvens og frekvens-tretthet." },
-            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? `«${toppRoas[0].creative.name}» har ${toppRoas[0].roas.toFixed(1)}x ROAS — skalér` : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? `${formatNok(toppRoas[0].totals.revenue)} kr inntekt fra kr ${formatNok(toppRoas[0].totals.spend)} spend.` : "Sørg for at konverterings-pixel er aktiv." },
+            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? `«${toppRoas[0].creative.name}» har ${(toppRoas[0].roas ?? 0).toFixed(1)}x ROAS — skalér` : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? `${formatNok(toppRoas[0].totals.revenue)} kr inntekt fra kr ${formatNok(toppRoas[0].totals.spend)} spend.` : "Sørg for at konverterings-pixel er aktiv." },
           ]}
         />
       ) : (
@@ -229,7 +229,7 @@ export default function Annonser() {
                   key={f}
                   onClick={() => setFilterFormat(f)}
                   className={`text-[11px] px-2.5 py-1 rounded-full border ${filterFormat === f ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-                  data-testid={`chip-format-${f.toLowerCase()}`}
+                  data-testid={`chip-format-${(f ?? "").toLowerCase()}`}
                 >
                   {f}
                 </button>
@@ -242,7 +242,7 @@ export default function Annonser() {
                   key={f}
                   onClick={() => setFilterKanal(f)}
                   className={`text-[11px] px-2.5 py-1 rounded-full border ${filterKanal === f ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-                  data-testid={`chip-kanal-${f.toLowerCase()}`}
+                  data-testid={`chip-kanal-${(f ?? "").toLowerCase()}`}
                 >
                   {f}
                 </button>
@@ -258,7 +258,7 @@ export default function Annonser() {
             <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-creatives-empty">Ingen kreative matcher filteret.</div>
           ) : (
             <div className="grid grid-cols-4 gap-3">
-              {filtrert.map((e, i) => {
+              {(filtrert ?? []).map((e, i) => {
                 const c: AdCreative = e.creative;
                 const camp = campaignById.get(c.campaignId);
                 const tone = e.tone;
@@ -288,8 +288,8 @@ export default function Annonser() {
                         <span className="text-[10px] text-slate-500">Vis <span className="font-semibold text-slate-700 tabular-nums">{formatNok(e.totals.impressions)}</span></span>
                       </div>
                       <div className="flex items-center justify-between mt-1.5 text-[11px]">
-                        <span><span className="text-slate-500">ROAS </span><span className={`font-semibold tabular-nums ${e.roas <= 1 ? "text-rose-600" : e.roas < 3 ? "text-amber-600" : "text-emerald-600"}`}>{e.roas > 0 ? `${e.roas.toFixed(1)}x` : "—"}</span></span>
-                        <span><span className="text-slate-500">CTR </span><span className="font-semibold tabular-nums text-slate-800">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></span>
+                        <span><span className="text-slate-500">ROAS </span><span className={`font-semibold tabular-nums ${e.roas <= 1 ? "text-rose-600" : e.roas < 3 ? "text-amber-600" : "text-emerald-600"}`}>{e.roas > 0 ? `${(e.roas ?? 0).toFixed(1)}x` : "—"}</span></span>
+                        <span><span className="text-slate-500">CTR </span><span className="font-semibold tabular-nums text-slate-800">{e.ctr > 0 ? `${(e.ctr ?? 0).toFixed(2)} %` : "—"}</span></span>
                       </div>
                       <div className="flex gap-1.5 mt-3">
                         <button className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-pause-${i}`}>▢ Pause</button>
@@ -315,14 +315,14 @@ export default function Annonser() {
             ) : (
               <>
                 <Bars
-                  data={toppRoas.map((e) => Number(e.roas.toFixed(2)))}
+                  data={(toppRoas ?? []).map((e) => Number((e.roas ?? 0).toFixed(2)))}
                   color={accent.hex}
-                  labels={toppRoas.map((e) => e.creative.name.length > 14 ? e.creative.name.slice(0, 12) + "…" : e.creative.name)}
+                  labels={(toppRoas ?? []).map((e) => e.creative.name.length > 14 ? e.creative.name.slice(0, 12) + "…" : e.creative.name)}
                   height={180}
                   highlight={0}
                 />
                 <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
-                  <div>Beste: <span className="font-semibold text-slate-800">{toppRoas[0].creative.name}</span> — {toppRoas[0].roas.toFixed(1)}x</div>
+                  <div>Beste: <span className="font-semibold text-slate-800">{toppRoas[0].creative.name}</span> — {(toppRoas[0].roas ?? 0).toFixed(1)}x</div>
                   <div>Snitt topp {toppRoas.length}: <span className="font-semibold text-slate-800">{(toppRoas.reduce((s, e) => s + e.roas, 0) / toppRoas.length).toFixed(1)}x</span></div>
                 </div>
               </>
@@ -343,7 +343,7 @@ export default function Annonser() {
               <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-trotte-empty">Ingen slitne annonser akkurat nå.</div>
             ) : (
               <ul className="divide-y divide-slate-100">
-                {sliterende.map((e, i) => (
+                {(sliterende ?? []).map((e, i) => (
                   <li key={e.creative.id} className="py-2.5 flex items-center gap-3" data-testid={`row-trott-${i}`}>
                     <div className={`w-12 h-12 rounded shrink-0 overflow-hidden ${e.creative.imageUrl ? "" : `bg-gradient-to-br ${gradientFor(i)}`}`}>
                       {e.creative.imageUrl ? <img src={e.creative.imageUrl} alt="" className="w-full h-full object-cover" /> : null}
@@ -353,8 +353,8 @@ export default function Annonser() {
                       <div className="text-[10px] text-slate-500">Vis <span className="font-semibold text-slate-700 tabular-nums">{formatNok(e.totals.impressions)}</span></div>
                     </div>
                     <div className="text-right text-[11px] tabular-nums">
-                      <div className="text-slate-500">CTR: <span className="font-semibold text-slate-700">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></div>
-                      <div className="text-rose-600">ROAS: <span className="font-semibold">{e.roas > 0 ? `${e.roas.toFixed(1)}x` : "—"}</span></div>
+                      <div className="text-slate-500">CTR: <span className="font-semibold text-slate-700">{e.ctr > 0 ? `${(e.ctr ?? 0).toFixed(2)} %` : "—"}</span></div>
+                      <div className="text-rose-600">ROAS: <span className="font-semibold">{e.roas > 0 ? `${(e.roas ?? 0).toFixed(1)}x` : "—"}</span></div>
                     </div>
                   </li>
                 ))}

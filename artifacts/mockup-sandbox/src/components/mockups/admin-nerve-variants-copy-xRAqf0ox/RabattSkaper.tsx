@@ -61,7 +61,7 @@ export function RabattSkaperOverlay({ onClose }: { onClose: () => void }) {
             <div>
               <label className="text-[11px] tracking-wider text-slate-500 uppercase">Type</label>
               <div className="mt-1 grid grid-cols-4 gap-2">
-                {typer.map((t) => (
+                {(typer ?? []).map((t) => (
                   <label
                     key={t.id}
                     className={`flex items-center gap-2 border rounded-md px-3 py-2 cursor-pointer text-[12px] ${t.active ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"}`}
@@ -126,7 +126,7 @@ export function RabattSkaperOverlay({ onClose }: { onClose: () => void }) {
             <div>
               <label className="text-[11px] tracking-wider text-slate-500 uppercase">Kanaler</label>
               <div className="mt-1 flex gap-2 flex-wrap">
-                {kanaler.map((k) => (
+                {(kanaler ?? []).map((k) => (
                   <label
                     key={k.id}
                     className={`flex items-center gap-2 border rounded-md px-3 py-1.5 text-[12px] cursor-pointer ${k.on ? "border-emerald-300 bg-emerald-50/50 text-emerald-800" : "border-slate-200 text-slate-600"}`}

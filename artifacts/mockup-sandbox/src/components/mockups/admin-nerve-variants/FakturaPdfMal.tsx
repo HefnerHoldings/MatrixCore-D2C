@@ -207,7 +207,7 @@ function SendEpostModal({
       if (cancelledRef.current) return;
       const aktiv = arbeidsliste[i];
       if (aktiv.status === "sendt") continue;
-      arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "aktiv" as const } : r));
+      arbeidsliste = (arbeidsliste ?? []).map((r, idx) => (idx === i ? { ...r, status: "aktiv" as const } : r));
       setStatus({ kind: "sending", resultater: arbeidsliste });
 
       try {
@@ -215,7 +215,7 @@ function SendEpostModal({
       } catch (err) {
         if (cancelledRef.current) return;
         const melding = err instanceof Error ? err.message : "Ukjent feil under utsending.";
-        arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "feilet" as const } : r));
+        arbeidsliste = (arbeidsliste ?? []).map((r, idx) => (idx === i ? { ...r, status: "feilet" as const } : r));
         onMottakerFeilet(
           { id: aktiv.id, navn: aktiv.navn, epost: aktiv.epost, rolle: aktiv.rolle },
           melding,
@@ -235,7 +235,7 @@ function SendEpostModal({
       }
       if (cancelledRef.current) return;
 
-      arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "sendt" as const } : r));
+      arbeidsliste = (arbeidsliste ?? []).map((r, idx) => (idx === i ? { ...r, status: "sendt" as const } : r));
       onMottakerSendt({ id: aktiv.id, navn: aktiv.navn, epost: aktiv.epost, rolle: aktiv.rolle });
       setStatus({ kind: "sending", resultater: arbeidsliste });
 
@@ -273,7 +273,7 @@ function SendEpostModal({
       setStatus({ kind: "validering", melding: "Velg minst én mottaker." });
       return;
     }
-    void kjorSekvens(liste.map((m) => ({ ...m, status: "ventende" as const })), !fortsettVedFeil);
+    void kjorSekvens((liste ?? []).map((m) => ({ ...m, status: "ventende" as const })), !fortsettVedFeil);
   }
 
   function handleProvPaaNytt() {
@@ -285,7 +285,7 @@ function SendEpostModal({
     const sendteFra = status.resultater.filter((r) => r.status === "sendt");
     const ny: Resultat[] = [
       ...sendteFra,
-      ...gjenstaende.map((r) => ({ ...r, status: "ventende" as const })),
+      ...(gjenstaende ?? []).map((r) => ({ ...r, status: "ventende" as const })),
     ];
     void kjorSekvens(ny, !fortsettVedFeil);
   }
@@ -397,7 +397,7 @@ function SendEpostModal({
                   </div>
                 </li>
 
-                {interneFakturaMottakere.map((m, i) => {
+                {(interneFakturaMottakere ?? []).map((m, i) => {
                   const id = `intern-${i}`;
                   const valgt = valgteIder.has(id);
                   return (
@@ -504,7 +504,7 @@ function SendEpostModal({
                   />
                 </div>
                 <ul className="mt-3 space-y-1" data-testid="list-resultater">
-                  {status.resultater.map((r, i) => {
+                  {(status.resultater ?? []).map((r, i) => {
                     const ikon = r.status === "sendt" ? "✓" : r.status === "feilet" ? "✗" : r.status === "aktiv" ? "…" : "○";
                     const farge = r.status === "sendt"
                       ? "text-emerald-700 bg-emerald-50 border-emerald-100"
@@ -589,7 +589,7 @@ function HendelserPanel({ hendelser }: { hendelser: FakturaHendelse[] }) {
         <div className="text-[10px] text-slate-400 tabular-nums">{hendelser.length} oppføring{hendelser.length === 1 ? "" : "er"}</div>
       </div>
       <ul className="divide-y divide-slate-100">
-        {hendelser.map((h, i) => {
+        {(hendelser ?? []).map((h, i) => {
           const erFeil = h.type === "epost-feilet";
           const ikonKlasse = erFeil
             ? "bg-rose-50 text-rose-600 border border-rose-200"
@@ -1067,7 +1067,7 @@ export default function FakturaPdfMal() {
             </tr>
           </thead>
           <tbody>
-            {linjer.map((l, i) => (
+            {(linjer ?? []).map((l, i) => (
               <tr key={i} className="border-b border-slate-200" data-testid={`row-fakturalinje-${i}`}>
                 <td className="py-2.5 text-slate-800">{l.beskrivelse}</td>
                 <td className="text-center tabular-nums text-slate-700">{l.antall}</td>

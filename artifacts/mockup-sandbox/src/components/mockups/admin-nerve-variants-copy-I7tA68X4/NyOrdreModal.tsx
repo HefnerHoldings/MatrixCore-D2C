@@ -84,7 +84,7 @@ export function NyOrdreModalOverlay({ onClose }: { onClose: () => void }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {linjer.map((l, i) => (
+                  {(linjer ?? []).map((l, i) => (
                     <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-ordrelinje-${i}`}>
                       <td className="py-2.5 text-slate-800">{l.navn}</td>
                       <td className="text-center">
@@ -103,7 +103,7 @@ export function NyOrdreModalOverlay({ onClose }: { onClose: () => void }) {
               <div>
                 <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Betalingsmetode</div>
                 <div className="space-y-2">
-                  {betalingsmetoder.map((b) => (
+                  {(betalingsmetoder ?? []).map((b) => (
                     <label key={b.id} className={`flex items-center gap-3 p-2.5 rounded-md border cursor-pointer ${b.valgt ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"}`} data-testid={`radio-betaling-${b.id}`}>
                       <span className={`w-3.5 h-3.5 rounded-full border ${b.valgt ? "border-slate-900" : "border-slate-300"} grid place-items-center`}>
                         {b.valgt && <span className="w-2 h-2 rounded-full bg-slate-900" />}

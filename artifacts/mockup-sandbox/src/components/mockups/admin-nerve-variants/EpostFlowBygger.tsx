@@ -141,7 +141,7 @@ export default function EpostFlowBygger() {
                 defaultValue={templates.data[0]?.type}
                 data-testid="select-mal"
               >
-                {templates.data.map((t) => (
+                {(templates.data ?? []).map((t) => (
                   <option key={t.type} value={t.type}>
                     {t.name}
                   </option>

@@ -133,7 +133,7 @@ export default function LandingsBygger() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {drafts.map((p: CampaignPage) => {
+              {(drafts ?? []).map((p: CampaignPage) => {
                 const s = statusInfo(p.status);
                 const isAb = p.abVariantOf !== null;
                 return (
@@ -174,7 +174,7 @@ export default function LandingsBygger() {
       <div className="grid grid-cols-12 gap-4">
         <Card title="Blokk-bibliotek" subtitle="Dra inn på kanvas" className="col-span-3">
           <ul className="space-y-1.5">
-            {bibliotek.map((b) => (
+            {(bibliotek ?? []).map((b) => (
               <li
                 key={b.id}
                 className="flex items-start gap-2 px-2 py-2 rounded border border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-grab transition"
@@ -198,7 +198,7 @@ export default function LandingsBygger() {
           action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-add-block">+ LEGG TIL BLOKK</button>}
         >
           <ul className="space-y-2">
-            {kanvas.map((b, i) => (
+            {(kanvas ?? []).map((b, i) => (
               <li
                 key={b.id}
                 className={`relative rounded-md border-2 p-3 transition ${

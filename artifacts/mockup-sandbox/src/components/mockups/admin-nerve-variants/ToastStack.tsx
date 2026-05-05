@@ -92,7 +92,7 @@ export default function ToastStack() {
       <FadedAdminBg />
       <div className="absolute inset-0 bg-black/10 pointer-events-none" />
       <div className="absolute right-6 bottom-6 z-10 flex flex-col gap-2" data-testid="stack-toasts">
-        {toasts.map((t, i) => (
+        {(toasts ?? []).map((t, i) => (
           <div
             key={i}
             className={`flex items-stretch gap-3 bg-white rounded-lg shadow-xl border ${toneRing[t.tone]} w-[360px] overflow-hidden`}

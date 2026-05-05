@@ -111,7 +111,7 @@ export default function AktivitetsPeek() {
         <div className="flex-1 overflow-y-auto px-5 py-4">
           <ol className="relative" data-testid="list-aktivitets-events">
             <span aria-hidden className="absolute left-[7px] top-1 bottom-1 w-px bg-slate-200" />
-            {events.map((e, i) => (
+            {(events ?? []).map((e, i) => (
               <li
                 key={i}
                 className="relative pl-6 pb-4 last:pb-0"

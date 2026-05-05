@@ -131,7 +131,7 @@ export default function AdminNerveVariantsCopy6efx0pQK() {
           {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
           {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
           {revenue && (
-            <LineChart series={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 3))} />
+            <LineChart series={(revenue.current ?? []).map((v) => Math.round(v / 1000))} color={accent.hex} labels={(revenue.labels ?? []).map((l) => l.slice(0, 3))} />
           )}
         </Card>
         <Card title="RFM-fordeling" subtitle={stats ? `${totalActive} aktive` : "—"}>
@@ -160,11 +160,11 @@ export default function AdminNerveVariantsCopy6efx0pQK() {
 
       <div className="grid grid-cols-3 gap-4">
         <Card title="Omsetnings-trend" subtitle="Siste 12 mnd (kNOK)" className="col-span-1">
-          {revenue && <Bars data={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 1))} highlight={revenue.current.length - 1} height={140} />}
+          {revenue && <Bars data={(revenue.current ?? []).map((v) => Math.round(v / 1000))} color={accent.hex} labels={(revenue.labels ?? []).map((l) => l.slice(0, 1))} highlight={revenue.current.length - 1} height={140} />}
           {revenue && <div className="text-[11px] text-slate-500 text-center mt-2">Siste mnd: <span className="font-semibold text-slate-800">{Math.round(revenue.current[revenue.current.length - 1] / 1000)}k</span></div>}
         </Card>
         <Card title="Ordre-tilvekst" subtitle="Siste 12 mnd" className="col-span-1">
-          {revenue && <Bars data={revenue.currentOrders} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 1))} highlight={revenue.currentOrders.length - 1} height={140} />}
+          {revenue && <Bars data={revenue.currentOrders} color={accent.hex} labels={(revenue.labels ?? []).map((l) => l.slice(0, 1))} highlight={revenue.currentOrders.length - 1} height={140} />}
           {revenue && <div className="text-[11px] text-slate-500 text-center mt-2">Siste mnd: <span className="font-semibold text-slate-800">{revenue.currentOrders[revenue.currentOrders.length - 1]}</span> ordre</div>}
         </Card>
         <Card title="Backend-status" subtitle="Abonnement-pipeline">
@@ -199,7 +199,7 @@ export default function AdminNerveVariantsCopy6efx0pQK() {
               </tr>
             </thead>
             <tbody>
-              {churnRows.map((r) => (
+              {(churnRows ?? []).map((r) => (
                 <tr
                   key={r.id}
                   className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 focus:outline-none focus:bg-slate-100 transition"

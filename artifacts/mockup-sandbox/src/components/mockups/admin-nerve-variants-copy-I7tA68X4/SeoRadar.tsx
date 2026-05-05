@@ -59,7 +59,7 @@ export default function SeoRadar() {
   }, [ai]);
   const scoreLabels = useMemo(() => {
     if (!ai?.history) return [];
-    return ai.history.map((h) => (h.weekNumber !== null ? `U${h.weekNumber}` : ""));
+    return (ai.history ?? []).map((h) => (h.weekNumber !== null ? `U${h.weekNumber}` : ""));
   }, [ai]);
 
   const topComp = ai?.topCompetitors ?? [];
@@ -195,7 +195,7 @@ export default function SeoRadar() {
                 </tr>
               </thead>
               <tbody>
-                {sortedKw.map((r) => {
+                {(sortedKw ?? []).map((r) => {
                   const delta = r.position !== null && r.previousPosition !== null && r.position !== undefined && r.previousPosition !== undefined
                     ? r.previousPosition - r.position
                     : null;
@@ -280,7 +280,7 @@ export default function SeoRadar() {
                 </tr>
               </thead>
               <tbody>
-                {topComp.map((c, i) => {
+                {(topComp ?? []).map((c, i) => {
                   const tone: "ok" | "warn" | "crit" | "neutral" = c.trend === null ? "neutral" : c.trend > 0 ? "warn" : c.trend < 0 ? "ok" : "neutral";
                   const trendLabel = c.trend === null ? "—" : c.trend > 0 ? `↗ +${c.trend}` : c.trend < 0 ? `↘ ${c.trend}` : "→ stabil";
                   return (

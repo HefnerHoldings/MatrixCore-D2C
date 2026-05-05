@@ -36,8 +36,8 @@ function ResultGroup({ source, count, rows }: { source: Source; count: number; r
         </div>
       </div>
       <ul className="divide-y divide-slate-100">
-        {rows.map((r, i) => (
-          <li key={i} className="flex items-start gap-3 py-2.5" data-testid={`result-${source.toLowerCase()}-${i}`}>
+        {(rows ?? []).map((r, i) => (
+          <li key={i} className="flex items-start gap-3 py-2.5" data-testid={`result-${(source ?? "").toLowerCase()}-${i}`}>
             <span className={`inline-grid place-items-center w-7 h-7 rounded text-[11px] font-bold text-white ${cfg.markBg} shrink-0 mt-0.5`}>{cfg.mark}</span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
@@ -56,7 +56,7 @@ function ResultGroup({ source, count, rows }: { source: Source; count: number; r
 
 function highlight(text: string, q: string): ReactNode {
   if (!q) return text;
-  const idx = text.toLowerCase().indexOf(q.toLowerCase());
+  const idx = (text ?? "").toLowerCase().indexOf((q ?? "").toLowerCase());
   if (idx < 0) return text;
   return (
     <>
@@ -159,7 +159,7 @@ export default function GlobalSok() {
             <span className={`text-[12px] px-3 py-1.5 rounded-full ${accent.bg} text-white font-semibold`}>
               Alle <span className="tabular-nums font-mono opacity-80">{total}</span>
             </span>
-            {filterCounts.map((c) => (
+            {(filterCounts ?? []).map((c) => (
               <span key={c.id} className="text-[12px] px-3 py-1.5 rounded-full border border-slate-200 text-slate-600 bg-white" data-testid={`chip-type-${c.id}`}>
                 {c.label} <span className={`tabular-nums font-mono ${c.accent}`}>{c.count}</span>
               </span>
@@ -187,7 +187,7 @@ export default function GlobalSok() {
             <div>
               <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Kilder</div>
               <div className="space-y-1.5">
-                {filterCounts.map((f) => (
+                {(filterCounts ?? []).map((f) => (
                   <div key={f.id} className="flex items-center justify-between text-slate-700" data-testid={`filter-source-${f.id}`}>
                     <span>{f.label}</span>
                     <span className={`text-[11px] tabular-nums font-mono ${f.accent}`}>{f.count}</span>
@@ -223,9 +223,9 @@ export default function GlobalSok() {
           )}
           {enabled && data && total > 0 && (
             <>
-              <ResultGroup source="ORDRE" count={ordreCount} rows={data.orders.map((o) => orderRow(o, query.trim()))} />
-              <ResultGroup source="ARTIKLER" count={artikkelCount} rows={data.articles.map((a) => articleRow(a, query.trim()))} />
-              <ResultGroup source="KUNDER" count={kundeCount} rows={data.customers.map((c) => customerRow(c, query.trim()))} />
+              <ResultGroup source="ORDRE" count={ordreCount} rows={(data.orders ?? []).map((o) => orderRow(o, query.trim()))} />
+              <ResultGroup source="ARTIKLER" count={artikkelCount} rows={(data.articles ?? []).map((a) => articleRow(a, query.trim()))} />
+              <ResultGroup source="KUNDER" count={kundeCount} rows={(data.customers ?? []).map((c) => customerRow(c, query.trim()))} />
             </>
           )}
         </Card>

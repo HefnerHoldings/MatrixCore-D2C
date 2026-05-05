@@ -135,7 +135,7 @@ export default function AdCreativeStudio() {
           {isError && "Kunne ikke hente kreative-data."}
           {isReady && (
             <>
-              {totals.totalt} varianter totalt · {totals.ai} AI-generert · snitt-ROAS {totals.snittRoas.toFixed(1)}x.
+              {totals.totalt} varianter totalt · {totals.ai} AI-generert · snitt-ROAS {(totals.snittRoas ?? 0).toFixed(1)}x.
             </>
           )}
         </div>
@@ -151,7 +151,7 @@ export default function AdCreativeStudio() {
           sub={isReady ? `${totals.totalt > 0 ? Math.round((totals.ai / totals.totalt) * 100) : 0} % av total` : "henter …"}
           delta={isError ? "feil" : "live"} deltaTone="up" icon="◇" />
         <KpiCard accent={accent} label="SNITT-ROAS"
-          value={isReady ? `${totals.snittRoas.toFixed(1)}x` : isError ? "—" : "…"}
+          value={isReady ? `${(totals.snittRoas ?? 0).toFixed(1)}x` : isError ? "—" : "…"}
           sub="alle varianter"
           delta={isError ? "feil" : "live"} deltaTone="up" icon="↗" />
         <KpiCard accent={accent} label="TOTAL SPEND"
@@ -163,7 +163,7 @@ export default function AdCreativeStudio() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: totals.snittRoas >= 3 ? "mulighet" : "advarsel", label: "ROAS", text: `Snitt-ROAS over alle varianter er ${totals.snittRoas.toFixed(1)}x`, sub: visning[0] && (visning[0].roas ?? 0) > 0 ? `Beste variant: ${visning[0].headline ?? creativeById.get(visning[0].creativeId)?.name ?? "—"} med ${(visning[0].roas ?? 0).toFixed(1)}x.` : "Ikke nok ROAS-data ennå." },
+            { tone: totals.snittRoas >= 3 ? "mulighet" : "advarsel", label: "ROAS", text: `Snitt-ROAS over alle varianter er ${(totals.snittRoas ?? 0).toFixed(1)}x`, sub: visning[0] && (visning[0].roas ?? 0) > 0 ? `Beste variant: ${visning[0].headline ?? creativeById.get(visning[0].creativeId)?.name ?? "—"} med ${(visning[0].roas ?? 0).toFixed(1)}x.` : "Ikke nok ROAS-data ennå." },
             { tone: totals.ai > 0 ? "mulighet" : "kritisk", label: "AI-ANDEL", text: `${totals.ai} av ${totals.totalt} varianter er AI-genererte`, sub: totals.ai > 0 ? "Sammenlign AI-CTR mot manuelt produserte varianter for å validere." : "Ingen AI-genererte varianter — vurder ny batch." },
           ]}
         />
@@ -180,7 +180,7 @@ export default function AdCreativeStudio() {
               <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1">Kampanje</label>
               <select className="w-full text-[12px] border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-pink-500" data-testid="select-campaign">
                 {campaigns.isSuccess && campaigns.data.length > 0 ? (
-                  campaigns.data.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)
+                  (campaigns.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)
                 ) : (
                   <option>{campaigns.isLoading ? "Laster …" : "Ingen kampanjer"}</option>
                 )}
@@ -242,7 +242,7 @@ export default function AdCreativeStudio() {
               <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-variants-empty">Ingen varianter ennå — start en brief for å generere.</div>
             ) : (
               <div className="grid grid-cols-3 gap-3">
-                {visning.map((v, i) => {
+                {(visning ?? []).map((v, i) => {
                   const cre = creativeById.get(v.creativeId);
                   const camp = campaignById.get(v.campaignId);
                   const platform = camp?.platform ?? "—";
@@ -258,7 +258,7 @@ export default function AdCreativeStudio() {
                         {(v.imageUrl || cre?.imageUrl) && (
                           <img src={v.imageUrl || cre?.imageUrl || ""} alt="" className="absolute inset-0 w-full h-full object-cover" />
                         )}
-                        <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${PLATFORM_TAG[platform.toLowerCase()] ?? "bg-slate-100 text-slate-700"}`}>{platform}</span>
+                        <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${PLATFORM_TAG[(platform ?? "").toLowerCase()] ?? "bg-slate-100 text-slate-700"}`}>{platform}</span>
                         <span className="absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-white/85 text-slate-700">ROAS {(v.roas ?? 0).toFixed(1)}x</span>
                         {!(v.imageUrl || cre?.imageUrl) && <div className="px-3 text-center text-white text-[12px] font-semibold drop-shadow leading-tight">{overlayText}</div>}
                       </div>
@@ -336,9 +336,9 @@ export default function AdCreativeStudio() {
               <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-platforms-empty">Ingen varianter knyttet til plattform.</div>
             ) : (
               <Bars
-                data={platformerCount.map(([, n]) => n)}
+                data={(platformerCount ?? []).map(([, n]) => n)}
                 color={accent.hex}
-                labels={platformerCount.map(([p]) => p)}
+                labels={(platformerCount ?? []).map(([p]) => p)}
                 height={160}
                 highlight={0}
               />

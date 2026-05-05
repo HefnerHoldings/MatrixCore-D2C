@@ -20,7 +20,7 @@ export default function ToFaktor() {
           </div>
 
           <div className="mt-7 flex justify-center gap-2" data-testid="group-otp-inputs">
-            {codeDigits.map((d, i) => (
+            {(codeDigits ?? []).map((d, i) => (
               <input
                 key={i}
                 type="text"

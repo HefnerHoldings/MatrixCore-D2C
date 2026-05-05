@@ -117,8 +117,8 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Lager-fordeling — {totalt} totalt</div>
             <ul className="space-y-1.5">
-              {data.fordeling.map((l, i) => (
-                <li key={i} className="flex items-center gap-3" data-testid={`row-fordeling-${l.lokasjon.toLowerCase()}`}>
+              {(data.fordeling ?? []).map((l, i) => (
+                <li key={i} className="flex items-center gap-3" data-testid={`row-fordeling-${(l.lokasjon ?? "").toLowerCase()}`}>
                   <div className="w-24 text-[12px] text-slate-700 truncate">{l.lokasjon}</div>
                   <div className="flex-1 h-2 bg-slate-100 rounded">
                     <div className="h-2 rounded bg-blue-600" style={{ width: `${Math.min(l.andel * 1.8, 100)}%` }} />
@@ -142,7 +142,7 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Innkjøps-historikk</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {data.innkjop.map((p, i) => (
+              {(data.innkjop ?? []).map((p, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-po-${p.kode}`}>
                   <div>
                     <div className="text-sm font-medium text-slate-800 font-mono">{p.kode}</div>

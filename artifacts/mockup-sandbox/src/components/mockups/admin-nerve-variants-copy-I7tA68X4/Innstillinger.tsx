@@ -19,7 +19,7 @@ const accent = ACCENTS.cyan;
 
 const initials = (name: string | null | undefined) => {
   if (!name) return "?";
-  return name.split(/\s+/).map((p) => p[0] ?? "").slice(0, 2).join("").toUpperCase();
+  return (name ?? "").split(/\s+/).map((p) => p[0] ?? "").slice(0, 2).join("").toUpperCase();
 };
 
 const ROLE_TONE: Record<string, "info" | "warn" | "ok" | "neutral"> = {
@@ -189,7 +189,7 @@ export default function Innstillinger() {
       {errorList.length > 0 && (
         <ErrorBanner
           title="Kunne ikke laste alle innstillinger"
-          detail={errorList.map((e) => describeError(e)).join(" · ")}
+          detail={(errorList ?? []).map((e) => describeError(e)).join(" · ")}
           onRetry={refetchAll}
         />
       )}
@@ -200,7 +200,7 @@ export default function Innstillinger() {
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        {quickNav.map((q) => (
+        {(quickNav ?? []).map((q) => (
           <button
             key={q.slug}
             type="button"
@@ -226,7 +226,7 @@ export default function Innstillinger() {
           )}
           {settings.data && (
             <div className="divide-y divide-slate-100">
-              {orgFields.map((f, i) => (
+              {(orgFields ?? []).map((f, i) => (
                 <div key={i} className="py-3 grid grid-cols-12 gap-3 items-center" data-testid={`field-${i}`}>
                   <div className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase">{f.label}</div>
                   <div className="col-span-8 text-sm text-slate-800">{f.value}</div>
@@ -248,7 +248,7 @@ export default function Innstillinger() {
           )}
           {users.data && visibleUsers.length > 0 && (
             <ul className="divide-y divide-slate-100">
-              {visibleUsers.map((m: AdminUser) => {
+              {(visibleUsers ?? []).map((m: AdminUser) => {
                 const display = m.displayName ?? m.username;
                 return (
                   <li key={m.id} className="py-3 flex items-center gap-3" data-testid={`member-row-${m.id}`}>
@@ -298,7 +298,7 @@ export default function Innstillinger() {
                 </tr>
               </thead>
               <tbody>
-                {apiKeys.data.map((k: AdminApiKeyRow) => (
+                {(apiKeys.data ?? []).map((k: AdminApiKeyRow) => (
                   <tr key={k.id} className="border-b border-slate-50 last:border-0" data-testid={`ai-key-row-${k.id}`}>
                     <td className="py-3 font-medium text-slate-800">{k.name}</td>
                     <td className="font-mono text-[11px] text-slate-500">{k.keyPrefix} ••••</td>

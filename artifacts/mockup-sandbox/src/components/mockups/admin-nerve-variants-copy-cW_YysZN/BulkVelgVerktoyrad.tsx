@@ -63,7 +63,7 @@ export default function BulkVelgVerktoyrad() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => (
+              {(rows ?? []).map((r, i) => (
                 <tr
                   key={r.id}
                   className={`border-b border-slate-50 last:border-0 ${r.selected ? "bg-blue-50/50 ring-1 ring-inset ring-blue-200" : ""}`}

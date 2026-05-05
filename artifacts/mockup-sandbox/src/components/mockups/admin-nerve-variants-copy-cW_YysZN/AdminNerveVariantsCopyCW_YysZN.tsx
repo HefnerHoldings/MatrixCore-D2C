@@ -184,7 +184,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
           label: "AKTIVE KAMPANJER",
           value: marketingStats.data ? String(marketingStats.data.activeCampaigns) : "—",
           sub: marketingStats.data ? `${marketingStats.data.activeEmailFlows} e-post-flows` : "",
-          trend: marketingStats.data ? `ROAS ${marketingStats.data.roas.toFixed(1)}x` : "",
+          trend: marketingStats.data ? `ROAS ${(marketingStats.data.roas ?? 0).toFixed(1)}x` : "",
           tone: "neutral",
         },
         {
@@ -257,7 +257,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
     aiInsights.push({
       tone: marketingStats.data.roas >= 4 ? "mulighet" : "advarsel",
       label: marketingStats.data.roas >= 4 ? "MULIGHET · MARKED" : "ADVARSEL · MARKED",
-      text: `Snitt-ROAS er ${marketingStats.data.roas.toFixed(1)}x på ${marketingStats.data.activeCampaigns} aktive kampanjer`,
+      text: `Snitt-ROAS er ${(marketingStats.data.roas ?? 0).toFixed(1)}x på ${marketingStats.data.activeCampaigns} aktive kampanjer`,
       sub: `${marketingStats.data.totalConversions} konverteringer på kr ${formatNok(marketingStats.data.totalSpend30d)} brukt siste 30 d.`,
       hubKey: "marked",
       testId: "ai-insight-marketing-roas",
@@ -341,7 +341,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
       {errorList.length > 0 && (
         <ErrorBanner
           title="Kunne ikke hente full statusoversikt"
-          detail={errorList.map((e) => describeError(e)).join(" · ")}
+          detail={(errorList ?? []).map((e) => describeError(e)).join(" · ")}
           onRetry={refetchAll}
         />
       )}
@@ -355,7 +355,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
           <div className="text-[11px] text-slate-400 font-mono">SOURCE · ALLE KILDER</div>
         </div>
         <div className="grid grid-cols-4 gap-4">
-          {hubTiles.map((h) => {
+          {(hubTiles ?? []).map((h) => {
             const meta = HUB_META[h.id];
             return (
               <button
@@ -379,7 +379,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
                   <div className={`w-9 h-9 rounded-md ${meta.soft} grid place-items-center`} style={{ color: meta.color }}>→</div>
                 </div>
                 <div className="space-y-2.5 mb-3">
-                  {h.stats.map((s, i) => {
+                  {(h.stats ?? []).map((s, i) => {
                     const ts = TONE_STYLES[s.tone];
                     return (
                       <div key={i}>
@@ -407,7 +407,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
         <AiInsightRow
           title="AI-innsikt på tvers av hubs"
           updated="OPPDATERT NETTOPP"
-          items={aiInsights.map((it) => ({
+          items={(aiInsights ?? []).map((it) => ({
             tone: it.tone,
             label: it.label,
             text: it.text,
@@ -437,7 +437,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
           )}
           {activity.data && activity.data.length > 0 && (
             <ul className="space-y-3">
-              {activity.data.map((a) => {
+              {(activity.data ?? []).map((a) => {
                 const hubKey: HubTileKey = a.hub === "innhold" ? "innhold" : "nettbutikk";
                 const meta = HUB_META[hubKey];
                 return (
@@ -469,7 +469,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
         <div className="space-y-4">
           <Card title="Hurtig-handlinger" subtitle="Hopper rett til riktig hub">
             <div className="space-y-2">
-              {quickActions.map((q, i) => (
+              {(quickActions ?? []).map((q, i) => (
                 <button
                   key={i}
                   onClick={() => handleHub(q.hub)}
@@ -489,7 +489,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
 
           <Card title="Helse — alle systemer">
             <ul className="space-y-1 text-[12px]">
-              {healthRows.map((s, i) => (
+              {(healthRows ?? []).map((s, i) => (
                 <li key={i}>
                   <button
                     type="button"

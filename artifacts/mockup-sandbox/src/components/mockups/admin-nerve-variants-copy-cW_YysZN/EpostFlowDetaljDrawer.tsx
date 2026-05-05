@@ -66,7 +66,7 @@ export function EpostFlowDetaljDrawerOverlay({ onClose, record }: { onClose: () 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Sekvens ({r.steps.length} steg)</div>
             <ol className="space-y-2">
-              {r.steps.map((s, i) => (
+              {(r.steps ?? []).map((s, i) => (
                 <li key={i} className="flex items-center gap-3 bg-slate-50 border border-slate-100 rounded-md px-3 py-2">
                   <span className="w-6 h-6 rounded-full bg-pink-100 text-pink-600 text-[11px] grid place-items-center font-semibold shrink-0">{i + 1}</span>
                   <span className="text-[13px] text-slate-700">{s}</span>

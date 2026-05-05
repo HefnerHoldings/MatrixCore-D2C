@@ -55,7 +55,7 @@ export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) 
             <div>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Opplastinger</div>
               <ul className="border border-slate-200 rounded-md divide-y divide-slate-100">
-                {rader.map((r, i) => (
+                {(rader ?? []).map((r, i) => (
                   <li key={i} className="px-3 py-2.5" data-testid={`row-fil-${i}`}>
                     <div className="flex items-center justify-between mb-1.5">
                       <div className="flex items-center gap-2 min-w-0">

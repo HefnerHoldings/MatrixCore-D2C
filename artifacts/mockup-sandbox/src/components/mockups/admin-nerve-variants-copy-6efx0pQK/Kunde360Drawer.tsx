@@ -79,7 +79,7 @@ function tonePill(toneKey: string) {
 function mapDetalj(raw: RawKundeDetalj): KundeDetalj {
   return {
     ...raw,
-    tagger: raw.tagger.map((t) => ({ navn: t.navn, tone: tonePill(t.tone) })),
+    tagger: (raw.tagger ?? []).map((t) => ({ navn: t.navn, tone: tonePill(t.tone) })),
   };
 }
 
@@ -309,7 +309,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           {detalj ? (
             <>
               <div className="grid grid-cols-4 gap-2 mt-4">
-                {detalj.kpiRader.map((k, i) => (
+                {(detalj.kpiRader ?? []).map((k, i) => (
                   <div key={i} className="rounded-md border border-slate-200 p-2.5" data-testid={`card-kpi-${i}`}>
                     <div className="text-[10px] tracking-wider text-slate-500 uppercase">{k.label}</div>
                     <div className="text-sm font-semibold text-slate-900 mt-1 tabular-nums">{k.verdi}</div>
@@ -318,8 +318,8 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
               </div>
 
               <div className="flex flex-wrap gap-1.5 mt-3">
-                {detalj.tagger.map((t, i) => (
-                  <span key={i} className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${t.tone}`} data-testid={`tag-${t.navn.toLowerCase()}`}>
+                {(detalj.tagger ?? []).map((t, i) => (
+                  <span key={i} className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${t.tone}`} data-testid={`tag-${(t.navn ?? "").toLowerCase()}`}>
                     {t.navn}
                   </span>
                 ))}
@@ -392,7 +392,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                   </div>
                 ) : (
                   <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-                    {visteOrdrer.map((o, i) => (
+                    {(visteOrdrer ?? []).map((o, i) => (
                       <li key={o.id} className="px-3 py-2.5 flex items-center justify-between" data-testid={`row-ordre-${i}`}>
                         <div>
                           <div className="text-sm font-mono text-slate-800">{o.id}</div>
@@ -449,7 +449,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                   </div>
                 ) : (
                   <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
-                    {detalj.interaksjoner.map((it, i) => (
+                    {(detalj.interaksjoner ?? []).map((it, i) => (
                       <li key={i} className="relative" data-testid={`event-${i}`}>
                         <span className="absolute -left-[22px] top-0 w-4 h-4 rounded-full bg-slate-100 grid place-items-center text-[10px] text-slate-700">{it.ikon}</span>
                         <div className="text-sm text-slate-800">{it.tekst}</div>
@@ -499,7 +499,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
               data-testid="filter-avsender"
             >
               <option value="alle">Alle avsendere</option>
-              {avsendere.map((a) => (
+              {(avsendere ?? []).map((a) => (
                 <option key={a} value={a}>{a}</option>
               ))}
             </select>
@@ -513,7 +513,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
             </div>
           ) : (
             <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
-              {filtrert.map((e, i) => (
+              {(filtrert ?? []).map((e, i) => (
                 <li key={i} className="relative" data-testid={`aktivitet-${i}`}>
                   <span className={`absolute -left-[22px] top-0.5 w-4 h-4 rounded-full grid place-items-center text-[10px] ${typePillTone[e.type]}`}>{e.ikon}</span>
                   <div className="flex items-start justify-between gap-3">

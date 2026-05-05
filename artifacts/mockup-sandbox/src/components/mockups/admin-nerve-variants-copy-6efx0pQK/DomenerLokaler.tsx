@@ -90,13 +90,13 @@ export default function DomenerLokaler() {
 
       <div className="border-b border-slate-200">
         <div className="flex gap-6 -mb-px">
-          {tabs.map((t) => {
+          {(tabs ?? []).map((t) => {
             const active = t === activeTab;
             return (
               <button
                 key={t}
                 className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
-                data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                data-testid={`tab-${(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
               >
                 {t}
               </button>
@@ -154,7 +154,7 @@ export default function DomenerLokaler() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((s) => (
+                {(rows ?? []).map((s) => (
                   <tr key={s.id} className="border-b border-slate-50 last:border-0" data-testid={`row-site-${s.id}`}>
                     <td className="py-2.5 text-slate-800 font-medium">{s.displayName ?? s.name}</td>
                     <td className="font-mono text-[12px] text-slate-700">{s.name}</td>

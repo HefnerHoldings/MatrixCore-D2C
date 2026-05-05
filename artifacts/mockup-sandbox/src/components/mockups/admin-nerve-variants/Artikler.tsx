@@ -226,7 +226,7 @@ export default function Artikler() {
         }
       >
         <div className="flex flex-wrap gap-1.5 mb-4">
-          {filterChips.map((c, i) => (
+          {(filterChips ?? []).map((c, i) => (
             <button
               key={c}
               className={`text-[11px] px-2.5 py-1 rounded-full border transition ${i === meta.defaultChip ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
@@ -258,7 +258,7 @@ export default function Artikler() {
               {visibleRows.length === 0 && (
                 <tr><td colSpan={6} className="py-8 text-center text-[12px] text-slate-400" data-testid="text-empty-rows">Ingen artikler matcher dette filteret.</td></tr>
               )}
-              {visibleRows.map((r) => {
+              {(visibleRows ?? []).map((r) => {
                 const status = statusInfo(r.status);
                 const auth = authorInitials(r);
                 const views = r.views ?? 0;

@@ -107,14 +107,14 @@ const COMMENTS: Comment[] = [
 ];
 
 function fmtScore(n: number, type: "star" | "nps"): string {
-  return `${n.toFixed(1).replace(".", ",")}${type === "nps" ? " / 10" : " / 5"}`;
+  return `${(n ?? 0).toFixed(1).replace(".", ",")}${type === "nps" ? " / 10" : " / 5"}`;
 }
 
 function fmtDelta(cur: number, prev: number): { sign: "up" | "down" | "flat"; text: string } {
   const d = cur - prev;
   const abs = Math.abs(d);
   if (abs < 0.05) return { sign: "flat", text: "uendret" };
-  const pretty = abs.toFixed(1).replace(".", ",");
+  const pretty = (abs ?? 0).toFixed(1).replace(".", ",");
   return { sign: d > 0 ? "up" : "down", text: `${d > 0 ? "+" : "−"}${pretty}` };
 }
 
@@ -183,11 +183,11 @@ export default function Undersokelser() {
 
   // Bars: svar-% per uke (eldst → nyest for lesbar trend)
   const trendUker = [...filtered].reverse();
-  const trendData = trendUker.map((r) => {
+  const trendData = (trendUker ?? []).map((r) => {
     const tot = r.svarFor + r.svarEtter;
     return r.invitasjoner > 0 ? Math.round((tot / r.invitasjoner) * 1000) / 10 : 0;
   });
-  const trendLabels = trendUker.map((r) => r.isoWeek.slice(5));
+  const trendLabels = (trendUker ?? []).map((r) => r.isoWeek.slice(5));
 
   const errorMessage = error instanceof Error ? error.message : error ? String(error) : null;
   const isEmpty = !isLoading && !errorMessage && filtered.length === 0;
@@ -196,7 +196,7 @@ export default function Undersokelser() {
   const questionStats = useMemo(() => {
     const fronts: Exclude<FrontKey, "alle">[] =
       front === "alle" ? ["vita-pura", "royal-tan", "nordic-glow"] : [front];
-    return QUANT_QUESTIONS.map((q) => {
+    return (QUANT_QUESTIONS ?? []).map((q) => {
       let curSum = 0;
       let prevSum = 0;
       let n = 0;
@@ -217,7 +217,7 @@ export default function Undersokelser() {
   }, [front]);
 
   // Fritekst-kommentarer filtrert per front + dato-vindu (samme iso-uker som tabellen).
-  const allowedIsos = useMemo(() => new Set(filtered.map((r) => r.isoWeek)), [filtered]);
+  const allowedIsos = useMemo(() => new Set((filtered ?? []).map((r) => r.isoWeek)), [filtered]);
   const filteredComments = useMemo(() => {
     const rows = front === "alle" ? COMMENTS : COMMENTS.filter((c) => c.front === front);
     return rows
@@ -359,9 +359,9 @@ export default function Undersokelser() {
         <KpiCard
           accent={accent}
           label="SVARPROSENT"
-          value={svarprosent.toFixed(1).replace(".", ",") + "%"}
+          value={(svarprosent ?? 0).toFixed(1).replace(".", ",") + "%"}
           sub="av invitasjoner"
-          delta={sum.paaminnelser > 0 ? `påminnelses-lift: ${lift.toFixed(1).replace(".", ",")}%` : "ingen påminnelser"}
+          delta={sum.paaminnelser > 0 ? `påminnelses-lift: ${(lift ?? 0).toFixed(1).replace(".", ",")}%` : "ingen påminnelser"}
           deltaTone={lift > 15 ? "up" : "neutral"}
           icon="◎"
         />
@@ -374,7 +374,7 @@ export default function Undersokelser() {
             label: "PÅMINNELSE-EFFEKT",
             text:
               sum.paaminnelser > 0
-                ? `${sum.svarEtter} av ${sum.paaminnelser} påminnelser ga svar (${lift.toFixed(1).replace(".", ",")}%)`
+                ? `${sum.svarEtter} av ${sum.paaminnelser} påminnelser ga svar (${(lift ?? 0).toFixed(1).replace(".", ",")}%)`
                 : "Ingen påminnelser sendt i valgt periode",
             sub:
               sum.paaminnelser > 0
@@ -385,7 +385,7 @@ export default function Undersokelser() {
           {
             tone: svarprosent >= 25 ? "mulighet" : "advarsel",
             label: "SVARPROSENT",
-            text: `${svarprosent.toFixed(1).replace(".", ",")}% av inviterte svarer`,
+            text: `${(svarprosent ?? 0).toFixed(1).replace(".", ",")}% av inviterte svarer`,
             sub:
               svarprosent >= 25
                 ? "Over bransje-snitt (20–25%). Hold gjeldende kadens."
@@ -398,7 +398,7 @@ export default function Undersokelser() {
       {/* Snitt-score per kvantitativt spørsmål */}
       <Card
         title="Snitt-score per spørsmål"
-        subtitle={`Aggregert for ${FRONT_LABELS[front].toLowerCase()} · trend mot forrige periode (${WINDOW_LABELS[vindu].toLowerCase()})`}
+        subtitle={`Aggregert for ${(FRONT_LABELS[front] ?? "").toLowerCase()} · trend mot forrige periode (${(WINDOW_LABELS[vindu] ?? "").toLowerCase()})`}
       >
         <table className="w-full text-sm" data-testid="table-quant-questions">
           <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
@@ -412,7 +412,7 @@ export default function Undersokelser() {
             </tr>
           </thead>
           <tbody>
-            {questionStats.map((q) => {
+            {(questionStats ?? []).map((q) => {
               const max = q.type === "nps" ? 10 : 5;
               const pctFill = q.responseCount > 0 ? (q.current / max) * 100 : 0;
               const delta = fmtDelta(q.current, q.previous);
@@ -457,7 +457,7 @@ export default function Undersokelser() {
                       {delta.text}
                     </StatusPill>
                     <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
-                      forrige: {q.previous.toFixed(1).replace(".", ",")}
+                      forrige: {(q.previous ?? 0).toFixed(1).replace(".", ",")}
                     </div>
                   </td>
                 </tr>
@@ -490,7 +490,7 @@ export default function Undersokelser() {
           </div>
         ) : (
           <ul className="divide-y divide-slate-100" data-testid="list-comments">
-            {filteredComments.map((c) => {
+            {(filteredComments ?? []).map((c) => {
               const status = commentStatus[c.id];
               const isLest = status === "lest";
               const isOppfolging = status === "oppfolging";
@@ -570,7 +570,7 @@ export default function Undersokelser() {
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Status per uke"
-          subtitle={`Invitasjoner, påminnelser og svar (før / etter påminnelse) — ${WINDOW_LABELS[vindu].toLowerCase()}`}
+          subtitle={`Invitasjoner, påminnelser og svar (før / etter påminnelse) — ${(WINDOW_LABELS[vindu] ?? "").toLowerCase()}`}
           className="col-span-12"
         >
           <table className="w-full text-sm">
@@ -601,7 +601,7 @@ export default function Undersokelser() {
                   </td>
                 </tr>
               )}
-              {filtered.map((r) => {
+              {(filtered ?? []).map((r) => {
                 const tot = r.svarFor + r.svarEtter;
                 const p = r.invitasjoner > 0 ? (tot / r.invitasjoner) * 100 : 0;
                 const tone: "ok" | "warn" | "neutral" =
@@ -664,7 +664,7 @@ export default function Undersokelser() {
             <>
               <Bars data={trendData} color={accent.hex} labels={trendLabels} height={160} highlight={trendData.length - 1} />
               <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-                Snitt for valgt periode: <span className="font-semibold text-slate-800">{svarprosent.toFixed(1).replace(".", ",")}%</span>
+                Snitt for valgt periode: <span className="font-semibold text-slate-800">{(svarprosent ?? 0).toFixed(1).replace(".", ",")}%</span>
                 {" · "}Beste uke: <span className="font-semibold text-slate-800">{Math.max(...trendData).toFixed(1).replace(".", ",")}%</span>
               </div>
             </>

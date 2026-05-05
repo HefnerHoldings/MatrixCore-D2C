@@ -118,7 +118,7 @@ function bilderFromGrad(grad: string): string[] {
 function specForProdukt(navn: string, sku: string): { k: string; v: string }[] {
   const volMatch = sku.match(/(\d{2,4})$/);
   const vol = volMatch ? `${volMatch[1]} ml` : "100 ml";
-  const lower = navn.toLowerCase();
+  const lower = (navn ?? "").toLowerCase();
   if (lower.includes("spf") || lower.includes("solkrem") || lower.includes("mineral")) {
     return [
       { k: "Volum",      v: vol },
@@ -187,7 +187,7 @@ function variantFamily(navn: string, sku: string, basePrisTall: number): { navn:
 }
 
 function slugify(s: string): string {
-  return s.toLowerCase().replace(/[æå]/g, "a").replace(/ø/g, "o").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return (s ?? "").toLowerCase().replace(/[æå]/g, "a").replace(/ø/g, "o").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 function prisTilTall(pris: string): number {
@@ -317,7 +317,7 @@ export function getKampanjeDrawerData(record: KampanjeRecord): KampanjeDrawerDat
     return {
       ...a,
       ctr: `${(0.8 + rng() * 4).toFixed(1).replace(".", ",")}%`,
-      roas: `${r.toFixed(1).replace(".", ",")}x`,
+      roas: `${(r ?? 0).toFixed(1).replace(".", ",")}x`,
       tone,
     };
   });
@@ -326,7 +326,7 @@ export function getKampanjeDrawerData(record: KampanjeRecord): KampanjeDrawerDat
     const r = Math.max(2, baseRoas + (rng() - 0.5) * 1.6);
     return {
       navn,
-      roas: `${r.toFixed(1).replace(".", ",")}x`,
+      roas: `${(r ?? 0).toFixed(1).replace(".", ",")}x`,
       andel: rangeInt(rng, 12, 38),
     };
   });
@@ -340,7 +340,7 @@ export function getKampanjeDrawerData(record: KampanjeRecord): KampanjeDrawerDat
   return {
     kpi: {
       spend: record.spend ?? nokFmt(baseSpend),
-      roas: record.roas ?? `${baseRoas.toFixed(1).replace(".", ",")}x`,
+      roas: record.roas ?? `${(baseRoas ?? 0).toFixed(1).replace(".", ",")}x`,
       konv: konv.toLocaleString("nb-NO"),
       cpa: cpa.toLocaleString("nb-NO"),
     },
@@ -446,7 +446,7 @@ const PRODUKT_NAVN_POOL = [
 
 export function getAnmeldelseDrawerData(record: AnmeldelseRecord): AnmeldelseDrawerData {
   const rng = seededRng(`anmeldelse:${record.id}:${record.navn}`);
-  const fornavn = record.navn.split(" ")[0];
+  const fornavn = (record.navn ?? "").split(" ")[0];
   const ordreAntall = rangeInt(rng, 3, 18);
   const status = ordreAntall >= 10 ? "VIP" : ordreAntall >= 5 ? "Klubb Gull" : "Ny";
   const snittRating = (3.6 + rng() * 1.3).toFixed(1).replace(".", ",");
@@ -500,7 +500,7 @@ export type SakDrawerData = {
 const KLUBB = ["Sølv", "Gull", "Platina"];
 
 function epostFraNavn(navn: string): string {
-  const parts = navn.toLowerCase().split(/\s+/);
+  const parts = (navn ?? "").toLowerCase().split(/\s+/);
   const e = parts[0].replace(/[^a-z]/g, "");
   const etter = parts.slice(1).join(".").replace(/[^a-z.]/g, "");
   return etter ? `${e}.${etter}@email.no` : `${e}@email.no`;
@@ -512,7 +512,7 @@ function genererSporingsNr(rng: () => number): string {
 }
 
 function aiUtkastForSak(record: SakRecord, rng: () => number): string {
-  const fornavn = record.navn.split(" ")[0];
+  const fornavn = (record.navn ?? "").split(" ")[0];
   switch (record.tag) {
     case "Frakt":
       return `Hei ${fornavn}! Sporings-link ble dessverre ikke sendt automatisk. Pakken din (${record.id}) er nå hos Posten — link: postnord.no/spor/${genererSporingsNr(rng)}. Den leveres tirsdag 28. apr. Beklager bryderiet! Mvh Royal Tan`;
@@ -532,7 +532,7 @@ function aiUtkastForSak(record: SakRecord, rng: () => number): string {
 }
 
 function meldingsTrad(record: SakRecord): { fra: "kunde" | "agent"; tid: string; tekst: string }[] {
-  const fornavn = record.navn.split(" ")[0];
+  const fornavn = (record.navn ?? "").split(" ")[0];
   const agentSvar: Record<string, string> = {
     Frakt:      `Hei ${fornavn}! Beklager forsinkelsen. Jeg sjekker bestillingen din nå og kommer tilbake innen 30 min.`,
     Ordre:      `Hei ${fornavn}! Jeg ser ordren din nå — gi meg 15 min så får du svar.`,

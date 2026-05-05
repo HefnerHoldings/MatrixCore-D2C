@@ -301,7 +301,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
     if (!isUuid || !realArticleQ.isSuccess || !realArticleQ.data) return null;
     const a = realArticleQ.data;
     const paragraphs = a.content
-      ? a.content.split(/\n\n+/).map((p) => p.trim()).filter(Boolean)
+      ? (a.content ?? "").split(/\n\n+/).map((p) => p.trim()).filter(Boolean)
       : (a.excerpt ? [a.excerpt] : standardAvsnitt);
     const seo = a.seoScore ?? 0;
     const kvalitetTone: ArtikkelDetalj["kvalitetTone"] = seo >= 80 ? "ok" : seo >= 60 ? "warn" : "low";
@@ -496,7 +496,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
 
       <div className="flex-1 flex overflow-hidden">
         <aside className="w-12 bg-white border-r border-slate-200 flex flex-col items-center py-4 gap-1.5">
-          {verktoy.map((v) => (
+          {(verktoy ?? []).map((v) => (
             <button
               key={v.id}
               title={v.navn}
@@ -511,7 +511,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
         <main className="flex-1 overflow-auto bg-slate-50">
           <div className="max-w-3xl mx-auto py-12 px-12 bg-white min-h-full shadow-sm border-x border-slate-200">
             <article className="prose prose-slate max-w-none space-y-1" data-testid="article-body">
-              {avsnitt.map((p, i) => (
+              {(avsnitt ?? []).map((p, i) => (
                 <textarea
                   key={i}
                   value={p}
@@ -555,7 +555,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
               </div>
             ) : (
               <ul className="space-y-2">
-                {detalj.svakheter.map((s, i) => (
+                {(detalj.svakheter ?? []).map((s, i) => (
                   <li key={i} className={`rounded-md border p-3 ${alvorTone[s.alvor]}`} data-testid={`svakhet-${i}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">

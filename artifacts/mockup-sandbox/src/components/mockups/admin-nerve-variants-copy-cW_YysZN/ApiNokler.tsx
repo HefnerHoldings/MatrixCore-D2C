@@ -52,7 +52,7 @@ function formatDateNoNo(iso: string | null): string {
 }
 
 function ownerInitials(name: string): string {
-  return name
+  return (name ?? "")
     .split(/\s+/)
     .filter(Boolean)
     .map((p) => p[0])
@@ -252,7 +252,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {rows.map((k, i) => {
+                  {(rows ?? []).map((k, i) => {
                     const tone = bucketTone(k);
                     const color = nameColor(k.name);
                     return (

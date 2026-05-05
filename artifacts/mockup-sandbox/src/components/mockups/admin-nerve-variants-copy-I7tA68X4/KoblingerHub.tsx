@@ -58,7 +58,7 @@ const PLATFORM_COLORS: Record<string, string> = {
 };
 
 function platformColor(key: string): string {
-  return PLATFORM_COLORS[key.toLowerCase()] ?? "#64748B";
+  return PLATFORM_COLORS[(key ?? "").toLowerCase()] ?? "#64748B";
 }
 
 const platformLogos = [
@@ -230,7 +230,7 @@ function buildCombinedSources(
       name: `${c.platform}-kobling`,
       type: "Markedsføring",
       platform: c.platform,
-      domain: c.platform.toLowerCase(),
+      domain: (c.platform ?? "").toLowerCase(),
       status,
       statusLabel,
       last: formatRelative(c.lastSyncAt ?? c.lastSuccessfulSync ?? c.updatedAt),
@@ -405,7 +405,7 @@ function OversiktPane() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {sources.map((k) => (
+                  {(sources ?? []).map((k) => (
                     <tr key={k.id} className="hover:bg-slate-50 transition" data-testid={`row-kobling-${k.id}`}>
                       <td className="py-2.5 font-medium text-slate-800" data-testid={`text-kobling-name-${k.id}`}>{k.name}</td>
                       <td className="py-2.5">
@@ -456,7 +456,7 @@ function OversiktPane() {
 
       <Card title="Støttede plattformer" subtitle="Klar-til-bruk integrasjoner — flere på vei">
         <div className="grid grid-cols-8 gap-3">
-          {platformLogos.map((p) => (
+          {(platformLogos ?? []).map((p) => (
             <div key={p.name} className="flex flex-col items-center text-center p-3 rounded-md border border-slate-200 hover:border-slate-300 hover:shadow-sm transition cursor-pointer">
               <div className="w-10 h-10 rounded-md grid place-items-center text-white font-bold text-sm" style={{ background: p.color }}>
                 {p.name.slice(0, 1)}
@@ -492,7 +492,7 @@ function KilderPane() {
     const landings = campaignPages.length;
     const kanaler = connections.length;
     const domener = new Set(
-      sites
+      (sites ?? [])
         .map((s) => {
           try {
             return new URL(s.baseUrl).hostname;
@@ -500,7 +500,7 @@ function KilderPane() {
             return s.baseUrl;
           }
         })
-        .concat(connections.map((c) => c.platform.toLowerCase())),
+        .concat((connections ?? []).map((c) => (c.platform ?? "").toLowerCase())),
     ).size;
     return { butikker, landings, kanaler, domener };
   }, [sites, campaignPages, connections]);
@@ -569,7 +569,7 @@ function KilderPane() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {sources.map((k, i) => (
+                {(sources ?? []).map((k, i) => (
                   <tr key={k.id} className="hover:bg-slate-50 transition" data-testid={`row-kilde-${i}`}>
                     <td className="py-2.5 font-medium text-slate-800" data-testid={`text-kilde-name-${k.id}`}>{k.name}</td>
                     <td className="py-2.5 text-[11px] text-slate-600">{k.type}</td>

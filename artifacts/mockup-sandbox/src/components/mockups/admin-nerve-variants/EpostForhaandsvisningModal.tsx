@@ -70,7 +70,7 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
                 </p>
 
                 <div className="grid grid-cols-2 gap-3 mt-5">
-                  {produkter.map((p, i) => (
+                  {(produkter ?? []).map((p, i) => (
                     <div key={i} className="rounded-md border border-slate-200 overflow-hidden" data-testid={`card-produkt-${i}`}>
                       <div className={`aspect-[4/3] bg-gradient-to-br ${p.grad}`} />
                       <div className="p-3">

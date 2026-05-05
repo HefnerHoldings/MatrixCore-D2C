@@ -66,7 +66,7 @@ export default function EpostFlows() {
   const aktiveCount = flows.filter((t) => t.isActive).length;
   const tilpassedeCount = flows.filter((t) => t.isCustomized).length;
 
-  const variableCounts = flows.map((t) => (t.variables ?? []).length);
+  const variableCounts = (flows ?? []).map((t) => (t.variables ?? []).length);
   const topByVariables = useMemo(() => {
     return [...flows].sort((a, b) => (b.variables?.length ?? 0) - (a.variables?.length ?? 0)).slice(0, 7);
   }, [flows]);
@@ -116,7 +116,7 @@ export default function EpostFlows() {
           sub={isReady ? `${flows.length - tilpassedeCount} bruker standard` : "henter …"}
           delta={isError ? "feil" : "live"} deltaTone="up" icon="✎" />
         <KpiCard accent={accent} label="MAL-TYPER"
-          value={isReady ? String(new Set(flows.map((t) => t.type)).size) : isError ? "—" : "…"}
+          value={isReady ? String(new Set((flows ?? []).map((t) => t.type)).size) : isError ? "—" : "…"}
           sub="unike kategorier"
           delta={isError ? "feil" : "live"} deltaTone="neutral" icon="◉" />
         <KpiCard accent={accent} label="AKTIVE FLOWS (STATS)"
@@ -150,7 +150,7 @@ export default function EpostFlows() {
             <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-flows-empty">Ingen e-post-maler registrert ennå.</div>
           ) : (
             <ul className="divide-y divide-slate-100">
-              {flows.map((t, i) => {
+              {(flows ?? []).map((t, i) => {
                 const s = statusFor(t);
                 const navn = TYPE_LABEL[t.type] ?? t.name;
                 const steps = flowSteps(t);
@@ -210,9 +210,9 @@ export default function EpostFlows() {
             ) : (
               <>
                 <Bars
-                  data={topByVariables.map((t) => (t.variables ?? []).length)}
+                  data={(topByVariables ?? []).map((t) => (t.variables ?? []).length)}
                   color={accent.hex}
-                  labels={topByVariables.map((t) => (TYPE_LABEL[t.type] ?? t.name).slice(0, 8))}
+                  labels={(topByVariables ?? []).map((t) => (TYPE_LABEL[t.type] ?? t.name).slice(0, 8))}
                   height={160}
                   highlight={0}
                 />

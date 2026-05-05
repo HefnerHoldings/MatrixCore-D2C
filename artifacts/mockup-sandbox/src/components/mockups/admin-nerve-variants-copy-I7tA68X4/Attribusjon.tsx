@@ -123,7 +123,7 @@ export default function Attribusjon() {
                     const stil = stilFor(c.source);
                     const andel = totalFirstTouchOrders > 0 ? Math.round((c.orders / totalFirstTouchOrders) * 100) : 0;
                     return (
-                      <div key={`f-${c.source}`} className={`${stil.bg} rounded px-2.5 py-2 border border-slate-100 flex items-center justify-between`} data-testid={`source-${c.source.toLowerCase()}`}>
+                      <div key={`f-${c.source}`} className={`${stil.bg} rounded px-2.5 py-2 border border-slate-100 flex items-center justify-between`} data-testid={`source-${(c.source ?? "").toLowerCase()}`}>
                         <span className={`text-[12px] font-semibold ${stil.text}`}>{c.source}</span>
                         <span className="text-[11px] tabular-nums text-slate-600">{andel}% · {c.orders}</span>
                       </div>
@@ -141,7 +141,7 @@ export default function Attribusjon() {
                     const stil = stilFor(c.source);
                     const andel = totalLastTouchOrders > 0 ? Math.round((c.orders / totalLastTouchOrders) * 100) : 0;
                     return (
-                      <div key={`l-${c.source}`} className={`${stil.bg} ${stil.border} border rounded px-2.5 py-2 flex items-center justify-between`} data-testid={`mid-${c.source.toLowerCase()}`}>
+                      <div key={`l-${c.source}`} className={`${stil.bg} ${stil.border} border rounded px-2.5 py-2 flex items-center justify-between`} data-testid={`mid-${(c.source ?? "").toLowerCase()}`}>
                         <span className={`text-[12px] font-semibold ${stil.text}`}>{c.source}</span>
                         <span className="text-[11px] tabular-nums text-slate-600">{andel}%</span>
                       </div>
@@ -192,8 +192,8 @@ export default function Attribusjon() {
                   </tr>
                 </thead>
                 <tbody>
-                  {timeRows.map((t) => (
-                    <tr key={t.source} className="border-b border-slate-50 last:border-0" data-testid={`row-time-${t.source.toLowerCase()}`}>
+                  {(timeRows ?? []).map((t) => (
+                    <tr key={t.source} className="border-b border-slate-50 last:border-0" data-testid={`row-time-${(t.source ?? "").toLowerCase()}`}>
                       <td className="py-2 font-medium text-slate-700">{t.source}</td>
                       <td className="py-2 text-right tabular-nums text-slate-600">{formatVarighet(t.avgSeconds)}</td>
                       <td className="py-2 text-right tabular-nums text-slate-600">{t.conversions}</td>
@@ -230,7 +230,7 @@ export default function Attribusjon() {
                   </tr>
                 </thead>
                 <tbody>
-                  {lastTouchSorted.map((p, i) => {
+                  {(lastTouchSorted ?? []).map((p, i) => {
                     const andel = totalLastTouchOrders > 0 ? ((p.orders / totalLastTouchOrders) * 100).toFixed(1) : "0.0";
                     const stil = stilFor(p.source);
                     return (

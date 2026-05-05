@@ -85,13 +85,13 @@ export default function FakturaAbo() {
 
       <div className="border-b border-slate-200">
         <div className="flex gap-6 -mb-px">
-          {tabs.map((t) => {
+          {(tabs ?? []).map((t) => {
             const active = t === activeTab;
             return (
               <button
                 key={t}
                 className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
-                data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                data-testid={`tab-${(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
               >
                 {t}
               </button>
@@ -130,7 +130,7 @@ export default function FakturaAbo() {
               </tr>
             </thead>
             <tbody>
-              {fakturaer.map((f, i) => {
+              {(fakturaer ?? []).map((f, i) => {
                 const radHendelser = alleHendelser[f.nr] ?? [];
                 const senesteHendelse = radHendelser[0];
                 return (
@@ -190,7 +190,7 @@ export default function FakturaAbo() {
           </div>
 
           <div className="space-y-3.5">
-            {forbruk.map((f, i) => {
+            {(forbruk ?? []).map((f, i) => {
               const pct = Math.round((f.brukt / f.tak) * 100);
               return (
                 <div key={i} data-testid={`forbruk-row-${i}`}>
@@ -214,9 +214,9 @@ export default function FakturaAbo() {
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-payment">+ Legg til metode</button>}
         >
           <ul className="divide-y divide-slate-100">
-            {betalingsmetoder.map((m, i) => (
+            {(betalingsmetoder ?? []).map((m, i) => (
               <li key={i} className="py-3 flex items-center gap-3" data-testid={`payment-row-${i}`}>
-                <div className="w-10 h-7 rounded bg-slate-100 grid place-items-center text-[10px] font-bold text-slate-600">{m.type.split(" ")[0].slice(0, 4).toUpperCase()}</div>
+                <div className="w-10 h-7 rounded bg-slate-100 grid place-items-center text-[10px] font-bold text-slate-600">{(m.type ?? "").split(" ")[0].slice(0, 4).toUpperCase()}</div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-slate-800">{m.type}</div>
                   <div className="text-[11px] text-slate-500">{m.sub}</div>
@@ -235,7 +235,7 @@ export default function FakturaAbo() {
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-recipient">+ Legg til</button>}
         >
           <ul className="divide-y divide-slate-100">
-            {fakturaMottakere.map((m, i) => (
+            {(fakturaMottakere ?? []).map((m, i) => (
               <li key={i} className="py-3 flex items-center gap-3" data-testid={`mottaker-row-${i}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-slate-800 truncate">{m.navn}</div>

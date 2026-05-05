@@ -26,11 +26,11 @@ export default function OrdreTomTilstand() {
     >
       <Card title="Filtre" subtitle="3 aktive filtre — fjern noen for å se flere ordre">
         <div className="flex flex-wrap gap-2">
-          {filtre.map((f, i) => (
+          {(filtre ?? []).map((f, i) => (
             <button
               key={i}
               className={`text-[12px] px-3 py-1.5 rounded-full border ${accent.soft} ${accent.text} border-transparent flex items-center gap-2 font-medium`}
-              data-testid={`chip-aktiv-filter-${f.label.toLowerCase()}`}
+              data-testid={`chip-aktiv-filter-${(f.label ?? "").toLowerCase()}`}
             >
               <span className="text-slate-500 font-normal">{f.label}:</span> {f.verdi} ●
             </button>

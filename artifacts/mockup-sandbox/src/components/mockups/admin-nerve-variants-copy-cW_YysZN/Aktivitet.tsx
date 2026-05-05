@@ -61,7 +61,7 @@ export default function Aktivitet() {
   const events = stream.data ?? [];
 
   const enriched = useMemo(
-    () => events.map((e) => ({ event: e, ...classifyEvent(e) })),
+    () => (events ?? []).map((e) => ({ event: e, ...classifyEvent(e) })),
     [events],
   );
 
@@ -145,7 +145,7 @@ export default function Aktivitet() {
 
       <Card title="Filtre">
         <div className="flex flex-wrap gap-2 mb-3" data-testid="filter-hub-row">
-          {hubFilters.map((f) => (
+          {(hubFilters ?? []).map((f) => (
             <button
               key={f.id}
               onClick={() => setHubFilter(f.id)}
@@ -162,7 +162,7 @@ export default function Aktivitet() {
           ))}
         </div>
         <div className="flex flex-wrap gap-2" data-testid="filter-tone-row">
-          {toneFilters.map((f) => (
+          {(toneFilters ?? []).map((f) => (
             <button
               key={f.id}
               onClick={() => setToneFilter(f.id)}
@@ -198,7 +198,7 @@ export default function Aktivitet() {
         )}
         {!stream.isLoading && filtered.length > 0 && (
           <div className="divide-y divide-slate-100" data-testid="list-events">
-            {filtered.map(({ event: e, tone, hub }) => (
+            {(filtered ?? []).map(({ event: e, tone, hub }) => (
               <div
                 key={e.id}
                 className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"

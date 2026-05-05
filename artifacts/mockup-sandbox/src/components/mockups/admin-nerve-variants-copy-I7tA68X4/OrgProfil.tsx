@@ -58,7 +58,7 @@ export default function OrgProfil() {
         tone: "mulighet",
         label: "SOSIALE KANALER",
         text: `${missingSocials.length} kanaler mangler handle`,
-        sub: missingSocials.map((s) => s.kanal).join(", "),
+        sub: (missingSocials ?? []).map((s) => s.kanal).join(", "),
       });
     }
     if (!data.seoDefaultDescription) {
@@ -98,13 +98,13 @@ export default function OrgProfil() {
 
       <div className="border-b border-slate-200">
         <div className="flex gap-6 -mb-px">
-          {tabs.map((t) => {
+          {(tabs ?? []).map((t) => {
             const active = t === activeTab;
             return (
               <button
                 key={t}
                 className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
-                data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                data-testid={`tab-${(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
               >
                 {t}
               </button>
@@ -153,7 +153,7 @@ export default function OrgProfil() {
           <div className="grid grid-cols-12 gap-4">
             <Card title="Selskap & merkevare" subtitle="Grunnleggende identitet og visuell profil" className="col-span-7">
               <div className="space-y-1">
-                {selskapsFelt.map((f, i) => (
+                {(selskapsFelt ?? []).map((f, i) => (
                   <div key={i} className="grid grid-cols-12 gap-3 items-center py-2.5" data-testid={`field-selskap-${i}`}>
                     <label className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase">{f.label}</label>
                     <input
@@ -169,7 +169,7 @@ export default function OrgProfil() {
               <div className="border-t border-slate-100 my-4 pt-4">
                 <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-3">Merkevare</div>
                 <div className="space-y-1">
-                  {merkevareFelt.map((f, i) => (
+                  {(merkevareFelt ?? []).map((f, i) => (
                     <div key={i} className="grid grid-cols-12 gap-3 items-center py-2.5" data-testid={`field-merkevare-${i}`}>
                       <label className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase">{f.label}</label>
                       <input
@@ -197,7 +197,7 @@ export default function OrgProfil() {
                 <div>
                   <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Fargepalett (standard)</div>
                   <div className="flex gap-2">
-                    {palett.map((c, i) => (
+                    {(palett ?? []).map((c, i) => (
                       <div key={i} className="flex-1" data-testid={`color-swatch-${i}`}>
                         <div className="aspect-square rounded-md border border-slate-200" style={{ background: c }} />
                         <div className="text-[9px] text-slate-500 mt-1 text-center font-mono">{c}</div>
@@ -218,7 +218,7 @@ export default function OrgProfil() {
 
             <Card title="Sosiale kanaler" subtitle={`${SOCIALS.length} kanaler`} className="col-span-12">
               <ul className="divide-y divide-slate-100">
-                {SOCIALS.map((s, i) => {
+                {(SOCIALS ?? []).map((s, i) => {
                   const handle = data[s.key];
                   const koblet = !!handle;
                   return (

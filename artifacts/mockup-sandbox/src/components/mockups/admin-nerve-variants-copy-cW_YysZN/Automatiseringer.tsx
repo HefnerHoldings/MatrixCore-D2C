@@ -16,7 +16,7 @@ const accent = ACCENTS.cyan;
 const DAYS = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
 function statusToPill(status: string): "ok" | "warn" | "crit" | "info" | "neutral" {
-  const s = status.toLowerCase();
+  const s = (status ?? "").toLowerCase();
   if (s === "completed" || s === "success") return "ok";
   if (s === "failed" || s === "error") return "crit";
   if (s === "running" || s === "in_progress") return "info";
@@ -25,7 +25,7 @@ function statusToPill(status: string): "ok" | "warn" | "crit" | "info" | "neutra
 }
 
 function statusLabel(status: string): string {
-  const s = status.toLowerCase();
+  const s = (status ?? "").toLowerCase();
   if (s === "completed" || s === "success") return "OK";
   if (s === "failed" || s === "error") return "Feilet";
   if (s === "running" || s === "in_progress") return "Kjører";
@@ -189,7 +189,7 @@ export default function Automatiseringer() {
         {errs.length > 0 && (
           <ErrorBanner
             title="Kunne ikke laste autopilot-data"
-            detail={errs.map((e) => describeError(e)).join(" · ")}
+            detail={(errs ?? []).map((e) => describeError(e)).join(" · ")}
             onRetry={() => { dashboard.refetch(); runs.refetch(); }}
           />
         )}
@@ -260,7 +260,7 @@ export default function Automatiseringer() {
                   </tr>
                 </thead>
                 <tbody>
-                  {ruleRows.map((r) => (
+                  {(ruleRows ?? []).map((r) => (
                     <tr
                       key={r.id}
                       className="border-b border-slate-50 last:border-0 align-top cursor-pointer hover:bg-slate-50 transition"
@@ -309,7 +309,7 @@ export default function Automatiseringer() {
             )}
             {failed.length > 0 && (
               <ul className="divide-y divide-slate-100">
-                {failed.map((f: AutopilotRunRow) => (
+                {(failed ?? []).map((f: AutopilotRunRow) => (
                   <li key={f.id} className="py-3 flex items-start gap-3" data-testid={`row-failed-${f.id}`}>
                     <span className="w-2 h-2 rounded-full bg-rose-500 mt-1.5 shrink-0" />
                     <div className="flex-1 min-w-0">

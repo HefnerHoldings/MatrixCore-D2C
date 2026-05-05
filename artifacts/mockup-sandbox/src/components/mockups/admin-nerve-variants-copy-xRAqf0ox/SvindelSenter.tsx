@@ -43,12 +43,12 @@ function flagsToList(raw: string | null): string[] {
   if (!raw) return [];
   try {
     const v = JSON.parse(raw);
-    if (Array.isArray(v)) return v.map(String).slice(0, 4);
+    if (Array.isArray(v)) return (v ?? []).map(String).slice(0, 4);
     if (typeof v === "object" && v !== null) return Object.keys(v).slice(0, 4);
   } catch {
     /* fall through */
   }
-  return raw.split(/[,;]/).map((s) => s.trim()).filter(Boolean).slice(0, 4);
+  return (raw ?? "").split(/[,;]/).map((s) => s.trim()).filter(Boolean).slice(0, 4);
 }
 
 const svindelRegler: { label: string; sub: string; on: boolean }[] = [
@@ -232,7 +232,7 @@ export default function SvindelSenter() {
                       <td className="pl-3">
                         <div className="flex flex-wrap gap-1 max-w-[180px]">
                           {flags.length === 0 ? <span className="text-[10px] text-slate-400">—</span> :
-                            flags.map((a, i) => (<span key={i} className="text-[10px] px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">{a}</span>))}
+                            (flags ?? []).map((a, i) => (<span key={i} className="text-[10px] px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">{a}</span>))}
                         </div>
                       </td>
                       <td className="pl-3"><StatusPill tone={riskStatusTone[r.status] || "neutral"}>{r.status}</StatusPill></td>
@@ -255,7 +255,7 @@ export default function SvindelSenter() {
               <div className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-2">Topp byer i risiko-kø</div>
               {cityCount.length === 0 ? (
                 <StateNote testId="state-city-empty">Ingen by-data tilgjengelig.</StateNote>
-              ) : cityCount.map(([city, v], i) => (
+              ) : (cityCount ?? []).map(([city, v], i) => (
                 <div key={city} className="flex items-center justify-between py-1.5 border-b border-slate-50 last:border-0" data-testid={`pattern-by-${i}`}>
                   <div className="text-[12px] text-slate-700">{city}</div>
                   <div className="flex items-center gap-3">
@@ -270,7 +270,7 @@ export default function SvindelSenter() {
               <div className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-2">Gjentakende IP-er</div>
               {ipCount.length === 0 ? (
                 <StateNote testId="state-ip-empty">Ingen IP gjentas i utvalget.</StateNote>
-              ) : ipCount.map(([ip, v], i) => (
+              ) : (ipCount ?? []).map(([ip, v], i) => (
                 <div key={ip} className="flex items-center justify-between py-1.5 border-b border-slate-50 last:border-0" data-testid={`pattern-ip-${i}`}>
                   <div className="text-[12px] font-mono text-slate-700">{ip}</div>
                   <div className="flex items-center gap-3">
@@ -340,7 +340,7 @@ export default function SvindelSenter() {
 
         <Card title="Aktive svindel-regler" subtitle="6 regler · visuell" className="col-span-4">
           <div>
-            {svindelRegler.map((r, i) => (
+            {(svindelRegler ?? []).map((r, i) => (
               <ToggleRow key={i} label={r.label} sub={r.sub} on={r.on} testId={`regel-${i}`} />
             ))}
           </div>
@@ -356,7 +356,7 @@ export default function SvindelSenter() {
                 <div className="text-[13px] font-semibold text-slate-800">Vipps</div>
                 <span className="text-[10px] text-emerald-600 ml-1">3 av 4 aktive</span>
               </div>
-              {vippsBeskyttelse.map((b, i) => (
+              {(vippsBeskyttelse ?? []).map((b, i) => (
                 <ToggleRow key={i} label={b.label} sub={b.sub} on={b.on} testId={`vipps-${i}`} />
               ))}
             </div>
@@ -367,7 +367,7 @@ export default function SvindelSenter() {
                 <div className="text-[13px] font-semibold text-slate-800">Klarna</div>
                 <span className="text-[10px] text-emerald-600 ml-1">3 av 4 aktive</span>
               </div>
-              {klarnaBeskyttelse.map((b, i) => (
+              {(klarnaBeskyttelse ?? []).map((b, i) => (
                 <ToggleRow key={i} label={b.label} sub={b.sub} on={b.on} testId={`klarna-${i}`} />
               ))}
             </div>

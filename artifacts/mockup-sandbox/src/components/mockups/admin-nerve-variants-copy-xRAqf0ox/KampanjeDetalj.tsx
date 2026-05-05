@@ -35,7 +35,7 @@ export default function KampanjeDetalj() {
   const campaignsAll = useAdCampaigns();
   const fallbackCampaign = useMemo<AdCampaign | undefined>(() => {
     if (!campaignsAll.data) return undefined;
-    if (id) return campaignsAll.data.find((c) => c.id === id || c.id.toUpperCase() === id.toUpperCase());
+    if (id) return campaignsAll.data.find((c) => c.id === id || (c.id ?? "").toUpperCase() === (id ?? "").toUpperCase());
     return campaignsAll.data.sort((a, b) => (b.spent ?? 0) - (a.spent ?? 0))[0];
   }, [campaignsAll.data, id]);
 
@@ -86,8 +86,8 @@ export default function KampanjeDetalj() {
         return {
           n: v.headline ?? c?.headline ?? c?.name ?? `Variant ${i + 1}`,
           t: c?.aiGenerated ? "AI-generert" : "Kreativ",
-          ctr: ctr > 0 ? `${ctr.toFixed(2)} %` : "—",
-          roas: roas > 0 ? `${roas.toFixed(1)}x` : "—",
+          ctr: ctr > 0 ? `${(ctr ?? 0).toFixed(2)} %` : "—",
+          roas: roas > 0 ? `${(roas ?? 0).toFixed(1)}x` : "—",
           status: tone,
           grad: PLACEHOLDER_GRADIENTS[i % PLACEHOLDER_GRADIENTS.length],
           imageUrl: v.imageUrl ?? c?.imageUrl ?? null,
@@ -148,7 +148,7 @@ export default function KampanjeDetalj() {
           sub={campaign?.budget ? `av kr ${formatNok(campaign.budget)} totalbudsjett` : "henter …"}
           delta={isErrorMain ? "feil" : "live"} deltaTone="up" icon="$" />
         <KpiCard accent={accent} label="ROAS"
-          value={variants.isSuccess ? (totals.roas > 0 ? `${totals.roas.toFixed(1)}x` : "—") : variants.isError ? "—" : "…"}
+          value={variants.isSuccess ? (totals.roas > 0 ? `${(totals.roas ?? 0).toFixed(1)}x` : "—") : variants.isError ? "—" : "…"}
           sub={variants.isSuccess ? `Inntekt kr ${formatNok(totals.revenue)}` : "henter …"}
           delta={variants.isError ? "feil" : "live"} deltaTone="up" icon="↗" />
         <KpiCard accent={accent} label="KONVERSJONER"

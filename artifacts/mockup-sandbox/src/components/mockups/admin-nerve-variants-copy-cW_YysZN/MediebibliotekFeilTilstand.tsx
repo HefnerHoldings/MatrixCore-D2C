@@ -48,7 +48,7 @@ export default function MediebibliotekFeilTilstand() {
       <div className="bg-white rounded-lg border border-slate-200 p-5 opacity-50" data-testid="hint-tomme-faner">
         <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-3">Hva som mangler</div>
         <div className="flex gap-2 mb-4">
-          {tomFaner.map((f, i) => (
+          {(tomFaner ?? []).map((f, i) => (
             <div key={f} className="text-[12px] px-3 py-1.5 rounded-full border border-slate-200 text-slate-400" data-testid={`tom-fane-${i}`}>
               {f} <span className="text-slate-300">(0)</span>
             </div>

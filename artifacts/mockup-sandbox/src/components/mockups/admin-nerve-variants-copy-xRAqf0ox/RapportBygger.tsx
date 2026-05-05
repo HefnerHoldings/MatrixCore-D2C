@@ -120,7 +120,7 @@ export default function RapportBygger() {
                 <td>
                   <div className="flex items-center">
                     <div className="flex -space-x-1.5">
-                      {r.recipients.map((init, j) => (
+                      {(r.recipients ?? []).map((init, j) => (
                         <span key={j} className="w-6 h-6 rounded-full bg-slate-200 border-2 border-white grid place-items-center text-[9px] font-semibold text-slate-700">{init}</span>
                       ))}
                     </div>
@@ -158,15 +158,15 @@ export default function RapportBygger() {
             data-testid="input-field-search"
           />
           <div className="space-y-4">
-            {fieldGroups.map((g) => (
+            {(fieldGroups ?? []).map((g) => (
               <div key={g.label}>
                 <div className={`text-[10px] tracking-wider ${g.color} uppercase font-semibold mb-1.5`}>{g.label}</div>
                 <ul className="space-y-1">
-                  {g.fields.map((f, i) => (
+                  {(g.fields ?? []).map((f, i) => (
                     <li
                       key={f}
                       className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50 cursor-grab"
-                      data-testid={`field-${g.label.toLowerCase()}-${i}`}
+                      data-testid={`field-${(g.label ?? "").toLowerCase()}-${i}`}
                     >
                       <span className="text-slate-400 text-[10px] font-mono select-none">≡</span>
                       <span className="flex-1">{f}</span>
@@ -183,7 +183,7 @@ export default function RapportBygger() {
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-clear-canvas">Tøm kanvas →</button>}
         >
           <div className="flex items-center gap-1.5 flex-wrap mb-4">
-            {filterChips.map((c, i) => (
+            {(filterChips ?? []).map((c, i) => (
               <span
                 key={c}
                 className={`text-[11px] px-2.5 py-1 rounded-full ${accent.soft} ${accent.text} font-medium`}
@@ -199,7 +199,7 @@ export default function RapportBygger() {
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Linjegraf · omsetning per måned (siste 12)</div>
             {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
             {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
-            {revenue && <LineChart series={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 3))} height={200} />}
+            {revenue && <LineChart series={(revenue.current ?? []).map((v) => Math.round(v / 1000))} color={accent.hex} labels={(revenue.labels ?? []).map((l) => l.slice(0, 3))} height={200} />}
           </div>
 
           <div className="mt-4">
@@ -219,7 +219,7 @@ export default function RapportBygger() {
                   </tr>
                 </thead>
                 <tbody>
-                  {channels.map((r, i) => {
+                  {(channels ?? []).map((r, i) => {
                     const aov = r.orders > 0 ? r.revenue / r.orders : 0;
                     const total = channels.reduce((s, c) => s + c.revenue, 0);
                     const share = total > 0 ? (r.revenue / total) * 100 : 0;
@@ -229,7 +229,7 @@ export default function RapportBygger() {
                         <td className="text-right tabular-nums">{r.orders}</td>
                         <td className="text-right tabular-nums font-semibold">{formatNok(r.revenue)}</td>
                         <td className="text-right tabular-nums text-slate-600">{formatNok(aov)}</td>
-                        <td className="text-right tabular-nums text-slate-600">{share.toFixed(1)} %</td>
+                        <td className="text-right tabular-nums text-slate-600">{(share ?? 0).toFixed(1)} %</td>
                       </tr>
                     );
                   })}
@@ -308,7 +308,7 @@ export default function RapportBygger() {
               </label>
               <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Mottakere</div>
               <div className="flex flex-wrap gap-1.5">
-                {recipientChips.map((r, i) => (
+                {(recipientChips ?? []).map((r, i) => (
                   <span
                     key={r}
                     className={`text-[11px] px-2 py-1 rounded ${i === recipientChips.length - 1 ? "border border-dashed border-slate-300 text-slate-500" : `${accent.soft} ${accent.text}`}`}

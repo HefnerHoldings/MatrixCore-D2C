@@ -21,8 +21,8 @@ const TYPE_BADGE_BG: Record<string, string> = {
 function typeLabel(asset: MediaAsset): string {
   const mime = asset.mimeType || "";
   if (mime.startsWith("image/")) {
-    const ext = mime.split("/")[1] || asset.type;
-    return ext.toUpperCase().slice(0, 4);
+    const ext = (mime ?? "").split("/")[1] || asset.type;
+    return (ext ?? "").toUpperCase().slice(0, 4);
   }
   if (mime.startsWith("video/")) return "MP4";
   if (asset.filename) {
@@ -155,7 +155,7 @@ export default function Mediebibliotek() {
             <div>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Type</div>
               <div className="flex flex-wrap gap-1.5">
-                {typeChips.map((c) => (
+                {(typeChips ?? []).map((c) => (
                   <button
                     key={c.slug}
                     onClick={() => setTypeFilter(c.slug)}
@@ -203,7 +203,7 @@ export default function Mediebibliotek() {
         )}
         {mediaQ.isSuccess && visible.length > 0 && (
           <div className="grid grid-cols-6 gap-3">
-            {visible.map((m) => {
+            {(visible ?? []).map((m) => {
               const label = typeLabel(m);
               const video = isVideo(m);
               const bg = m.url ? `url(${m.url}) center/cover no-repeat` : tileGradient(m);

@@ -129,7 +129,7 @@ export default function AiPolicies() {
         {errs.length > 0 && (
           <ErrorBanner
             title="Kunne ikke hente AI-status"
-            detail={errs.map((e) => describeError(e)).join(" · ")}
+            detail={(errs ?? []).map((e) => describeError(e)).join(" · ")}
             onRetry={() => { provider.refetch(); autopilot.refetch(); }}
           />
         )}
@@ -147,13 +147,13 @@ export default function AiPolicies() {
 
         <div className="border-b border-slate-200">
           <div className="flex gap-6 -mb-px">
-            {tabs.map((t) => {
+            {(tabs ?? []).map((t) => {
               const active = t === activeTab;
               return (
                 <button
                   key={t}
                   className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
-                  data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                  data-testid={`tab-${(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
                 >
                   {t}
                 </button>
@@ -207,7 +207,7 @@ export default function AiPolicies() {
             )}
             {policies.length > 0 && (
               <ul className="divide-y divide-slate-100">
-                {policies.map((p) => (
+                {(policies ?? []).map((p) => (
                   <li
                     key={p.id}
                     className="py-3 cursor-pointer hover:bg-slate-50 -mx-3 px-3 rounded transition"
@@ -222,7 +222,7 @@ export default function AiPolicies() {
                       <span className="text-[11px] px-2 py-0.5 rounded bg-cyan-50 text-cyan-700 border border-cyan-100 font-medium">{p.modell}</span>
                       <span className="text-slate-300 text-xs">→</span>
                       <span className="text-[10px] tracking-wider text-slate-500 font-mono">BG</span>
-                      {p.begrensninger.map((b, j) => (
+                      {(p.begrensninger ?? []).map((b, j) => (
                         <span key={j} className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">{b}</span>
                       ))}
                     </div>

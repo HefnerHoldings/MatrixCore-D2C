@@ -39,7 +39,7 @@ function mapSeverity(raw: string): Severity {
 }
 
 function sourceBadgeClass(source: string): string {
-  const s = source.toLowerCase();
+  const s = (source ?? "").toLowerCase();
   if (s.includes("nett") || s.includes("order")) return "bg-blue-50 text-blue-700";
   if (s.includes("inn") || s.includes("article") || s.includes("content")) return "bg-violet-50 text-violet-700";
   if (s.includes("market") || s.includes("kampanje")) return "bg-pink-50 text-pink-700";
@@ -86,7 +86,7 @@ export default function Varsler() {
   if (topCrit) {
     aiInsights.push({
       tone: "kritisk",
-      label: `KRITISK · ${topCrit.source.toUpperCase()}`,
+      label: `KRITISK · ${(topCrit.source ?? "").toUpperCase()}`,
       text: topCrit.title,
       sub: topCrit.message,
     });
@@ -95,7 +95,7 @@ export default function Varsler() {
   if (topWarn) {
     aiInsights.push({
       tone: "advarsel",
-      label: `ADVARSEL · ${topWarn.source.toUpperCase()}`,
+      label: `ADVARSEL · ${(topWarn.source ?? "").toUpperCase()}`,
       text: topWarn.title,
       sub: topWarn.message,
     });
@@ -173,7 +173,7 @@ export default function Varsler() {
           )}
           {!notifications.isLoading && filtered.length > 0 && (
             <ul className="divide-y divide-slate-100">
-              {filtered.map((n: AdminNotification) => {
+              {(filtered ?? []).map((n: AdminNotification) => {
                 const sev = mapSeverity(n.severity);
                 return (
                   <li key={n.id} className="flex items-start gap-3 py-3" data-testid={`notification-row-${n.id}`}>
@@ -182,7 +182,7 @@ export default function Varsler() {
                       <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                         <span className="text-sm font-semibold text-slate-900">{n.title}</span>
                         <span className={`text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${sourceBadgeClass(n.source)}`}>
-                          {n.source.toUpperCase()}
+                          {(n.source ?? "").toUpperCase()}
                         </span>
                         <StatusPill tone={sev}>{sevLabel[sev]}</StatusPill>
                         {n.read && <span className="text-[10px] text-slate-400 font-mono">lest</span>}
@@ -212,7 +212,7 @@ export default function Varsler() {
                 {sources.length === 0 && (
                   <div className="text-[11px] text-slate-400">Ingen kilder å filtrere på.</div>
                 )}
-                {sources.map((s) => (
+                {(sources ?? []).map((s) => (
                   <label key={s} className="flex items-center gap-2 text-slate-700" data-testid={`filter-source-${s}`}>
                     <input
                       type="checkbox"

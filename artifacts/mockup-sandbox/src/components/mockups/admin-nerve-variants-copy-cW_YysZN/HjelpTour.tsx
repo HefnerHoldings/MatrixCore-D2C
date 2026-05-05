@@ -40,11 +40,11 @@ export default function HjelpTour() {
         <div className="h-12 bg-zinc-900" />
         <div className="flex">
           <div className="w-60 bg-white border-r border-slate-200 min-h-screen p-3 space-y-4">
-            {navSections.map((s) => (
+            {(navSections ?? []).map((s) => (
               <div key={s.label}>
                 <div className="text-[10px] tracking-wider text-slate-400 px-2 mb-1">{s.label}</div>
                 <ul className="space-y-0.5">
-                  {s.items.map((it) => (
+                  {(s.items ?? []).map((it) => (
                     <li
                       key={it.label}
                       className="px-2 py-1.5 rounded text-[13px] text-slate-700 flex items-center gap-2"

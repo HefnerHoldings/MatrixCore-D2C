@@ -32,7 +32,7 @@ export default function MatrixCorePanelTilgangNektet() {
           <div className="mt-6 text-left bg-white border border-slate-200 rounded-md p-4">
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Roller med tilgang</div>
             <ul className="space-y-2">
-              {tilgangsroller.map((r, i) => (
+              {(tilgangsroller ?? []).map((r, i) => (
                 <li key={i} className="flex items-center justify-between text-[12px]" data-testid={`rolle-${r.rolle.replace(":", "-")}`}>
                   <span className="font-mono text-slate-800">{r.rolle}</span>
                   <span className="text-slate-500">{r.beskrivelse}</span>

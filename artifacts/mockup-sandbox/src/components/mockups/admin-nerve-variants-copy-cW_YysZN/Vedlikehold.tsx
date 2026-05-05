@@ -62,7 +62,7 @@ export default function Vedlikehold() {
           <div className="mt-7">
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Status</div>
             <ul className="border border-slate-200 rounded-md divide-y divide-slate-100">
-              {steps.map((s, i) => (
+              {(steps ?? []).map((s, i) => (
                 <li key={i} className="flex items-center gap-3 px-3 py-2.5" data-testid={`status-step-${i}`}>
                   <span className={`w-6 h-6 rounded-full grid place-items-center text-[11px] ${
                     s.tone === "done" ? "bg-emerald-100 text-emerald-700"
