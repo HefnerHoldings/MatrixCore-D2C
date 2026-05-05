@@ -185,9 +185,18 @@ export function registerStoreImportRoutes(app: Express): void {
         ? (statusRaw as "pending" | "running" | "succeeded" | "failed" | "cancelled")
         : undefined;
       const frontId = String(req.query.frontId ?? "").trim() || undefined;
-      const limitRaw = Number(req.query.limit ?? 200);
-      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(limitRaw, 500)) : 200;
-      res.json(await svc.listAllJobs({ status, frontId, limit }));
+      const search = String(req.query.search ?? "").trim() || undefined;
+      const allowedSort = ["updatedAt", "createdAt", "status", "progress", "sourceUrl", "frontName"] as const;
+      const sortRaw = String(req.query.sortBy ?? "").trim();
+      const sortBy = (allowedSort as readonly string[]).includes(sortRaw)
+        ? (sortRaw as typeof allowedSort[number])
+        : undefined;
+      const sortDir = String(req.query.sortDir ?? "").trim() === "asc" ? "asc" : "desc";
+      const limitRaw = Number(req.query.limit ?? 25);
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(limitRaw, 200)) : 25;
+      const offsetRaw = Number(req.query.offset ?? 0);
+      const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+      res.json(await svc.listAllJobs({ status, frontId, search, sortBy, sortDir, limit, offset }));
     }),
   );
 

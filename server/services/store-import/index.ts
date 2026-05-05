@@ -13,12 +13,13 @@
 //   - getJob(id) / listJobs(frontId)          — lese-API for UI
 
 import { db } from "../../db";
-import { sql, eq, and, lt, desc, gte } from "drizzle-orm";
+import { sql, eq, and, lt, desc, asc, or, ilike, count, gte } from "drizzle-orm";
 import { logger } from "../../logger";
 import { dispatchAdHocAlert } from "../notifications/driftsko-alerts";
 import {
   storeImportJobs,
   storeImportPreviewCache,
+  fronts,
   type StoreImportJob,
   type StoreImportPlatform,
   type StoreImportPreview,
@@ -242,22 +243,90 @@ export async function listJobs(frontId: string, limit = 25): Promise<StoreImport
 // siden /admin/matrixcore/store-imports for å gi superadmin én oversikt
 // over alle pågående/feilede importer uten å åpne provisjonerings-
 // wizarden per front.
+//
+// Task #1099 — Utvidet med fritekst-søk (sourceUrl + front-navn),
+// sortering på status / framdrift / oppdatert / opprettet / kilde, og
+// limit/offset-paginering. Returnerer `{rows, total}` slik at UI kan
+// vise totalantall og navigere mellom sider.
+export type StoreImportListSort =
+  | "updatedAt"
+  | "createdAt"
+  | "status"
+  | "progress"
+  | "sourceUrl"
+  | "frontName";
+
+export interface ListAllJobsResult {
+  rows: StoreImportJob[];
+  total: number;
+}
+
+// SQL-uttrykk for "framdrift" — summerer importerte rader på tvers av
+// entiteter slik at sortering blir meningsfull selv om jobbene har
+// forskjellig scope.
+const progressSumExpr = sql<number>`(
+  COALESCE((${storeImportJobs.progress}->>'productsImported')::int, 0)
+  + COALESCE((${storeImportJobs.progress}->>'customersImported')::int, 0)
+  + COALESCE((${storeImportJobs.progress}->>'ordersImported')::int, 0)
+  + COALESCE((${storeImportJobs.progress}->>'categoriesImported')::int, 0)
+)`;
+
 export async function listAllJobs(opts: {
   status?: StoreImportJob["status"];
   frontId?: string;
+  search?: string;
+  sortBy?: StoreImportListSort;
+  sortDir?: "asc" | "desc";
   limit?: number;
-} = {}): Promise<StoreImportJob[]> {
-  const limit = Math.max(1, Math.min(opts.limit ?? 200, 500));
-  const conds = [] as ReturnType<typeof eq>[];
+  offset?: number;
+} = {}): Promise<ListAllJobsResult> {
+  const limit = Math.max(1, Math.min(opts.limit ?? 25, 200));
+  const offset = Math.max(0, opts.offset ?? 0);
+  const sortBy: StoreImportListSort = opts.sortBy ?? "updatedAt";
+  const sortDir = opts.sortDir === "asc" ? "asc" : "desc";
+
+  const conds: Array<ReturnType<typeof eq> | ReturnType<typeof or>> = [];
   if (opts.status) conds.push(eq(storeImportJobs.status, opts.status));
   if (opts.frontId) conds.push(eq(storeImportJobs.frontId, opts.frontId));
+  const search = (opts.search ?? "").trim();
+  if (search.length > 0) {
+    const needle = `%${search.replace(/[%_]/g, (m) => `\\${m}`)}%`;
+    conds.push(
+      or(
+        ilike(storeImportJobs.sourceUrl, needle),
+        ilike(fronts.name, needle),
+        ilike(fronts.slug, needle),
+      )!,
+    );
+  }
   const where = conds.length === 0 ? undefined
     : conds.length === 1 ? conds[0]
     : and(...conds);
-  const q = db.select().from(storeImportJobs);
-  return (where ? q.where(where) : q)
-    .orderBy(desc(storeImportJobs.updatedAt))
-    .limit(limit);
+
+  const dir = sortDir === "asc" ? asc : desc;
+  const orderExpr =
+    sortBy === "status" ? dir(storeImportJobs.status)
+    : sortBy === "createdAt" ? dir(storeImportJobs.createdAt)
+    : sortBy === "sourceUrl" ? dir(storeImportJobs.sourceUrl)
+    : sortBy === "frontName" ? dir(fronts.name)
+    : sortBy === "progress" ? dir(progressSumExpr)
+    : dir(storeImportJobs.updatedAt);
+
+  const baseRows = db
+    .select({ job: storeImportJobs })
+    .from(storeImportJobs)
+    .leftJoin(fronts, eq(fronts.id, storeImportJobs.frontId));
+  const rowsQ = where ? baseRows.where(where) : baseRows;
+  const rows = await rowsQ.orderBy(orderExpr).limit(limit).offset(offset);
+
+  const baseCount = db
+    .select({ n: count() })
+    .from(storeImportJobs)
+    .leftJoin(fronts, eq(fronts.id, storeImportJobs.frontId));
+  const countQ = where ? baseCount.where(where) : baseCount;
+  const [{ n }] = await countQ;
+
+  return { rows: rows.map((r) => r.job), total: Number(n) };
 }
 
 // Task #1100 — Antall import-jobber som er i status=failed innenfor de siste
