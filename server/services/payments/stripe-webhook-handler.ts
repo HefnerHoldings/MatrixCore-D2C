@@ -16,6 +16,7 @@ import { decrementStockForOrder, restoreStockForOrder } from "../inventory-servi
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapPaymentIntentStatus } from "./stripe-adapter";
 import { paymentEventBus } from "./payment-event-bus";
+import { mirrorPspRefund } from "./mirror-psp-refund";
 import { logger } from "../../logger";
 
 const TAG = "StripeWebhookHandler";
@@ -282,6 +283,42 @@ async function onChargeRefunded(charge: Stripe.Charge): Promise<void> {
     } catch (err: unknown) {
       logger.error(TAG, `restoreStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
     }
+  }
+
+  // Task #1094: Speil hver Stripe-refund inn i `refunds`-tabellen så
+  // Refusjoner-skjermen i admin er komplett — også når refusjonen ble
+  // utløst utenfor vårt admin-flow (PSP-dashboard, charge.refunded fra
+  // disputt). Idempotent via pspRefundReference (= Stripe `re_…`-id).
+  const refundList =
+    (charge as unknown as { refunds?: { data?: Array<{ id?: string; amount?: number; reason?: string | null }> } })
+      .refunds?.data ?? [];
+  if (refundList.length > 0) {
+    for (const r of refundList) {
+      if (!r?.id || !r.amount) continue;
+      const cumulativeAfter = Number(payment.refundedAmount ?? 0) + r.amount;
+      const fullForThis = cumulativeAfter >= originalAmount || isFullRefund;
+      await mirrorPspRefund({
+        payment,
+        pspRefundReference: r.id,
+        amountOre: r.amount,
+        isFull: fullForThis,
+        reason: r.reason ?? null,
+        provider: "stripe",
+      });
+    }
+  } else if (totalRefunded > Number(payment.refundedAmount ?? 0)) {
+    // Fallback når Stripe ikke ekspanderer refunds-listen i payloaden.
+    // Bruk `charge.id` som dedupe-nøkkel slik at gjenkalling ikke
+    // dupliserer raden.
+    const delta = totalRefunded - Number(payment.refundedAmount ?? 0);
+    await mirrorPspRefund({
+      payment,
+      pspRefundReference: `stripe:charge:${charge.id}:refunded:${totalRefunded}`,
+      amountOre: delta,
+      isFull: isFullRefund,
+      reason: null,
+      provider: "stripe",
+    });
   }
 }
 

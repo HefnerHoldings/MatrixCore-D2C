@@ -13,6 +13,7 @@ import { orders } from "@shared/schema/orders";
 import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
 import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
+import { mirrorPspRefund } from "./mirror-psp-refund";
 import { logger } from "../../logger";
 import { recordCheckoutSuccess } from "../../checkout/checkout-provider-resolver";
 import { paymentEventBus } from "./payment-event-bus";
@@ -411,6 +412,22 @@ async function onPaymentRefunded(event: VippsEvent): Promise<void> {
     } catch (err: unknown) {
       logger.error(TAG, `restoreStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
     }
+  }
+
+  // Task #1094: Speil Vipps-refund inn i `refunds`-tabellen så Refusjoner-
+  // skjermen er komplett, også når refusjonen ble utløst utenfor vårt
+  // admin-flow (Vipps-portalen). Idempotent via pspRefundReference — vi
+  // bruker Vipps' kanoniske event-id (idempotencyKey/eventId) som nøkkel.
+  if (refundAmount > 0) {
+    const eventKey = pickVippsEventId(event);
+    await mirrorPspRefund({
+      payment,
+      pspRefundReference: `vipps:${eventKey}`,
+      amountOre: refundAmount,
+      isFull,
+      reason: null,
+      provider: "vipps",
+    });
   }
 }
 
