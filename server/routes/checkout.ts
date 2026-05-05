@@ -22,9 +22,6 @@ import { orders } from "@shared/schema/orders";
 import { systemSettings } from "@shared/schema/fronts";
 import { resolveCheckoutPolicy } from "../checkout/policy";
 import { requestVerificationCode, confirmVerificationCode } from "../services/sms-verification";
-import { lookupPhone, redactInternalPii } from "../services/phone-lookup";
-import { checkoutVerifications } from "@shared/schema/checkout";
-import { normalizePhone as normalizePhoneFn } from "../checkout/normalize";
 import { createCheckout } from "../services/checkout-pipeline";
 import { approveOrderTracking, rejectOrderTracking } from "../services/tracking-dispatcher";
 import { logger } from "../logger";
@@ -177,9 +174,10 @@ export function registerCheckoutRoutes(app: Express): void {
 
   // POST /api/checkout/sms/request
   //
-  // Returnerer også et REDACTED nummer-oppslag (kun fornavn, ingen adresse/
-  // by/postnummer fra intern kunde-DB). Den fulle PII-en (adresse osv.) blir
-  // først eksponert etter at SMS-koden er bekreftet — se /sms/confirm.
+  // Sender SMS-kode. Nummer-oppslag for navn/adresse går via det
+  // eksisterende endepunktet `/api/order/lookup` (med signert engangs-
+  // token fra `/api/order/lookup-token`) — vi dupliserer ikke den flyten
+  // her.
   app.post(
     "/api/checkout/sms/request",
     asyncHandler(async (req: Request, res: Response) => {
@@ -194,72 +192,12 @@ export function registerCheckoutRoutes(app: Express): void {
         res.status(429).json({ ok: false, code: result.code, message: result.reason });
         return;
       }
-      // Best-effort: legg på lookup samtidig så fronten kan vise
-      // "Hei Kari!" uten et ekstra roundtrip. Feiler aldri SMS-svaret.
-      let lookupPublic: Omit<Awaited<ReturnType<typeof lookupPhone>>, "lookedUpAt"> | null = null;
-      try {
-        const raw = await lookupPhone(String(phone ?? ""));
-        const redacted = redactInternalPii(raw);
-        const { lookedUpAt: _omit, ...publicView } = redacted;
-        void _omit;
-        lookupPublic = publicView;
-      } catch {
-        // ignor
-      }
       res.json({
         ok: true,
         verificationId: result.verificationId,
         phoneMasked: result.phoneMasked,
         expiresInSec: result.expiresInSec,
-        lookup: lookupPublic,
       });
-    }),
-  );
-
-  // GET /api/checkout/phone-lookup?phone=...&verificationId=...
-  //
-  // Sikkerhets-gating:
-  //   - `verificationId` er PÅKREVD og må eksistere i checkout_verifications
-  //   - tlf-en i query må matche tlf-en på verifiseringen (normalisert)
-  //   - intern kunde-PII (etternavn/adresse/by) avsløres KUN etter at
-  //     verifiseringen står som "consumed" (SMS-koden er bekreftet)
-  //
-  // Uten disse gatene kan en angriper iterere tlf-numre for å scrape
-  // intern kunde-DB-en eller tappe Twilio-kreditt.
-  app.get(
-    "/api/checkout/phone-lookup",
-    asyncHandler(async (req: Request, res: Response) => {
-      const phone = String(req.query.phone ?? "");
-      const verificationId = String(req.query.verificationId ?? "");
-      if (!phone || phone.length < 4) {
-        res.status(400).json({ ok: false, code: "invalid_phone" });
-        return;
-      }
-      if (!verificationId) {
-        res.status(400).json({ ok: false, code: "verification_required" });
-        return;
-      }
-
-      // Verifiser at verificationId eksisterer og matcher tlf-en
-      const phoneN = normalizePhoneFn(phone);
-      const rows = await db
-        .select({ phone: checkoutVerifications.phone, status: checkoutVerifications.status })
-        .from(checkoutVerifications)
-        .where(eq(checkoutVerifications.id, verificationId))
-        .limit(1);
-      const verif = rows[0];
-      if (!verif || verif.phone !== phoneN) {
-        res.status(403).json({ ok: false, code: "verification_mismatch" });
-        return;
-      }
-
-      const raw = await lookupPhone(phone);
-      // Hvis SMS-koden ikke er bekreftet ennå, redacter vi PII (samme nivå
-      // som /sms/request returnerer).
-      const lookup = verif.status === "consumed" ? raw : redactInternalPii(raw);
-      const { lookedUpAt: _omit, ...publicView } = lookup;
-      void _omit;
-      res.json({ ok: true, lookup: publicView });
     }),
   );
 

@@ -52,7 +52,7 @@ Royal Tan is a luxury e-commerce platform for subscription-based beta-carotene s
 - **Automated Workflows:** Configurable content pipeline (Autopilot), visual workflow builder (iPaaS engine) for triggers, actions, and conditions.
 - **Self-Service Customer Portal:** `/min-side` for subscription management, order history, and self-service actions (pause, skip, cancel).
 - **Behavioral Fraud Engine:** Collects browser signals, aggregates session metrics, and scores visitors to detect and block fraudulent activities.
-- **Faktura-verifisering:** 2-stegs fakturakjøp med SMS-kode (Twilio Verify-støttet, fallback til egen kode-flyt) + nummer-oppslag som auto-fyller navn/adresse på side 2. Aktiveres per front via `invoice_verification`-feature.
+- **Faktura-verifisering:** 2-stegs fakturakjøp med SMS-kode (Twilio Verify-støttet, fallback til egen kode-flyt) + nummer-oppslag som auto-fyller navn/adresse via det eksisterende `/api/order/lookup`-systemet (signert engangs-token + rate-limit). Aktiveres per front via `invoice_verification`-feature.
 - **Satisfaction Survey System:** Customizable surveys with visual builder, AI assistance, approval queue for UGC, and integrated reward (gift card) system.
 
 ## User preferences
@@ -74,7 +74,7 @@ Royal Tan is a luxury e-commerce platform for subscription-based beta-carotene s
 - **AI Provider Integration:** `server/services/ai-provider.ts`
 - **WooCommerce Integration:** `server/services/woocommerce.ts`
 - **SMS-verifisering (kode + Twilio Verify):** `server/services/sms-verification.ts`, `server/services/twilio-verify-adapter.ts`
-- **Nummer-oppslag (1881/Bring/Twilio Lookup):** `server/services/phone-lookup.ts`
+- **Nummer-oppslag (InTouch/NROP/Woo + signert token):** `server/woocommerce.ts` (`lookupCustomerByPhone`), `server/routes/orders.ts` (`/api/order/lookup` + `/lookup-token`), `server/security/lookup-token.ts`
 - **Shipping Adapters:** `server/services/shipping/index.ts`
 - **Email Templates:** `server/email-templates-defaults.ts`
 - **SMS Templates:** `server/sms-templates-defaults.ts`
