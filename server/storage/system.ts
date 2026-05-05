@@ -1111,6 +1111,47 @@ export async function requeueFinalFailedCommunicationLog(id: string): Promise<Co
   return row;
 }
 
+// Task #1150 — Bulk-variant av requeueFinalFailedCommunicationLog. Henter
+// alle rader som matcher "permanent feilet"-kriteriene (status='failed' OG
+// retryCount >= MAX_ATTEMPTS) og resetter dem i én DB-runde. Brukes av
+// "Prøv igjen alle"-knappen i Markedsføring → Utboks når Resend har vært
+// nede og det har samlet seg mange "gitt opp"-rader. `limit` er en
+// sikkerhetsbrems så vi ikke ved et uhell re-trigger tusenvis av rader.
+export async function requeueAllFinalFailedCommunicationLogs(opts: {
+  channel?: string;
+  type?: string;
+  limit?: number;
+}): Promise<{ updated: number }> {
+  const limit = Math.max(1, Math.min(opts.limit ?? 200, 1000));
+  const conditions = [
+    eq(communicationLogs.status, "failed"),
+    sql`${communicationLogs.retryCount} >= 3`,
+  ];
+  if (opts.channel) conditions.push(eq(communicationLogs.channel, opts.channel));
+  if (opts.type) conditions.push(eq(communicationLogs.type, opts.type));
+  // Hent id-er først (med limit), oppdater så bare disse — Drizzle/Postgres
+  // støtter ikke LIMIT direkte i UPDATE.
+  const targets = await db
+    .select({ id: communicationLogs.id })
+    .from(communicationLogs)
+    .where(and(...conditions))
+    .orderBy(desc(communicationLogs.createdAt))
+    .limit(limit);
+  if (targets.length === 0) return { updated: 0 };
+  const ids = targets.map((r) => r.id);
+  const updated = await db
+    .update(communicationLogs)
+    .set({
+      status: "queued",
+      retryCount: 0,
+      nextRetryAt: null,
+      errorMessage: null,
+    })
+    .where(sql`${communicationLogs.id} = ANY(${ids})`)
+    .returning({ id: communicationLogs.id });
+  return { updated: updated.length };
+}
+
 // Marker en utboks-rad som "sender på nytt" (retry-count++ og status=queued).
 // Returnerer den oppdaterte raden så caller kan bruke samme payload videre.
 export async function markCommunicationLogRetrying(id: string): Promise<CommunicationLog | undefined> {

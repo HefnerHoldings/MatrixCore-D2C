@@ -12,6 +12,7 @@ import {
   useRetryCommunicationLog,
   useBulkRetryEmailOutbox,
   useRequeueFinalFailedLog,
+  useBulkRequeueFinalFailedLogs,
   useEmailEngagementByKind,
   type CommunicationLogRow,
 } from "@/hooks/useAdminApi";
@@ -102,6 +103,8 @@ export default function EpostOutbox() {
   const retry = useRetryCommunicationLog();
   const bulkRetry = useBulkRetryEmailOutbox();
   const requeue = useRequeueFinalFailedLog();
+  // Task #1150 — Bulk-requeue av alle "gitt opp"-rader i ett kall.
+  const bulkRequeue = useBulkRequeueFinalFailedLogs();
   const [requeueingId, setRequeueingId] = useState<string | null>(null);
 
   const rows: CommunicationLogRow[] = useMemo(() => list.data?.logs ?? [], [list.data]);
@@ -137,6 +140,35 @@ export default function EpostOutbox() {
     setBulkResult(`${res.succeeded}/${res.attempted} sendt på nytt (${res.failed} feilet).`);
   };
 
+  // Task #1150 — Re-trigg alle "gitt opp"-rader i ett kall (resetter
+  // retryCount=0, status=queued for opptil 200 rader). Brukes etter
+  // Resend-utfall hvor mange rader har gitt opp samtidig.
+  const onBulkRequeue = async () => {
+    // Task #1151 — Bekreftelses-dialog før bulk-requeue. Viser antall rader
+    // (basert på `total` fra communication-log-listen, capped til 200 som
+    // er bulk-endepunktets limit) slik at driften ikke uforvarende re-trigger
+    // hundrevis av e-poster ved et feilklikk eller bredt filter.
+    const willRequeue = Math.min(total, 200);
+    if (willRequeue === 0) {
+      setBulkResult("Ingen permanent-feilede rader å re-trigge.");
+      return;
+    }
+    const ok = window.confirm(
+      `Re-trigge ${willRequeue} permanent-feilet${willRequeue === 1 ? " rad" : "e rader"}?\n\n` +
+        `retryCount nullstilles til 0 og status settes til queued. ` +
+        `Outbox-flush-jobben plukker dem opp ved neste kjøring og forsøker å sende dem på nytt.`,
+    );
+    if (!ok) return;
+    setBulkResult(null);
+    const typed = typeFilter || undefined;
+    const res = await bulkRequeue.mutateAsync({ channel: "email", type: typed, limit: 200 });
+    setBulkResult(
+      res.updated === 0
+        ? "Ingen permanent-feilede rader å re-trigge."
+        : `${res.updated} rad${res.updated === 1 ? "" : "er"} re-trigget — outbox-flush plukker dem opp ved neste kjøring.`,
+    );
+  };
+
   return (
     <NerveShell
       activeHub="marked"
@@ -159,17 +191,26 @@ export default function EpostOutbox() {
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </select>
-          <button
-            onClick={onBulkRetry}
-            disabled={bulkRetry.isPending || isPermanentFilter}
-            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
-            title={isPermanentFilter
-              ? "Bulk-retry sender via Resend basert på lagret html_content. Permanent-feilede AI-rader mangler det — bruk 'Prøv igjen' per rad i stedet."
-              : undefined}
-            data-testid="btn-bulk-retry"
-          >
-            {bulkRetry.isPending ? "Sender …" : `↻ Bulk-retry ${statusFilter === "bouncing" ? "bouncer" : "feilede"}`}
-          </button>
+          {isPermanentFilter ? (
+            <button
+              onClick={onBulkRequeue}
+              disabled={bulkRequeue.isPending}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+              title="Resett retryCount=0 og status=queued for alle synlige permanent-feilede rader (maks 200). Outbox-flush-jobben plukker dem opp ved neste kjøring."
+              data-testid="btn-bulk-requeue"
+            >
+              {bulkRequeue.isPending ? "Re-trigger …" : "↻ Prøv igjen alle"}
+            </button>
+          ) : (
+            <button
+              onClick={onBulkRetry}
+              disabled={bulkRetry.isPending}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+              data-testid="btn-bulk-retry"
+            >
+              {bulkRetry.isPending ? "Sender …" : `↻ Bulk-retry ${statusFilter === "bouncing" ? "bouncer" : "feilede"}`}
+            </button>
+          )}
         </>
       }
     >

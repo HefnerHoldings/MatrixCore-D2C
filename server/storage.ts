@@ -393,6 +393,8 @@ export class DatabaseStorage implements IStorage {
   markCommunicationLogRetrying = system.markCommunicationLogRetrying;
   // Task #1146 — manuell re-trigger for "gitt opp"-rader
   requeueFinalFailedCommunicationLog = system.requeueFinalFailedCommunicationLog;
+  // Task #1150 — bulk-variant av re-trigger for alle "gitt opp"-rader
+  requeueAllFinalFailedCommunicationLogs = system.requeueAllFinalFailedCommunicationLogs;
   markCommunicationLogResult = system.markCommunicationLogResult;
   applyWebhookEventToCommunicationLog = system.applyWebhookEventToCommunicationLog;
   // Task #448 — engagement-data

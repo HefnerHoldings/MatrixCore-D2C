@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import {
@@ -34,6 +34,7 @@ import {
   type ArticleSummary,
   type AiActivityItem,
   type ContentUpcomingItem,
+  type ContentUpcomingResponse,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
@@ -236,6 +237,8 @@ function Next24Timeline({
   pendingAction,
   onAutoFill,
   pendingAutoFill,
+  onReschedule,
+  rescheduleError,
 }: {
   items: ContentUpcomingItem[];
   windowHours: number;
@@ -246,10 +249,84 @@ function Next24Timeline({
   pendingAction: string | null;
   onAutoFill: () => void;
   pendingAutoFill: boolean;
+  onReschedule: (articleId: string, newScheduledAtIso: string) => void;
+  rescheduleError: string | null;
 }) {
   const nowMs = new Date(nowIso).getTime();
   const horizonMs = new Date(horizonIso).getTime();
   const span = Math.max(1, horizonMs - nowMs);
+
+  // Task #1155 — drag-and-drop omplanlegging.
+  // `dragging` holder informasjon om aktiv prikk under dra. `dragPctById` lar
+  // oss vise prikken på ny posisjon før vi committer mot serveren. `axisRef`
+  // brukes til å mappe pekerposisjon → prosent → ETA.
+  const axisRef = useRef<HTMLDivElement | null>(null);
+  const [dragging, setDragging] = useState<
+    | {
+        articleId: string;
+        itemId: string;
+        startClientX: number;
+        startPct: number;
+      }
+    | null
+  >(null);
+  const [dragPctById, setDragPctById] = useState<Record<string, number>>({});
+  // Minste tillatte prosent: 1 minutt fram i tid (matcher backend-slingringsmonn
+  // og forhindrer drop nøyaktig på "nå").
+  const minAllowedPct = Math.max(0, ((60 * 1000) / span) * 100);
+
+  useEffect(() => {
+    if (!dragging) return;
+    function handleMove(e: PointerEvent) {
+      const axis = axisRef.current;
+      if (!axis) return;
+      const rect = axis.getBoundingClientRect();
+      const rawPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+      const clamped = Math.max(minAllowedPct, Math.min(100, rawPct));
+      setDragPctById((prev) =>
+        prev[dragging.itemId] === clamped ? prev : { ...prev, [dragging.itemId]: clamped },
+      );
+    }
+    function handleUp(e: PointerEvent) {
+      const axis = axisRef.current;
+      if (axis) {
+        const rect = axis.getBoundingClientRect();
+        const rawPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+        const clamped = Math.max(minAllowedPct, Math.min(100, rawPct));
+        // Tolkning: bare committ hvis brukeren faktisk har dratt (>2px), ellers
+        // var dette et klikk og vi lar `onItemClick` håndtere det.
+        const moved = Math.abs(e.clientX - dragging.startClientX) > 2;
+        if (moved) {
+          const newMs = nowMs + (clamped / 100) * span;
+          onReschedule(dragging.articleId, new Date(newMs).toISOString());
+        }
+      }
+      setDragging(null);
+      // Hold prikken på ny posisjon til React-Query refetch returnerer ny ETA;
+      // da plukker `items` selv opp ny eta og overrides ryddes opp via effect under.
+    }
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    return () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+    };
+  }, [dragging, nowMs, span, minAllowedPct, onReschedule]);
+
+  // Når items oppdateres etter en vellykket reschedule, fjerner vi override så
+  // serverens kanoniske posisjon vinner.
+  useEffect(() => {
+    setDragPctById((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      const stillRelevant: Record<string, number> = {};
+      for (const it of items) {
+        if (prev[it.id] !== undefined && dragging?.itemId === it.id) {
+          stillRelevant[it.id] = prev[it.id];
+        }
+      }
+      return stillRelevant;
+    });
+  }, [items, dragging]);
 
   // Time-axis ticks: hver 4. time
   const tickStep = 4;
@@ -313,7 +390,7 @@ function Next24Timeline({
         </div>
       }
     >
-      <div className="relative pt-3 pb-12" data-testid="timeline-next-24h">
+      <div className="relative pt-3 pb-12" data-testid="timeline-next-24h" ref={axisRef}>
         {/* Akse-linje */}
         <div className="absolute left-0 right-0 top-8 h-px bg-slate-200" />
         {/* Tick-merker */}
@@ -331,7 +408,9 @@ function Next24Timeline({
         {/* Prikker */}
         {items.map((it) => {
           const ts = new Date(it.eta).getTime();
-          const pct = Math.max(0, Math.min(100, ((ts - nowMs) / span) * 100));
+          const basePct = Math.max(0, Math.min(100, ((ts - nowMs) / span) * 100));
+          const overridePct = dragPctById[it.id];
+          const pct = overridePct !== undefined ? overridePct : basePct;
           const hasRisk = it.risks.length > 0;
           const isAutofill = it.type === "autofill_planned";
           const isAiQueue = it.type === "ai_queue_eta";
@@ -347,22 +426,64 @@ function Next24Timeline({
             : isAiQueue
               ? "AI-leveranse"
               : "Planlagt publisering";
-          const tooltip = `${typeLabel}: ${it.title}\n${formatRelative(it.eta)}${
+          // Bare planlagte publiseringer (med articleId, type='scheduled') kan
+          // dras. AI-kø-ETA og auto-fyll-prikker har ikke en redigerbar
+          // scheduledAt på artikkelen.
+          const isDraggable = it.type === "scheduled" && !!it.articleId;
+          const isThisDragging = dragging?.itemId === it.id;
+          // Vis dynamisk ETA-tooltip mens vi drar.
+          const liveEta =
+            overridePct !== undefined
+              ? new Date(nowMs + (overridePct / 100) * span).toISOString()
+              : it.eta;
+          const tooltip = `${typeLabel}: ${it.title}\n${formatRelative(liveEta)}${
             hasRisk ? `\nMangler: ${it.risks.map(riskLabel).join(", ")}` : ""
-          }`;
+          }${isDraggable ? "\n(Dra for å omplanlegge)" : ""}`;
           return (
             <button
               key={it.id}
               type="button"
-              onClick={() => onItemClick(it)}
-              className={`absolute top-7 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full ${dotColour} ring-2 ring-white hover:scale-125 transition-transform cursor-pointer`}
-              style={{ left: `${pct}%` }}
+              onClick={() => {
+                // Klikk uten foregående drag — åpne artikkelen som før.
+                if (!isThisDragging) onItemClick(it);
+              }}
+              onPointerDown={(e) => {
+                if (!isDraggable || !it.articleId) return;
+                e.preventDefault();
+                const axis = axisRef.current;
+                const rect = axis?.getBoundingClientRect();
+                const startPct = rect
+                  ? ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100
+                  : basePct;
+                setDragging({
+                  articleId: it.articleId,
+                  itemId: it.id,
+                  startClientX: e.clientX,
+                  startPct,
+                });
+              }}
+              className={`absolute top-7 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full ${dotColour} ring-2 ring-white transition-transform ${
+                isDraggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+              } ${isThisDragging ? "scale-150 ring-violet-300" : "hover:scale-125"}`}
+              style={{ left: `${pct}%`, touchAction: "none" }}
               title={tooltip}
               data-testid={`dot-upcoming-${it.id}`}
+              data-draggable={isDraggable ? "true" : "false"}
               aria-label={tooltip}
             />
           );
         })}
+      </div>
+      {rescheduleError && (
+        <div
+          className="text-[11px] text-rose-700 mt-1"
+          data-testid="text-reschedule-error"
+        >
+          {rescheduleError}
+        </div>
+      )}
+      <div className="text-[10px] text-slate-400 mt-1" data-testid="hint-timeline-drag">
+        Tips: Dra en blå/rosa prikk langs tidslinjen for å omplanlegge publiseringen.
       </div>
 
       {/* Risiko-handlinger */}
@@ -487,6 +608,50 @@ export default function InnholdsStudio() {
   const [pendingUpcomingAction, setPendingUpcomingAction] = useState<string | null>(null);
   const [upcomingError, setUpcomingError] = useState<string | null>(null);
   const [upcomingAutoFillPending, setUpcomingAutoFillPending] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+
+  // Task #1155 — drag-and-drop reschedule.
+  const upcomingRescheduleMut = useMutation({
+    mutationFn: async ({ articleId, scheduledAt }: { articleId: string; scheduledAt: string }) => {
+      const res = await fetch(`/api/admin/content/upcoming/${articleId}/reschedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ scheduledAt }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return res.json() as Promise<{ success: true; scheduledAt: string }>;
+    },
+    onMutate: async ({ articleId, scheduledAt }) => {
+      setRescheduleError(null);
+      const queryKey = ["/api/admin/content/upcoming?hours=24"];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<ContentUpcomingResponse>(queryKey);
+      if (previous) {
+        // Optimistisk: oppdater alle items med matchende articleId (både
+        // 'scheduled' og 'ai_queue_eta' deler samme scheduledAt-anker).
+        const next: ContentUpcomingResponse = {
+          ...previous,
+          items: previous.items
+            .map((it) => (it.articleId === articleId ? { ...it, eta: scheduledAt } : it))
+            .sort((a, b) => new Date(a.eta).getTime() - new Date(b.eta).getTime()),
+        };
+        queryClient.setQueryData(queryKey, next);
+      }
+      return { previous };
+    },
+    onError: (e, _vars, ctx) => {
+      const queryKey = ["/api/admin/content/upcoming?hours=24"];
+      if (ctx?.previous) queryClient.setQueryData(queryKey, ctx.previous);
+      setRescheduleError(e instanceof Error ? e.message : String(e));
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/upcoming?hours=24"] });
+    },
+  });
 
   const upcomingActionMut = useMutation({
     mutationFn: async ({ articleId, action }: { articleId: string; action: "image" | "source" | "postpone" }) => {
@@ -862,6 +1027,10 @@ export default function InnholdsStudio() {
           pendingAction={pendingUpcomingAction}
           onAutoFill={() => upcomingAutoFillMut.mutate()}
           pendingAutoFill={upcomingAutoFillPending}
+          onReschedule={(articleId, scheduledAt) =>
+            upcomingRescheduleMut.mutate({ articleId, scheduledAt })
+          }
+          rescheduleError={rescheduleError}
         />
       )}
       {upcomingError && (

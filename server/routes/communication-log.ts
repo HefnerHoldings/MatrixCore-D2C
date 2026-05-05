@@ -262,6 +262,32 @@ export function registerCommunicationLogRoutes(app: Express) {
     res.json({ ok: true, status: updated.status, retryCount: updated.retryCount });
   }));
 
+  // Task #1150 — Bulk-variant av /requeue. Re-trigger alle permanent feilede
+  // rader (status='failed' OG retryCount >= MAX_ATTEMPTS) for en kanal/type
+  // i én operasjon. Brukes etter Resend-utfall hvor mange rader har gitt opp
+  // samtidig og driften ellers måtte klikke seg gjennom dem én og én.
+  // `limit` (default 200, maks 1000) er en sikkerhetsbrems.
+  app.post("/api/admin/email-outbox/bulk-requeue", requireAdmin, asyncHandler(async (req, res) => {
+    const schema = z.object({
+      channel: z.string().optional(),
+      type: z.string().optional(),
+      limit: z.coerce.number().int().positive().max(1000).default(200),
+    });
+    const parsed = schema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Ugyldige parametre", issues: parsed.error.issues });
+      return;
+    }
+    const { channel, type, limit } = parsed.data;
+    const result = await storage.requeueAllFinalFailedCommunicationLogs({
+      channel: channel ?? "email",
+      type,
+      limit,
+    });
+    logger.info(TAG, "bulk requeue of final-failed rows", { ...result, channel: channel ?? "email", type, limit });
+    res.json({ ok: true, updated: result.updated, limit });
+  }));
+
   app.get("/api/admin/communication-log/:id", requireAdmin, asyncHandler(async (req, res) => {
     const log = await storage.getCommunicationLogById(req.params.id);
     if (!log) {

@@ -576,6 +576,8 @@ export interface IStorage {
   markCommunicationLogRetrying(id: string): Promise<CommunicationLog | undefined>;
   // Task #1146 — Manuell re-trigger for "gitt opp"-rader (resetter retryCount=0).
   requeueFinalFailedCommunicationLog(id: string): Promise<CommunicationLog | undefined>;
+  // Task #1150 — Bulk-variant: re-trigger alle "gitt opp"-rader (med limit).
+  requeueAllFinalFailedCommunicationLogs(opts: { channel?: string; type?: string; limit?: number }): Promise<{ updated: number }>;
   markCommunicationLogResult(id: string, args: { status: "sent" | "failed"; messageId?: string | null; errorMessage?: string | null }): Promise<void>;
   applyWebhookEventToCommunicationLog(args: { messageId: string; type: "delivered" | "bounced" | "complained" | "delivery_delayed"; occurredAt?: Date }): Promise<CommunicationLog | null>;
 
