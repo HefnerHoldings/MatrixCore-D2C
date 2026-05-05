@@ -51,6 +51,11 @@ async function ensureHomeTables(): Promise<void> {
       updated_at timestamp NOT NULL DEFAULT NOW()
     );
   `);
+  // Task #1135 — per-bruker rekkefølge/skjul av seksjoner i Nettbutikk-dashbordet.
+  await db.execute(sql`
+    ALTER TABLE admin_user_prefs
+    ADD COLUMN IF NOT EXISTS nettbutikk_layout jsonb
+  `);
 }
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -212,6 +217,7 @@ export function registerAdminHomeRoutes(app: Express) {
       res.json({
         recentRoutes: row?.recentRoutes ?? [],
         favorites: row?.favorites ?? [],
+        nettbutikkLayout: row?.nettbutikkLayout ?? null,
       });
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke hente preferanser", { error: String(error) });
@@ -270,6 +276,36 @@ export function registerAdminHomeRoutes(app: Express) {
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke oppdatere favoritter", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere favoritter" });
+    }
+  });
+
+  // Task #1135 — per-bruker rekkefølge/skjul av seksjoner i Nettbutikk-dashbordet.
+  app.post("/api/admin/user-prefs/nettbutikk-layout", requireAdmin, async (req, res) => {
+    try {
+      await ensureReady();
+      const userId = req.session.userId;
+      if (!userId) return res.status(401).json({ error: "Ikke autorisert" });
+      const raw = req.body?.layout;
+      if (!raw || typeof raw !== "object") return res.status(400).json({ error: "Ugyldig layout" });
+      const order = Array.isArray(raw.order)
+        ? raw.order.filter((v: unknown): v is string => typeof v === "string").slice(0, 50)
+        : [];
+      const hidden = Array.isArray(raw.hidden)
+        ? raw.hidden.filter((v: unknown): v is string => typeof v === "string").slice(0, 50)
+        : [];
+      const layout = { order, hidden };
+      const [row] = await db.select().from(adminUserPrefs).where(eq(adminUserPrefs.userId, userId)).limit(1);
+      if (row) {
+        await db.update(adminUserPrefs)
+          .set({ nettbutikkLayout: layout, updatedAt: new Date() })
+          .where(eq(adminUserPrefs.userId, userId));
+      } else {
+        await db.insert(adminUserPrefs).values({ userId, nettbutikkLayout: layout, recentRoutes: [], favorites: [] });
+      }
+      res.json({ ok: true, nettbutikkLayout: layout });
+    } catch (error) {
+      logger.error("AdminHome", "Kunne ikke lagre Nettbutikk-layout", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre layout" });
     }
   });
 

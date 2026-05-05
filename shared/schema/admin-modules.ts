@@ -1387,6 +1387,10 @@ export const adminUserPrefs = pgTable("admin_user_prefs", {
   userId: varchar("user_id").primaryKey(),
   recentRoutes: text("recent_routes").array().notNull().default(sql`ARRAY[]::text[]`),
   favorites: text("favorites").array().notNull().default(sql`ARRAY[]::text[]`),
+  // Task #1135 — per-bruker rekkefølge/skjul av seksjoner i Nettbutikk-dashbordet.
+  // Form: { order: string[], hidden: string[] } — kjente section-keys defineres
+  // i klienten (NETTBUTIKK_SECTION_KEYS).
+  nettbutikkLayout: jsonb("nettbutikk_layout"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

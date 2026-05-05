@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -284,7 +285,8 @@ export function useActivityStream(limit = 20) {
   return useQuery<ActivityEvent[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ActivityEvent[]>(url),
-    refetchInterval: 15000,
+    // SSE-first: slå av intervall-polling når dashboard-stream er åpen.
+    refetchInterval: () => (isDashboardLiveConnected() ? false : 15000),
   });
 }
 
@@ -364,7 +366,9 @@ export function useDailySnapshot(days = 7, endDate?: string) {
   return useQuery<DailySnapshot>({
     queryKey: [url],
     queryFn: () => fetchJson<DailySnapshot>(url),
-    refetchInterval: 30000,
+    // SSE-first: dashboard-stream invaliderer denne aktivt; polling er
+    // kun fall-back når SSE er nede.
+    refetchInterval: () => (isDashboardLiveConnected() ? false : 30000),
   });
 }
 
@@ -1547,9 +1551,16 @@ export function useGlobalSearchV2(q: string) {
   });
 }
 
+// Task #1135 — per-bruker layout for Nettbutikk-dashbordet.
+export interface NettbutikkLayout {
+  order?: string[];
+  hidden?: string[];
+}
+
 export interface AdminUserPrefs {
   recentRoutes: string[];
   favorites: string[];
+  nettbutikkLayout?: NettbutikkLayout | null;
 }
 
 export function useAdminUserPrefs() {
@@ -1558,6 +1569,234 @@ export function useAdminUserPrefs() {
     queryFn: () => fetchJson<AdminUserPrefs>("/api/admin/user-prefs"),
     staleTime: 30_000,
   });
+}
+
+export async function saveNettbutikkLayout(layout: NettbutikkLayout): Promise<void> {
+  await fetch("/api/admin/user-prefs/nettbutikk-layout", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ layout }),
+  }).catch(() => undefined);
+}
+
+// =====================================================================
+// Task #1135 — Dashboard pulse-hooks (forecast / morning brief / live).
+// =====================================================================
+
+export interface ForecastTodayDto {
+  available: boolean;
+  expectedRevenue: number | null;
+  p10: number | null;
+  p90: number | null;
+  date: string | null;
+  generatedAt: string | null;
+  modelVersion: string | null;
+  confidencePercent: number | null;
+}
+
+export function useForecastToday() {
+  return useQuery<ForecastTodayDto>({
+    queryKey: ["/api/admin/dashboard/forecast-today"],
+    queryFn: () => fetchJson<ForecastTodayDto>("/api/admin/dashboard/forecast-today"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface MorningBriefPriorityDto {
+  label: string;
+  href: string;
+  reason: string;
+}
+export interface MorningBriefDto {
+  date: string;
+  headline: string;
+  bullets: string[];
+  priorities: MorningBriefPriorityDto[];
+  generatedAt: string;
+  cached: boolean;
+}
+
+export function useMorningBrief() {
+  const qc = useQueryClient();
+  const query = useQuery<MorningBriefDto>({
+    queryKey: ["/api/admin/dashboard/morning-brief"],
+    queryFn: () => fetchJson<MorningBriefDto>("/api/admin/dashboard/morning-brief"),
+    staleTime: 30 * 60_000,
+  });
+  const refresh = useMutation({
+    mutationFn: () => fetchJson<MorningBriefDto>("/api/admin/dashboard/morning-brief?force=1"),
+    onSuccess: (data) => {
+      qc.setQueryData(["/api/admin/dashboard/morning-brief"], data);
+    },
+  });
+  return { ...query, refresh };
+}
+
+export interface AiActionTodayDto {
+  id: string;
+  type: string;
+  title: string;
+  consequenceText: string;
+  executedAt: string;
+  executedBy: string | null;
+  reversalToken: string | null;
+  revertableUntil: string | null;
+  status: string;
+}
+
+export function useAiActionsToday() {
+  const qc = useQueryClient();
+  const query = useQuery<{ actions: AiActionTodayDto[]; revertWindowMs: number }>({
+    queryKey: ["/api/admin/dashboard/ai-actions-today"],
+    queryFn: () => fetchJson<{ actions: AiActionTodayDto[]; revertWindowMs: number }>(
+      "/api/admin/dashboard/ai-actions-today",
+    ),
+    refetchInterval: 60_000,
+  });
+  const revert = useMutation({
+    mutationFn: async (input: { id: string; reversalToken: string }) => {
+      const r = await fetch(`/api/admin/ai-copilot/suggestions/${input.id}/revert`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reversalToken: input.reversalToken }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "Revert feilet");
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/dashboard/ai-actions-today"] });
+    },
+  });
+  return { ...query, revert };
+}
+
+export interface AnomalyMetricDto {
+  metric: "revenue" | "orders";
+  actual: number;
+  expected: number;
+  stdev: number;
+  z: number;
+  sampleSize: number;
+  isAnomaly: boolean;
+}
+
+export function useAnomalyBaseline() {
+  return useQuery<{ metrics: AnomalyMetricDto[]; weekday: number }>({
+    queryKey: ["/api/admin/dashboard/anomaly-baseline"],
+    queryFn: () => fetchJson<{ metrics: AnomalyMetricDto[]; weekday: number }>(
+      "/api/admin/dashboard/anomaly-baseline",
+    ),
+    staleTime: 60_000,
+  });
+}
+
+export interface ProactiveInsightDto {
+  id: string;
+  tone: "kritisk" | "advarsel" | "mulighet";
+  label: string;
+  text: string;
+  sub: string;
+  href: string | null;
+}
+
+export function useProactiveInsights() {
+  return useQuery<{ items: ProactiveInsightDto[] }>({
+    queryKey: ["/api/admin/dashboard/proactive-insights"],
+    queryFn: () => fetchJson<{ items: ProactiveInsightDto[] }>(
+      "/api/admin/dashboard/proactive-insights",
+    ),
+    staleTime: 60_000,
+  });
+}
+
+export interface NlActionDto {
+  intent: string;
+  label: string;
+  href: string | null;
+  hint: string;
+}
+
+export async function classifyGlobalSearchNl(query: string): Promise<NlActionDto | null> {
+  const r = await fetch("/api/admin/global-search/nl", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query }),
+  });
+  if (!r.ok) return null;
+  const body = await r.json().catch(() => ({}));
+  return body?.action ?? null;
+}
+
+/**
+ * SSE-puls fra dashbordet. Faller tilbake til polling hvis EventSource
+ * ikke er tilgjengelig eller mister forbindelsen. Kaller `onSnapshot`
+ * når serveren signaliserer endring i dagens tall slik at dashbordet kan
+ * invalidere tilhørende queries.
+ */
+// Task #1135 — modul-singleton som speiler SSE-tilkoblings-status.
+// Brukes av useOrderStats/useDailySnapshot/useActivityStream til å
+// slå AV intervall-polling når SSE-strømmen er åpen ("SSE-first") og
+// slå polling PÅ igjen ved drop. Holder kun én ref-teller siden flere
+// dashboard-visninger kan abonnere samtidig.
+let __liveConnectedRefs = 0;
+export function isDashboardLiveConnected(): boolean {
+  return __liveConnectedRefs > 0;
+}
+
+export function useDashboardLive(onSnapshot: () => void) {
+  const cb = useRef(onSnapshot);
+  cb.current = onSnapshot;
+  useEffect(() => {
+    let stopped = false;
+    let es: EventSource | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let connectedHere = false;
+
+    const markConnected = () => {
+      if (connectedHere) return;
+      connectedHere = true;
+      __liveConnectedRefs += 1;
+    };
+    const markDisconnected = () => {
+      if (!connectedHere) return;
+      connectedHere = false;
+      __liveConnectedRefs = Math.max(0, __liveConnectedRefs - 1);
+    };
+    const startPolling = () => {
+      markDisconnected();
+      if (pollTimer) return;
+      pollTimer = setInterval(() => { if (!stopped) cb.current(); }, 30_000);
+    };
+    const stopPolling = () => {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    };
+
+    if (typeof window !== "undefined" && typeof window.EventSource === "function") {
+      try {
+        es = new EventSource("/api/admin/dashboard/stream", { withCredentials: true });
+        es.addEventListener("open", () => { stopPolling(); markConnected(); });
+        es.addEventListener("snapshot", () => { stopPolling(); markConnected(); if (!stopped) cb.current(); });
+        es.onerror = () => {
+          if (es) { es.close(); es = null; }
+          startPolling();
+        };
+      } catch {
+        startPolling();
+      }
+    } else {
+      startPolling();
+    }
+
+    return () => {
+      stopped = true;
+      markDisconnected();
+      if (es) es.close();
+      stopPolling();
+    };
+  }, []);
 }
 
 export async function recordRecentRoute(route: string): Promise<void> {

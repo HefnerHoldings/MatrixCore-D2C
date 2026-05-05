@@ -2583,31 +2583,46 @@ export function NerveShell({
   );
 }
 
+// Task #1135 — `anomaly` viser en rød prikk med tooltip når dagens KPI
+// avviker > 2σ fra rullerende 28-dagers baseline (samme ukedag). Tooltip
+// vises som <title> + en synlig hover-tooltip via en absolutt-posisjonert div.
 export function KpiCard({
-  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId,
+  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId, anomaly,
 }: {
   label: string; value: string; sub?: string; delta?: string; deltaTone?: "up" | "down" | "neutral"; icon?: ReactNode; accent: NerveAccent;
   onClick?: () => void;
   testId?: string;
+  anomaly?: { z: number; expected: number; actual: number; sub?: string } | null;
 }) {
   const toneClass = deltaTone === "up" ? "text-emerald-600" : deltaTone === "down" ? "text-rose-600" : "text-slate-500";
   const arrow = deltaTone === "up" ? "↗" : deltaTone === "down" ? "↘" : "→";
-  // Klikkbar variant: <button> med hover-styling som signaliserer at kortet
-  // navigerer til relevant underside. Passive variant: <div> uten hover.
   const interactive = typeof onClick === "function";
   const Tag: "button" | "div" = interactive ? "button" : "div";
   const interactiveClasses = interactive
     ? "cursor-pointer text-left hover:border-slate-300 hover:shadow-md transition w-full"
     : "";
+  const anomalyTooltip = anomaly
+    ? `Avvik: ${anomaly.z.toFixed(2)}σ — faktisk ${anomaly.actual.toLocaleString("nb-NO")} vs forventet ${anomaly.expected.toLocaleString("nb-NO")}${anomaly.sub ? `\n${anomaly.sub}` : ""}`
+    : undefined;
   return (
     <Tag
-      className={`bg-white rounded-lg border border-slate-200 p-4 relative overflow-hidden ${interactiveClasses}`}
+      className={`bg-white rounded-lg border ${anomaly ? "border-rose-300" : "border-slate-200"} p-4 relative overflow-hidden ${interactiveClasses}`}
       onClick={onClick}
       data-testid={testId}
+      title={anomalyTooltip}
     >
       <div className={`absolute left-0 top-0 bottom-0 w-1 ${accent.bg}`} />
       <div className="flex items-start justify-between mb-3">
-        <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase">{label}</div>
+        <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase flex items-center gap-1.5">
+          {label}
+          {anomaly && (
+            <span
+              className="inline-block w-2 h-2 rounded-full bg-rose-500"
+              data-testid={testId ? `${testId}-anomaly` : "kpi-anomaly"}
+              aria-label={anomalyTooltip}
+            />
+          )}
+        </div>
         {icon && <div className={`w-8 h-8 grid place-items-center rounded-md ${accent.soft} ${accent.text}`}>{icon}</div>}
       </div>
       <div className="text-2xl font-semibold text-slate-900 leading-none">{value}</div>
@@ -2615,6 +2630,11 @@ export function KpiCard({
       {delta && (
         <div className={`text-[11px] mt-3 ${toneClass}`}>
           {arrow} <span className="font-semibold">{delta}</span>
+        </div>
+      )}
+      {anomaly && (
+        <div className="text-[10px] mt-1 text-rose-600 font-mono" data-testid={testId ? `${testId}-anomaly-text` : undefined}>
+          {anomaly.z > 0 ? "↑" : "↓"} {Math.abs(anomaly.z).toFixed(1)}σ avvik
         </div>
       )}
     </Tag>
