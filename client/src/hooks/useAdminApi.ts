@@ -560,6 +560,36 @@ export function useContentJobStatus() {
   });
 }
 
+// Task #1139 — «Neste 24t»-tidslinje på Innholds-flyt.
+export type ContentUpcomingRisk = "missing_hero" | "missing_sources" | "missing_factcheck";
+
+export interface ContentUpcomingItem {
+  id: string;
+  type: "scheduled" | "ai_queue_eta" | "autofill_planned";
+  title: string;
+  eta: string;
+  articleId: string | null;
+  planItemId: string | null;
+  slug: string | null;
+  risks: ContentUpcomingRisk[];
+}
+
+export interface ContentUpcomingResponse {
+  windowHours: number;
+  now: string;
+  horizon: string;
+  items: ContentUpcomingItem[];
+}
+
+export function useContentUpcoming(hours: number = 24) {
+  const url = `/api/admin/content/upcoming?hours=${hours}`;
+  return useQuery<ContentUpcomingResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ContentUpcomingResponse>(url),
+    refetchInterval: 60_000,
+  });
+}
+
 // Task #1138 — Auto-fyll AI-kø fra SEO-radar og cluster-gap.
 export interface ContentAutoFillSettingsDto {
   id: string;

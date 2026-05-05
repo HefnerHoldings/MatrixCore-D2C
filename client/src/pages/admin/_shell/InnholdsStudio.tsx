@@ -28,9 +28,12 @@ import {
   useContentJobStatus,
   useContentAutoFillToday,
   useContentAutoFillRecent,
+  useContentUpcoming,
+  useDashboardLive,
   formatRelative,
   type ArticleSummary,
   type AiActivityItem,
+  type ContentUpcomingItem,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
@@ -221,6 +224,230 @@ function AiTodayStripe({
   );
 }
 
+// Task #1139 — «Neste 24t»-tidslinje. Horisontal stripe delt i timer-grupper
+// med fargede prikker for planlagte publiseringer, mangler og auto-fyll-plan.
+function Next24Timeline({
+  items,
+  windowHours,
+  nowIso,
+  horizonIso,
+  onItemClick,
+  onAction,
+  pendingAction,
+  onAutoFill,
+  pendingAutoFill,
+}: {
+  items: ContentUpcomingItem[];
+  windowHours: number;
+  nowIso: string;
+  horizonIso: string;
+  onItemClick: (it: ContentUpcomingItem) => void;
+  onAction: (articleId: string, action: "image" | "source" | "postpone") => void;
+  pendingAction: string | null;
+  onAutoFill: () => void;
+  pendingAutoFill: boolean;
+}) {
+  const nowMs = new Date(nowIso).getTime();
+  const horizonMs = new Date(horizonIso).getTime();
+  const span = Math.max(1, horizonMs - nowMs);
+
+  // Time-axis ticks: hver 4. time
+  const tickStep = 4;
+  const ticks: { offsetH: number; pct: number }[] = [];
+  for (let h = 0; h <= windowHours; h += tickStep) {
+    ticks.push({ offsetH: h, pct: (h / windowHours) * 100 });
+  }
+
+  if (items.length === 0) {
+    return (
+      <Card title="Neste 24 timer" subtitle="Tidslinje for planlagte publiseringer, AI-leveranser og auto-fyll">
+        <div
+          className="border border-dashed border-violet-200 bg-violet-50/40 rounded p-4 flex items-center justify-between gap-3"
+          data-testid="state-upcoming-empty"
+        >
+          <div>
+            <div className="text-sm font-semibold text-violet-800">
+              Stille de neste 24t — vil du fylle køen?
+            </div>
+            <div className="text-[12px] text-slate-600 mt-0.5">
+              Ingen planlagte publiseringer eller AI-leveranser. Kjør auto-fyll for å plukke nye temaer
+              fra SEO-radar og cluster-gap.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onAutoFill}
+            disabled={pendingAutoFill}
+            className={`text-[12px] ${accent.bg} text-white px-3 py-1.5 rounded disabled:opacity-50 shrink-0`}
+            data-testid="btn-upcoming-autofill"
+          >
+            {pendingAutoFill ? "Starter…" : "⚡ Kjør auto-fyll nå"}
+          </button>
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card
+      title="Neste 24 timer"
+      subtitle={`${items.length} elementer i tidslinjen — live-oppdatert`}
+      action={
+        <div className="flex items-center gap-3 text-[10px] text-slate-500">
+          <span className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-blue-500" />
+            Planlagt
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-amber-500" />
+            AI-leveranse
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-rose-500" />
+            Risiko
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-slate-400" />
+            Auto-fyll
+          </span>
+        </div>
+      }
+    >
+      <div className="relative pt-3 pb-12" data-testid="timeline-next-24h">
+        {/* Akse-linje */}
+        <div className="absolute left-0 right-0 top-8 h-px bg-slate-200" />
+        {/* Tick-merker */}
+        {ticks.map((t) => (
+          <div
+            key={t.offsetH}
+            className="absolute top-6 text-[9px] text-slate-400 -translate-x-1/2 select-none"
+            style={{ left: `${t.pct}%` }}
+            data-testid={`tick-${t.offsetH}h`}
+          >
+            <div className="h-2 w-px bg-slate-300 mx-auto mb-0.5" />
+            +{t.offsetH}t
+          </div>
+        ))}
+        {/* Prikker */}
+        {items.map((it) => {
+          const ts = new Date(it.eta).getTime();
+          const pct = Math.max(0, Math.min(100, ((ts - nowMs) / span) * 100));
+          const hasRisk = it.risks.length > 0;
+          const isAutofill = it.type === "autofill_planned";
+          const isAiQueue = it.type === "ai_queue_eta";
+          const dotColour = isAutofill
+            ? "bg-slate-400"
+            : isAiQueue
+              ? "bg-amber-500"
+              : hasRisk
+                ? "bg-rose-500"
+                : "bg-blue-500";
+          const typeLabel = isAutofill
+            ? "Auto-fyll"
+            : isAiQueue
+              ? "AI-leveranse"
+              : "Planlagt publisering";
+          const tooltip = `${typeLabel}: ${it.title}\n${formatRelative(it.eta)}${
+            hasRisk ? `\nMangler: ${it.risks.map(riskLabel).join(", ")}` : ""
+          }`;
+          return (
+            <button
+              key={it.id}
+              type="button"
+              onClick={() => onItemClick(it)}
+              className={`absolute top-7 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full ${dotColour} ring-2 ring-white hover:scale-125 transition-transform cursor-pointer`}
+              style={{ left: `${pct}%` }}
+              title={tooltip}
+              data-testid={`dot-upcoming-${it.id}`}
+              aria-label={tooltip}
+            />
+          );
+        })}
+      </div>
+
+      {/* Risiko-handlinger */}
+      {items.some((it) => it.risks.length > 0) && (
+        <div className="mt-2 pt-3 border-t border-slate-100">
+          <div className="text-[10px] tracking-wider uppercase text-slate-500 font-semibold mb-2">
+            Risiko-elementer — foretrukne handlinger
+          </div>
+          <ul className="space-y-2" data-testid="list-upcoming-risks">
+            {Array.from(
+              new Map(
+                items
+                  .filter((it) => it.risks.length > 0 && it.articleId)
+                  .map((it) => [it.articleId as string, it]),
+              ).values(),
+            )
+              .slice(0, 6)
+              .map((it) => {
+                const aid = it.articleId as string;
+                return (
+                  <li
+                    key={it.id}
+                    className="flex items-start justify-between gap-3 border border-rose-100 bg-rose-50/30 rounded p-2"
+                    data-testid={`row-upcoming-risk-${it.id}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12px] font-medium text-slate-800 truncate">{it.title}</div>
+                      <div className="text-[11px] text-rose-700 mt-0.5">
+                        Mangler: {it.risks.map(riskLabel).join(", ")} · ETA {formatRelative(it.eta)}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {it.risks.includes("missing_hero") && (
+                        <button
+                          type="button"
+                          onClick={() => onAction(aid, "image")}
+                          disabled={pendingAction === `${aid}:image`}
+                          className="text-[10px] px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                          data-testid={`btn-upcoming-image-${it.id}`}
+                        >
+                          {pendingAction === `${aid}:image` ? "…" : "Generer bilde nå"}
+                        </button>
+                      )}
+                      {it.risks.includes("missing_sources") && (
+                        <button
+                          type="button"
+                          onClick={() => onAction(aid, "source")}
+                          disabled={pendingAction === `${aid}:source`}
+                          className="text-[10px] px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                          data-testid={`btn-upcoming-source-${it.id}`}
+                        >
+                          {pendingAction === `${aid}:source` ? "…" : "Tildel kilde-research"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onAction(aid, "postpone")}
+                        disabled={pendingAction === `${aid}:postpone`}
+                        className="text-[10px] px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                        data-testid={`btn-upcoming-postpone-${it.id}`}
+                      >
+                        {pendingAction === `${aid}:postpone` ? "…" : "Utsett 2t"}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+          </ul>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function riskLabel(r: "missing_hero" | "missing_sources" | "missing_factcheck"): string {
+  switch (r) {
+    case "missing_hero":
+      return "hero-bilde";
+    case "missing_sources":
+      return "kilder";
+    case "missing_factcheck":
+      return "faktasjekk";
+  }
+}
+
 export default function InnholdsStudio() {
   const onNavSelect = useNerveNavSelect();
   const [, navigate] = useLocation();
@@ -240,6 +467,14 @@ export default function InnholdsStudio() {
   const jobStatusQ = useContentJobStatus();
   const autoFillTodayQ = useContentAutoFillToday();
   const autoFillRecentQ = useContentAutoFillRecent();
+  const upcomingQ = useContentUpcoming(24);
+
+  // SSE-koblet live-oppdatering: invalidér upcoming + stats når
+  // dashbord-strømmen sender snapshot. Faller tilbake til polling automatisk.
+  useDashboardLive(() => {
+    void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/upcoming?hours=24"] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/stats"] });
+  });
 
   const stats = statsQ.data;
   const reviewArticles = useMemo(() => reviewQ.data ?? [], [reviewQ.data]);
@@ -249,6 +484,77 @@ export default function InnholdsStudio() {
 
   const [pendingRevertId, setPendingRevertId] = useState<string | null>(null);
   const [revertError, setRevertError] = useState<string | null>(null);
+  const [pendingUpcomingAction, setPendingUpcomingAction] = useState<string | null>(null);
+  const [upcomingError, setUpcomingError] = useState<string | null>(null);
+  const [upcomingAutoFillPending, setUpcomingAutoFillPending] = useState(false);
+
+  const upcomingActionMut = useMutation({
+    mutationFn: async ({ articleId, action }: { articleId: string; action: "image" | "source" | "postpone" }) => {
+      const url =
+        action === "image"
+          ? `/api/articles/${articleId}/generate-images?force=true`
+          : action === "source"
+            ? `/api/admin/content/upcoming/${articleId}/assign-source-research`
+            : `/api/admin/content/upcoming/${articleId}/postpone`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: action === "postpone" ? JSON.stringify({ hours: 2 }) : undefined,
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return res.json();
+    },
+    onMutate: ({ articleId, action }) => {
+      setPendingUpcomingAction(`${articleId}:${action}`);
+      setUpcomingError(null);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/upcoming?hours=24"] });
+    },
+    onError: (e) => {
+      setUpcomingError(e instanceof Error ? e.message : String(e));
+    },
+    onSettled: () => {
+      setPendingUpcomingAction(null);
+    },
+  });
+
+  const upcomingAutoFillMut = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/admin/content/autofill/run-now", {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return res.json();
+    },
+    onMutate: () => {
+      setUpcomingAutoFillPending(true);
+      setUpcomingError(null);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/upcoming?hours=24"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/autofill/today"] });
+    },
+    onError: (e) => {
+      setUpcomingError(e instanceof Error ? e.message : String(e));
+    },
+    onSettled: () => {
+      setUpcomingAutoFillPending(false);
+    },
+  });
+
+  const handleUpcomingClick = (it: ContentUpcomingItem) => {
+    if (it.articleId) navigate(`/admin/artikkel/${it.articleId}`);
+    else if (it.planItemId) onNavSelect?.("kalender", "innhold");
+  };
 
   const revertMut = useMutation({
     mutationFn: async (item: AiActivityItem) => {
@@ -534,6 +840,33 @@ export default function InnholdsStudio() {
       </div>
 
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
+
+      {/* Task #1139 — «Neste 24t»-tidslinje under puls/KPI-båndet */}
+      {upcomingQ.isLoading && (
+        <StateNote testId="state-upcoming-loading">Henter tidslinje for neste 24 timer…</StateNote>
+      )}
+      {upcomingQ.isError && (
+        <ErrorNote
+          testId="state-upcoming-error"
+          message={`Kunne ikke hente tidslinje: ${(upcomingQ.error as Error).message}`}
+        />
+      )}
+      {upcomingQ.isSuccess && upcomingQ.data && (
+        <Next24Timeline
+          items={upcomingQ.data.items}
+          windowHours={upcomingQ.data.windowHours}
+          nowIso={upcomingQ.data.now}
+          horizonIso={upcomingQ.data.horizon}
+          onItemClick={handleUpcomingClick}
+          onAction={(articleId, action) => upcomingActionMut.mutate({ articleId, action })}
+          pendingAction={pendingUpcomingAction}
+          onAutoFill={() => upcomingAutoFillMut.mutate()}
+          pendingAutoFill={upcomingAutoFillPending}
+        />
+      )}
+      {upcomingError && (
+        <ErrorNote testId="state-upcoming-action-error" message={`Handling feilet: ${upcomingError}`} />
+      )}
 
       {/* AI har gjort i dag */}
       {aiActivityQ.isError && (

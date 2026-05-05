@@ -81,6 +81,7 @@ import { registerAiCopilotRoutes } from "./routes/ai-copilot";
 import { registerDashboardPulseRoutes } from "./routes/dashboard-pulse";
 import { registerContentCopilotRoutes } from "./routes/content-copilot";
 import { registerContentAutoFillRoutes } from "./routes/content-autofill";
+import { registerContentUpcomingRoutes } from "./routes/content-upcoming";
 import { registerInboxAdminRoutes } from "./routes/inbox-admin";
 import { registerArticleAuditRoutes } from "./routes/article-audit";
 import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
@@ -967,6 +968,7 @@ export async function registerRoutes(
   registerDashboardPulseRoutes(app);
   registerContentCopilotRoutes(app);
   registerContentAutoFillRoutes(app);
+  registerContentUpcomingRoutes(app);
   registerInboxAdminRoutes(app);
   registerArticleAuditRoutes(app);
   registerArticleOptimizeRoutes(app);

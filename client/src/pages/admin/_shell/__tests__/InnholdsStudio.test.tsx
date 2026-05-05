@@ -168,6 +168,18 @@ vi.mock("@/hooks/useAdminApi", () => ({
     isSuccess: true,
     data: { planItemIds: [], articleIds: [] },
   }),
+  useContentUpcoming: () => ({
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+    data: {
+      windowHours: 24,
+      now: "2026-05-05T03:00:00Z",
+      horizon: "2026-05-06T03:00:00Z",
+      items: [],
+    },
+  }),
+  useDashboardLive: () => {},
 }));
 
 import InnholdsStudio from "../InnholdsStudio";
