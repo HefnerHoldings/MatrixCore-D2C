@@ -2611,10 +2611,25 @@ function FlowEditor({ flow, onClose, onSaved }: {
             const isAreaDragging = dragAreaId === a.id;
             const isAreaResizing = resizeAreaId === a.id;
             const colorMeta = AREA_COLORS.find((c) => c.value === a.color) ?? AREA_COLORS[0];
+            // Task #700 — Områder skal få samme nabo-ring og kant-markører
+            // som noder under drag/resize. matchedNeighbors er felles for
+            // noder og områder (dragGuides bygges på samme SnapRect-logikk),
+            // så vi slår opp på area-id og bruker identisk regel: selected-
+            // ringen vinner over guide-ringen, og markørene følger samme
+            // farge-tone (cyan = én kant snapper, amber = flere).
+            const areaGuideMatch = matchedNeighbors.get(a.id);
+            const areaGuideTone = areaGuideMatch?.tone;
+            const areaRing = isAreaSelected
+              ? "ring-2 ring-cyan-500"
+              : areaGuideTone === "amber"
+                ? "ring-2 ring-amber-300/70"
+                : areaGuideTone === "cyan"
+                  ? "ring-2 ring-cyan-300/70"
+                  : "";
             return (
               <div
                 key={a.id}
-                className={`absolute rounded-lg border-2 ${isAreaSelected ? "ring-2 ring-cyan-500" : ""}`}
+                className={`absolute rounded-lg border-2 ${areaRing}`}
                 style={{
                   left: a.x,
                   top: a.y,
@@ -2627,6 +2642,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
                 data-testid={`flow-area-${a.id}`}
                 data-area-selected={isAreaSelected ? "true" : undefined}
                 data-area-dragging={isAreaDragging ? "true" : undefined}
+                data-guide-match={areaGuideTone ?? undefined}
               >
                 {/* Header — drag-handle + navn. pointer-events:auto slik at
                     den er klikkbar selv om kroppen ignorerer mus. */}
@@ -2669,6 +2685,56 @@ function FlowEditor({ flow, onClose, onSaved }: {
                   title="Dra for å endre størrelse"
                   data-testid={`flow-area-resize-handle-${a.id}`}
                 />
+                {/* Task #700 — Kant-markører for områder. Identisk regel
+                    som for noder (#699): når dette området er en av
+                    "naboene" som ringes inn, tegner vi en kort strek på
+                    den/de kantene (V/M/H, T/M/B) som faktisk satt i
+                    hjelpelinjen. Brukes både ved drag og resize av et
+                    annet område. pointer-events:none så de ikke
+                    konkurrerer med header/resize-handle, og overflow er
+                    "visible" på area-div-en så streken får ligge i
+                    kanten uten å klippes. */}
+                {areaGuideMatch && (() => {
+                  const markerBg = areaGuideMatch.tone === "amber" ? "bg-amber-400/85" : "bg-cyan-400/85";
+                  const T = 3;
+                  const longSide = (px: number) => Math.max(12, Math.round(px * 0.55));
+                  const vLen = longSide(a.h);
+                  const hLen = longSide(a.w);
+                  const vTop = (a.h - vLen) / 2;
+                  const hLeft = (a.w - hLen) / 2;
+                  const markers: React.ReactNode[] = [];
+                  if (areaGuideMatch.vert.has("V")) {
+                    markers.push(<span key="v-V" data-testid={`flow-area-edge-match-${a.id}-V`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ left: -T / 2, top: vTop, width: T, height: vLen }} />);
+                  }
+                  if (areaGuideMatch.vert.has("M")) {
+                    markers.push(<span key="v-M" data-testid={`flow-area-edge-match-${a.id}-MV`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ left: a.w / 2 - T / 2, top: vTop, width: T, height: vLen }} />);
+                  }
+                  if (areaGuideMatch.vert.has("H")) {
+                    markers.push(<span key="v-H" data-testid={`flow-area-edge-match-${a.id}-H`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ left: a.w - T / 2, top: vTop, width: T, height: vLen }} />);
+                  }
+                  if (areaGuideMatch.horz.has("T")) {
+                    markers.push(<span key="h-T" data-testid={`flow-area-edge-match-${a.id}-T`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ top: -T / 2, left: hLeft, height: T, width: hLen }} />);
+                  }
+                  if (areaGuideMatch.horz.has("M")) {
+                    markers.push(<span key="h-M" data-testid={`flow-area-edge-match-${a.id}-MH`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ top: a.h / 2 - T / 2, left: hLeft, height: T, width: hLen }} />);
+                  }
+                  if (areaGuideMatch.horz.has("B")) {
+                    markers.push(<span key="h-B" data-testid={`flow-area-edge-match-${a.id}-B`}
+                      className={`absolute pointer-events-none rounded-full ${markerBg}`}
+                      style={{ top: a.h - T / 2, left: hLeft, height: T, width: hLen }} />);
+                  }
+                  return markers;
+                })()}
               </div>
             );
           })}
