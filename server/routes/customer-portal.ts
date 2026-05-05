@@ -1020,7 +1020,9 @@ export function registerCustomerPortalRoutes(app: Express) {
                i.due_at AS "dueAt",
                i.paid_at AS "paidAt",
                ix.kid,
-               COALESCE(SUM(l.amount), 0)::bigint AS outstanding
+               COALESCE(SUM(l.amount), 0)::bigint AS outstanding,
+               COALESCE(SUM(CASE WHEN l.event_type = 'amended' THEN 1 ELSE 0 END), 0)::int AS "amendmentCount",
+               MAX(CASE WHEN l.event_type = 'amended' THEN l.occurred_at END) AS "lastAmendedAt"
         FROM invoices i
         LEFT JOIN invoice_extra ix ON ix.invoice_id = i.id
         LEFT JOIN invoice_ledger l ON l.invoice_id = i.id

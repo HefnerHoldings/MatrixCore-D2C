@@ -52,6 +52,7 @@ import { sendOrderEmail } from "./email/dispatcher";
 import { getConnector } from "./accounting/connectors/registry";
 import { resolveAccountingConnectorConfig } from "./accounting/resolve-config";
 import { postInvoiceIssued, PeriodLockedError } from "./accounting/entries";
+import { regenerateInvoicePdfForAmendment } from "./billing/invoice-service";
 import { NS4102, salesAccountFor, vatAccountFor } from "./accounting/chart-of-accounts";
 import type { CustomerExport, VatLine, PushContext } from "./accounting/connectors/types";
 import type { PeriodCloseReport } from "./accounting/report-service";
@@ -187,6 +188,27 @@ async function propagateToBilling(args: {
       reference: invoice.invoiceNumber ?? null,
       description: `Linje lagt til av kunde: ${args.addedItem.quantity}× ${args.addedItem.productName ?? "vare"}`,
     });
+
+    // 2b) Task #1132 — re-render selve faktura-PDF-en så "Min side"-
+    //     visningen og direkte download speiler den nye linjen og
+    //     totalsummen. Original PDF + invoice_archive røres ikke;
+    //     den nye versjonen lagres på `…-amend-N.pdf` og en ny
+    //     customer_documents-rad superseder forrige PDF i portal-
+    //     listingen. Best-effort — feil her skal ikke stoppe sideeffekten.
+    try {
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const note = `Lagt til ${dateStr}: ${args.addedItem.quantity}× ${args.addedItem.productName ?? "vare"} (kr ${args.lineTotal}). Ny totalsum: kr ${args.newTotal}.`;
+      await regenerateInvoicePdfForAmendment({
+        invoiceId: invoice.id,
+        amendmentNote: note,
+      });
+    } catch (regenErr) {
+      logger.warn(TAG, "amended invoice PDF regenerate failed", {
+        invoiceId: invoice.id,
+        orderId: args.order.id,
+        error: String(regenErr),
+      });
+    }
 
     // 3) Hvis fakturaen er utstedt eller betalt og perioden fortsatt er
     //    åpen — bokfør en supplerende voucher i regnskapet for delta.
