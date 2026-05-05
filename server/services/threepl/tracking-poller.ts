@@ -20,6 +20,7 @@ import {
 import { appendTrackingEvents, buildTrackingEventFingerprint } from "./shipment-service";
 import { shippingService, type CarrierId } from "../shipping";
 import { sendOrderEmail } from "../email/dispatcher";
+import { sendOrderSms } from "../sms/dispatcher";
 import { logger } from "../../logger";
 
 const TAG = "TrackingPoller";
@@ -197,6 +198,17 @@ async function pollWithdrawals(): Promise<number> {
           });
         } catch (err: unknown) {
           logger.warn(TAG, "withdrawal_returned_at_warehouse email failed", {
+            withdrawalId: w.id, orderId: w.orderId, error: String(err),
+          });
+        }
+        // Task #1045 — speil SMS via sms_outbox UNIQUE(orderId, kind).
+        try {
+          await sendOrderSms({
+            kind: "withdrawal_returned_at_warehouse_sms",
+            orderId: w.orderId,
+          });
+        } catch (err: unknown) {
+          logger.warn(TAG, "withdrawal_returned_at_warehouse sms failed", {
             withdrawalId: w.id, orderId: w.orderId, error: String(err),
           });
         }
