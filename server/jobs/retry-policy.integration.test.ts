@@ -54,12 +54,32 @@ const SKIP_REASON: string | null = process.env.DATABASE_URL
 type TestBody = (t: unknown) => unknown | Promise<unknown>;
 type HookBody = () => unknown | Promise<unknown>;
 
+// Tverr-prosess-serialisering: node:test kjører testfiler parallelt, og
+// både win-back- og inkasso-flushen opererer globalt på sine respektive
+// tabeller. Uten lås ville parallelle testfiler (f.eks.
+// `outbox-flush.test.ts` og `invoice-reminders.test.ts`) plukke opp våre
+// seedede rader og kalle SIN stub på dem. Vi bruker derfor en delt PG
+// advisory-lock med samme nøkkel i alle flush-relaterte testfiler.
+const FLUSH_TEST_LOCK_KEY = 11430;
+async function withFlushLock<T>(fn: () => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("SELECT pg_advisory_lock($1)", [FLUSH_TEST_LOCK_KEY]);
+    return await fn();
+  } finally {
+    try { await client.query("SELECT pg_advisory_unlock($1)", [FLUSH_TEST_LOCK_KEY]); } catch { /* best-effort */ }
+    client.release();
+  }
+}
+
 function test(name: string, fn: TestBody): void {
   if (SKIP_REASON) {
     nodeTest(name, { skip: SKIP_REASON }, fn as never);
     return;
   }
-  nodeTest(name, fn as never);
+  nodeTest(name, (async (t: unknown) => {
+    await withFlushLock(async () => { await fn(t); });
+  }) as never);
 }
 function before(fn: HookBody): void { if (!SKIP_REASON) nodeBefore(fn); }
 function after(fn: HookBody): void { if (!SKIP_REASON) nodeAfter(fn); }
