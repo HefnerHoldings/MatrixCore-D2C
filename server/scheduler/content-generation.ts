@@ -407,6 +407,8 @@ export async function processScheduledPublishing(): Promise<void> {
 
         try {
           const { generateCampaignDraftFromArticle } = await import("../services/campaign-draft-service");
+          // Task #733 — Arve frontId fra artikkelen så schedulert
+          // publisering også havner på riktig front (partner/default).
           await generateCampaignDraftFromArticle({
             id: article.id,
             title: article.title,
@@ -414,6 +416,7 @@ export async function processScheduledPublishing(): Promise<void> {
             excerpt: article.excerpt || null,
             content: article.content || "",
             slug: article.slug,
+            frontId: article.frontId ?? null,
           });
         } catch (draftErr: unknown) {
           logger.error("Scheduler", `Campaign draft generation failed for "${article.title}"`, { error: String(draftErr) });

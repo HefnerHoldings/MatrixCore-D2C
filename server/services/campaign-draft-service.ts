@@ -11,6 +11,11 @@ interface ArticleData {
   excerpt: string | null;
   content: string;
   slug: string;
+  // Task #733 — Front-tilhørighet for auto-genererte kampanjeutkast.
+  // Når artikkelen er publisert på en partner-front, skal kampanje-
+  // utkastet arve samme `frontId` slik at det havner i partnerens
+  // rapporter i stedet for default-fronten. NULL = global/default.
+  frontId?: string | null;
 }
 
 interface SuggestedAngle {
@@ -19,7 +24,28 @@ interface SuggestedAngle {
   platform: string;
 }
 
-export async function generateCampaignDraftFromArticle(article: ArticleData): Promise<void> {
+/**
+ * Task #733 — Avgjør hvilken `frontId` et auto-generert kampanjeutkast skal
+ * arve. Eksplisitt `options.frontId` (også `null`) vinner over artikkelens
+ * egen `frontId`. Når ingen er satt, returneres `null` (= default-front).
+ *
+ * Eksportert som ren helper slik at logikken kan unit-testes uten å
+ * trenge AI-stubs eller hele storage-laget.
+ */
+export function resolveCampaignDraftFrontId(
+  article: Pick<ArticleData, "frontId">,
+  options?: { frontId?: string | null },
+): string | null {
+  if (options && Object.prototype.hasOwnProperty.call(options, "frontId")) {
+    return options.frontId ?? null;
+  }
+  return article.frontId ?? null;
+}
+
+export async function generateCampaignDraftFromArticle(
+  article: ArticleData,
+  options?: { frontId?: string | null },
+): Promise<void> {
   try {
     const settings = await storage.getSiteSettings();
     const enabled = settings["campaignAutoSuggest"];
@@ -96,6 +122,11 @@ Returner kun JSON-array (ingen markdown):
       ];
     }
 
+    // Task #733 — eksplisitt `options.frontId` vinner; fall tilbake på
+    // artikkelen sin frontId. `undefined` = ikke spesifisert (bruk
+    // artikkelens), `null` = bevisst global/default.
+    const resolvedFrontId = resolveCampaignDraftFrontId(article, options);
+
     const campaign = await storage.createAdCampaign({
       name: `Artikkel: ${article.title.slice(0, 80)}`,
       objective: "traffic",
@@ -105,6 +136,7 @@ Returner kun JSON-array (ingen markdown):
       articleId: article.id,
       source: "auto_article",
       suggestedAngles: angles,
+      frontId: resolvedFrontId,
     });
 
     for (const platform of platforms) {
