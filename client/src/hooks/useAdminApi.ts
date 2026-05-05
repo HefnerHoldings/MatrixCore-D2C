@@ -6003,11 +6003,20 @@ export function useGiftCardTransactions(id: string | null) {
   });
 }
 
+export interface GiftCardAutoExpiryRun {
+  startedAt: string;
+  finishedAt: string | null;
+  expiredCount: number;
+  trigger: "scheduler" | "liability_report" | "manual";
+}
+
 export interface GiftCardLiabilityReport {
   rows: GiftCardLiabilityRow[];
   byMonth: Array<{ month: string; status: string; cardCount: number; outstandingBalanceOre: number }>;
   totalOutstandingOre: number;
   totalExpiredOre: number;
+  // Task #926 — siste auto-utløp-kjøring vist i liability-rapporten.
+  lastAutoExpiryRun: GiftCardAutoExpiryRun | null;
 }
 
 export function useGiftCardLiability() {

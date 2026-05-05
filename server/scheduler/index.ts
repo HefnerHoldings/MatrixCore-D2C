@@ -412,7 +412,7 @@ async function runDailyTasks(): Promise<void> {
     // korrekte uavhengig av om en admin åpner rapporten.
     const { markExpiredGiftCards } = await import("../services/gift-card-balance-service");
     const expireGiftCardsTask = (async () => {
-      const count = await markExpiredGiftCards();
+      const count = await markExpiredGiftCards(new Date(), "scheduler");
       logger.info("Scheduler", `GiftCardExpiry: markerte ${count} kort som utløpt`);
       return count;
     })();

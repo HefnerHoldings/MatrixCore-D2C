@@ -56,6 +56,21 @@ export default function GavekortAdministrasjon() {
   const cards = cardsQ.data?.rows ?? [];
   const liability = liabilityQ.data?.rows ?? [];
   const totalOutstanding = liability.reduce((s, r) => s + Number(r.outstandingBalanceOre || 0), 0);
+  // Task #926 — siste auto-utløp-kjøring (timestamp + antall + trigger).
+  const lastAutoExpiryRun = liabilityQ.data?.lastAutoExpiryRun ?? null;
+  const lastAutoExpiryLabel = lastAutoExpiryRun
+    ? (() => {
+        const when = new Date(lastAutoExpiryRun.finishedAt ?? lastAutoExpiryRun.startedAt)
+          .toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+        const triggerLabel =
+          lastAutoExpiryRun.trigger === "scheduler"
+            ? "scheduler"
+            : lastAutoExpiryRun.trigger === "liability_report"
+              ? "manuell (rapport-åpning)"
+              : "manuell";
+        return `Sist auto-utløp: ${when}, ${lastAutoExpiryRun.expiredCount} kort (${triggerLabel})`;
+      })()
+    : "Sist auto-utløp: ingen kjøring registrert";
 
   return (
     <NerveShell
@@ -89,6 +104,12 @@ export default function GavekortAdministrasjon() {
             </div>
           </Card>
           <Card title="Liability pr utstedende front">
+            <div
+              className="text-[11px] text-slate-500 mb-2 border-l-2 border-amber-300 pl-2"
+              data-testid="text-last-auto-expiry-run"
+            >
+              {lastAutoExpiryLabel}
+            </div>
             <div className="space-y-1 text-[12px]">
               {liability.length === 0 ? (
                 <div className="text-slate-500">Ingen aktive kort.</div>

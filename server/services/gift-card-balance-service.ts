@@ -6,6 +6,7 @@ import { db } from "../db";
 import {
   giftCards,
   giftCardTransactions,
+  automationRuns,
   type GiftCard,
   type GiftCardTransaction,
   type GiftCardStatus,
@@ -672,7 +673,23 @@ export async function listTransactionsForCard(giftCardId: string): Promise<GiftC
 // transaksjon med amount = -currentBalance og setter saldo til 0 i
 // samme tx. Idempotent via UNIQUE-indexen på (kort, ordre, type) +
 // status-guarden i WHERE.
-export async function markExpiredGiftCards(now: Date = new Date()): Promise<number> {
+// Trigger-kilden brukes til å skille kjøringer i admin-rapporten —
+// `scheduler` er den nattlige jobben (Task #847), `liability_report`
+// er kjøring trigget av at admin åpner liability-rapporten, og
+// `manual` brukes av eventuelle ad hoc-kjøringer (test/CLI).
+export type GiftCardExpiryTrigger = "scheduler" | "liability_report" | "manual";
+
+export interface GiftCardAutoExpiryRun {
+  startedAt: Date;
+  finishedAt: Date | null;
+  expiredCount: number;
+  trigger: GiftCardExpiryTrigger;
+}
+
+export async function markExpiredGiftCards(
+  now: Date = new Date(),
+  trigger: GiftCardExpiryTrigger = "manual",
+): Promise<number> {
   await ensureTablesOnce();
   const candidates = await db
     .select({ id: giftCards.id, balanceOre: giftCards.currentBalanceOre })
@@ -684,7 +701,6 @@ export async function markExpiredGiftCards(now: Date = new Date()): Promise<numb
         sql`${giftCards.expiresAt} <= ${now}`,
       ),
     );
-  if (candidates.length === 0) return 0;
 
   let expired = 0;
   for (const c of candidates) {
@@ -719,7 +735,53 @@ export async function markExpiredGiftCards(now: Date = new Date()): Promise<numb
   if (expired > 0) {
     logger.info(TAG, `Markerte ${expired} kort som utløpt`);
   }
+  // Task #926 — logg hver kjøring (også 0-treff) som en
+  // automation_runs-rad slik at admin-UI kan vise "Sist auto-utløp"
+  // i liability-rapporten. Egen `kind = 'gift_card_expiry'` (utenfor
+  // run-history.ts sin AutomationRunKind-enum siden denne kjøringen
+  // ikke er en konfigurerbar referanse, men en singleton-jobb).
+  try {
+    await db.insert(automationRuns).values({
+      kind: "gift_card_expiry",
+      referenceId: "gift_card_expiry",
+      status: "completed",
+      startedAt: now,
+      finishedAt: new Date(),
+      details: { count: expired, trigger } as Record<string, unknown>,
+    });
+  } catch (err) {
+    logger.warn(TAG, `Kunne ikke logge gift_card_expiry-run: ${(err as Error).message}`);
+  }
   return expired;
+}
+
+// Henter siste auto-utløp-kjøring for liability-rapporten. Returnerer
+// null hvis jobben aldri har kjørt (f.eks. helt ny installasjon før
+// scheduler har fyrt første gang).
+export async function getLastGiftCardAutoExpiryRun(): Promise<GiftCardAutoExpiryRun | null> {
+  await ensureTablesOnce();
+  const [row] = await db
+    .select({
+      startedAt: automationRuns.startedAt,
+      finishedAt: automationRuns.finishedAt,
+      details: automationRuns.details,
+    })
+    .from(automationRuns)
+    .where(eq(automationRuns.kind, "gift_card_expiry"))
+    .orderBy(desc(automationRuns.startedAt))
+    .limit(1);
+  if (!row) return null;
+  const details = (row.details ?? {}) as { count?: number; trigger?: string };
+  const trigger: GiftCardExpiryTrigger =
+    details.trigger === "scheduler" || details.trigger === "liability_report"
+      ? details.trigger
+      : "manual";
+  return {
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+    expiredCount: Number(details.count ?? 0),
+    trigger,
+  };
 }
 
 export interface LiabilityRow {
@@ -758,11 +820,15 @@ export interface LiabilityReport {
   totalExpiredOre: number;
   totalRefundedOre: number;
   totalOutstandingOre: number;
+  // Task #926 — siste auto-utløp-kjøring (timestamp + antall + trigger).
+  // Brukes av admin-UI for å vise "Sist auto-utløp"-pille i rapporten.
+  lastAutoExpiryRun: GiftCardAutoExpiryRun | null;
 }
 
 export async function buildLiabilityReport(): Promise<LiabilityReport> {
   await ensureTablesOnce();
-  await markExpiredGiftCards();
+  await markExpiredGiftCards(new Date(), "liability_report");
+  const lastAutoExpiryRun = await getLastGiftCardAutoExpiryRun();
   const rows = await db
     .select({
       frontId: giftCards.issuedFrontId,
@@ -848,6 +914,7 @@ export async function buildLiabilityReport(): Promise<LiabilityReport> {
     totalExpiredOre,
     totalRefundedOre,
     totalOutstandingOre,
+    lastAutoExpiryRun,
   };
 }
 
