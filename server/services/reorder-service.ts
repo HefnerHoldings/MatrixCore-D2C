@@ -253,9 +253,12 @@ async function defaultSendInvitation(args: {
 
   // SMS — sekundær. Vi rendrer SMS-malen og sender direkte via Twilio
   // (sendDirectSms) fordi vi ikke har en orderId å idempotens-binde på
-  // ennå. Krever EKSPLISITT marketing-consent (re-bestillings-SMS er
-  // markedsføring per GDPR-tolkning, ikke transaksjonelt) — ellers
-  // hopper vi over.
+  // ennå. Task #807 — vi følger samme opt-out-semantikk som
+  // `consentBlockReason` i sms/dispatcher.ts: default-på, blokkér bare
+  // hvis kunden EKSPLISITT har slått av `transactional` eller `marketing`.
+  // Throttling håndteres allerede ved invitasjons-opprettelsen
+  // (THROTTLE_DAYS=14 i createInvitationForCandidate) så samme kunde +
+  // produkt får aldri to SMS innen 14 dager.
   try {
     const [customer] = await db
       .select({ phone: customers.phone, firstName: customers.firstName })
@@ -264,9 +267,8 @@ async function defaultSendInvitation(args: {
       .limit(1);
     if (!customer?.phone) return;
 
-    // Sjekk gjeldende marketing-consent. Vi krever positiv consent
-    // (purposes.marketing === true) for å sende — i motsetning til
-    // sms/dispatcher.ts som sender transaksjonelle med default-på.
+    // Respektér eksisterende opt-out-preferanser. `undefined`/manglende
+    // rad = lov å sende (samme regel som transaksjonelle SMS).
     const { consentLog } = await import("@shared/schema");
     const [latestConsent] = await db
       .select({ purposes: consentLog.purposes })
@@ -274,9 +276,10 @@ async function defaultSendInvitation(args: {
       .where(and(eq(consentLog.customerId, args.customerId), eq(consentLog.isCurrent, true)))
       .limit(1);
     const purposes = (latestConsent?.purposes as Record<string, boolean> | null) ?? {};
-    if (purposes.marketing !== true) {
-      logger.info(TAG, "SMS hoppet over — mangler marketing-consent", {
+    if (purposes.transactional === false || purposes.marketing === false) {
+      logger.info(TAG, "SMS hoppet over — kunden har slått av samtykke", {
         customerId: args.customerId,
+        reason: purposes.marketing === false ? "marketing_off" : "transactional_off",
       });
       return;
     }
@@ -291,7 +294,17 @@ async function defaultSendInvitation(args: {
       firstName: customer.firstName ?? "",
     });
     const { sendDirectSms } = await import("./sms/dispatcher");
-    await sendDirectSms({ to: customer.phone, body, kind: "reorder_invitation" });
+    const smsResult = await sendDirectSms({
+      to: customer.phone,
+      body,
+      kind: "reorder_invitation",
+    });
+    if (smsResult.status === "sent") {
+      logger.info(TAG, "Re-bestillings-SMS sendt", {
+        customerId: args.customerId,
+        productId: args.productId,
+      });
+    }
   } catch (err) {
     logger.warn(TAG, "SMS-utsending feilet", { error: String(err) });
   }

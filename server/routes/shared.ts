@@ -140,7 +140,6 @@ export const orderDataSchema = z.object({
   discountCode: z.string().min(1).max(50).nullish(),
   giftCardCode: z.string().min(1).max(64).nullish(),
   appliedAmountOre: z.number().int().min(0).max(1_000_000_000).nullish(),
-  giftCardAmountOre: z.number().int().min(0).max(1_000_000_000).nullish(),
   // Task #829 — valutaen kunden så i kassen (NOK/SEK/DKK/EUR/USD …).
   // Lagres som `orders.display_currency` slik at kvittering/admin kan
   // vise originalvalutaen selv om bokført `orders.currency` blir NOK.

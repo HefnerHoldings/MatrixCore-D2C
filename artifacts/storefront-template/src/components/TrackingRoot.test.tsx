@@ -167,3 +167,77 @@ describe("<TrackingRoot /> — auto page_view ved navigasjon", () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+// Task #591 — Auto-detekt admin-preview også for tracking_pixels.
+function setAdminPreviewFlag(value: boolean | undefined): void {
+  const w = window as unknown as { __MATRIXCORE__?: { adminPreview?: boolean } };
+  if (value === undefined) {
+    delete w.__MATRIXCORE__;
+    return;
+  }
+  w.__MATRIXCORE__ = { ...(w.__MATRIXCORE__ ?? {}), adminPreview: value };
+}
+
+describe("<TrackingRoot /> — auto-detekt admin-preview (Task #591)", () => {
+  beforeEach(() => {
+    trackEventMock.mockReset();
+    setAdminPreviewFlag(undefined);
+  });
+
+  afterEach(() => {
+    cleanup();
+    setAdminPreviewFlag(undefined);
+  });
+
+  it("viser banner-tracking_pixels-disabled i admin-preview når trackEvent kaster FeatureDisabledError", async () => {
+    setAdminPreviewFlag(true);
+    trackEventMock.mockRejectedValue(
+      new FeatureDisabledError("tracking_pixels", "demo-front", "Av"),
+    );
+    const { hook } = memoryLocation({ path: "/" });
+
+    const { findByTestId } = render(
+      <Router hook={hook}>
+        <TrackingRoot />
+      </Router>,
+    );
+
+    expect(
+      await findByTestId("banner-tracking_pixels-disabled"),
+    ).toBeInTheDocument();
+  });
+
+  it("rendrer ingenting i live storefront (adminPreview=false) selv når tracking er av", async () => {
+    setAdminPreviewFlag(false);
+    trackEventMock.mockRejectedValue(
+      new FeatureDisabledError("tracking_pixels", "demo-front", "Av"),
+    );
+    const { hook } = memoryLocation({ path: "/" });
+
+    const { container, queryByTestId } = render(
+      <Router hook={hook}>
+        <TrackingRoot />
+      </Router>,
+    );
+
+    await waitFor(() => expect(trackEventMock).toHaveBeenCalled());
+    expect(queryByTestId("banner-tracking_pixels-disabled")).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("rendrer ingenting i admin-preview når tracking faktisk fungerer", async () => {
+    setAdminPreviewFlag(true);
+    trackEventMock.mockResolvedValue({});
+    const { hook } = memoryLocation({ path: "/" });
+
+    const { container, queryByTestId } = render(
+      <Router hook={hook}>
+        <TrackingRoot />
+      </Router>,
+    );
+
+    await waitFor(() => expect(trackEventMock).toHaveBeenCalled());
+    expect(queryByTestId("banner-tracking_pixels-disabled")).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+});

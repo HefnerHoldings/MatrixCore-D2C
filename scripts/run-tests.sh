@@ -191,6 +191,31 @@ else
   fi
 fi
 
+# Task #800 — Stub-audit smoke for de ti tidligere stub-endepunktene
+# (`scripts/smoke-test-stub-audit.ts`). Følger samme mønster som
+# Hello-Front kontrakt-smoke: kjøres bare når `/api/health` svarer
+# (gjenbruker samme `$SMOKE_BASE` som ble booted/funnet over), ellers
+# hoppes den over slik at run-tests.sh forblir trygg å kjøre i en ren CI
+# uten kjørende server. Kjøres FØR `cleanup_smoke_server` slik at en
+# midlertidig boot-et test-server fortsatt er i live.
+if [ "${SKIP_STUB_AUDIT_SMOKE:-0}" = "1" ]; then
+  echo
+  echo "SKIP_STUB_AUDIT_SMOKE=1 — hopper over stub-audit smoke."
+elif [ -n "$SMOKE_BASE" ] && curl --silent --fail --max-time 2 "$SMOKE_BASE/api/health" >/dev/null 2>&1; then
+  echo
+  echo "Kjører stub-audit smoke mot $SMOKE_BASE..."
+  BASE_URL="$SMOKE_BASE" npx tsx "$REPO_ROOT/scripts/smoke-test-stub-audit.ts"
+  STUB_SMOKE_EXIT=$?
+  if [ "$STUB_SMOKE_EXIT" -ne 0 ]; then
+    OVERALL_EXIT=$STUB_SMOKE_EXIT
+    echo
+    echo "::: Stub-audit smoke FAILED (exit $STUB_SMOKE_EXIT)."
+  fi
+else
+  echo
+  echo "Ingen lokal server på \$SMOKE_BASE/api/health — hopper over stub-audit smoke."
+fi
+
 cleanup_smoke_server
 SMOKE_SERVER_PID=""
 

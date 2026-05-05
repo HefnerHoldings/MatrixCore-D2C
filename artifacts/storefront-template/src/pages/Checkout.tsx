@@ -10,6 +10,7 @@ import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { useAdminPreview } from "@/hooks/useAdminPreview";
 import { useBundles } from "@/hooks/useBundles";
 import { useTracking } from "@/hooks/useTracking";
 import { useI18n } from "@/lib/i18n";
@@ -58,6 +59,7 @@ export default function Checkout() {
   const { bundles: suggestedBundles } = useBundles();
   const [, setLocation] = useLocation();
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
+  const adminPreview = useAdminPreview();
   // Tracking — `track` er stabil (useCallback med [] deps i useTracking)
   // så useEffect-trigger kun ved mount, og purchase fyrer etter at
   // draft-svaret faktisk har kommet tilbake.
@@ -377,13 +379,18 @@ export default function Checkout() {
     setLocation("/kasse");
   }
 
-  if (disabled) {
+  // Task #591 — i admin-iframen avgjør vi tomt-tilstand allerede fra
+  // capabilities-svaret (uten å vente på at kunden faktisk klikker
+  // "start checkout"), så pilot-redaktører ser at kassen er av per
+  // front. Live storefront beholder dagens flyt: banneret vises først
+  // når sdk.createCheckoutDraft kaster FeatureDisabledError("checkout").
+  const checkoutDisabled =
+    disabled || (adminPreview && caps?.features.checkout === false);
+  if (checkoutDisabled) {
     return (
       <section>
         <h1>{t("checkout.title")}</h1>
-        <aside role="status" data-testid="banner-checkout-disabled" style={{ border: "1px solid #d9d9d9", background: "#f7f7f5", color: "#444", padding: "0.75rem 1rem", borderRadius: 6, margin: "0.5rem 0" }}>
-          <strong>Kassen er ikke tilgjengelig på denne butikken.</strong>
-        </aside>
+        <FeatureOffBanner feature="checkout" />
       </section>
     );
   }

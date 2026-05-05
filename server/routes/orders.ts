@@ -1274,7 +1274,7 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
           return res.status(400).json({ error: "Gavekortet er ugyldig, sperret eller utløpt" });
         }
         const orderTotalOre = ORDER_TOTAL_KR * 100;
-        const requested = parsed.data.appliedAmountOre ?? parsed.data.giftCardAmountOre ?? lookup.balanceOre;
+        const requested = parsed.data.appliedAmountOre ?? lookup.balanceOre;
         const amountToRedeem = Math.min(requested, lookup.balanceOre, orderTotalOre);
         if (amountToRedeem <= 0) {
           return res.status(400).json({ error: "Gavekort-trekk må være > 0 øre" });

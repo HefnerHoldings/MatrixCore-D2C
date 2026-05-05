@@ -19,6 +19,7 @@ import {
   markInsightShown,
   markInsightSkipped,
   markInsightActed,
+  listInsightHistory,
 } from "../services/insights-engine";
 
 const idSchema = z.string().min(8).max(64);
@@ -73,6 +74,28 @@ export function registerAiPulseRoutes(app: Express): void {
     } catch (err) {
       logger.error("ai-pulse", "GET /today failed", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke hente AI-pulsen" });
+    }
+  });
+
+  // Task #619 — Historikk: nyeste anbefalinger for fronten med valgfri
+  // status-filter. Brukes av "Historikk"-popoveren i PulseToppen 1C så
+  // admin kan se hva motoren har foreslått tidligere og hva man gjorde
+  // med det. Skoper på samme frontId som /today så listen er konsistent
+  // med dagens anbefaling.
+  app.get("/api/admin/ai-pulse/history", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const limitRaw = typeof req.query.limit === "string" ? Number(req.query.limit) : 30;
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(Math.floor(limitRaw), 100)) : 30;
+      const statusRaw = typeof req.query.status === "string" ? req.query.status : null;
+      const status = statusRaw === "acted" || statusRaw === "skipped" || statusRaw === "shown" || statusRaw === "pending"
+        ? statusRaw
+        : null;
+      const frontId = frontIdFromRequest(req);
+      const items = await listInsightHistory(frontId, { limit, status });
+      res.json({ items: items.map(serializeInsight) });
+    } catch (err) {
+      logger.error("ai-pulse", "GET /history failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
     }
   });
 

@@ -918,6 +918,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "gift_card_balance_system", // Multi-front gavekort-saldo
   "survey_ai_assistant",  // AI-assistent + sentiment-evaluator i undersøkelse-byggeren (Task #843)
   "vita_pura_satisfaction_survey_2026", // Aktiverer Vita Pura kunde-tilfredshets-undersøkelse 2026 (Task #845)
+  "invoice_verification", // Krev SMS-kode + nummer-oppslag før fakturakjøp slipper gjennom (Task #225 utvidelse)
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -978,6 +979,12 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   { key: "survey_ai_assistant", label: "Undersøkelser: AI-assistent", description: "Foreslå spørsmål, generer hele flyter og analyser sentiment i fritekst-svar via AI.", defaultEnabled: false, severity: "optional" },
   // Task #845 — Vita Pura tilfredshets-undersøkelse 2026.
   { key: "vita_pura_satisfaction_survey_2026", label: "Vita Pura tilfredshets-undersøkelse 2026", description: "Aktiverer den publiserte Vita Pura kunde-tilfredshets-undersøkelsen og 30-dagers post-purchase-trigger.", defaultEnabled: false, severity: "optional" },
+  // Krev SMS-kode + nummer-oppslag på fakturakjøp for å hindre svindel.
+  // Når på: 2-stegs checkout — kunden taster tlf, vi gjør parallell oppslag
+  // (1881/Bring/Twilio Lookup) og sender SMS-kode. Side 2 forhåndsutfylles
+  // og kunden må taste koden for å fullføre. Brukes til å stoppe ID-tyveri
+  // og falske bestillinger der noen oppgir andres navn/adresse.
+  { key: "invoice_verification", label: "Faktura-verifisering (SMS + oppslag)", description: "2-stegs faktura-checkout: SMS-kode + automatisk nummer-oppslag (navn/adresse forhåndsfylles). Anbefalt på alle fronter som tilbyr fakturakjøp.", defaultEnabled: false, severity: "recommended" },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {

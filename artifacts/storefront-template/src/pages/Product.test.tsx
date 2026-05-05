@@ -116,6 +116,49 @@ describe("<Product /> — feature_disabled-banner", () => {
       screen.queryByTestId("banner-reviews-disabled"),
     ).not.toBeInTheDocument();
   });
+
+  it("viser banner-reviews-disabled i admin-preview når caps.features.reviews=false (uten å vente på listReviews)", async () => {
+    // Task #591 — pilot-redaktører skal se banneret upfront, basert
+    // på capabilities-svaret, ikke kun etter at listReviews avvises.
+    const w = window as unknown as { __MATRIXCORE__?: { adminPreview?: boolean } };
+    w.__MATRIXCORE__ = { adminPreview: true };
+    try {
+      getProductMock.mockResolvedValue(sampleProduct);
+      // listReviews kan godt lykkes — banneret skal likevel komme
+      // fra capabilities i admin-preview.
+      listReviewsMock.mockResolvedValue({ reviews: [] });
+      getCapabilitiesMock.mockResolvedValue({
+        frontId: "f1",
+        frontSlug: "demo-front",
+        features: { reviews: false },
+      });
+
+      renderAt("/produkt/test-vare");
+
+      expect(
+        await screen.findByTestId("banner-reviews-disabled"),
+      ).toBeInTheDocument();
+    } finally {
+      delete w.__MATRIXCORE__;
+    }
+  });
+
+  it("viser ikke banneret i live storefront (adminPreview=false) selv om caps.features.reviews=false", async () => {
+    getProductMock.mockResolvedValue(sampleProduct);
+    listReviewsMock.mockResolvedValue({ reviews: [] });
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "f1",
+      frontSlug: "demo-front",
+      features: { reviews: false },
+    });
+
+    renderAt("/produkt/test-vare");
+
+    expect(await screen.findByTestId("text-reviews-empty")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("banner-reviews-disabled"),
+    ).not.toBeInTheDocument();
+  });
 });
 
 // Task #899 — produktgalleri.

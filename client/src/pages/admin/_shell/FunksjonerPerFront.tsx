@@ -548,6 +548,70 @@ export default function FunksjonerPerFront() {
   // bekrefter, og kaller PATCH per front med en update for den valgte
   // feature-key-en. Bevarer eksisterende `disabledMessage` per front
   // slik at admin-tekst ikke blir nullet ut når featuren skrus på.
+  // Task #725 — bulk-aktiver alle features denne fronten halter etter på.
+  // Speiler `rolloutMutation` over (som ruller én feature ut til mange
+  // fronter), men i motsatt retning: én front, alle manglende features.
+  // Sender ETT PATCH-kall med hele `updates`-arrayet, slik at admin får
+  // én atomisk operasjon i stedet for N parallelle requests. Bevarer
+  // eksisterende `disabledMessage`/`disabledDescription` per rad slik at
+  // admin-tekst ikke nullstilles når featuren skrus på (samme regel som
+  // task #707 sin per-front-bulk).
+  const bulkLaggingMutation = useMutation({
+    mutationFn: async ({
+      frontId,
+      laggingRows,
+    }: {
+      frontId: string;
+      laggingRows: FeatureRow[];
+    }) => {
+      const updates = laggingRows.map((r) => ({
+        key: r.key,
+        isEnabled: true,
+        disabledMessage: r.disabledMessage,
+        disabledDescription: r.disabledDescription,
+      }));
+      const res = await apiRequest("PATCH", `/api/admin/front-features/${frontId}`, {
+        updates,
+      });
+      const data = (await res.json()) as FeaturesResponse;
+      // Sjekk hvilke nøkler som faktisk er på etter PATCH-en — server-en
+      // svarer med oppdatert rad-liste, så vi kan rapportere per-feature
+      // uten å gjette.
+      const errors: string[] = [];
+      let okCount = 0;
+      for (const r of laggingRows) {
+        const after = data.rows.find((x) => x.key === r.key);
+        if (after && after.isEnabled) okCount += 1;
+        else errors.push(r.key);
+      }
+      return { okCount, errors, response: data };
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/front-features", selectedFrontId] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/front-features/events", selectedFrontId] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/front-features"] });
+    },
+  });
+
+  // Task #725 — nullstill resultat-banneret når admin bytter front, slik
+  // at "Aktiverte X features"-meldingen ikke henger igjen og forvirrer
+  // når neste front lastes.
+  useEffect(() => {
+    bulkLaggingMutation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedFrontId]);
+
+  const handleBulkActivateLagging = () => {
+    if (!selectedFrontId || laggingRows.length === 0) return;
+    const ok = window.confirm(
+      `Aktivere ${laggingRows.length} ${laggingRows.length === 1 ? "feature" : "features"} på denne fronten? ` +
+        `Dette setter per-front-flagget til «På» for hver av dem og kan reverseres ved å sette ` +
+        `bryteren tilbake til «Default» eller «Av».`,
+    );
+    if (!ok) return;
+    bulkLaggingMutation.mutate({ frontId: selectedFrontId, laggingRows });
+  };
+
   const rolloutMutation = useMutation({
     mutationFn: async ({
       key,
@@ -911,24 +975,83 @@ export default function FunksjonerPerFront() {
               er identisk med før task #722. */}
           {selectedFrontId && laggingFilterActive && rows.length > 0 && (
             <div
-              className="mb-3 flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900"
+              className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900"
               data-testid="banner-lagging-filter"
             >
-              <span>
-                Viser bare{" "}
-                <span className="font-semibold tabular-nums" data-testid="text-lagging-filter-count">
-                  {laggingRows.length}
-                </span>{" "}
-                av {rows.length} funksjoner — der denne fronten er av men minst én annen front har på.
-              </span>
-              <button
-                type="button"
-                onClick={() => setLaggingFilterActive(false)}
-                className="text-[12px] text-amber-900 underline hover:text-amber-700"
-                data-testid="button-clear-lagging-filter"
-              >
-                Vis alle
-              </button>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <span>
+                  Viser bare{" "}
+                  <span className="font-semibold tabular-nums" data-testid="text-lagging-filter-count">
+                    {laggingRows.length}
+                  </span>{" "}
+                  av {rows.length} funksjoner — der denne fronten er av men minst én annen front har på.
+                </span>
+                <div className="flex items-center gap-3">
+                  {/* Task #725 — bulk-aktiver alle features denne fronten
+                      halter etter på. Knappen vises kun når det faktisk
+                      finnes rader å aktivere; ellers ville den bare vært
+                      en disablet stub ved siden av "Vis alle". */}
+                  {laggingRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleBulkActivateLagging}
+                      disabled={bulkLaggingMutation.isPending}
+                      className="text-[12px] bg-amber-700 text-white px-3 py-1 rounded-md hover:bg-amber-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                      data-testid="button-bulk-activate-lagging"
+                    >
+                      {bulkLaggingMutation.isPending
+                        ? "Aktiverer …"
+                        : `Aktiver alle ${laggingRows.length} halter-features på denne fronten`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLaggingFilterActive(false)}
+                    className="text-[12px] text-amber-900 underline hover:text-amber-700"
+                    data-testid="button-clear-lagging-filter"
+                  >
+                    Vis alle
+                  </button>
+                </div>
+              </div>
+              {/* Task #725 — resultat-banner. Vises etter at PATCH-en er
+                  ferdig: viser hvor mange features som ble aktivert + en
+                  liste med feature-keys som feilet (typisk fordi server-en
+                  avviste dem). Holdes inne i halter-banner-en slik at
+                  resultatet er synlig nær knappen som utløste det. */}
+              {bulkLaggingMutation.isSuccess && bulkLaggingMutation.data && (
+                <div
+                  className={[
+                    "mt-2 text-[12px] rounded-md px-3 py-2 border",
+                    bulkLaggingMutation.data.errors.length === 0
+                      ? "bg-emerald-50 border-emerald-100 text-emerald-800"
+                      : "bg-amber-100 border-amber-200 text-amber-900",
+                  ].join(" ")}
+                  data-testid="text-bulk-lagging-result"
+                >
+                  <div className="font-semibold">
+                    Aktiverte {bulkLaggingMutation.data.okCount} {bulkLaggingMutation.data.okCount === 1 ? "feature" : "features"} på denne fronten.
+                  </div>
+                  {bulkLaggingMutation.data.errors.length > 0 && (
+                    <div className="mt-1">
+                      <div>Feilet for {bulkLaggingMutation.data.errors.length}:</div>
+                      <ul className="mt-0.5 list-disc list-inside font-mono text-[11px]">
+                        {bulkLaggingMutation.data.errors.map((k) => (
+                          <li key={k} data-testid={`text-bulk-lagging-error-${k}`}>{k}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+              {bulkLaggingMutation.isError && (
+                <div
+                  className="mt-2 text-[12px] rounded-md px-3 py-2 border bg-rose-50 border-rose-200 text-rose-800"
+                  data-testid="text-bulk-lagging-error"
+                >
+                  Kunne ikke aktivere features: {describeError(bulkLaggingMutation.error)}
+                </div>
+              )}
             </div>
           )}
           {selectedFrontId && laggingFilterActive && laggingRows.length === 0 && rows.length > 0 && (

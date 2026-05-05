@@ -5857,6 +5857,29 @@ export function useAiPulseToday() {
   });
 }
 
+// Task #619 — Historikk: liste over nyeste anbefalinger med status og
+// tidsstempler. Brukes av "Historikk"-popoveren i PulseToppen 1C.
+export type AiPulseHistoryStatusFilter = "all" | "acted" | "skipped" | "shown" | "pending";
+
+export interface AiPulseHistoryResponse {
+  items: AiPulseInsightRow[];
+}
+
+export function useAiPulseHistory(opts: { limit?: number; status?: AiPulseHistoryStatusFilter; enabled?: boolean } = {}) {
+  const limit = opts.limit ?? 30;
+  const status = opts.status && opts.status !== "all" ? opts.status : null;
+  const params = new URLSearchParams();
+  params.set("limit", String(limit));
+  if (status) params.set("status", status);
+  const url = `/api/admin/ai-pulse/history?${params.toString()}`;
+  return useQuery<AiPulseHistoryResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AiPulseHistoryResponse>(url),
+    enabled: opts.enabled ?? true,
+    staleTime: 60_000,
+  });
+}
+
 export function useSkipAiPulse() {
   const qc = useQueryClient();
   return useMutation<{ insight: AiPulseInsightRow }, Error, string>({

@@ -91,8 +91,11 @@ const warehouseInput = z.object({
   notes: z.string().nullish(),
   // Task #727 — Knytter lager til en spesifikk partner-front. null/undefined
   // = arves til default-fronten (bakoverkompatibelt med lager opprettet før
-  // front_id ble innført i Task #717).
-  frontId: z.string().min(1).nullish(),
+  // front_id ble innført i Task #717). Tom streng (fra UI-select med
+  // "— Default-front —"-option) normaliseres til null FØR validering, ellers
+  // ville `min(1)` gitt 400 i tilfeller der vi egentlig vil frigjøre
+  // koblingen. Task #737 dekker dette i integrasjonstesten.
+  frontId: z.preprocess((v) => (v === "" ? null : v), z.string().min(1).nullish()),
 });
 
 // Slår opp fronten for å validere at frontId faktisk peker på en eksisterende

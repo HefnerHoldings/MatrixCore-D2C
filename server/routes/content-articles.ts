@@ -254,6 +254,9 @@ Svar KUN med valid JSON, ingen annen tekst.`
         autoTrackArticleKeywords(article.id, article.searchPhrase || null, article.keywords || null)
           .catch(e => logger.error("SEOTools", "Auto-track keywords failed", { error: String(e) }));
 
+        // Task #733 — Arve frontId fra artikkelen slik at auto-genererte
+        // kampanjeutkast havner på samme front (partner-front eller
+        // default), ikke alltid default-fronten.
         import("../services/campaign-draft-service").then(({ generateCampaignDraftFromArticle }) => {
           generateCampaignDraftFromArticle({
             id: article.id,
@@ -262,6 +265,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
             excerpt: article.excerpt || null,
             content: article.content || "",
             slug: article.slug,
+            frontId: article.frontId ?? null,
           }).catch(e => logger.error("CampaignDraft", "Auto-generation failed", { error: String(e) }));
         }).catch(e => logger.error("CampaignDraft", "Import failed", { error: String(e) }));
       }
