@@ -207,7 +207,123 @@ function AdjustForm({
   );
 }
 
-function LedgerList({ rows }: { rows: LoyaltyLedgerRow[] }) {
+// Reverserings-noter starter alltid med "Reverserer #<id>: ...". Vi
+// bruker dette mønsteret både til å plukke ut hvilke rader som allerede
+// er reversert, og til å hindre at en reverserings-rad reverseres igjen.
+const REVERSAL_PREFIX_RE = /^Reverserer #([^:\s]+):/;
+
+function reversalTargetId(note: string | null): string | null {
+  if (!note) return null;
+  const m = note.match(REVERSAL_PREFIX_RE);
+  return m ? m[1] : null;
+}
+
+function ConfirmReverseModal({
+  row,
+  pending,
+  errorMessage,
+  onConfirm,
+  onCancel,
+}: {
+  row: LoyaltyLedgerRow;
+  pending: boolean;
+  errorMessage: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const reversedPoints = -row.points;
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center" data-testid="modal-confirm-reverse">
+      <div className="absolute inset-0 bg-black/40" onClick={pending ? undefined : onCancel} />
+      <div className="relative bg-white rounded-lg shadow-xl border border-slate-200 w-[420px] max-w-[92vw] p-5 space-y-4">
+        <div>
+          <div className="text-base font-semibold text-slate-900">Reverser justering?</div>
+          <div className="text-[12px] text-slate-500 mt-1">
+            Dette oppretter en ny manuell justering på{" "}
+            <span className="font-semibold tabular-nums">
+              {reversedPoints > 0 ? "+" : ""}{reversedPoints.toLocaleString("nb-NO")} poeng
+            </span>{" "}
+            som nuller ut original-raden.
+          </div>
+        </div>
+        <div className="border border-slate-200 rounded-md p-3 bg-slate-50 text-[12px] space-y-1">
+          <div className="text-slate-500 text-[10px] uppercase tracking-wider">Original-justering</div>
+          <div className="text-slate-700">{row.note ?? "—"}</div>
+          <div className="flex justify-between text-slate-500 text-[11px]">
+            <span>{formatLedgerDate(row.createdAt)}</span>
+            <span className="tabular-nums font-semibold">
+              {row.points > 0 ? "+" : ""}{row.points.toLocaleString("nb-NO")} poeng
+            </span>
+          </div>
+        </div>
+        {errorMessage && (
+          <div className="text-[12px] text-rose-600" data-testid="text-reverse-error">{errorMessage}</div>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={pending}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
+            data-testid="btn-cancel-reverse"
+          >Avbryt</button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={pending}
+            className="text-sm bg-rose-600 text-white rounded-md px-3 py-1.5 hover:bg-rose-700 disabled:opacity-50"
+            data-testid="btn-confirm-reverse"
+          >{pending ? "Reverserer…" : "Reverser justering"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LedgerList({
+  rows,
+  customerId,
+  onSaved,
+}: {
+  rows: LoyaltyLedgerRow[];
+  customerId: string | null;
+  onSaved: () => void;
+}) {
+  const { toast } = useToast();
+  const [confirmRow, setConfirmRow] = useState<LoyaltyLedgerRow | null>(null);
+
+  const reversedIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of rows) {
+      const target = reversalTargetId(r.note);
+      if (target) set.add(target);
+    }
+    return set;
+  }, [rows]);
+
+  const reverse = useMutation({
+    mutationFn: (row: LoyaltyLedgerRow) => {
+      if (!customerId) throw new Error("Mangler kunde-id");
+      const note = `Reverserer #${row.id}: ${row.note ?? ""}`.trim();
+      return adminModulesApi.loyaltyAdjustCustomer(customerId, {
+        points: -row.points,
+        note,
+      });
+    },
+    onSuccess: (_data, row) => {
+      toast({
+        title: "Justering reversert",
+        description: `${-row.points > 0 ? "+" : ""}${(-row.points).toLocaleString("nb-NO")} poeng lagt til ledger`,
+      });
+      setConfirmRow(null);
+      onSaved();
+    },
+    onError: (err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      toast({ title: "Reversering feilet", description: message, variant: "destructive" });
+    },
+  });
+
   if (rows.length === 0) {
     return (
       <div className="text-[12px] text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded-md text-center" data-testid="state-ledger-empty">
@@ -216,34 +332,72 @@ function LedgerList({ rows }: { rows: LoyaltyLedgerRow[] }) {
     );
   }
   return (
-    <ul className="divide-y divide-slate-100 border border-slate-100 rounded-md" data-testid="list-ledger">
-      {rows.map((row) => {
-        const positive = row.points > 0;
-        return (
-          <li key={row.id} className="px-3 py-2 flex items-start gap-3" data-testid={`row-ledger-${row.id}`}>
-            <span
-              className={`text-[10px] font-semibold px-2 py-0.5 rounded uppercase tracking-wider ${eventTone[row.eventKind] ?? "bg-slate-100 text-slate-600"}`}
-              data-testid={`badge-ledger-kind-${row.id}`}
-            >
-              {eventLabel[row.eventKind] ?? row.eventKind}
-            </span>
-            <div className="flex-1 min-w-0">
-              <div className="text-[12px] text-slate-700 truncate" title={row.note ?? ""}>
-                {row.note ?? "—"}
+    <>
+      <ul className="divide-y divide-slate-100 border border-slate-100 rounded-md" data-testid="list-ledger">
+        {rows.map((row) => {
+          const positive = row.points > 0;
+          const isReversal = reversalTargetId(row.note) !== null;
+          const isReversed = reversedIds.has(row.id);
+          const canReverse = row.eventKind === "manual_adjust" && !isReversal && !isReversed && !!customerId;
+          return (
+            <li key={row.id} className="px-3 py-2 flex items-start gap-3" data-testid={`row-ledger-${row.id}`}>
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded uppercase tracking-wider ${eventTone[row.eventKind] ?? "bg-slate-100 text-slate-600"}`}
+                data-testid={`badge-ledger-kind-${row.id}`}
+              >
+                {eventLabel[row.eventKind] ?? row.eventKind}
+              </span>
+              <div className="flex-1 min-w-0">
+                <div
+                  className={`text-[12px] truncate ${isReversed ? "line-through text-slate-400" : "text-slate-700"}`}
+                  title={row.note ?? ""}
+                  data-testid={`text-ledger-note-${row.id}`}
+                >
+                  {row.note ?? "—"}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-2">
+                  <span>{formatLedgerDate(row.createdAt)}</span>
+                  {isReversed && (
+                    <span
+                      className="text-[10px] font-semibold uppercase tracking-wider text-rose-600"
+                      data-testid={`badge-ledger-reversed-${row.id}`}
+                    >Reversert</span>
+                  )}
+                </div>
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">{formatLedgerDate(row.createdAt)}</div>
-            </div>
-            <div className="text-right shrink-0">
-              <div
-                className={`text-sm font-semibold tabular-nums ${positive ? "text-emerald-700" : "text-rose-700"}`}
-                data-testid={`text-ledger-points-${row.id}`}
-              >{positive ? "+" : ""}{row.points.toLocaleString("nb-NO")}</div>
-              <div className="text-[10px] text-slate-500 tabular-nums">Saldo {row.balanceAfter.toLocaleString("nb-NO")}</div>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+              <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                <div
+                  className={`text-sm font-semibold tabular-nums ${isReversed ? "line-through text-slate-400" : positive ? "text-emerald-700" : "text-rose-700"}`}
+                  data-testid={`text-ledger-points-${row.id}`}
+                >{positive ? "+" : ""}{row.points.toLocaleString("nb-NO")}</div>
+                <div className="text-[10px] text-slate-500 tabular-nums">Saldo {row.balanceAfter.toLocaleString("nb-NO")}</div>
+                {canReverse && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRow(row)}
+                    className="text-[11px] text-rose-600 font-medium hover:underline"
+                    data-testid={`btn-reverse-${row.id}`}
+                  >Reverser</button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {confirmRow && (
+        <ConfirmReverseModal
+          row={confirmRow}
+          pending={reverse.isPending}
+          errorMessage={reverse.isError ? ((reverse.error as Error)?.message ?? "Ukjent feil") : null}
+          onConfirm={() => reverse.mutate(confirmRow)}
+          onCancel={() => {
+            if (reverse.isPending) return;
+            reverse.reset();
+            setConfirmRow(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -344,7 +498,9 @@ export function MedlemDetaljDrawerOverlay({ onClose, record }: { onClose: () => 
                 Feil: {(ledgerQ.error as Error).message}
               </div>
             )}
-            {ledgerQ.isSuccess && <LedgerList rows={ledgerRows} />}
+            {ledgerQ.isSuccess && (
+              <LedgerList rows={ledgerRows} customerId={record?.id ?? null} onSaved={refetchLedger} />
+            )}
           </section>
         </div>
 
