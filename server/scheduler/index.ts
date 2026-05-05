@@ -266,7 +266,6 @@ async function runQuickTasks(): Promise<void> {
 }
 
 let lastHourlyRun = 0;
-let lastAiPulseRunDate: string | null = null;
 let lastEcbRateRefresh = 0;
 
 // Task #883 — frisker opp ECB-kurser flere ganger per dag (~hver 4. time)
@@ -291,49 +290,8 @@ async function processEcbRateRefresh(): Promise<void> {
   }
 }
 
-// Task #636 — pre-warm AI-pulse ~05:00 Europe/Oslo per aktiv front.
-// Vi sjekker hver hourly-tick om vi er i 05:xx-vinduet i Oslo og at vi
-// ikke allerede har kjørt for samme Oslo-dato. Bruker Intl for korrekt
-// DST-håndtering (UTC+1 vinter / UTC+2 sommer).
-async function runAiPulsePrewarm(): Promise<void> {
-  const oslo = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Oslo",
-    year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", hour12: false,
-  }).formatToParts(new Date());
-  const get = (t: string) => oslo.find((p) => p.type === t)?.value ?? "";
-  const osloHour = parseInt(get("hour"), 10);
-  const osloDate = `${get("year")}-${get("month")}-${get("day")}`;
-  if (osloHour !== 5) return;
-  if (lastAiPulseRunDate === osloDate) return;
-
-  try {
-    const { db } = await import("../db");
-    const { fronts } = await import("@shared/schema");
-    const { eq } = await import("drizzle-orm");
-    const { regenerateInsight } = await import("../services/insights-engine");
-    const activeFronts = await db
-      .select({ id: fronts.id, name: fronts.name })
-      .from(fronts)
-      .where(eq(fronts.isActive, true));
-
-    let ok = 0;
-    let failed = 0;
-    for (const front of activeFronts) {
-      try {
-        await regenerateInsight(front.id);
-        ok++;
-      } catch (err) {
-        failed++;
-        logger.warn("AiPulsePrewarm", `Front ${front.name} feilet`, { error: String(err) });
-      }
-    }
-    lastAiPulseRunDate = osloDate;
-    logger.info("AiPulsePrewarm", `Pre-warm 05:00 Oslo: ${ok} ok, ${failed} feil (${activeFronts.length} fronter)`);
-  } catch (err) {
-    logger.error("AiPulsePrewarm", "Pre-warm jobb feilet", { error: String(err) });
-  }
-}
+// Task #618 — pre-warm AI-pulse ~05:00 Europe/Oslo per aktiv front.
+// Selve jobben ligger i `./ai-pulse-prewarm` med egne tester.
 
 async function runHourlyTasks(): Promise<void> {
   const now = Date.now();
@@ -374,7 +332,7 @@ async function runHourlyTasks(): Promise<void> {
       processInventorySync(),
       processPayoutSync(),
       pollAllShipmentTracking(),
-      runAiPulsePrewarm(),
+      (await import("./ai-pulse-prewarm")).runAiPulsePrewarm(),
       processDailyNightReport(),
       processEcbRateRefresh(),
       processLowStockReport(),
