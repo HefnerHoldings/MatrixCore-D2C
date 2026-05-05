@@ -43,6 +43,10 @@ export const DEFAULT_ENGINE_POLICIES: Record<string, "always" | "never" | "if_wo
   withdrawal_approved: "always",
   withdrawal_rejected: "always",
   refund_receipt: "always",
+  // Task #1093 — refusjons-flyten i admin-refunds (refunds-tabellen).
+  refund_approved: "always",
+  refund_rejected: "always",
+  refund_received: "always",
   shipping_label_ready: "always",
   return_label_ready: "always",
   // Task #631 — proaktive sporings-varsler. Sendes uavhengig av engine
