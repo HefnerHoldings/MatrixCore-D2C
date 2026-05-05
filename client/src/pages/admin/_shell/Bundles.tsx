@@ -4,7 +4,7 @@
 // komponent-SKU-er definert her. Selve ekspandering skjer i
 // inventory-service.ts under decrement/restore.
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { AdminEmptyState } from "./_states";
@@ -130,10 +130,92 @@ function NyBundleSkjema({ existing, onClose, onSaved }: { existing: Bundle | nul
   );
 }
 
+interface ComponentClickRow {
+  componentSku: string;
+  quantity: number;
+  clicks: number;
+  orphan: boolean;
+}
+interface ComponentClicksResponse {
+  bundleId: string;
+  bundleSku: string;
+  windowDays: number;
+  since: string;
+  totalClicks: number;
+  components: ComponentClickRow[];
+}
+
+function KomponentKlikkPanel({ bundle }: { bundle: Bundle }) {
+  const q = useQuery<ComponentClicksResponse>({
+    queryKey: [`/api/admin/bundles/${bundle.id}/component-clicks`],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/bundles/${bundle.id}/component-clicks`, { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  if (q.isLoading) {
+    return <div className="text-xs text-slate-500 px-3 py-2" data-testid={`state-clicks-loading-${bundle.bundleSku}`}>Henter klikk…</div>;
+  }
+  if (q.error) {
+    return <div className="text-xs text-rose-700 px-3 py-2" data-testid={`state-clicks-error-${bundle.bundleSku}`}>Kunne ikke hente klikk</div>;
+  }
+  const data = q.data;
+  if (!data) return null;
+  const max = Math.max(1, ...data.components.map((c) => c.clicks));
+  return (
+    <div className="px-3 py-3 bg-slate-50 border-t border-slate-100" data-testid={`panel-clicks-${bundle.bundleSku}`}>
+      <div className="flex items-baseline justify-between mb-2">
+        <div className="text-[11px] uppercase tracking-wider text-slate-500">Komponent-klikk · siste 30 dager</div>
+        <div className="text-xs text-slate-600" data-testid={`text-clicks-total-${bundle.bundleSku}`}>
+          Totalt {data.totalClicks} klikk
+        </div>
+      </div>
+      {data.components.length === 0 ? (
+        <div className="text-xs text-slate-500" data-testid={`empty-clicks-${bundle.bundleSku}`}>Ingen komponenter eller klikk registrert.</div>
+      ) : (
+        <ul className="space-y-1.5">
+          {data.components.map((c) => {
+            const pct = Math.round((c.clicks / max) * 100);
+            return (
+              <li
+                key={c.componentSku}
+                className="grid grid-cols-[160px_1fr_60px] items-center gap-3 text-xs"
+                data-testid={`row-clicks-${bundle.bundleSku}-${c.componentSku}`}
+              >
+                <span className="font-mono truncate" title={c.componentSku}>
+                  {c.componentSku}
+                  {c.orphan && <span className="ml-1 text-amber-600">(fjernet)</span>}
+                </span>
+                <span className="h-3 bg-slate-200 relative overflow-hidden">
+                  <span
+                    className={`absolute inset-y-0 left-0 ${accent.bg}`}
+                    style={{ width: `${pct}%` }}
+                    data-testid={`bar-clicks-${bundle.bundleSku}-${c.componentSku}`}
+                  />
+                </span>
+                <span className="text-right tabular-nums text-slate-700" data-testid={`text-clicks-${bundle.bundleSku}-${c.componentSku}`}>
+                  {c.clicks}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function Bundles() {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Bundle | null>(null);
   const [showNew, setShowNew] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggleExpanded = (id: string) => setExpanded((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const bundlesQ = useQuery<{ bundles: Bundle[] }>({
     queryKey: ["/api/admin/bundles"],
@@ -197,25 +279,45 @@ export default function Bundles() {
                 </tr>
               </thead>
               <tbody>
-                {bundles.map((b) => (
-                  <tr key={b.id} className="border-b border-slate-50" data-testid={`row-bundle-${b.bundleSku}`}>
-                    <td className="py-2.5 font-mono text-xs">{b.bundleSku}</td>
-                    <td className="font-medium text-slate-800">
-                      {b.name}
-                      {b.components.length > 0 && (
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          {b.components.map((c) => `${c.componentSku} ×${c.quantity}`).join(" + ")}
-                        </div>
+                {bundles.map((b) => {
+                  const isOpen = expanded.has(b.id);
+                  return (
+                    <Fragment key={b.id}>
+                      <tr className="border-b border-slate-50" data-testid={`row-bundle-${b.bundleSku}`}>
+                        <td className="py-2.5 font-mono text-xs">{b.bundleSku}</td>
+                        <td className="font-medium text-slate-800">
+                          {b.name}
+                          {b.components.length > 0 && (
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {b.components.map((c) => `${c.componentSku} ×${c.quantity}`).join(" + ")}
+                            </div>
+                          )}
+                        </td>
+                        <td><StatusPill tone={b.status === "active" ? "ok" : "neutral"}>{b.status === "active" ? "Aktiv" : "Inaktiv"}</StatusPill></td>
+                        <td className="text-right tabular-nums">{b.components.length}</td>
+                        <td className="text-right tabular-nums">{b.priceOre != null ? `${(b.priceOre / 100).toFixed(2)} kr` : "—"}</td>
+                        <td className="text-right whitespace-nowrap">
+                          <button
+                            className="text-xs text-slate-600 hover:underline mr-3"
+                            onClick={() => toggleExpanded(b.id)}
+                            data-testid={`btn-klikk-${b.bundleSku}`}
+                            aria-expanded={isOpen}
+                          >
+                            {isOpen ? "Skjul klikk" : "Vis klikk"}
+                          </button>
+                          <button className={`text-xs ${accent.text} hover:underline`} onClick={() => { setEditing(b); setShowNew(true); }} data-testid={`btn-rediger-${b.bundleSku}`}>Rediger</button>
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr data-testid={`row-clicks-wrap-${b.bundleSku}`}>
+                          <td colSpan={6} className="p-0">
+                            <KomponentKlikkPanel bundle={b} />
+                          </td>
+                        </tr>
                       )}
-                    </td>
-                    <td><StatusPill tone={b.status === "active" ? "ok" : "neutral"}>{b.status === "active" ? "Aktiv" : "Inaktiv"}</StatusPill></td>
-                    <td className="text-right tabular-nums">{b.components.length}</td>
-                    <td className="text-right tabular-nums">{b.priceOre != null ? `${(b.priceOre / 100).toFixed(2)} kr` : "—"}</td>
-                    <td className="text-right">
-                      <button className={`text-xs ${accent.text} hover:underline`} onClick={() => { setEditing(b); setShowNew(true); }} data-testid={`btn-rediger-${b.bundleSku}`}>Rediger</button>
-                    </td>
-                  </tr>
-                ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           )}

@@ -777,6 +777,62 @@ export function registerInventoryV2Routes(app: Express) {
     }
   });
 
+  // Task #938 — klikk-fordeling per komponent for én bundle, siste 30 dager.
+  // Komponentene (også de uten klikk) returneres så UI kan rendre side-om-side.
+  app.get("/api/admin/bundles/:id/component-clicks", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const [bundle] = await db.select().from(bundles).where(eq(bundles.id, req.params.id)).limit(1);
+      if (!bundle) {
+        res.status(404).json({ error: "Bundle ikke funnet" });
+        return;
+      }
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const components = await db.select().from(bundleComponents).where(eq(bundleComponents.bundleId, bundle.id));
+      const counts = await db.execute<{ component_sku: string; clicks: string }>(sql`
+        SELECT component_sku, COUNT(*)::text AS clicks
+        FROM bundle_component_clicks
+        WHERE bundle_id = ${bundle.id} AND created_at >= ${since}
+        GROUP BY component_sku
+      `);
+      const totalRow = await db.execute<{ clicks: string }>(sql`
+        SELECT COUNT(*)::text AS clicks
+        FROM bundle_component_clicks
+        WHERE bundle_id = ${bundle.id} AND created_at >= ${since}
+      `);
+      const bySku = new Map<string, number>();
+      for (const row of counts.rows ?? []) {
+        bySku.set(row.component_sku, Number(row.clicks) || 0);
+      }
+      // Inkluder også klikk for SKU-er som ikke (lenger) er definert i bundle
+      // — vi viser dem som "ukjent komponent" så ingen data går tapt.
+      const knownSkus = new Set(components.map((c) => c.componentSku));
+      const orphanRows: { componentSku: string; quantity: number; clicks: number; orphan: boolean }[] = [];
+      for (const [sku, clicks] of bySku) {
+        if (!knownSkus.has(sku)) orphanRows.push({ componentSku: sku, quantity: 0, clicks, orphan: true });
+      }
+      res.json({
+        bundleId: bundle.id,
+        bundleSku: bundle.bundleSku,
+        windowDays: 30,
+        since: since.toISOString(),
+        totalClicks: Number(totalRow.rows?.[0]?.clicks ?? "0") || 0,
+        components: [
+          ...components.map((c) => ({
+            componentSku: c.componentSku,
+            quantity: c.quantity,
+            clicks: bySku.get(c.componentSku) ?? 0,
+            orphan: false,
+          })),
+          ...orphanRows,
+        ],
+      });
+    } catch (err) {
+      logger.error(TAG, "bundle component-clicks failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente klikk" });
+    }
+  });
+
   // -------------------------------------------------------------------------
   // Purchase orders
   // -------------------------------------------------------------------------

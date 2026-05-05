@@ -212,6 +212,22 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bulk_price_imports_status_idx ON bulk_price_imports (status)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bulk_price_imports_created_idx ON bulk_price_imports (created_at)`);
 
+      // Task #938 — bundle-komponent klikk-logg.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS bundle_component_clicks (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          bundle_id VARCHAR NOT NULL,
+          bundle_sku TEXT,
+          component_sku TEXT NOT NULL,
+          product_id VARCHAR,
+          url TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_bundle_idx ON bundle_component_clicks (bundle_id, created_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_component_idx ON bundle_component_clicks (component_sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_created_idx ON bundle_component_clicks (created_at)`);
+
       // Bulk-pris-flyten trenger en kanonisk pris-kolonne. Vi legger
       // den på product_inventory så SKU forblir den naturlige nøkkelen
       // for både lager og pris i admin-flyten. ALTER TABLE ... ADD

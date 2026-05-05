@@ -112,6 +112,7 @@ import {
   REFERRAL_TRACKING_EVENT_NAMES,
   type ReferralTrackingChannel,
   type ReferralTrackingEventName,
+  bundleComponentClicks,
 } from "@shared/schema";
 import { ensureReferralTrackingEventsTable } from "../services/referral-tracking-events-ensure";
 import {
@@ -2113,6 +2114,31 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Andre eventName-er fortsetter å bare ack-e (beacon-API-mønster):
       // tracking-pixel-relayet bruker uansett egne CAPI-paths.
       const eventName = parsed.data.eventName;
+      // Task #938 — persist bundle-komponent klikk så admin kan vise
+      // klikk-fordeling per komponent for siste 30 dager.
+      if (eventName === "product_click") {
+        try {
+          const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
+          if (payload.source === "bundle_component") {
+            const bundleId = typeof payload.bundleId === "string" ? payload.bundleId : "";
+            const componentSku = typeof payload.componentSku === "string" ? payload.componentSku : "";
+            if (bundleId && componentSku) {
+              await ensureInventoryExtTables();
+              await db.insert(bundleComponentClicks).values({
+                bundleId,
+                bundleSku: typeof payload.bundleSku === "string" ? payload.bundleSku : null,
+                componentSku,
+                productId: typeof payload.productId === "string" ? payload.productId : null,
+                url: parsed.data.url ?? null,
+              });
+            }
+          }
+        } catch (err) {
+          logger.warn("StorefrontV1", "tracking/event bundle-component persist feilet", {
+            error: String(err),
+          });
+        }
+      }
       const isReferralEvent =
         eventName === "referral_share_clicked" || eventName === "referral_link_visited";
       if (isReferralEvent) {
