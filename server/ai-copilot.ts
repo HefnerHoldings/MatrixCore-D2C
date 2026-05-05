@@ -694,6 +694,50 @@ const WHITELIST: Record<string, WhitelistEntry> = {
     },
   },
 
+  auto_assign_review: {
+    type: "auto_assign_review",
+    label: "Auto-tildel review-artikler",
+    description:
+      "System-handling: round-robin-tildeler artikler i in_review (>1t " +
+      "uten editor) til aktive editor/admin-brukere. Kjøres av scheduleren " +
+      "og logges som AI-aktivitet. Reverseres ved å fjerne editedBy igjen " +
+      "på de tildelte artiklene.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: [],
+    async execute() {
+      // Auto-handlingen utføres av `processAutoAssignReview()` i scheduleren.
+      // Forslagsraden settes direkte til status='executed' av jobben, så
+      // denne execute-funksjonen er kun et trygt no-op for rammeverket.
+      throw new Error(
+        "auto_assign_review utføres av scheduler — kan ikke kjøres manuelt fra co-piloten.",
+      );
+    },
+    async revert({ tx, revertPayload }) {
+      const assignments = Array.isArray(revertPayload.assignments)
+        ? (revertPayload.assignments as Array<{ articleId?: unknown; editorId?: unknown }>)
+        : [];
+      const articleIds = assignments
+        .map((a) => (typeof a.articleId === "string" ? a.articleId : null))
+        .filter((id): id is string => Boolean(id));
+      if (articleIds.length === 0) return { message: "Ingen tildelinger å rulle tilbake." };
+      // Re-validér: bare nullstill editedBy hvis brukeren fortsatt er den
+      // som ble auto-tildelt (forhindrer at vi overskriver senere endringer).
+      let cleared = 0;
+      for (const a of assignments) {
+        const id = typeof a.articleId === "string" ? a.articleId : null;
+        const editorId = typeof a.editorId === "string" ? a.editorId : null;
+        if (!id || !editorId) continue;
+        const res = await tx
+          .update(articles)
+          .set({ editedBy: null, updatedAt: new Date() })
+          .where(and(eq(articles.id, id), eq(articles.editedBy, editorId)))
+          .returning({ id: articles.id });
+        if (res.length > 0) cleared += 1;
+      }
+      return { message: `Fjernet auto-tildeling fra ${cleared} av ${articleIds.length} artikler.` };
+    },
+  },
+
   flag_articles_for_translation: {
     type: "flag_articles_for_translation",
     label: "Flagg mangelfulle artikler for oversettelse",

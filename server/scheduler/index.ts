@@ -169,14 +169,27 @@ async function runOrbProactiveWatcher(): Promise<void> {
 
 async function runQuickTasks(): Promise<void> {
   try {
-    const publishedCount = await storage.publishScheduledArticles();
-    if (publishedCount > 0) {
-      logger.info("Scheduler", `Published ${publishedCount} scheduled article(s)`);
+    const { recordRunSuccess, recordRunError } = await import("./run-status");
+    try {
+      const publishedCount = await storage.publishScheduledArticles();
+      if (publishedCount > 0) {
+        logger.info("Scheduler", `Published ${publishedCount} scheduled article(s)`);
+      }
+      recordRunSuccess("auto_publish", `Publiserte ${publishedCount} planlagte artikler.`);
+    } catch (e) {
+      recordRunError("auto_publish", String(e));
+      throw e;
     }
 
-    const unpublishedCount = await storage.unpublishScheduledArticles();
-    if (unpublishedCount > 0) {
-      logger.info("Scheduler", `Unpublished ${unpublishedCount} article(s)`);
+    try {
+      const unpublishedCount = await storage.unpublishScheduledArticles();
+      if (unpublishedCount > 0) {
+        logger.info("Scheduler", `Unpublished ${unpublishedCount} article(s)`);
+      }
+      recordRunSuccess("auto_unpublish", `Avpubliserte ${unpublishedCount} artikler.`);
+    } catch (e) {
+      recordRunError("auto_unpublish", String(e));
+      throw e;
     }
 
     const { processSubscriptionRenewals } = await import("./subscription-renewals");
@@ -344,6 +357,8 @@ async function runHourlyTasks(): Promise<void> {
     // som mangler faktisk e-postutsending. Begge er idempotente.
     const { processCommunicationOutboxFlush } = await import("../jobs/outbox-flush");
     const { processInvoiceRemindersFlush } = await import("../jobs/invoice-reminders");
+    // Task #1136 — auto-tildeling av review for utkast uten editor.
+    const { processAutoAssignReview } = await import("./content-auto-assign");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -357,9 +372,10 @@ async function runHourlyTasks(): Promise<void> {
       processLowStockReport(),
       processCommunicationOutboxFlush(),
       processInvoiceRemindersFlush(),
+      processAutoAssignReview(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

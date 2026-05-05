@@ -465,6 +465,98 @@ export function useContentStats() {
   return useQuery<ContentStats>({
     queryKey: ["/api/admin/content/stats"],
     queryFn: () => fetchJson<ContentStats>("/api/admin/content/stats"),
+    refetchInterval: 30_000,
+  });
+}
+
+// --- Innholds-studio co-pilot (Task #1136) ---
+export interface EditorialBrief {
+  date: string;
+  headline: string;
+  bullets: string[];
+  recommendedAction: { label: string; href: string } | null;
+  generatedAt: string;
+}
+
+export function useEditorialBrief() {
+  return useQuery<EditorialBrief>({
+    queryKey: ["/api/admin/content/editorial-brief"],
+    queryFn: () => fetchJson<EditorialBrief>("/api/admin/content/editorial-brief"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface AiActivityItem {
+  id: string;
+  type: string;
+  title: string;
+  consequenceText: string;
+  executedAt: string | null;
+  revertedAt: string | null;
+  status: string;
+  reversalToken: string | null;
+  revertable: boolean;
+  revertWindowRemainingMs: number;
+}
+
+export interface AiActivityResponse {
+  items: AiActivityItem[];
+  revertWindowMs: number;
+}
+
+export function useContentAiActivity() {
+  return useQuery<AiActivityResponse>({
+    queryKey: ["/api/admin/content/ai-activity"],
+    queryFn: () => fetchJson<AiActivityResponse>("/api/admin/content/ai-activity"),
+    refetchInterval: 60_000,
+  });
+}
+
+export interface TopicGap {
+  categoryId: string;
+  categoryName: string;
+  categorySlug: string;
+  articleCount: number;
+  views30d: number;
+  suggestedKeyword: string | null;
+}
+
+export function useContentTopicGaps() {
+  return useQuery<{ gaps: TopicGap[] }>({
+    queryKey: ["/api/admin/content/topic-gaps"],
+    queryFn: () => fetchJson<{ gaps: TopicGap[] }>("/api/admin/content/topic-gaps"),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export interface AiQueueAnomaly {
+  anomaly: boolean;
+  oldestAgeMinutes: number;
+  oldestSince: string | null;
+}
+
+export function useContentAiQueueAnomaly() {
+  return useQuery<AiQueueAnomaly>({
+    queryKey: ["/api/admin/content/ai-queue-anomaly"],
+    queryFn: () => fetchJson<AiQueueAnomaly>("/api/admin/content/ai-queue-anomaly"),
+    refetchInterval: 60_000,
+  });
+}
+
+export interface JobStatus {
+  name: string;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  lastResult: string | null;
+  lastError: string | null;
+  ageMinutes: number | null;
+}
+
+export function useContentJobStatus() {
+  return useQuery<{ jobs: JobStatus[] }>({
+    queryKey: ["/api/admin/content/job-status"],
+    queryFn: () => fetchJson<{ jobs: JobStatus[] }>("/api/admin/content/job-status"),
+    refetchInterval: 60_000,
   });
 }
 

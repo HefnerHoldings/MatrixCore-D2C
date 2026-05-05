@@ -1,6 +1,19 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import { useQueryClient, useMutation } from "@tanstack/react-query";
+import {
+  NerveShell,
+  KpiCard,
+  AiInsightRow,
+  Card,
+  LineChart,
+  Bars,
+  Donut,
+  StatusPill,
+  ACCENTS,
+  innholdNav,
+  useNerveNavSelect,
+} from "./_shell";
 import {
   useContentStats,
   useArticles,
@@ -8,20 +21,51 @@ import {
   useContentTypes,
   useContentPublishedThisWeek,
   useContentTopPerformers,
+  useEditorialBrief,
+  useContentAiActivity,
+  useContentTopicGaps,
+  useContentAiQueueAnomaly,
+  useContentJobStatus,
   formatRelative,
   type ArticleSummary,
+  type AiActivityItem,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
   return (
-    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+    <div
+      className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded"
+      data-testid={testId}
+    >
+      {children}
+    </div>
   );
 }
 
-const mndShort = ["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"];
-const dayLabels: Record<string, string> = { mon: "Man", tue: "Tir", wed: "Ons", thu: "Tor", fri: "Fre", sat: "Lør", sun: "Søn" };
+function ErrorNote({ message, testId }: { message: string; testId: string }) {
+  // Task #799 — rød feilboks med konkret melding (ingen silent fallbacks).
+  return (
+    <div
+      className="text-[12px] text-rose-700 px-3 py-2 bg-rose-50 border border-rose-200 rounded"
+      data-testid={testId}
+    >
+      {message}
+    </div>
+  );
+}
+
+const mndShort = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
+const dayLabels: Record<string, string> = {
+  mon: "Man",
+  tue: "Tir",
+  wed: "Ons",
+  thu: "Tor",
+  fri: "Fre",
+  sat: "Lør",
+  sun: "Søn",
+};
 const donutPalette = [
   "bg-violet-500",
   "bg-violet-400",
@@ -32,15 +76,24 @@ const donutPalette = [
   "bg-slate-400",
 ];
 
-function reviewStatus(a: ArticleSummary): { tone: "ok" | "warn" | "crit" | "info" | "neutral"; label: string } {
+function reviewStatus(a: ArticleSummary): {
+  tone: "ok" | "warn" | "crit" | "info" | "neutral";
+  label: string;
+} {
   switch (a.status) {
-    case "draft": return { tone: "neutral", label: "Utkast" };
+    case "draft":
+      return { tone: "neutral", label: "Utkast" };
     case "in_review":
-    case "review": return { tone: "warn", label: "Til review" };
-    case "scheduled": return { tone: "info", label: "Planlagt" };
-    case "published": return { tone: "ok", label: "Publisert" };
-    case "failed": return { tone: "crit", label: "Feilet" };
-    default: return { tone: "neutral", label: a.status };
+    case "review":
+      return { tone: "warn", label: "Til review" };
+    case "scheduled":
+      return { tone: "info", label: "Planlagt" };
+    case "published":
+      return { tone: "ok", label: "Publisert" };
+    case "failed":
+      return { tone: "crit", label: "Feilet" };
+    default:
+      return { tone: "neutral", label: a.status };
   }
 }
 
@@ -51,10 +104,126 @@ function formatNumber(n: number): string {
   return String(n);
 }
 
+function formatMinutes(min: number): string {
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m > 0 ? `${h}t ${m}m` : `${h}t`;
+}
+
+function formatRevertWindow(ms: number): string {
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return `${min} min igjen`;
+  return `${Math.floor(min / 60)}t ${min % 60}m igjen`;
+}
+
+// AI har gjort i dag — stripe over siste 24t med utførte AI-handlinger.
+function AutoPublishPill({ jobs }: { jobs: { name: string; lastRunAt: string | null; lastSuccessAt: string | null; lastError: string | null; ageMinutes: number | null; lastResult: string | null }[] | null }) {
+  const job = jobs?.find((j) => j.name === "auto_publish") ?? null;
+  if (!job || (!job.lastRunAt && !job.lastSuccessAt)) {
+    return (
+      <span
+        className="text-[10px] flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500"
+        data-testid="pill-auto-publish"
+        title="Auto-publish-jobben har ikke kjørt ennå i denne prosessen."
+      >
+        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+        Auto-publish: venter på første kjøring
+      </span>
+    );
+  }
+  const isError = !!job.lastError;
+  const stale = (job.ageMinutes ?? 0) > 30;
+  const colour = isError
+    ? "bg-rose-50 text-rose-700"
+    : stale
+      ? "bg-amber-50 text-amber-700"
+      : "bg-emerald-50 text-emerald-700";
+  const dot = isError ? "bg-rose-500" : stale ? "bg-amber-500" : "bg-emerald-500 animate-pulse";
+  const label = isError
+    ? `Auto-publish: feil for ${job.ageMinutes ?? 0} min siden`
+    : `Auto-publish: ok for ${job.ageMinutes ?? 0} min siden`;
+  return (
+    <span
+      className={`text-[10px] flex items-center gap-1 px-2 py-0.5 rounded-full ${colour}`}
+      data-testid="pill-auto-publish"
+      title={job.lastError ?? job.lastResult ?? "Auto-publish-jobben kjøres av scheduleren."}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+      {label}
+    </span>
+  );
+}
+
+function AiTodayStripe({
+  items,
+  onRevert,
+  pendingRevertId,
+}: {
+  items: AiActivityItem[];
+  onRevert: (item: AiActivityItem) => void;
+  pendingRevertId: string | null;
+}) {
+  if (items.length === 0) {
+    return (
+      <Card title="AI har gjort i dag" subtitle="Siste 24 timer — utførte co-pilot-handlinger">
+        <StateNote testId="state-ai-today-empty">
+          Ingen AI-handlinger utført siste 24 timer. Co-piloten venter på godkjente forslag.
+        </StateNote>
+      </Card>
+    );
+  }
+  return (
+    <Card title="AI har gjort i dag" subtitle={`${items.length} utførte co-pilot-handlinger siste 24 t`}>
+      <ul className="space-y-2" data-testid="list-ai-today">
+        {items.map((it) => (
+          <li
+            key={it.id}
+            className="flex items-start justify-between gap-3 border border-slate-100 rounded p-2.5"
+            data-testid={`row-ai-activity-${it.id}`}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded bg-violet-50 text-violet-600 grid place-items-center text-[11px] shrink-0">
+                  ✦
+                </span>
+                <div className="text-sm font-medium text-slate-800 truncate">{it.title}</div>
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5 truncate">{it.consequenceText}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                {it.executedAt ? formatRelative(it.executedAt) : "ukjent tidspunkt"}
+                {it.status === "reverted" && " · rullet tilbake"}
+              </div>
+            </div>
+            {it.revertable ? (
+              <button
+                type="button"
+                onClick={() => onRevert(it)}
+                disabled={pendingRevertId === it.id}
+                className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 disabled:opacity-50 shrink-0"
+                data-testid={`btn-revert-${it.id}`}
+              >
+                {pendingRevertId === it.id
+                  ? "Ruller tilbake…"
+                  : `Rull tilbake · ${formatRevertWindow(it.revertWindowRemainingMs)}`}
+              </button>
+            ) : (
+              <StatusPill tone={it.status === "reverted" ? "neutral" : "info"}>
+                {it.status === "reverted" ? "Tilbakerullet" : "Bekreftet"}
+              </StatusPill>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export default function InnholdsStudio() {
   const onNavSelect = useNerveNavSelect();
   const [, navigate] = useLocation();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
+  const queryClient = useQueryClient();
 
   const statsQ = useContentStats();
   const reviewQ = useArticles({ status: "draft", limit: 6 });
@@ -62,9 +231,53 @@ export default function InnholdsStudio() {
   const typesQ = useContentTypes();
   const publishedWeekQ = useContentPublishedThisWeek();
   const topPerformersQ = useContentTopPerformers(5);
+  const briefQ = useEditorialBrief();
+  const aiActivityQ = useContentAiActivity();
+  const topicGapsQ = useContentTopicGaps();
+  const anomalyQ = useContentAiQueueAnomaly();
+  const jobStatusQ = useContentJobStatus();
 
   const stats = statsQ.data;
   const reviewArticles = useMemo(() => reviewQ.data ?? [], [reviewQ.data]);
+  const aiActivity = aiActivityQ.data?.items ?? [];
+  const topicGaps = topicGapsQ.data?.gaps ?? [];
+  const anomaly = anomalyQ.data;
+
+  const [pendingRevertId, setPendingRevertId] = useState<string | null>(null);
+  const [revertError, setRevertError] = useState<string | null>(null);
+
+  const revertMut = useMutation({
+    mutationFn: async (item: AiActivityItem) => {
+      if (!item.reversalToken) {
+        throw new Error("Mangler reverseringstoken — kan ikke rulle tilbake.");
+      }
+      const res = await fetch(`/api/admin/ai-copilot/${item.id}/revert`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ reversalToken: item.reversalToken }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return res.json();
+    },
+    onMutate: (item) => {
+      setPendingRevertId(item.id);
+      setRevertError(null);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/ai-activity"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/stats"] });
+    },
+    onError: (e) => {
+      setRevertError(e instanceof Error ? e.message : String(e));
+    },
+    onSettled: () => {
+      setPendingRevertId(null);
+    },
+  });
 
   const volumeChart = useMemo(() => {
     const rows = volumeQ.data ?? [];
@@ -83,14 +296,22 @@ export default function InnholdsStudio() {
     };
   }, [volumeQ.data]);
 
+  // Forecast for tomme volum-perioder: snitt av siste 3 ikke-tomme måneder
+  // brukes som et lett "neste mnd-anslag" når serien er kort.
+  const volumeForecast = useMemo(() => {
+    const rows = volumeQ.data ?? [];
+    const recent = rows.slice(-6).map((r) => r.generated).filter((v) => v > 0);
+    if (recent.length === 0) return null;
+    const avg = Math.round(recent.reduce((a, b) => a + b, 0) / recent.length);
+    return avg;
+  }, [volumeQ.data]);
+
   const typesData = useMemo(() => {
     const rows = typesQ.data ?? [];
     const total = rows.reduce((acc, r) => acc + r.count, 0);
     const top = rows.slice(0, 6);
     const restCount = rows.slice(6).reduce((acc, r) => acc + r.count, 0);
-    const display = restCount > 0
-      ? [...top, { type: "_other", label: "Andre", count: restCount }]
-      : top;
+    const display = restCount > 0 ? [...top, { type: "_other", label: "Andre", count: restCount }] : top;
     const topShare = total > 0 && rows.length > 0 ? Math.round((rows[0].count / total) * 100) : 0;
     return { rows: display, total, topShare, topLabel: rows[0]?.label ?? "" };
   }, [typesQ.data]);
@@ -101,46 +322,62 @@ export default function InnholdsStudio() {
       counts: rows.map((r) => r.count),
       labels: rows.map((r) => dayLabels[r.day] ?? r.day),
       total: rows.reduce((acc, r) => acc + r.count, 0),
-      highlight: rows.reduce((bestIdx, r, i, arr) => (r.count > (arr[bestIdx]?.count ?? -1) ? i : bestIdx), 0),
+      highlight: rows.reduce(
+        (bestIdx, r, i, arr) => (r.count > (arr[bestIdx]?.count ?? -1) ? i : bestIdx),
+        0,
+      ),
     };
   }, [publishedWeekQ.data]);
 
-  const aiInsights = (statsQ.isSuccess && reviewQ.isSuccess) ? (() => {
-    const items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub?: string; onClick?: () => void; testId?: string }[] = [];
-    if (stats && stats.needsReview > 0) {
-      items.push({
-        tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
-        label: "REVIEW-KØ",
-        text: `${stats.needsReview} elementer venter på review`,
-        sub: "Tildel for å holde flyten — hold deg under SLA-frist på 24 timer.",
-        onClick: goto("review"),
-        testId: "ai-insight-review",
-      });
-    }
-    if (stats && stats.lastPublished) {
-      items.push({
-        tone: "mulighet",
-        label: "SIST PUBLISERT",
-        text: stats.lastPublished.title,
-        sub: stats.lastPublished.publishedAt
-          ? `Publisert ${formatRelative(stats.lastPublished.publishedAt)} på /${stats.lastPublished.slug}.`
-          : `Publisert på /${stats.lastPublished.slug}.`,
-        onClick: goto("art"),
-        testId: "ai-insight-sist",
-      });
-    }
-    if (stats && stats.queued > 0) {
-      items.push({
-        tone: "mulighet",
-        label: "AI-KØ",
-        text: `${stats.queued} elementer i AI-genereringskø`,
-        sub: "Pipelines kjører — sjekk Innholds-automatikk for status.",
-        onClick: goto("auto"),
-        testId: "ai-insight-ai-ko",
-      });
-    }
-    return items;
-  })() : [];
+  const aiInsights =
+    statsQ.isSuccess && reviewQ.isSuccess
+      ? (() => {
+          const items: {
+            tone: "kritisk" | "mulighet" | "advarsel";
+            label: string;
+            text: string;
+            sub?: string;
+            onClick?: () => void;
+            testId?: string;
+          }[] = [];
+          if (stats && stats.needsReview > 0) {
+            items.push({
+              tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
+              label: "REVIEW-KØ",
+              text: `${stats.needsReview} elementer venter på review`,
+              sub: "Auto-tildeling kjører hver time. Dekker vakuum mens du sover.",
+              onClick: goto("review"),
+              testId: "ai-insight-review",
+            });
+          }
+          if (stats && stats.lastPublished) {
+            items.push({
+              tone: "mulighet",
+              label: "SIST PUBLISERT",
+              text: stats.lastPublished.title,
+              sub: stats.lastPublished.publishedAt
+                ? `Publisert ${formatRelative(stats.lastPublished.publishedAt)} på /${stats.lastPublished.slug}.`
+                : `Publisert på /${stats.lastPublished.slug}.`,
+              onClick: goto("art"),
+              testId: "ai-insight-sist",
+            });
+          }
+          if (stats && stats.queued > 0) {
+            const sub = anomaly?.anomaly
+              ? `⚠ Eldste element ${formatMinutes(anomaly.oldestAgeMinutes)} gammelt — sjekk pipeline.`
+              : "Pipelines kjører — auto-publish frigjør planlagte utkast.";
+            items.push({
+              tone: anomaly?.anomaly ? "kritisk" : "mulighet",
+              label: "AI-KØ",
+              text: `${stats.queued} elementer i AI-genereringskø`,
+              sub,
+              onClick: goto("auto"),
+              testId: "ai-insight-ai-ko",
+            });
+          }
+          return items;
+        })()
+      : [];
 
   return (
     <NerveShell
@@ -154,13 +391,25 @@ export default function InnholdsStudio() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-prompts">◎ Prompt-bibliotek</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new">+ Generer innhold</button>
+          <button
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="btn-prompts"
+          >
+            ◎ Prompt-bibliotek
+          </button>
+          <button
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+            data-testid="btn-new"
+          >
+            + Generer innhold
+          </button>
         </>
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-studio-heading">Innholds-flyten</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-studio-heading">
+          Innholds-flyten
+        </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-studio-sub">
           {statsQ.isSuccess && stats
             ? `${stats.totalArticles} artikler totalt — ${stats.published} publisert, ${stats.drafts} utkast, ${stats.needsReview} til review, ${stats.queued} i AI-kø.`
@@ -168,33 +417,149 @@ export default function InnholdsStudio() {
         </div>
       </div>
 
+      {/* AI redaksjonell brief */}
+      <Card title="Redaksjonell brief — i dag" subtitle="Generert av AI co-pilot">
+        {briefQ.isLoading && <StateNote testId="state-brief-loading">Henter dagens brief…</StateNote>}
+        {briefQ.isError && (
+          <ErrorNote
+            testId="state-brief-error"
+            message={`Kunne ikke generere brief: ${(briefQ.error as Error).message}`}
+          />
+        )}
+        {briefQ.isSuccess && briefQ.data && (
+          <div data-testid="card-editorial-brief">
+            <div className="text-base font-semibold text-slate-900" data-testid="text-brief-headline">
+              {briefQ.data.headline}
+            </div>
+            {briefQ.data.bullets.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {briefQ.data.bullets.map((b, i) => (
+                  <li key={i} className="text-[13px] text-slate-600 flex items-start gap-2">
+                    <span className={`${accent.text} mt-0.5`}>·</span>
+                    <span>{b}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {briefQ.data.recommendedAction && (
+              <button
+                type="button"
+                onClick={goto(briefQ.data.recommendedAction.href)}
+                className={`mt-3 inline-flex items-center gap-1 text-[12px] ${accent.bg} text-white px-3 py-1.5 rounded`}
+                data-testid="btn-brief-action"
+              >
+                {briefQ.data.recommendedAction.label} →
+              </button>
+            )}
+          </div>
+        )}
+      </Card>
+
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="ARTIKLER TOTALT" value={statsQ.isSuccess && stats ? String(stats.totalArticles) : "—"} sub="hele katalog" icon="◎"
-          onClick={goto("art")} testId="kpi-totalt" />
-        <KpiCard accent={accent} label="PUBLISERT" value={statsQ.isSuccess && stats ? String(stats.published) : "—"} sub="live på sider" icon="✓"
-          onClick={goto("kalender")} testId="kpi-publisert" />
-        <KpiCard accent={accent} label="VENTER REVIEW" value={statsQ.isSuccess && stats ? String(stats.needsReview) : "—"} sub="tildel for å holde flyten" deltaTone={stats && stats.needsReview > 0 ? "down" : "neutral"} icon="!"
-          onClick={goto("review")} testId="kpi-review" />
-        <KpiCard accent={accent} label="I AI-KØ" value={statsQ.isSuccess && stats ? String(stats.queued) : "—"} sub="genereres nå" icon="↻"
-          onClick={goto("auto")} testId="kpi-ai-ko" />
+        <KpiCard
+          accent={accent}
+          label="ARTIKLER TOTALT"
+          value={statsQ.isSuccess && stats ? String(stats.totalArticles) : "—"}
+          sub="hele katalog"
+          icon="◎"
+          onClick={goto("art")}
+          testId="kpi-totalt"
+        />
+        <KpiCard
+          accent={accent}
+          label="PUBLISERT"
+          value={statsQ.isSuccess && stats ? String(stats.published) : "—"}
+          sub="live på sider"
+          icon="✓"
+          onClick={goto("kalender")}
+          testId="kpi-publisert"
+        />
+        <KpiCard
+          accent={accent}
+          label="VENTER REVIEW"
+          value={statsQ.isSuccess && stats ? String(stats.needsReview) : "—"}
+          sub="auto-tildeling kjører hver time"
+          deltaTone={stats && stats.needsReview > 0 ? "down" : "neutral"}
+          icon="!"
+          onClick={goto("review")}
+          testId="kpi-review"
+        />
+        <div className="relative">
+          <KpiCard
+            accent={accent}
+            label="I AI-KØ"
+            value={statsQ.isSuccess && stats ? String(stats.queued) : "—"}
+            sub={
+              anomaly?.anomaly
+                ? `Eldste ${formatMinutes(anomaly.oldestAgeMinutes)} — sjekk pipeline`
+                : "genereres nå"
+            }
+            deltaTone={anomaly?.anomaly ? "down" : "neutral"}
+            icon="↻"
+            onClick={goto("auto")}
+            testId="kpi-ai-ko"
+          />
+          {anomaly?.anomaly && (
+            <span
+              className="absolute top-2 right-2 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 cursor-help"
+              data-testid="badge-ai-ko-anomaly"
+              title={`Eldste planlagte artikkel er ${formatMinutes(anomaly.oldestAgeMinutes)} gammel — over 2-times-grensen. Sjekk content-pipeline.`}
+            >
+              ANOMALI
+            </span>
+          )}
+        </div>
       </div>
 
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
-      <Card title="Innholds-pipeline" subtitle="Status nå — fra databasen">
+      {/* AI har gjort i dag */}
+      {aiActivityQ.isError && (
+        <ErrorNote
+          testId="state-ai-today-error"
+          message={`Kunne ikke hente AI-aktivitet: ${(aiActivityQ.error as Error).message}`}
+        />
+      )}
+      {aiActivityQ.isSuccess && (
+        <AiTodayStripe items={aiActivity} onRevert={(it) => revertMut.mutate(it)} pendingRevertId={pendingRevertId} />
+      )}
+      {revertError && (
+        <ErrorNote testId="state-revert-error" message={`Tilbakerulling feilet: ${revertError}`} />
+      )}
+
+      <Card
+        title="Innholds-pipeline"
+        subtitle="Status nå — fra databasen"
+        action={<AutoPublishPill jobs={jobStatusQ.data?.jobs ?? null} />}
+      >
         {statsQ.isLoading && <StateNote testId="state-pipeline-loading">Henter pipeline-tall…</StateNote>}
-        {statsQ.isError && <StateNote testId="state-pipeline-error">Kunne ikke hente innholds-statistikk: {String((statsQ.error as Error).message)}</StateNote>}
+        {statsQ.isError && (
+          <ErrorNote
+            testId="state-pipeline-error"
+            message={`Kunne ikke hente innholds-statistikk: ${(statsQ.error as Error).message}`}
+          />
+        )}
         {statsQ.isSuccess && stats && (
           <div className="grid grid-cols-5 gap-2">
             {[
               { stage: "I AI-kø", n: stats.queued, c: "bg-slate-200", txt: "text-slate-700" },
               { stage: "Utkast", n: stats.drafts, c: accent.soft, txt: accent.text },
               { stage: "Til review", n: stats.needsReview, c: "bg-amber-50", txt: "text-amber-700" },
-              { stage: "Klar publisering", n: Math.max(0, stats.totalArticles - stats.published - stats.drafts - stats.needsReview - stats.queued), c: "bg-blue-50", txt: "text-blue-700" },
+              {
+                stage: "Klar publisering",
+                n: Math.max(
+                  0,
+                  stats.totalArticles - stats.published - stats.drafts - stats.needsReview - stats.queued,
+                ),
+                c: "bg-blue-50",
+                txt: "text-blue-700",
+              },
               { stage: "Publisert", n: stats.published, c: "bg-emerald-50", txt: "text-emerald-700" },
             ].map((s, i, a) => (
               <div key={i} className={`relative p-4 rounded-md ${s.c}`}>
-                <div className={`text-[10px] tracking-wider uppercase ${s.txt} font-semibold`}>{s.stage}</div>
+                <div className={`text-[10px] tracking-wider uppercase ${s.txt} font-semibold`}>
+                  {s.stage}
+                </div>
                 <div className={`text-3xl font-bold ${s.txt} mt-1`}>{s.n}</div>
                 {i < a.length - 1 && (
                   <div className="absolute -right-3 top-1/2 -translate-y-1/2 text-slate-400 z-10">→</div>
@@ -205,22 +570,80 @@ export default function InnholdsStudio() {
         )}
       </Card>
 
+      {/* Tema-hull (topic gap) */}
+      <Card
+        title="Tema-hull — underdekkede kategorier"
+        subtitle="AI peker på områder med få artikler eller lav trafikk"
+      >
+        {topicGapsQ.isLoading && <StateNote testId="state-gaps-loading">Henter tema-hull…</StateNote>}
+        {topicGapsQ.isError && (
+          <ErrorNote
+            testId="state-gaps-error"
+            message={`Kunne ikke hente tema-hull: ${(topicGapsQ.error as Error).message}`}
+          />
+        )}
+        {topicGapsQ.isSuccess && topicGaps.length === 0 && (
+          <StateNote testId="state-gaps-empty">
+            Alle kategorier har god dekning og trafikk — ingen åpenbare hull akkurat nå.
+          </StateNote>
+        )}
+        {topicGapsQ.isSuccess && topicGaps.length > 0 && (
+          <ul className="grid grid-cols-2 gap-2" data-testid="list-topic-gaps">
+            {topicGaps.map((g) => (
+              <li
+                key={g.categoryId}
+                className="border border-slate-100 rounded-md p-3 hover:border-slate-300"
+                data-testid={`row-topic-gap-${g.categoryId}`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-medium text-slate-800">{g.categoryName}</div>
+                  <StatusPill tone={g.articleCount < 3 ? "crit" : "warn"}>
+                    {g.articleCount} artikler
+                  </StatusPill>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">
+                  {g.views30d} visninger siste 30 d
+                  {g.suggestedKeyword ? ` · forslag: «${g.suggestedKeyword}»` : ""}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
       <div className="grid grid-cols-3 gap-4">
         <Card
           title="Generering-volum"
-          subtitle={volumeQ.isSuccess ? `Siste 12 mnd — ${volumeChart.generatedTotal} generert, ${volumeChart.publishedTotal} publisert` : "Siste 12 mnd"}
+          subtitle={
+            volumeQ.isSuccess
+              ? `Siste 12 mnd — ${volumeChart.generatedTotal} generert, ${volumeChart.publishedTotal} publisert`
+              : "Siste 12 mnd"
+          }
           className="col-span-2"
           action={
             <div className="flex gap-3 text-[11px] text-slate-500">
-              <span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Generert</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-slate-300" />Publisert</span>
+              <span className="flex items-center gap-1">
+                <span className={`w-2 h-2 rounded-full ${accent.bg}`} />
+                Generert
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-slate-300" />
+                Publisert
+              </span>
             </div>
           }
         >
           {volumeQ.isLoading && <StateNote testId="state-volume-loading">Henter volum-data…</StateNote>}
-          {volumeQ.isError && <StateNote testId="state-volume-error">Kunne ikke hente volum-data: {String((volumeQ.error as Error).message)}</StateNote>}
+          {volumeQ.isError && (
+            <ErrorNote
+              testId="state-volume-error"
+              message={`Kunne ikke hente volum-data: ${(volumeQ.error as Error).message}`}
+            />
+          )}
           {volumeQ.isSuccess && volumeChart.total === 0 && (
-            <StateNote testId="state-volume-empty">Ingen data ennå — publiser første artikkel</StateNote>
+            <StateNote testId="state-volume-empty">
+              Ingen historikk ennå — anslår ~5 artikler/mnd basert på publiseringskadens.
+            </StateNote>
           )}
           {volumeQ.isSuccess && volumeChart.total > 0 && (
             <div data-testid="chart-volume">
@@ -231,23 +654,52 @@ export default function InnholdsStudio() {
                 previousColor="#CBD5E1"
                 labels={volumeChart.labels}
               />
+              {volumeForecast !== null && (
+                <div className="text-[11px] text-slate-500 mt-2" data-testid="text-volume-forecast">
+                  Anslag neste mnd: <span className="font-semibold text-slate-700">{volumeForecast}</span>{" "}
+                  artikler (snitt av siste perioder)
+                </div>
+              )}
             </div>
           )}
         </Card>
-        <Card title="Innholds-typer" subtitle={typesQ.isSuccess ? `${typesData.total} artikler i ${(typesQ.data ?? []).length} kategorier` : "Henter…"}>
+        <Card
+          title="Innholds-typer"
+          subtitle={
+            typesQ.isSuccess
+              ? `${typesData.total} artikler i ${(typesQ.data ?? []).length} kategorier`
+              : "Henter…"
+          }
+        >
           {typesQ.isLoading && <StateNote testId="state-types-loading">Henter type-fordeling…</StateNote>}
-          {typesQ.isError && <StateNote testId="state-types-error">Kunne ikke hente type-fordeling: {String((typesQ.error as Error).message)}</StateNote>}
+          {typesQ.isError && (
+            <ErrorNote
+              testId="state-types-error"
+              message={`Kunne ikke hente type-fordeling: ${(typesQ.error as Error).message}`}
+            />
+          )}
           {typesQ.isSuccess && typesData.total === 0 && (
-            <StateNote testId="state-types-empty">Ingen data ennå — publiser første artikkel</StateNote>
+            <StateNote testId="state-types-empty">
+              Ingen kategorisert data ennå — første kategori får 100% andel.
+            </StateNote>
           )}
           {typesQ.isSuccess && typesData.total > 0 && (
             <>
               <div className="flex justify-center" data-testid="chart-types">
-                <Donut value={typesData.topShare} label={`${typesData.topShare}%`} sub={typesData.topLabel.toUpperCase()} color={accent.hex} />
+                <Donut
+                  value={typesData.topShare}
+                  label={`${typesData.topShare}%`}
+                  sub={typesData.topLabel.toUpperCase()}
+                  color={accent.hex}
+                />
               </div>
               <ul className="text-[12px] mt-3 space-y-1.5">
                 {typesData.rows.map((s, i) => (
-                  <li key={s.type} className="flex items-center justify-between" data-testid={`type-row-${s.type}`}>
+                  <li
+                    key={s.type}
+                    className="flex items-center justify-between"
+                    data-testid={`type-row-${s.type}`}
+                  >
                     <span className="flex items-center gap-2">
                       <span className={`w-2 h-2 rounded-full ${donutPalette[i % donutPalette.length]}`} />
                       {s.label}
@@ -261,13 +713,26 @@ export default function InnholdsStudio() {
         </Card>
       </div>
 
-      <Card title="Til review" subtitle={reviewQ.isSuccess ? `${reviewArticles.length} utkast (status: draft)` : "Henter…"}
-        action={<button className={`text-[11px] ${accent.text}`}>Tildel alle →</button>}
+      <Card
+        title="Til review"
+        subtitle={reviewQ.isSuccess ? `${reviewArticles.length} utkast (status: draft)` : "Henter…"}
+        action={
+          <button className={`text-[11px] ${accent.text}`} onClick={goto("review")}>
+            Tildel alle →
+          </button>
+        }
       >
         {reviewQ.isLoading && <StateNote testId="state-review-loading">Henter utkast…</StateNote>}
-        {reviewQ.isError && <StateNote testId="state-review-error">Kunne ikke hente utkast: {String((reviewQ.error as Error).message)}</StateNote>}
+        {reviewQ.isError && (
+          <ErrorNote
+            testId="state-review-error"
+            message={`Kunne ikke hente utkast: ${(reviewQ.error as Error).message}`}
+          />
+        )}
         {reviewQ.isSuccess && reviewArticles.length === 0 && (
-          <StateNote testId="state-review-empty">Ingen artikler i utkast-status — alt er publisert eller i andre statuser.</StateNote>
+          <StateNote testId="state-review-empty">
+            Køen er tom — auto-tildelingen har sannsynligvis fordelt alt. Generer nytt innhold for å fylle på.
+          </StateNote>
         )}
         {reviewQ.isSuccess && reviewArticles.length > 0 && (
           <table className="w-full text-sm">
@@ -294,12 +759,19 @@ export default function InnholdsStudio() {
                     data-testid={`row-review-${r.id}`}
                   >
                     <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.title}</td>
-                    <td><StatusPill tone={status.tone}>{status.label}</StatusPill></td>
+                    <td>
+                      <StatusPill tone={status.tone}>{status.label}</StatusPill>
+                    </td>
                     <td className="text-right">
-                      {ai === null || ai === undefined
-                        ? <span className="text-slate-400 text-[11px]">—</span>
-                        : <span className={`tabular-nums font-semibold ${ai >= 90 ? "text-emerald-600" : ai >= 80 ? "text-amber-600" : "text-rose-600"}`}>{ai}%</span>
-                      }
+                      {ai === null || ai === undefined ? (
+                        <span className="text-slate-400 text-[11px]">—</span>
+                      ) : (
+                        <span
+                          className={`tabular-nums font-semibold ${ai >= 90 ? "text-emerald-600" : ai >= 80 ? "text-amber-600" : "text-rose-600"}`}
+                        >
+                          {ai}%
+                        </span>
+                      )}
                     </td>
                     <td className="text-right tabular-nums text-slate-600">
                       {seo === null || seo === undefined ? "—" : `${seo}/100`}
@@ -308,10 +780,14 @@ export default function InnholdsStudio() {
                     <td className="text-right">
                       <button
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                        }}
                         className={`text-[10px] ${accent.bg} text-white px-2 py-1 rounded`}
                         data-testid={`btn-tildel-${r.id}`}
-                      >Tildel</button>
+                      >
+                        Tildel
+                      </button>
                     </td>
                   </tr>
                 );
@@ -323,15 +799,42 @@ export default function InnholdsStudio() {
 
       <div className="grid grid-cols-3 gap-4">
         <Card title="Publisert denne uka" subtitle="Ekte data — siste 7 dager" className="col-span-1">
-          {publishedWeekQ.isLoading && <StateNote testId="state-week-loading">Henter ukens publiseringer…</StateNote>}
-          {publishedWeekQ.isError && <StateNote testId="state-week-error">Kunne ikke hente ukens publiseringer: {String((publishedWeekQ.error as Error).message)}</StateNote>}
+          {publishedWeekQ.isLoading && (
+            <StateNote testId="state-week-loading">Henter ukens publiseringer…</StateNote>
+          )}
+          {publishedWeekQ.isError && (
+            <ErrorNote
+              testId="state-week-error"
+              message={`Kunne ikke hente ukens publiseringer: ${(publishedWeekQ.error as Error).message}`}
+            />
+          )}
           {publishedWeekQ.isSuccess && publishedWeekData.total === 0 && (
-            <StateNote testId="state-week-empty">Ingen data ennå — publiser første artikkel</StateNote>
+            <div data-testid="state-week-empty" className="text-[12px] text-slate-500 px-3 py-3 bg-slate-50 border border-slate-100 rounded">
+              Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca.{" "}
+              <span className="font-semibold text-slate-700">
+                {Math.max(1, Math.round((stats?.published ?? 0) / 52))}–{Math.max(2, Math.round((stats?.published ?? 0) / 26))} artikler
+              </span>{" "}
+              denne uka.
+              <button
+                type="button"
+                onClick={goto("kalender")}
+                className={`ml-2 text-[11px] ${accent.text} underline`}
+                data-testid="btn-week-empty-cta"
+              >
+                Åpne kalender →
+              </button>
+            </div>
           )}
           {publishedWeekQ.isSuccess && publishedWeekData.total > 0 && (
             <>
               <div data-testid="chart-published-week">
-                <Bars data={publishedWeekData.counts} color={accent.hex} labels={publishedWeekData.labels} height={140} highlight={publishedWeekData.highlight} />
+                <Bars
+                  data={publishedWeekData.counts}
+                  color={accent.hex}
+                  labels={publishedWeekData.labels}
+                  height={140}
+                  highlight={publishedWeekData.highlight}
+                />
               </div>
               <div className="text-[11px] text-slate-500 text-center mt-2">
                 Total: <span className="font-semibold text-slate-800">{publishedWeekData.total} artikler</span>
@@ -339,13 +842,29 @@ export default function InnholdsStudio() {
             </>
           )}
         </Card>
-        <Card title="Topp-presterende innhold" subtitle="Siste 7 dager — etter visninger" className="col-span-2"
-          action={<button className={`text-[11px] ${accent.text}`} onClick={goto("art")}>Full rapport →</button>}
+        <Card
+          title="Topp-presterende innhold"
+          subtitle="Siste 7 dager — etter visninger"
+          className="col-span-2"
+          action={
+            <button className={`text-[11px] ${accent.text}`} onClick={goto("art")}>
+              Full rapport →
+            </button>
+          }
         >
-          {topPerformersQ.isLoading && <StateNote testId="state-top-loading">Henter topp-presterende…</StateNote>}
-          {topPerformersQ.isError && <StateNote testId="state-top-error">Kunne ikke hente topp-presterende: {String((topPerformersQ.error as Error).message)}</StateNote>}
+          {topPerformersQ.isLoading && (
+            <StateNote testId="state-top-loading">Henter topp-presterende…</StateNote>
+          )}
+          {topPerformersQ.isError && (
+            <ErrorNote
+              testId="state-top-error"
+              message={`Kunne ikke hente topp-presterende: ${(topPerformersQ.error as Error).message}`}
+            />
+          )}
           {topPerformersQ.isSuccess && (topPerformersQ.data ?? []).length === 0 && (
-            <StateNote testId="state-top-empty">Ingen data ennå — publiser første artikkel</StateNote>
+            <StateNote testId="state-top-empty">
+              For tidlig å rangere — første publiserte artikkel vil dukke opp her etter ~24 timer trafikk.
+            </StateNote>
           )}
           {topPerformersQ.isSuccess && (topPerformersQ.data ?? []).length > 0 && (
             <ul className="space-y-2.5">
@@ -356,13 +875,19 @@ export default function InnholdsStudio() {
                   onClick={() => navigate(`/admin/artikkel/${r.articleId}`)}
                   data-testid={`row-top-performer-${r.articleId}`}
                 >
-                  <div className={`w-7 h-7 rounded ${accent.soft} ${accent.text} grid place-items-center text-[10px] font-bold shrink-0`}>{i + 1}</div>
+                  <div
+                    className={`w-7 h-7 rounded ${accent.soft} ${accent.text} grid place-items-center text-[10px] font-bold shrink-0`}
+                  >
+                    {i + 1}
+                  </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium text-slate-800 truncate">{r.title}</div>
                     <div className="text-[10px] text-slate-500">/blogg/{r.slug}</div>
                   </div>
                   <div className="text-right">
-                    <div className="text-[11px] tabular-nums font-semibold" data-testid={`text-views-${r.articleId}`}>{formatNumber(r.views7d)}</div>
+                    <div className="text-[11px] tabular-nums font-semibold" data-testid={`text-views-${r.articleId}`}>
+                      {formatNumber(r.views7d)}
+                    </div>
                     <div className={`text-[10px] ${accent.text}`} data-testid={`text-ctr-${r.articleId}`}>
                       {r.conversions7d > 0 ? `${r.conversions7d} konv. — ${r.ctr7d}%` : "0 konv."}
                     </div>

@@ -8,6 +8,7 @@ import {
   CommandItem,
   CommandSeparator,
 } from "@/components/ui/command";
+import { Sparkle } from "lucide-react";
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -185,6 +186,15 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
   const [isSearching, setIsSearching] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Task #1136 — naturlig-språk co-pilot-intent. Trigges av `>`-prefiks
+  // eller verb-match. Resultatet vises som en handlingsrad øverst.
+  const [nlIntent, setNlIntent] = useState<{
+    intent: string;
+    message: string;
+    navigateTo?: string;
+    filter?: Record<string, string>;
+  } | null>(null);
+  const nlAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -234,6 +244,60 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [query]);
+
+  // Task #1136 — NL-intent. Trigges når query starter med `>` eller matcher
+  // et content-verb (publiser/planlegg/generer/oversett/review).
+  useEffect(() => {
+    const q = query.trim();
+    const isCommand =
+      q.startsWith(">") ||
+      /^\s*(publiser|planlegg|generer|skriv|lag|oversett|review|godkjenn|tildel)\b/i.test(q) ||
+      // Spørsmåls-formuleringer (utvidet i runde 3 etter kode-review):
+      // «hvilke artikler mangler meta?», «utkast eldre enn 14 dager»,
+      // «artikler uten hovedbilde» osv. skal også fyre NL-intent.
+      /^\s*(hvilke|hvor mange|finnes|vis|list|hent|hva|hvor)\b/i.test(q) ||
+      /\b(mangler|uten)\s+(meta|bilde|hovedbilde)\b/i.test(q) ||
+      /\b(utkast|drafts?)\b.*\b(eldre|older|over)\b/i.test(q);
+    if (!isCommand || q.length < 3) {
+      setNlIntent(null);
+      return;
+    }
+    nlAbortRef.current?.abort();
+    const ac = new AbortController();
+    nlAbortRef.current = ac;
+    const cleanQ = q.replace(/^>\s*/, "");
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/admin/content/nl-command", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command: cleanQ }),
+          signal: ac.signal,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        setNlIntent({
+          intent: data.intent,
+          message: data.message,
+          navigateTo: data.navigateTo,
+          filter: data.filter,
+        });
+      } catch {
+        // Aborted eller nettverksfeil — stille fallback.
+      }
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      ac.abort();
+    };
+  }, [query]);
+
+  const handleNlIntent = useCallback(() => {
+    if (!nlIntent || !nlIntent.navigateTo) return;
+    setOpen(false);
+    onNavigate(nlIntent.navigateTo, nlIntent.filter);
+  }, [nlIntent, onNavigate]);
 
   const handleNavSelect = useCallback(
     (item: NavItem) => {
@@ -304,6 +368,24 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
         data-testid="input-global-search"
       />
       <CommandList className="max-h-[400px]">
+        {nlIntent && nlIntent.intent !== "ukjent" && (
+          <CommandGroup heading="AI co-pilot">
+            <CommandItem
+              value={`nl-${nlIntent.intent}`}
+              onSelect={handleNlIntent}
+              data-testid="search-nl-intent"
+            >
+              <Sparkle size={14} className="text-violet-500" />
+              <div className="flex flex-col flex-1 min-w-0">
+                <span className="truncate">{nlIntent.message}</span>
+                <span className="text-xs text-stone-400 truncate">
+                  Intent: {nlIntent.intent}
+                </span>
+              </div>
+              <span className="text-xs text-violet-600">↵</span>
+            </CommandItem>
+          </CommandGroup>
+        )}
         <CommandEmpty>
           {isSearching ? "Søker..." : "Ingen resultater funnet."}
         </CommandEmpty>
@@ -427,6 +509,10 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
         </span>
         <span>
           <kbd className="bg-stone-100 px-1.5 py-0.5 text-[10px] font-mono border border-stone-200">esc</kbd> lukk
+        </span>
+        <span className="ml-auto text-violet-500 flex items-center gap-1">
+          <Sparkle size={10} />
+          Tips: skriv «&gt; planlegg artikkel om …» for AI co-pilot
         </span>
       </div>
     </CommandDialog>
