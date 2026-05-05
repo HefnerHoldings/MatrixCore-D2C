@@ -235,6 +235,9 @@ interface FeatureRow {
   // Task #537 — butikk-spesifikk tekst som vises på fronten når featuren
   // er av. Null = bruk default-banner.
   disabledMessage: string | null;
+  // Task #574 — butikk-spesifikk under-tekst i av-banneret. Null =
+  // bruk default-fallback ("Butikken har slått av denne funksjonen.").
+  disabledDescription: string | null;
   // Task #723 — kritisk-/valgfri-merking fra katalog-en.
   severity?: FeatureSeverity;
 }
@@ -253,6 +256,8 @@ interface FeatureEvent {
   fromValue: EventValue;
   toValue: EventValue;
   disabledMessage: string | null;
+  // Task #574 — under-tekst-snapshot ved tidspunktet for endringen.
+  disabledDescription: string | null;
   actorId: string | null;
   actorLabel: string;
   createdAt: string;
@@ -352,16 +357,22 @@ export default function FunksjonerPerFront() {
   const [draft, setDraft] = useState<Record<string, Choice>>({});
   // Task #537 — egen draft for butikk-meldingen per feature.
   const [messageDraft, setMessageDraft] = useState<Record<string, string>>({});
+  // Task #574 — egen draft for butikk-spesifikk under-tekst per feature,
+  // parallelt med messageDraft over.
+  const [descriptionDraft, setDescriptionDraft] = useState<Record<string, string>>({});
   useEffect(() => {
     if (featuresQ.data) {
       const next: Record<string, Choice> = {};
       const nextMsg: Record<string, string> = {};
+      const nextDesc: Record<string, string> = {};
       for (const r of featuresQ.data.rows) {
         next[r.key] = rowToChoice(r);
         nextMsg[r.key] = r.disabledMessage ?? "";
+        nextDesc[r.key] = r.disabledDescription ?? "";
       }
       setDraft(next);
       setMessageDraft(nextMsg);
+      setDescriptionDraft(nextDesc);
     }
   }, [featuresQ.data]);
 
@@ -369,6 +380,7 @@ export default function FunksjonerPerFront() {
     if (!featuresQ.data) return [] as string[];
     const originalChoice = new Map(featuresQ.data.rows.map((r) => [r.key, rowToChoice(r)] as const));
     const originalMsg = new Map(featuresQ.data.rows.map((r) => [r.key, r.disabledMessage ?? ""] as const));
+    const originalDesc = new Map(featuresQ.data.rows.map((r) => [r.key, r.disabledDescription ?? ""] as const));
     const keys = new Set<string>();
     for (const [k, v] of Object.entries(draft)) {
       if (originalChoice.get(k) !== v) keys.add(k);
@@ -378,8 +390,13 @@ export default function FunksjonerPerFront() {
       // (dvs. ikke "default"); for default-rader skriver vi ikke meldingen.
       if (draft[k] !== "default" && (originalMsg.get(k) ?? "") !== v) keys.add(k);
     }
+    for (const [k, v] of Object.entries(descriptionDraft)) {
+      // Samme regel for under-teksten — den er kun aktuell når raden
+      // faktisk har en overstyring.
+      if (draft[k] !== "default" && (originalDesc.get(k) ?? "") !== v) keys.add(k);
+    }
     return Array.from(keys);
-  }, [draft, messageDraft, featuresQ.data]);
+  }, [draft, messageDraft, descriptionDraft, featuresQ.data]);
 
   const enabledCount = useMemo(() => {
     return Object.entries(draft).filter(([k, v]) => {
@@ -402,10 +419,14 @@ export default function FunksjonerPerFront() {
         // Task #537: send butikk-meldingen sammen med toggle. Når featuren
         // settes tilbake til "default" sendes ingen melding (raden slettes).
         const trimmed = (messageDraft[k] ?? "").trim();
+        const trimmedDesc = (descriptionDraft[k] ?? "").trim();
         return {
           key: k,
           isEnabled: v === "default" ? null : v === "on",
           disabledMessage: v === "default" ? null : (trimmed.length === 0 ? null : trimmed),
+          // Task #574 — send under-teksten sammen med toggle. Tom streng
+          // og default-valg nullstiller overstyringen på server-siden.
+          disabledDescription: v === "default" ? null : (trimmedDesc.length === 0 ? null : trimmedDesc),
         };
       });
       const res = await apiRequest("PATCH", `/api/admin/front-features/${selectedFrontId}`, {
@@ -540,12 +561,16 @@ export default function FunksjonerPerFront() {
       for (const b of buckets) {
         try {
           const existing = b.row?.disabledMessage ?? null;
+          // Task #574 — bevar også eksisterende under-tekst slik at admin-
+          // tekst ikke nullstilles når featuren skrus på via bulk-utrull.
+          const existingDesc = b.row?.disabledDescription ?? null;
           await apiRequest("PATCH", `/api/admin/front-features/${b.front.id}`, {
             updates: [
               {
                 key,
                 isEnabled: true,
                 disabledMessage: existing,
+                disabledDescription: existingDesc,
               },
             ],
           });
@@ -668,6 +693,14 @@ export default function FunksjonerPerFront() {
                               data-testid={`history-message-${e.id}`}
                             >
                               «{e.disabledMessage}»
+                            </div>
+                          )}
+                          {e.disabledDescription && (
+                            <div
+                              className="mt-0.5 text-[11px] text-slate-500 italic"
+                              data-testid={`history-description-${e.id}`}
+                            >
+                              «{e.disabledDescription}»
                             </div>
                           )}
                         </div>
@@ -1109,10 +1142,34 @@ export default function FunksjonerPerFront() {
                             <div className="text-[11px] text-slate-400 mt-1">
                               Vises i fronten i stedet for default-banner. Tom = bruk standardteksten.
                             </div>
+                            <div className="mt-2">
+                              <label
+                                htmlFor={`input-disabled-description-${r.key}`}
+                                className="block text-[11px] text-slate-500 uppercase tracking-wider mb-1"
+                              >
+                                Under-tekst i av-banneret (valgfri)
+                              </label>
+                              <input
+                                id={`input-disabled-description-${r.key}`}
+                                type="text"
+                                maxLength={500}
+                                value={descriptionDraft[r.key] ?? ""}
+                                onChange={(e) =>
+                                  setDescriptionDraft((m) => ({ ...m, [r.key]: e.target.value }))
+                                }
+                                placeholder="F.eks. «Vi vurderer å skru dette på senere i år.»"
+                                className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                data-testid={`input-disabled-description-${r.key}`}
+                              />
+                              <div className="text-[11px] text-slate-400 mt-1">
+                                Vises som forklaring under hovedteksten. Tom = bruk standardteksten.
+                              </div>
+                            </div>
                             <DisabledMessagePreview
                               featureKey={r.key}
                               featureLabel={r.label}
                               message={messageDraft[r.key] ?? ""}
+                              description={descriptionDraft[r.key] ?? ""}
                             />
                           </div>
                         )}
@@ -1491,19 +1548,28 @@ interface DisabledMessagePreviewProps {
   featureKey: string;
   featureLabel: string;
   message: string;
+  // Task #574 — under-tekst-draft. Tom streng = vis default-fallback.
+  description?: string;
 }
 
-function DisabledMessagePreview({ featureKey, featureLabel, message }: DisabledMessagePreviewProps) {
+function DisabledMessagePreview({ featureKey, featureLabel, message, description = "" }: DisabledMessagePreviewProps) {
   const trimmed = message.trim();
   const isUsingDefault = trimmed.length === 0;
   const title = isUsingDefault
     ? `${featureLabel} er ikke tilgjengelig på denne butikken.`
     : trimmed;
+  // Task #574 — under-tekst-fallback må holdes synkronisert med
+  // FeatureOffBanner sin default i artifacts/storefront-template.
+  const trimmedDesc = description.trim();
+  const isUsingDefaultDesc = trimmedDesc.length === 0;
+  const descriptionText = isUsingDefaultDesc
+    ? "Butikken har slått av denne funksjonen."
+    : trimmedDesc;
   return (
     <div className="mt-2" data-testid={`preview-disabled-message-${featureKey}`}>
       <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-slate-400 mb-1">
         <span>Forhåndsvisning på fronten</span>
-        {isUsingDefault && (
+        {isUsingDefault && isUsingDefaultDesc && (
           <span
             className="text-[10px] normal-case tracking-normal text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded"
             data-testid={`preview-fallback-tag-${featureKey}`}
@@ -1525,8 +1591,11 @@ function DisabledMessagePreview({ featureKey, featureLabel, message }: DisabledM
         }}
       >
         <strong data-testid={`preview-banner-title-${featureKey}`}>{title}</strong>
-        <div style={{ fontSize: "0.9em", opacity: 0.8, marginTop: "0.25rem" }}>
-          Butikken har slått av denne funksjonen.
+        <div
+          style={{ fontSize: "0.9em", opacity: 0.8, marginTop: "0.25rem" }}
+          data-testid={`preview-banner-description-${featureKey}`}
+        >
+          {descriptionText}
         </div>
       </aside>
     </div>

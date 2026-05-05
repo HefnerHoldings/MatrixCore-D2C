@@ -6,8 +6,20 @@
 // åpner ad creative-studio med varianten preselektert via `?variant=…`.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { Loader2, Sparkles, ExternalLink, Image as ImageIcon } from "lucide-react";
+import { Loader2, Sparkles, ExternalLink, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
+
+interface UncoveredVariantsResponse {
+  count: number;
+  linkTarget: string;
+  variantIds: string[];
+  sample: Array<{
+    id: string;
+    headline: string | null;
+    status: string | null;
+    campaignName: string | null;
+  }>;
+}
 
 interface DnaVariant {
   id: string;
@@ -47,6 +59,14 @@ export function GenererteAnnonserPanel() {
       ),
   });
 
+  const uncovered = useQuery<UncoveredVariantsResponse>({
+    queryKey: ["/api/creative-intelligence/uncovered-variants"],
+    queryFn: () =>
+      apiRequest<UncoveredVariantsResponse>(
+        "/api/creative-intelligence/uncovered-variants?limit=20",
+      ),
+  });
+
   const withVariant = (data ?? []).filter((d) => d.variant);
   const withoutVariant = (data ?? []).filter((d) => !d.variant);
 
@@ -61,10 +81,35 @@ export function GenererteAnnonserPanel() {
           Genererte annonser med dette DNA-et
         </h2>
       </div>
-      <p className="text-xs text-stone-500 mb-4 max-w-2xl">
+      <p className="text-xs text-stone-500 mb-3 max-w-2xl">
         Hver DNA-oppføring lagres når pipeline-en genererer en annonse-variant.
         Klikk en rad for å åpne varianten i ad creative-studio.
       </p>
+
+      {uncovered.data && uncovered.data.count > 0 && (
+        <Link
+          href={uncovered.data.linkTarget}
+          className="inline-flex items-center gap-2 mb-4 px-2.5 py-1.5 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs"
+          data-testid="link-uncovered-variants"
+        >
+          <AlertTriangle size={12} />
+          <span>
+            <span className="font-semibold" data-testid="text-uncovered-count">
+              {uncovered.data.count}
+            </span>{" "}
+            varianter mangler DNA-kobling
+          </span>
+          <ExternalLink size={11} />
+        </Link>
+      )}
+      {uncovered.data && uncovered.data.count === 0 && !uncovered.isLoading && (
+        <div
+          className="inline-flex items-center gap-2 mb-4 px-2.5 py-1.5 border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs"
+          data-testid="text-uncovered-zero"
+        >
+          ✓ Alle varianter har DNA-kobling
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-10" data-testid="loading-genererte-annonser">

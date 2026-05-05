@@ -9,8 +9,9 @@ import { db } from "../db";
 import { eq, desc, and, inArray, sql } from "drizzle-orm";
 import {
   withdrawalRequests, orders, customers, customerDocuments, fronts,
-  shipmentTrackingEvents,
+  shipmentTrackingEvents, auditLogs,
 } from "@shared/schema";
+import { users } from "@shared/schema/core";
 import { asc } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { sendOrderEmail } from "../services/email/dispatcher";
@@ -70,6 +71,27 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
           eq(shipmentTrackingEvents.subjectId, row.id),
         ))
         .orderBy(asc(shipmentTrackingEvents.occurredAt));
+      // Task #1044 — siste re-sendinger av returlapp-e-post fra audit-
+      // loggen. Vises i rad-utvidelsen så admin ser «Sendt på nytt N
+      // ganger — sist av X kl. tidspunkt» og unngår å trykke knappen
+      // i parallell med en annen admin.
+      const resendRows = await db.select({
+        id: auditLogs.id,
+        createdAt: auditLogs.createdAt,
+        adminUser: auditLogs.adminUser,
+        details: auditLogs.details,
+        userDisplayName: users.displayName,
+        userUsername: users.username,
+      })
+        .from(auditLogs)
+        .leftJoin(users, eq(users.id, auditLogs.adminUser))
+        .where(and(
+          eq(auditLogs.action, "return_label.resend"),
+          eq(auditLogs.entityType, "withdrawal_request"),
+          eq(auditLogs.entityId, row.id),
+        ))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(5);
       res.json({
         withdrawal: row,
         order,
@@ -81,6 +103,13 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
           occurredAt: ev.occurredAt,
           location: ev.location,
           description: ev.description,
+        })),
+        resendHistory: resendRows.map((r) => ({
+          id: r.id,
+          at: r.createdAt,
+          adminLabel: r.userDisplayName || r.userUsername || r.adminUser,
+          recipient: (r.details as Record<string, unknown> | null)?.recipient ?? null,
+          dispatchStatus: (r.details as Record<string, unknown> | null)?.dispatchStatus ?? null,
         })),
       });
     } catch (err: unknown) {

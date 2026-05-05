@@ -122,15 +122,17 @@ function BrandMark({ theme, size = "md" }: { theme: PortalTheme; size?: "sm" | "
 // (som tidligere så ut som en bug). Logout-knapp lar dem teste annen
 // konto uten å måtte gå via DevTools.
 function WrongTenantScreen({
-  partner,
+  email,
+  homeFront,
   currentFrontName,
   onLogout,
 }: {
-  partner: PartnerInfo;
+  email: string;
+  homeFront: PartnerInfo["homeFront"];
   currentFrontName: string;
-  onLogout: () => void;
+  onLogout?: () => void;
 }) {
-  const home = partner.homeFront;
+  const home = homeFront;
   const targetName = home?.name ?? "et annet merke";
   const targetUrl = home?.portalUrl ?? null;
 
@@ -154,7 +156,7 @@ function WrongTenantScreen({
           data-testid="text-wrong-tenant-body"
         >
           Du er logget inn på <span className="text-white">{currentFrontName} Portal</span>,
-          men kontoen din ({partner.email}) hører til {targetName}. Bytt til
+          men kontoen din ({email}) hører til {targetName}. Bytt til
           riktig portal for å se kampanjene dine.
         </p>
         {targetUrl ? (
@@ -174,14 +176,16 @@ function WrongTenantScreen({
             Vi har ikke en lenke til riktig portal — kontakt support.
           </p>
         )}
-        <button
-          onClick={onLogout}
-          className="mt-3 inline-flex items-center justify-center gap-1.5 text-xs text-stone-400 hover:text-white transition-colors"
-          data-testid="button-wrong-tenant-logout"
-        >
-          <LogOut size={14} />
-          Logg ut
-        </button>
+        {onLogout && (
+          <button
+            onClick={onLogout}
+            className="mt-3 inline-flex items-center justify-center gap-1.5 text-xs text-stone-400 hover:text-white transition-colors"
+            data-testid="button-wrong-tenant-logout"
+          >
+            <LogOut size={14} />
+            Logg ut
+          </button>
+        )}
       </div>
     </div>
   );
@@ -192,6 +196,15 @@ function LoginForm({ onSuccess }: { onSuccess: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  // Task #1042 — Når serveren oppdager at partneren tilhører en annen
+  // front (status 409 + `wrongTenant`), opprettes ingen sesjon. Vi viser
+  // i stedet samme blokkerende skjerm som etter innlogging, slik at
+  // brukeren får én klikkbar lenke til riktig portal allerede ved
+  // første forsøk.
+  const [wrongTenant, setWrongTenant] = useState<{
+    email: string;
+    homeFront: PartnerInfo["homeFront"];
+  } | null>(null);
 
   const loginMutation = useMutation({
     mutationFn: async () => {
@@ -204,18 +217,35 @@ function LoginForm({ onSuccess }: { onSuccess: () => void }) {
         // ellers, selv med Domain=).
         credentials: "include",
       });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Innlogging feilet");
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data?.wrongTenant) {
+        return { wrongTenant: true as const, email: data.email ?? email, homeFront: data.homeFront ?? null };
       }
-      return res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || "Innlogging feilet");
+      }
+      return { wrongTenant: false as const, ...data };
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      if (data && "wrongTenant" in data && data.wrongTenant) {
+        setWrongTenant({ email: data.email, homeFront: data.homeFront });
+        return;
+      }
       queryClient.invalidateQueries({ queryKey: ["partner-session"] });
       onSuccess();
     },
     onError: (err: Error) => setError(err.message),
   });
+
+  if (wrongTenant) {
+    return (
+      <WrongTenantScreen
+        email={wrongTenant.email}
+        homeFront={wrongTenant.homeFront}
+        currentFrontName={theme.frontName}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--portal-bg)] flex items-center justify-center px-4" data-testid="partner-login-page">
@@ -488,7 +518,8 @@ export default function PartnerPortal() {
   if (tenantMismatch) {
     return (
       <WrongTenantScreen
-        partner={session.partner}
+        email={session.partner.email}
+        homeFront={session.partner.homeFront}
         currentFrontName={theme.frontName}
         onLogout={async () => {
           try {

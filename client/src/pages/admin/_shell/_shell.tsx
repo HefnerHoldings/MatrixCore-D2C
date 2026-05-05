@@ -5,13 +5,18 @@ import FrontProvisioningWizard from "./FrontProvisioningWizard";
 import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
 import {
   useSidebarCounts,
-  useGlobalSearch,
+  useGlobalSearchV2,
   useBadgeCounts,
   useActionItems,
+  useAdminUserPrefs,
+  toggleFavoriteRoute,
   type SidebarHubKey,
-  type GlobalSearchCustomer,
-  type GlobalSearchOrder,
-  type GlobalSearchArticle,
+  type GlobalSearchCustomerHit,
+  type GlobalSearchOrderHit,
+  type GlobalSearchArticleHit,
+  type GlobalSearchProduct,
+  type GlobalSearchSubscription,
+  type GlobalSearchSignal,
 } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
@@ -787,7 +792,7 @@ export type PaletteItem = {
   sub?: string;
   shortcut?: string;
   hub?: HubKey;
-  kind: "page" | "action" | "customer" | "order" | "article";
+  kind: "page" | "action" | "customer" | "order" | "article" | "product" | "subscription" | "signal";
   customerId?: string;
   /**
    * Task #802 — direkte URL for dynamiske treff (kunde-/ordre-/artikkel-rader
@@ -795,12 +800,34 @@ export type PaletteItem = {
    * URL-en istedet for å bruke kind-spesifikk fallback.
    */
   href?: string;
+  /**
+   * Task #1111 — Stjernemerk-knapp i shell-paletten. Når satt brukes denne
+   * pathen som nøkkel mot `/api/admin/user-prefs/favorite` og rendrer en ★-
+   * knapp i raden. Settes på rader bygget fra brukerens favoritter / nylig
+   * besøkte ruter slik at admin kan justere lista direkte fra ⌘K.
+   */
+  favoriteKey?: string;
 };
+
+// Task #1111 — Pene labels for kjente admin-ruter slik at "/admin/marked/kamp"
+// vises som "Markedsføring → kamp" i FAVORITTER- og NYLIG BESØKT-listene.
+// Holder samme oppførsel som `KommandoPalett.tsx::labelForRoute`.
+const ROUTE_LABELS_PALETTE: Record<string, string> = {
+  "/admin": "Hjemskjerm",
+  "/admin/nettbutikk": "Nettbutikk",
+  "/admin/innhold": "Innhold & SEO",
+  "/admin/marked": "Markedsføring",
+  "/admin/koblinger": "Koblinger",
+};
+function labelForAdminRoute(path: string): string {
+  if (ROUTE_LABELS_PALETTE[path]) return ROUTE_LABELS_PALETTE[path];
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length >= 3) return `${parts[1]} → ${parts.slice(2).join(" → ")}`;
+  if (parts.length === 2) return parts[1];
+  return path;
+}
+
 const STATIC_PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
-  { group: "Nylig", items: [
-    { id: "p-butikk",  label: "Dashboard",       sub: "Nettbutikk · Hovedoversikt",         shortcut: "⌘1", hub: "nettbutikk", kind: "page" },
-    { id: "p-gen-ko",  label: "Generering-kø",   sub: "Innholds-studio · 14 i kø",          shortcut: "⌘2", hub: "innhold",    kind: "page" },
-  ]},
   { group: "Hubs", items: [
     { id: "h-mc", label: "MatrixCore",     sub: "Sentralt panel · alle hubs",         hub: "matrixcore", kind: "page" },
     { id: "h-nb", label: "Nettbutikk",     sub: "Hovedoversikt · 485k i dag",         hub: "nettbutikk", kind: "page" },
@@ -1182,7 +1209,7 @@ export function NerveShell({
 
   // Live globalt søk når paletten er åpen og brukeren har skrevet ≥2 tegn.
   // Hooken er selv enabled-gated på denne grensen, så vi unngår tomme kall.
-  const paletteSearch = useGlobalSearch(paletteOpen ? paletteDebounced : "");
+  const paletteSearch = useGlobalSearchV2(paletteOpen ? paletteDebounced : "");
   const paletteSearchHits = paletteSearch.data;
   // Klamp markert rad til 0 når søk-resultatene endrer seg slik at ↑↓
   // ikke står på en rad som ble fjernet av en nyere respons.
@@ -1190,24 +1217,24 @@ export function NerveShell({
     setPaletteIdx(0);
   }, [paletteDebounced, paletteSearchHits]);
 
-  const customerNameFor = (c: GlobalSearchCustomer): string => {
+  const customerNameFor = (c: GlobalSearchCustomerHit): string => {
     const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim();
     return name || c.email || c.phone || "Ukjent kunde";
   };
-  const orderNameFor = (o: GlobalSearchOrder): string => {
+  const orderNameFor = (o: GlobalSearchOrderHit): string => {
     const name = `${o.firstName ?? ""} ${o.lastName ?? ""}`.trim();
     return name || o.email || o.phone || "Ukjent kunde";
   };
   const fmtNok = (n: number): string => `kr ${Math.round(n).toLocaleString("nb-NO")}`;
 
-  const customerToPaletteItem = (c: GlobalSearchCustomer): PaletteItem => ({
+  const customerToPaletteItem = (c: GlobalSearchCustomerHit): PaletteItem => ({
     id: `cust-${c.id}`,
     label: customerNameFor(c),
     sub: `${c.totalOrders} ordre · ${fmtNok(c.totalRevenue || 0)}${c.rfmSegment ? ` · ${c.rfmSegment}` : ""}`,
     kind: "customer",
     customerId: c.id,
   });
-  const orderToPaletteItem = (o: GlobalSearchOrder): PaletteItem => {
+  const orderToPaletteItem = (o: GlobalSearchOrderHit): PaletteItem => {
     const ordreNr = o.wooOrderId ? `#${o.wooOrderId}` : `#${o.id.slice(0, 6)}`;
     return {
       id: `ord-${o.id}`,
@@ -1218,14 +1245,54 @@ export function NerveShell({
       href: `/admin/nettbutikk/ordre?focus=${encodeURIComponent(o.id)}`,
     };
   };
-  const articleToPaletteItem = (a: GlobalSearchArticle): PaletteItem => ({
+  const articleToPaletteItem = (a: GlobalSearchArticleHit): PaletteItem => ({
     id: `art-${a.id}`,
     label: a.title || a.slug,
-    sub: `Artikkel · ${a.status}${a.publishedAt ? " · publisert" : ""}${a.category ? ` · ${a.category}` : ""}`,
+    sub: `Artikkel · ${a.status}${a.publishedAt ? " · publisert" : ""}`,
     kind: "article",
     hub: "innhold",
     href: `/admin/artikkel/${a.id}`,
   });
+  const productToPaletteItem = (p: GlobalSearchProduct): PaletteItem => ({
+    id: `prod-${p.id}`,
+    label: p.name,
+    sub: `Produkt · ${p.slug} · ${p.status}`,
+    kind: "product",
+    hub: "nettbutikk",
+    href: `/admin/nettbutikk/prod?focus=${encodeURIComponent(p.id)}`,
+  });
+  const subscriptionToPaletteItem = (s: GlobalSearchSubscription): PaletteItem => {
+    const id = s.wooSubscriptionId ? `#${s.wooSubscriptionId}` : `#${s.id.slice(0, 6)}`;
+    return {
+      id: `sub-${s.id}`,
+      label: `Abonnement ${id}`,
+      sub: `${s.phone ?? "uten tlf"} · ${s.status}${s.recurringAmount ? ` · ${fmtNok(s.recurringAmount)}` : ""}`,
+      kind: "subscription",
+      hub: "nettbutikk",
+      href: `/admin/nettbutikk/abo?focus=${encodeURIComponent(s.id)}`,
+    };
+  };
+  const signalToPaletteItem = (s: GlobalSearchSignal): PaletteItem => ({
+    id: `sig-${s.id}`,
+    label: s.title,
+    sub: `Smart-inbox · ${s.severity} — ${s.body.slice(0, 80)}`,
+    kind: "signal",
+    hub: "nettbutikk",
+    href: `/admin/nettbutikk/smart-inboks?focus=${encodeURIComponent(s.id)}`,
+  });
+
+  // Task #1111 — Brukerens favoritter og siste besøkte ruter for tom-søk-
+  // visningen. Samme kilde (`/api/admin/user-prefs`) som fullskjerm-paletten
+  // (`KommandoPalett.tsx`) bruker, slik at ⌘K viser samme lista uansett
+  // hvor den åpnes fra.
+  const userPrefsQ = useAdminUserPrefs();
+  const userFavorites = userPrefsQ.data?.favorites ?? [];
+  const userRecentRoutes = userPrefsQ.data?.recentRoutes ?? [];
+  const toggleFavoritePath = async (path: string) => {
+    const isFav = userFavorites.includes(path);
+    await toggleFavoriteRoute(path, isFav ? "remove" : "add");
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+  };
 
   // Flat palette list — dynamiske live-treff når brukeren søker, ellers
   // de statiske side-/handlings-gruppene som "tomt søk"-visning.
@@ -1236,11 +1303,23 @@ export function NerveShell({
       const customers = paletteSearchHits?.customers ?? [];
       const orders = paletteSearchHits?.orders ?? [];
       const articles = paletteSearchHits?.articles ?? [];
+      const products = paletteSearchHits?.products ?? [];
+      const subscriptions = paletteSearchHits?.subscriptions ?? [];
+      const signals = paletteSearchHits?.signals ?? [];
       customers.slice(0, 5).forEach((c) =>
         out.push({ groupLabel: "Kunder", item: customerToPaletteItem(c) }),
       );
       orders.slice(0, 5).forEach((o) =>
         out.push({ groupLabel: "Ordrer", item: orderToPaletteItem(o) }),
+      );
+      products.slice(0, 5).forEach((p) =>
+        out.push({ groupLabel: "Produkter", item: productToPaletteItem(p) }),
+      );
+      subscriptions.slice(0, 5).forEach((s) =>
+        out.push({ groupLabel: "Abonnement", item: subscriptionToPaletteItem(s) }),
+      );
+      signals.slice(0, 5).forEach((s) =>
+        out.push({ groupLabel: "Smart-inbox", item: signalToPaletteItem(s) }),
       );
       articles.slice(0, 5).forEach((a) =>
         out.push({ groupLabel: "Artikler", item: articleToPaletteItem(a) }),
@@ -1257,7 +1336,40 @@ export function NerveShell({
       });
       return out;
     }
-    // Tomt/for kort søk → vis statiske grupper (Nylig, Hubs, Handlinger).
+    // Tomt/for kort søk → vis brukerens favoritter og nylig besøkte ruter
+    // først (Task #1111), deretter statiske Hubs og Handlinger.
+    userFavorites.forEach((path, i) => {
+      out.push({
+        groupLabel: "Favoritter",
+        item: {
+          id: `fav-${i}-${path}`,
+          label: labelForAdminRoute(path),
+          sub: path,
+          kind: "page",
+          href: path,
+          favoriteKey: path,
+        },
+      });
+    });
+    // Filtrer bort favoritter fra "nylig besøkt" så samme rute ikke
+    // dukker opp to ganger på rad i tom-søk-visningen.
+    const favSet = new Set(userFavorites);
+    userRecentRoutes
+      .filter((p) => !favSet.has(p))
+      .slice(0, 8)
+      .forEach((path, i) => {
+        out.push({
+          groupLabel: "Nylig besøkt",
+          item: {
+            id: `recent-${i}-${path}`,
+            label: labelForAdminRoute(path),
+            sub: path,
+            kind: "page",
+            href: path,
+            favoriteKey: path,
+          },
+        });
+      });
     STATIC_PALETTE_GROUPS.forEach((g) => {
       g.items.forEach((it) => {
         if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
@@ -1266,7 +1378,7 @@ export function NerveShell({
       });
     });
     return out;
-  }, [paletteDebounced, paletteQuery, paletteSearchHits]);
+  }, [paletteDebounced, paletteQuery, paletteSearchHits, userFavorites, userRecentRoutes]);
 
   // Keyboard: ⌘K toggles palette globally, Esc closes any open overlay,
   // ↑↓ navigates palette items, Enter selects, Tab is trapped inside palette.
@@ -2515,46 +2627,75 @@ export function NerveShell({
                       {showHeader && (
                         <div className="px-4 pt-3 pb-1 text-[9px] font-mono tracking-[0.25em] text-zinc-600 uppercase">{groupLabel}</div>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onPaletteSelect) onPaletteSelect(item);
-                          setPaletteOpen(false);
-                        }}
-                        onMouseEnter={() => setPaletteIdx(runningIdx)}
-                        className="w-full text-left px-3 mx-1 my-0.5 py-2 rounded-md flex items-center gap-3 transition"
+                      <div
+                        className="mx-1 my-0.5 rounded-md flex items-center transition"
                         style={{
                           background: active ? "rgba(255,255,255,0.06)" : "transparent",
                           boxShadow: active ? "inset 0 0 0 1px rgba(255,255,255,0.08)" : "none",
                         }}
-                        data-testid={`palette-item-${item.id}`}
-                        role="option"
-                        aria-selected={active}
+                        onMouseEnter={() => setPaletteIdx(runningIdx)}
                       >
-                        <span
-                          className="w-7 h-7 rounded grid place-items-center text-[12px] shrink-0 font-mono"
-                          style={{
-                            background: hubColor ? `${hubColor}1f` : "rgba(255,255,255,0.06)",
-                            color: hubColor || "#a1a1aa",
-                            boxShadow: hubColor ? `inset 0 0 0 1px ${hubColor}33` : "inset 0 0 0 1px rgba(255,255,255,0.06)",
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onPaletteSelect) onPaletteSelect(item);
+                            setPaletteOpen(false);
                           }}
-                          aria-hidden="true"
+                          className="flex-1 min-w-0 text-left px-3 py-2 flex items-center gap-3"
+                          data-testid={`palette-item-${item.id}`}
+                          role="option"
+                          aria-selected={active}
                         >
-                          {kindIcon}
-                        </span>
-                        <span className="flex-1 min-w-0">
-                          <span className="block text-[13px] text-zinc-100 truncate">{item.label}</span>
-                          {item.sub && <span className="block text-[10px] text-zinc-500 truncate font-mono">{item.sub}</span>}
-                        </span>
-                        {item.shortcut && (
-                          <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.04] rounded px-1.5 py-0.5 leading-none shrink-0" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>
-                            {item.shortcut}
-                          </kbd>
-                        )}
-                        {active && (
-                          <span className="text-[9px] font-mono text-zinc-500 shrink-0 ml-1">↵</span>
-                        )}
-                      </button>
+                          <span
+                            className="w-7 h-7 rounded grid place-items-center text-[12px] shrink-0 font-mono"
+                            style={{
+                              background: hubColor ? `${hubColor}1f` : "rgba(255,255,255,0.06)",
+                              color: hubColor || "#a1a1aa",
+                              boxShadow: hubColor ? `inset 0 0 0 1px ${hubColor}33` : "inset 0 0 0 1px rgba(255,255,255,0.06)",
+                            }}
+                            aria-hidden="true"
+                          >
+                            {kindIcon}
+                          </span>
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-[13px] text-zinc-100 truncate">{item.label}</span>
+                            {item.sub && <span className="block text-[10px] text-zinc-500 truncate font-mono">{item.sub}</span>}
+                          </span>
+                          {item.shortcut && (
+                            <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.04] rounded px-1.5 py-0.5 leading-none shrink-0" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>
+                              {item.shortcut}
+                            </kbd>
+                          )}
+                          {active && (
+                            <span className="text-[9px] font-mono text-zinc-500 shrink-0 ml-1">↵</span>
+                          )}
+                        </button>
+                        {(() => {
+                          const favKey = item.favoriteKey ?? (item.href && item.href.startsWith("/admin") ? item.href : null);
+                          if (!favKey) return null;
+                          const isFav = userFavorites.includes(favKey);
+                          return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void toggleFavoritePath(favKey);
+                              }}
+                              className={`shrink-0 mr-2 ml-1 text-[12px] leading-none px-1.5 py-1 rounded border transition ${
+                                isFav
+                                  ? "border-amber-400/60 text-amber-300 hover:text-amber-200"
+                                  : "border-white/10 text-zinc-500 hover:text-zinc-200 hover:border-white/30"
+                              }`}
+                              data-testid={`btn-palette-fav-${item.id}`}
+                              title={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
+                              aria-label={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
+                              aria-pressed={isFav}
+                            >
+                              ★
+                            </button>
+                          );
+                        })()}
+                      </div>
                     </div>
                   );
                 });
@@ -2592,12 +2733,13 @@ export function NerveShell({
 // avviker > 2σ fra rullerende 28-dagers baseline (samme ukedag). Tooltip
 // vises som <title> + en synlig hover-tooltip via en absolutt-posisjonert div.
 export function KpiCard({
-  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId, anomaly,
+  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId, anomaly, sparkline,
 }: {
   label: string; value: string; sub?: string; delta?: string; deltaTone?: "up" | "down" | "neutral"; icon?: ReactNode; accent: NerveAccent;
   onClick?: () => void;
   testId?: string;
   anomaly?: { z: number; expected: number; actual: number; sub?: string } | null;
+  sparkline?: ReactNode;
 }) {
   const toneClass = deltaTone === "up" ? "text-emerald-600" : deltaTone === "down" ? "text-rose-600" : "text-slate-500";
   const arrow = deltaTone === "up" ? "↗" : deltaTone === "down" ? "↘" : "→";
@@ -2632,6 +2774,11 @@ export function KpiCard({
       </div>
       <div className="text-2xl font-semibold text-slate-900 leading-none">{value}</div>
       {sub && <div className="text-[11px] text-slate-500 mt-1">{sub}</div>}
+      {sparkline && (
+        <div className="mt-2" data-testid={testId ? `${testId}-sparkline` : undefined}>
+          {sparkline}
+        </div>
+      )}
       {delta && (
         <div className={`text-[11px] mt-3 ${toneClass}`}>
           {arrow} <span className="font-semibold">{delta}</span>

@@ -22,6 +22,7 @@ import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice
 import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapKlarnaStatus, KlarnaAdapter } from "./klarna-adapter";
+import { mirrorPspRefund } from "./mirror-psp-refund";
 import { logger } from "../../logger";
 
 const TAG = "KlarnaWebhookHandler";
@@ -243,6 +244,12 @@ async function reconcilePayment(
     newStatus = total > 0 && refunded >= total ? "refunded" : "partially_refunded";
   }
 
+  // Task #1094: Hold delta før vi oppdaterer payments-raden, så vi vet
+  // hvor mye som ble refundert i denne hendelsen (Klarna eksponerer kun
+  // akkumulert `refunded_amount` i Order Management-responsen).
+  const previouslyRefunded = Number(payment.refundedAmount ?? 0);
+  const refundDelta = refunded - previouslyRefunded;
+
   await db.update(payments).set({
     status: newStatus,
     refundedAmount: refunded,
@@ -316,6 +323,23 @@ async function reconcilePayment(
       } catch (err: unknown) {
         logger.error(TAG, `restoreStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
       }
+    }
+
+    // Task #1094: Speil Klarna-refund inn i `refunds`-tabellen så
+    // Refusjoner-skjermen er komplett, også når refusjonen ble utløst
+    // utenfor vårt admin-flow (Klarna Merchant Portal). Klarna eksponerer
+    // bare akkumulert `refunded_amount`, så vi bruker en deterministisk
+    // nøkkel basert på ordreId + akkumulert beløp — gjør gjenkalling av
+    // samme tilstand til en no-op (idempotent).
+    if (refundDelta > 0) {
+      await mirrorPspRefund({
+        payment,
+        pspRefundReference: `klarna:${klarnaOrderId}:refunded:${refunded}`,
+        amountOre: refundDelta,
+        isFull: newStatus === "refunded",
+        reason: null,
+        provider: "klarna",
+      });
     }
   }
 }

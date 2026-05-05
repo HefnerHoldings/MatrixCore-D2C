@@ -281,6 +281,19 @@ export function registerPaymentRoutes(app: Express): void {
         // manglende/ugyldige signaturer slik at en angriper aldri kan
         // trigge state-overganger uten gyldig HMAC-signatur. Vi muterer
         // ALDRI ordre-state før `verifyWebhook` har returnert OK.
+        // Task #1077 — logg også missing-header-401 i payment_events så
+        // admin-tellerne fanger alle 401-signaturfeil, ikke bare de som
+        // når frem til verifyWebhook.
+        try {
+          await db.insert(paymentEvents).values({
+            frontId,
+            paymentMethodCode: "kustom",
+            eventType: "webhook_signature_failed",
+            rawPayload: { error: "missing kustom-signature header", status: 401 } as Record<string, unknown>,
+          });
+        } catch (logErr) {
+          logger.error(TAG, `kustom missing-signature-event-insert feilet`, { frontId, error: String(logErr) });
+        }
         res.status(401).json({ ok: false, error: "missing kustom-signature header" });
         return;
       }
@@ -309,6 +322,18 @@ export function registerPaymentRoutes(app: Express): void {
         const msg = err instanceof Error ? err.message : String(err);
         const status = err instanceof PaymentProviderError ? err.httpStatus : 401;
         logger.error(TAG, `kustom webhook signature failed`, { frontId, error: msg, status });
+        // Task #1077 — logg signaturfeil i payment_events slik at admin-
+        // panelet kan vise teller for siste 24t uten å scanne server-loggen.
+        try {
+          await db.insert(paymentEvents).values({
+            frontId,
+            paymentMethodCode: "kustom",
+            eventType: "webhook_signature_failed",
+            rawPayload: { error: msg, status } as Record<string, unknown>,
+          });
+        } catch (logErr) {
+          logger.error(TAG, `kustom signature_failed-event-insert feilet`, { frontId, error: String(logErr) });
+        }
         // Task #755 — alltid returner 401 for signaturfeil (selv om
         // verifyWebhook teknisk kan kaste 400 for "body not JSON"). En
         // angriper skal ikke klare å skille mellom "signatur OK, men

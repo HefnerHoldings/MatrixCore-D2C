@@ -27,14 +27,15 @@ function statusInfo(s: string): { label: string; tone: "ok" | "warn" | "crit" | 
 // ikke som en hardkodet konstant. Definisjoner administreres i
 // «Innhold → Blokk-bibliotek»-siden.
 
-type CanvasBlock = { id: string; navn: string; ikon: string; preview: string; aktiv?: boolean };
+type BlockKind = "hero" | "text" | "product" | "usp" | "cta";
+type CanvasBlock = { id: string; navn: string; ikon: string; preview: string; kind: BlockKind };
 
 const kanvas: CanvasBlock[] = [
-  { id: "1", navn: "Topp-banner", ikon: "◧", preview: "«Sommer 2026 — bygg din bronse uten sol»",    aktiv: true },
-  { id: "2", navn: "Vitnesbyrd",  ikon: "★", preview: "3 kunde-sitater · Anna B., Marius O., Solveig E." },
-  { id: "3", navn: "Bilde + tekst", ikon: "▤", preview: "«Slik virker Bronze Glow Drops» — produkt-shot" },
-  { id: "4", navn: "Quiz",        ikon: "◇", preview: "4 spørsmål → produkt-anbefaling" },
-  { id: "5", navn: "CTA",         ikon: "→", preview: "«Kom i gang — fri frakt over 599 kr»" },
+  { id: "1", navn: "Topp-banner",   ikon: "◧", preview: "«Sommer 2026 — bygg din bronse uten sol»",   kind: "hero" },
+  { id: "2", navn: "Vitnesbyrd",    ikon: "★", preview: "3 kunde-sitater · Anna B., Marius O., Solveig E.", kind: "text" },
+  { id: "3", navn: "Bilde + tekst", ikon: "▤", preview: "«Slik virker Bronze Glow Drops» — produkt-shot",   kind: "product" },
+  { id: "4", navn: "Quiz",          ikon: "◇", preview: "4 spørsmål → produkt-anbefaling",            kind: "usp" },
+  { id: "5", navn: "CTA",           ikon: "→", preview: "«Kom i gang — fri frakt over 599 kr»",       kind: "cta" },
 ];
 
 export default function LandingsBygger() {
@@ -52,6 +53,8 @@ export default function LandingsBygger() {
   const draftsCount = useMemo(() => all.filter((p) => p.status !== "published" && p.status !== "archived").length, [all]);
   const liveCount = useMemo(() => all.filter((p) => p.status === "published").length, [all]);
   const abPagesCount = useMemo(() => all.filter((p) => p.abVariantOf !== null).length, [all]);
+  const [selectedBlockId, setSelectedBlockId] = useState<string>(kanvas[0]!.id);
+  const selectedBlock = kanvas.find((b) => b.id === selectedBlockId) ?? kanvas[0]!;
   return (
     <NerveShell
       activeHub="innhold"
@@ -198,29 +201,32 @@ export default function LandingsBygger() {
           action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-add-block">+ LEGG TIL BLOKK</button>}
         >
           <ul className="space-y-2">
-            {kanvas.map((b, i) => (
+            {kanvas.map((b, i) => {
+              const isActive = b.id === selectedBlockId;
+              return (
               <li
                 key={b.id}
-                className={`relative rounded-md border-2 p-3 transition ${
-                  b.aktiv
+                className={`relative rounded-md border-2 p-3 transition cursor-pointer ${
+                  isActive
                     ? "border-violet-500 bg-violet-50/40 shadow-sm"
                     : "border-slate-200 bg-white hover:border-slate-300"
                 }`}
+                onClick={() => setSelectedBlockId(b.id)}
                 data-testid={`canvas-block-${i}`}
               >
                 <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded grid place-items-center text-[14px] shrink-0 ${b.aktiv ? "bg-violet-500 text-white" : "bg-slate-100 text-slate-600"}`}>
+                  <div className={`w-8 h-8 rounded grid place-items-center text-[14px] shrink-0 ${isActive ? "bg-violet-500 text-white" : "bg-slate-100 text-slate-600"}`}>
                     {b.ikon}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-slate-800">{b.navn}</span>
                       <span className="text-[10px] font-mono tracking-wider text-slate-400 uppercase">Blokk {i + 1} av {kanvas.length}</span>
-                      {b.aktiv && <span className={`text-[10px] font-mono tracking-wider ${accent.text} uppercase`}>● Aktiv</span>}
+                      {isActive && <span className={`text-[10px] font-mono tracking-wider ${accent.text} uppercase`}>● Aktiv</span>}
                     </div>
                     <div className="text-[12px] text-slate-500 truncate mt-0.5">{b.preview}</div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
                       className="w-7 h-7 rounded border border-slate-200 grid place-items-center text-slate-500 hover:bg-slate-50 disabled:opacity-30"
                       disabled={i === 0}
@@ -246,25 +252,9 @@ export default function LandingsBygger() {
                     </button>
                   </div>
                 </div>
-
-                {b.aktiv && (
-                  <div className="mt-3 pt-3 border-t border-violet-200 grid grid-cols-3 gap-3 text-[11px]">
-                    <div>
-                      <div className="text-[9px] tracking-[0.15em] uppercase font-mono text-slate-500">Bakgrunn</div>
-                      <div className="font-medium text-slate-800 mt-0.5">Bilde + gradient</div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] tracking-[0.15em] uppercase font-mono text-slate-500">CTA</div>
-                      <div className="font-medium text-slate-800 mt-0.5">«Bestill nå»</div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] tracking-[0.15em] uppercase font-mono text-slate-500">Link</div>
-                      <div className="font-mono text-slate-600 mt-0.5 truncate">/sommer-2026/bestill</div>
-                    </div>
-                  </div>
-                )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         </Card>
 
@@ -317,7 +307,7 @@ export default function LandingsBygger() {
             <MessageMatchSection />
 
 
-            <HeroSegmentEditor />
+            <BlockSegmentEditor block={selectedBlock} />
 
           </div>
         </Card>
@@ -361,35 +351,60 @@ const DEFAULT_MATCH_RULES: MatchRule[] = [
   },
 ];
 
-// Task #765 — Per-segment hero-editor i landings-byggeren.
-// Tre faner (Standard / Returnerende / Abonnent) hver med sitt eget sett
-// hero-felter (tittel, undertittel, bilde, CTA-tekst, CTA-link, BG-farge).
-// Bytter du fane skal verdiene fra forrige fane bli stående — derfor
-// holder vi alle tre variantene i én state-record og lagrer hele settet
-// til localStorage på hver edit. Server-persistens kobles til når
-// LandingsBygger-skjemaet får ekte campaign-page-IDer (kontrakten i
-// shared/contracts/storefront-v1.ts og sections-typen i marketing.ts er
-// allerede utvidet med propsBySegment / contentBySegment).
-type HeroSegmentKey = "anonymous" | "returning" | "subscriber";
-type HeroVariant = {
-  title: string;
-  subtitle: string;
-  image: string;
-  ctaLabel: string;
-  ctaHref: string;
-  bg: string;
-};
-type HeroVariants = Record<HeroSegmentKey, HeroVariant>;
+// Task #765 / #1121 — Per-segment editor for alle redigerbare blokker.
+// Tre faner (Standard / Returnerende / Abonnent). Datamodellen
+// (`CampaignPageSection.contentBySegment` + `landingPageBlock.propsBySegment`
+// i storefront-v1) støtter dette for alle blokker; her får UI samme tre
+// faner for hero, tekst, produkt, USP og CTA via en gjenbrukbar
+// <SegmentTabs>-komponent og en kind→fields-tabell. Tomme varianter
+// vises med fallback-hint og lagres ikke som overstyring i localStorage.
+type SegmentKey = "anonymous" | "returning" | "subscriber";
+const SEGMENT_KEYS: readonly SegmentKey[] = ["anonymous", "returning", "subscriber"] as const;
 
-const HERO_SEGMENT_TABS: Array<{ key: HeroSegmentKey; label: string; helper: string }> = [
+const SEGMENT_TABS: Array<{ key: SegmentKey; label: string; helper: string }> = [
   { key: "anonymous",  label: "Standard",      helper: "Vises til alle nye / utlogga besøkende. Påkrevd." },
   { key: "returning",  label: "Returnerende",  helper: "Vises til kunder som har handlet før. Faller tilbake til Standard hvis tom." },
   { key: "subscriber", label: "Abonnent",      helper: "Vises til aktive abonnenter. Faller tilbake til Standard hvis tom." },
 ];
 
-const HERO_VARIANTS_STORAGE_KEY = "landings:heroVariants:v1";
-const DEFAULT_HERO_VARIANTS: HeroVariants = {
-  anonymous: {
+type FieldType = "text" | "textarea" | "color";
+type FieldDef = { key: string; label: string; type?: FieldType; mono?: boolean; placeholder?: string };
+
+const FIELDS_BY_KIND: Record<BlockKind, FieldDef[]> = {
+  hero: [
+    { key: "title",    label: "Tittel" },
+    { key: "subtitle", label: "Undertittel" },
+    { key: "image",    label: "Bilde-URL", mono: true },
+    { key: "ctaLabel", label: "CTA-tekst" },
+    { key: "ctaHref",  label: "CTA-link", mono: true },
+    { key: "bg",       label: "Bakgrunns-farge", type: "color", mono: true, placeholder: "#F5E6C8" },
+  ],
+  text: [
+    { key: "heading", label: "Overskrift" },
+    { key: "body",    label: "Brødtekst", type: "textarea" },
+  ],
+  product: [
+    { key: "heading",  label: "Produkt-tittel" },
+    { key: "body",     label: "Beskrivelse", type: "textarea" },
+    { key: "image",    label: "Bilde-URL", mono: true },
+    { key: "ctaLabel", label: "CTA-tekst" },
+  ],
+  usp: [
+    { key: "heading", label: "Overskrift" },
+    { key: "item1",   label: "USP 1" },
+    { key: "item2",   label: "USP 2" },
+    { key: "item3",   label: "USP 3" },
+  ],
+  cta: [
+    { key: "heading",  label: "Overskrift" },
+    { key: "ctaLabel", label: "CTA-tekst" },
+    { key: "ctaHref",  label: "CTA-link", mono: true },
+    { key: "bg",       label: "Bakgrunns-farge", type: "color", mono: true, placeholder: "#1F2937" },
+  ],
+};
+
+const DEFAULT_ANONYMOUS_BY_BLOCK_ID: Record<string, Record<string, string>> = {
+  "1": {
     title: "Sommer 2026 — bygg din bronse uten sol",
     subtitle: "Bronze Glow Drops + Self-Tan Mousse — testet av Solveig E.",
     image: "https://cdn.eksempel.no/lp/sommer26/hero.jpg",
@@ -397,166 +412,207 @@ const DEFAULT_HERO_VARIANTS: HeroVariants = {
     ctaHref: "/sommer-2026/bestill",
     bg: "#F5E6C8",
   },
-  returning: {
-    title: "",
-    subtitle: "",
-    image: "",
-    ctaLabel: "",
-    ctaHref: "",
-    bg: "",
+  "2": {
+    heading: "«Endelig en selvbruning som ikke streker»",
+    body: "Tre kunder forteller hvordan Bronze Glow ble en del av kveldsrutinen.",
   },
-  subscriber: {
-    title: "",
-    subtitle: "",
-    image: "",
-    ctaLabel: "",
-    ctaHref: "",
-    bg: "",
+  "3": {
+    heading: "Slik virker Bronze Glow Drops",
+    body: "4 dråper i din vanlige fuktighetskrem — utvikler farge over 3–6 timer.",
+    image: "https://cdn.eksempel.no/lp/sommer26/product.jpg",
+    ctaLabel: "Se produktet",
+  },
+  "4": {
+    heading: "Hvilken bronse passer deg?",
+    item1: "4 spørsmål · 30 sekunder",
+    item2: "Personlig produkt-anbefaling",
+    item3: "10 % rabatt etter quizen",
+  },
+  "5": {
+    heading: "Klar for sommerens bronse?",
+    ctaLabel: "Kom i gang — fri frakt over 599 kr",
+    ctaHref: "/sommer-2026/bestill",
+    bg: "#1F2937",
   },
 };
 
-function HeroSegmentEditor() {
-  const [variants, setVariants] = useState<HeroVariants>(() => {
-    if (typeof window === "undefined") return DEFAULT_HERO_VARIANTS;
-    try {
-      const raw = window.localStorage.getItem(HERO_VARIANTS_STORAGE_KEY);
-      if (!raw) return DEFAULT_HERO_VARIANTS;
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object") return DEFAULT_HERO_VARIANTS;
-      return {
-        anonymous:  { ...DEFAULT_HERO_VARIANTS.anonymous,  ...(parsed.anonymous  ?? {}) },
-        returning:  { ...DEFAULT_HERO_VARIANTS.returning,  ...(parsed.returning  ?? {}) },
-        subscriber: { ...DEFAULT_HERO_VARIANTS.subscriber, ...(parsed.subscriber ?? {}) },
-      } as HeroVariants;
-    } catch {
-      return DEFAULT_HERO_VARIANTS;
-    }
-  });
-  const [activeSegment, setActiveSegment] = useState<HeroSegmentKey>("anonymous");
+type BlockVariants = Partial<Record<SegmentKey, Record<string, string>>>;
+type AllBlockVariants = Record<string, BlockVariants>;
+
+const SEGMENT_VARIANTS_STORAGE_KEY = "landings:segmentVariants:v2";
+
+function emptyValuesFor(kind: BlockKind): Record<string, string> {
+  return Object.fromEntries(FIELDS_BY_KIND[kind].map((f) => [f.key, ""]));
+}
+
+function isVariantEmpty(v: Record<string, string> | undefined): boolean {
+  if (!v) return true;
+  return Object.values(v).every((x) => !x || !x.trim());
+}
+
+function loadAllVariants(): AllBlockVariants {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(SEGMENT_VARIANTS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as AllBlockVariants;
+  } catch {
+    return {};
+  }
+}
+
+function SegmentTabs({
+  active,
+  onChange,
+  testIdPrefix,
+}: {
+  active: SegmentKey;
+  onChange: (k: SegmentKey) => void;
+  testIdPrefix: string;
+}) {
+  return (
+    <div className="flex gap-1 mb-2 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid={`tabs-${testIdPrefix}`}>
+      {SEGMENT_TABS.map((t) => {
+        const isActive = active === t.key;
+        return (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onChange(t.key)}
+            className={`flex-1 text-[11px] font-medium rounded px-2 py-1 transition ${
+              isActive ? "bg-white text-violet-700 shadow-sm" : "text-slate-600 hover:text-slate-800"
+            }`}
+            data-testid={`tab-${testIdPrefix}-${t.key}`}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
+  const [allVariants, setAllVariants] = useState<AllBlockVariants>(() => loadAllVariants());
+  const [activeSegment, setActiveSegment] = useState<SegmentKey>("anonymous");
   const [savedAt, setSavedAt] = useState<number | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      window.localStorage.setItem(HERO_VARIANTS_STORAGE_KEY, JSON.stringify(variants));
+      const toSave: AllBlockVariants = {};
+      for (const [bid, v] of Object.entries(allVariants)) {
+        const out: BlockVariants = {};
+        for (const seg of SEGMENT_KEYS) {
+          const data = v[seg];
+          if (!data) continue;
+          if (seg === "anonymous" || !isVariantEmpty(data)) {
+            out[seg] = data;
+          }
+        }
+        if (Object.keys(out).length > 0) toSave[bid] = out;
+      }
+      window.localStorage.setItem(SEGMENT_VARIANTS_STORAGE_KEY, JSON.stringify(toSave));
       setSavedAt(Date.now());
     } catch { /* swallow quota / private-mode errors */ }
-  }, [variants]);
+  }, [allVariants]);
 
-  function update(field: keyof HeroVariant, value: string) {
-    setVariants((prev) => ({
-      ...prev,
-      [activeSegment]: { ...prev[activeSegment], [field]: value },
-    }));
+  const empty = useMemo(() => emptyValuesFor(block.kind), [block.kind]);
+  const blockState: BlockVariants = allVariants[block.id] ?? {};
+  const anonymousValues: Record<string, string> = {
+    ...empty,
+    ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}),
+    ...(blockState.anonymous ?? {}),
+  };
+  const segmentValues: Record<string, string> =
+    activeSegment === "anonymous"
+      ? anonymousValues
+      : { ...empty, ...(blockState[activeSegment] ?? {}) };
+
+  const tab = SEGMENT_TABS.find((t) => t.key === activeSegment)!;
+  const isFallback = activeSegment !== "anonymous" && isVariantEmpty(blockState[activeSegment]);
+
+  function update(fieldKey: string, value: string) {
+    setAllVariants((prev) => {
+      const cur: BlockVariants = prev[block.id] ?? {};
+      const segCur =
+        activeSegment === "anonymous"
+          ? { ...empty, ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}), ...(cur.anonymous ?? {}) }
+          : { ...empty, ...(cur[activeSegment] ?? {}) };
+      return {
+        ...prev,
+        [block.id]: { ...cur, [activeSegment]: { ...segCur, [fieldKey]: value } },
+      };
+    });
   }
 
-  const v = variants[activeSegment];
-  const tab = HERO_SEGMENT_TABS.find((t) => t.key === activeSegment)!;
-  const fallbackTo = activeSegment !== "anonymous" && !v.title.trim() ? variants.anonymous : null;
+  const fields = FIELDS_BY_KIND[block.kind];
 
   return (
-    <div className="border-t border-slate-100 pt-4" data-testid="section-hero-segment-editor">
+    <div className="border-t border-slate-100 pt-4" data-testid={`section-block-segment-editor-${block.id}`}>
       <div className="flex items-center justify-between mb-2">
         <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
-          Topp-banner-blokk · varianter per segment
-          {savedAt !== null && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid="text-hero-saved">lagret</span>}
+          {block.navn}-blokk · varianter per segment
+          {savedAt !== null && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid={`text-block-saved-${block.id}`}>lagret</span>}
         </div>
       </div>
 
-      <div className="flex gap-1 mb-2 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid="tabs-hero-segment">
-        {HERO_SEGMENT_TABS.map((t) => {
-          const isActive = activeSegment === t.key;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveSegment(t.key)}
-              className={`flex-1 text-[11px] font-medium rounded px-2 py-1 transition ${
-                isActive ? "bg-white text-violet-700 shadow-sm" : "text-slate-600 hover:text-slate-800"
-              }`}
-              data-testid={`tab-hero-segment-${t.key}`}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentTabs active={activeSegment} onChange={setActiveSegment} testIdPrefix={`block-segment-${block.id}`} />
 
-      <div className="text-[11px] text-slate-500 mb-3" data-testid={`text-hero-helper-${activeSegment}`}>{tab.helper}</div>
+      <div className="text-[11px] text-slate-500 mb-3" data-testid={`text-block-helper-${block.id}-${activeSegment}`}>{tab.helper}</div>
 
-      {fallbackTo && (
-        <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid="note-hero-fallback">
-          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten («{fallbackTo.title}»).
+      {isFallback && (
+        <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid={`note-block-fallback-${block.id}`}>
+          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten. Lagres ikke som overstyring.
         </div>
       )}
 
       <div className="space-y-2.5">
-        <label className="block" data-testid={`field-hero-title-${activeSegment}`}>
-          <span className="text-[11px] text-slate-600 block mb-1">Tittel{activeSegment === "anonymous" ? " *" : ""}</span>
-          <input
-            type="text"
-            value={v.title}
-            onChange={(e) => update("title", e.target.value)}
-            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-            data-testid={`input-hero-title-${activeSegment}`}
-          />
-        </label>
-        <label className="block" data-testid={`field-hero-sub-${activeSegment}`}>
-          <span className="text-[11px] text-slate-600 block mb-1">Undertittel</span>
-          <input
-            type="text"
-            value={v.subtitle}
-            onChange={(e) => update("subtitle", e.target.value)}
-            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-            data-testid={`input-hero-sub-${activeSegment}`}
-          />
-        </label>
-        <label className="block" data-testid={`field-hero-image-${activeSegment}`}>
-          <span className="text-[11px] text-slate-600 block mb-1">Bilde-URL</span>
-          <input
-            type="text"
-            value={v.image}
-            onChange={(e) => update("image", e.target.value)}
-            className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-            data-testid={`input-hero-image-${activeSegment}`}
-          />
-        </label>
-        <label className="block" data-testid={`field-hero-cta-${activeSegment}`}>
-          <span className="text-[11px] text-slate-600 block mb-1">CTA-tekst</span>
-          <input
-            type="text"
-            value={v.ctaLabel}
-            onChange={(e) => update("ctaLabel", e.target.value)}
-            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-            data-testid={`input-hero-cta-${activeSegment}`}
-          />
-        </label>
-        <label className="block" data-testid={`field-hero-link-${activeSegment}`}>
-          <span className="text-[11px] text-slate-600 block mb-1">CTA-link</span>
-          <input
-            type="text"
-            value={v.ctaHref}
-            onChange={(e) => update("ctaHref", e.target.value)}
-            className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-            data-testid={`input-hero-link-${activeSegment}`}
-          />
-        </label>
-        <label className="block" data-testid={`field-hero-bg-${activeSegment}`}>
-          <span className="text-[11px] text-slate-600 block mb-1">Bakgrunns-farge</span>
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded border border-slate-300 shrink-0" style={{ background: v.bg || "transparent" }} aria-hidden="true" />
-            <input
-              type="text"
-              value={v.bg}
-              onChange={(e) => update("bg", e.target.value)}
-              placeholder="#F5E6C8"
-              className="flex-1 text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-              data-testid={`input-hero-bg-${activeSegment}`}
-            />
-          </div>
-        </label>
+        {fields.map((f) => {
+          const value = segmentValues[f.key] ?? "";
+          const isRequired = activeSegment === "anonymous" && (f.key === "title" || f.key === "heading");
+          const baseClass = `w-full ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500`;
+          return (
+            <label className="block" key={f.key} data-testid={`field-block-${block.id}-${f.key}-${activeSegment}`}>
+              <span className="text-[11px] text-slate-600 block mb-1">{f.label}{isRequired ? " *" : ""}</span>
+              {f.type === "textarea" ? (
+                <textarea
+                  rows={3}
+                  value={value}
+                  onChange={(e) => update(f.key, e.target.value)}
+                  placeholder={f.placeholder}
+                  className={baseClass}
+                  data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
+                />
+              ) : f.type === "color" ? (
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded border border-slate-300 shrink-0" style={{ background: value || "transparent" }} aria-hidden="true" />
+                  <input
+                    type="text"
+                    value={value}
+                    onChange={(e) => update(f.key, e.target.value)}
+                    placeholder={f.placeholder}
+                    className={`flex-1 ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500`}
+                    data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
+                  />
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  value={value}
+                  onChange={(e) => update(f.key, e.target.value)}
+                  placeholder={f.placeholder}
+                  className={baseClass}
+                  data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
+                />
+              )}
+            </label>
+          );
+        })}
       </div>
     </div>
   );

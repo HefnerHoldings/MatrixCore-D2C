@@ -542,6 +542,10 @@ export const loyaltyPointsLedger = pgTable("loyalty_points_ledger", {
   referralId: varchar("referral_id"),
   rewardId: varchar("reward_id"),
   note: text("note"),
+  // Task #1080 — for `manual_adjust`-events lagrer vi hvilken admin-bruker
+  // som utførte justeringen, så ledger-visningen kan vise "Justert av <navn>"
+  // i stedet for å suffikse note-strengen med "(admin:<id>)".
+  adminUserId: varchar("admin_user_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("loyalty_points_customer_idx").on(table.customerId, table.createdAt),

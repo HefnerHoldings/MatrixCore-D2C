@@ -118,6 +118,7 @@ export interface RecordEventInput {
   referralId?: string | null;
   rewardId?: string | null;
   note?: string | null;
+  adminUserId?: string | null;
 }
 
 // Atomisk: enkelt UPDATE med betingelse på saldo for å unngå race-
@@ -164,6 +165,7 @@ export async function recordEvent(input: RecordEventInput): Promise<{ balanceAft
         referralId: input.referralId ?? null,
         rewardId: input.rewardId ?? null,
         note: input.note ?? null,
+        adminUserId: input.adminUserId ?? null,
       })
       .returning();
     return { balanceAfter: newBalance, ledger: ledgerRow };
@@ -591,13 +593,13 @@ export async function manualAdjust(args: {
   }
   const trimmed = (args.note ?? "").trim();
   if (!trimmed) throw new Error("Notat er påkrevd for manuelle justeringer");
-  const note = args.adminUserId ? `${trimmed} (admin:${args.adminUserId})` : trimmed;
   return recordEvent({
     programId: program.programId,
     customerId: args.customerId,
     eventKind: "manual_adjust",
     points: Math.trunc(args.points),
-    note,
+    note: trimmed,
+    adminUserId: args.adminUserId ?? null,
   });
 }
 

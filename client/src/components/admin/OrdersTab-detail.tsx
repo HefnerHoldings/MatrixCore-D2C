@@ -253,6 +253,14 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       location: string | null;
       description: string | null;
     }>;
+    // Task #1044 — siste re-sendinger av fraktlapp-e-post.
+    resendHistory?: Array<{
+      id: string;
+      at: string;
+      adminLabel: string | null;
+      recipient: string | null;
+      dispatchStatus: string | null;
+    }>;
   };
   const shipmentQueryKey = ["order-shipment", order.id] as const;
   const { data: shipmentInfo } = useQuery<ShipmentInfo>({
@@ -272,6 +280,8 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       );
     },
     onSuccess: (data) => {
+      // Task #1044 — refetch så historikk-listen oppdateres umiddelbart.
+      queryClient.invalidateQueries({ queryKey: shipmentQueryKey });
       const parts: string[] = [];
       if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
       if (data.attachmentIncluded === false) parts.push("uten PDF-vedlegg (PDF kunne ikke hentes)");
@@ -877,6 +887,52 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   <div className="text-[11px] text-stone-500" data-testid="text-shipment-weight">
                     Vekt: {shipmentInfo.shipment.weightGrams} g
                     {shipmentInfo.shipment.serviceCode ? ` · ${shipmentInfo.shipment.serviceCode}` : ""}
+                  </div>
+                )}
+                {/* Task #1044 — historikk for re-sendinger av fraktlapp-e-post.
+                    Hindrer at flere admin-er sender samme lapp på nytt og lar
+                    oss bekrefte overfor kunden at lappen faktisk gikk ut. */}
+                {shipmentInfo.resendHistory && shipmentInfo.resendHistory.length > 0 && (
+                  <div className="mt-2 pt-2 border-t border-stone-200" data-testid="panel-resend-history">
+                    {(() => {
+                      const list = shipmentInfo.resendHistory!;
+                      const last = list[0];
+                      const lastAt = new Date(last.at);
+                      const lastAtStr = lastAt.toLocaleString("nb-NO", {
+                        day: "2-digit", month: "2-digit", year: "numeric",
+                        hour: "2-digit", minute: "2-digit",
+                      });
+                      return (
+                        <>
+                          <div className="text-[11px] text-stone-600" data-testid="text-resend-summary">
+                            Sendt på nytt {list.length} gang{list.length === 1 ? "" : "er"} — sist av{" "}
+                            <span className="font-medium text-stone-800">{last.adminLabel || "ukjent"}</span> {lastAtStr}
+                            {last.recipient ? ` til ${last.recipient}` : ""}
+                          </div>
+                          {list.length > 1 && (
+                            <ul className="mt-1 space-y-0.5">
+                              {list.slice(1).map((r) => {
+                                const at = new Date(r.at).toLocaleString("nb-NO", {
+                                  day: "2-digit", month: "2-digit", year: "numeric",
+                                  hour: "2-digit", minute: "2-digit",
+                                });
+                                return (
+                                  <li
+                                    key={r.id}
+                                    className="text-[11px] text-stone-500"
+                                    data-testid={`text-resend-entry-${r.id}`}
+                                  >
+                                    {at} · {r.adminLabel || "ukjent"}
+                                    {r.recipient ? ` → ${r.recipient}` : ""}
+                                    {r.dispatchStatus && r.dispatchStatus !== "sent" ? ` (${r.dispatchStatus})` : ""}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
                 {/* Task #615 — visuell sporings-tidslinje. */}

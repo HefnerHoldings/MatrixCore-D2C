@@ -843,10 +843,17 @@ export function registerStorefrontV1Routes(app: Express): void {
       const list = await listFrontFeatures(f.id);
       const features: Record<string, boolean> = {};
       const disabledMessages: Record<string, string> = {};
+      // Task #574 — under-tekst-overstyring per feature, parallelt med
+      // disabledMessages. Mal-fronten viser butikkens egen forklaring
+      // under hovedteksten i FeatureOffBanner når den er satt.
+      const disabledDescriptions: Record<string, string> = {};
       for (const row of list) {
         features[row.key] = row.isEnabled;
         if (row.disabledMessage && row.disabledMessage.trim().length > 0) {
           disabledMessages[row.key] = row.disabledMessage;
+        }
+        if (row.disabledDescription && row.disabledDescription.trim().length > 0) {
+          disabledDescriptions[row.key] = row.disabledDescription;
         }
       }
       ok(res, frontCapabilities, {
@@ -854,6 +861,7 @@ export function registerStorefrontV1Routes(app: Express): void {
         frontSlug: f.slug,
         features,
         disabledMessages,
+        disabledDescriptions,
       });
     } catch (err) {
       logger.error("StorefrontV1", "GET /capabilities feilet", { error: String(err) });
@@ -865,6 +873,7 @@ export function registerStorefrontV1Routes(app: Express): void {
         frontSlug: f.slug,
         features,
         disabledMessages: {},
+        disabledDescriptions: {},
       });
     }
   });

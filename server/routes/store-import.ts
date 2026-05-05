@@ -191,6 +191,25 @@ export function registerStoreImportRoutes(app: Express): void {
     }),
   );
 
+  // Task #1100 — lett endepunkt som drift-konsoll/Jobber-siden poller for å
+  // vise badge på "store-import.process-pending"-raden uten å hente alle
+  // jobb-radene. Superadmin only.
+  app.get(
+    "/api/admin/store-import/failed-count",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const sessionRole = req.session.role;
+      const sessionFrontId = req.session.frontId ?? null;
+      if (!(sessionRole === "superadmin" && !sessionFrontId)) {
+        return res.status(403).json({ error: "Bare superadmin." });
+      }
+      const hoursRaw = Number(req.query.hours ?? 24);
+      const hours = Number.isFinite(hoursRaw) ? Math.max(1, Math.min(hoursRaw, 720)) : 24;
+      const count = await svc.countRecentFailedJobs(hours);
+      res.json({ count, hours });
+    }),
+  );
+
   app.get(
     "/api/admin/store-import/jobs/:id",
     requireAdmin,

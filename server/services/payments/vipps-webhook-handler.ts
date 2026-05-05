@@ -13,8 +13,10 @@ import { orders } from "@shared/schema/orders";
 import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
 import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
+import { mirrorPspRefund } from "./mirror-psp-refund";
 import { logger } from "../../logger";
 import { recordCheckoutSuccess } from "../../checkout/checkout-provider-resolver";
+import { paymentEventBus } from "./payment-event-bus";
 
 const TAG = "VippsWebhookHandler";
 
@@ -324,6 +326,13 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
   } catch (err: unknown) {
     logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
   }
+
+  // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
+  paymentEventBus.publish({
+    orderId: payment.orderId,
+    status: "succeeded",
+    provider: "vipps",
+  });
 }
 
 async function onPaymentFailed(event: VippsEvent): Promise<void> {
@@ -339,6 +348,12 @@ async function onPaymentFailed(event: VippsEvent): Promise<void> {
   }).where(eq(payments.id, payment.id));
   if (payment.orderId) {
     await db.update(orders).set({ paymentStatus: "psp_failed" }).where(eq(orders.id, payment.orderId));
+    // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
+    paymentEventBus.publish({
+      orderId: payment.orderId,
+      status: "failed",
+      provider: "vipps",
+    });
   }
 }
 
@@ -351,6 +366,14 @@ async function onPaymentCancelled(event: VippsEvent): Promise<void> {
     status: "cancelled",
     updatedAt: new Date(),
   }).where(eq(payments.id, payment.id));
+  if (payment.orderId) {
+    // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
+    paymentEventBus.publish({
+      orderId: payment.orderId,
+      status: "cancelled",
+      provider: "vipps",
+    });
+  }
 }
 
 async function onPaymentRefunded(event: VippsEvent): Promise<void> {
@@ -389,6 +412,22 @@ async function onPaymentRefunded(event: VippsEvent): Promise<void> {
     } catch (err: unknown) {
       logger.error(TAG, `restoreStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
     }
+  }
+
+  // Task #1094: Speil Vipps-refund inn i `refunds`-tabellen så Refusjoner-
+  // skjermen er komplett, også når refusjonen ble utløst utenfor vårt
+  // admin-flow (Vipps-portalen). Idempotent via pspRefundReference — vi
+  // bruker Vipps' kanoniske event-id (idempotencyKey/eventId) som nøkkel.
+  if (refundAmount > 0) {
+    const eventKey = pickVippsEventId(event);
+    await mirrorPspRefund({
+      payment,
+      pspRefundReference: `vipps:${eventKey}`,
+      amountOre: refundAmount,
+      isFull,
+      reason: null,
+      provider: "vipps",
+    });
   }
 }
 

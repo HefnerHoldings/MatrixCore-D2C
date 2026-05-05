@@ -61,10 +61,18 @@ interface PresetMeta {
   toggles: Array<{ scope: FeatureToggleScope; key: string; mode: FeatureToggleMode }>;
 }
 
+interface SetupKeyStatus {
+  key: string;
+  label: string;
+  setupHref: string | null;
+  satisfied: boolean;
+}
+
 interface CatalogResponse {
   adminModules: Array<{ key: string; label: string; description: string; defaultEnabled: boolean }>;
   adminPages: Array<{ key: string; label: string; description: string; defaultEnabled: boolean }>;
   presets: PresetMeta[];
+  setupStatus?: SetupKeyStatus[];
 }
 
 type TabId = "storefront" | "admin" | "profiler";
@@ -213,12 +221,21 @@ function AdminTab() {
   if (isLoading) return <LoadingPanel label="Henter funksjoner …" />;
   if (catalogQ.isError) return <ErrorBanner detail={describeError(catalogQ.error)} />;
 
+  // Task #1074 — Bygg en oppslags-tabell over setup-status slik at hver
+  // ToggleRow kan vise hvilke nøkler som mangler og lenke til oppsett-siden.
+  const setupByKey = useMemo(() => {
+    const map = new Map<string, SetupKeyStatus>();
+    for (const s of catalogQ.data?.setupStatus ?? []) map.set(s.key, s);
+    return map;
+  }, [catalogQ.data?.setupStatus]);
+
   return (
     <div className="space-y-4">
       <Card title="Admin-hubs" subtitle="Skru hele moduler av/på. Når en hub er av, skjules den fra venstremenyen.">
         <ToggleTable
           rows={modulesQ.data?.rows ?? []}
           isSaving={saveMutation.isPending}
+          setupByKey={setupByKey}
           onSave={(key, mode, rolloutPercent) =>
             saveMutation.mutate({ scope: "admin_module", key, mode, rolloutPercent })
           }
@@ -228,6 +245,7 @@ function AdminTab() {
         <ToggleTable
           rows={pagesQ.data?.rows ?? []}
           isSaving={saveMutation.isPending}
+          setupByKey={setupByKey}
           onSave={(key, mode, rolloutPercent) =>
             saveMutation.mutate({ scope: "admin_page", key, mode, rolloutPercent })
           }
@@ -243,10 +261,12 @@ function AdminTab() {
 function ToggleTable({
   rows,
   isSaving,
+  setupByKey,
   onSave,
 }: {
   rows: ResolvedToggle[];
   isSaving: boolean;
+  setupByKey: Map<string, SetupKeyStatus>;
   onSave: (key: string, mode: FeatureToggleMode, rolloutPercent: number) => void;
 }) {
   if (rows.length === 0) {
@@ -255,7 +275,13 @@ function ToggleTable({
   return (
     <ul className="divide-y divide-slate-100" data-testid="list-toggle-rows">
       {rows.map((r) => (
-        <ToggleRow key={r.key} row={r} disabled={isSaving} onSave={onSave} />
+        <ToggleRow
+          key={r.key}
+          row={r}
+          disabled={isSaving}
+          setupByKey={setupByKey}
+          onSave={onSave}
+        />
       ))}
     </ul>
   );
@@ -264,16 +290,29 @@ function ToggleTable({
 function ToggleRow({
   row,
   disabled,
+  setupByKey,
   onSave,
 }: {
   row: ResolvedToggle;
   disabled: boolean;
+  setupByKey: Map<string, SetupKeyStatus>;
   onSave: (key: string, mode: FeatureToggleMode, rolloutPercent: number) => void;
 }) {
   const [mode, setMode] = useState<FeatureToggleMode>(row.mode);
   const [pct, setPct] = useState(row.rolloutPercent);
   const dirty = mode !== row.mode || (mode === "rollout" && pct !== row.rolloutPercent);
   const requiresSetup = row.requiresSetupKeys.length > 0;
+  // Task #1074 — Beregn hvilke setup-nøkler som mangler basert på katalog-
+  // statusen. Ukjente nøkler (uten registrert sjekk) regnes som mangler
+  // slik at admin ikke kan trykke "Lagre" og få avvist svar fra serveren.
+  const missingSetup = useMemo(
+    () =>
+      row.requiresSetupKeys
+        .map((k) => setupByKey.get(k) ?? { key: k, label: k, setupHref: null, satisfied: false })
+        .filter((s) => !s.satisfied),
+    [row.requiresSetupKeys, setupByKey],
+  );
+  const setupBlocked = missingSetup.length > 0;
 
   return (
     <li
@@ -302,6 +341,34 @@ function ToggleRow({
           )}
         </div>
         <div className="text-[12px] text-slate-600 mt-0.5">{row.description}</div>
+        {setupBlocked && (
+          <div
+            className="mt-1.5 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1"
+            data-testid={`text-setup-missing-${row.key}`}
+          >
+            <span className="font-semibold">Mangler oppsett:</span>{" "}
+            {missingSetup.map((s, i) => (
+              <span key={s.key}>
+                {i > 0 ? ", " : ""}
+                {s.setupHref ? (
+                  <a
+                    href={s.setupHref}
+                    className="underline text-amber-900 hover:text-amber-700"
+                    data-testid={`link-setup-${row.key}-${s.key}`}
+                  >
+                    {s.label}
+                  </a>
+                ) : (
+                  <span>{s.label}</span>
+                )}
+              </span>
+            ))}
+            <span className="text-amber-700">
+              {" "}
+              — fullfør oppsettet før du kan endre denne bryteren.
+            </span>
+          </div>
+        )}
         {mode === "rollout" && (
           <div className="mt-2 flex items-center gap-3">
             <input
@@ -322,7 +389,13 @@ function ToggleRow({
         <select
           value={mode}
           onChange={(e) => setMode(e.target.value as FeatureToggleMode)}
-          className="text-[12px] border border-slate-200 rounded px-1.5 py-1"
+          disabled={setupBlocked}
+          title={
+            setupBlocked
+              ? `Krever oppsett: ${missingSetup.map((s) => s.label).join(", ")}`
+              : undefined
+          }
+          className="text-[12px] border border-slate-200 rounded px-1.5 py-1 disabled:opacity-40 disabled:cursor-not-allowed"
           data-testid={`select-mode-${row.key}`}
         >
           {FEATURE_TOGGLE_MODES.map((m) => (
@@ -332,9 +405,14 @@ function ToggleRow({
           ))}
         </select>
         <button
-          disabled={!dirty || disabled}
+          disabled={!dirty || disabled || setupBlocked}
           onClick={() => onSave(row.key, mode, pct)}
-          className="text-[12px] px-2 py-1 rounded bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40"
+          title={
+            setupBlocked
+              ? `Krever oppsett: ${missingSetup.map((s) => s.label).join(", ")}`
+              : undefined
+          }
+          className="text-[12px] px-2 py-1 rounded bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
           data-testid={`button-save-${row.key}`}
         >
           Lagre

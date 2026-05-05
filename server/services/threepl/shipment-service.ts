@@ -19,6 +19,7 @@ import { logger } from "../../logger";
 import { issueInvoice } from "../billing/invoice-service";
 import { signedArchiveUrl } from "../billing/archive";
 import { sendOrderEmail } from "../email/dispatcher";
+import { sendOrderSms } from "../sms/dispatcher";
 import { buildSingleAmountVar } from "../../email";
 import { generateWithdrawalFormPdf } from "../email/withdrawal-pdf";
 import { resolveFrontById, resolveDefaultFront } from "../front-resolver";
@@ -520,6 +521,18 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
       } catch (err: unknown) {
         logger.warn(TAG, "shipment_out_for_delivery email failed", { orderId: ship.orderId, error: String(err) });
       }
+      // Task #1045 — parallelt SMS-spor. Idempotent via
+      // sms_outbox UNIQUE(orderId, kind), så et nytt poll-kall
+      // som re-trigger persistedNewTypes ikke gir duplikat-SMS.
+      try {
+        await sendOrderSms({
+          kind: "shipment_out_for_delivery_sms",
+          orderId: ship.orderId,
+          variables: baseVars,
+        });
+      } catch (err: unknown) {
+        logger.warn(TAG, "shipment_out_for_delivery sms failed", { orderId: ship.orderId, error: String(err) });
+      }
     }
     if (persistedNewTypes.has("delivered")) {
       try {
@@ -530,6 +543,15 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
         });
       } catch (err: unknown) {
         logger.warn(TAG, "shipment_delivered email failed", { orderId: ship.orderId, error: String(err) });
+      }
+      try {
+        await sendOrderSms({
+          kind: "shipment_delivered_sms",
+          orderId: ship.orderId,
+          variables: baseVars,
+        });
+      } catch (err: unknown) {
+        logger.warn(TAG, "shipment_delivered sms failed", { orderId: ship.orderId, error: String(err) });
       }
     }
   }

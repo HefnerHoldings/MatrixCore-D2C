@@ -28,12 +28,18 @@ vi.mock("../../matrixcore-logos/WordmarkRule", () => ({
 }));
 vi.mock("@/hooks/useAdminApi", () => ({
   useSidebarCounts: () => ({ counts: {}, isError: false, isLoading: false }),
-  useGlobalSearch: () => ({ data: undefined, isFetching: false }),
+  useGlobalSearchV2: () => ({ data: undefined, isFetching: false }),
   // Task #799 — sidebar leser også badge-counts og action-items for å
   // kunne vise rødt feil-punktum når disse svarer 4xx/5xx. Mockene må
   // returnere et query-lignende objekt for at NerveShell skal mounte.
   useBadgeCounts: () => ({ data: undefined, isError: false, isLoading: false }),
   useActionItems: () => ({ data: undefined, isError: false, isLoading: false }),
+  // Task #1111 — shell-paletten leser nå brukerens favoritter / nylig
+  // besøkte ruter via useAdminUserPrefs og kan stjernemerke ruter via
+  // toggleFavoriteRoute. Mockene returnerer tomme prefs slik at NerveShell
+  // mountes uten å treffe nettverket.
+  useAdminUserPrefs: () => ({ data: { favorites: [], recentRoutes: [] }, isLoading: false, isError: false }),
+  toggleFavoriteRoute: async () => {},
 }));
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: () => {}, dismiss: () => {} }),

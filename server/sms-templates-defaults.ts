@@ -38,6 +38,30 @@ export const SMS_DEFAULT_TEMPLATES: DefaultSmsTemplate[] = [
     body:
       "Hei {{firstName}}! Det er {{intervalDays}} dager siden ditt forrige kjøp — bestill med ett klikk: {{reorderUrl}}",
   },
+  // Task #1045 — proaktive sporings-SMS-er som speiler e-post-trigge-
+  // rene i `shipment-service.ts`/`tracking-poller.ts`. Korte, lesbare
+  // tekster på norsk slik at vi holder oss innenfor 1 SMS-segment.
+  {
+    type: "shipment_out_for_delivery_sms",
+    name: "Pakke ute for levering — SMS",
+    variables: ["firstName", "carrierName", "trackingUrl"],
+    body:
+      "Royal Tan: Pakken din er ute for levering i dag med {{carrierName}}. Spor: {{trackingUrl}}",
+  },
+  {
+    type: "shipment_delivered_sms",
+    name: "Pakke levert — SMS",
+    variables: ["firstName", "trackingUrl"],
+    body:
+      "Royal Tan: Pakken din er levert. Hilsen oss.",
+  },
+  {
+    type: "withdrawal_returned_at_warehouse_sms",
+    name: "Returpakke ankommet — SMS",
+    variables: ["firstName", "orderNumber"],
+    body:
+      "Royal Tan: Vi har mottatt returpakken din (ordre {{orderNumber}}). Refusjon behandles snart.",
+  },
   {
     type: "replenishment_prediction",
     name: "Tomt snart — proaktiv påminnelse (SMS)",

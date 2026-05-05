@@ -290,7 +290,7 @@ const TOOL_DEFS = [
   {
     name: "checkout",
     description:
-      "Finalize a cart and start a wallet-payment flow. Returns a payment_url that is the actual Vipps deep link / Stripe Express Checkout URL — the customer one-taps on their phone (or scans the URL as a QR code) to approve. Pass `payment_method` to choose the wallet (`vipps` or `stripe`); omit it to auto-pick (Vipps first, Stripe fallback). After this call, poll `checkout_status` until the customer has approved.",
+      "Finalize a cart and start a wallet-payment flow. Returns a payment_url that is the actual Vipps deep link / Stripe Express Checkout URL — the customer one-taps on their phone (or scans the URL as a QR code) to approve. Pass `payment_method` to choose the wallet (`vipps` or `stripe`); omit it to auto-pick (Vipps first, Stripe fallback). After this call, call `checkout_status` ONCE with `wait_ms` (e.g. 60000) — the server long-polls and returns as soon as the PSP webhook fires. Only fall back to short polling if the long-poll call returns a non-terminal status.",
     requiredScope: "checkout.write" as const,
     inputSchema: {
       type: "object",
@@ -322,12 +322,18 @@ const TOOL_DEFS = [
   {
     name: "checkout_status",
     description:
-      "Poll the live wallet-payment status for an order created with `checkout`. Calls Vipps ePayment / Stripe Checkout directly and returns the current state plus a refreshed payment_url so the agent can re-show the deep link / QR code if the customer needs it again. Recommended polling interval: 2 seconds, with up to 60 seconds total before giving up.",
+      "Get the live wallet-payment status for an order created with `checkout`. Pass `wait_ms` (1–60000) to long-poll: the server subscribes to the PSP-webhook event-bus and returns the moment the customer has approved (or failed/cancelled) the payment, with no extra calls to Vipps/Stripe. Without `wait_ms` it returns the current state immediately (for stateless re-connection or fallback). Always returns a refreshed payment_url so you can re-show the deep link / QR code if the customer needs it again.",
     requiredScope: "checkout.write" as const,
     inputSchema: {
       type: "object",
       properties: {
         order_id: { type: "string" },
+        wait_ms: {
+          type: "integer",
+          minimum: 0,
+          maximum: 60000,
+          description: "Optional. If >0, long-poll the internal payment-event-bus for up to this many ms instead of returning the cached state. Recommended: 60000.",
+        },
       },
       required: ["order_id"],
     },
@@ -793,12 +799,12 @@ async function tool_checkout(client: McpClient, params: unknown, req: Request): 
     provider_session_id: session.providerCheckoutSessionId,
     payment_instructions:
       chosenProvider === "vipps"
-        ? `Send the payment_url to the customer (deep link or QR code). On a phone they one-tap to open the Vipps app and approve. After sharing it, call \`checkout_status\` with order_id="${outcome.orderId}" every ~2 seconds (up to 60s) until status becomes "succeeded" or "failed".`
-        : `Send the payment_url to the customer to authenticate via Stripe Express Checkout (Apple Pay / Google Pay / card). After sharing it, call \`checkout_status\` with order_id="${outcome.orderId}" every ~2 seconds (up to 60s) until status becomes "succeeded" or "failed".`,
+        ? `Send the payment_url to the customer (deep link or QR code). On a phone they one-tap to open the Vipps app and approve. After sharing it, call \`checkout_status\` ONCE with order_id="${outcome.orderId}" and wait_ms=60000 — the server long-polls and returns the moment the Vipps webhook confirms the payment.`
+        : `Send the payment_url to the customer to authenticate via Stripe Express Checkout (Apple Pay / Google Pay / card). After sharing it, call \`checkout_status\` ONCE with order_id="${outcome.orderId}" and wait_ms=60000 — the server long-polls and returns the moment the Stripe webhook confirms the payment.`,
     polling: {
       tool: "checkout_status",
-      args: { order_id: outcome.orderId },
-      interval_ms: 2000,
+      args: { order_id: outcome.orderId, wait_ms: 60_000 },
+      mode: "long_poll",
       max_duration_ms: 60_000,
     },
     tracking_gate_status: outcome.trackingGateStatus,
@@ -817,6 +823,7 @@ async function tool_checkout(client: McpClient, params: unknown, req: Request): 
 async function tool_checkout_status(client: McpClient, params: unknown, _req: Request): Promise<unknown> {
   const args = z.object({
     order_id: z.string().min(1).max(64),
+    wait_ms: z.number().int().min(0).max(60_000).optional(),
   }).parse(params);
 
   // Slå opp ordren og verifiser at den hører til denne klientens front.
@@ -830,13 +837,16 @@ async function tool_checkout_status(client: McpClient, params: unknown, _req: Re
   // Hent siste payment-rad for ordren. MCP-flyten oppretter alltid én
   // wallet-session per ordre, men vi ordrer på createdAt DESC for å være
   // robust mot framtidige re-init.
-  const paymentRows = await db
-    .select()
-    .from(payments)
-    .where(eq(payments.orderId, args.order_id));
-  const paymentRow = paymentRows
-    .filter((p) => p.provider === "vipps" || p.provider === "stripe")
-    .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0))[0];
+  const loadPayment = async () => {
+    const rows = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, args.order_id));
+    return rows
+      .filter((p) => p.provider === "vipps" || p.provider === "stripe")
+      .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0))[0];
+  };
+  let paymentRow = await loadPayment();
   if (!paymentRow) {
     return {
       order_id: args.order_id,
@@ -844,6 +854,46 @@ async function tool_checkout_status(client: McpClient, params: unknown, _req: Re
       payment_provider: null,
       payment_url: null,
       message: "Order exists but no wallet payment session has been initiated. Re-run `checkout` with this cart.",
+    };
+  }
+
+  // Task #1083 — long-poll-modus. Hvis caller har bedt om `wait_ms` og
+  // betalingen ennå ikke er terminal, abonner på den interne payment-
+  // event-bussen i stedet for å ramme PSP. Vi reloader payments-raden
+  // når bussen pinger, og returnerer da umiddelbart fra DB — det er
+  // hele poenget med push: vi skal ikke hente PSP på nytt etter at
+  // webhook-handleren allerede har skrevet ferdig-status. Live PSP-
+  // fetch beholdes som fallback for stateless re-tilkobling (ingen
+  // wait_ms) og hvis bussen timer ut uten event.
+  const TERMINAL = new Set(["succeeded", "failed", "cancelled", "refunded", "partially_refunded"]);
+  let webhookConfirmed = false;
+  if (args.wait_ms && args.wait_ms > 0 && !TERMINAL.has(paymentRow.status)) {
+    const { paymentEventBus } = await import("../services/payments/payment-event-bus");
+    const event = await paymentEventBus.waitFor(args.order_id, args.wait_ms);
+    if (event) {
+      const reloaded = await loadPayment();
+      if (reloaded) paymentRow = reloaded;
+      webhookConfirmed = true;
+    }
+  }
+
+  // Hvis vi nå har en terminal status — enten fordi den var lagret fra
+  // før (re-tilkobling etter webhook), eller fordi long-poll vekket oss
+  // — returner direkte fra DB uten å ramme PSP. Dette er kontrakten
+  // long-poll-modus lover, og hindrer at en treg/utilgjengelig PSP gir
+  // oss `poll_error` selv etter at webhooken har bekreftet betalingen.
+  if (webhookConfirmed || TERMINAL.has(paymentRow.status)) {
+    const status = paymentRow.status;
+    const redirectUrl = (paymentRow.metadata as { redirectUrl?: string } | null)?.redirectUrl ?? null;
+    return {
+      order_id: args.order_id,
+      payment_provider: paymentRow.provider,
+      status,
+      provider_state: status.toUpperCase(),
+      payment_url: redirectUrl,
+      is_terminal: true,
+      source: webhookConfirmed ? "webhook_event" : "db_cached",
+      message: `Payment is ${status}; stop polling.`,
     };
   }
 

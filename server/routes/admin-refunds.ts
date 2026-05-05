@@ -37,6 +37,8 @@ import { logger } from "../logger";
 import { logAudit } from "../audit";
 import { ensureRefundsTables } from "../services/refunds-ensure";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+import { sendOrderEmail } from "../services/email/dispatcher";
+import { buildSingleAmountVar } from "../email";
 
 const TAG = "RefundsAdmin";
 
@@ -505,6 +507,66 @@ export function registerRefundsAdminRoutes(app: Express): void {
         pspRefundReference: data.pspRefundReference,
         restock: data.action === "receive_restock" ? data.restock : undefined,
       });
+
+      // -----------------------------------------------------------------
+      // Task #1093 — kunde-varsel per action. Speiler mønsteret fra
+      // `withdrawals-admin.ts`: vi mapper hver action til en mal-kind,
+      // formatterer beløpet i ordrens displayCurrency via
+      // `buildSingleAmountVar` og overlater idempotens + per-front-mal-
+      // arv til `EmailDispatcher`. Feil i e-post-sendingen skal aldri
+      // velte selve PATCH-en — vi logger og fortsetter.
+      // -----------------------------------------------------------------
+      let emailKind: "refund_approved" | "refund_rejected" | "refund_received" | "refund_receipt" | null = null;
+      if (data.action === "approve") emailKind = "refund_approved";
+      else if (data.action === "reject") emailKind = "refund_rejected";
+      else if (data.action === "receive_restock") emailKind = "refund_received";
+      else if (data.action === "mark_done") emailKind = "refund_receipt";
+
+      if (emailKind) {
+        try {
+          const [order] = await db.select().from(orders).where(eq(orders.id, updated.orderId)).limit(1);
+          const baseCcy = order?.currency ?? updated.currency ?? "NOK";
+          const displayCcy = order?.displayCurrency ?? null;
+          const displayLocale = order?.displayLocale ?? "nb-NO";
+          const amountMinor = Number(updated.amountOre ?? 0);
+          const refundAmountPlain = (amountMinor / 100).toLocaleString("nb-NO", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+          let refundAmountFormatted = `kr ${refundAmountPlain}`;
+          try {
+            refundAmountFormatted = await buildSingleAmountVar({
+              amountMinor,
+              orderCurrency: baseCcy,
+              displayCurrency: displayCcy,
+              locale: displayLocale,
+            });
+          } catch (err: unknown) {
+            logger.warn(TAG, "refundAmountFormatted build failed", { refundId: row.id, error: String(err) });
+          }
+
+          const variables: Record<string, string> = {
+            refundAmount: refundAmountPlain,
+            refundAmountFormatted,
+            refundReference: updated.pspRefundReference ?? "",
+          };
+          if (emailKind === "refund_rejected") {
+            variables.rejectionReason =
+              data.rejectionReason
+              ?? data.adminNote
+              ?? updated.rejectionReason
+              ?? "Saken oppfyller ikke vilkårene for refusjon.";
+          }
+
+          await sendOrderEmail({
+            kind: emailKind,
+            orderId: updated.orderId,
+            variables,
+          });
+        } catch (err: unknown) {
+          logger.error(TAG, `${emailKind} email failed`, { refundId: row.id, error: String(err) });
+        }
+      }
 
       res.json({ refund: updated });
     } catch (err: unknown) {

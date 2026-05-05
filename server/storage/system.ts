@@ -12,6 +12,7 @@ import {
   type AiReminder, type InsertAiReminder, aiReminders,
   aiContextSnapshots,
   type AuditLog, type InsertAuditLog, auditLogs,
+  productReviewLinkAudits, type ProductReviewLinkAudit,
   type SiteSetting, siteSettings,
   type AdminNotification, type InsertAdminNotification, adminNotifications,
   type CommunicationLog, type InsertCommunicationLog, communicationLogs,
@@ -259,16 +260,54 @@ export async function getReviewProductOptions(reviewId: string): Promise<{
 export async function linkReviewProduct(
   id: string,
   productSlug: string | null,
+  // Task #1067 — Aktør (admin user id) er påkrevd: hvert kall skal
+  // kunne tilbakeføres til en konkret moderator. Kall fra
+  // bakgrunnsjobber/backfills uten innlogget bruker skal IKKE bruke
+  // denne funksjonen — de skriver direkte til `productReviews` og
+  // setter ingen audit-rad.
+  actorId: string,
 ): Promise<ProductReview | undefined> {
-  const [updated] = await db
-    .update(productReviews)
-    .set({
-      productSlug,
-      productLinkReviewed: true,
-    })
-    .where(eq(productReviews.id, id))
-    .returning();
-  return updated;
+  if (!actorId) {
+    // Defensivt: en tom streng ville lekt forbi TS hvis ringere ignorerer
+    // typene. Vi feiler heller fail-fast så vi ikke skaper "ukjent
+    // moderator"-rader i historikken.
+    throw new Error("linkReviewProduct krever actorId for audit-loggen");
+  }
+  return db.transaction(async (tx) => {
+    const [before] = await tx.select({ slug: productReviews.productSlug })
+      .from(productReviews).where(eq(productReviews.id, id));
+    if (!before) {
+      return undefined;
+    }
+    const [updated] = await tx
+      .update(productReviews)
+      .set({
+        productSlug,
+        productLinkReviewed: true,
+        productLinkReviewedBy: actorId,
+        productLinkReviewedAt: new Date(),
+      })
+      .where(eq(productReviews.id, id))
+      .returning();
+    // Skriv audit-rad i samme transaksjon så vi aldri ender opp med
+    // en oppdatert review uten matchende historikk.
+    await tx.insert(productReviewLinkAudits).values({
+      reviewId: id,
+      actorId,
+      previousSlug: before.slug ?? null,
+      newSlug: productSlug,
+    });
+    return updated;
+  });
+}
+
+// Task #1067 — Henter full historikk for hvem som har endret
+// produkt-tilknytning på en anmeldelse, nyeste først. Brukes av
+// admin-UI når moderator vil se mer enn bare *siste* handling.
+export async function getReviewLinkAuditTrail(reviewId: string): Promise<ProductReviewLinkAudit[]> {
+  return db.select().from(productReviewLinkAudits)
+    .where(eq(productReviewLinkAudits.reviewId, reviewId))
+    .orderBy(desc(productReviewLinkAudits.createdAt));
 }
 
 // Task #1057 — Antall anmeldelser som fortsatt venter på manuell

@@ -4,8 +4,10 @@
 
 import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
+import { createHash } from "crypto";
 import {
   invoices, invoiceExtra, invoiceLedger, orders, orderItems, customers,
+  customerDocuments,
   fronts, companyProfiles, systemSettings, SYSTEM_SETTING_KEYS,
   type Invoice,
 } from "@shared/schema";
@@ -556,4 +558,156 @@ export async function getRestkontroll(): Promise<RestkontrollRow[]> {
       bucket,
     };
   });
+}
+
+// =====================================================================
+// Task #1132 — Re-generer faktura-PDF etter at kunden la til en ordre-
+// linje via Takk-sidens "Vil du ha mer?"-blokk.
+//
+// - Original PDF + invoice_archive-rad røres ALDRI (Bokføringsloven §10
+//   krever uendret arkivert dokument). Vi laster i stedet opp en ny
+//   versjonert fil ved siden av: `…/invoices/{år}/{nummer}-amend-{n}.pdf`.
+// - invoices.pdfUrl + invoice_extra.pdfHash bumpes så signedArchiveUrl,
+//   admin-detaljvisningen og 3PL-/portal-PDF-henter serverer den nye
+//   versjonen, samtidig som integritets-sjekken (hash-match) fortsatt
+//   går igjennom.
+// - En ny customer_documents-rad (kind='invoice') skrives slik at
+//   "Min side"-listen og /api/customer-portal/documents/:id-endepunktet
+//   plukker opp den oppdaterte PDF-en (DISTINCT ON … ORDER BY
+//   created_at DESC).
+// - Fakturanummer beholdes (sekvens-bevaring); versjonering uttrykkes
+//   i fritekst-noten ("— Endring vN: Lagt til <dato>: …") og i objekt-
+//   stien (suffix `-amend-N`).
+// =====================================================================
+export interface RegenerateAmendmentResult {
+  pdfPath: string;
+  pdfHash: string;
+  documentId: string;
+  amendmentSeq: number;
+}
+
+export async function regenerateInvoicePdfForAmendment(args: {
+  invoiceId: string;
+  amendmentNote: string;
+}): Promise<RegenerateAmendmentResult | null> {
+  const [invoice] = await db.select().from(invoices).where(eq(invoices.id, args.invoiceId));
+  if (!invoice || !invoice.orderId) return null;
+  if (invoice.status === "cancelled" || invoice.status === "credited") return null;
+
+  const ctx = await resolveContext(invoice.orderId);
+  const [extra] = await db.select().from(invoiceExtra).where(eq(invoiceExtra.invoiceId, invoice.id));
+  const vatRate = invoice.vatRate ?? DEFAULT_VAT_RATE;
+  const { lines, totalIncVat } = computeVatBreakdown(ctx.items, vatRate);
+
+  // Tell tidligere amendments — bestemmer både fritekst-versjonen
+  // ("v2", "v3", …) og objekt-stien-suffixet.
+  const ledgerRows = await db
+    .select({ id: invoiceLedger.id })
+    .from(invoiceLedger)
+    .where(and(eq(invoiceLedger.invoiceId, invoice.id), eq(invoiceLedger.eventType, "amended")));
+  const amendmentSeq = ledgerRows.length === 0 ? 1 : ledgerRows.length;
+
+  const invoiceNumber = invoice.invoiceNumber ?? `INV-${invoice.id.slice(0, 8)}`;
+  const issuedAt = invoice.issuedAt ?? new Date();
+  const dueAt = invoice.dueAt ?? new Date(issuedAt.getTime() + (invoice.dueDays ?? DEFAULT_DUE_DAYS) * 86400000);
+
+  const composedFreeText = `${ctx.freeTextNote ?? ""}\n\n— Endring v${amendmentSeq}: ${args.amendmentNote}`.trim();
+
+  let displayRates: import("@shared/lib/money").RatesTable | undefined;
+  const orderDisplayCurrency = ctx.order.displayCurrency ?? null;
+  if (orderDisplayCurrency && orderDisplayCurrency !== (invoice.currency || "NOK")) {
+    try {
+      const { getCachedRatesTable } = await import("../currency/rates-cache");
+      displayRates = await getCachedRatesTable();
+    } catch (rateErr) {
+      logger.warn(TAG, "Failed to load currency rates for amended invoice PDF — falling back to NOK only", { error: String(rateErr) });
+    }
+  }
+
+  const pdf = await generateInvoicePdf({
+    invoice,
+    invoiceNumber,
+    kid: extra?.kid ?? "",
+    vatBreakdown: lines,
+    totalIncVat,
+    freeTextNote: composedFreeText,
+    dueAt,
+    issuedAt,
+    company: ctx.company,
+    customer: {
+      name: `${ctx.order.firstName ?? ""} ${ctx.order.lastName ?? ""}`.trim(),
+      address: ctx.order.address,
+      zipCode: ctx.order.zipCode,
+      city: ctx.order.city,
+      country: ctx.order.currency === "NOK" ? "NO" : null,
+      email: ctx.order.email,
+    },
+    lines: ctx.items.map((it) => ({
+      description: it.productName,
+      qty: it.quantity ?? 1,
+      unitPrice: it.unitPrice,
+      vatRate,
+      sum: (it.unitPrice ?? 0) * (it.quantity ?? 1)
+        + Math.round(((it.unitPrice ?? 0) * (it.quantity ?? 1) * vatRate) / 100),
+    })),
+    order: { id: ctx.order.id, wooOrderId: ctx.order.wooOrderId },
+    customerOrgNumber: invoice.customerOrgNumber ?? null,
+    customerCompanyName: ctx.customer?.companyName ?? null,
+    ossScheme: invoice.ossScheme ?? null,
+    vatTreatment: invoice.vatTreatment ?? null,
+    dueDays: invoice.dueDays ?? null,
+    displayCurrency: orderDisplayCurrency,
+    rates: displayRates,
+  });
+
+  const privateDir = (process.env.PRIVATE_OBJECT_DIR ?? "").replace(/\/+$/, "");
+  if (!privateDir) throw new InvoiceServiceError("PRIVATE_OBJECT_DIR not configured");
+  const year = (issuedAt instanceof Date ? issuedAt : new Date(issuedAt)).getUTCFullYear();
+  const objectPath = `${privateDir}/invoices/${year}/${invoiceNumber}-amend-${amendmentSeq}.pdf`;
+  const normalized = objectPath.startsWith("/") ? objectPath : `/${objectPath}`;
+  const parts = normalized.split("/").filter((p) => p.length > 0);
+  const [bucketName, ...rest] = parts;
+  const objectName = rest.join("/");
+  const { objectStorageClient } = await import("../../replit_integrations/object_storage");
+  const file = objectStorageClient.bucket(bucketName).file(objectName);
+  await file.save(pdf, {
+    contentType: "application/pdf",
+    resumable: false,
+    metadata: {
+      contentType: "application/pdf",
+      metadata: {
+        invoiceId: invoice.id,
+        invoiceNumber,
+        amendmentSeq: String(amendmentSeq),
+        regeneratedAt: new Date().toISOString(),
+      },
+    },
+  });
+  const pdfHash = createHash("sha256").update(pdf).digest("hex");
+
+  await db.update(invoices).set({ pdfUrl: objectPath, updatedAt: new Date() })
+    .where(eq(invoices.id, invoice.id));
+  await db.update(invoiceExtra).set({
+    pdfHash,
+    updatedAt: new Date(),
+  }).where(eq(invoiceExtra.invoiceId, invoice.id));
+
+  const [doc] = await db.insert(customerDocuments).values({
+    frontId: invoice.frontId ?? null,
+    customerId: invoice.customerId ?? null,
+    relatedOrderId: invoice.orderId,
+    kind: "invoice",
+    pdfPath: objectPath,
+    pdfHash,
+    byteLength: pdf.byteLength,
+    metadata: {
+      invoiceId: invoice.id,
+      invoiceNumber,
+      amendmentSeq,
+      amendmentNote: args.amendmentNote,
+      regeneratedAt: new Date().toISOString(),
+    },
+  }).returning();
+
+  return { pdfPath: objectPath, pdfHash, documentId: doc.id, amendmentSeq };
 }

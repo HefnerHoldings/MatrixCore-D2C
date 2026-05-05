@@ -8,9 +8,10 @@
 // og AOV, 3) topp landingssider med GSC-keywords (kun for SEO-rader),
 // 4) LLM deep-dive per plattform.
 
-import { useState } from "react";
-import { NerveShell, KpiCard, Card, ACCENTS, markedNav, useNerveNavSelect } from "./_shell";
-import { formatNok, useTrafficConversion, type TrafficConversionPage } from "@/hooks/useAdminApi";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { NerveShell, KpiCard, Card, Sparkline, ACCENTS, markedNav, useNerveNavSelect, useNerveAdminUser } from "./_shell";
+import { fetchJson, formatNok, useTrafficConversion, type TrafficConversionPage, type TrafficConversionDailyPoint } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -46,11 +47,179 @@ function groupBadge(group: "seo" | "llm" | "annet"): { label: string; cls: strin
   return { label: "Annet", cls: "bg-slate-50 text-slate-600 border-slate-200" };
 }
 
+function shortDay(iso: string): string {
+  // "YYYY-MM-DD" → "DD.MM"
+  const parts = iso.split("-");
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}.${parts[1]}`;
+}
+
+/**
+ * Liten innebygd stacked area-graf som tegner SEO, LLM og «annet»-sesjoner
+ * per dag. Bruker rene SVG-poly­goner — ingen ekstra avhengigheter, samme
+ * visuell stil som `LineChart` i `_shell.tsx`. Y-aksen normaliserer på
+ * høyeste daglige total.
+ */
+function StackedAreaChart({
+  points,
+  colors,
+  height = 200,
+  testId,
+}: {
+  points: TrafficConversionDailyPoint[];
+  colors: { seo: string; llm: string; other: string };
+  height?: number;
+  testId?: string;
+}) {
+  const w = 600;
+  const padTop = 10;
+  const padBottom = 22;
+  const innerH = height - padTop - padBottom;
+  const totals = points.map((p) => p.seoSessions + p.llmSessions + p.otherSessions);
+  const max = Math.max(1, ...totals);
+  const denom = Math.max(points.length - 1, 1);
+
+  const xy = (i: number, v: number): [number, number] => [
+    (i / denom) * w,
+    padTop + innerH - (v / max) * innerH,
+  ];
+
+  // Lag stables: bunn = SEO, midt = +LLM, topp = +annet
+  const seoTop = points.map((p, i) => xy(i, p.seoSessions));
+  const llmTop = points.map((p, i) => xy(i, p.seoSessions + p.llmSessions));
+  const allTop = points.map((p, i) => xy(i, p.seoSessions + p.llmSessions + p.otherSessions));
+  const baseline = points.map((_, i) => xy(i, 0));
+
+  const polyFromBands = (top: [number, number][], bot: [number, number][]) => {
+    const pts: string[] = [];
+    for (const [x, y] of top) pts.push(`${x},${y}`);
+    for (let i = bot.length - 1; i >= 0; i--) pts.push(`${bot[i][0]},${bot[i][1]}`);
+    return pts.join(" ");
+  };
+
+  const seoArea = polyFromBands(seoTop, baseline);
+  const llmArea = polyFromBands(llmTop, seoTop);
+  const otherArea = polyFromBands(allTop, llmTop);
+
+  // Vis maks ~8 x-akse-etiketter selv om vi har 90 bøtter, ellers blir det
+  // umulig å lese.
+  const labelEvery = Math.max(1, Math.ceil(points.length / 8));
+
+  return (
+    <div data-testid={testId}>
+      <svg viewBox={`0 0 ${w} ${height}`} className="w-full">
+        {/* y-akse rutenett */}
+        {[0.25, 0.5, 0.75, 1].map((f, i) => (
+          <line
+            key={i}
+            x1={0}
+            x2={w}
+            y1={padTop + innerH - f * innerH}
+            y2={padTop + innerH - f * innerH}
+            stroke="#E2E8F0"
+            strokeDasharray="2 3"
+            strokeWidth={1}
+          />
+        ))}
+        <polygon points={seoArea} fill={colors.seo} fillOpacity={0.85} />
+        <polygon points={llmArea} fill={colors.llm} fillOpacity={0.85} />
+        <polygon points={otherArea} fill={colors.other} fillOpacity={0.6} />
+        {/* Tooltip-treffområder per dag, viser <title> ved hover */}
+        {points.map((p, i) => {
+          const [x] = xy(i, 0);
+          const bandW = w / Math.max(points.length, 1);
+          return (
+            <rect
+              key={p.date}
+              x={x - bandW / 2}
+              y={padTop}
+              width={bandW}
+              height={innerH}
+              fill="transparent"
+              data-testid={`bar-day-${p.date}`}
+            >
+              <title>
+                {`${p.date}\nSEO: ${p.seoSessions}\nLLM: ${p.llmSessions}\nAnnet: ${p.otherSessions}\nTotalt: ${totals[i]}`}
+              </title>
+            </rect>
+          );
+        })}
+        {/* x-akse-etiketter */}
+        <g className="text-[9px] fill-slate-400">
+          {points.map((p, i) => (
+            i % labelEvery === 0 || i === points.length - 1 ? (
+              <text
+                key={p.date}
+                x={(i / denom) * w}
+                y={height - 6}
+                textAnchor="middle"
+              >{shortDay(p.date)}</text>
+            ) : null
+          ))}
+        </g>
+      </svg>
+    </div>
+  );
+}
+
+// Task #1163 — admin/me/fronts svaret. `activeFrontId === null` for
+// super-admin uten valgt aktiv front (= "Alle fronter").
+type ApiFront = { id: string; slug: string; name: string };
+type ApiFrontsResponse = { activeFrontId: string | null; fronts: ApiFront[] };
+
+// "all" = vis alle fronter (kun mulig for super-admin), ellers konkret id.
+type FrontSelection = "all" | string;
+
 export default function TrafikkKonvertering() {
   const [days, setDays] = useState<PeriodDays>(30);
   const navSelect = useNerveNavSelect();
-  const query = useTrafficConversion(days);
+  const user = useNerveAdminUser();
+  const isSuperAdmin = user?.role === "superadmin";
+
+  const frontsQuery = useQuery<ApiFrontsResponse>({
+    queryKey: ["/api/admin/me/fronts"],
+    queryFn: () => fetchJson<ApiFrontsResponse>("/api/admin/me/fronts"),
+  });
+  const fronts = frontsQuery.data?.fronts ?? [];
+  const sessionActiveFrontId = frontsQuery.data?.activeFrontId ?? null;
+
+  // Super-admin har en lokal velger (default = sesjonens aktive front
+  // hvis satt, ellers "alle fronter"). Vanlig admin har ikke valg —
+  // backend bruker alltid sesjonens egen frontId.
+  //
+  // NB: `useState` initialiseres bare én gang, og /api/admin/me/fronts
+  // er ikke ferdig på første render. Vi seeder derfor defaulten via
+  // en `useEffect` så snart svaret kommer — men kun før brukeren har
+  // gjort et eget valg, slik at vi ikke overstyrer manuell interaksjon.
+  const [superSelection, setSuperSelection] = useState<FrontSelection>("all");
+  const userTouchedRef = useRef(false);
+  useEffect(() => {
+    if (userTouchedRef.current) return;
+    if (frontsQuery.data) {
+      setSuperSelection(frontsQuery.data.activeFrontId ?? "all");
+    }
+  }, [frontsQuery.data]);
+  const handleSuperSelectionChange = (value: FrontSelection) => {
+    userTouchedRef.current = true;
+    setSuperSelection(value);
+  };
+  const effectiveSelection: FrontSelection = isSuperAdmin
+    ? superSelection
+    : (sessionActiveFrontId ?? "all");
+
+  // Send som null til hooken når valget er "alle fronter" (super-admin),
+  // ellers konkret id. Vanlig admin sender undefined så backend bruker
+  // sesjonens frontId (forhindrer cross-tenant lekkasje uansett).
+  const frontIdParam: string | null | undefined = isSuperAdmin
+    ? (effectiveSelection === "all" ? null : effectiveSelection)
+    : undefined;
+
+  const query = useTrafficConversion(days, frontIdParam);
   const data = query.data;
+
+  const activeFrontName = effectiveSelection === "all"
+    ? "Alle fronter"
+    : (fronts.find((f) => f.id === effectiveSelection)?.name ?? "Aktiv front");
 
   const stripe = data?.topStripe;
   const seoCr = stripe && stripe.seoSessions > 0
@@ -65,6 +234,14 @@ export default function TrafikkKonvertering() {
   const seoRevenueDelta    = formatDelta(stripe?.deltas.seoRevenue ?? null);
   const llmRevenueDelta    = formatDelta(stripe?.deltas.llmRevenue ?? null);
 
+  const trend = data?.dailyTrend ?? [];
+  const trendSeries = useMemo(() => ({
+    seoSessions: trend.map((d) => d.seoSessions),
+    llmSessions: trend.map((d) => d.llmSessions),
+    seoRevenue:  trend.map((d) => d.seoRevenue),
+    llmRevenue:  trend.map((d) => d.llmRevenue),
+  }), [trend]);
+
   return (
     <NerveShell
       activeHub="marked"
@@ -76,21 +253,50 @@ export default function TrafikkKonvertering() {
       nav={markedNav("trafikk-konvertering")}
       accent={accent}
       headerActions={
-        <div className="flex items-center gap-2" data-testid="period-switcher">
-          {PERIOD_OPTIONS.map((p) => (
-            <button
-              key={p.value}
-              onClick={() => setDays(p.value)}
-              className={`text-sm border rounded-md px-3 py-1.5 ${
-                days === p.value
-                  ? "border-violet-300 bg-violet-50 text-violet-700"
-                  : "border-slate-200 hover:bg-slate-50"
-              }`}
-              data-testid={`button-period-${p.value}`}
+        <div className="flex items-center gap-2">
+          {/* Task #1163 — multi-tenant front-velger. Super-admin får
+              dropdown med "Alle fronter" + hver front; vanlig admin ser
+              kun et statisk merke for sin aktive front. */}
+          {isSuperAdmin ? (
+            <select
+              value={superSelection}
+              onChange={(e) => handleSuperSelectionChange(e.target.value as FrontSelection)}
+              className="text-sm border border-slate-200 rounded-md px-2 py-1.5 bg-white hover:bg-slate-50"
+              data-testid="select-front"
+              aria-label="Filtrer rapporten på front"
             >
-              {p.label}
-            </button>
-          ))}
+              <option value="all" data-testid="option-front-all">Alle fronter</option>
+              {fronts.map((f) => (
+                <option key={f.id} value={f.id} data-testid={`option-front-${f.slug}`}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span
+              className="text-xs uppercase tracking-wider border border-slate-200 rounded-md px-2 py-1.5 text-slate-600 bg-slate-50"
+              data-testid="text-active-front"
+              title="Rapporten er begrenset til din aktive front"
+            >
+              Front: {activeFrontName}
+            </span>
+          )}
+          <div className="flex items-center gap-2" data-testid="period-switcher">
+            {PERIOD_OPTIONS.map((p) => (
+              <button
+                key={p.value}
+                onClick={() => setDays(p.value)}
+                className={`text-sm border rounded-md px-3 py-1.5 ${
+                  days === p.value
+                    ? "border-violet-300 bg-violet-50 text-violet-700"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+                data-testid={`button-period-${p.value}`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
       }
     >
@@ -117,6 +323,7 @@ export default function TrafikkKonvertering() {
               deltaTone={seoSessionsDelta.tone}
               accent={ACCENTS.emerald}
               testId="kpi-seo-sessions"
+              sparkline={<Sparkline data={trendSeries.seoSessions} color={ACCENTS.emerald.hex} height={28} />}
             />
             <KpiCard
               label="SEO-omsetning"
@@ -126,6 +333,7 @@ export default function TrafikkKonvertering() {
               deltaTone={seoRevenueDelta.tone}
               accent={ACCENTS.emerald}
               testId="kpi-seo-revenue"
+              sparkline={<Sparkline data={trendSeries.seoRevenue} color={ACCENTS.emerald.hex} height={28} />}
             />
             <KpiCard
               label="LLM-sesjoner"
@@ -135,6 +343,7 @@ export default function TrafikkKonvertering() {
               deltaTone={llmSessionsDelta.tone}
               accent={ACCENTS.violet}
               testId="kpi-llm-sessions"
+              sparkline={<Sparkline data={trendSeries.llmSessions} color={ACCENTS.violet.hex} height={28} />}
             />
             <KpiCard
               label="LLM-omsetning"
@@ -144,8 +353,35 @@ export default function TrafikkKonvertering() {
               deltaTone={llmRevenueDelta.tone}
               accent={ACCENTS.violet}
               testId="kpi-llm-revenue"
+              sparkline={<Sparkline data={trendSeries.llmRevenue} color={ACCENTS.violet.hex} height={28} />}
             />
           </div>
+
+          {/* Daglig trend — stacked area for SEO/LLM/annet sesjoner */}
+          <Card className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Daglig trafikk-trend</div>
+                <div className="text-xs text-slate-500">Sesjoner per dag fordelt på SEO, LLM og øvrig trafikk</div>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-slate-600" data-testid="legend-daily-trend">
+                <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: ACCENTS.emerald.hex }} /> SEO</span>
+                <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: ACCENTS.violet.hex }} /> LLM</span>
+                <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: "#94A3B8" }} /> Annet</span>
+              </div>
+            </div>
+            {trend.length === 0 ? (
+              <div className="text-sm text-slate-500 py-6 text-center" data-testid="state-trend-empty">
+                Ingen daglige bøtter for valgt periode.
+              </div>
+            ) : (
+              <StackedAreaChart
+                points={trend}
+                colors={{ seo: ACCENTS.emerald.hex, llm: ACCENTS.violet.hex, other: "#94A3B8" }}
+                testId="chart-daily-trend"
+              />
+            )}
+          </Card>
 
           {/* Kanal-split */}
           <Card className="mb-6">

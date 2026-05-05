@@ -233,7 +233,9 @@ export type AlertKind =
   // admin-godkjennings-kø for survey-tilbud
   | "survey_approval_backlog"
   // Task #593 — vakt mot to gjeldende consent-rader for samme identitet
-  | "consent_log_duplicate_current";
+  | "consent_log_duplicate_current"
+  // Task #1100 — butikk-import-jobb gikk fra running → failed
+  | "store_import_failed";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
@@ -244,6 +246,7 @@ const KIND_LABELS: Record<AlertKind, string> = {
   forecast_band_breach: "Inntekts-prognose bommer",
   survey_approval_backlog: "Survey-godkjennings-kø lar vente",
   consent_log_duplicate_current: "Dobbelt gjeldende samtykke",
+  store_import_failed: "Butikk-import feilet",
 };
 
 interface AlertCandidate {

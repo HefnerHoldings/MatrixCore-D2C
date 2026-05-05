@@ -7,6 +7,7 @@ import { Link } from "wouter";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 import { apiRequest } from "@/lib/queryClient";
 
 const accent = ACCENTS.amber;
@@ -69,6 +70,26 @@ export default function Jobber() {
     queryFn: () => fetchJson<{ rows: JobRow[] }>("/api/admin/drift-jobs"),
     refetchInterval: 15_000,
   });
+
+  // Task #1100 — antall butikk-import-jobber i status=failed siste 24t.
+  // Drives badge på "store-import.process-pending"-raden slik at superadmin
+  // ser feilede import-jobber uten å åpne /admin/matrixcore/store-imports.
+  // Telleren går naturlig ned når jobber retries (failed→pending) eller
+  // cancelles (failed→cancelled), så den fungerer som "kvittering".
+  // Endepunktet er superadmin-only — gating mot rolle hindrer at front-
+  // bundne admins får repeterende 403-er i query-cachen.
+  const { user } = useAdminMe();
+  const isSuperadmin = user?.role === "superadmin" && !user?.frontId;
+  const failedImportCountQ = useQuery({
+    queryKey: ["/api/admin/store-import/failed-count"],
+    queryFn: () =>
+      fetchJson<{ count: number; hours: number }>(
+        "/api/admin/store-import/failed-count?hours=24",
+      ),
+    refetchInterval: 30_000,
+    enabled: isSuperadmin,
+  });
+  const failedImportCount = failedImportCountQ.data?.count ?? 0;
 
   const rows = (jobsQ.data?.rows ?? []).filter((r) => {
     const q = search.trim().toLowerCase();
@@ -142,7 +163,16 @@ export default function Jobber() {
                   {list.map((r) => (
                     <tr key={r.key} className="border-b border-slate-100 last:border-0" data-testid={`row-job-${r.key}`}>
                       <td className="px-4 py-2">
-                        <div className="text-sm font-semibold text-slate-900">{r.label}</div>
+                        <div className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                          <span>{r.label}</span>
+                          {r.key === "store-import.process-pending" && failedImportCount > 0 && (
+                            <span
+                              title={`${failedImportCount} feilet butikk-import siste 24t`}
+                              className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-semibold rounded-full bg-rose-600 text-white"
+                              data-testid={`badge-failed-imports-${r.key}`}
+                            >{failedImportCount}</span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-slate-500 font-mono">{r.key}</div>
                       </td>
                       <td className="px-4 py-2 text-[12px] text-slate-600">{r.schedule ?? "—"}</td>

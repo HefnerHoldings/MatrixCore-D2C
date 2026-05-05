@@ -269,6 +269,15 @@ export default function Artikler() {
                   <tr key={r.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setValgtArtikkel({ id: r.id, tittel: r.title, forfatter: auth.navn, status: status.label }, r.id)} data-testid={`row-article-${r.id}`}>
                     <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">
                       <span>{r.title}</span>
+                      {r.sourceArticleId && (
+                        <span
+                          className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200"
+                          data-testid={`badge-synced-from-${r.id}`}
+                          title="Denne artikkelen er en kopi synket fra en annen front"
+                        >
+                          Synket fra
+                        </span>
+                      )}
                       {(() => {
                         const entry = autoFillRecentQ.data?.byArticleId?.[r.id];
                         if (!entry) return null;

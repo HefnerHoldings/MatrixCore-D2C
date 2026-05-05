@@ -4,7 +4,10 @@ import {
   formatNok,
   useFinalFailedInkassoReminders,
   useRequeueFinalFailedInkasso,
+  useFinalFailedSmsReminders,
+  useRequeueFinalFailedSms,
   type FinalFailedInkassoReminderRow,
+  type FinalFailedSmsReminderRow,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
@@ -181,6 +184,8 @@ export default function InkassoOversikt() {
 
       <FinalFailedInkassoCard />
 
+      <FinalFailedSmsCard />
+
       <Card title="Forfalte fakturaer" subtitle={`Sum utestående: ${formatNok(stats.sumOre / 100)}`} className="mt-4">
         {loading ? (
           <div className="text-[12px] text-slate-500 py-4">Laster…</div>
@@ -355,6 +360,150 @@ function FinalFailedInkassoCard() {
                       className="text-[11px] border border-rose-300 text-rose-700 bg-rose-50 rounded-md px-2 py-1 hover:bg-rose-100 disabled:opacity-50"
                       title="Resett retryCount og legg raden tilbake i flush-køen"
                       data-testid={`btn-requeue-${row.id}`}
+                    >
+                      {isThisRequeueing ? "Re-trigger …" : "↻ Prøv igjen"}
+                    </button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// Task #1153 — Liste over SMS-purringer (kind='reminder_1', channel='sms')
+// som flush-jobben har gitt opp (retryCount >= 3). Speiler
+// FinalFailedInkassoCard for inkasso-varsel — driftsteamet får samme
+// "Gitt opp"-synlighet og manuelle "Prøv igjen"-handling også for SMS-
+// kanalen, slik at en SMS-purring som aldri ble sendt ikke forblir
+// usynlig til kunden ringer og klager.
+function FinalFailedSmsCard() {
+  const list = useFinalFailedSmsReminders(100);
+  const requeue = useRequeueFinalFailedSms();
+  const [requeueingId, setRequeueingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+
+  const items: FinalFailedSmsReminderRow[] = list.data?.items ?? [];
+
+  const onRequeue = async (row: FinalFailedSmsReminderRow) => {
+    setRequeueingId(row.id);
+    setFeedback(null);
+    try {
+      await requeue.mutateAsync({ id: row.id });
+      setFeedback({
+        kind: "ok",
+        msg: `Re-trigget SMS-purring for faktura #${row.invoiceNumber ?? row.invoiceId.slice(0, 8)}. Flush-jobben prøver på nytt ved neste kjøring.`,
+      });
+    } catch (e) {
+      setFeedback({
+        kind: "err",
+        msg: e instanceof Error ? e.message : "Kunne ikke re-trigge raden",
+      });
+    } finally {
+      setRequeueingId(null);
+    }
+  };
+
+  return (
+    <Card
+      title="SMS-purring som ga opp"
+      subtitle={
+        list.isLoading
+          ? "Henter rader …"
+          : `${items.length} rader hvor flush-jobben har sluttet å prøve (retryCount ≥ 3, ingen SMS sendt)`
+      }
+      className="mt-4"
+    >
+      {feedback && (
+        <div
+          className={`mb-3 text-[12px] px-3 py-2 border rounded ${
+            feedback.kind === "ok"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+          data-testid={`text-sms-requeue-${feedback.kind}`}
+        >
+          {feedback.msg}
+        </div>
+      )}
+      {list.isLoading ? (
+        <div className="text-[12px] text-slate-500 py-4" data-testid="text-sms-final-failed-loading">
+          Laster …
+        </div>
+      ) : list.isError ? (
+        <div className="text-[12px] text-rose-600 py-4" data-testid="text-sms-final-failed-error">
+          Kunne ikke hente gitt-opp-rader.
+        </div>
+      ) : items.length === 0 ? (
+        <div className="text-[12px] text-slate-500 py-4" data-testid="state-sms-final-failed-tom">
+          Ingen SMS-purringer har gitt opp. ✓
+        </div>
+      ) : (
+        <ul className="divide-y divide-slate-100" data-testid="list-sms-final-failed">
+          {items.map((row) => {
+            const isThisRequeueing = requeueingId === row.id && requeue.isPending;
+            return (
+              <li
+                key={row.id}
+                className="px-1 py-3"
+                data-testid={`row-sms-final-failed-${row.id}`}
+              >
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className="text-sm font-medium text-slate-800"
+                        data-testid={`text-sms-invoice-${row.id}`}
+                      >
+                        Faktura #{row.invoiceNumber ?? row.invoiceId.slice(0, 8)}
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
+                        title={`Gitt opp etter ${row.retryCount} forsøk — flush-jobben har sluttet å prøve. Bruk "Prøv igjen" for å re-trigge.`}
+                        data-testid={`badge-sms-final-failed-${row.id}`}
+                      >
+                        ⛔ Gitt opp etter {row.retryCount} forsøk
+                      </span>
+                      <StatusPill tone="warn">SMS-purring</StatusPill>
+                    </div>
+                    <div
+                      className="text-[12px] text-slate-600 mt-1"
+                      data-testid={`text-sms-customer-${row.id}`}
+                    >
+                      {row.customerName ?? "—"} · {row.customerPhone ?? "—"}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Opprettet {fmtDate(row.createdAt)}
+                      {row.flushFinalFailedAt
+                        ? ` · ga opp ${fmtDate(row.flushFinalFailedAt)}`
+                        : ""}
+                    </div>
+                    {row.flushError && (
+                      <div
+                        className="text-[11px] text-rose-600 mt-1 truncate max-w-[480px]"
+                        title={row.flushError}
+                        data-testid={`text-sms-error-${row.id}`}
+                      >
+                        Feil: {row.flushError}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-end flex-col gap-2 shrink-0">
+                    <div
+                      className="text-sm font-semibold tabular-nums text-rose-700"
+                      data-testid={`text-sms-amount-${row.id}`}
+                    >
+                      {row.amount != null ? formatNok(row.amount / 100) : "—"}
+                    </div>
+                    <button
+                      onClick={() => onRequeue(row)}
+                      disabled={isThisRequeueing}
+                      className="text-[11px] border border-rose-300 text-rose-700 bg-rose-50 rounded-md px-2 py-1 hover:bg-rose-100 disabled:opacity-50"
+                      title="Resett retryCount og legg raden tilbake i flush-køen"
+                      data-testid={`btn-sms-requeue-${row.id}`}
                     >
                       {isThisRequeueing ? "Re-trigger …" : "↻ Prøv igjen"}
                     </button>

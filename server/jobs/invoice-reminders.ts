@@ -29,8 +29,14 @@ import {
   type SendOrderEmailArgs,
   type SendCustomerEmailArgs,
 } from "../services/email/dispatcher";
+import { signedArchiveUrl } from "../services/billing/archive";
 import { logger } from "../logger";
 import { computeRetryDecision, MAX_ATTEMPTS } from "./retry-policy";
+import { regenerateAndArchiveInvoicePdf } from "../services/billing/pdf-regen";
+
+// Task #1144 — TTL for signert nedlastingslenke i inkasso-varsel-mailen.
+// 7 dager dekker normal lese-/oppfølgingsfrist uten å gi evig tilgang.
+const INKASSO_PDF_DOWNLOAD_TTL_SEC = 7 * 24 * 60 * 60;
 
 // Task #1147 — DI-seam så integrasjonstester kan injisere mock-sendere
 // for både ordre- og kunde-bundne inkasso-mailer uten å treffe Resend.
@@ -219,12 +225,31 @@ export async function processInvoiceRemindersFlush(
           : "1503 12 34567",
       supportEmail: process.env.SUPPORT_EMAIL ?? "support@vitapura.com",
       minSideUrl: `${process.env.PUBLIC_BASE_URL ?? "https://betakaroten.plus"}/min-side`,
+      // Task #1144 — Tom streng som default. Templaten bruker både
+      // `invoicePdfUrl` (rå URL) og `invoicePdfDownloadBlock` (ferdig
+      // HTML-CTA). Når URL-en mangler — arkivet er ikke skrevet enda
+      // eller signering feilet — settes block-en til tom streng så
+      // mailen ikke får en død "Last ned"-knapp. Vår
+      // `interpolateTemplate` har ingen if/else, så vi pre-renderer
+      // hele CTA-blokka her i jobben.
+      invoicePdfUrl: "",
+      invoicePdfDownloadBlock: "",
     };
 
     // Slå opp arkivert PDF for fakturaen så kunden får selve regningen
     // som vedlegg (kreves for å betale via banking-app). Faller tilbake
-    // til invoice.pdfUrl hvis arkiv-raden mangler. Hvis ingen PDF finnes
-    // sendes varselet fortsatt — men uten vedlegg.
+    // til invoice.pdfUrl hvis arkiv-raden mangler. Hvis BÅDE arkiv og
+    // pdfUrl mangler (eldre fakturaer fra før Task #455, eller hvor
+    // PDF-genereringen feilet ved utstedelse), regenererer vi PDF-en
+    // on-demand via `regenerateAndArchiveInvoicePdf` (Task #1145) slik
+    // at varselet får selve regningen vedlagt. Ved feil her sendes
+    // varselet uten vedlegg som siste utvei.
+    //
+    // Task #1144 — I tillegg minter vi en kortlevd signert GET-URL for
+    // selve arkiv-PDF-en så kunden kan laste den ned direkte fra mailen
+    // (mobile webmail-klienter skjuler vedlegg). Vi har kun signert URL
+    // for arkiv-rader (ikke `invoice.pdfUrl`-fallback, som allerede er
+    // en hvilken-som-helst URL og ikke krever signering).
     const attachments: EmailAttachment[] = [];
     try {
       const [archive] = await db
@@ -232,12 +257,29 @@ export async function processInvoiceRemindersFlush(
         .from(invoiceArchive)
         .where(eq(invoiceArchive.invoiceId, invoice.id))
         .limit(1);
-      const pdfPath = archive?.pdfPath ?? invoice.pdfUrl ?? null;
+      let pdfPath = archive?.pdfPath ?? invoice.pdfUrl ?? null;
+      let pdfHash: string | undefined = archive?.pdfHash ?? undefined;
+      if (!pdfPath) {
+        try {
+          const regen = await regenerateAndArchiveInvoicePdf(invoice.id);
+          pdfPath = regen.pdfPath;
+          pdfHash = regen.pdfHash;
+          logger.info(
+            "InvoiceReminderFlush",
+            `inkasso_notice ${reminder.id}: PDF for faktura ${invoice.id} regenerert og arkivert (${regen.byteLength} bytes)`,
+          );
+        } catch (regenErr) {
+          logger.warn(
+            "InvoiceReminderFlush",
+            `inkasso_notice ${reminder.id}: re-render av faktura-PDF for ${invoice.id} feilet — sender uten vedlegg: ${String(regenErr)}`,
+          );
+        }
+      }
       if (pdfPath) {
         attachments.push({
           kind: "invoice",
           pdfPath,
-          pdfHash: archive?.pdfHash ?? undefined,
+          pdfHash,
           filename: `Faktura-${invoice.invoiceNumber ?? invoice.id}.pdf`,
           metadata: {
             invoiceId: invoice.id,
@@ -250,6 +292,27 @@ export async function processInvoiceRemindersFlush(
           "InvoiceReminderFlush",
           `inkasso_notice ${reminder.id}: ingen arkivert PDF for faktura ${invoice.id} — sender varsel uten vedlegg`,
         );
+      }
+
+      if (archive?.pdfPath) {
+        try {
+          variables.invoicePdfUrl = await signedArchiveUrl(
+            archive.pdfPath,
+            INKASSO_PDF_DOWNLOAD_TTL_SEC,
+          );
+        } catch (signErr) {
+          logger.warn(
+            "InvoiceReminderFlush",
+            `inkasso_notice ${reminder.id}: kunne ikke signere nedlastings-URL for ${archive.pdfPath} — sender uten lenke: ${String(signErr)}`,
+          );
+        }
+      } else if (invoice.pdfUrl) {
+        // Fallback: bruk eksisterende pdfUrl direkte (allerede en delbar URL).
+        variables.invoicePdfUrl = invoice.pdfUrl;
+      }
+
+      if (variables.invoicePdfUrl) {
+        variables.invoicePdfDownloadBlock = `<div style="text-align:center;margin:0 0 18px"><a href="${variables.invoicePdfUrl}" style="display:inline-block;background:#fff;color:#1C1C1C;border:1px solid #1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Last ned faktura (PDF)</a></div>`;
       }
     } catch (err) {
       logger.warn(
@@ -469,6 +532,128 @@ export async function requeueFinalFailedInkassoReminder(
   if (!existing) return undefined;
   if (existing.kind !== "inkasso_notice") return undefined;
   if (existing.emailMessageId != null) return undefined;
+  if ((existing.retryCount ?? 0) < MAX_ATTEMPTS) return undefined;
+
+  const snap = readSnapshot<Record<string, unknown>>(existing.snapshot);
+  const {
+    flushFinalFailedAt: _final,
+    flushError: _err,
+    alertedAt: _alert,
+    ...keepSnap
+  } = snap;
+  void _final; void _err; void _alert;
+
+  const [row] = await db
+    .update(invoiceReminders)
+    .set({
+      retryCount: 0,
+      nextRetryAt: null,
+      snapshot: {
+        ...keepSnap,
+        requeuedAt: new Date().toISOString(),
+      },
+    })
+    .where(eq(invoiceReminders.id, reminderId))
+    .returning({
+      id: invoiceReminders.id,
+      retryCount: invoiceReminders.retryCount,
+      nextRetryAt: invoiceReminders.nextRetryAt,
+    });
+  return row;
+}
+
+// Task #1153 — SMS-purringer (kind='reminder_1', channel='sms') deler
+// samme retry/backoff-state (retryCount/nextRetryAt) som e-post-radene,
+// men har ingen `emailMessageId` å sjekke for "sendt ok" — vi bruker
+// derfor `retryCount >= MAX_ATTEMPTS` som "gitt opp"-signalet (samme
+// terskel som flush-jobben gir opp på). Returnerer en UI-vennlig form
+// som joiner mot invoices + customers så driftsteamet ser hvilken
+// faktura/kunde som er rammet uten ekstra oppslag.
+export interface FinalFailedSmsReminderRow {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  amount: number | null;
+  retryCount: number;
+  createdAt: string | null;
+  flushError: string | null;
+  flushFinalFailedAt: string | null;
+}
+
+export async function listFinalFailedSmsRemindersForUi(
+  opts: { limit?: number } = {},
+): Promise<FinalFailedSmsReminderRow[]> {
+  const limit = opts.limit ?? 100;
+  const rows = await db
+    .select({
+      id: invoiceReminders.id,
+      invoiceId: invoiceReminders.invoiceId,
+      retryCount: invoiceReminders.retryCount,
+      snapshot: invoiceReminders.snapshot,
+      createdAt: invoiceReminders.createdAt,
+      invoiceNumber: invoices.invoiceNumber,
+      amount: invoices.amount,
+      customerId: invoices.customerId,
+      firstName: customers.firstName,
+      lastName: customers.lastName,
+      phone: customers.phone,
+    })
+    .from(invoiceReminders)
+    .leftJoin(invoices, eq(invoices.id, invoiceReminders.invoiceId))
+    .leftJoin(customers, eq(customers.id, invoices.customerId))
+    .where(
+      and(
+        eq(invoiceReminders.kind, "reminder_1"),
+        eq(invoiceReminders.channel, "sms"),
+        sql`${invoiceReminders.retryCount} >= ${MAX_ATTEMPTS}`,
+      ),
+    )
+    .orderBy(sql`${invoiceReminders.createdAt} DESC`)
+    .limit(limit);
+
+  return rows.map((r) => {
+    const snap = readSnapshot<Record<string, unknown>>(r.snapshot);
+    const flushError = typeof snap.flushError === "string" ? (snap.flushError as string) : null;
+    const flushFinalFailedAt =
+      typeof snap.flushFinalFailedAt === "string" ? (snap.flushFinalFailedAt as string) : null;
+    const fullName = [r.firstName, r.lastName].filter(Boolean).join(" ").trim() || null;
+    return {
+      id: r.id,
+      invoiceId: r.invoiceId,
+      invoiceNumber: r.invoiceNumber ?? null,
+      customerId: r.customerId ?? null,
+      customerName: fullName,
+      customerPhone: r.phone ?? null,
+      amount: typeof r.amount === "number" ? r.amount : r.amount != null ? Number(r.amount) : null,
+      retryCount: r.retryCount ?? 0,
+      createdAt: r.createdAt ? r.createdAt.toISOString() : null,
+      flushError,
+      flushFinalFailedAt,
+    };
+  });
+}
+
+// Task #1153 — Manuell "Prøv igjen" for SMS-purringer som flush-jobben
+// har gitt opp. Speiler `requeueFinalFailedInkassoReminder` for inkasso-
+// notice — samme reset-mønster (retryCount=0, nextRetryAt=null) og samme
+// snapshot-rensk så daily-alert ikke hopper over evt. ny feil.
+export async function requeueFinalFailedSmsReminder(
+  reminderId: string,
+): Promise<
+  | { id: string; retryCount: number; nextRetryAt: Date | null }
+  | undefined
+> {
+  const [existing] = await db
+    .select()
+    .from(invoiceReminders)
+    .where(eq(invoiceReminders.id, reminderId))
+    .limit(1);
+  if (!existing) return undefined;
+  if (existing.kind !== "reminder_1") return undefined;
+  if (existing.channel !== "sms") return undefined;
   if ((existing.retryCount ?? 0) < MAX_ATTEMPTS) return undefined;
 
   const snap = readSnapshot<Record<string, unknown>>(existing.snapshot);

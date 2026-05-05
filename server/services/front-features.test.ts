@@ -24,6 +24,48 @@ test("STOREFRONT_FEATURE_KEYS og CATALOG har samme nøkler", () => {
   assert.deepEqual(catKeys, enumKeys);
 });
 
+// Task #1039 — severity-rangeringen lagt inn i task #723 har ingen
+// automatiserte tester. Hvis noen senere endrer
+// `STOREFRONT_FEATURE_CATALOG` (f.eks. degraderer `cookie_banner` til
+// "recommended"), vil rollout-gap-kortet stille tilbake til amber uten
+// at noen merker det før jurist/drift gir tilbakemelding. Vi låser
+// derfor 1) at antall `required`-features er eksakt fire, og 2) at
+// nøkkelsettet er nøyaktig de fire kritiske vi forventer.
+test("STOREFRONT_FEATURE_CATALOG har eksakt fire kritiske (required) features", () => {
+  const required = STOREFRONT_FEATURE_CATALOG.filter((m) => m.severity === "required");
+  assert.equal(
+    required.length,
+    4,
+    `Forventet 4 required-features, fikk ${required.length}: ${required.map((r) => r.key).join(", ")}`,
+  );
+});
+
+test("STOREFRONT_FEATURE_CATALOG required-features er de forventede nøklene", () => {
+  const requiredKeys = STOREFRONT_FEATURE_CATALOG
+    .filter((m) => m.severity === "required")
+    .map((m) => m.key)
+    .sort();
+  // Holdes som hardkodet liste — endring krever bevisst godkjenning fra
+  // jurist/drift før denne testen oppdateres.
+  const expected = [
+    "cookie_banner",
+    "customer_portal",
+    "subscriptions",
+    "tracking_pixels",
+  ].sort();
+  assert.deepEqual(requiredKeys, expected);
+});
+
+test("STOREFRONT_FEATURE_CATALOG bruker bare gyldige severity-verdier", () => {
+  const valid = new Set(["required", "recommended", "optional"]);
+  for (const meta of STOREFRONT_FEATURE_CATALOG) {
+    assert.ok(
+      valid.has(meta.severity),
+      `${meta.key} har ugyldig severity ${meta.severity}`,
+    );
+  }
+});
+
 test("STOREFRONT_FEATURE_CATALOG har label + beskrivelse for alle features", () => {
   for (const meta of STOREFRONT_FEATURE_CATALOG) {
     assert.ok(meta.label.length > 0, `${meta.key} mangler label`);

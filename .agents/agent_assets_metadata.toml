@@ -71,3 +71,9 @@ id = "h0UWxu9qklODtCewQrKH5"
 uri = "file://.local/analyse-tilfredshet-undersokelse-2026.md"
 type = "text"
 title = "Analyse v3: + tilbake-komme-flyt, Min side, godkjennings-kø"
+
+[[outputs]]
+id = "ut7JKK5yk5oLnp2ZScb4E"
+uri = "file://docs/strategy/MATRIXCORE-TWILIO-FORRETNINGSPLAN.md"
+type = "text"
+title = "MatrixCore + Twilio — strategisk forretningsplan-utvidelse"

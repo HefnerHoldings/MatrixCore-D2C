@@ -86,6 +86,18 @@ export async function validateWooConnection(
   }
 }
 
+export async function fetchWooStoreCurrency(c: WooImportCredentials): Promise<string | null> {
+  const normalized: WooImportCredentials = { ...c, baseUrl: normalizeWooBase(c.baseUrl) };
+  try {
+    const { res, body } = await wooFetch(normalized, "/system_status");
+    if (!res.ok) return null;
+    const code = (body as { settings?: { currency?: string } } | null)?.settings?.currency;
+    return typeof code === "string" && code.length > 0 ? code.toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * `wc/v3` returnerer total i `X-WP-Total`-headeren når man bruker
  * pagination. Vi sender `per_page=1&page=1` for å bare hente headeren billig.

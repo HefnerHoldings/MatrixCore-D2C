@@ -129,9 +129,19 @@ async function loadCustomer(customerId: string | null): Promise<Customer | null>
  * NB: `undefined` (ingen rad / ikke nevnt i purposes) tolkes som "lov å
  * sende" — fraktvarsler er transaksjonelle og er default-på.
  */
+// Task #1045 — kinds som regnes som "tracking-SMS" og som derfor kan
+// slås av separat via `purposes.tracking_sms = false` uten at kunden
+// mister andre transaksjonelle SMS-er (faktura, fraktlapp osv.).
+const TRACKING_SMS_KINDS = new Set<string>([
+  "shipment_out_for_delivery_sms",
+  "shipment_delivered_sms",
+  "withdrawal_returned_at_warehouse_sms",
+]);
+
 async function consentBlockReason(
   customerId: string | null,
   frontId: string | null,
+  kind: string,
 ): Promise<string | null> {
   if (!customerId) return null;
   const conditions = [
@@ -148,6 +158,11 @@ async function consentBlockReason(
   const purposes = (latest.purposes as Record<string, boolean> | null) ?? {};
   if (purposes.transactional === false) return "consent_transactional_off";
   if (purposes.marketing === false) return "consent_marketing_off";
+  // Task #1045 — finkornet opt-out kun for tracking-varsler. Default
+  // (undefined) = lov å sende; eksplisitt false = hopp over.
+  if (TRACKING_SMS_KINDS.has(kind) && purposes.tracking_sms === false) {
+    return "consent_tracking_sms_off";
+  }
   return null;
 }
 
@@ -263,7 +278,7 @@ export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchR
     return { outboxId: null, providerSid: null, status: "skipped", reason: "no_template" };
   }
 
-  const consentReason = await consentBlockReason(order.customerId, frontId);
+  const consentReason = await consentBlockReason(order.customerId, frontId, args.kind);
   if (consentReason) {
     // Persistér en `skipped`-rad slik at idempotens-sjekken over
     // returnerer `skipped` på neste forsøk i stedet for å spamme

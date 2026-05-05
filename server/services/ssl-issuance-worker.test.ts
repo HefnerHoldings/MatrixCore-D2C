@@ -188,19 +188,20 @@ if (HAS_DB) {
     },
   );
 
-  // TODO(task-768): Denne testen er flaky pga. timing/parallellitet i køtilgang
-  // (sporadisk "én entry skal være igjen til neste kjøring (0 !== 1)"). Skippet
-  // midlertidig så hele test-workflow-en ikke blokkeres. Re-aktiver når
-  // processSslIssuanceQueue har deterministisk batch-plukking (f.eks. ved å
-  // bruke en eksplisitt lås/transaksjon i stedet for sleep/timeout).
+  // task-1122: Re-aktivert etter at køtilgangen ble gjort deterministisk
+  // via advisory-lock + transaksjon i `claimSslIssuanceJobs`. Vi
+  // filtrerer på testFrontId så testen er robust mot at en annen
+  // worker/scheduler som deler samme DB plukker entries i parallell —
+  // poenget er at vår batch er deterministisk innenfor sitt domene.
   test(
     "batchSize styrer hvor mange jobber som plukkes per kjøring",
-    { skip: true, todo: "flaky — se TODO(task-768)" },
+    { skip, todo: skip ? reason : false },
     async () => {
       __setIssuerForTesting(makeIssuer(async () => fakeCert(90)));
 
       // Legg inn 3 entries for samme front, ulike domener.
-      for (const d of ["a.example.no", "b.example.no", "c.example.no"]) {
+      const ourDomains = ["a.example.no", "b.example.no", "c.example.no"];
+      for (const d of ourDomains) {
         await enqueueSslIssuance({
           frontId: testFrontId,
           domain: d,
@@ -209,12 +210,121 @@ if (HAS_DB) {
         });
       }
 
-      const r = await processSslIssuanceQueue({ batchSize: 2 });
-      assert.equal(r.scanned, 2);
-      assert.equal(r.succeeded, 2);
+      const queueBefore = (await getSslIssuanceQueue()).filter((q) => q.frontId === testFrontId);
+      assert.equal(queueBefore.length, 3);
 
-      const queueAfter = await getSslIssuanceQueue();
-      assert.equal(queueAfter.length, 1, "én entry skal være igjen til neste kjøring");
+      const r = await processSslIssuanceQueue({ batchSize: 2 });
+      // batchSize=2 og minst 2 jobber tilgjengelig for oss → nøyaktig 2.
+      assert.equal(r.scanned, 2, `forventet 2 scannet, fikk ${r.scanned}`);
+
+      const ourQueueAfter = (await getSslIssuanceQueue()).filter((q) => q.frontId === testFrontId);
+      assert.equal(
+        ourQueueAfter.length,
+        1,
+        `én av våre entries skal være igjen til neste kjøring (fikk ${ourQueueAfter.length})`,
+      );
+    },
+  );
+
+  // task-1122: To workers som kjører samtidig skal aldri plukke samme
+  // jobb. Vi legger inn 4 entries, kjører to processSslIssuanceQueue-kall
+  // parallelt med batchSize=2 hver, og sjekker at hver entry er
+  // prosessert nøyaktig én gang.
+  test(
+    "to parallelle workers deler jobbene uten overlapp",
+    { skip, todo: skip ? reason : false },
+    async () => {
+      const seen: string[] = [];
+      const ours = new Set(["p1.example.no", "p2.example.no", "p3.example.no", "p4.example.no"]);
+      __setIssuerForTesting(
+        makeIssuer(async (d) => {
+          if (ours.has(d)) seen.push(d);
+          // Liten async-yield så de to workerne faktisk overlapper i tid.
+          await new Promise((r) => setTimeout(r, 5));
+          return fakeCert(90);
+        }),
+      );
+
+      for (const d of ours) {
+        await enqueueSslIssuance({
+          frontId: testFrontId,
+          domain: d,
+          kind: "front",
+          enqueuedAt: new Date().toISOString(),
+        });
+      }
+
+      await Promise.all([
+        processSslIssuanceQueue({ batchSize: 4 }),
+        processSslIssuanceQueue({ batchSize: 4 }),
+      ]);
+
+      // Ingen av våre domener skal være sett to ganger på tvers av de to
+      // workerne (ingen dobbel-utstedelse).
+      const unique = new Set(seen);
+      assert.equal(
+        unique.size,
+        seen.length,
+        `ingen overlapp mellom workers — så ${seen.join(",")}`,
+      );
+      assert.equal(unique.size, 4, "alle 4 av våre entries skal være prosessert nøyaktig én gang");
+
+      const ourQueueAfter = (await getSslIssuanceQueue()).filter((q) => q.frontId === testFrontId);
+      assert.equal(ourQueueAfter.length, 0, "alle våre entries skal være borte fra køen");
+    },
+  );
+
+  // task-1122: Enqueue og worker som krasjer mot hverandre skal ikke
+  // miste oppdateringer. Vi kjører en worker og samtidig enqueuer flere
+  // entries — alle våre entries skal være representert (enten plukket
+  // og fjernet, eller fortsatt i kø) når støvet legger seg.
+  test(
+    "enqueue og worker konflikter ikke om kø-tilstanden",
+    { skip, todo: skip ? reason : false },
+    async () => {
+      __setIssuerForTesting(
+        makeIssuer(async () => {
+          await new Promise((r) => setTimeout(r, 5));
+          return fakeCert(90);
+        }),
+      );
+
+      // Først én entry så workeren har noe å jobbe med fra start.
+      await enqueueSslIssuance({
+        frontId: testFrontId,
+        domain: "race0.example.no",
+        kind: "front",
+        enqueuedAt: new Date().toISOString(),
+      });
+
+      const ourDomains = ["race0.example.no", "race1.example.no", "race2.example.no", "race3.example.no", "race4.example.no"];
+
+      // Kjør workeren parallelt med 4 nye enqueue-kall.
+      const work = processSslIssuanceQueue({ batchSize: 5 });
+      const enqueues = ["race1.example.no", "race2.example.no", "race3.example.no", "race4.example.no"].map((d) =>
+        enqueueSslIssuance({
+          frontId: testFrontId,
+          domain: d,
+          kind: "front",
+          enqueuedAt: new Date().toISOString(),
+        }),
+      );
+      await Promise.all([work, ...enqueues]);
+
+      // Kjør én ekstra runde for å plukke opp de som ble enqueuet etter
+      // første claim. Til sammen skal alle 5 av våre entries enten være
+      // utstedt (= fjernet fra køen) eller fortsatt ligge der — ingen
+      // skal være tapt.
+      await processSslIssuanceQueue({ batchSize: 5 });
+
+      const ourQueueAfter = (await getSslIssuanceQueue()).filter((q) => q.frontId === testFrontId);
+      const certs = await getSavedCertificates();
+      const issuedDomains = ourDomains.filter((d) => certs[d]);
+      const remainingDomains = ourQueueAfter.map((q) => q.domain);
+      const accountedFor = new Set([...issuedDomains, ...remainingDomains]);
+      for (const d of ourDomains) {
+        assert.ok(accountedFor.has(d), `domene ${d} skal være enten utstedt eller fortsatt i kø`);
+      }
     },
   );
 

@@ -734,6 +734,7 @@ export interface AdCampaign {
   endDate: string | null;
   createdAt: string;
   updatedAt: string;
+  sourceCampaignId?: string | null;
 }
 
 export function useAdCampaigns() {
@@ -898,16 +899,36 @@ export interface TrafficConversionLlm {
   topPages: { pageUrl: string; sessions: number; conversions: number; revenue: number }[];
   topReferrerFragments: { fragment: string; sessions: number }[];
 }
+export interface TrafficConversionDailyPoint {
+  date: string;
+  seoSessions: number;
+  llmSessions: number;
+  otherSessions: number;
+  seoConversions: number;
+  llmConversions: number;
+  seoRevenue: number;
+  llmRevenue: number;
+}
 export interface TrafficConversionResponse {
   windowDays: number;
   topStripe: TrafficConversionStripe;
   channelSplit: TrafficConversionChannel[];
   topPages: TrafficConversionPage[];
   llmDeepDive: TrafficConversionLlm[];
+  dailyTrend: TrafficConversionDailyPoint[];
+  // Task #1163 — fronten rapporten ble filtrert på (null = alle fronter,
+  // kun mulig for super-admin).
+  frontId?: string | null;
 }
 
-export function useTrafficConversion(days = 30) {
-  const url = `/api/analytics/traffic-conversion?days=${days}`;
+export function useTrafficConversion(days = 30, frontId?: string | null) {
+  // Task #1163 — `frontId` styrer multi-tenant-filteret. `undefined` lar
+  // backend velge basert på sesjonen (vanlig admin); `null`/"all" tvinger
+  // "alle fronter" (kun honorert for super-admin); ellers en konkret id.
+  const params = new URLSearchParams({ days: String(days) });
+  if (frontId === null) params.set("frontId", "all");
+  else if (typeof frontId === "string" && frontId.length > 0) params.set("frontId", frontId);
+  const url = `/api/analytics/traffic-conversion?${params.toString()}`;
   return useQuery<TrafficConversionResponse>({
     queryKey: [url],
     queryFn: () => fetchJson<TrafficConversionResponse>(url),
@@ -1114,6 +1135,7 @@ export interface ArticleSummary {
   seoScore: number | null;
   readabilityScore: number | null;
   aiQualityScore: number | null;
+  sourceArticleId: string | null;
 }
 
 export interface ArticleDetail extends ArticleSummary {
@@ -3269,6 +3291,54 @@ export function useRequeueFinalFailedInkasso() {
   });
 }
 
+// Task #1153 — SMS-purringer (kind='reminder_1', channel='sms') som
+// `processInvoiceRemindersFlush` har gitt opp etter MAX_ATTEMPTS forsøk.
+// Speiler `useFinalFailedInkassoReminders` for inkasso-varsel-flyten,
+// men for vennlig SMS-purring som er like usynlig når flush-jobben gir opp.
+export interface FinalFailedSmsReminderRow {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  amount: number | null;
+  retryCount: number;
+  createdAt: string | null;
+  flushError: string | null;
+  flushFinalFailedAt: string | null;
+}
+
+export function useFinalFailedSmsReminders(limit = 100) {
+  const url = `/api/admin/collections/sms-final-failed?limit=${limit}`;
+  return useQuery<{ items: FinalFailedSmsReminderRow[]; total: number }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+export function useRequeueFinalFailedSms() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; id: string; retryCount: number }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/collections/sms-reminders/${id}/requeue`,
+      );
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/collections/");
+        },
+      });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
+}
+
 // Task #1146 — Manuell re-trigger for "gitt opp"-rader. Kaller /requeue
 // (ikke /retry) — resetter retryCount=0, status=queued — så outbox-flush-
 // jobben plukker raden opp som ny ved neste kjøring.
@@ -4396,6 +4466,11 @@ export interface LoyaltyLedgerRow {
   referralId: string | null;
   rewardId: string | null;
   note: string | null;
+  // Task #1080 — fyltes for `manual_adjust`-events. `adminUserName` er
+  // displayName fra users (falls back til username) og brukes til å vise
+  // "Justert av <navn>" i ledger-listen.
+  adminUserId: string | null;
+  adminUserName: string | null;
   createdAt: string;
 }
 export interface LoyaltyResolvedTier {

@@ -8,7 +8,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { db } from "../db";
-import { auditLogs, inboxSignals, type InboxSignal } from "@shared/schema";
+import { auditLogs, inboxSignals, users, type InboxSignal } from "@shared/schema";
 import {
   CopilotError,
   REVERT_WINDOW_MS,
@@ -219,11 +219,73 @@ export function registerInboxAdminRoutes(app: Express): void {
         includeDismissed:
           parse.data.includeDismissed === "1" || parse.data.includeDismissed === "true",
       });
-      res.json({ signals, generated, revertWindowMs: REVERT_WINDOW_MS });
+      // Berik dismissedBy med visningsnavn slik at UI kan vise "Skjult av X"
+      // uten å gjøre N kall. Bruker en enkelt IN-spørring.
+      const dismissedByIds = Array.from(
+        new Set(signals.map((s) => s.dismissedBy).filter((v): v is string => !!v)),
+      );
+      const adminMap = new Map<string, { displayName: string | null; username: string | null }>();
+      if (dismissedByIds.length > 0) {
+        const adminRows = await db
+          .select({ id: users.id, displayName: users.displayName, username: users.username })
+          .from(users)
+          .where(inArray(users.id, dismissedByIds));
+        for (const a of adminRows) {
+          adminMap.set(a.id, { displayName: a.displayName, username: a.username });
+        }
+      }
+      const enriched = signals.map((s) => ({
+        ...s,
+        dismissedByName: s.dismissedBy
+          ? adminMap.get(s.dismissedBy)?.displayName
+              ?? adminMap.get(s.dismissedBy)?.username
+              ?? null
+          : null,
+      }));
+      res.json({ signals: enriched, generated, revertWindowMs: REVERT_WINDOW_MS });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       logger.error("inbox-admin", `list failed: ${msg}`);
       res.status(500).json({ error: "Kunne ikke hente inbox-signaler" });
+    }
+  });
+
+  // GET /api/admin/inbox/signals/:id/audit
+  // Returnerer audit-logger for et signal (alle handlinger med
+  // entityType=inbox_signal og entityId=:id) beriket med admin-navn.
+  app.get("/api/admin/inbox/signals/:id/audit", requireAdmin, async (req, res) => {
+    const idParse = idSchema.safeParse(req.params.id);
+    if (!idParse.success) return res.status(400).json({ error: "Ugyldig id" });
+    try {
+      const [signal] = await db
+        .select({ id: inboxSignals.id, frontId: inboxSignals.frontId })
+        .from(inboxSignals)
+        .where(eq(inboxSignals.id, idParse.data))
+        .limit(1);
+      if (!signal) return res.status(404).json({ error: "Signal finnes ikke" });
+      const v = frontScopeViolation(req, signal.frontId);
+      if (v) return res.status(v.status).json(v.body);
+      const rows = await db
+        .select({
+          id: auditLogs.id,
+          adminUser: auditLogs.adminUser,
+          adminUsername: users.username,
+          adminDisplayName: users.displayName,
+          action: auditLogs.action,
+          details: auditLogs.details,
+          ipAddress: auditLogs.ipAddress,
+          createdAt: auditLogs.createdAt,
+        })
+        .from(auditLogs)
+        .leftJoin(users, eq(auditLogs.adminUser, users.id))
+        .where(and(eq(auditLogs.entityType, "inbox_signal"), eq(auditLogs.entityId, idParse.data)))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(50);
+      res.json({ entries: rows });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error("inbox-admin", `audit fetch failed: ${msg}`);
+      res.status(500).json({ error: "Kunne ikke hente audit-logg" });
     }
   });
 

@@ -196,6 +196,65 @@ test("aggregator: UTM-overstyring — utm_source=newsletter overrider organisk r
   assert.equal(totalSessions, 2);
 });
 
+test("aggregator (Task #1162): dailyTrend bøtter sessions per dag og per gruppe", () => {
+  const day1 = new Date("2026-05-01T08:00:00Z");
+  const day1late = new Date("2026-05-01T22:00:00Z");
+  const day2 = new Date("2026-05-02T09:00:00Z");
+  const day3 = new Date("2026-05-03T11:00:00Z");
+  const sessions: SessionLite[] = [
+    s({ id: "s1", visitorId: "v1", firstSeen: day1,     referrer: "https://www.google.no/", landingPage: "/" }),
+    s({ id: "s2", visitorId: "v2", firstSeen: day1late, referrer: "https://chatgpt.com/",   landingPage: "/" }),
+    s({ id: "s3", visitorId: "v3", firstSeen: day2,     referrer: "https://www.google.no/", landingPage: "/" }),
+    s({ id: "s4", visitorId: "v4", firstSeen: day3,     referrer: null,                      landingPage: "/" }),
+  ];
+  const orders: OrderLite[] = [
+    o({ id: "o1", visitorId: "v1", createdAt: day1late, orderValue: 500 }),
+    o({ id: "o2", visitorId: "v2", createdAt: day1late, orderValue: 1200 }),
+  ];
+
+  const r = aggregateTrafficConversion(3, sessions, orders, [], [], [], new Date("2026-05-01T00:00:00Z"));
+  // Med windowStart skal vi få nøyaktig én bøtte per dag (3 dager).
+  assert.equal(r.dailyTrend.length, 3);
+  assert.equal(r.dailyTrend[0].date, "2026-05-01");
+  assert.equal(r.dailyTrend[1].date, "2026-05-02");
+  assert.equal(r.dailyTrend[2].date, "2026-05-03");
+
+  // Dag 1: 1 SEO + 1 LLM, 1 SEO-konv + 1 LLM-konv.
+  assert.equal(r.dailyTrend[0].seoSessions, 1);
+  assert.equal(r.dailyTrend[0].llmSessions, 1);
+  assert.equal(r.dailyTrend[0].seoConversions, 1);
+  assert.equal(r.dailyTrend[0].llmConversions, 1);
+  assert.equal(r.dailyTrend[0].seoRevenue, 500);
+  assert.equal(r.dailyTrend[0].llmRevenue, 1200);
+  // Dag 2: 1 SEO, 0 konv.
+  assert.equal(r.dailyTrend[1].seoSessions, 1);
+  assert.equal(r.dailyTrend[1].seoConversions, 0);
+  // Dag 3: 1 direkte (annet), ingen konv.
+  assert.equal(r.dailyTrend[2].otherSessions, 1);
+  assert.equal(r.dailyTrend[2].seoSessions, 0);
+  assert.equal(r.dailyTrend[2].llmSessions, 0);
+
+  // Sum av daglig SEO-sessions skal matche topStripe.
+  const sumSeo = r.dailyTrend.reduce((a, p) => a + p.seoSessions, 0);
+  const sumLlm = r.dailyTrend.reduce((a, p) => a + p.llmSessions, 0);
+  assert.equal(sumSeo, r.topStripe.seoSessions);
+  assert.equal(sumLlm, r.topStripe.llmSessions);
+});
+
+test("aggregator (Task #1162): dailyTrend uten windowStart bøtter kun observerte dager", () => {
+  const day1 = new Date("2026-05-01T10:00:00Z");
+  const day3 = new Date("2026-05-03T10:00:00Z");
+  const sessions: SessionLite[] = [
+    s({ id: "s1", visitorId: "v1", firstSeen: day1, referrer: "https://www.google.no/" }),
+    s({ id: "s2", visitorId: "v2", firstSeen: day3, referrer: "https://www.google.no/" }),
+  ];
+  const r = aggregateTrafficConversion(7, sessions, [], [], [], []);
+  // Ingen windowStart → kun bøtter for observerte dager.
+  assert.equal(r.dailyTrend.length, 2);
+  assert.equal(r.dailyTrend[0].date, "2026-05-01");
+  assert.equal(r.dailyTrend[1].date, "2026-05-03");
+});
+
 test("aggregator: delta beregnes som prosent vs forrige periode", () => {
   const cur = new Date("2026-05-01T10:00:00Z");
   const prev = new Date("2026-04-15T10:00:00Z");

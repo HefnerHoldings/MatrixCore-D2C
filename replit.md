@@ -1580,3 +1580,17 @@ Forlenger Task #1052 (rating-aggregat-cache) til selve produkt-listen. `getStore
 - `server/api-v1.ts` — `PUT /api/v1/products/:slug/economics` + `PUT /api/v1/products/:slug/pricing`.
 
 **Tester:** `server/storage/storefront-list-cache.test.ts` — 4 node:test-tester (tomme stats, idempotens på `invalidate*`, idempotens på `_reset*`). Selve hit/miss-flyten er dekket implisitt via integrasjonstestene som kaller `getStorefrontProducts` (de ville krasjet om cachen brakk kontrakten). Plukkes opp av `bash scripts/run-tests.sh`.
+
+## Task #1070 — Delt cache-abstraksjon for cross-process invalidering (Mai 2026)
+
+Forlenger Task #1052 og Task #1061 til horisontal skalering. Cachen i `server/storage/storefront.ts` lå tidligere i per-prosess `Map`-er — så snart vi skalerer horisontalt (autoscale, blue/green, worker-fork) ville én bulk-pris-import på node A fortsatt ha servert utdaterte priser fra node B i opptil 60s.
+
+**Abstraksjon:** `server/cache/shared-cache.ts` definerer `SharedCache<V>` som holder verdiene i en lokal TTL-Map (samme oppførsel som før — vi vil ikke gå over nettet for å lese hver request) og lytter på en pub/sub-kanal for invaliderings-events fra andre prosesser. `invalidate(key?)` clearer lokalt OG publiserer på samme kanal slik at andre prosesser dropper sin lokale kopi innen <1s.
+
+**Transport-laget:** pluggbart bak `CacheTransport`-interfacet. Default er `InMemoryTransport` (samme oppførsel som før). Setter du `CACHE_TRANSPORT=postgres-notify` aktiveres `PostgresNotifyTransport` som bruker Postgres `LISTEN/NOTIFY` mot pool-en i `server/db.ts` — én dedikert client checked out for LISTEN, `pg_notify($1, $2)` for publish. Postgres-NOTIFY framfor Redis fordi vi allerede har en pool koblet til samme DB i alle prosesser, og fordi invaliderings-events er små, sjeldne og tåler "at-most-once"-leveranse (TTL er fallback hvis en NOTIFY skulle gå tapt under reconnect).
+
+**Selv-ekko-filter:** hver `SharedCache`-instans får en unik `instanceId` og merker sine egne meldinger så de ikke re-prosesseres lokalt (særlig i in-memory-modus der publish→subscribe skjer i samme prosess).
+
+**Brukt av:** `ratingCache` (kanal `storefront_rating_cache`, key=slug, V=`StorefrontProductRating | null`) og `storefrontListCache` (kanal `storefront_list_cache`, key=`String(limit)`, V=`StorefrontProduct[]`). Eksterne API-er (`invalidateRatingAggregateCache`, `invalidateStorefrontProductsCache`, `getRatingAggregateCacheStats`, `getStorefrontProductsCacheStats`, `_reset*ForTests`) er uendret — de er nå tynne wrapper-er over `SharedCache`-metodene. TTL-kontrakten (60s) og hit-rate-loggen (`[SharedCache]`-tag, every 50 logical requests) er bevart.
+
+**Tester:** `server/cache/shared-cache.test.ts` (10 node:test-tester for selve abstraksjonen — TTL, hits/misses, invalidate, cross-process via delt in-memory transport, instanceId-filter, log-counter). `server/storage/storefront-list-cache.test.ts` og `server/storage/storefront-rating-cache.test.ts` har fått ekstra "Shared-store"-tester som binder to `SharedCache`-instanser til samme transport for å bekrefte propagering på de faktiske kanal-navnene.

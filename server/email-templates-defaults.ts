@@ -583,6 +583,56 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
 </div>`),
   },
   {
+    // Task #1093 — refusjons-flyten i `refunds`-tabellen sender egne
+    // varsler (ikke samme rad som `withdrawal_requests`). Vi har en
+    // status pr admin-action: approve, receive_restock, mark_done,
+    // reject. `refund_receipt` over gjenbrukes for `mark_done`.
+    type: "refund_approved",
+    name: "Refusjon godkjent",
+    subject: "Refusjonen din er godkjent — Royal Tan",
+    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har godkjent refusjonen knyttet til ordre <strong>{{orderNumber}}</strong>.
+    Beløpet på <strong>{{refundAmountFormatted}}</strong> tilbakeføres til samme betalingsmiddel du brukte ved kjøp.
+    Du får en ny e-post når selve utbetalingen er gjennomført.
+  </p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du følger saken på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+  },
+  {
+    type: "refund_rejected",
+    name: "Refusjon avslått",
+    subject: "Oppdatering på din refusjonssak — Royal Tan",
+    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "rejectionReason", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har gjennomgått refusjonssaken for ordre <strong>{{orderNumber}}</strong> (<strong>{{refundAmountFormatted}}</strong>) og har dessverre ikke kunnet godkjenne den.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#888;margin:0 0 4px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Begrunnelse</p>
+    <p style="color:#1C1C1C;margin:0;font-size:13px;line-height:1.6">{{rejectionReason}}</p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Hvis du er uenig i avgjørelsen, ta kontakt med oss på <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
+    type: "refund_received",
+    name: "Returvare mottatt",
+    subject: "Vi har mottatt returen din — Royal Tan",
+    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Takk! Vi har mottatt returen knyttet til ordre <strong>{{orderNumber}}</strong> og registrert varen i lageret.
+    Vi behandler refusjonen på <strong>{{refundAmountFormatted}}</strong> nå og sender deg en ny e-post når beløpet er overført.
+  </p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du følger saken på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+  },
+  {
     type: "customer_address_changed",
     name: "Min side: Leveringsadresse oppdatert",
     subject: "Vi har oppdatert leveringsadressen din — Royal Tan",
@@ -1100,6 +1150,8 @@ DEFAULT_TEMPLATES.push({
     "accountNumber",
     "supportEmail",
     "minSideUrl",
+    "invoicePdfUrl",
+    "invoicePdfDownloadBlock",
   ],
   htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -1113,6 +1165,7 @@ DEFAULT_TEMPLATES.push({
     <p style="margin:0 0 4px;color:#666;font-size:13px">KID: {{kid}}</p>
     <p style="margin:0;color:#666;font-size:13px">Konto: {{accountNumber}}</p>
   </div>
+  {{invoicePdfDownloadBlock}}
   <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:13px">
     Hvis betaling ikke er mottatt innen <strong>{{noticeDeadline}}</strong>, vil saken bli sendt til vår inkasso-partner. Det vil medføre ytterligere gebyrer for deg.
   </p>
@@ -1164,6 +1217,9 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
   refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
+  refund_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
+  refund_rejected: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", rejectionReason: "Returen kom utenfor 14-dagers fristen.", supportEmail: "support@vitapura.com" },
+  refund_received: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   reorder_invitation: { firstName: "Ola", intervalDays: "28", reorderUrl: "https://betakaroten.plus/rebestill/abc123def456" },
   replenishment_prediction: { firstName: "Ola", productName: "Royal Tan 60 kapsler", daysUntilRunout: "7", prefillUrl: "https://betakaroten.plus/forhandsfyll/abc123def456" },
   shipment_out_for_delivery: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
@@ -1171,5 +1227,5 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "Royal Tan Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", minSideUrl: "https://betakaroten.plus/min-side" },
-  inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "https://example.com/signed/F-2026-000123.pdf", invoicePdfDownloadBlock: `<div style="text-align:center;margin:0 0 18px"><a href="https://example.com/signed/F-2026-000123.pdf" style="display:inline-block;background:#fff;color:#1C1C1C;border:1px solid #1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Last ned faktura (PDF)</a></div>` },
 };

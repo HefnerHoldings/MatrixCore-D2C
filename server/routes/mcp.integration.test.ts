@@ -7,9 +7,12 @@ import { sql, eq, inArray } from "drizzle-orm";
 
 import { db } from "../db";
 import { products, productInventory } from "@shared/schema";
+import { orders } from "@shared/schema/orders";
+import { payments } from "@shared/schema/payments";
 import { mcpClients, frontProducts } from "@shared/schema/mcp";
 import type { McpClient } from "@shared/schema/mcp";
 import { __test_only as mcp } from "./mcp";
+import { paymentEventBus } from "../services/payments/payment-event-bus";
 import {
   __test_only_resetMcpRateBuckets,
   __test_only_tickRate,
@@ -341,5 +344,100 @@ describe("MCP tenant-isolasjon, scopes og rate-limit", { skip: SKIP }, () => {
       mcp.tool_get_cart(clientBFull, { cart_id: add.cart_id }),
       (err: Error & { code?: string }) => err.code === "forbidden",
     );
+  });
+
+  // -----------------------------------------------------------------
+  // 5) Task #1083 — checkout_status long-poll via payment-event-bus
+  // -----------------------------------------------------------------
+  describe("checkout_status long-poll (Task #1083)", () => {
+    let testOrderId = "";
+
+    before(async () => {
+      paymentEventBus.__resetForTests();
+      const [order] = await db.insert(orders).values({
+        firstName: "Test",
+        lastName: "Webhook",
+        email: `wh-${TAG}@example.com`,
+        phone: "+4799999999",
+        frontId: clientAFull.frontId,
+        status: "awaiting_payment",
+      }).returning();
+      testOrderId = order.id;
+      await db.insert(payments).values({
+        orderId: testOrderId,
+        frontId: clientAFull.frontId,
+        provider: "vipps",
+        status: "pending",
+        amount: 19900,
+        currency: "NOK",
+        // Bevisst null providerPaymentIntentId — sikrer at fallback PSP-
+        // fetch ville no-op'et, slik at testen er stabil uavhengig av
+        // PSP-konfig i test-DB. Long-poll-grenen skal aldri komme dit.
+        metadata: { redirectUrl: "https://example.test/vipps-pay" },
+      });
+    });
+
+    after(async () => {
+      paymentEventBus.__resetForTests();
+      if (testOrderId) {
+        await db.delete(payments).where(eq(payments.orderId, testOrderId));
+        await db.delete(orders).where(eq(orders.id, testOrderId));
+      }
+    });
+
+    it("event på bussen vekker waiteren og returnerer terminal status fra DB (source=webhook_event)", async () => {
+      const waiter = mcp.tool_checkout_status(
+        clientAFull,
+        { order_id: testOrderId, wait_ms: 2000 },
+      );
+      // Simuler at webhook-handleren har skrevet ferdig-status og
+      // publisert på bussen.
+      setTimeout(async () => {
+        await db.update(payments)
+          .set({ status: "succeeded", updatedAt: new Date() })
+          .where(eq(payments.orderId, testOrderId));
+        paymentEventBus.publish({
+          orderId: testOrderId,
+          status: "succeeded",
+          provider: "vipps",
+        });
+      }, 25);
+      const out = (await waiter) as {
+        status: string; is_terminal: boolean; source?: string;
+      };
+      assert.equal(out.status, "succeeded");
+      assert.equal(out.is_terminal, true);
+      assert.equal(out.source, "webhook_event");
+    });
+
+    it("DB-status allerede terminal (re-tilkobling) returneres umiddelbart med source=db_cached", async () => {
+      // payments-raden står fortsatt på 'succeeded' fra forrige test.
+      const out = (await mcp.tool_checkout_status(
+        clientAFull,
+        { order_id: testOrderId, wait_ms: 5000 },
+      )) as { status: string; is_terminal: boolean; source?: string };
+      assert.equal(out.status, "succeeded");
+      assert.equal(out.is_terminal, true);
+      assert.equal(out.source, "db_cached");
+    });
+
+    it("uten wait_ms hopper vi over bussen (gjør live PSP-fetch / fallback) og returnerer ikke `source`-feltet", async () => {
+      // Reset tilbake til pending og null bus-state slik at long-poll
+      // ikke får en stale terminal-event.
+      paymentEventBus.__resetForTests();
+      await db.update(payments)
+        .set({ status: "pending", updatedAt: new Date() })
+        .where(eq(payments.orderId, testOrderId));
+      const out = (await mcp.tool_checkout_status(
+        clientAFull,
+        { order_id: testOrderId },
+      )) as { status: string; is_terminal: boolean; source?: string };
+      // Uten providerPaymentIntentId hopper PSP-fetch over og vi
+      // returnerer lagret status fra DB. `source` settes ikke (det er
+      // long-poll-spesifikt).
+      assert.equal(out.status, "pending");
+      assert.equal(out.is_terminal, false);
+      assert.equal(out.source, undefined);
+    });
   });
 });

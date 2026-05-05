@@ -43,6 +43,11 @@ export default function Portal() {
   // ellers default-banner. Trim for å beskytte mot tomme-streng-overrides.
   const portalCustomMessage = caps.disabledMessages?.customer_portal?.trim() || undefined;
   const loyaltyCustomMessage = caps.disabledMessages?.loyalty?.trim() || undefined;
+  // Task #574 — under-tekst-overstyring per feature, samme mønster som
+  // disabledMessages. undefined = la FeatureOffBanner falle tilbake til
+  // default-fallback ("Butikken har slått av denne funksjonen.").
+  const portalCustomDescription = caps.disabledDescriptions?.customer_portal?.trim() || undefined;
+  const loyaltyCustomDescription = caps.disabledDescriptions?.loyalty?.trim() || undefined;
 
   return (
     <DesignSlotsProvider surface="page:portal">
@@ -50,12 +55,12 @@ export default function Portal() {
       <h1>Min side</h1>
       <DesignSlot id="portal-auth" label="Innlogging" hint="Logg inn med SMS-kode eller e-post.">
         {!portalEnabled && (
-          <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />
+          <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} description={portalCustomDescription} />
         )}
         {portalEnabled && (
           <>
             <p>Logg inn med mobilnummer eller e-post:</p>
-            <PortalAuthForm portalCustomMessage={portalCustomMessage} />
+            <PortalAuthForm portalCustomMessage={portalCustomMessage} portalCustomDescription={portalCustomDescription} />
           </>
         )}
       </DesignSlot>
@@ -66,7 +71,7 @@ export default function Portal() {
         <h2>Mine poeng</h2>
         {loyaltyEnabled
           ? <p data-testid="text-loyalty-placeholder"><em>Lojalitets-saldo og ranger vises her når du er innlogget.</em></p>
-          : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} />}
+          : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} description={loyaltyCustomDescription} />}
       </DesignSlot>
 
       <DesignSlot id="portal-gift-cards" label="Mine gavekort" hint="Saldo og historikk for gavekort utstedt til denne kunden.">
@@ -83,6 +88,11 @@ export default function Portal() {
       <DesignSlot id="portal-survey-offers" label="Mine tilbud" hint="Åpne survey-tilbud (UGC + intervju) og status på innsendte.">
         <h2>Mine tilbud</h2>
         <PortalSurveyOffers />
+      </DesignSlot>
+
+      <DesignSlot id="portal-notifications" label="Varsler" hint="La kunden skru av proaktive sporings-e-poster (Task #1046).">
+        <h2>Varsler</h2>
+        <PortalNotificationPreferences />
       </DesignSlot>
     </section>
     </DesignSlotsProvider>
@@ -249,6 +259,100 @@ function PortalGiftCards() {
   );
 }
 
+interface NotificationPreferences {
+  trackingNotificationsEnabled: boolean;
+}
+
+function PortalNotificationPreferences() {
+  const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/customer-portal/me/notification-preferences", { credentials: "include" })
+      .then(async (r) => {
+        if (r.status === 401) { if (!cancelled) setError("not_logged_in"); return null; }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => { if (!cancelled && data) setPrefs(data.preferences); })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function toggleTracking(next: boolean) {
+    if (!prefs) return;
+    setSaving(true);
+    setError(null);
+    const previous = prefs;
+    setPrefs({ ...prefs, trackingNotificationsEnabled: next });
+    try {
+      const res = await fetch("/api/customer-portal/me/notification-preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ trackingNotificationsEnabled: next }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setPrefs(data.preferences);
+      setSavedAt(Date.now());
+    } catch (e) {
+      setPrefs(previous);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (error === "not_logged_in") {
+    return <p data-testid="text-notification-prefs-need-login"><em>Logg inn for å endre varsler.</em></p>;
+  }
+  if (error && !prefs) {
+    return <p data-testid="text-notification-prefs-error">Klarte ikke å hente preferanser.</p>;
+  }
+  if (!prefs) {
+    return <p data-testid="text-notification-prefs-loading">Laster …</p>;
+  }
+  return (
+    <div data-testid="panel-notification-preferences" style={{ marginTop: 8 }}>
+      <label
+        style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}
+      >
+        <input
+          type="checkbox"
+          data-testid="toggle-tracking-notifications"
+          checked={prefs.trackingNotificationsEnabled}
+          disabled={saving}
+          onChange={(e) => toggleTracking(e.target.checked)}
+          style={{ marginTop: 3 }}
+        />
+        <span>
+          <strong>Sporings-varsler på e-post</strong>
+          <div style={{ fontSize: 12, color: "#666", marginTop: 2 }}>
+            Vi sender deg e-post når pakken er ute til levering, levert,
+            eller returnert til lageret. Skru av hvis fraktselskapets app
+            allerede holder deg oppdatert. Ordrebekreftelse, faktura og
+            refusjon sender vi uansett.
+          </div>
+        </span>
+      </label>
+      {error && (
+        <p data-testid="text-notification-prefs-save-error" style={{ fontSize: 12, color: "#a33", marginTop: 6 }}>
+          Kunne ikke lagre: {error}
+        </p>
+      )}
+      {savedAt && !error && (
+        <p data-testid="text-notification-prefs-saved" style={{ fontSize: 12, color: "#1c4f3a", marginTop: 6 }}>
+          Lagret.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function PortalReferralCard() {
   const [code, setCode] = useState<string | null>(null);
   const [firstName, setFirstName] = useState<string | null>(null);
@@ -271,7 +375,7 @@ function PortalReferralCard() {
   return <ReferralShareCard code={code} firstName={firstName} compact />;
 }
 
-function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string }) {
+function PortalAuthForm({ portalCustomMessage, portalCustomDescription }: { portalCustomMessage?: string; portalCustomDescription?: string }) {
   const [identifier, setIdentifier] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -331,7 +435,7 @@ function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string 
       setBusy(false);
     }
   }
-  if (disabled) return <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />;
+  if (disabled) return <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} description={portalCustomDescription} />;
   return (
     <>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>

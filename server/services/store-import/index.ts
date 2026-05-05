@@ -13,8 +13,9 @@
 //   - getJob(id) / listJobs(frontId)          — lese-API for UI
 
 import { db } from "../../db";
-import { sql, eq, and, lt, desc } from "drizzle-orm";
+import { sql, eq, and, lt, desc, gte } from "drizzle-orm";
 import { logger } from "../../logger";
+import { dispatchAdHocAlert } from "../notifications/driftsko-alerts";
 import {
   storeImportJobs,
   storeImportPreviewCache,
@@ -31,11 +32,13 @@ import {
   previewWooStore,
   streamWooResource,
   normalizeWooBase,
+  fetchWooStoreCurrency,
 } from "./woo-importer";
 import {
   validateShopifyConnection,
   previewShopifyStore,
   streamShopifyResource,
+  fetchShopifyStoreCurrency,
 } from "./shopify-importer";
 import {
   credentialsRefForJob,
@@ -257,6 +260,26 @@ export async function listAllJobs(opts: {
     .limit(limit);
 }
 
+// Task #1100 — Antall import-jobber som er i status=failed innenfor de siste
+// `hours` timene. Drives av drift-konsoll-badgen på "store-import.process-
+// pending"-raden, slik at superadmin ser hvor mange feilede jobber som venter
+// på handling uten å åpne /admin/matrixcore/store-imports. Når en jobb
+// retries (failed → pending) eller cancelles (failed → cancelled) faller den
+// naturlig ut av denne tellingen — det fungerer som "kvittering" på varselet.
+export async function countRecentFailedJobs(hours = 24): Promise<number> {
+  const since = new Date(Date.now() - Math.max(1, hours) * 60 * 60 * 1000);
+  const rows = await db
+    .select({ id: storeImportJobs.id })
+    .from(storeImportJobs)
+    .where(
+      and(
+        eq(storeImportJobs.status, "failed"),
+        gte(storeImportJobs.updatedAt, since),
+      ),
+    );
+  return rows.length;
+}
+
 export async function cancelJob(id: string): Promise<StoreImportJob | undefined> {
   const [row] = await db.select().from(storeImportJobs).where(eq(storeImportJobs.id, id)).limit(1);
   if (!row) return undefined;
@@ -366,6 +389,21 @@ export async function processPendingImportJobs(): Promise<ProcessPendingResult> 
     if (fatal) {
       // Behold credentials — brukeren kan trykke "retry" manuelt etter
       // diagnose. Slettes når brukeren cancel-er eller jobben succeeds.
+      // Task #1100 — varsle superadmin (Resend e-post + drift-konsoll badge)
+      // når en jobb går fra running → failed. EntityKey inkluderer attempts
+      // slik at en re-fail etter retry gir et nytt varsel (ikke blokkert av
+      // dedup-vinduet).
+      try {
+        await dispatchAdHocAlert({
+          kind: "store_import_failed",
+          entityKey: `${job.id}:${job.attempts + 1}`,
+          title: `Butikk-import feilet (${job.platform})`,
+          message: `Front: ${job.frontId}\nKilde: ${job.sourceUrl}\nForsøk: ${job.attempts + 1}/${MAX_AUTOMATIC_RETRIES}\nFeilmelding: ${msg.slice(0, 500)}`,
+          link: "/admin/matrixcore/store-imports",
+        });
+      } catch (notifyErr) {
+        logger.warn(TAG, `Klarte ikke sende failed-varsel for ${job.id}: ${notifyErr instanceof Error ? notifyErr.message : String(notifyErr)}`);
+      }
     }
     return { scanned: 1, startedJobId: job.id, status: "failed", errorMessage: msg };
   }
@@ -508,9 +546,12 @@ async function runJob(job: StoreImportJob): Promise<RunResult> {
       );
     }
     if (scope.products) {
+      // Task #1102 — Hent butikk-valuta én gang før produktimporten.
+      // Brukes som `currency` for alle produktene i jobben.
+      const storeCurrency = await fetchWooStoreCurrency(c);
       await runEntity(
         productBucket, "Importerer produkter …", (n) => `${n} produkter importert`,
-        (r) => upsertProductFromWoo(r, job.frontId),
+        (r) => upsertProductFromWoo(r, job.frontId, storeCurrency),
         (h) => streamWooResource<Record<string, unknown>>(c, "products", h),
       );
     }
@@ -544,9 +585,11 @@ async function runJob(job: StoreImportJob): Promise<RunResult> {
       }
     }
     if (scope.products) {
+      // Task #1102 — Hent butikk-valuta én gang før produktimporten.
+      const storeCurrency = await fetchShopifyStoreCurrency(c);
       await runEntity(
         productBucket, "Importerer produkter …", (n) => `${n} produkter importert`,
-        (r) => upsertProductFromShopify(r, job.frontId),
+        (r) => upsertProductFromShopify(r, job.frontId, storeCurrency),
         (h) => streamShopifyResource<Record<string, unknown>>(c, "products.json?limit=250", "products", h),
       );
     }
@@ -649,7 +692,11 @@ function parseMinorPrice(raw: unknown): number | null {
   return Math.round(n * 100);
 }
 
-async function upsertProductFromWoo(r: Record<string, unknown>, frontId: string): Promise<void> {
+async function upsertProductFromWoo(
+  r: Record<string, unknown>,
+  frontId: string,
+  storeCurrency: string | null,
+): Promise<void> {
   const externalId = String(r.id ?? "");
   if (!externalId) throw new Error("produkt mangler id");
   const name = String(r.name ?? "(uten navn)");
@@ -666,9 +713,11 @@ async function upsertProductFromWoo(r: Record<string, unknown>, frontId: string)
   // valuta). Faller tilbake på `regular_price` hvis `price` er tomt (typisk
   // ved variabel-produkter uten effektiv pris).
   const basePrice = parseMinorPrice(r.price) ?? parseMinorPrice(r.regular_price);
-  // Woo-produktet bærer ingen valutakode — den ligger i butikk-konfigen.
-  // Vi lagrer null her; UI kan defaultes til NOK på visningstidspunkt.
-  const currency: string | null = null;
+  // Task #1102 — `storeCurrency` hentes én gang per jobb fra
+  // `/system_status` (settings.currency) og brukes for alle produktene
+  // i jobben. Null hvis butikken ikke eksponerer feltet — da bevarer
+  // upsert eksisterende verdi via COALESCE.
+  const currency: string | null = storeCurrency;
   await upsertProductBySource("woocommerce", externalId, frontId, {
     name, slug, description, status,
     weightGrams, lengthCm, widthCm, heightCm,
@@ -676,7 +725,11 @@ async function upsertProductFromWoo(r: Record<string, unknown>, frontId: string)
   });
 }
 
-async function upsertProductFromShopify(r: Record<string, unknown>, frontId: string): Promise<void> {
+async function upsertProductFromShopify(
+  r: Record<string, unknown>,
+  frontId: string,
+  storeCurrency: string | null,
+): Promise<void> {
   const externalId = String(r.id ?? "");
   if (!externalId) throw new Error("produkt mangler id");
   const name = String(r.title ?? "(uten navn)");
@@ -685,15 +738,17 @@ async function upsertProductFromShopify(r: Record<string, unknown>, frontId: str
   const description = typeof r.body_html === "string" ? r.body_html : null;
   // Task #1098 — Shopify legger pris på første variant (decimal-streng).
   // Vi tar første variant som "base price" — det er hva storefront-en viser
-  // som default. Currency på variant er ikke alltid satt; faller tilbake
-  // på null (UI defaultes til NOK på visningstidspunkt).
+  // som default.
   const variants = Array.isArray(r.variants) ? (r.variants as Array<Record<string, unknown>>) : [];
   const firstVariant = variants[0] ?? {};
   const basePrice = parseMinorPrice(firstVariant.price);
+  // Task #1102 — Shopify eksponerer butikk-valuta via /shop.json
+  // (shop.currency). `storeCurrency` hentes én gang per jobb og deles
+  // mellom alle produktene; null bevarer eksisterende verdi via COALESCE.
   await upsertProductBySource("shopify", externalId, frontId, {
     name, slug: handle, description, status,
     weightGrams: null, lengthCm: null, widthCm: null, heightCm: null,
-    basePrice, currency: null,
+    basePrice, currency: storeCurrency,
   });
 }
 

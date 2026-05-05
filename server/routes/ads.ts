@@ -138,6 +138,13 @@ export function registerAdsRoutes(app: Express) {
         return;
       }
 
+      // Task #1086 — Auto-re-push til kopier som har auto_repush=true.
+      // Fire-and-forget; helper-en logger selv per-kopi-feil.
+      import("../services/cross-front-auto-repush").then(({ autoRepushCampaign }) => {
+        autoRepushCampaign(req, id).catch(e =>
+          console.error("[CrossFrontAutoRepush] Auto-repush trigger failed:", e));
+      }).catch(e => console.error("[CrossFrontAutoRepush] Import failed:", e));
+
       // Audit: kun når front faktisk endrer seg. null↔null teller ikke som
       // bytte — vi sammenligner normaliserte verdier (undefined → null).
       if (hasFrontIdField && existing) {

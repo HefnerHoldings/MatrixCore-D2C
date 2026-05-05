@@ -912,6 +912,54 @@ export function registerCustomerPortalRoutes(app: Express) {
     });
   });
 
+  // Task #1047 — Live leverings-tidslinje. Returnerer normaliserte
+  // tracking-events (subjectType=shipment) for alle shipments knyttet til
+  // ordren, sortert kronologisk. Min side-UI bygger et visuelt steg-løp
+  // (Bestilt → Pakket → Sendt → Ute for levering → Levert) på toppen av
+  // dette. `orderedAt` returneres separat slik at fronten alltid kan
+  // markere "Bestilt"-steget som nådd, selv før carrier har plukket
+  // pakken og generert sin første event.
+  app.get("/api/customer-portal/orders/:orderId/tracking", requireCustomerSession, async (req, res) => {
+    const owned = await loadOwnedOrder(req, req.params.orderId);
+    if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+    const { order } = owned;
+
+    const { shipments, shipmentTrackingEvents } = await import("@shared/schema");
+    const { asc } = await import("drizzle-orm");
+
+    const shipRows = await db.select().from(shipments).where(eq(shipments.orderId, order.id));
+    const shipmentIds = shipRows.map((s) => s.id);
+
+    const events = shipmentIds.length === 0
+      ? []
+      : await db.select().from(shipmentTrackingEvents)
+        .where(and(
+          eq(shipmentTrackingEvents.subjectType, "shipment"),
+          inArray(shipmentTrackingEvents.subjectId, shipmentIds),
+        ))
+        .orderBy(asc(shipmentTrackingEvents.occurredAt));
+
+    return res.json({
+      orderId: order.id,
+      orderedAt: order.createdAt,
+      shipments: shipRows.map((s) => ({
+        id: s.id,
+        carrier: s.carrier,
+        trackingNumber: s.trackingNumber,
+      })),
+      events: events.map((ev) => ({
+        id: ev.id,
+        shipmentId: ev.subjectId,
+        carrier: ev.carrier,
+        type: ev.type,
+        status: ev.status,
+        occurredAt: ev.occurredAt,
+        location: ev.location,
+        description: ev.description,
+      })),
+    });
+  });
+
   // POST: kunde melder bruk av angreretten.
   const withdrawalRequestSchema = z.object({
     reason: z.string().max(2000).optional(),
@@ -1020,7 +1068,9 @@ export function registerCustomerPortalRoutes(app: Express) {
                i.due_at AS "dueAt",
                i.paid_at AS "paidAt",
                ix.kid,
-               COALESCE(SUM(l.amount), 0)::bigint AS outstanding
+               COALESCE(SUM(l.amount), 0)::bigint AS outstanding,
+               COALESCE(SUM(CASE WHEN l.event_type = 'amended' THEN 1 ELSE 0 END), 0)::int AS "amendmentCount",
+               MAX(CASE WHEN l.event_type = 'amended' THEN l.occurred_at END) AS "lastAmendedAt"
         FROM invoices i
         LEFT JOIN invoice_extra ix ON ix.invoice_id = i.id
         LEFT JOIN invoice_ledger l ON l.invoice_id = i.id
@@ -1290,6 +1340,67 @@ export function registerCustomerPortalRoutes(app: Express) {
         endingLine,
       });
       return res.json({ ok: true, subscription: result.subscription });
+    },
+  );
+
+  // ---------- Notification preferences (Task #1046) ----------
+  // Eneste preferansen i dag er sporings-varsler (out_for_delivery,
+  // delivered, withdrawal_returned_at_warehouse). Holder formen åpen for
+  // å legge til flere kategorier senere uten å bryte UI-kontrakten.
+
+  app.get(
+    "/api/customer-portal/me/notification-preferences",
+    requireCustomerSession,
+    async (req, res) => {
+      const [customer] = await db
+        .select({
+          trackingNotificationsEnabled: customers.trackingNotificationsEnabled,
+        })
+        .from(customers)
+        .where(eq(customers.id, req.session.customerId!))
+        .limit(1);
+      if (!customer) return res.status(401).json({ error: "Konto finnes ikke" });
+      return res.json({
+        preferences: {
+          trackingNotificationsEnabled:
+            customer.trackingNotificationsEnabled ?? true,
+        },
+      });
+    },
+  );
+
+  const updateNotificationPreferencesSchema = z.object({
+    trackingNotificationsEnabled: z.boolean(),
+  });
+
+  app.put(
+    "/api/customer-portal/me/notification-preferences",
+    requireCustomerSession,
+    async (req, res) => {
+      const parsed = updateNotificationPreferencesSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res
+          .status(400)
+          .json({ error: "Ugyldig preferanse", details: parsed.error.issues });
+      }
+      const [updated] = await db
+        .update(customers)
+        .set({
+          trackingNotificationsEnabled: parsed.data.trackingNotificationsEnabled,
+          updatedAt: new Date(),
+        })
+        .where(eq(customers.id, req.session.customerId!))
+        .returning({
+          trackingNotificationsEnabled: customers.trackingNotificationsEnabled,
+        });
+      if (!updated) return res.status(401).json({ error: "Konto finnes ikke" });
+      return res.json({
+        ok: true,
+        preferences: {
+          trackingNotificationsEnabled:
+            updated.trackingNotificationsEnabled ?? true,
+        },
+      });
     },
   );
 

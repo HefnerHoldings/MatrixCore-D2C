@@ -16,6 +16,7 @@ import Forhandsfyll from "./pages/Forhandsfyll";
 import Undersokelse from "./pages/Undersokelse";
 import Article from "./pages/Article";
 import Sok from "./pages/Sok";
+import OrdreTidslinje from "./pages/min-side/ordre/Tidslinje";
 import { TrackingRoot } from "./components/TrackingRoot";
 import { HelloFrontBanner } from "./components/HelloFrontBanner";
 import { ExitIntentOverlay } from "./components/ExitIntentOverlay";
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="/kasse" component={Checkout} />
           <Route path="/takk/:orderId" component={Takk} />
           <Route path="/portal" component={Portal} />
+          <Route path="/min-side/ordre/:orderId" component={OrdreTidslinje} />
           <Route path="/vilkar/:kind" component={Vilkar} />
           <Route path="/vilkar" component={Vilkar} />
           <Route path="/quiz" component={Quiz} />

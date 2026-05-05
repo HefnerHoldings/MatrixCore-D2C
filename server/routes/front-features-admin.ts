@@ -32,6 +32,9 @@ const bulkUpdateSchema = z.object({
     // Task #537 — valgfri butikk-tekst som vises på fronten når featuren
     // er av. Tom streng eller null nullstiller overstyringen.
     disabledMessage: z.string().max(500).nullable().optional(),
+    // Task #574 — valgfri butikk-spesifikk under-tekst i av-banneret.
+    // Tom streng eller null nullstiller overstyringen.
+    disabledDescription: z.string().max(500).nullable().optional(),
   })),
 });
 

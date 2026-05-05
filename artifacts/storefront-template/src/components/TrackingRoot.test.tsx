@@ -132,4 +132,38 @@ describe("<TrackingRoot /> — auto page_view ved navigasjon", () => {
 
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("viser banner-tracking_pixels-disabled når previewDisabled=true og useTracking().status === 'disabled'", async () => {
+    trackEventMock.mockRejectedValue(
+      new FeatureDisabledError("tracking_pixels", "demo-front", "Av"),
+    );
+    const { hook } = memoryLocation({ path: "/" });
+
+    const { findByTestId } = render(
+      <Router hook={hook}>
+        <TrackingRoot previewDisabled />
+      </Router>,
+    );
+
+    await waitFor(() => expect(trackEventMock).toHaveBeenCalledTimes(1));
+    const banner = await findByTestId("banner-tracking_pixels-disabled");
+    expect(banner).toBeInTheDocument();
+  });
+
+  it("rendrer fortsatt null når sporing er av men previewDisabled ikke er satt (prod-default)", async () => {
+    trackEventMock.mockRejectedValue(
+      new FeatureDisabledError("tracking_pixels", "demo-front", "Av"),
+    );
+    const { hook } = memoryLocation({ path: "/" });
+
+    const { container, queryByTestId } = render(
+      <Router hook={hook}>
+        <TrackingRoot />
+      </Router>,
+    );
+
+    await waitFor(() => expect(trackEventMock).toHaveBeenCalledTimes(1));
+    expect(queryByTestId("banner-tracking_pixels-disabled")).toBeNull();
+    expect(container).toBeEmptyDOMElement();
+  });
 });
