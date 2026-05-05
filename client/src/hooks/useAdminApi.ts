@@ -3333,6 +3333,54 @@ export function useInvalidateSidebarCounts() {
 }
 
 // =====================================================================
+// Badge counts + action items (Task #799)
+// =====================================================================
+// Disse to endepunktene returnerer 500 ved DB-feil i stedet for å lyve
+// med tomme tall (server/routes/intelligence.ts:503-531). Sidebaren
+// bruker `isError` herfra til å vise rødt feil-punktum på relaterte
+// nav-items, slik at admin oppdager backend-/DB-problemer i stedet for
+// å se en stille "0".
+
+export interface BadgeCountsResponse {
+  orders: number;
+  fraud: number;
+  customers: number;
+  pendingReviews: number;
+}
+
+export const BADGE_COUNTS_QUERY_KEY = ["/api/admin/badge-counts"] as const;
+
+export function useBadgeCounts() {
+  return useQuery<BadgeCountsResponse>({
+    queryKey: BADGE_COUNTS_QUERY_KEY,
+    queryFn: () => fetchJson<BadgeCountsResponse>("/api/admin/badge-counts"),
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export interface ActionItemsResponse {
+  pendingReviewArticles: Array<{ id: string; title: string | null; slug: string | null; createdAt: string | null; updatedAt: string | null; categoryId: string | null }>;
+  fraudHeldOrders: Array<{ id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; fraudScore: number | null; fraudFlags: string | null; orderValue: number | null; createdAt: string | null }>;
+  pendingContentPlans: Array<{ id: string; month: number; year: number; status: string; totalArticles: number | null; createdAt: string | null }>;
+}
+
+export const ACTION_ITEMS_QUERY_KEY = ["/api/admin/action-items"] as const;
+
+export function useActionItems() {
+  return useQuery<ActionItemsResponse>({
+    queryKey: ACTION_ITEMS_QUERY_KEY,
+    queryFn: () => fetchJson<ActionItemsResponse>("/api/admin/action-items"),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    staleTime: 15_000,
+    retry: 1,
+  });
+}
+
+// =====================================================================
 // Task #337 — Admin "mockup → real data" hooks for de syv sidene.
 // =====================================================================
 

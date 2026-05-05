@@ -6,6 +6,8 @@ import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
 import {
   useSidebarCounts,
   useGlobalSearch,
+  useBadgeCounts,
+  useActionItems,
   type SidebarHubKey,
   type GlobalSearchCustomer,
   type GlobalSearchOrder,
@@ -113,6 +115,24 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
 const SIDEBAR_BADGE_KEY_REMAP: Partial<Record<HubKey, Record<string, string>>> = {
   koblinger: { oversikt: "koblinger-helse-feil" },
 };
+
+// Task #799 — Hvilke nav-items er knyttet til /api/admin/badge-counts
+// og /api/admin/action-items. Hvis disse endepunktene svarer 4xx/5xx
+// skal sidebar-badgen for de listede id-ene rendres som rødt feil-
+// punktum (med tooltip), ikke som "0" — ellers ser admin "0 ordrer"
+// som ser ut som "alt er greit" mens DB-en faktisk er nede.
+const BADGE_COUNTS_SIDEBAR_IDS: ReadonlySet<string> = new Set([
+  "ordre",      // badge-counts.orders
+  "svindel",    // badge-counts.fraud
+  "review",     // badge-counts.pendingReviews
+  "art",        // badge-counts.pendingReviews (innhold-hub)
+]);
+const ACTION_ITEMS_SIDEBAR_IDS: ReadonlySet<string> = new Set([
+  "ordre",
+  "svindel",
+  "review",
+  "art",
+]);
 
 /**
  * Unified navigation for the Nettbutikk hub.
@@ -869,6 +889,11 @@ export function NerveShell({
   // registrert live-id i SIDEBAR_LIVE_BADGE_IDS får ingen badge.
   const sidebarHubKey: SidebarHubKey = (activeHub ?? "matrixcore") as SidebarHubKey;
   const sidebarCounts = useSidebarCounts(sidebarHubKey);
+  // Task #799 — abonner også på badge-counts og action-items, slik at
+  // sidebar-badger som er knyttet til disse endepunktene får rødt
+  // feil-punktum (ikke "0") når DB-/backend-svar feiler.
+  const badgeCountsQ = useBadgeCounts();
+  const actionItemsQ = useActionItems();
   const liveBadgeIds = useMemo(
     () => new Set(SIDEBAR_LIVE_BADGE_IDS[sidebarHubKey] ?? []),
     [sidebarHubKey],
@@ -876,9 +901,20 @@ export function NerveShell({
   const badgeKeyRemap = SIDEBAR_BADGE_KEY_REMAP[sidebarHubKey] ?? {};
   const computeBadge = (
     id: string,
-  ): { value: string | number | null; isError: boolean } | null => {
+  ): { value: string | number | null; isError: boolean; errorReason?: string } | null => {
+    // Task #799 — badge-counts/action-items-feil overstyrer sidebar-counts
+    // for relevante nav-items, slik at admin oppdager backend-/DB-
+    // problemer i stedet for å se "0".
+    const badgeCountsRelevant = BADGE_COUNTS_SIDEBAR_IDS.has(id);
+    const actionItemsRelevant = ACTION_ITEMS_SIDEBAR_IDS.has(id);
+    if (badgeCountsRelevant && badgeCountsQ.isError) {
+      return { value: null, isError: true, errorReason: "Klarte ikke hente badge-tellinger fra serveren" };
+    }
+    if (actionItemsRelevant && actionItemsQ.isError) {
+      return { value: null, isError: true, errorReason: "Klarte ikke hente handlingspunkter fra serveren" };
+    }
     if (!liveBadgeIds.has(id)) return null;
-    if (sidebarCounts.isError) return { value: null, isError: true };
+    if (sidebarCounts.isError) return { value: null, isError: true, errorReason: "Klarte ikke hente live-teller" };
     if (sidebarCounts.isLoading) return { value: "—", isError: false };
     // Task #705 — Noen sidebar-id-er bruker en annen count-key (f.eks.
     // "oversikt"-lenken under Koblinger viser helse-feil-tellen).
@@ -2072,10 +2108,14 @@ export function NerveShell({
                       {(() => {
                         const live = computeBadge(it.id);
                         if (live?.isError) {
+                          // Task #799 — eksponer kilden til feilen i tooltip
+                          // (badge-counts vs action-items vs sidebar-counts).
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title="Klarte ikke hente live-teller"
+                              title={`${live.errorReason ?? "Klarte ikke hente live-teller"}. Tallet kan være utdatert — sjekk backend/DB.`}
+                              role="img"
+                              aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"
                               style={{ boxShadow: "0 0 6px rgba(239,68,68,0.9)" }}
                             />
