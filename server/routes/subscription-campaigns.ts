@@ -58,6 +58,13 @@ const blocksReplaceSchema = z.object({
     position: z.number().int().min(0).max(1000).optional(),
     props: z.record(z.string(), z.unknown()).optional().nullable(),
     styling: z.record(z.string(), z.unknown()).optional().nullable(),
+    // Task #1119 — Per-segment overstyring (returning/subscriber) som
+    // lagres på blokk-raden. Manglende segment-nøkler faller tilbake
+    // til `props` på render-tid.
+    propsBySegment: z.object({
+      returning: z.record(z.string(), z.unknown()).nullable().optional(),
+      subscriber: z.record(z.string(), z.unknown()).nullable().optional(),
+    }).optional().nullable(),
   })).max(50, "Maks 50 blokker per landings-side"),
 });
 
@@ -253,6 +260,7 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
             position: b.position,
             props: (b.props ?? null) as Record<string, unknown> | null,
             styling: (b.styling ?? null) as Record<string, unknown> | null,
+            propsBySegment: b.propsBySegment ?? null,
           })),
         );
         res.json({ blocks });

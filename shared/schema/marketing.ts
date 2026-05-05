@@ -238,6 +238,14 @@ export const campaignLandingBlocks = pgTable("campaign_landing_blocks", {
   kind: text("kind").notNull(),
   props: jsonb("props").notNull().default(sql`'{}'::jsonb`),
   styling: jsonb("styling"),
+  // Task #1119 — Per-segment overstyring av blokk-props (returning /
+  // subscriber). `props` er Standard (anonymous) og `propsBySegment`
+  // overstyrer per segment. Manglende segment-nøkler faller tilbake til
+  // `props` på render-tid (samme mønster som SegmentHero).
+  propsBySegment: jsonb("props_by_segment").$type<{
+    returning?: Record<string, unknown> | null;
+    subscriber?: Record<string, unknown> | null;
+  } | null>(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
 import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/admin-utils";
+import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.violet;
 
@@ -351,15 +354,33 @@ const DEFAULT_MATCH_RULES: MatchRule[] = [
   },
 ];
 
-// Task #765 / #1121 — Per-segment editor for alle redigerbare blokker.
+// Task #765 / #1121 / #1119 — Per-segment editor for alle redigerbare blokker.
 // Tre faner (Standard / Returnerende / Abonnent). Datamodellen
 // (`CampaignPageSection.contentBySegment` + `landingPageBlock.propsBySegment`
 // i storefront-v1) støtter dette for alle blokker; her får UI samme tre
 // faner for hero, tekst, produkt, USP og CTA via en gjenbrukbar
-// <SegmentTabs>-komponent og en kind→fields-tabell. Tomme varianter
-// vises med fallback-hint og lagres ikke som overstyring i localStorage.
+// <SegmentTabs>-komponent og en kind→fields-tabell.
+//
+// Persistens (#1119): for hero-blokken lagres variantene mot
+// `campaign_landing_blocks.props_by_segment` i Postgres slik at de
+// deles på tvers av nettlesere/økter og leveres ut via storefront
+// `/api/storefront/v1/landing/:slug`. For øvrige blokk-kinds lagres
+// utkast fortsatt i localStorage til server-persistens utvides.
 type SegmentKey = "anonymous" | "returning" | "subscriber";
 const SEGMENT_KEYS: readonly SegmentKey[] = ["anonymous", "returning", "subscriber"] as const;
+
+type ServerLandingBlock = {
+  kind: string;
+  position?: number;
+  props?: Record<string, unknown> | null;
+  styling?: Record<string, unknown> | null;
+  propsBySegment?: {
+    returning?: Record<string, unknown> | null;
+    subscriber?: Record<string, unknown> | null;
+  } | null;
+};
+
+type SubscriptionCampaignSummary = { id: string; slug: string; name: string; status: string };
 
 const SEGMENT_TABS: Array<{ key: SegmentKey; label: string; helper: string }> = [
   { key: "anonymous",  label: "Standard",      helper: "Vises til alle nye / utlogga besøkende. Påkrevd." },
@@ -463,6 +484,19 @@ function loadAllVariants(): AllBlockVariants {
   }
 }
 
+function readVariantFromUnknown(
+  source: Record<string, unknown> | null | undefined,
+  fields: FieldDef[],
+): Record<string, string> {
+  if (!source || typeof source !== "object") return {};
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    const v = (source as Record<string, unknown>)[f.key];
+    if (typeof v === "string" && v.length > 0) out[f.key] = v;
+  }
+  return out;
+}
+
 function SegmentTabs({
   active,
   onChange,
@@ -497,11 +531,17 @@ function SegmentTabs({
 }
 
 function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
-  const [allVariants, setAllVariants] = useState<AllBlockVariants>(() => loadAllVariants());
+  const isHero = block.kind === "hero";
+  const fields = FIELDS_BY_KIND[block.kind];
+  const empty = useMemo(() => emptyValuesFor(block.kind), [block.kind]);
   const [activeSegment, setActiveSegment] = useState<SegmentKey>("anonymous");
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  // localStorage state — brukes for ikke-hero blokker.
+  const [allVariants, setAllVariants] = useState<AllBlockVariants>(() => loadAllVariants());
+  const [localSavedAt, setLocalSavedAt] = useState<number | null>(null);
 
   useEffect(() => {
+    if (isHero) return;
     if (typeof window === "undefined") return;
     try {
       const toSave: AllBlockVariants = {};
@@ -517,49 +557,195 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
         if (Object.keys(out).length > 0) toSave[bid] = out;
       }
       window.localStorage.setItem(SEGMENT_VARIANTS_STORAGE_KEY, JSON.stringify(toSave));
-      setSavedAt(Date.now());
+      setLocalSavedAt(Date.now());
     } catch { /* swallow quota / private-mode errors */ }
-  }, [allVariants]);
+  }, [isHero, allVariants]);
 
-  const empty = useMemo(() => emptyValuesFor(block.kind), [block.kind]);
-  const blockState: BlockVariants = allVariants[block.id] ?? {};
-  const anonymousValues: Record<string, string> = {
-    ...empty,
-    ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}),
-    ...(blockState.anonymous ?? {}),
-  };
-  const segmentValues: Record<string, string> =
-    activeSegment === "anonymous"
-      ? anonymousValues
-      : { ...empty, ...(blockState[activeSegment] ?? {}) };
+  // Server-state (Task #1119) — kun for hero-blokken.
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [campaignId, setCampaignId] = useState<string>("");
 
-  const tab = SEGMENT_TABS.find((t) => t.key === activeSegment)!;
-  const isFallback = activeSegment !== "anonymous" && isVariantEmpty(blockState[activeSegment]);
+  const campaignsQ = useQuery<{ campaigns: SubscriptionCampaignSummary[] }>({
+    queryKey: ["admin", "subscription-campaigns"],
+    queryFn: () => apiRequest<{ campaigns: SubscriptionCampaignSummary[] }>("/api/admin/subscription-campaigns"),
+    enabled: isHero,
+  });
+  const campaignList = useMemo(() => campaignsQ.data?.campaigns ?? [], [campaignsQ.data]);
 
-  function update(fieldKey: string, value: string) {
-    setAllVariants((prev) => {
-      const cur: BlockVariants = prev[block.id] ?? {};
-      const segCur =
-        activeSegment === "anonymous"
-          ? { ...empty, ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}), ...(cur.anonymous ?? {}) }
-          : { ...empty, ...(cur[activeSegment] ?? {}) };
-      return {
-        ...prev,
-        [block.id]: { ...cur, [activeSegment]: { ...segCur, [fieldKey]: value } },
-      };
+  useEffect(() => {
+    if (!isHero) return;
+    if (campaignId || campaignList.length === 0) return;
+    const firstActive = campaignList.find((c) => c.status === "active") ?? campaignList[0];
+    if (firstActive) setCampaignId(firstActive.id);
+  }, [isHero, campaignId, campaignList]);
+
+  const blocksQ = useQuery<{ blocks: ServerLandingBlock[] }>({
+    queryKey: ["admin", "subscription-campaign-blocks", campaignId],
+    queryFn: () => apiRequest<{ blocks: ServerLandingBlock[] }>(`/api/admin/subscription-campaigns/${campaignId}/blocks`),
+    enabled: isHero && campaignId.length > 0,
+  });
+
+  const [serverVariants, setServerVariants] = useState<Record<SegmentKey, Record<string, string>>>({
+    anonymous: {}, returning: {}, subscriber: {},
+  });
+  const [dirty, setDirty] = useState(false);
+  const [serverSavedAt, setServerSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isHero || !blocksQ.data) return;
+    const hero = blocksQ.data.blocks.find((b) => b.kind === "hero");
+    setServerVariants({
+      anonymous:  readVariantFromUnknown(hero?.props ?? null, fields),
+      returning:  readVariantFromUnknown(hero?.propsBySegment?.returning ?? null, fields),
+      subscriber: readVariantFromUnknown(hero?.propsBySegment?.subscriber ?? null, fields),
     });
+    setDirty(false);
+    setServerSavedAt(null);
+  }, [isHero, blocksQ.data, fields]);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      // Sikkerhets-vakt: vi PUT-er hele blocks-arrayet, så vi må ha lest
+      // den eksisterende lista først. Uten det kunne et mislykket GET
+      // ført til at vi overskrev kampanjen med kun hero-blokken.
+      if (!blocksQ.isSuccess || !blocksQ.data) {
+        throw new Error("Kan ikke lagre før eksisterende blokker er hentet.");
+      }
+      const existing = blocksQ.data.blocks;
+      const heroIdx = existing.findIndex((b) => b.kind === "hero");
+      const heroBlock: ServerLandingBlock = {
+        kind: "hero",
+        position: heroIdx >= 0 ? (existing[heroIdx].position ?? heroIdx) : 0,
+        props: { ...empty, ...serverVariants.anonymous },
+        propsBySegment: {
+          returning:  isVariantEmpty(serverVariants.returning)  ? null : { ...serverVariants.returning },
+          subscriber: isVariantEmpty(serverVariants.subscriber) ? null : { ...serverVariants.subscriber },
+        },
+      };
+      const next: ServerLandingBlock[] = heroIdx >= 0
+        ? existing.map((b, i) => (i === heroIdx ? { ...b, ...heroBlock } : b))
+        : [heroBlock, ...existing];
+      return apiRequest<{ blocks: ServerLandingBlock[] }>(
+        `/api/admin/subscription-campaigns/${campaignId}/blocks`,
+        { method: "PUT", body: JSON.stringify({ blocks: next }) },
+      );
+    },
+    onSuccess: () => {
+      setServerSavedAt(Date.now());
+      setDirty(false);
+      queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaign-blocks", campaignId] });
+      toast({ title: "Hero-varianter lagret" });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke lagre hero-varianter",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Beregn aktive felt-verdier + fallback-status per segment.
+  let segmentValues: Record<string, string>;
+  let isFallback: boolean;
+  if (isHero) {
+    const v = serverVariants[activeSegment] ?? {};
+    segmentValues = { ...empty, ...v };
+    isFallback = activeSegment !== "anonymous" && isVariantEmpty(v);
+  } else {
+    const blockState: BlockVariants = allVariants[block.id] ?? {};
+    const anonymousValues: Record<string, string> = {
+      ...empty,
+      ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}),
+      ...(blockState.anonymous ?? {}),
+    };
+    segmentValues =
+      activeSegment === "anonymous"
+        ? anonymousValues
+        : { ...empty, ...(blockState[activeSegment] ?? {}) };
+    isFallback = activeSegment !== "anonymous" && isVariantEmpty(blockState[activeSegment]);
   }
 
-  const fields = FIELDS_BY_KIND[block.kind];
+  const tab = SEGMENT_TABS.find((t) => t.key === activeSegment)!;
+
+  function update(fieldKey: string, value: string) {
+    if (isHero) {
+      setServerVariants((prev) => ({
+        ...prev,
+        [activeSegment]: { ...prev[activeSegment], [fieldKey]: value },
+      }));
+      setDirty(true);
+    } else {
+      setAllVariants((prev) => {
+        const cur: BlockVariants = prev[block.id] ?? {};
+        const segCur =
+          activeSegment === "anonymous"
+            ? { ...empty, ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}), ...(cur.anonymous ?? {}) }
+            : { ...empty, ...(cur[activeSegment] ?? {}) };
+        return {
+          ...prev,
+          [block.id]: { ...cur, [activeSegment]: { ...segCur, [fieldKey]: value } },
+        };
+      });
+    }
+  }
+
+  const noCampaigns = isHero && campaignsQ.isSuccess && campaignList.length === 0;
+  const blocksLoading = isHero && campaignId.length > 0 && blocksQ.isLoading;
+  const blocksFailed = isHero && campaignId.length > 0 && blocksQ.isError;
+  const blocksReady = isHero && campaignId.length > 0 && blocksQ.isSuccess;
+  // For hero må vi ha lest gjeldende blokk-liste før vi tillater redigering;
+  // ellers kan en PUT etter et mislykket GET overskrive andre blokker.
+  const disableInputs = isHero && !blocksReady;
+  const savedAt = isHero ? serverSavedAt : localSavedAt;
 
   return (
     <div className="border-t border-slate-100 pt-4" data-testid={`section-block-segment-editor-${block.id}`}>
       <div className="flex items-center justify-between mb-2">
         <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
           {block.navn}-blokk · varianter per segment
-          {savedAt !== null && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid={`text-block-saved-${block.id}`}>lagret</span>}
+          {savedAt !== null && !dirty && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid={`text-block-saved-${block.id}`}>lagret</span>}
+          {dirty && <span className="ml-2 text-amber-600 normal-case tracking-normal" data-testid={`text-block-dirty-${block.id}`}>ulagrede endringer</span>}
         </div>
       </div>
+
+      {isHero && (
+        <>
+          <label className="block mb-2" data-testid="field-hero-campaign">
+            <span className="text-[11px] text-slate-600 block mb-1">Kampanje</span>
+            <select
+              value={campaignId}
+              onChange={(e) => setCampaignId(e.target.value)}
+              disabled={campaignsQ.isLoading || noCampaigns}
+              className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:opacity-60"
+              data-testid="select-hero-campaign"
+            >
+              {campaignsQ.isLoading && <option>Henter kampanjer…</option>}
+              {noCampaigns && <option>Ingen abonnementskampanjer ennå</option>}
+              {campaignList.map((c) => (
+                <option key={c.id} value={c.id} data-testid={`option-hero-campaign-${c.id}`}>
+                  {c.name} · /{c.slug}{c.status !== "active" ? ` (${c.status})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {campaignsQ.isError && (
+            <div className="text-[11px] text-rose-600 mb-2" data-testid="text-hero-campaigns-error">
+              Kunne ikke hente kampanjer: {String((campaignsQ.error as Error).message)}
+            </div>
+          )}
+          {blocksQ.isError && (
+            <div className="text-[11px] text-rose-600 mb-2" data-testid="text-hero-blocks-error">
+              Kunne ikke hente blokker: {String((blocksQ.error as Error).message)}
+            </div>
+          )}
+          {blocksLoading && (
+            <div className="text-[11px] text-slate-500 mb-2" data-testid="text-hero-blocks-loading">Henter hero-blokk…</div>
+          )}
+        </>
+      )}
 
       <SegmentTabs active={activeSegment} onChange={setActiveSegment} testIdPrefix={`block-segment-${block.id}`} />
 
@@ -567,7 +753,7 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
 
       {isFallback && (
         <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid={`note-block-fallback-${block.id}`}>
-          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten. Lagres ikke som overstyring.
+          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten{isHero ? "" : ". Lagres ikke som overstyring"}.
         </div>
       )}
 
@@ -575,7 +761,7 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
         {fields.map((f) => {
           const value = segmentValues[f.key] ?? "";
           const isRequired = activeSegment === "anonymous" && (f.key === "title" || f.key === "heading");
-          const baseClass = `w-full ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500`;
+          const baseClass = `w-full ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50`;
           return (
             <label className="block" key={f.key} data-testid={`field-block-${block.id}-${f.key}-${activeSegment}`}>
               <span className="text-[11px] text-slate-600 block mb-1">{f.label}{isRequired ? " *" : ""}</span>
@@ -585,6 +771,7 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
                   value={value}
                   onChange={(e) => update(f.key, e.target.value)}
                   placeholder={f.placeholder}
+                  disabled={disableInputs}
                   className={baseClass}
                   data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
                 />
@@ -596,7 +783,8 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
                     value={value}
                     onChange={(e) => update(f.key, e.target.value)}
                     placeholder={f.placeholder}
-                    className={`flex-1 ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500`}
+                    disabled={disableInputs}
+                    className={`flex-1 ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50`}
                     data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
                   />
                 </div>
@@ -606,6 +794,7 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
                   value={value}
                   onChange={(e) => update(f.key, e.target.value)}
                   placeholder={f.placeholder}
+                  disabled={disableInputs}
                   className={baseClass}
                   data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
                 />
@@ -614,6 +803,20 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
           );
         })}
       </div>
+
+      {isHero && (
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            onClick={() => save.mutate()}
+            disabled={!blocksReady || save.isPending || !dirty || blocksFailed}
+            className={`text-[12px] ${accent.bg} text-white rounded px-3 py-1.5 disabled:opacity-50`}
+            data-testid="button-hero-save"
+          >
+            {save.isPending ? "Lagrer…" : "Lagre hero-varianter"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

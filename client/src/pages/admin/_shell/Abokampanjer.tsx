@@ -89,6 +89,22 @@ interface SubscriptionCampaignRow {
   stats: CampaignStats | null;
 }
 
+// Task #623 — Form-state for landings-blokker. Vi holder dem som JSON
+// i et tekstfelt for å unngå å bygge full WYSIWYG i denne iterasjonen.
+// Admin redigerer direkte JSON som svarer til DB-strukturen (kind +
+// props + valgfri styling/position).
+interface LandingBlock {
+  kind: string;
+  position?: number;
+  props?: Record<string, unknown> | null;
+  styling?: Record<string, unknown> | null;
+  // Task #1119 — Per-segment overstyring (returning/subscriber).
+  propsBySegment?: {
+    returning?: Record<string, unknown> | null;
+    subscriber?: Record<string, unknown> | null;
+  } | null;
+}
+
 interface FormState {
   name: string;
   slug: string;

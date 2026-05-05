@@ -45,6 +45,12 @@ export async function ensureCampaignLandingBlocksTable(): Promise<void> {
         CREATE INDEX IF NOT EXISTS campaign_landing_blocks_campaign_pos_idx
           ON campaign_landing_blocks (campaign_id, position)
       `);
+      // Task #1119 — Per-segment overstyring (returning/subscriber).
+      // Idempotent ALTER så eksisterende installasjoner får kolonnen.
+      await db.execute(sql`
+        ALTER TABLE campaign_landing_blocks
+          ADD COLUMN IF NOT EXISTS props_by_segment JSONB
+      `);
       // SEO-kolonner på `subscription_campaigns`. Idempotente slik at
       // ensure kan kjøre på hvert oppstart uten å rive eksisterende data.
       await db.execute(sql`ALTER TABLE subscription_campaigns ADD COLUMN IF NOT EXISTS meta_title TEXT`);
