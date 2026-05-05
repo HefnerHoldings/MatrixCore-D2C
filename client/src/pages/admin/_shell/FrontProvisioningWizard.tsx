@@ -45,7 +45,30 @@ interface FrontRow {
   smsSenderProfileId: string | null;
   companyProfileId: string | null;
   whiteLabelConfig: Record<string, unknown> | null;
-  provisioningProgress: Record<string, { done?: boolean; skipped?: boolean }> | null;
+  provisioningProgress: Record<string, {
+    done?: boolean;
+    skipped?: boolean;
+    completedAt?: string;
+    data?: Record<string, unknown>;
+  }> | null;
+}
+
+// Task #1033 — Form på DNS-provisjoneringsresultatet som lagres på fronten
+// (provisioningProgress.dns_subdomain.data). Speiler `DnsProvisionResult` fra
+// server/services/dns-provisioner.ts.
+type DnsSubdomainStatus = "created" | "exists" | "mismatch" | "skipped" | "failed";
+interface DnsSubdomainData {
+  provider?: string;
+  status?: DnsSubdomainStatus;
+  fqdn?: string;
+  target?: string;
+  recordId?: string;
+  error?: string;
+}
+interface DnsProvisionerStatus {
+  provider: "cloudflare" | "vercel" | "noop";
+  configured: boolean;
+  sampleFqdn: string;
 }
 interface CompanyProfileRow { id: string; name: string; orgNumber?: string | null; isDefault?: boolean | null }
 interface ProfileLite { id: string; name: string }
@@ -196,6 +219,11 @@ export default function FrontProvisioningWizard({ initialFrontId, onClose, onCre
             ×
           </button>
         </header>
+
+        {/* Task #1033 — Status på auto-DNS-konfigen, slik at admin ser om
+            partner-subdomener opprettes automatisk eller om DNS må gjøres
+            manuelt. */}
+        <AutoDnsBanner />
 
         {/* Step indikator */}
         <nav className="px-6 py-3 border-b border-slate-100 flex items-center gap-2 overflow-x-auto" aria-label="Wizard-steg">
@@ -507,6 +535,161 @@ interface PollState {
   startedAt: number;   // Date.now() — for elapsed-visning
 }
 
+// Task #1033 — Topp-banner som viser om auto-DNS er aktivt eller om admin
+// må sette opp partner-subdomenet manuelt. Brukes inne i wizard-headeren.
+function AutoDnsBanner() {
+  const status = useQuery<DnsProvisionerStatus>({
+    queryKey: ["/api/admin/fronts/dns-provisioner/status"],
+    queryFn: () => fetchJson<DnsProvisionerStatus>("/api/admin/fronts/dns-provisioner/status"),
+    staleTime: 60_000,
+  });
+  if (status.isError) {
+    return (
+      <div
+        className="px-6 py-2 border-b border-slate-100 text-[11px] text-slate-600 bg-slate-50 flex items-center gap-2"
+        data-testid="banner-auto-dns-error"
+      >
+        <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-slate-400" />
+        <span>
+          Kunne ikke hente auto-DNS-status. <button
+            type="button"
+            onClick={() => void status.refetch()}
+            className="underline hover:text-slate-900"
+            data-testid="btn-auto-dns-retry"
+          >Prøv igjen</button>
+        </span>
+      </div>
+    );
+  }
+  if (status.isLoading || !status.data) {
+    return (
+      <div
+        className="px-6 py-2 border-b border-slate-100 text-[11px] text-slate-500 bg-slate-50"
+        data-testid="banner-auto-dns-loading"
+      >
+        Sjekker auto-DNS-status …
+      </div>
+    );
+  }
+  const { provider, configured } = status.data;
+  if (configured) {
+    const label = provider === "cloudflare" ? "Cloudflare" : provider === "vercel" ? "Vercel" : provider;
+    return (
+      <div
+        className="px-6 py-2 border-b border-emerald-100 text-[11px] text-emerald-800 bg-emerald-50 flex items-center gap-2"
+        data-testid="banner-auto-dns-active"
+      >
+        <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+        <span><strong>Auto-DNS aktiv ({label})</strong> — partner-subdomener opprettes automatisk når du lager en ny front.</span>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="px-6 py-2 border-b border-amber-100 text-[11px] text-amber-800 bg-amber-50 flex items-center gap-2"
+      data-testid="banner-auto-dns-manual"
+    >
+      <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-amber-500" />
+      <span><strong>Manuell DNS</strong> — sett <code className="font-mono">DNS_PROVIDER</code> for å aktivere auto-opprettelse av partner-subdomener.</span>
+    </div>
+  );
+}
+
+// Task #1033 — Panel som viser status på auto-DNS-provisjoneringen for
+// `<slug>.partner.matrixcore.no` for denne spesifikke fronten, med en
+// "Prøv på nytt"-knapp som re-trigger `POST /api/admin/fronts/:id/dns-provision`.
+interface DnsProvisioningPanelProps {
+  frontId: string;
+  entry: { done?: boolean; skipped?: boolean; completedAt?: string; data?: Record<string, unknown> } | undefined;
+}
+function DnsProvisioningPanel({ frontId, entry }: DnsProvisioningPanelProps) {
+  const qc = useQueryClient();
+  const data = (entry?.data ?? {}) as DnsSubdomainData;
+  const status = data.status;
+  const provider = data.provider ?? "ukjent";
+  const fqdn = data.fqdn ?? "—";
+
+  const tone: "success" | "warn" | "error" | "neutral" =
+    status === "created" || status === "exists" ? "success" :
+    status === "skipped" ? "warn" :
+    status === "failed" || status === "mismatch" ? "error" :
+    "neutral";
+
+  const label =
+    status === "created" ? "Opprettet" :
+    status === "exists" ? "Finnes allerede" :
+    status === "skipped" ? "Hoppet over" :
+    status === "failed" ? "Feilet" :
+    status === "mismatch" ? "CNAME peker feil" :
+    "Ikke kjørt";
+
+  const toneClass =
+    tone === "success" ? "bg-emerald-50 border-emerald-200 text-emerald-800" :
+    tone === "warn"    ? "bg-amber-50 border-amber-200 text-amber-800" :
+    tone === "error"   ? "bg-red-50 border-red-200 text-red-800" :
+    "bg-slate-50 border-slate-200 text-slate-600";
+  const dotClass =
+    tone === "success" ? "bg-emerald-500" :
+    tone === "warn"    ? "bg-amber-500" :
+    tone === "error"   ? "bg-red-500" :
+    "bg-slate-400";
+
+  const retry = useMutation<DnsSubdomainData, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/admin/fronts/${frontId}/dns-provision`);
+      return (await res.json()) as DnsSubdomainData;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["/api/admin/fronts", frontId, "wizard"] });
+    },
+  });
+
+  return (
+    <div className={`rounded border p-3 text-[12px] ${toneClass}`} data-testid="panel-dns-provisioning">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2">
+          <span aria-hidden className={`inline-flex h-2.5 w-2.5 mt-1 rounded-full ${dotClass}`} data-testid={`status-dns-provision-${tone}`} />
+          <div>
+            <div className="font-semibold" data-testid="text-dns-provision-label">
+              Auto-DNS (partner-subdomene): {label}
+            </div>
+            <div className="mt-0.5 opacity-80 font-mono" data-testid="text-dns-provision-fqdn">
+              {fqdn} <span className="opacity-60">· provider: {provider}</span>
+            </div>
+            {data.target && (
+              <div className="opacity-70 font-mono">peker mot {data.target}</div>
+            )}
+            {data.error && (
+              <div className="mt-1" data-testid="text-dns-provision-error">
+                {data.error}
+              </div>
+            )}
+            {!status && (
+              <div className="mt-0.5 opacity-80">
+                Ingen auto-DNS-kjøring registrert for denne fronten ennå.
+              </div>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => retry.mutate()}
+          disabled={retry.isPending}
+          className="text-[11px] bg-slate-800 text-white rounded px-2 py-1 hover:bg-slate-900 disabled:opacity-40 shrink-0"
+          data-testid="btn-dns-provision-retry"
+        >
+          {retry.isPending ? "Prøver …" : "Prøv på nytt"}
+        </button>
+      </div>
+      {retry.isError && (
+        <div className="mt-2 text-red-700" data-testid="text-dns-provision-retry-error">
+          Kunne ikke trigge DNS-provisjonering: {retry.error.message}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DomainStep(props: {
   front: FrontRow;
   saving: boolean;
@@ -699,6 +882,13 @@ function DomainStep(props: {
         Etter at du har lagt inn CNAME/A-recorden hos domene-leverandøren, sjekker vi automatisk
         med jevne mellomrom (5–60 sekunder) til DNS er ferdig propagert.
       </p>
+
+      {/* Task #1033 — Status og re-trigging av auto-opprettet
+          partner-subdomene (`<slug>.partner.matrixcore.no`). */}
+      <DnsProvisioningPanel
+        frontId={front.id}
+        entry={front.provisioningProgress?.dns_subdomain}
+      />
 
       <Field label="Kunde-domene (front)">
         <div className="flex gap-2">
