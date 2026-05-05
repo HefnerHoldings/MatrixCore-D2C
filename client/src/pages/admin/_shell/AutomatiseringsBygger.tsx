@@ -134,6 +134,11 @@ type CanvasNode = {
   // automation_flows.nodes som vanlig — engine ignorerer dem.
   w?: number;
   h?: number;
+  // Task #697 — Eksplisitt medlemskap i et område. Settes/nulles automatisk
+  // når en node slippes innenfor (eller utenfor) et område, og brukes
+  // primært (foran ren geometri-sjekk) ved område-drag og visuell markering
+  // slik at gruppering blir forutsigbar og synlig. Engine ignorerer feltet.
+  areaId?: string;
 };
 // `branch` på edge: kun satt for kanter ut av branch-noder. Engine
 // følger bare den grenen som matcher evalueringsresultatet.
@@ -909,6 +914,10 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
     // nodeW/nodeH-fallbacken, så ingen migrasjon trengs.
     const rawW = typeof n.w === "number" && n.w >= MIN_NODE_W ? (n.w as number) : undefined;
     const rawH = typeof n.h === "number" && n.h >= MIN_NODE_H ? (n.h as number) : undefined;
+    // Task #697 — Bevar lagret areaId hvis present. Vi validerer mot
+    // faktiske områder lenger ned slik at en stale id (f.eks. etter at
+    // et område er slettet utenfor UI-en) ikke gir en "død" markør.
+    const rawAreaId = typeof n.areaId === "string" ? (n.areaId as string) : undefined;
     return {
       id: typeof n.id === "string" ? n.id : `n_${i}`,
       type,
@@ -919,6 +928,7 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
       y: hasY ? (n.y as number) : 0,
       ...(rawW !== undefined ? { w: rawW } : {}),
       ...(rawH !== undefined ? { h: rawH } : {}),
+      ...(rawAreaId !== undefined ? { areaId: rawAreaId } : {}),
     };
   });
   const validIds = new Set(nodes.map((n) => n.id));
@@ -930,8 +940,31 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
         ? { from: e.from as string, to: e.to as string, branch }
         : { from: e.from as string, to: e.to as string };
     });
-  const finalNodes = needsAutoLayout ? autoLayoutNodes(nodes, edges) : nodes;
+  // Task #697 — Sanitiser areaId mot faktiske områder. Stale referanser
+  // (f.eks. til et område som er slettet utenfor UI-en, eller via en
+  // eldre lagring) tømmes så vi ikke ender opp med node-ringer i en
+  // farge som ikke svarer til noe synlig område.
+  const validAreaIds = new Set(areas.map((a) => a.id));
+  const sanitisedNodes = nodes.map((n) =>
+    n.areaId && !validAreaIds.has(n.areaId) ? { ...n, areaId: undefined } : n,
+  );
+  const finalNodes = needsAutoLayout ? autoLayoutNodes(sanitisedNodes, edges) : sanitisedNodes;
   return { nodes: finalNodes, edges, areas };
+}
+
+// Task #697 — Sentralt oppslag for hvilket område en node tilhører:
+//   1) Hvis noden har et `areaId` som matcher et eksisterende område,
+//      vinner det. Dette gjør medlemskapet eksplisitt og overlever
+//      f.eks. resize av et område som strekker seg utenfor noden.
+//   2) Ellers faller vi tilbake til geometri-sjekk (`nodeIsInsideArea`).
+//      Hvis flere områder dekker noden vinner det første matchende
+//      i `areas`-rekkefølgen — godt nok for visuell markering.
+function resolveAreaForNode(n: CanvasNode, areas: CanvasArea[]): CanvasArea | null {
+  if (n.areaId) {
+    const explicit = areas.find((a) => a.id === n.areaId);
+    if (explicit) return explicit;
+  }
+  return areas.find((a) => nodeIsInsideArea(n, a)) ?? null;
 }
 
 function nodeLabel(n: CanvasNode): string {
@@ -1474,6 +1507,14 @@ function FlowEditor({ flow, onClose, onSaved }: {
     };
     pushUndoSnapshot(nodes);
     setAreas((prev) => [...prev, next]);
+    // Task #697 — Adopter alle noder hvis bbox allerede ligger inni det
+    // nye områdets ramme. Vi rører kun noder som ikke allerede har et
+    // eksplisitt `areaId` (mister ikke en bevisst gruppering ved at et
+    // nytt område legges oppå et eldre).
+    setNodes((prev) => prev.map((n) => {
+      if (n.areaId) return n;
+      return nodeIsInsideArea(n, next) ? { ...n, areaId: id } : n;
+    }));
     setSelectedAreaId(id);
     setSelectedId(null);
     setSelectedIds(new Set());
@@ -1484,6 +1525,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
   function removeArea(id: string) {
     pushUndoSnapshot(nodes);
     setAreas((prev) => prev.filter((a) => a.id !== id));
+    // Task #697 — Frigjør medlemsnoder slik at de ikke beholder en stale
+    // farget ring etter at området er borte.
+    setNodes((prev) => prev.map((n) => (n.areaId === id ? { ...n, areaId: undefined } : n)));
     if (selectedAreaId === id) setSelectedAreaId(null);
   }
 
@@ -1503,8 +1547,15 @@ function FlowEditor({ flow, onClose, onSaved }: {
     areaDragOffset.current = { dx: worldX - a.x, dy: worldY - a.y };
     const memberIds: string[] = [];
     const memberOriginById: Record<string, { x: number; y: number }> = {};
+    // Task #697 — Medlemskap er primært drevet av eksplisitt `areaId`,
+    // med geometri-sjekk som fallback for noder som ennå ikke er
+    // adoptert (f.eks. nyopprettet eller importert fra eldre rader).
+    // Resultatet er at en node som er bevisst gruppert blir med selv
+    // om den senere er resizet til å stikke utenfor området.
     for (const n of nodes) {
-      if (nodeIsInsideArea(n, a)) {
+      const matchesId = n.areaId === a.id;
+      const matchesGeom = !n.areaId && nodeIsInsideArea(n, a);
+      if (matchesId || matchesGeom) {
         memberIds.push(n.id);
         memberOriginById[n.id] = { x: n.x, y: n.y };
       }
@@ -1946,6 +1997,26 @@ function FlowEditor({ flow, onClose, onSaved }: {
         }
       }
     }
+    // Task #697 — Etter at posisjonen er ferdig stabilisert (anti-overlap
+    // og resize-rollback har kjørt), oppdaterer vi `areaId` på den dratte
+    // / resizede noden basert på FINAL bbox. Hvis den nå ligger fullt ut
+    // inni et område får den eksplisitt medlemskap (markeres visuelt og
+    // blir med ved senere område-drag); hvis ikke nulles eventuell
+    // gammel `areaId` så grupperingen blir bevisst og synlig.
+    const movedId = dragId ?? resizeId;
+    if (movedId) {
+      const moved = resolvedNodes.find((n) => n.id === movedId);
+      if (moved) {
+        const containing = areas.find((a) => nodeIsInsideArea(moved, a));
+        const newAreaId = containing ? containing.id : undefined;
+        if (newAreaId !== moved.areaId) {
+          resolvedNodes = resolvedNodes.map((n) =>
+            n.id === movedId ? { ...n, areaId: newAreaId } : n,
+          );
+          setNodes(resolvedNodes);
+        }
+      }
+    }
     // Task #669 — Push pre-drag snapshot til undo-stacken kun hvis
     // brukeren faktisk flyttet noden (ellers blir et rent klikk en
     // "tom" undo-entry som er forvirrende). Sammenligner posisjoner
@@ -1961,7 +2032,11 @@ function FlowEditor({ flow, onClose, onSaved }: {
         return !b
           || b.x !== n.x || b.y !== n.y
           || (b.w ?? NODE_W) !== (n.w ?? NODE_W)
-          || (b.h ?? NODE_H) !== (n.h ?? NODE_H);
+          || (b.h ?? NODE_H) !== (n.h ?? NODE_H)
+          // Task #697 — Inkluder areaId så et drag som KUN endret
+          // gruppe-medlemskap (uten å flytte noden i grid-celler) også
+          // blir undo-bart.
+          || b.areaId !== n.areaId;
       });
       if (changed) {
         // Task #694 — Områdene er ikke endret av en ren node-drag/-resize,
@@ -2335,7 +2410,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
             onClick={addArea}
             className="w-full text-left text-[12px] border border-dashed border-slate-300 rounded-md px-2.5 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
             data-testid="btn-add-area"
-            title="Legg til et nytt visuelt område som kan ramme inn noder"
+            title="Legg til et nytt visuelt område. Dra noder inn i området for å gruppere dem — gruppemedlemmer får en tynn ramme i områdets farge, og blir med når du senere drar selve området."
           >
             <span className="w-5 h-5 grid place-items-center rounded bg-amber-50 text-amber-700 text-[11px]">▭</span>
             <span className="truncate">+ Nytt område</span>
@@ -2647,6 +2722,22 @@ function FlowEditor({ flow, onClose, onSaved }: {
             const nw = nodeW(n);
             const nh = nodeH(n);
             const isResizing = resizeId === n.id;
+            // Task #697 — Visuell markør for områdemedlemskap. Vi tegner
+            // en tynn boxShadow-inset i områdets farge — boxShadow tar
+            // ikke plass i layout (slik border ville gjort) og lever
+            // fredelig oppå Tailwind-ringene over (de er separate lag).
+            // Vises også et lite fargekvadrat ved siden av node-ikonet
+            // slik at koblingen er åpenbar selv når kortet er trukket
+            // litt utenfor området (f.eks. mens admin er midt i et drag).
+            // Bruker `resolveAreaForNode` slik at legacy/importerte noder
+            // som geometrisk ligger inni et område (men ennå ikke har fått
+            // satt `areaId`) også får synlig markør — symmetrisk med
+            // `onPointerDownAreaHeader` som inkluderer dem i drag-snapshotet.
+            const memberArea = resolveAreaForNode(n, areas);
+            const memberAreaColor = memberArea
+              ? (AREA_COLORS.find((c) => c.value === memberArea.color)?.value ?? memberArea.color)
+              : null;
+            const memberShadow = memberAreaColor ? `inset 0 0 0 1.5px ${memberAreaColor}` : undefined;
             return (
               <div
                 key={n.id}
@@ -2664,14 +2755,28 @@ function FlowEditor({ flow, onClose, onSaved }: {
                 // Task #689 — `width`/`height` (ikke minHeight) slik at
                 // resize faktisk endrer kortets faktiske bbox; flex-content
                 // inni krymper/vokser tilsvarende.
-                style={{ left: n.x, top: n.y, width: nw, height: nh, cursor: dragId === n.id ? "grabbing" : "grab" }}
+                style={{
+                  left: n.x, top: n.y, width: nw, height: nh,
+                  cursor: dragId === n.id ? "grabbing" : "grab",
+                  ...(memberShadow ? { boxShadow: memberShadow } : {}),
+                }}
                 data-testid={`flow-node-${n.id}`}
                 data-overlapping={isOverlapping ? "true" : undefined}
                 data-resizing={isResizing ? "true" : undefined}
                 data-guide-match={guideTone ?? undefined}
+                data-area-member={memberArea ? memberArea.id : undefined}
+                title={memberArea ? `Medlem av område: ${memberArea.name}` : undefined}
               >
                 <div className="px-3 py-2 flex items-center gap-2 border-b border-slate-100">
                   <span className="w-6 h-6 grid place-items-center rounded bg-white border border-slate-200 text-slate-700 text-[13px]">{nodeIcon(n)}</span>
+                  {memberAreaColor && (
+                    <span
+                      className="inline-block w-2 h-2 rounded-sm flex-shrink-0"
+                      style={{ backgroundColor: memberAreaColor }}
+                      aria-label={memberArea ? `Medlem av ${memberArea.name}` : undefined}
+                      data-testid={`flow-node-area-marker-${n.id}`}
+                    />
+                  )}
                   <div className="flex-1 min-w-0">
                     <div className="text-[9px] tracking-wider uppercase text-slate-500">{nodeTypeLabel(n.type)}</div>
                     <div className="text-[12px] font-medium text-slate-800 truncate" data-testid={`text-flow-node-label-${n.id}`}>{nodeLabel(n)}</div>
