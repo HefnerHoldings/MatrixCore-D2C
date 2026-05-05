@@ -189,6 +189,7 @@ dbTest("processStorefrontHealthCheck — disabled via env hopper over uten å sk
         lastSuccessAt: null,
         lastFailureAt: null,
         lastAlertAt: null,
+        escalationContacts: [],
       },
     };
     await setSystemSetting(SYSTEM_SETTING_KEYS.STOREFRONT_DEPLOY_CONFIG, seed);

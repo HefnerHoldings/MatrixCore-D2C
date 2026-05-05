@@ -26,6 +26,11 @@ import {
   Info,
   HeartPulse,
   Zap,
+  Mail,
+  Phone,
+  Trash2,
+  Plus,
+  Bell,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { Input } from "@/components/ui/input";
@@ -37,7 +42,19 @@ import {
   EMPTY_STOREFRONT_HEALTH_CONFIG,
   type StorefrontDeployConfig,
   type StorefrontHealthConfig,
+  type StorefrontEscalationContact,
 } from "@shared/schema/fronts";
+
+interface DraftEscalationContact {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+}
+
+function makeContactId(): string {
+  return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
 
 const accent = ACCENTS.cyan;
 
@@ -147,6 +164,8 @@ function StorefrontDeployPanel() {
   const [healthEnabled, setHealthEnabled] = useState<boolean | null>(null);
   const [healthInterval, setHealthInterval] = useState<string | null>(null);
   const [healthThreshold, setHealthThreshold] = useState<string | null>(null);
+  // Task #909 — Lokal redigering av eskalerings-mottakere. `null` = uendret.
+  const [escalationDraft, setEscalationDraft] = useState<DraftEscalationContact[] | null>(null);
   const [restartResult, setRestartResult] = useState<RestartResult | null>(null);
 
   const formAdminBaseUrl = adminBaseUrl ?? initial.adminBaseUrl ?? "";
@@ -232,8 +251,14 @@ function StorefrontDeployPanel() {
   });
 
   // Task #900 — Lagrer health-config (intervall, terskel, av/på).
+  // Task #909 — `escalationContacts` lagres samtidig: drift redigerer
+  // mottakerlisten i samme kort og trykker "Lagre".
   const saveHealthMutation = useMutation({
-    mutationFn: (payload: Partial<Pick<StorefrontHealthConfig, "enabled" | "intervalMinutes" | "failureThreshold">>) =>
+    mutationFn: (
+      payload: Partial<Pick<StorefrontHealthConfig, "enabled" | "intervalMinutes" | "failureThreshold">> & {
+        escalationContacts?: StorefrontEscalationContact[];
+      },
+    ) =>
       apiRequest<{ health: StorefrontHealthConfig }>(
         "/api/admin/storefront-deploy/health-config",
         { method: "PATCH", body: JSON.stringify(payload) },
@@ -243,6 +268,7 @@ function StorefrontDeployPanel() {
       setHealthEnabled(null);
       setHealthInterval(null);
       setHealthThreshold(null);
+      setEscalationDraft(null);
       qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
     },
     onError: (err: unknown) => {
@@ -585,10 +611,29 @@ function StorefrontDeployPanel() {
         const thresholdNum = Number.parseInt(formThreshold, 10);
         const intervalValid = Number.isFinite(intervalNum) && intervalNum >= 1 && intervalNum <= 1440;
         const thresholdValid = Number.isFinite(thresholdNum) && thresholdNum >= 1 && thresholdNum <= 20;
+        // Task #909 — eskalerings-kontakter draft + dirty-sjekk.
+        const savedContacts: DraftEscalationContact[] = (health.escalationContacts ?? []).map((c) => ({
+          id: c.id,
+          name: c.name ?? "",
+          email: c.email ?? "",
+          phone: c.phone ?? "",
+        }));
+        const formContacts: DraftEscalationContact[] = escalationDraft ?? savedContacts;
+        const escalationDirty =
+          escalationDraft !== null &&
+          (formContacts.length !== savedContacts.length ||
+            formContacts.some((c, i) => {
+              const s = savedContacts[i];
+              return !s || s.id !== c.id || s.name !== c.name || s.email !== c.email || s.phone !== c.phone;
+            }));
+        const escalationValid = formContacts.every(
+          (c) => (c.email ?? "").trim() !== "" || (c.phone ?? "").trim() !== "",
+        );
         const dirtyHealth =
           formEnabled !== health.enabled ||
           (intervalValid && intervalNum !== health.intervalMinutes) ||
-          (thresholdValid && thresholdNum !== health.failureThreshold);
+          (thresholdValid && thresholdNum !== health.failureThreshold) ||
+          escalationDirty;
         const failures = health.consecutiveFailures ?? 0;
         const isDown = failures >= eff.failureThreshold && eff.failureThreshold >= 1;
         const noUrl = !data.env.STOREFRONT_PUBLIC_URL;
@@ -743,12 +788,23 @@ function StorefrontDeployPanel() {
                         enabled: formEnabled,
                         intervalMinutes: intervalNum,
                         failureThreshold: thresholdNum,
+                        ...(escalationDirty
+                          ? {
+                              escalationContacts: formContacts.map((c) => ({
+                                id: c.id,
+                                name: c.name.trim(),
+                                email: c.email.trim(),
+                                phone: c.phone.trim(),
+                              })),
+                            }
+                          : {}),
                       })
                     }
                     disabled={
                       !dirtyHealth ||
                       !intervalValid ||
                       !thresholdValid ||
+                      !escalationValid ||
                       saveHealthMutation.isPending
                     }
                     className="bg-cyan-700 hover:bg-cyan-800 text-white"
@@ -769,6 +825,7 @@ function StorefrontDeployPanel() {
                         setHealthEnabled(null);
                         setHealthInterval(null);
                         setHealthThreshold(null);
+                        setEscalationDraft(null);
                       }}
                       disabled={saveHealthMutation.isPending}
                       className="text-stone-500"
@@ -776,6 +833,126 @@ function StorefrontDeployPanel() {
                     >
                       Forkast
                     </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Task #909 — Eskalerings-mottakere: SMS + e-post på utfall/recovery */}
+              <div className="border-t border-stone-100 pt-4 space-y-3">
+                <div className="flex items-start gap-2">
+                  <Bell size={14} className="text-stone-500 mt-0.5" />
+                  <div>
+                    <div className="text-xs font-medium text-stone-700">
+                      Eskalerings-mottakere
+                    </div>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      Får SMS og/eller e-post når storefronten krysser feil-terskelen, og en
+                      closing-melding når den svarer igjen. Hver rad må ha minst e-post eller
+                      telefon. Logges i kommunikasjons-historikken.
+                    </p>
+                  </div>
+                </div>
+
+                {formContacts.length === 0 ? (
+                  <div
+                    className="text-[11px] text-stone-500 border border-dashed border-stone-200 p-3 bg-stone-50"
+                    data-testid="text-no-escalation-contacts"
+                  >
+                    Ingen mottakere konfigurert. Drift får ikke SMS/e-post — kun varsel i
+                    admin-innboksen.
+                  </div>
+                ) : (
+                  <div className="space-y-2" data-testid="list-escalation-contacts">
+                    {formContacts.map((contact, idx) => {
+                      const rowInvalid =
+                        contact.email.trim() === "" && contact.phone.trim() === "";
+                      const updateField = (field: keyof DraftEscalationContact, value: string) => {
+                        const next = [...formContacts];
+                        next[idx] = { ...next[idx]!, [field]: value };
+                        setEscalationDraft(next);
+                      };
+                      return (
+                        <div
+                          key={contact.id}
+                          className={`grid grid-cols-1 md:grid-cols-[1fr_1.2fr_1fr_auto] gap-2 items-start border p-2 ${
+                            rowInvalid ? "border-red-200 bg-red-50" : "border-stone-200 bg-white"
+                          }`}
+                          data-testid={`row-escalation-contact-${contact.id}`}
+                        >
+                          <Input
+                            value={contact.name}
+                            onChange={(e) => updateField("name", e.target.value)}
+                            placeholder="Navn (valgfri)"
+                            className="text-xs"
+                            data-testid={`input-contact-name-${contact.id}`}
+                          />
+                          <div className="relative">
+                            <Mail
+                              size={12}
+                              className="absolute left-2 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none"
+                            />
+                            <Input
+                              type="email"
+                              value={contact.email}
+                              onChange={(e) => updateField("email", e.target.value)}
+                              placeholder="navn@firma.no"
+                              className="text-xs font-mono pl-7"
+                              data-testid={`input-contact-email-${contact.id}`}
+                            />
+                          </div>
+                          <div className="relative">
+                            <Phone
+                              size={12}
+                              className="absolute left-2 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none"
+                            />
+                            <Input
+                              type="tel"
+                              value={contact.phone}
+                              onChange={(e) => updateField("phone", e.target.value)}
+                              placeholder="+47 …"
+                              className="text-xs font-mono pl-7"
+                              data-testid={`input-contact-phone-${contact.id}`}
+                            />
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              const next = formContacts.filter((_, i) => i !== idx);
+                              setEscalationDraft(next);
+                            }}
+                            className="text-red-700 hover:bg-red-50"
+                            data-testid={`button-remove-contact-${contact.id}`}
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const next = [
+                        ...formContacts,
+                        { id: makeContactId(), name: "", email: "", phone: "" },
+                      ];
+                      setEscalationDraft(next);
+                    }}
+                    disabled={formContacts.length >= 20 || saveHealthMutation.isPending}
+                    data-testid="button-add-escalation-contact"
+                  >
+                    <Plus size={14} className="mr-2" />
+                    Legg til mottaker
+                  </Button>
+                  {!escalationValid && (
+                    <span className="text-[11px] text-red-700" data-testid="text-escalation-invalid">
+                      Hver mottaker må ha minst e-post eller telefon.
+                    </span>
                   )}
                 </div>
               </div>

@@ -108,6 +108,20 @@ export const EMPTY_KAPTEIN_VOICE_OVERRIDE: KapteinVoiceOverride = {
 // (default 3) opprettes et `storefront_down`-varsel i drift-innboksen
 // (admin_notifications) og en rød pil i venstre rail. `health.lastAlertAt`
 // brukes som dedup-markør slik at vi ikke spam-er nye varsler hver tikk.
+//
+// Task #909 — `escalationContacts` lar drift sette en mottakerliste som
+// får SMS (Twilio) + e-post (Resend) når terskelen krysses og når storefronten
+// kommer tilbake igjen, slik at utfall som skjer i helger/natt blir vekket
+// noen om uten at en admin må være logget inn. Hver kontakt har valgfritt
+// e-post OG/eller telefon — minst én må være satt for at raden skal brukes.
+export const storefrontEscalationContactSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().max(100).default(""),
+  email: z.string().trim().max(200).default(""),
+  phone: z.string().trim().max(30).default(""),
+});
+export type StorefrontEscalationContact = z.infer<typeof storefrontEscalationContactSchema>;
+
 export const storefrontHealthConfigSchema = z.object({
   enabled: z.boolean().default(true),
   intervalMinutes: z.number().int().min(1).max(1440).default(5),
@@ -121,6 +135,7 @@ export const storefrontHealthConfigSchema = z.object({
   lastFailureAt: z.string().nullable().default(null),
   consecutiveFailures: z.number().int().min(0).default(0),
   lastAlertAt: z.string().nullable().default(null),
+  escalationContacts: z.array(storefrontEscalationContactSchema).default([]),
 });
 export type StorefrontHealthConfig = z.infer<typeof storefrontHealthConfigSchema>;
 export const EMPTY_STOREFRONT_HEALTH_CONFIG: StorefrontHealthConfig = {
@@ -136,6 +151,7 @@ export const EMPTY_STOREFRONT_HEALTH_CONFIG: StorefrontHealthConfig = {
   lastFailureAt: null,
   consecutiveFailures: 0,
   lastAlertAt: null,
+  escalationContacts: [],
 };
 
 export const storefrontDeployConfigSchema = z.object({

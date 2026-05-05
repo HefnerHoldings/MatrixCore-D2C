@@ -170,14 +170,12 @@ export async function processStorefrontHealthCheck(): Promise<void> {
   // Send varsel etter at state-en er persistet. Hvis varselet feiler
   // har vi i hvert fall snapshotet — dedup-markøren overlever crash.
   if (justCrossedThreshold) {
+    const title = "Storefront svarer ikke";
+    const message = `${nextHealth.consecutiveFailures} mislykkede live-sjekker på rad mot ${outcome.url}. Siste feil: ${outcome.error ?? "ukjent"}.`;
+    const link = "/admin/matrixcore/storefront-deploy";
     try {
       const { createAdminNotification } = await import("../notifications");
-      await createAdminNotification(
-        "storefront_down",
-        "Storefront svarer ikke",
-        `${nextHealth.consecutiveFailures} mislykkede live-sjekker på rad mot ${outcome.url}. Siste feil: ${outcome.error ?? "ukjent"}.`,
-        "/admin/matrixcore/storefront-deploy",
-      );
+      await createAdminNotification("storefront_down", title, message, link);
       logger.error(TAG, "Storefront utilgjengelig — varsel opprettet", {
         url: outcome.url,
         consecutiveFailures: nextHealth.consecutiveFailures,
@@ -187,19 +185,38 @@ export async function processStorefrontHealthCheck(): Promise<void> {
     } catch (err) {
       logger.error(TAG, "Klarte ikke opprette storefront_down-varsel", { error: String(err) });
     }
+    // Task #909 — eskaler til SMS + e-post for mottakere drift har lagret.
+    await escalateToContacts("down", title, message, link, nextHealth.escalationContacts);
   } else if (outcome.ok && wasFailing) {
+    const title = "Storefront svarer igjen";
+    const message = `Live-sjekken mot ${outcome.url} er OK igjen etter et utfall.`;
+    const link = "/admin/matrixcore/storefront-deploy";
     try {
       const { createAdminNotification } = await import("../notifications");
-      await createAdminNotification(
-        "storefront_down",
-        "Storefront svarer igjen",
-        `Live-sjekken mot ${outcome.url} er OK igjen etter et utfall.`,
-        "/admin/matrixcore/storefront-deploy",
-      );
+      await createAdminNotification("storefront_down", title, message, link);
       logger.info(TAG, "Storefront tilbake i drift", { url: outcome.url });
     } catch (err) {
       logger.warn(TAG, "Klarte ikke opprette recovery-varsel", { error: String(err) });
     }
+    // Task #909 — closing-melding til samme mottakerliste.
+    await escalateToContacts("recovery", title, message, link, health.escalationContacts);
+  }
+}
+
+async function escalateToContacts(
+  kind: "down" | "recovery",
+  title: string,
+  message: string,
+  link: string,
+  contacts: StorefrontHealthConfig["escalationContacts"] | undefined,
+): Promise<void> {
+  const list = (contacts ?? []).filter((c) => (c.email ?? "").trim() !== "" || (c.phone ?? "").trim() !== "");
+  if (list.length === 0) return;
+  try {
+    const { dispatchStorefrontEscalation } = await import("../services/notifications/storefront-escalation");
+    await dispatchStorefrontEscalation({ kind, title, message, link, contacts: list });
+  } catch (err) {
+    logger.warn(TAG, "Klarte ikke kjøre storefront-eskalering", { kind, error: String(err) });
   }
 }
 
