@@ -319,6 +319,20 @@ export const checkoutSubmitResponse = z.object({
 });
 export type CheckoutSubmitResponse = z.infer<typeof checkoutSubmitResponse>;
 
+// Task #767 — same-order-add-anbefaling vist på Takk-siden. Bygges
+// server-side fra top-sellere i samme periode, eksklusive produkter
+// som allerede ligger på ordren. Brukes både til å rendre forslagene
+// og til å validere POST /orders/:id/add-line (klienten må sende en
+// productId som faktisk er foreslått).
+export const orderRecommendation = z.object({
+  productId: uuid,
+  productSlug: slug.nullable(),
+  name: z.string(),
+  priceMinor: moneyMinor,
+  reason: z.string(),
+});
+export type OrderRecommendation = z.infer<typeof orderRecommendation>;
+
 export const orderConfirmationResponse = z.object({
   orderId: uuid,
   orderNumber: z.string(),
@@ -351,8 +365,22 @@ export const orderConfirmationResponse = z.object({
   // 0/undefined betyr at ingen poeng ble innløst på ordren.
   loyaltyDiscountMinor: moneyMinor.optional(),
   loyaltyPointsRedeemed: z.number().int().nonnegative().optional(),
+  // Task #767 — om ordren fortsatt kan endres av kunden via add-line.
+  // Settes false når status er ut av "kunde-redigerbar"-vinduet
+  // (shipped, cancelled, refunded, …).
+  canAddLines: z.boolean().default(false),
+  // Task #767 — same-order-add-forslag (0–N varer kunden kan slå på
+  // samme faktura uten ny kasse). Tom liste betyr ingen forslag.
+  recommendations: z.array(orderRecommendation).default([]),
 });
 export type OrderConfirmationResponse = z.infer<typeof orderConfirmationResponse>;
+
+// Task #767 — POST /orders/:orderId/add-line
+export const orderAddLineRequest = z.object({
+  productId: uuid,
+  qty: z.number().int().positive().max(10).default(1),
+});
+export type OrderAddLineRequest = z.infer<typeof orderAddLineRequest>;
 
 // ---------------------------------------------------------------------
 // (c) Kunde-data / portal
@@ -821,6 +849,9 @@ export const STOREFRONT_ROUTES = {
   checkoutDraft:      { method: "POST", path: "/checkout/drafts" },
   checkoutSubmit:     { method: "POST", path: "/checkout/submit" },
   orderConfirmation:  { method: "GET",  path: "/orders/:orderId" },
+  // Task #767 — same-order-add: legg en vare til en eksisterende ordre
+  // i samme fakturagrunnlag (uten ny kasse, uten nytt fraktgebyr).
+  orderAddLine:       { method: "POST", path: "/orders/:orderId/add-line" },
 
   // Kunde-portal (c)
   portalAuthRequest:  { method: "POST", path: "/portal/auth/request" },

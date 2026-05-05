@@ -43,6 +43,8 @@ import {
   checkoutSubmitRequest,
   checkoutSubmitResponse,
   orderConfirmationResponse,
+  orderAddLineRequest,
+  type OrderRecommendation,
   reviewListResponse,
   reviewSubmitRequest,
   reorderLookupResponse,
@@ -64,6 +66,7 @@ import { eq, inArray } from "drizzle-orm";
 import { bundles as bundlesTable, bundleComponents } from "@shared/schema";
 import { productInventory } from "@shared/schema";
 import { products as productsTable } from "@shared/schema";
+import { orders as ordersTable } from "@shared/schema";
 import { subscriptions as subscriptionsTable } from "@shared/schema";
 import { and, sql } from "drizzle-orm";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
@@ -469,6 +472,181 @@ function toAbsoluteImageUrl(value: string | null, req: Request): string | null {
 // ---------------------------------------------------------------------
 // Registrering
 // ---------------------------------------------------------------------
+
+// Task #767 — Hvilke ordre-statuser tillater kunden å legge til en linje
+// fra Takk-siden? Vi sper bare på ordre som ennå ikke er pakket eller
+// gjort opp av PSP. Så snart 3PL har plukket eller ordren er kansellert
+// må vi nekte add-line for å hindre at fakturagrunnlaget endres etter
+// at fysisk arbeid er gjort.
+const ORDER_ADD_LINE_ALLOWED_STATUSES = new Set([
+  "pending",
+  "fraud_held",
+  "processing",
+  "on-hold",
+]);
+
+function isOrderEditableForAddLine(status: string): boolean {
+  return ORDER_ADD_LINE_ALLOWED_STATUSES.has(status);
+}
+
+// Task #767 — same-order-add-anbefalinger.
+//
+// Kilden er top-sellere fra `getTopProductsBySales` siste 90 dager
+// (samme aggregering som "Top-produkter"-rapporten i admin), filtrert
+// til produkter som:
+//   1. fortsatt er aktive i katalogen
+//   2. har en gyldig pris i productInventory.priceOre
+//   3. ikke allerede ligger på ordren
+// Vi prises fra productInventory så klienten ikke kan diktere pris,
+// og avgrenser til 2 forslag for å holde Takk-siden oversiktlig.
+async function getOrderRecommendations(
+  excludeProductIds: Set<string>,
+  limit = 2,
+): Promise<OrderRecommendation[]> {
+  try {
+    const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    const top = await storage.getTopProductsBySales(since, [
+      "cancelled",
+      "refunded",
+      "failed",
+      "fraud_held",
+    ]);
+    const candidates = top
+      .filter((r) => r.productId && !excludeProductIds.has(r.productId))
+      .slice(0, 25);
+    if (candidates.length === 0) return [];
+
+    const ids = candidates.map((r) => r.productId as string);
+    const productRows = await db
+      .select({
+        id: productsTable.id,
+        slug: productsTable.slug,
+        name: productsTable.name,
+        status: productsTable.status,
+      })
+      .from(productsTable)
+      .where(and(inArray(productsTable.id, ids), eq(productsTable.status, "active")));
+    const productById = new Map(productRows.map((p) => [p.id, p]));
+
+    const invRows = await db
+      .select({
+        productId: productInventory.productId,
+        priceOre: productInventory.priceOre,
+        updatedAt: productInventory.updatedAt,
+      })
+      .from(productInventory)
+      .where(inArray(productInventory.productId, ids));
+    const priceById = new Map<string, number>();
+    for (const row of invRows) {
+      if (!row.productId || row.priceOre == null || row.priceOre <= 0) continue;
+      const existing = priceById.get(row.productId);
+      if (existing == null) priceById.set(row.productId, row.priceOre);
+    }
+
+    const out: OrderRecommendation[] = [];
+    for (const c of candidates) {
+      if (out.length >= limit) break;
+      const p = c.productId ? productById.get(c.productId) : undefined;
+      if (!p) continue;
+      const price = priceById.get(p.id);
+      if (price == null || price <= 0) continue;
+      out.push({
+        productId: p.id,
+        productSlug: p.slug,
+        name: p.name,
+        priceMinor: price,
+        reason: out.length === 0
+          ? "Ofte kjøpt av andre i samme periode"
+          : "Topp 3 hos kunder som handlet i det siste",
+      });
+    }
+    return out;
+  } catch (err) {
+    logger.warn("StorefrontV1", "Kunne ikke hente same-order-anbefalinger", {
+      error: String(err),
+    });
+    return [];
+  }
+}
+
+// Task #767 — bygger orderConfirmationResponse-payload fra en ordre.
+// Brukes både av GET /orders/:id og POST /orders/:id/add-line slik at
+// klienten alltid får tilbake samme form etter en endring.
+async function buildOrderConfirmationPayload(
+  order: import("@shared/schema").Order,
+) {
+  const items = await storage.getOrderItemsByOrderId(order.id);
+  const usedProductIds = new Set<string>();
+  for (const it of items) {
+    if (it.productId) usedProductIds.add(it.productId);
+  }
+  const recommendations = await getOrderRecommendations(usedProductIds);
+
+  const referralPart = await (async () => {
+    if (!order.customerId) return {};
+    try {
+      const { code } = await getOrCreateReferralCode(order.customerId);
+      return { referralCode: code };
+    } catch (err) {
+      logger.warn("StorefrontV1", "Kunne ikke hente referral-kode for ordrebekreftelse", {
+        orderId: order.id,
+        error: String(err),
+      });
+      return {};
+    }
+  })();
+
+  // Task #758 — slå opp om ordren hadde poeng-innløsning. Best-effort:
+  // hvis loyalty-tabellen er tom eller programmet ikke er konfigurert
+  // returnerer vi udefinert og kvitteringen viser ingen ekstra rabatt-linje.
+  const loyaltyPart = await (async () => {
+    try {
+      const { getRedemptionForOrder } = await import("../services/loyalty-service");
+      const redemption = await getRedemptionForOrder(order.id);
+      if (!redemption) return {};
+      return {
+        loyaltyPointsRedeemed: redemption.pointsRedeemed,
+        loyaltyDiscountMinor: redemption.discountOre,
+      };
+    } catch (err) {
+      logger.warn("StorefrontV1", "Kunne ikke hente lojalitets-innløsning for ordrebekreftelse", {
+        orderId: order.id,
+        error: String(err),
+      });
+      return {};
+    }
+  })();
+
+  return {
+    orderId: order.id,
+    orderNumber: order.wooOrderId ?? order.id,
+    status: order.status ?? "pending",
+    // `orderValue` ligger i HELE kroner i orders-tabellen — gang opp
+    // til øre for kontrakten (`totalMinor`).
+    totalMinor: Math.round(Number(order.orderValue ?? 0) * 100),
+    currency: "NOK",
+    // Task #829 — valutaen kunden så i kassen. Lagret på orden som
+    // `display_currency`; kan være null for gamle ordrer.
+    displayCurrency: (order as { displayCurrency?: string | null }).displayCurrency ?? null,
+    customer: {
+      customerId: order.customerId ?? null,
+      firstName: order.firstName ?? "",
+      lastName: order.lastName ?? "",
+      email: order.email ?? "",
+    },
+    referralToken: signReferralToken(order.id),
+    ...referralPart,
+    lines: items.map((it) => ({
+      productSlug: it.productSlug ?? null,
+      name: it.productName ?? "",
+      qty: Number(it.quantity ?? 1),
+      unitPriceMinor: Math.round(Number(it.unitPrice ?? 0) * 100),
+    })),
+    ...loyaltyPart,
+    canAddLines: isOrderEditableForAddLine(order.status ?? "pending"),
+    recommendations,
+  };
+}
 
 export function registerStorefrontV1Routes(app: Express): void {
   // -----------------------------------------------------------------
@@ -1192,78 +1370,103 @@ export function registerStorefrontV1Routes(app: Express): void {
     try {
       const order = await storage.getOrderById(req.params.orderId);
       if (!order) return notFound(res, "order_not_found");
-      const items = await storage.getOrderItemsByOrderId(order.id);
-      const data = {
-        orderId: order.id,
-        orderNumber: order.wooOrderId ?? order.id,
-        status: order.status ?? "pending",
-        // `orderValue` ligger i HELE kroner i orders-tabellen — gang
-        // opp til øre for kontrakten (`totalMinor`). Pre-#527-versjonen
-        // refererte `order.totalAmount` som ikke finnes på schemaet.
-        totalMinor: Math.round(Number(order.orderValue ?? 0) * 100),
-        currency: "NOK",
-        // Task #829 — valutaen kunden så i kassen. Lagret på orden
-        // som `display_currency`; kan være null for gamle ordrer.
-        displayCurrency: (order as { displayCurrency?: string | null }).displayCurrency ?? null,
-        customer: {
-          customerId: order.customerId ?? null,
-          firstName: order.firstName ?? "",
-          lastName: order.lastName ?? "",
-          email: order.email ?? "",
-        },
-        // Stateless eierskapsbevis for /referral/me?orderId=...
-        // Bare den som har sett ordrebekreftelsen (har orderId) får
-        // også et signert token som beviser at klienten kjenner ordren.
-        referralToken: signReferralToken(order.id),
-        // Task #805 — kundens permanente verve-kode. Hentes (eller
-        // opprettes idempotent som backstop hvis checkout-hooken ikke
-        // fikk satt en) fra `referrals`-tabellen. Best-effort: feil her
-        // skal ikke bryte ordre-bekreftelsen, da viser vi bare ingen
-        // kode og klienten kan eventuelt fall back til /referral/me.
-        ...(await (async () => {
-          if (!order.customerId) return {};
-          try {
-            const { code } = await getOrCreateReferralCode(order.customerId);
-            return { referralCode: code };
-          } catch (err) {
-            logger.warn("StorefrontV1", "Kunne ikke hente referral-kode for ordrebekreftelse", {
-              orderId: order.id,
-              error: String(err),
-            });
-            return {};
-          }
-        })()),
-        lines: items.map((it) => ({
-          productSlug: null,
-          name: it.productName ?? "",
-          qty: Number(it.quantity ?? 1),
-          unitPriceMinor: Math.round(Number(it.unitPrice ?? 0) * 100),
-        })),
-        // Task #758 — slå opp om ordren hadde poeng-innløsning. Best-
-        // effort: hvis loyalty-tabellen er tom eller programmet ikke er
-        // konfigurert returnerer vi udefinert og kvitteringen viser
-        // ingen ekstra rabatt-linje.
-        ...(await (async () => {
-          try {
-            const { getRedemptionForOrder } = await import("../services/loyalty-service");
-            const redemption = await getRedemptionForOrder(order.id);
-            if (!redemption) return {};
-            return {
-              loyaltyPointsRedeemed: redemption.pointsRedeemed,
-              loyaltyDiscountMinor: redemption.discountOre,
-            };
-          } catch (err) {
-            logger.warn("StorefrontV1", "Kunne ikke hente lojalitets-innløsning for ordrebekreftelse", {
-              orderId: order.id,
-              error: String(err),
-            });
-            return {};
-          }
-        })()),
-      };
+      const data = await buildOrderConfirmationPayload(order);
       ok(res, orderConfirmationResponse, data);
     } catch (err) {
       logger.error("StorefrontV1", "GET /orders/:id feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #767 — POST /orders/:orderId/add-line
+  // Same-order-add: legger en vare til en EKSISTERENDE ordre i samme
+  // fakturagrunnlag (ingen ny kasse, ingen nytt fraktgebyr). Vi godtar
+  // bare productId-er som fortsatt er aktive i katalogen, og bare
+  // mens ordren er i et "kunde-redigerbart" status-vindu (pending /
+  // fraud_held). Ordre som er pakket eller sendt fra 3PL avvises 409
+  // — da må kunden gjøre et nytt kjøp i stedet.
+  app.post(`${base}/orders/:orderId/add-line`, async (req, res) => {
+    const parsed = orderAddLineRequest.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return badRequest(res, "Ugyldig add-line-forespørsel", parsed.error.issues);
+    }
+    const { productId, qty } = parsed.data;
+    try {
+      const order = await storage.getOrderById(req.params.orderId);
+      if (!order) return notFound(res, "order_not_found");
+      if (!isOrderEditableForAddLine(order.status ?? "pending")) {
+        const body: ErrorResponse = {
+          error: "order_locked",
+          message: "Ordren kan ikke lenger endres — vennligst gjør et nytt kjøp.",
+        };
+        return res.status(409).json(body);
+      }
+
+      // Slå opp produktet i katalogen — vi godtar ikke vilkårlige
+      // productId-er fra klienten. Pris snapshottes server-side så
+      // klienten ikke kan diktere unitPrice.
+      const productRow = await db
+        .select({
+          id: productsTable.id,
+          name: productsTable.name,
+          slug: productsTable.slug,
+          status: productsTable.status,
+        })
+        .from(productsTable)
+        .where(eq(productsTable.id, productId))
+        .limit(1);
+      const product = productRow[0];
+      if (!product || product.status !== "active") {
+        return notFound(res, "product_not_found");
+      }
+      const inv = await db
+        .select({ priceOre: productInventory.priceOre, sku: productInventory.sku })
+        .from(productInventory)
+        .where(eq(productInventory.productId, product.id))
+        .orderBy(desc(productInventory.updatedAt))
+        .limit(5);
+      const priced = inv.find((r) => r.priceOre != null && r.priceOre > 0) ?? inv[0];
+      const unitPriceMinor = priced?.priceOre ?? 0;
+      if (unitPriceMinor <= 0) {
+        return badRequest(res, "Produktet har ingen aktiv pris");
+      }
+
+      // Snapshot-pris = HELE kroner i `order_items.unit_price` (samme
+      // konvensjon som checkout-pipelinen bruker). Vi runder fra øre
+      // til nærmeste hele krone for å bevare totalsum-konsistens.
+      const unitPriceWhole = Math.round(unitPriceMinor / 100);
+      await storage.createOrderItems([{
+        orderId: order.id,
+        productId: product.id,
+        productName: product.name,
+        productSlug: product.slug,
+        sku: priced?.sku ?? null,
+        quantity: qty,
+        unitPrice: unitPriceWhole,
+      }]);
+
+      // Re-aggreger ordretotal fra alle linjer (inkludert den nye) så
+      // ordrebekreftelses-totalen og fakturagrunnlaget speiler samme
+      // sannhet. `orderValue` lagres som HELE kroner.
+      const allItems = await storage.getOrderItemsByOrderId(order.id);
+      const newTotalWhole = allItems.reduce(
+        (sum, it) => sum + Number(it.unitPrice ?? 0) * Number(it.quantity ?? 1),
+        0,
+      );
+      await db
+        .update(ordersTable)
+        .set({ orderValue: newTotalWhole })
+        .where(eq(ordersTable.id, order.id));
+
+      const refreshed = await storage.getOrderById(order.id);
+      const data = await buildOrderConfirmationPayload(refreshed ?? order);
+      ok(res, orderConfirmationResponse, data);
+    } catch (err) {
+      logger.error("StorefrontV1", "POST /orders/:id/add-line feilet", {
+        orderId: req.params.orderId,
+        productId,
+        error: String(err),
+      });
       res.status(500).json({ error: "internal_error" });
     }
   });

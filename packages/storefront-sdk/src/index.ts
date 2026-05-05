@@ -28,6 +28,8 @@ import {
   checkoutSubmitRequest,
   checkoutSubmitResponse,
   orderConfirmationResponse,
+  orderAddLineRequest,
+  type OrderAddLineRequest,
   reviewListResponse,
   reviewSubmitRequest,
   referralMyCodeResponse,
@@ -355,6 +357,17 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     getOrderConfirmation: (orderId: string) =>
       get(
         STOREFRONT_ROUTES.orderConfirmation.path.replace(":orderId", encodeURIComponent(orderId)),
+        orderConfirmationResponse,
+      ),
+    // Task #767 — same-order-add. Klienten POST-er med en productId
+    // fra `recommendations`-listen som kom i ordrebekreftelsen, og
+    // får tilbake en oppdatert OrderConfirmationResponse med ny
+    // total, ny linje og friske anbefalinger.
+    addOrderLine: (orderId: string, body: OrderAddLineRequest) =>
+      post(
+        STOREFRONT_ROUTES.orderAddLine.path.replace(":orderId", encodeURIComponent(orderId)),
+        body,
+        orderAddLineRequest,
         orderConfirmationResponse,
       ),
 
