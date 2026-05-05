@@ -101,7 +101,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .set({ stockStatus: "lowstock_alerted", updatedAt: new Date() })
         .where(
           and(
-            sql`sku = ANY(${skus})`,
+            inArray(productInventory.sku, skus),
             eq(productInventory.stockStatus, "instock"),
             eq(productInventory.manageStock, true),
             sql`${productInventory.stockQuantity} < ${limit}`,
@@ -122,7 +122,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(productInventory)
         .set({ stockStatus: "instock", updatedAt: new Date() })
-        .where(sql`sku = ANY(${skus})`);
+        .where(inArray(productInventory.sku, skus));
       return { message: `Fjernet restock-varsel fra ${skus.length} produkter.` };
     },
   },
@@ -204,7 +204,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .set({ status: "approved", approvedAt: new Date() })
         .where(
           and(
-            sql`id = ANY(${ids})`,
+            inArray(productReviews.id, ids),
             eq(productReviews.status, "pending"),
             eq(productReviews.rating, 5),
             isNull(productReviews.rejectionReason),
@@ -225,7 +225,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(productReviews)
         .set({ status: "pending", approvedAt: null })
-        .where(sql`id = ANY(${ids})`);
+        .where(inArray(productReviews.id, ids));
       return { message: `Rullet tilbake ${ids.length} anmeldelser til 'pending'.` };
     },
   },
@@ -303,7 +303,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .set({ stockStatus: "restock_needed", updatedAt: new Date() })
         .where(
           and(
-            sql`sku = ANY(${skus})`,
+            inArray(productInventory.sku, skus),
             eq(productInventory.stockStatus, "outofstock"),
             eq(productInventory.manageStock, true),
           ),
@@ -323,7 +323,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(productInventory)
         .set({ stockStatus: "outofstock", updatedAt: new Date() })
-        .where(sql`sku = ANY(${skus})`);
+        .where(inArray(productInventory.sku, skus));
       return { message: `Fjernet hastebestilling-flagg på ${skus.length} SKU-er.` };
     },
   },
@@ -363,7 +363,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .from(dropoutProfiles)
         .where(
           and(
-            sql`id = ANY(${ids})`,
+            inArray(dropoutProfiles.id, ids),
             eq(dropoutProfiles.converted, false),
           ),
         );
@@ -395,7 +395,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(communicationLogs)
         .set({ status: "cancelled" })
-        .where(sql`id = ANY(${logIds})`);
+        .where(inArray(communicationLogs.id, logIds));
       return { message: `Annullerte ${logIds.length} kø-varsler.` };
     },
   },
@@ -422,7 +422,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .set({ rejectionReason: "needs_response" })
         .where(
           and(
-            sql`id = ANY(${ids})`,
+            inArray(productReviews.id, ids),
             eq(productReviews.status, "pending"),
             sql`${productReviews.rating} <= ${maxRating}`,
             isNull(productReviews.rejectionReason),
@@ -443,7 +443,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(productReviews)
         .set({ rejectionReason: null })
-        .where(and(sql`id = ANY(${ids})`, eq(productReviews.rejectionReason, "needs_response")));
+        .where(and(inArray(productReviews.id, ids), eq(productReviews.rejectionReason, "needs_response")));
       return { message: `Fjernet svar-flagg på ${ids.length} anmeldelser.` };
     },
   },
@@ -477,7 +477,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .from(subscriptions)
         .where(
           and(
-            sql`id = ANY(${ids})`,
+            inArray(subscriptions.id, ids),
             sql`${subscriptions.status} IN ('failed', 'payment-failed')`,
             sql`${subscriptions.updatedAt} < NOW() - INTERVAL '1 day' * ${staleDays}`,
           ),
@@ -489,7 +489,7 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       await tx
         .update(subscriptions)
         .set({ status: "on-hold", updatedAt: new Date() })
-        .where(sql`id = ANY(${eligibleIds})`);
+        .where(inArray(subscriptions.id, eligibleIds));
       return {
         message: `Flagget ${previous.length} abonnementer for vinn-tilbake.`,
         revertPayload: { snapshot: previous },
