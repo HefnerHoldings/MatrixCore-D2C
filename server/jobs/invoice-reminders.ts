@@ -25,9 +25,18 @@ import {
   sendOrderEmail,
   sendCustomerEmail,
   type EmailAttachment,
+  type EmailDispatchResult,
+  type SendOrderEmailArgs,
+  type SendCustomerEmailArgs,
 } from "../services/email/dispatcher";
 import { logger } from "../logger";
 import { computeRetryDecision, MAX_ATTEMPTS } from "./retry-policy";
+
+// Task #1147 — DI-seam så integrasjonstester kan injisere mock-sendere
+// for både ordre- og kunde-bundne inkasso-mailer uten å treffe Resend.
+// Default holder produksjons-stien uendret.
+export type InkassoOrderEmailSender = (args: SendOrderEmailArgs) => Promise<EmailDispatchResult>;
+export type InkassoCustomerEmailSender = (args: SendCustomerEmailArgs) => Promise<EmailDispatchResult>;
 
 export interface InvoiceReminderFlushResult {
   processed: number;
@@ -124,10 +133,17 @@ async function handleFailure(
 }
 
 export async function processInvoiceRemindersFlush(
-  opts: { limit?: number; now?: Date } = {},
+  opts: {
+    limit?: number;
+    now?: Date;
+    orderEmailSender?: InkassoOrderEmailSender;
+    customerEmailSender?: InkassoCustomerEmailSender;
+  } = {},
 ): Promise<InvoiceReminderFlushResult> {
   const limit = opts.limit ?? 50;
   const now = opts.now ?? new Date();
+  const orderEmailSender: InkassoOrderEmailSender = opts.orderEmailSender ?? sendOrderEmail;
+  const customerEmailSender: InkassoCustomerEmailSender = opts.customerEmailSender ?? sendCustomerEmail;
 
   const rows = await db
     .select()
@@ -245,14 +261,14 @@ export async function processInvoiceRemindersFlush(
     try {
       let result;
       if (invoice.orderId) {
-        result = await sendOrderEmail({
+        result = await orderEmailSender({
           kind: "inkasso_notice",
           orderId: invoice.orderId,
           variables,
           attachments: attachments.length > 0 ? attachments : undefined,
         });
       } else if (invoice.customerId) {
-        result = await sendCustomerEmail({
+        result = await customerEmailSender({
           kind: "inkasso_notice",
           customerId: invoice.customerId,
           frontId: invoice.frontId ?? null,

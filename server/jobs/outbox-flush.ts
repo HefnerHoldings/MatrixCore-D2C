@@ -21,8 +21,15 @@ import { db } from "../db";
 import { communicationLogs } from "@shared/schema/system";
 import { subscriptions, customers } from "@shared/schema/orders";
 import { sendCustomerEmail } from "../services/email/dispatcher";
+import type { EmailDispatchResult, SendCustomerEmailArgs } from "../services/email/dispatcher";
 import { logger } from "../logger";
 import { computeRetryDecision, MAX_ATTEMPTS } from "./retry-policy";
+
+// Task #1147 — DI-seam så integrasjonstester kan injisere en mock for
+// `sendCustomerEmail` uten å treffe Resend. Default holder produksjons-
+// stien uendret. Brukes KUN av tester; prod-koden kaller flushen med
+// tom opts og får dermed den ekte dispatcheren.
+export type WinbackEmailSender = (args: SendCustomerEmailArgs) => Promise<EmailDispatchResult>;
 
 interface WinbackMeta {
   subscriptionId?: string;
@@ -97,10 +104,11 @@ async function handleFailure(
 }
 
 export async function processCommunicationOutboxFlush(
-  opts: { limit?: number; now?: Date } = {},
+  opts: { limit?: number; now?: Date; emailSender?: WinbackEmailSender } = {},
 ): Promise<OutboxFlushResult> {
   const limit = opts.limit ?? 50;
   const now = opts.now ?? new Date();
+  const emailSender: WinbackEmailSender = opts.emailSender ?? sendCustomerEmail;
 
   // Plukk opp queued-rader som enten er nye (nextRetryAt IS NULL) eller
   // hvor backoff-vinduet har passert. Vi tar IKKE opp rader som har
@@ -174,7 +182,7 @@ export async function processCommunicationOutboxFlush(
     const discountPct = String(meta.discountPct ?? 15);
 
     try {
-      const result = await sendCustomerEmail({
+      const result = await emailSender({
         kind: "subscription_winback",
         customerId,
         frontId,
