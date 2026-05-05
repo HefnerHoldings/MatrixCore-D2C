@@ -12,9 +12,12 @@ import {
   useOrderStats,
   useRepurchaseRate,
   useAiPulseToday,
+  useAiPulseHistory,
   useSkipAiPulse,
   useActAiPulse,
   type AiPulseSeverity,
+  type AiPulseHistoryStatusFilter,
+  type AiPulseInsightRow,
 } from "@/hooks/useAdminApi";
 import type { HubKey } from "./_shell";
 
@@ -839,9 +842,158 @@ function AiPulseStripe({
                 Registrert som handlet på.
               </span>
             )}
+            <AiPulseHistoryPopover />
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+// Task #619 — Historikk-popover. Viser nyeste anbefalinger med dato, signal
+// og status. Filtrering på status (alle / handlet / avvist / vist) lar admin
+// se hvor ofte motoren faktisk traff. Dataen hentes lazy — først når
+// brukeren åpner popoveren — så vi ikke laster historikk for alle som åpner
+// admin-shellen.
+function AiPulseHistoryPopover() {
+  const wrapperRef = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<AiPulseHistoryStatusFilter>("all");
+  const { data, isLoading, isError } = useAiPulseHistory({ limit: 30, status: filter, enabled: open });
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointer = (e: PointerEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointer);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointer);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
+
+  const items = data?.items ?? [];
+  const fallbackCount = items.filter((i) => i.llmFallbackUsed).length;
+
+  return (
+    <span ref={wrapperRef} className="relative inline-flex ml-auto">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="text-[11px] font-medium text-slate-500 hover:text-slate-800 underline underline-offset-2"
+        data-testid="button-ai-pulse-history"
+        aria-expanded={open}
+      >
+        Historikk
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="AI-pulsen — historikk"
+          data-testid="popover-ai-pulse-history"
+          className="absolute z-50 right-0 top-full mt-2 w-[420px] max-h-[460px] overflow-hidden bg-white border border-slate-200 rounded-md shadow-xl flex flex-col"
+        >
+          <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2">
+            <span className="text-[11px] uppercase tracking-wider font-semibold text-slate-700 mr-1">
+              Historikk
+            </span>
+            {(["all", "acted", "skipped", "shown"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFilter(f)}
+                data-testid={`filter-ai-pulse-history-${f}`}
+                className={`text-[11px] px-2 py-0.5 rounded-sm border ${
+                  filter === f
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {f === "all" ? "Alle" : f === "acted" ? "Handlet" : f === "skipped" ? "Avvist" : "Vist"}
+              </button>
+            ))}
+          </div>
+          <div className="overflow-y-auto flex-1">
+            {isLoading && (
+              <div className="px-3 py-4 text-[12px] text-slate-500" data-testid="text-ai-pulse-history-loading">
+                Henter …
+              </div>
+            )}
+            {isError && (
+              <div className="px-3 py-4 text-[12px] text-rose-700" data-testid="text-ai-pulse-history-error">
+                Kunne ikke hente historikk.
+              </div>
+            )}
+            {!isLoading && !isError && items.length === 0 && (
+              <div className="px-3 py-4 text-[12px] text-slate-500" data-testid="text-ai-pulse-history-empty">
+                Ingen anbefalinger ennå for dette filteret.
+              </div>
+            )}
+            {!isLoading && !isError && items.length > 0 && (
+              <ul className="divide-y divide-slate-100" data-testid="list-ai-pulse-history">
+                {items.map((item) => (
+                  <AiPulseHistoryRow key={item.id} item={item} />
+                ))}
+              </ul>
+            )}
+          </div>
+          {!isLoading && !isError && items.length > 0 && (
+            <div
+              className="px-3 py-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between"
+              data-testid="text-ai-pulse-history-summary"
+            >
+              <span>{items.length} anbefalinger</span>
+              <span>{fallbackCount} fra regelmotor</span>
+            </div>
+          )}
+        </div>
+      )}
+    </span>
+  );
+}
+
+const STATUS_LABELS: Record<AiPulseInsightRow["status"], { label: string; className: string }> = {
+  pending: { label: "Venter", className: "bg-slate-100 text-slate-600" },
+  shown:   { label: "Vist",   className: "bg-slate-100 text-slate-700" },
+  skipped: { label: "Avvist", className: "bg-amber-100 text-amber-800" },
+  acted:   { label: "Handlet", className: "bg-emerald-100 text-emerald-800" },
+};
+
+function AiPulseHistoryRow({ item }: { item: AiPulseInsightRow }) {
+  const status = STATUS_LABELS[item.status];
+  return (
+    <li className="px-3 py-2" data-testid={`row-ai-pulse-history-${item.id}`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[11px] font-mono text-slate-500 tabular-nums" data-testid={`text-ai-pulse-history-date-${item.id}`}>
+          {item.dateKey}
+        </span>
+        <span
+          className={`text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium rounded-sm ${status.className}`}
+          data-testid={`status-ai-pulse-history-${item.id}`}
+        >
+          {status.label}
+        </span>
+      </div>
+      <div className="text-[12px] text-slate-900 font-medium leading-snug mt-0.5" data-testid={`text-ai-pulse-history-title-${item.id}`}>
+        {item.title}
+      </div>
+      <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+        <span data-testid={`text-ai-pulse-history-signal-${item.id}`}>{item.signalType}</span>
+        {item.llmFallbackUsed && (
+          <span
+            className="text-[10px] px-1 py-px rounded-sm bg-slate-100 text-slate-500"
+            title="Fra regelmotor — språkmodell ikke tilgjengelig"
+            data-testid={`badge-ai-pulse-history-fallback-${item.id}`}
+          >
+            Regelmotor
+          </span>
+        )}
+      </div>
+    </li>
   );
 }

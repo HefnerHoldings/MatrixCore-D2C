@@ -931,6 +931,36 @@ export async function markInsightSkipped(
   return updated ?? null;
 }
 
+/**
+ * Task #619 — Historikk: hent nyeste anbefalinger for fronten med
+ * valgfri status-filter. Brukes av admin for å se hva motoren har
+ * foreslått tidligere og hva man gjorde med det.
+ *
+ * `frontId === null` returnerer system-bredde (ingen front) anbefalinger;
+ * samme ownership-skop som `getOrCreateTodaysInsight` for å hindre at
+ * admin i én front-kontekst ser en annen fronts historikk.
+ */
+export async function listInsightHistory(
+  frontId: string | null,
+  opts: { limit?: number; status?: "acted" | "skipped" | "shown" | "pending" | null } = {},
+): Promise<AiPulseInsight[]> {
+  const limit = Math.max(1, Math.min(opts.limit ?? 30, 100));
+  const conditions = [
+    frontId
+      ? eq(aiPulseInsights.frontId, frontId)
+      : sql`${aiPulseInsights.frontId} IS NULL`,
+  ];
+  if (opts.status) {
+    conditions.push(eq(aiPulseInsights.status, opts.status));
+  }
+  return db
+    .select()
+    .from(aiPulseInsights)
+    .where(and(...conditions))
+    .orderBy(desc(aiPulseInsights.dateKey), desc(aiPulseInsights.createdAt))
+    .limit(limit);
+}
+
 /** Marker som handlet på og logg i MKB. Krever ownership-match. */
 export async function markInsightActed(
   id: string,
