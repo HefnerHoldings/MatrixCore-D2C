@@ -2074,6 +2074,65 @@ export interface SegmentPreviewResponse {
   sampleRecipient: SegmentPreviewSampleRecipient | null;
 }
 
+// Bygg segment-modal — live evaluering uten å lagre, og lagring av nytt segment.
+export type SegmentRuleClause = { field: string; operator: string; value: string };
+export type SegmentRuleCluster = { mode: "AND" | "OR"; conditions: SegmentRuleClause[] };
+export interface SegmentRulesPayload {
+  clusters: SegmentRuleCluster[];
+  outerMode: "AND" | "OR";
+}
+
+export interface SegmentEvaluateResponse {
+  count: number;
+  preview: Array<{
+    firstName: string | null;
+    lastName: string | null;
+    city: string | null;
+    emailMasked: string | null;
+    orderCount: number;
+    totalRevenue: number;
+    clv: number;
+  }>;
+  aggregate: { aov: number; avgOrders: number; totalRevenue: number };
+}
+
+export function useEvaluateSegment(rules: SegmentRulesPayload, opts?: { enabled?: boolean; previewLimit?: number }) {
+  const enabled = opts?.enabled ?? true;
+  const previewLimit = opts?.previewLimit ?? 5;
+  const key = JSON.stringify({ rules, previewLimit });
+  return useQuery<SegmentEvaluateResponse>({
+    queryKey: ["/api/admin/segments/evaluate", key],
+    queryFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/segments/evaluate", { rules, previewLimit });
+      return res.json();
+    },
+    enabled,
+    placeholderData: (prev) => prev,
+    staleTime: 5_000,
+  });
+}
+
+export function useCreateSegment() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string; name: string }, Error, { name: string; description?: string; rules: SegmentRulesPayload }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments", {
+        name: body.name,
+        description: body.description ?? null,
+        rules: body.rules,
+        isActive: true,
+        segmentType: "custom_audience",
+        platforms: [],
+        syncFrequency: "daily",
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
 export function useSegmentPreview(segmentId: string | null | undefined) {
   const url = segmentId ? `/api/admin/segments/${segmentId}/preview` : "";
   return useQuery<SegmentPreviewResponse>({

@@ -67,7 +67,7 @@ const CUSTOMER_COLUMNS: Record<string, any> = {
   first_utm_source: customers.firstUtmSource,
 };
 
-const ALLOWED_OPERATORS = new Set(["equals", "not_equals", "contains", "greater_than", "less_than", "in_last_days", "is_not_null", "in_list"]);
+const ALLOWED_OPERATORS = new Set(["equals", "not_equals", "contains", "greater_than", "less_than", "in_last_days", "is_not_null", "in_list", "not_in_list"]);
 
 interface SegmentQuery {
   conditions: ReturnType<typeof sql>[];
@@ -76,6 +76,79 @@ interface SegmentQuery {
   funnelConditions: ReturnType<typeof sql>[];
   mlConditions: ReturnType<typeof sql>[];
   matchMode: "all" | "any";
+}
+
+type ClusterRule = { field: string; operator: string; value: string };
+type ClusterDef = { mode: "AND" | "OR"; conditions: ClusterRule[] };
+type ClusteredRules = { clusters: ClusterDef[]; outerMode?: "AND" | "OR" };
+
+function isClusteredRules(rules: any): rules is ClusteredRules {
+  return rules && Array.isArray(rules.clusters);
+}
+
+/**
+ * Kompilerer nestede `{clusters:[{mode,conditions}], outerMode}` til
+ * EKTE grupperte SQL-uttrykk — `(A AND B) OR (C AND D)` blir til
+ * `((A AND B) OR (C AND D))`, ikke en flat approksimasjon. Dette
+ * eliminerer "stille feil tolkning" som arkitekt-review pekte på.
+ *
+ * Behavior/funnel/ml-felt eksponeres ikke i SegmentBygger-UI-et og
+ * støttes derfor ikke gjennom denne kompileringspathen — clustered
+ * regler er begrenset til order/customer-kolonner som lever i WHERE-
+ * leddet og kan grupperes ekte med parenteser.
+ */
+function parseClusteredRules(rules: ClusteredRules): SegmentQuery {
+  const result: SegmentQuery = {
+    conditions: [],
+    needsCustomerJoin: false,
+    behaviorConditions: [],
+    funnelConditions: [],
+    mlConditions: [],
+    matchMode: "all",
+  };
+
+  const outerMode = rules.outerMode === "AND" ? "AND" : "OR";
+  const clusterExprs: ReturnType<typeof sql>[] = [];
+
+  for (const cluster of rules.clusters || []) {
+    const innerJoiner = cluster.mode === "OR" ? sql` OR ` : sql` AND `;
+    const clauseExprs: ReturnType<typeof sql>[] = [];
+
+    for (const c of cluster.conditions || []) {
+      const fieldDef = FIELD_MAP[c.field];
+      if (!fieldDef || !ALLOWED_OPERATORS.has(c.operator)) continue;
+      const val = String(c.value || "");
+
+      if (fieldDef.source === "order") {
+        const col = ORDER_COLUMNS[fieldDef.column];
+        if (!col) continue;
+        const cond = applyOperator(sql`${col}`, c.operator, val);
+        if (cond) clauseExprs.push(cond);
+      } else if (fieldDef.source === "customer") {
+        result.needsCustomerJoin = true;
+        const col = CUSTOMER_COLUMNS[fieldDef.column];
+        if (!col) continue;
+        const cond = applyOperator(sql`${col}`, c.operator, val);
+        if (cond) clauseExprs.push(cond);
+      }
+      // behavior/funnel/ml hoppes over — ikke eksponert via klynge-UI.
+    }
+
+    if (clauseExprs.length === 1) {
+      clusterExprs.push(clauseExprs[0]);
+    } else if (clauseExprs.length > 1) {
+      clusterExprs.push(sql`(${sql.join(clauseExprs, innerJoiner)})`);
+    }
+  }
+
+  if (clusterExprs.length === 1) {
+    result.conditions = [clusterExprs[0]];
+  } else if (clusterExprs.length > 1) {
+    const outerJoiner = outerMode === "OR" ? sql` OR ` : sql` AND `;
+    result.conditions = [sql`(${sql.join(clusterExprs, outerJoiner)})`];
+  }
+
+  return result;
 }
 
 function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value: string): ReturnType<typeof sql> | null {
@@ -96,11 +169,25 @@ function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value:
       const placeholders = items.map(item => sql`${item}`);
       return sql`${colExpr} IN (${sql.join(placeholders, sql`, `)})`;
     }
+    case "not_in_list": {
+      const items = value.split(",").map(s => s.trim()).filter(Boolean);
+      if (items.length === 0) return null;
+      const placeholders = items.map(item => sql`${item}`);
+      return sql`(${colExpr} IS NULL OR ${colExpr} NOT IN (${sql.join(placeholders, sql`, `)}))`;
+    }
     default: return null;
   }
 }
 
-function parseSegmentRules(rules: any): SegmentQuery {
+function parseSegmentRules(rulesInput: any): SegmentQuery {
+  // Clustered shape kompileres direkte til grupperte SQL-uttrykk for å
+  // bevare ekte boolsk semantikk (`(A AND B) OR (C AND D)`).
+  if (isClusteredRules(rulesInput)) {
+    return parseClusteredRules(rulesInput);
+  }
+
+  const rules: any = rulesInput;
+
   const result: SegmentQuery = {
     conditions: [],
     needsCustomerJoin: false,

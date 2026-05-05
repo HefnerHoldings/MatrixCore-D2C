@@ -27,6 +27,7 @@ import {
   syncSegment,
   exportSegmentCsv,
   seedDefaultSegments,
+  querySegmentCustomers,
 } from "../services/segment-service";
 
 export function registerIntelligenceRoutes(app: Express) {
@@ -1163,6 +1164,39 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Get segments error:", error);
       res.status(500).json({ error: "Kunne ikke hente segmenter" });
+    }
+  });
+
+  // Live evaluering uten å lagre — driver "Bygg segment"-modalen.
+  app.post("/api/admin/segments/evaluate", requireAdmin, async (req, res) => {
+    try {
+      const rules = req.body?.rules ?? req.body;
+      const limit = Math.max(1, Math.min(20, Number(req.body?.previewLimit) || 5));
+
+      const [count, sample] = await Promise.all([
+        estimateSegmentSize(rules),
+        querySegmentCustomers(rules, true),
+      ]);
+
+      const totalOrders = sample.reduce((s: number, c: any) => s + (Number(c.orderCount) || 0), 0);
+      const totalRevenue = sample.reduce((s: number, c: any) => s + (Number(c.totalRevenue) || 0), 0);
+      const aov = sample.length > 0 ? totalRevenue / sample.length : 0;
+      const avgOrders = sample.length > 0 ? totalOrders / sample.length : 0;
+
+      const preview = sample.slice(0, limit).map((c: any) => ({
+        firstName: c.firstName ?? null,
+        lastName: c.lastName ?? null,
+        city: c.city ?? null,
+        emailMasked: c.email ? String(c.email).replace(/(.{2}).+(@.+)/, "$1***$2") : null,
+        orderCount: Number(c.orderCount) || 0,
+        totalRevenue: Number(c.totalRevenue) || 0,
+        clv: Number(c.clv) || 0,
+      }));
+
+      res.json({ count, preview, aggregate: { aov, avgOrders, totalRevenue } });
+    } catch (error) {
+      console.error("Segment evaluate error:", error);
+      res.status(500).json({ error: "Kunne ikke evaluere regler" });
     }
   });
 
