@@ -32,6 +32,7 @@ import {
 import { signedArchiveUrl } from "../services/billing/archive";
 import { logger } from "../logger";
 import { computeRetryDecision, MAX_ATTEMPTS } from "./retry-policy";
+import { regenerateAndArchiveInvoicePdf } from "../services/billing/pdf-regen";
 
 // Task #1144 — TTL for signert nedlastingslenke i inkasso-varsel-mailen.
 // 7 dager dekker normal lese-/oppfølgingsfrist uten å gi evig tilgang.
@@ -237,8 +238,12 @@ export async function processInvoiceRemindersFlush(
 
     // Slå opp arkivert PDF for fakturaen så kunden får selve regningen
     // som vedlegg (kreves for å betale via banking-app). Faller tilbake
-    // til invoice.pdfUrl hvis arkiv-raden mangler. Hvis ingen PDF finnes
-    // sendes varselet fortsatt — men uten vedlegg.
+    // til invoice.pdfUrl hvis arkiv-raden mangler. Hvis BÅDE arkiv og
+    // pdfUrl mangler (eldre fakturaer fra før Task #455, eller hvor
+    // PDF-genereringen feilet ved utstedelse), regenererer vi PDF-en
+    // on-demand via `regenerateAndArchiveInvoicePdf` (Task #1145) slik
+    // at varselet får selve regningen vedlagt. Ved feil her sendes
+    // varselet uten vedlegg som siste utvei.
     //
     // Task #1144 — I tillegg minter vi en kortlevd signert GET-URL for
     // selve arkiv-PDF-en så kunden kan laste den ned direkte fra mailen
@@ -252,12 +257,29 @@ export async function processInvoiceRemindersFlush(
         .from(invoiceArchive)
         .where(eq(invoiceArchive.invoiceId, invoice.id))
         .limit(1);
-      const pdfPath = archive?.pdfPath ?? invoice.pdfUrl ?? null;
+      let pdfPath = archive?.pdfPath ?? invoice.pdfUrl ?? null;
+      let pdfHash: string | undefined = archive?.pdfHash ?? undefined;
+      if (!pdfPath) {
+        try {
+          const regen = await regenerateAndArchiveInvoicePdf(invoice.id);
+          pdfPath = regen.pdfPath;
+          pdfHash = regen.pdfHash;
+          logger.info(
+            "InvoiceReminderFlush",
+            `inkasso_notice ${reminder.id}: PDF for faktura ${invoice.id} regenerert og arkivert (${regen.byteLength} bytes)`,
+          );
+        } catch (regenErr) {
+          logger.warn(
+            "InvoiceReminderFlush",
+            `inkasso_notice ${reminder.id}: re-render av faktura-PDF for ${invoice.id} feilet — sender uten vedlegg: ${String(regenErr)}`,
+          );
+        }
+      }
       if (pdfPath) {
         attachments.push({
           kind: "invoice",
           pdfPath,
-          pdfHash: archive?.pdfHash ?? undefined,
+          pdfHash,
           filename: `Faktura-${invoice.invoiceNumber ?? invoice.id}.pdf`,
           metadata: {
             invoiceId: invoice.id,
