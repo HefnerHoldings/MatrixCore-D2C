@@ -128,6 +128,7 @@ import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 import { registerBrandbookRoutes } from "./routes/brandbook";
 import { registerCommunicationLogRoutes } from "./routes/communication-log";
 import emailTemplateRoutes from "./routes/email-templates";
+import smsTemplateRoutes from "./routes/sms-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
 import { registerAdminTemaerRoutes } from "./routes/admin-temaer";
@@ -1066,6 +1067,7 @@ export async function registerRoutes(
   registerAccountingReportsRoutes(app);
   registerFinanceReconciliationRoutes(app);
   app.use(emailTemplateRoutes);
+  app.use(smsTemplateRoutes);
 
   try {
     const { ensureOrbTables } = await import("./orb-memory");

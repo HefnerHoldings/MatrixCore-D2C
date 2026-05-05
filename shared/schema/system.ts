@@ -1117,6 +1117,31 @@ export const insertEmailTemplateSchema = createInsertSchema(emailTemplates).omit
 export type InsertEmailTemplate = z.infer<typeof insertEmailTemplateSchema>;
 export type EmailTemplate = typeof emailTemplates.$inferSelect;
 
+// Task #633 — admin-overstyrte SMS-maler. Speiler `email_templates`-strukturen,
+// men SMS har bare `body` (ingen subject, ingen html, ingen designJson). Når
+// en rad finnes for `type`, skal `getResolvedSmsTemplate` returnere den i
+// stedet for hard-koda defaults i `server/sms-templates-defaults.ts`.
+export const smsTemplates = pgTable("sms_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull().unique(),
+  name: text("name").notNull(),
+  body: text("body").notNull(),
+  variables: text("variables").array().default(sql`'{}'::text[]`),
+  isActive: boolean("is_active").default(true),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("sms_templates_type_idx").on(table.type),
+]);
+
+export const insertSmsTemplateSchema = createInsertSchema(smsTemplates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertSmsTemplate = z.infer<typeof insertSmsTemplateSchema>;
+export type SmsTemplate = typeof smsTemplates.$inferSelect;
+
 // =====================================================================
 // user_invites — utestående bruker-invitasjoner. Token sendes per e-post,
 // utløper etter 7 dager. Når mottaker setter passord på `/accept-invite/:token`

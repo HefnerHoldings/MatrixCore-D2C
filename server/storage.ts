@@ -415,6 +415,13 @@ export class DatabaseStorage implements IStorage {
   deleteEmailTemplate = system.deleteEmailTemplate;
   setEmailTemplateActive = system.setEmailTemplateActive;
 
+  // Task #633 — SMS-mal-overstyringer (admin-redigerbare).
+  getSmsTemplates = system.getSmsTemplates;
+  getSmsTemplateByType = system.getSmsTemplateByType;
+  upsertSmsTemplate = system.upsertSmsTemplate;
+  deleteSmsTemplate = system.deleteSmsTemplate;
+  setSmsTemplateActive = system.setSmsTemplateActive;
+
   // User invites (Task #340)
   listUserInvites = system.listUserInvites;
   getPendingUserInvites = system.getPendingUserInvites;

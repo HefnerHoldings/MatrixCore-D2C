@@ -281,10 +281,10 @@ async function defaultSendInvitation(args: {
       return;
     }
 
-    const { getDefaultSmsTemplate, interpolateSmsTemplate } = await import(
+    const { getResolvedSmsTemplate, interpolateSmsTemplate } = await import(
       "../sms-templates-defaults"
     );
-    const tpl = getDefaultSmsTemplate("reorder_invitation");
+    const tpl = await getResolvedSmsTemplate("reorder_invitation");
     if (!tpl) return;
     const body = interpolateSmsTemplate(tpl.body, {
       ...variables,

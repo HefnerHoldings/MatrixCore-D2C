@@ -38,7 +38,7 @@ import {
 } from "@shared/schema";
 import { logger } from "../../logger";
 import {
-  getDefaultSmsTemplate,
+  getResolvedSmsTemplate,
   interpolateSmsTemplate,
 } from "../../sms-templates-defaults";
 
@@ -312,7 +312,7 @@ export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchR
     await db.delete(smsOutbox).where(eq(smsOutbox.id, existing.id));
   }
 
-  const tpl = getDefaultSmsTemplate(args.kind);
+  const tpl = await getResolvedSmsTemplate(args.kind);
   if (!tpl) {
     return { outboxId: null, providerSid: null, status: "skipped", reason: "no_template" };
   }

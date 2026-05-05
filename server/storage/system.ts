@@ -17,6 +17,7 @@ import {
   type AdminNotification, type InsertAdminNotification, adminNotifications,
   type CommunicationLog, type InsertCommunicationLog, communicationLogs,
   type EmailTemplate, type InsertEmailTemplate, emailTemplates,
+  type SmsTemplate, type InsertSmsTemplate, smsTemplates,
   type UserInvite, type InsertUserInvite, userInvites,
   type DiscountCode, type InsertDiscountCode, discountCodes,
   type EmailEvent, type InsertEmailEvent, emailEvents,
@@ -859,6 +860,56 @@ export async function setEmailTemplateActive(type: string, isActive: boolean, de
     name: defaults.name,
     subject: defaults.subject,
     htmlContent: defaults.htmlContent,
+    variables: defaults.variables,
+    isActive,
+  }).returning();
+  return created;
+}
+
+// =====================================================================
+// SMS templates (Task #633) — admin-overstyrte SMS-maler. Mirror av
+// e-post-malenes lagrings-API, men uten subject/html.
+// =====================================================================
+
+export async function getSmsTemplates(): Promise<SmsTemplate[]> {
+  return db.select().from(smsTemplates).orderBy(smsTemplates.type);
+}
+
+export async function getSmsTemplateByType(type: string): Promise<SmsTemplate | undefined> {
+  const [template] = await db.select().from(smsTemplates).where(eq(smsTemplates.type, type));
+  return template;
+}
+
+export async function upsertSmsTemplate(data: InsertSmsTemplate): Promise<SmsTemplate> {
+  const existing = await getSmsTemplateByType(data.type);
+  if (existing) {
+    const [updated] = await db.update(smsTemplates)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(smsTemplates.type, data.type))
+      .returning();
+    return updated;
+  }
+  const [created] = await db.insert(smsTemplates).values(data).returning();
+  return created;
+}
+
+export async function deleteSmsTemplate(type: string): Promise<void> {
+  await db.delete(smsTemplates).where(eq(smsTemplates.type, type));
+}
+
+export async function setSmsTemplateActive(type: string, isActive: boolean, defaults: { name: string; body: string; variables: string[] }): Promise<SmsTemplate> {
+  const existing = await getSmsTemplateByType(type);
+  if (existing) {
+    const [updated] = await db.update(smsTemplates)
+      .set({ isActive, updatedAt: new Date() })
+      .where(eq(smsTemplates.type, type))
+      .returning();
+    return updated;
+  }
+  const [created] = await db.insert(smsTemplates).values({
+    type,
+    name: defaults.name,
+    body: defaults.body,
     variables: defaults.variables,
     isActive,
   }).returning();

@@ -610,6 +610,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       label: "KONTO",
       items: [
         { id: "innst",     label: "Innstillinger",       icon: <span>⚙</span>, active: isActive("innst") },
+        // Task #633 — Admin-redaktør for SMS-mal-overstyringer (mirror av e-postmaler).
+        { id: "sms-maler", label: "SMS-maler",           icon: <span>✉</span>, active: isActive("sms-maler") },
       ],
     },
   ];

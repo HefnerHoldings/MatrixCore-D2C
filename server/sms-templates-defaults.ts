@@ -15,16 +15,20 @@ export interface DefaultSmsTemplate {
 
 export const SMS_DEFAULT_TEMPLATES: DefaultSmsTemplate[] = [
   {
+    // Task #633 — variabel-listen er utvidet med `trackingNumber` og `carrier`
+    // (i tillegg til de eksisterende `carrierName` og `trackingUrl`) slik at
+    // admin kan flette inn rå sporings-id og rå carrier-id i SMS-teksten.
+    // Sendings-flyten i `server/routes/orders.ts` populerer alle disse.
     type: "shipping_label_ready_sms",
     name: "Fraktlapp klar (utgående) — SMS",
-    variables: ["firstName", "orderNumber", "carrierName", "trackingUrl"],
+    variables: ["firstName", "orderNumber", "carrierName", "carrier", "trackingNumber", "trackingUrl"],
     body:
       "Hei {{firstName}}! Pakken din (ordre {{orderNumber}}) fra Royal Tan er på vei med {{carrierName}}. Spor: {{trackingUrl}}",
   },
   {
     type: "return_label_ready_sms",
     name: "Returlapp klar — SMS",
-    variables: ["firstName", "orderNumber", "carrierName", "trackingUrl"],
+    variables: ["firstName", "orderNumber", "carrierName", "carrier", "trackingNumber", "trackingUrl"],
     body:
       "Hei {{firstName}}! Returlappen for ordre {{orderNumber}} er klar. Lever pakken hos {{carrierName}}. Spor: {{trackingUrl}}",
   },
@@ -74,6 +78,80 @@ export const SMS_DEFAULT_TEMPLATES: DefaultSmsTemplate[] = [
 export function getDefaultSmsTemplate(type: string): DefaultSmsTemplate | undefined {
   return SMS_DEFAULT_TEMPLATES.find((t) => t.type === type);
 }
+
+// Task #633 — admin-aware resolver. Slår opp en eventuell admin-overstyring
+// i `sms_templates` (samme `type`) før vi faller tilbake til den hard-koda
+// defaulten. Returnerer `undefined` hvis verken admin-rad eller default
+// finnes, eller hvis admin-raden er deaktivert (isActive = false).
+export async function getResolvedSmsTemplate(type: string): Promise<DefaultSmsTemplate | undefined> {
+  const def = getDefaultSmsTemplate(type);
+  try {
+    const { storage } = await import("./storage");
+    const override = await storage.getSmsTemplateByType(type);
+    if (override) {
+      // Task #633 — Når admin har satt malen til inaktiv, skal SMS-en ikke
+      // sendes. Returnér `undefined` slik at dispatcheren oppfører seg som
+      // for ukjente kinds (status `skipped` med reason `no_template`).
+      if (override.isActive === false) return undefined;
+      return {
+        type: override.type,
+        name: override.name,
+        body: override.body,
+        variables: override.variables ?? def?.variables ?? [],
+      };
+    }
+  } catch {
+    // Hvis DB-oppslaget feiler (f.eks. under tester), faller vi stille
+    // tilbake til defaulten.
+  }
+  return def;
+}
+
+// Task #633 — sample-data brukt av forhåndsvisnings-/test-endepunktet i
+// `server/routes/sms-templates.ts`. Plassholder-verdiene speiler typene
+// dispatcheren/reorder-service injiserer ved ekte utsendinger.
+export const SMS_SAMPLE_DATA: Record<string, Record<string, string>> = {
+  shipping_label_ready_sms: {
+    firstName: "Anna",
+    orderNumber: "RT-1042",
+    carrierName: "Posten",
+    carrier: "posten",
+    trackingNumber: "TRK123456",
+    trackingUrl: "https://sporing.posten.no/TRK123456",
+  },
+  return_label_ready_sms: {
+    firstName: "Anna",
+    orderNumber: "RT-1042",
+    carrierName: "Posten",
+    carrier: "posten",
+    trackingNumber: "TRK987654",
+    trackingUrl: "https://sporing.posten.no/TRK987654",
+  },
+  reorder_invitation: {
+    firstName: "Anna",
+    intervalDays: "45",
+    reorderUrl: "https://royaltan.no/r/abc123",
+  },
+  shipment_out_for_delivery_sms: {
+    firstName: "Anna",
+    carrierName: "Posten",
+    trackingUrl: "https://sporing.posten.no/TRK123456",
+  },
+  shipment_delivered_sms: {
+    firstName: "Anna",
+    trackingUrl: "https://sporing.posten.no/TRK123456",
+  },
+  withdrawal_returned_at_warehouse_sms: {
+    firstName: "Anna",
+    orderNumber: "RT-1042",
+  },
+  replenishment_prediction: {
+    firstName: "Anna",
+    productName: "Royal Tan Mousse 200ml",
+    daysUntilRunout: "7",
+    prefillUrl: "https://royaltan.no/cart?prefill=abc",
+  },
+};
 
 export function interpolateSmsTemplate(
   template: string,
