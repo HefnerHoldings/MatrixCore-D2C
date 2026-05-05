@@ -7,7 +7,7 @@ import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { processOrderInBackground } from "../order-background-processor";
 import { db } from "../db";
 import { orders, orderItems, customers, conversions, pendingConversions, products } from "@shared/schema";
-import { sql, eq, gt, and } from "drizzle-orm";
+import { sql, eq, gt, and, desc } from "drizzle-orm";
 import { logger } from "../logger";
 import { invalidateOrderCaches } from "../cache";
 import {
@@ -239,6 +239,8 @@ export function registerOrderRoutes(app: Express) {
     try {
       const { shipments, shipmentTrackingEvents } = await import("@shared/schema/billing");
       const { shippingService } = await import("../services/shipping");
+      const { auditLogs } = await import("@shared/schema");
+      const { users } = await import("@shared/schema/core");
       const { asc } = await import("drizzle-orm");
       const rows = await db.select().from(shipments)
         .where(eq(shipments.orderId, req.params.id))
@@ -254,6 +256,26 @@ export function registerOrderRoutes(app: Express) {
             ))
             .orderBy(asc(shipmentTrackingEvents.occurredAt))
         : [];
+      // Task #1044 — siste re-sendinger fra audit-loggen så Frakt-panelet
+      // kan vise «Sendt på nytt N ganger — sist av X kl. tidspunkt» og
+      // hindre at flere admin-er trykker på knappen i parallell.
+      const resendRows = await db.select({
+        id: auditLogs.id,
+        createdAt: auditLogs.createdAt,
+        adminUser: auditLogs.adminUser,
+        details: auditLogs.details,
+        userDisplayName: users.displayName,
+        userUsername: users.username,
+      })
+        .from(auditLogs)
+        .leftJoin(users, eq(users.id, auditLogs.adminUser))
+        .where(and(
+          eq(auditLogs.action, "shipping_label.resend"),
+          eq(auditLogs.entityType, "order"),
+          eq(auditLogs.entityId, req.params.id),
+        ))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(5);
       res.json({
         shipment: ship,
         trackingUrl: ship?.carrier && ship.trackingNumber
@@ -266,6 +288,13 @@ export function registerOrderRoutes(app: Express) {
           occurredAt: ev.occurredAt,
           location: ev.location,
           description: ev.description,
+        })),
+        resendHistory: resendRows.map((r) => ({
+          id: r.id,
+          at: r.createdAt,
+          adminLabel: r.userDisplayName || r.userUsername || r.adminUser,
+          recipient: (r.details as Record<string, unknown> | null)?.recipient ?? null,
+          dispatchStatus: (r.details as Record<string, unknown> | null)?.dispatchStatus ?? null,
         })),
       });
     } catch (err: unknown) {

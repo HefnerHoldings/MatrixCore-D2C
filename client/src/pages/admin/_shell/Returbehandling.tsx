@@ -5,15 +5,29 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/admin/TrackingTimeline";
 
+// Task #1044 — re-sendings-historikk fra audit-loggen, returneres
+// av GET /api/admin/withdrawals/:id sammen med tracking-events.
+type ResendEntry = {
+  id: string;
+  at: string;
+  adminLabel: string | null;
+  recipient: string | null;
+  dispatchStatus: string | null;
+};
+
 // Task #615 — laster sporings-events for én angrerett-sak når den
 // utvides. Egen komponent så vi unngår Hooks-i-loop-problemet og
-// holder fetch billig (kun ekspanderte rader).
-function WithdrawalTrackingPanel({ withdrawalId }: { withdrawalId: string }) {
-  const q = useQuery<{ events: TrackingTimelineEvent[] }>({
-    queryKey: ["/api/admin/withdrawals", withdrawalId, "events"],
+// holder fetch billig (kun ekspanderte rader). Task #1044 — samme
+// fetch returnerer også audit-historikk for re-sendinger så vi
+// viser «Sendt på nytt N ganger — sist av X kl. tidspunkt».
+function WithdrawalDetailPanel({ withdrawalId, hasTracking }: { withdrawalId: string; hasTracking: boolean }) {
+  const q = useQuery<{ events: TrackingTimelineEvent[]; resendHistory: ResendEntry[] }>({
+    queryKey: ["/api/admin/withdrawals", withdrawalId, "detail"],
     queryFn: async () => {
-      const res = await fetchJson<{ events: TrackingTimelineEvent[] }>(`/api/admin/withdrawals/${withdrawalId}`);
-      return { events: res.events ?? [] };
+      const res = await fetchJson<{ events?: TrackingTimelineEvent[]; resendHistory?: ResendEntry[] }>(
+        `/api/admin/withdrawals/${withdrawalId}`,
+      );
+      return { events: res.events ?? [], resendHistory: res.resendHistory ?? [] };
     },
     staleTime: 60_000,
   });
@@ -23,13 +37,58 @@ function WithdrawalTrackingPanel({ withdrawalId }: { withdrawalId: string }) {
   if (q.isError) {
     return <div className="text-[11px] text-rose-600" data-testid={`tracking-error-${withdrawalId}`}>Klarte ikke å hente sporing.</div>;
   }
+  const resends = q.data?.resendHistory ?? [];
   return (
-    <div className="mt-2">
-      <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-2">Sporings­logg fra fraktselskap</div>
-      <TrackingTimeline
-        events={q.data?.events ?? []}
-        testIdPrefix={`withdrawal-tracking-${withdrawalId}`}
-      />
+    <div className="mt-2 space-y-3">
+      {hasTracking && (
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-2">Sporings­logg fra fraktselskap</div>
+          <TrackingTimeline
+            events={q.data?.events ?? []}
+            testIdPrefix={`withdrawal-tracking-${withdrawalId}`}
+          />
+        </div>
+      )}
+      {resends.length > 0 && (
+        <div data-testid={`panel-resend-history-${withdrawalId}`}>
+          <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Returlapp re-sendt</div>
+          {(() => {
+            const last = resends[0];
+            const lastAt = new Date(last.at).toLocaleString("nb-NO", {
+              day: "2-digit", month: "2-digit", year: "numeric",
+              hour: "2-digit", minute: "2-digit",
+            });
+            return (
+              <div className="text-[11px] text-slate-600" data-testid={`text-resend-summary-${withdrawalId}`}>
+                Sendt på nytt {resends.length} gang{resends.length === 1 ? "" : "er"} — sist av{" "}
+                <span className="font-medium text-slate-800">{last.adminLabel || "ukjent"}</span> {lastAt}
+                {last.recipient ? ` til ${last.recipient}` : ""}
+              </div>
+            );
+          })()}
+          {resends.length > 1 && (
+            <ul className="mt-1 space-y-0.5">
+              {resends.slice(1).map((r) => {
+                const at = new Date(r.at).toLocaleString("nb-NO", {
+                  day: "2-digit", month: "2-digit", year: "numeric",
+                  hour: "2-digit", minute: "2-digit",
+                });
+                return (
+                  <li
+                    key={r.id}
+                    className="text-[11px] text-slate-500"
+                    data-testid={`text-resend-entry-${r.id}`}
+                  >
+                    {at} · {r.adminLabel || "ukjent"}
+                    {r.recipient ? ` → ${r.recipient}` : ""}
+                    {r.dispatchStatus && r.dispatchStatus !== "sent" ? ` (${r.dispatchStatus})` : ""}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -134,7 +193,10 @@ export default function Returbehandling() {
       }
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data, vars) => {
+      // Task #1044 — refetch detalj-endepunktet så audit-historikken
+      // i rad-utvidelsen oppdateres umiddelbart.
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals", vars.id, "detail"] });
       const parts: string[] = [];
       if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
       if (data.attachmentIncluded === false) parts.push("uten PDF-vedlegg");
@@ -336,8 +398,11 @@ export default function Returbehandling() {
                                 <div><span className="text-slate-400">Frakt-status:</span> {w.carrierState}{w.carrierUpdatedAt ? ` (${formatRelative(w.carrierUpdatedAt)})` : ""}</div>
                               )}
                             </div>
-                            {/* Task #615 — visuell sporings-tidslinje for retur-pakka. */}
-                            {w.trackingNumber && <WithdrawalTrackingPanel withdrawalId={w.id} />}
+                            {/* Task #615 + #1044 — visuell sporings-tidslinje
+                                for retur-pakka og historikk for re-sendinger
+                                av returlapp-e-posten. Vi viser panelet selv
+                                uten tracking hvis det finnes audit-historikk. */}
+                            <WithdrawalDetailPanel withdrawalId={w.id} hasTracking={!!w.trackingNumber} />
                             <div className="flex gap-2 pt-1">
                               {isPending && (
                                 <>
