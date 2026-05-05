@@ -711,3 +711,41 @@ export const insertAiPulseInsightSchema = createInsertSchema(aiPulseInsights).om
 });
 export type InsertAiPulseInsight = z.infer<typeof insertAiPulseInsightSchema>;
 export type AiPulseInsight = typeof aiPulseInsights.$inferSelect;
+
+// Task #922 — Per-produkt funnel-events fra storefront (`view_item`,
+// `add_to_cart`, `begin_checkout`). Persisteres fra `/tracking/event`
+// når payload inneholder en `productSlug`, slik at admin-rapporten kan
+// vise konverteringstrakten View → Cart → Purchase per produkt.
+//
+// Purchase-tallet hentes fra `order_items` (autoritativ kilde) og slås
+// sammen med disse event-tallene per `productSlug`.
+export const STOREFRONT_PRODUCT_EVENT_NAMES = [
+  "view_item",
+  "add_to_cart",
+  "begin_checkout",
+] as const;
+export type StorefrontProductEventName = typeof STOREFRONT_PRODUCT_EVENT_NAMES[number];
+
+export const storefrontProductEvents = pgTable("storefront_product_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  eventName: text("event_name").notNull(),
+  productSlug: text("product_slug").notNull(),
+  productId: varchar("product_id"),
+  sessionId: varchar("session_id"),
+  visitorHash: text("visitor_hash"),
+  customerId: varchar("customer_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("sfp_events_front_idx").on(table.frontId),
+  index("sfp_events_event_idx").on(table.eventName),
+  index("sfp_events_product_idx").on(table.productSlug),
+  index("sfp_events_created_idx").on(table.createdAt),
+]);
+
+export const insertStorefrontProductEventSchema = createInsertSchema(storefrontProductEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertStorefrontProductEvent = z.infer<typeof insertStorefrontProductEventSchema>;
+export type StorefrontProductEvent = typeof storefrontProductEvents.$inferSelect;

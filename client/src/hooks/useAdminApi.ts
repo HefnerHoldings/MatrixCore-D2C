@@ -435,6 +435,38 @@ export function useChannelSplit(days = 30) {
   });
 }
 
+// Task #922 — Per-produkt konverteringstrakt (View → Cart → Purchase).
+// Drives av `storefront_product_events` + `order_items` på server-siden
+// og brukes av Salgs-rapporten for å vise hvilke produkter som tiltrekker
+// trafikk men ikke konverterer.
+export interface ProductFunnelRow {
+  productSlug: string;
+  productName: string;
+  views: number;
+  addToCarts: number;
+  beginCheckouts: number;
+  purchases: number;
+  viewToCartRate: number | null;
+  cartToPurchaseRate: number | null;
+  viewToPurchaseRate: number | null;
+}
+
+export interface ProductFunnelResponse {
+  days: number;
+  totalViews: number;
+  totalAddToCarts: number;
+  totalPurchases: number;
+  rows: ProductFunnelRow[];
+}
+
+export function useProductFunnel(days = 30) {
+  const url = `/api/analytics/product-funnel?days=${days}`;
+  return useQuery<ProductFunnelResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ProductFunnelResponse>(url),
+  });
+}
+
 export interface InventoryAlert {
   productId: string;
   productName: string;

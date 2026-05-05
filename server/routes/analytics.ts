@@ -182,6 +182,22 @@ export function registerAnalyticsRoutes(app: Express) {
     }
   });
 
+  // Task #922 — Per-produkt View → Cart → Purchase-trakt. Drives av
+  // `storefront_product_events` (view_item / add_to_cart / begin_checkout)
+  // joined med `order_items` for autoritative kjøpstall. Brukes av
+  // "Konverteringstrakt per produkt"-kortet i Salgs-rapporten.
+  app.get("/api/analytics/product-funnel", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const { getProductFunnel } = await import("../services/storefront-analytics");
+      const result = await getProductFunnel(days);
+      res.json(result);
+    } catch (error) {
+      console.error("Product funnel error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produkt-trakten" });
+    }
+  });
+
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);

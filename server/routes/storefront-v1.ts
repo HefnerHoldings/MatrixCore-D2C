@@ -116,6 +116,12 @@ import {
 } from "@shared/schema";
 import { ensureReferralTrackingEventsTable } from "../services/referral-tracking-events-ensure";
 import {
+  storefrontProductEvents,
+  STOREFRONT_PRODUCT_EVENT_NAMES,
+  type StorefrontProductEventName,
+} from "@shared/schema";
+import { ensureStorefrontProductEventsTable } from "../services/storefront-product-events-ensure";
+import {
   referralSharePayloadResponse,
   referralMyCodeResponse,
   tryOnCreateRequest,
@@ -2178,6 +2184,46 @@ export function registerStorefrontV1Routes(app: Express): void {
           });
         }
       }
+
+      // Task #922 — Persister produkt-funnel-events (view_item /
+      // add_to_cart / begin_checkout) når payload har en `productSlug`.
+      // Brukes av `getProductFunnel`-aggregatet i admin-rapporten for å
+      // vise View → Cart → Purchase per produkt. Andre event-typer
+      // forblir rene beacon-acks (CAPI-relayet eier sine egne paths).
+      if ((STOREFRONT_PRODUCT_EVENT_NAMES as readonly string[]).includes(eventName)) {
+        try {
+          const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
+          const rawSlug = typeof payload.productSlug === "string" ? payload.productSlug.trim() : "";
+          if (rawSlug) {
+            const productId = typeof payload.productId === "string" && payload.productId.length > 0
+              ? payload.productId
+              : null;
+            const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+              ?? crypto
+                .createHash("sha256")
+                .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+                .digest("hex")
+                .slice(0, 32);
+            await ensureStorefrontProductEventsTable();
+            await db.insert(storefrontProductEvents).values({
+              frontId: frontIdOf(req),
+              eventName: eventName as StorefrontProductEventName,
+              productSlug: rawSlug,
+              productId,
+              sessionId: req.sessionID ?? null,
+              visitorHash,
+              customerId: parsed.data.customerId ?? null,
+            });
+          }
+        } catch (err) {
+          // Aldri blokker beacon-klienter — logg og fortsett.
+          logger.warn("StorefrontV1", "tracking/event product persist feilet", {
+            error: String(err),
+            eventName,
+          });
+        }
+      }
+
       res.status(204).end();
     },
   );

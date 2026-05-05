@@ -14,7 +14,7 @@ import {
 } from "./_shell";
 import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, useTopProducts,
-  useCustomers, useCustomerStats, formatNok,
+  useCustomers, useCustomerStats, useProductFunnel, formatNok,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
@@ -204,6 +204,10 @@ export default function NettbutikkRapport() {
   const topQ = useTopProducts({ range: topRange, limit: 10 });
   const customersQ = useCustomers({ limit: 10 });
   const custStatsQ = useCustomerStats();
+  // Task #922 — per-produkt View → Cart → Purchase-trakt for valgt
+  // periode. Bygges på storefront `view_item`/`add_to_cart`-events
+  // pluss faktiske kjøp fra order_items.
+  const funnelQ = useProductFunnel(periodDef.days);
 
   const stats = statsQ.data;
   const channels = channelQ.data?.channels ?? [];
@@ -461,6 +465,120 @@ export default function NettbutikkRapport() {
           )}
         </Card>
       </div>
+
+      {/* Konverteringstrakt per produkt — Task #922 */}
+      <Card
+        title="Konverteringstrakt per produkt"
+        subtitle={`Visninger → handlekurv → kjøp · ${periodDef.label.toLowerCase()}`}
+      >
+        {funnelQ.isLoading && (
+          <StateNote testId="state-funnel-loading">Henter produkt-trakt…</StateNote>
+        )}
+        {funnelQ.isError && (
+          <StateNote testId="state-funnel-error" tone="warn">
+            Feil: {(funnelQ.error as Error).message}
+          </StateNote>
+        )}
+        {funnelQ.isSuccess && (funnelQ.data?.rows.length ?? 0) === 0 && (
+          <StateNote testId="state-funnel-empty">
+            Ingen produktvisninger registrert ennå i valgt periode. Tallene fylles
+            når besøkende åpner produktsider på fronten (storefront `view_item`).
+          </StateNote>
+        )}
+        {funnelQ.data && funnelQ.data.rows.length > 0 && (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4" data-testid="row-funnel-totals">
+              <KpiCard
+                accent={accent}
+                label="Totale visninger"
+                value={funnelQ.data.totalViews.toLocaleString("nb-NO")}
+                sub="Sum view_item"
+                testId="kpi-funnel-views"
+              />
+              <KpiCard
+                accent={accent}
+                label="Lagt i handlekurv"
+                value={funnelQ.data.totalAddToCarts.toLocaleString("nb-NO")}
+                sub={
+                  funnelQ.data.totalViews > 0
+                    ? `${((funnelQ.data.totalAddToCarts / funnelQ.data.totalViews) * 100).toFixed(1)} % av visninger`
+                    : "—"
+                }
+                testId="kpi-funnel-cart"
+              />
+              <KpiCard
+                accent={accent}
+                label="Kjøp"
+                value={funnelQ.data.totalPurchases.toLocaleString("nb-NO")}
+                sub={
+                  funnelQ.data.totalAddToCarts > 0
+                    ? `${((funnelQ.data.totalPurchases / funnelQ.data.totalAddToCarts) * 100).toFixed(1)} % av handlekurver`
+                    : "—"
+                }
+                testId="kpi-funnel-purchases"
+              />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2">Produkt</th>
+                    <th className="text-right">Visninger</th>
+                    <th className="text-right">Handlekurv</th>
+                    <th className="text-right">Kjøp</th>
+                    <th className="text-right">Visning → kurv</th>
+                    <th className="text-right">Kurv → kjøp</th>
+                    <th className="text-right">Visning → kjøp</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {funnelQ.data.rows.map((r, i) => {
+                    const fmtPct = (n: number | null) =>
+                      n == null ? "—" : `${(n * 100).toFixed(1)} %`;
+                    return (
+                      <tr
+                        key={r.productSlug}
+                        className="border-b border-slate-50 last:border-0"
+                        data-testid={`row-product-funnel-${r.productSlug}`}
+                      >
+                        <td className="py-2.5">
+                          <div className="font-medium text-slate-800" data-testid={`text-funnel-name-${r.productSlug}`}>
+                            {r.productName}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono">{r.productSlug}</div>
+                        </td>
+                        <td className="text-right tabular-nums" data-testid={`text-funnel-views-${r.productSlug}`}>
+                          {r.views.toLocaleString("nb-NO")}
+                        </td>
+                        <td className="text-right tabular-nums" data-testid={`text-funnel-cart-${r.productSlug}`}>
+                          {r.addToCarts.toLocaleString("nb-NO")}
+                        </td>
+                        <td className="text-right tabular-nums font-semibold" data-testid={`text-funnel-purchases-${r.productSlug}`}>
+                          {r.purchases.toLocaleString("nb-NO")}
+                        </td>
+                        <td className="text-right tabular-nums text-slate-600" data-testid={`text-funnel-v2c-${r.productSlug}`}>
+                          {fmtPct(r.viewToCartRate)}
+                        </td>
+                        <td className="text-right tabular-nums text-slate-600" data-testid={`text-funnel-c2p-${r.productSlug}`}>
+                          {fmtPct(r.cartToPurchaseRate)}
+                        </td>
+                        <td className="text-right tabular-nums text-slate-700 font-semibold" data-testid={`text-funnel-v2p-${r.productSlug}`}>
+                          {fmtPct(r.viewToPurchaseRate)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-3">
+              Visninger og handlekurv-events kommer fra storefront-tracking
+              (<code>view_item</code>, <code>add_to_cart</code>). Kjøp aggregeres
+              fra ordrelinjer og ekskluderer kansellerte/refunderte ordrer.
+            </p>
+          </>
+        )}
+      </Card>
 
       <div className="grid grid-cols-12 gap-4">
         {/* Topp-produkter */}
