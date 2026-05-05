@@ -30,6 +30,10 @@ import {
   runInkassoTick,
 } from "../services/billing/inkasso";
 import { runHandoff } from "../services/billing/riverty-export";
+import {
+  listFinalFailedInkassoRemindersForUi,
+  requeueFinalFailedInkassoReminder,
+} from "../jobs/invoice-reminders";
 import { streamCaseFile, caseFileFilename } from "../services/billing/case-file";
 import { buildIdentityGraphForCustomer, customersByNode } from "../services/billing/identity-graph";
 import { logger } from "../logger";
@@ -141,6 +145,43 @@ export function registerCollectionsAdminRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error(TAG, "inkasso-tick feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke kjøre inkasso-tick" });
+    }
+  });
+
+  // Task #1149 — Inkasso-rader som flush-jobben har gitt opp
+  // (kind='inkasso_notice', emailMessageId IS NULL, retryCount >= MAX).
+  // Speiler /api/admin/communication-log?permanentlyFailed=1 for AI win-back,
+  // men for lovpålagt §9-varsel-flyten (egne tabeller).
+  app.get("/api/admin/collections/inkasso-final-failed", requireAdmin, async (req, res) => {
+    try {
+      const limitRaw = typeof req.query.limit === "string" ? Number(req.query.limit) : 100;
+      const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(1, limitRaw), 500) : 100;
+      const items = await listFinalFailedInkassoRemindersForUi({ limit });
+      res.json({ items, total: items.length });
+    } catch (error: unknown) {
+      logger.error(TAG, "inkasso-final-failed list feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente gitt-opp-rader" });
+    }
+  });
+
+  // Task #1149 — Manuell "Prøv igjen" for gitt-opp inkasso-rad. Speiler
+  // /api/admin/communication-log/:id/requeue. Resetter retryCount=0 og
+  // nextRetryAt=null så `processInvoiceRemindersFlush` plukker raden opp
+  // ved neste kjøring (cron eller manuell inkasso-tick).
+  app.post("/api/admin/collections/inkasso-reminders/:id/requeue", requireAdmin, async (req, res) => {
+    try {
+      const updated = await requeueFinalFailedInkassoReminder(req.params.id);
+      if (!updated) {
+        res.status(400).json({
+          error: "Kan kun re-trigge inkasso-rader som er permanent feilet (retryCount >= 3 og emailMessageId mangler).",
+        });
+        return;
+      }
+      logger.info(TAG, "manual requeue inkasso final-failed", { id: updated.id, by: adminUsername(req) });
+      res.json({ ok: true, id: updated.id, retryCount: updated.retryCount });
+    } catch (error: unknown) {
+      logger.error(TAG, "inkasso requeue feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke re-trigge raden" });
     }
   });
 

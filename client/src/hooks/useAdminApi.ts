@@ -3011,6 +3011,54 @@ export interface BulkRetryResponse {
   errors: Array<{ id: string; error: string }>;
 }
 
+// Task #1149 — Inkasso-rader (kind='inkasso_notice') som
+// `processInvoiceRemindersFlush` har gitt opp etter MAX_ATTEMPTS forsøk.
+// Speiler `useCommunicationLog({ permanentlyFailed: true })` for AI win-back,
+// men for lovpålagt §9-varsel-flyten (egen tabell `invoice_reminders`).
+export interface FinalFailedInkassoReminderRow {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  amount: number | null;
+  retryCount: number;
+  dueByLawAt: string | null;
+  createdAt: string | null;
+  flushError: string | null;
+  flushFinalFailedAt: string | null;
+}
+
+export function useFinalFailedInkassoReminders(limit = 100) {
+  const url = `/api/admin/collections/inkasso-final-failed?limit=${limit}`;
+  return useQuery<{ items: FinalFailedInkassoReminderRow[]; total: number }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+export function useRequeueFinalFailedInkasso() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; id: string; retryCount: number }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/collections/inkasso-reminders/${id}/requeue`,
+      );
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/collections/");
+        },
+      });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
+}
+
 // Task #1146 — Manuell re-trigger for "gitt opp"-rader. Kaller /requeue
 // (ikke /retry) — resetter retryCount=0, status=queued — så outbox-flush-
 // jobben plukker raden opp som ny ved neste kjøring.
