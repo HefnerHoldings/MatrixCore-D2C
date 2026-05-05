@@ -205,6 +205,47 @@ export function registerContentUpcomingRoutes(app: Express) {
     }
   });
 
+  // Task #1155 — generell reschedule via drag-and-drop på tidslinjen.
+  // Aksepterer `scheduledAt` som ISO-streng. Validerer at:
+  //   * artikkelen finnes og har status='scheduled'
+  //   * nytt tidspunkt er i framtiden (ikke bakover i tid)
+  //   * nytt tidspunkt er innenfor 24-timers vinduet fra nå
+  const rescheduleBody = z.object({ scheduledAt: z.string().min(1) });
+
+  app.post("/api/admin/content/upcoming/:articleId/reschedule", requireAdmin, async (req, res) => {
+    const parse = rescheduleBody.safeParse(req.body ?? {});
+    if (!parse.success) {
+      return res.status(400).json({ error: "Ugyldig tidspunkt" });
+    }
+    const next = new Date(parse.data.scheduledAt);
+    if (Number.isNaN(next.getTime())) {
+      return res.status(400).json({ error: "Ugyldig tidspunkt" });
+    }
+    try {
+      const article = await storage.getArticleById(req.params.articleId);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+      if (article.status !== "scheduled") {
+        return res.status(409).json({ error: "Artikkelen er ikke planlagt" });
+      }
+      const now = new Date();
+      // Tillat litt slingringsmonn (1 min) for klokke-skjevhet ved drop nær "nå".
+      const minMs = now.getTime() - 60 * 1000;
+      const horizonMs = now.getTime() + 24 * 60 * 60 * 1000;
+      if (next.getTime() < minMs) {
+        return res.status(400).json({ error: "Kan ikke flytte bakover i tid" });
+      }
+      if (next.getTime() > horizonMs) {
+        return res.status(400).json({ error: "Kan ikke flytte utenfor 24-timers vinduet" });
+      }
+      await storage.updateArticle(article.id, { scheduledAt: next });
+      res.json({ success: true, scheduledAt: next.toISOString() });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error("ContentUpcoming", `reschedule failed: ${msg}`);
+      res.status(500).json({ error: "Kunne ikke omplanlegge artikkelen" });
+    }
+  });
+
   app.post("/api/admin/content/upcoming/:articleId/assign-source-research", requireAdmin, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.articleId);
