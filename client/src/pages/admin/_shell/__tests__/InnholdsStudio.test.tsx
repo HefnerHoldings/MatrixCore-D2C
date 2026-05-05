@@ -6,9 +6,34 @@
 //
 // Hooks mockes på modulnivå slik at vi kan styre dataflyt uten nettverk.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+
+// Task #1156 — gjør oppførselen til to hooks styrbar fra hver test:
+//   * `useContentUpcoming` brukes til å skifte mellom empty-state og en
+//     risiko-artikkel som rendrer "Generer bilde nå"/"Tildel kilde-research"-
+//     knappene.
+//   * `useDashboardLive` fanger snapshot-callbacken slik at testen kan
+//     simulere et SSE-snapshot og verifisere at upcoming-spørringen blir
+//     invalidert.
+let upcomingMockState: {
+  isLoading: boolean;
+  isError: boolean;
+  isSuccess: boolean;
+  data?: unknown;
+} = {
+  isLoading: false,
+  isError: false,
+  isSuccess: true,
+  data: {
+    windowHours: 24,
+    now: "2026-05-05T03:00:00Z",
+    horizon: "2026-05-06T03:00:00Z",
+    items: [],
+  },
+};
+let dashboardLiveCallback: (() => void) | null = null;
 
 vi.mock("wouter", () => ({
   useLocation: () => ["/admin", () => {}],
@@ -168,29 +193,38 @@ vi.mock("@/hooks/useAdminApi", () => ({
     isSuccess: true,
     data: { planItemIds: [], articleIds: [] },
   }),
-  useContentUpcoming: () => ({
-    isLoading: false,
-    isError: false,
-    isSuccess: true,
-    data: {
-      windowHours: 24,
-      now: "2026-05-05T03:00:00Z",
-      horizon: "2026-05-06T03:00:00Z",
-      items: [],
-    },
-  }),
-  useDashboardLive: () => {},
+  useContentUpcoming: () => upcomingMockState,
+  useDashboardLive: (cb: () => void) => {
+    dashboardLiveCallback = cb;
+  },
 }));
 
 import InnholdsStudio from "../InnholdsStudio";
 
-function wrap(ui: ReactNode) {
+function wrap(ui: ReactNode, qcRef?: { current: QueryClient | null }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (qcRef) qcRef.current = qc;
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 }
 
+const EMPTY_UPCOMING = {
+  isLoading: false,
+  isError: false,
+  isSuccess: true,
+  data: {
+    windowHours: 24,
+    now: "2026-05-05T03:00:00Z",
+    horizon: "2026-05-06T03:00:00Z",
+    items: [],
+  },
+};
+
 describe("InnholdsStudio (Task #1136)", () => {
-  beforeEach(() => cleanup());
+  beforeEach(() => {
+    cleanup();
+    upcomingMockState = EMPTY_UPCOMING;
+    dashboardLiveCallback = null;
+  });
 
   it("rendrer redaksjonell brief med headline og handling", () => {
     wrap(<InnholdsStudio />);
@@ -222,5 +256,116 @@ describe("InnholdsStudio (Task #1136)", () => {
     const row = screen.getByTestId("row-topic-gap-cat-1");
     expect(row.textContent).toContain("Kollagen");
     expect(row.textContent).toContain("kollagen pulver");
+  });
+});
+
+// Task #1156 — Tester for «Neste 24 timer»-tidslinjen i InnholdsStudio:
+//   * Empty-state CTA («⚡ Kjør auto-fyll nå») kaller autofyll-endepunktet.
+//   * Klikk på «Generer bilde nå» / «Tildel kilde-research» / «Utsett 2t»
+//     POST-er til riktig URL.
+//   * SSE-snapshot trigger queryClient.invalidateQueries for upcoming-spørringen.
+describe("InnholdsStudio — Neste 24 timer (Task #1156)", () => {
+  beforeEach(() => {
+    cleanup();
+    upcomingMockState = EMPTY_UPCOMING;
+    dashboardLiveCallback = null;
+    vi.restoreAllMocks();
+  });
+
+  it("rendrer empty-state CTA og kaller autofyll-endepunktet ved klikk", async () => {
+    upcomingMockState = EMPTY_UPCOMING;
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    wrap(<InnholdsStudio />);
+    const cta = screen.getByTestId("btn-upcoming-autofill");
+    expect(cta.textContent).toContain("Kjør auto-fyll");
+
+    fireEvent.click(cta);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/admin/content/autofill/run-now");
+    expect(init.method).toBe("POST");
+  });
+
+  it("klikk på risiko-knappene POST-er til riktige endepunkter", async () => {
+    const articleId = "art-risk-1";
+    const itemId = `art-${articleId}`;
+    upcomingMockState = {
+      isLoading: false,
+      isError: false,
+      isSuccess: true,
+      data: {
+        windowHours: 24,
+        now: "2026-05-05T03:00:00Z",
+        horizon: "2026-05-06T03:00:00Z",
+        items: [
+          {
+            id: itemId,
+            type: "scheduled",
+            title: "Artikkel uten hero/kilder",
+            eta: "2026-05-05T05:00:00Z",
+            articleId,
+            planItemId: null,
+            slug: "art-risk-1",
+            risks: ["missing_hero", "missing_sources", "missing_factcheck"],
+          },
+        ],
+      },
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    wrap(<InnholdsStudio />);
+
+    fireEvent.click(screen.getByTestId(`btn-upcoming-image-${itemId}`));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `/api/articles/${articleId}/generate-images?force=true`,
+    );
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
+
+    fireEvent.click(screen.getByTestId(`btn-upcoming-source-${itemId}`));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      `/api/admin/content/upcoming/${articleId}/assign-source-research`,
+    );
+    expect(fetchMock.mock.calls[1][1].method).toBe("POST");
+
+    fireEvent.click(screen.getByTestId(`btn-upcoming-postpone-${itemId}`));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls[2][0]).toBe(
+      `/api/admin/content/upcoming/${articleId}/postpone`,
+    );
+    expect(fetchMock.mock.calls[2][1].method).toBe("POST");
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ hours: 2 });
+  });
+
+  it("SSE-snapshot invaliderer upcoming-spørringen", async () => {
+    upcomingMockState = EMPTY_UPCOMING;
+    const qcRef: { current: QueryClient | null } = { current: null };
+    wrap(<InnholdsStudio />, qcRef);
+
+    expect(typeof dashboardLiveCallback).toBe("function");
+    const invalidateSpy = vi.spyOn(qcRef.current!, "invalidateQueries");
+
+    dashboardLiveCallback?.();
+
+    const calledWith = invalidateSpy.mock.calls.map((c) => {
+      const filter = c[0] as { queryKey?: unknown[] } | undefined;
+      return filter?.queryKey?.[0];
+    });
+    expect(calledWith).toContain("/api/admin/content/upcoming?hours=24");
+    expect(calledWith).toContain("/api/admin/content/stats");
   });
 });
