@@ -640,6 +640,16 @@ export interface AdminInvitationRow {
     orderValue: number | null;
     currency: string | null;
   } | null;
+  /**
+   * Task #1108 — true når invitasjonen er markert som brukt
+   * (`status='used'`), men `orders.reorderInvitationId`-FK-en mangler en
+   * tilhørende ordre. Dette skjer typisk for eldre rader der backfill-
+   * heuristikken (`ensureReorderOrdersLink`) ikke fant et 1:1-treff —
+   * f.eks. fordi ordren ble slettet, har annet `sourceKind`, eller ble
+   * opprettet utenfor det forventede tidsvinduet. Nyere invitasjoner
+   * (etter Task #1106) har alltid FK satt i samme transaksjon.
+   */
+  usedWithoutOrder: boolean;
 }
 
 export interface AdminInvitationsList {
@@ -649,12 +659,17 @@ export interface AdminInvitationsList {
    * `sent` = totalt antall invitasjoner i vinduet (alle statuser).
    * `used` = antall som er løst inn (status = 'used').
    * `rate` = used / sent (0 hvis sent=0).
+   * `usedWithoutOrder` (Task #1108) = brukte rader der FK-en ikke peker
+   *   på en eksisterende ordre. Tellingen gjøres på `preAll` (før
+   *   status-filteret), slik at tallet er stabilt uavhengig av filter.
    */
-  conversion: { sent: number; used: number; rate: number };
+  conversion: { sent: number; used: number; rate: number; usedWithoutOrder: number };
 }
 
+export type AdminInvitationFilter = AdminInvitationStatus | "all" | "used_without_order";
+
 export interface ListAdminInvitationsArgs {
-  status?: AdminInvitationStatus | "all";
+  status?: AdminInvitationFilter;
   search?: string;
   limit?: number;
   now?: Date;
@@ -692,6 +707,8 @@ export async function listAdminInvitations(
   const now = args.now ?? new Date();
   const search = (args.search ?? "").trim().toLowerCase();
   const wantStatus = args.status && args.status !== "all" ? args.status : null;
+  // Task #1108 — egen filter-knapp for "brukt uten kobling til ordre"
+  const wantUsedWithoutOrder = wantStatus === "used_without_order";
 
   // Bygg pre-listen uten å bruke status-filteret ennå; vi bruker dette
   // settet til å regne konverteringsraten slik at den reflekterer
@@ -757,8 +774,21 @@ export async function listAdminInvitations(
   // `ensureReorderOrdersLink()`.
   // Anvend status-filteret på listen som vises (men IKKE på conversion-
   // beregningen lenger ned, der vi bruker preAll).
-  const pre = wantStatus ? preAll.filter((p) => p.status === wantStatus) : preAll;
-  const usedRows = pre.filter((p) => p.usedAt && p.status === "used");
+  // Status-filteret begrenser radene som returneres. "used_without_order"
+  // håndteres etter at FK-oppslagene er gjort (vi trenger å vite at
+  // ordren mangler først), så her filtrerer vi bare på de tre vanlige
+  // statusene.
+  const preFiltered =
+    wantStatus && !wantUsedWithoutOrder
+      ? preAll.filter((p) => p.status === wantStatus)
+      : preAll;
+  // Vi gjør alltid FK-oppslag mot ALLE brukte rader i preAll, ikke bare
+  // de filtrerte. Ellers blir `conversion.usedWithoutOrder` (Task #1108)
+  // feil når admin filtrerer på "active"/"expired" — da ville
+  // `orderByInv` vært tom og vi ville rapportert at *alle* brukte rader
+  // mangler ordre. Ved å spørre på preAll er tellingen stabil uavhengig
+  // av status-filteret (samme prinsipp som conversion-rate selv).
+  const usedRows = preAll.filter((p) => p.usedAt && p.status === "used");
   const orderByInv = new Map<string, AdminInvitationRow["order"]>();
   if (usedRows.length > 0) {
     const invitationIds = usedRows.map((p) => p.id);
@@ -784,30 +814,44 @@ export async function listAdminInvitations(
     }
   }
 
-  const out: AdminInvitationRow[] = pre.map((p) => ({
-    id: p.id,
-    customerId: p.customerId,
-    customerName: p.fullName,
-    customerEmail: p.customerEmail,
-    customerPhone: p.customerPhone,
-    productId: p.productId,
-    productName: p.productName,
-    productSlug: p.productSlug,
-    intervalDays: p.intervalDays,
-    createdAt: p.createdAt.toISOString(),
-    expiresAt: p.expiresAt.toISOString(),
-    usedAt: p.usedAt ? p.usedAt.toISOString() : null,
-    status: p.status,
-    order: orderByInv.get(p.id) ?? null,
-  }));
+  // Bygg radene først over preFiltered, så bruker vi samme map for å
+  // beregne `usedWithoutOrder`-tellingen på preAll under.
+  const buildRow = (p: typeof preAll[number]): AdminInvitationRow => {
+    const order = orderByInv.get(p.id) ?? null;
+    return {
+      id: p.id,
+      customerId: p.customerId,
+      customerName: p.fullName,
+      customerEmail: p.customerEmail,
+      customerPhone: p.customerPhone,
+      productId: p.productId,
+      productName: p.productName,
+      productSlug: p.productSlug,
+      intervalDays: p.intervalDays,
+      createdAt: p.createdAt.toISOString(),
+      expiresAt: p.expiresAt.toISOString(),
+      usedAt: p.usedAt ? p.usedAt.toISOString() : null,
+      status: p.status,
+      order,
+      usedWithoutOrder: p.status === "used" && order == null,
+    };
+  };
+
+  let out: AdminInvitationRow[] = preFiltered.map(buildRow);
+  if (wantUsedWithoutOrder) {
+    out = out.filter((r) => r.usedWithoutOrder);
+  }
 
   // Konvertering regnes på preAll (uavhengig av status-filteret) slik at
   // tallet ikke forfalskes når admin filtrerer på «brukt».
   const sent = preAll.length;
   const used = preAll.filter((r) => r.status === "used").length;
   const rate = sent > 0 ? used / sent : 0;
+  const usedWithoutOrder = preAll.filter(
+    (p) => p.status === "used" && (orderByInv.get(p.id) ?? null) == null,
+  ).length;
 
-  return { rows: out, conversion: { sent, used, rate } };
+  return { rows: out, conversion: { sent, used, rate, usedWithoutOrder } };
 }
 
 export type ManualSendErrorCode = "customer_missing" | "product_missing" | "send_failed";
