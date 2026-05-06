@@ -552,6 +552,12 @@ export function registerArticleHubRoutes(app: Express): void {
       const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
       const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
 
+      // Task #1026 — `?all=1` bestiller HELE artikkellisten i stedet for de
+      // første 200. Brukes av CSV-eksporten i Kvalitets-dashbordet slik at
+      // redaksjonen får komplette rapporter også for store widget-buckets.
+      // UI-listen lar fortsatt være å sette flagget og får topp-200 som før.
+      const wantsAll = req.query.all === "1" || req.query.all === "true";
+
       const since = new Date();
       since.setDate(since.getDate() - days);
 
@@ -604,7 +610,10 @@ export function registerArticleHubRoutes(app: Express): void {
         })
         .from(articles)
         .where(and(...conditions))
-        .limit(2000);
+        // Task #1026 — bump scan-taket når CSV-eksporten ber om hele settet
+        // (`?all=1`). 2000 dekker UI-en (som uansett bare trenger 200), men
+        // CSV må kunne romme hele bucket-en for store kataloger.
+        .limit(wantsAll ? 50000 : 2000);
 
       // Lookup tabell for kategori- og klynge-navn brukt i drill-down listen.
       const categoryIds = Array.from(new Set(rows.map(r => r.categoryId).filter((v): v is string => !!v)));
@@ -691,9 +700,13 @@ export function registerArticleHubRoutes(app: Express): void {
         return b.updatedAt.getTime() - a.updatedAt.getTime();
       });
 
+      // Task #1026 — UI-en henter topp-200; CSV-eksporten setter `?all=1`
+      // og får hele settet slik at "last ned CSV" faktisk gir komplette
+      // rapporter, ikke en stille avkortet liste.
+      const limited = wantsAll ? matches : matches.slice(0, 200);
       res.json({
         filters: { days, clusterId, categoryId, widgetType },
-        articles: matches.slice(0, 200).map(m => ({
+        articles: limited.map(m => ({
           ...m,
           updatedAt: m.updatedAt.toISOString(),
         })),

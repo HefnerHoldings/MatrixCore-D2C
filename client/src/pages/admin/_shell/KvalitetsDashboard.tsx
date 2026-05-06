@@ -310,6 +310,13 @@ export default function KvalitetsDashboard() {
   const [drilldownInjected, setDrilldownInjected] = useState<"all" | "injected" | "suggested">("all");
   const [drilldownStatus, setDrilldownStatus] = useState<string>("all");
   const [drilldownSearch, setDrilldownSearch] = useState<string>("");
+  // Task #1026 — egen tilstand for CSV-nedlastingen (kan ta litt lengre tid
+  // enn UI-listen siden den henter HELE settet, ikke bare topp-200).
+  const [csvDownloading, setCsvDownloading] = useState<string | null>(null);
+  // Task #1026 — feilmelding fra CSV-eksporten, scopet til widget-typen
+  // slik at en feil fra én bucket ikke vises under en annen widget hvis
+  // brukeren bytter drill-down før de leser meldingen.
+  const [csvError, setCsvError] = useState<{ type: string; message: string } | null>(null);
 
   const clustersQ = useQuery<TopicClusterRow[]>({
     queryKey: ["/api/admin/topic-clusters"],
@@ -795,15 +802,57 @@ export default function KvalitetsDashboard() {
                             </div>
                             <button
                               type="button"
-                              onClick={() => downloadDrilldownCsv(t.widgetType, days, filteredArticles)}
-                              disabled={filteredArticles.length === 0}
+                              onClick={async () => {
+                                // Task #1026 — last ned hele settet, ikke bare
+                                // topp-200 som UI-listen viser. Vi henter på
+                                // nytt med `?all=1` og bruker samme klient-
+                                // side filtre slik at CSV-en speiler det
+                                // redaktøren ser i drill-downen.
+                                setCsvDownloading(t.widgetType);
+                                setCsvError(null);
+                                try {
+                                  const params = new URLSearchParams();
+                                  params.set("type", t.widgetType);
+                                  params.set("days", String(days));
+                                  if (clusterId) params.set("clusterId", clusterId);
+                                  if (categoryId) params.set("categoryId", categoryId);
+                                  params.set("all", "1");
+                                  const fullUrl = `/api/admin/article-hub/quality-stats/widget-articles?${params.toString()}`;
+                                  const fullData = await fetchJson<WidgetArticlesResponse>(fullUrl);
+                                  const fullFiltered = fullData.articles.filter((a) => {
+                                    if (drilldownInjected === "injected" && !a.injected) return false;
+                                    if (drilldownInjected === "suggested" && a.injected) return false;
+                                    if (drilldownStatus !== "all" && a.status !== drilldownStatus) return false;
+                                    if (searchTrim && !a.title.toLowerCase().includes(searchTrim)) return false;
+                                    return true;
+                                  });
+                                  if (fullFiltered.length === 0) {
+                                    setCsvError({ type: t.widgetType, message: "Ingen artikler matchet filteret i den fullstendige listen." });
+                                    return;
+                                  }
+                                  downloadDrilldownCsv(t.widgetType, days, fullFiltered);
+                                } catch (err) {
+                                  setCsvError({ type: t.widgetType, message: `Kunne ikke laste ned CSV: ${(err as Error).message}` });
+                                } finally {
+                                  setCsvDownloading(null);
+                                }
+                              }}
+                              disabled={filteredArticles.length === 0 || csvDownloading === t.widgetType}
                               className="text-[11px] border border-slate-200 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 hover:text-violet-700 hover:border-violet-200 transition disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-slate-600 disabled:hover:border-slate-200"
                               data-testid={`button-download-csv-${t.widgetType}`}
-                              title="Last ned listen som CSV"
+                              title="Last ned hele listen som CSV"
                             >
-                              ↓ Last ned CSV
+                              {csvDownloading === t.widgetType ? "Henter…" : "↓ Last ned CSV"}
                             </button>
                           </div>
+                          {csvError && csvError.type === t.widgetType && (
+                            <div
+                              className="text-[11px] text-rose-600 mb-1.5"
+                              data-testid={`text-csv-error-${t.widgetType}`}
+                            >
+                              {csvError.message}
+                            </div>
+                          )}
                           {filteredArticles.length === 0 && (
                             <div className="text-[11px] text-slate-500 py-2" data-testid={`empty-drilldown-filtered-${t.widgetType}`}>
                               Ingen artikler matchet filteret. Prøv å nullstille filtrene.
