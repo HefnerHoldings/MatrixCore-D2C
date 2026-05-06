@@ -711,6 +711,33 @@ export const segmentHeroResponse = z.object({
 });
 export type SegmentHeroResponse = z.infer<typeof segmentHeroResponse>;
 
+// Task #1511 — Kampanje-LP fra LandingsBygger (`/api/lp/:slug`).
+// Storefront/preview velger riktig segment-variant per request og merger
+// `contentBySegment[returning|subscriber]` over base-`content`. I responsen
+// er `content` allerede den resolvede varianten (anonymous = base), og
+// `_resolvedSegment` viser hvilket segment som ble valgt — slik at fronten
+// kan rendre uten å gjenta valget. `contentBySegment` ekskluderes fra
+// responsen for å unngå at sensitive segment-tekster lekker til feil
+// publikum.
+export const campaignPageSection = z.object({
+  id: z.string(),
+  type: z.string(),
+  order: z.number(),
+  content: z.record(z.unknown()),
+});
+export type CampaignPageSectionResponse = z.infer<typeof campaignPageSection>;
+
+export const campaignPageResponse = z.object({
+  id: z.string(),
+  slug: z.string(),
+  title: z.string(),
+  status: z.string(),
+  pageType: z.string(),
+  sections: z.array(campaignPageSection),
+  _resolvedSegment: segmentKey,
+});
+export type CampaignPageResponse = z.infer<typeof campaignPageResponse>;
+
 // ---------------------------------------------------------------------
 // (l) Quiz — produktquiz med svar-persist (Task #772) + admin-konfig
 // (Task #781). Spørsmål, svar-alternativer og resultat-mapping styres
