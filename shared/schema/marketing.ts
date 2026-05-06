@@ -107,6 +107,12 @@ export const adCampaigns = pgTable("ad_campaigns", {
   // kopien. Per-front override på `name` bevares. Default false — opt-in
   // per kopi via Cross-front sync-panelet.
   autoRepush: boolean("auto_repush").default(false).notNull(),
+  // Task #1231 — Sporer når kopien sist ble pushet (manuelt eller automatisk)
+  // fra kilden. Sammenlignes med `updatedAt` for å oppdage lokale endringer
+  // siden forrige push. NULL = aldri pushet etter opprettelse. Hvis
+  // updatedAt > denne, hopper auto-repush over kopien og logger en
+  // `cross_front_repush_auto_skipped`-audit-rad.
+  lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

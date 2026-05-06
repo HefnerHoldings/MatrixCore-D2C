@@ -132,6 +132,16 @@ export const articles = pgTable("articles", {
   // denne kopien. Per-front overrides (title/slug/featuredImageUrl) bevares.
   // Default false — opt-in per kopi via Cross-front sync-panelet.
   autoRepush: boolean("auto_repush").default(false).notNull(),
+  // Task #1231 — Sporer når kopien sist ble pushet (manuelt eller automatisk)
+  // fra kilden. Sammenlignes med `updatedAt` for å avgjøre om kopien er
+  // lokalt redigert siden forrige push. Settes til now() ved opprettelse
+  // av kopien og oppdateres ved hver vellykket push (manuell eller auto).
+  // NULL behandles konservativt som "ukjent baseline" → auto-repush hopper
+  // over (skal i praksis ikke oppstå etter migrasjon 0028 som backfiller
+  // eksisterende kopier til created_at). Hvis updatedAt > denne, har en
+  // partner-redaktør gjort lokale endringer; auto-repush hopper da over og
+  // logger en `cross_front_repush_auto_skipped`-audit-rad.
+  lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),

@@ -10,7 +10,7 @@
 // dem fra kilden.
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, X, Send, Image as ImageIcon, Tag, Type } from "lucide-react";
+import { Loader2, X, Send, Image as ImageIcon, Tag, Type, AlertTriangle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 interface AccessibleFront {
@@ -25,6 +25,10 @@ interface CloneSummary {
   id: string;
   frontId: string | null;
   autoRepush?: boolean | null;
+  // Task #1231 — Brukes til å varsle editor om at auto-sync vil hoppe over
+  // denne kopien fordi den er endret lokalt siden forrige push.
+  updatedAt?: string | null;
+  lastAutoRepushedAt?: string | null;
 }
 
 interface ClonesResponse {
@@ -543,27 +547,54 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
           <ul className="space-y-1.5 mb-2">
             {clones.map((c) => {
               const checked = c.autoRepush === true;
+              // Task #1231 — Vis advarsel hvis kopien er endret lokalt siden
+              // forrige push. Auto-sync vil da hoppe over kopien for å unngå
+              // å overskrive partner-redaktørens endringer; editor må bruke
+              // "Re-push" manuelt for å overstyre.
+              const updatedAtMs = c.updatedAt ? new Date(c.updatedAt).getTime() : null;
+              const lastPushMs = c.lastAutoRepushedAt ? new Date(c.lastAutoRepushedAt).getTime() : null;
+              // NULL baseline behandles konservativt som "diverget" (matcher
+              // server-siden i hasLocalEditsSinceLastPush).
+              const hasLocalEdits = checked && (
+                lastPushMs === null
+                  ? c.updatedAt != null
+                  : updatedAtMs !== null && updatedAtMs > lastPushMs + 1000
+              );
               return (
                 <li
                   key={c.id}
-                  className="text-[11px] text-stone-700 flex items-center justify-between gap-2"
+                  className="text-[11px] text-stone-700 flex flex-col gap-1"
                   data-testid={`row-clone-${c.id}`}
                 >
-                  <span className="truncate flex-1">{frontNameById.get(c.frontId ?? "") ?? "ukjent front"}</span>
-                  <label
-                    className="flex items-center gap-1 text-[10px] text-stone-500 cursor-pointer select-none whitespace-nowrap"
-                    title="Push automatisk til denne kopien når kilden lagres"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={autoRepushMutation.isPending}
-                      onChange={(e) => autoRepushMutation.mutate({ cloneId: c.id, enabled: e.target.checked })}
-                      className="h-3 w-3 accent-stone-900"
-                      data-testid={`toggle-auto-repush-${c.id}`}
-                    />
-                    Auto-sync
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate flex-1">{frontNameById.get(c.frontId ?? "") ?? "ukjent front"}</span>
+                    <label
+                      className="flex items-center gap-1 text-[10px] text-stone-500 cursor-pointer select-none whitespace-nowrap"
+                      title="Push automatisk til denne kopien når kilden lagres"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={autoRepushMutation.isPending}
+                        onChange={(e) => autoRepushMutation.mutate({ cloneId: c.id, enabled: e.target.checked })}
+                        className="h-3 w-3 accent-stone-900"
+                        data-testid={`toggle-auto-repush-${c.id}`}
+                      />
+                      Auto-sync
+                    </label>
+                  </div>
+                  {hasLocalEdits && (
+                    <div
+                      className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-1 flex items-start gap-1"
+                      data-testid={`warning-local-edits-${c.id}`}
+                    >
+                      <AlertTriangle size={10} className="mt-0.5 flex-shrink-0" />
+                      <span>
+                        Endret lokalt siden forrige push — auto-sync hopper over.
+                        Bruk «Re-push» for å overstyre.
+                      </span>
+                    </div>
+                  )}
                 </li>
               );
             })}

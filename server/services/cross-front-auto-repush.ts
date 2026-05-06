@@ -12,6 +12,13 @@
 // Audit-loggen får én rad per kopi med action `cross_front_repush_auto`
 // (skilt fra det manuelle `cross_front_repush` slik at sporing kan filtrere
 // på automatiske triggere).
+//
+// Task #1231 — Hopp over kopier som er manuelt redigert siden forrige push.
+// Vi sammenligner `clone.updatedAt` mot `clone.lastAutoRepushedAt`. Hvis
+// kopien har blitt endret etter forrige push (manuell eller automatisk),
+// hopper vi over for å unngå stille datatap, og logger
+// `cross_front_repush_auto_skipped` i audit-loggen. Editor får advarsel i
+// CrossFrontSyncIndicator og kan re-pushe manuelt for å overstyre.
 
 import type { Request } from "express";
 import { eq } from "drizzle-orm";
@@ -39,6 +46,23 @@ const CAMPAIGN_AUTO_REPUSH_FIELDS = [
   "utmMedium", "pricingModel", "costPerUnit", "suggestedAngles",
 ] as const;
 
+// En kopi anses som lokalt redigert hvis `updatedAt` er nyere enn
+// `lastAutoRepushedAt`. NULL i lastAutoRepushedAt betraktes konservativt
+// som "ukjent baseline" — vi hopper over for å unngå stille datatap. Nye
+// kopier får baseline ved opprettelse, og migrasjon 0028 backfiller
+// eksisterende kopier til created_at, så NULL skal i praksis aldri oppstå
+// på en ekte cross-front-kopi etter migrasjon.
+function hasLocalEditsSinceLastPush(
+  updatedAt: Date | null | undefined,
+  lastAutoRepushedAt: Date | null | undefined,
+): boolean {
+  if (!lastAutoRepushedAt) return true;
+  if (!updatedAt) return false;
+  // Liten toleranse (1 sek) for å unngå falske positiver fra millisekund-
+  // forskjeller når rad oppdateres samtidig som timestamp settes.
+  return updatedAt.getTime() > lastAutoRepushedAt.getTime() + 1000;
+}
+
 export async function autoRepushArticle(req: Request, sourceId: string): Promise<void> {
   try {
     const [source] = await db.select().from(articles).where(eq(articles.id, sourceId)).limit(1);
@@ -50,14 +74,29 @@ export async function autoRepushArticle(req: Request, sourceId: string): Promise
     const eligible = clones.filter((c) => c.autoRepush === true);
     if (eligible.length === 0) return;
 
-    const updateData: Record<string, unknown> = { updatedAt: new Date() };
+    const baseUpdate: Record<string, unknown> = {};
     for (const f of ARTICLE_AUTO_REPUSH_FIELDS) {
-      updateData[f] = (source as Record<string, unknown>)[f];
+      baseUpdate[f] = (source as Record<string, unknown>)[f];
     }
 
     for (const clone of eligible) {
       try {
-        await db.update(articles).set(updateData as never).where(eq(articles.id, clone.id));
+        if (hasLocalEditsSinceLastPush(clone.updatedAt, clone.lastAutoRepushedAt)) {
+          // Kopien er manuelt redigert siden forrige push — hopp over.
+          await logAudit(req, "cross_front_repush_auto_skipped", "article", clone.id, {
+            sourceArticleId: sourceId,
+            frontId: clone.frontId,
+            reason: "local_edits_since_last_push",
+            cloneUpdatedAt: clone.updatedAt?.toISOString() ?? null,
+            lastAutoRepushedAt: clone.lastAutoRepushedAt?.toISOString() ?? null,
+          });
+          continue;
+        }
+
+        const now = new Date();
+        await db.update(articles)
+          .set({ ...baseUpdate, updatedAt: now, lastAutoRepushedAt: now } as never)
+          .where(eq(articles.id, clone.id));
         await logAudit(req, "cross_front_repush_auto", "article", clone.id, {
           sourceArticleId: sourceId,
           frontId: clone.frontId,
@@ -88,14 +127,28 @@ export async function autoRepushCampaign(req: Request, sourceId: string): Promis
     const eligible = clones.filter((c) => c.autoRepush === true);
     if (eligible.length === 0) return;
 
-    const updateData: Record<string, unknown> = { updatedAt: new Date() };
+    const baseUpdate: Record<string, unknown> = {};
     for (const f of CAMPAIGN_AUTO_REPUSH_FIELDS) {
-      updateData[f] = (source as Record<string, unknown>)[f];
+      baseUpdate[f] = (source as Record<string, unknown>)[f];
     }
 
     for (const clone of eligible) {
       try {
-        await db.update(adCampaigns).set(updateData as never).where(eq(adCampaigns.id, clone.id));
+        if (hasLocalEditsSinceLastPush(clone.updatedAt, clone.lastAutoRepushedAt)) {
+          await logAudit(req, "cross_front_repush_auto_skipped", "ad_campaign", clone.id, {
+            sourceCampaignId: sourceId,
+            frontId: clone.frontId,
+            reason: "local_edits_since_last_push",
+            cloneUpdatedAt: clone.updatedAt?.toISOString() ?? null,
+            lastAutoRepushedAt: clone.lastAutoRepushedAt?.toISOString() ?? null,
+          });
+          continue;
+        }
+
+        const now = new Date();
+        await db.update(adCampaigns)
+          .set({ ...baseUpdate, updatedAt: now, lastAutoRepushedAt: now } as never)
+          .where(eq(adCampaigns.id, clone.id));
         await logAudit(req, "cross_front_repush_auto", "ad_campaign", clone.id, {
           sourceCampaignId: sourceId,
           frontId: clone.frontId,

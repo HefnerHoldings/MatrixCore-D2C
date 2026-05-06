@@ -214,6 +214,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         updatedAt: articles.updatedAt,
         publishedAt: articles.publishedAt,
         autoRepush: articles.autoRepush,
+        lastAutoRepushedAt: articles.lastAutoRepushedAt,
       }).from(articles).where(eq(articles.sourceArticleId, articleId));
 
       let sourceInfo: { id: string; title: string; frontId: string | null } | null = null;
@@ -305,7 +306,12 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         cloneData.sourceArticleId = articleId;
         cloneData.status = "draft";
         cloneData.imageStatus = source.imageStatus ?? "pending";
-        cloneData.updatedAt = new Date();
+        const nowCreate = new Date();
+        cloneData.updatedAt = nowCreate;
+        // Task #1231 — Sett baseline for "siden forrige push" allerede ved
+        // opprettelse, slik at en kopi som blir manuelt redigert før første
+        // auto-repush også beskyttes mot stille overskriving.
+        cloneData.lastAutoRepushedAt = nowCreate;
 
         const [inserted] = await db.insert(articles).values(cloneData as never).returning({
           id: articles.id, slug: articles.slug, title: articles.title,
@@ -373,7 +379,10 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         (f) => f !== "title" && f !== "slug" && f !== "featuredImageUrl",
       );
 
-      const updateData: Record<string, unknown> = { updatedAt: new Date() };
+      // Task #1231 — Stamp `lastAutoRepushedAt` ved manuell repush også, slik
+      // at auto-repush etterpå ikke ser kopien som "lokalt redigert".
+      const now = new Date();
+      const updateData: Record<string, unknown> = { updatedAt: now, lastAutoRepushedAt: now };
       for (const f of REPUSH_FIELDS) {
         updateData[f] = (source as Record<string, unknown>)[f];
       }
@@ -431,7 +440,10 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         return res.status(403).json({ error: "Ingen tilgang" });
       }
 
-      await db.update(articles).set({ autoRepush: enabled, updatedAt: new Date() })
+      // Task #1231 — Ikke bump `updatedAt` ved toggle. Toggle-handlingen er
+      // metadata, ikke en innholds-endring; å oppdatere `updatedAt` ville
+      // ellers fått auto-repush til å se kopien som "lokalt redigert".
+      await db.update(articles).set({ autoRepush: enabled })
         .where(eq(articles.id, cloneId));
 
       await logAudit(req, "cross_front_auto_repush_toggle", "article", cloneId, {
@@ -475,6 +487,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         frontId: adCampaigns.frontId,
         updatedAt: adCampaigns.updatedAt,
         autoRepush: adCampaigns.autoRepush,
+        lastAutoRepushedAt: adCampaigns.lastAutoRepushedAt,
       }).from(adCampaigns).where(eq(adCampaigns.sourceCampaignId, campaignId));
 
       let sourceInfo: { id: string; name: string; frontId: string | null } | null = null;
@@ -561,7 +574,10 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         cloneData.partnerId = null;
         cloneData.articleId = null;
         cloneData.source = "cross_front_clone";
-        cloneData.updatedAt = new Date();
+        const nowCreate = new Date();
+        cloneData.updatedAt = nowCreate;
+        // Task #1231 — Baseline for "siden forrige push" settes ved opprettelse.
+        cloneData.lastAutoRepushedAt = nowCreate;
 
         const [inserted] = await db.insert(adCampaigns).values(cloneData as never).returning({
           id: adCampaigns.id, name: adCampaigns.name,
@@ -623,7 +639,9 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         (f) => f !== "name",
       );
 
-      const updateData: Record<string, unknown> = { updatedAt: new Date() };
+      // Task #1231 — Stamp `lastAutoRepushedAt` ved manuell repush også.
+      const now = new Date();
+      const updateData: Record<string, unknown> = { updatedAt: now, lastAutoRepushedAt: now };
       for (const f of REPUSH_FIELDS) {
         updateData[f] = (source as Record<string, unknown>)[f];
       }
@@ -678,7 +696,8 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         return res.status(403).json({ error: "Ingen tilgang" });
       }
 
-      await db.update(adCampaigns).set({ autoRepush: enabled, updatedAt: new Date() })
+      // Task #1231 — Ikke bump `updatedAt` ved toggle (se artikkel-endepunktet).
+      await db.update(adCampaigns).set({ autoRepush: enabled })
         .where(eq(adCampaigns.id, cloneId));
 
       await logAudit(req, "cross_front_auto_repush_toggle", "ad_campaign", cloneId, {
