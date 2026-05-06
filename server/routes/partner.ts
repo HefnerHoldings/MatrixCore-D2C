@@ -29,6 +29,112 @@ async function ensurePartnersFrontIdColumn(): Promise<void> {
   return frontIdColumnEnsured;
 }
 
+// Task #1041 — Engangs-backfill av `partners.frontId` for partnere som
+// fortsatt har null etter Task #711-migrasjonen. Vi gjetter ut fra UTM-
+// kildene partneren allerede er knyttet til: hvis alle ad-kampanjer som
+// matcher partnerens `utm_sources` peker på samme `frontId`, kan vi trygt
+// sette det. Hvis kampanjene spriker (flere fronts) eller mangler front
+// tilhørighet, lar vi det stå tomt og logger som "manuelt-overstyr" så
+// admin kan rydde det opp via UI-en.
+//
+// Idempotent på flere måter:
+//   1. Vi velger kun partnere med `front_id IS NULL`, så allerede satte
+//      verdier overstyres aldri.
+//   2. UPDATE-en setter samme verdi ved gjenkjøring (ingen sideeffekter).
+//   3. Hooken ved oppstart kjører kun én gang per prosess, men selve
+//      `runPartnerFrontIdBackfill` er trygg å kalle gjentatte ganger
+//      (også via admin-endepunktet under).
+export type PartnerFrontIdBackfillResult = {
+  scanned: number;
+  updated: number;
+  ambiguous: Array<{ partnerId: string; partnerName: string; utmSources: string[]; candidateFrontIds: string[] }>;
+  noMatch: Array<{ partnerId: string; partnerName: string; utmSources: string[] }>;
+};
+
+export async function runPartnerFrontIdBackfill(): Promise<PartnerFrontIdBackfillResult> {
+  await ensurePartnersFrontIdColumn();
+  const candidates = await db.select({
+    id: partners.id,
+    name: partners.name,
+    utmSources: partners.utmSources,
+  }).from(partners)
+    .where(and(sql`${partners.frontId} IS NULL`, sql`COALESCE(array_length(${partners.utmSources}, 1), 0) > 0`));
+
+  const result: PartnerFrontIdBackfillResult = {
+    scanned: candidates.length,
+    updated: 0,
+    ambiguous: [],
+    noMatch: [],
+  };
+
+  for (const partner of candidates) {
+    const sources = (partner.utmSources || []).filter((s): s is string => typeof s === "string" && s.length > 0);
+    if (sources.length === 0) continue;
+
+    // Slå opp distinkte front-tilhørigheter blant ad-kampanjer som matcher
+    // disse UTM-kildene. Vi ekskluderer rader uten frontId så de ikke
+    // forstyrrer entydigheten — ingen frontId betyr "default-front" og er
+    // ikke pålitelig nok til å backfille på.
+    const rows = await db.selectDistinct({ frontId: adCampaigns.frontId }).from(adCampaigns)
+      .where(and(
+        inArray(adCampaigns.utmSource, sources),
+        sql`${adCampaigns.frontId} IS NOT NULL`,
+      ));
+    const candidateFrontIds = rows.map(r => r.frontId).filter((v): v is string => typeof v === "string");
+
+    if (candidateFrontIds.length === 0) {
+      result.noMatch.push({ partnerId: partner.id, partnerName: partner.name, utmSources: sources });
+      continue;
+    }
+    if (candidateFrontIds.length > 1) {
+      result.ambiguous.push({ partnerId: partner.id, partnerName: partner.name, utmSources: sources, candidateFrontIds });
+      console.warn(
+        `[Partner] frontId-backfill: partner "${partner.name}" (${partner.id}) treffer flere fronts ` +
+        `(${candidateFrontIds.join(", ")}) via UTM-kilder ${sources.join(", ")} — manuelt-overstyr kreves.`
+      );
+      continue;
+    }
+
+    const [unique] = candidateFrontIds;
+    // Dobbeltsjekk at fronten faktisk eksisterer før vi skriver — beskytter
+    // mot dangling FK om en front nylig ble slettet.
+    const [front] = await db.select({ id: fronts.id }).from(fronts).where(eq(fronts.id, unique)).limit(1);
+    if (!front) {
+      result.noMatch.push({ partnerId: partner.id, partnerName: partner.name, utmSources: sources });
+      continue;
+    }
+
+    // `WHERE front_id IS NULL` gjør at samtidige kjøringer ikke kan
+    // overstyre en verdi admin nettopp har satt manuelt.
+    const updated = await db.update(partners)
+      .set({ frontId: unique })
+      .where(and(eq(partners.id, partner.id), sql`${partners.frontId} IS NULL`))
+      .returning({ id: partners.id });
+    if (updated.length > 0) result.updated += 1;
+  }
+
+  if (result.updated > 0 || result.ambiguous.length > 0) {
+    console.log(
+      `[Partner] frontId-backfill ferdig: skannet=${result.scanned} ` +
+      `oppdatert=${result.updated} tvetydig=${result.ambiguous.length} ingen-treff=${result.noMatch.length}`
+    );
+  }
+  return result;
+}
+
+let frontIdBackfillStarted = false;
+function startPartnerFrontIdBackfillOnce(): void {
+  if (frontIdBackfillStarted) return;
+  frontIdBackfillStarted = true;
+  // Forsink litt så kolonne-sikringen og evt. drizzle-push rekker først.
+  setTimeout(() => {
+    runPartnerFrontIdBackfill().catch(err => {
+      console.warn("[Partner] frontId-backfill feilet (kjører videre):", err);
+      frontIdBackfillStarted = false; // Tillat retry via admin-endepunktet.
+    });
+  }, 5000).unref?.();
+}
+
 // Task #711 — Bygger en "riktig" portal-URL for partneren basert på den
 // fronten de tilhører. Brukes kun i `/api/partner/me`-svaret slik at UI
 // kan vise én klar lenke i stedet for å gjette på subdomene-mønster i
@@ -90,6 +196,22 @@ export function registerPartnerRoutes(app: Express) {
   // Sørg for at front_id-kolonnen finnes så snart partner-rutene er
   // registrert. Asynkront — vi blokkerer ikke server-oppstart på det.
   void ensurePartnersFrontIdColumn();
+  // Task #1041 — Backfill `partners.frontId` for eksisterende partnere
+  // ut fra deres UTM-kilder, slik at mismatch-vakten beskytter alle.
+  startPartnerFrontIdBackfillOnce();
+
+  // Task #1041 — Manuell trigger så admin kan kjøre backfillen igjen
+  // etter at nye partnere/kampanjer har kommet til, og se hvem som ikke
+  // kunne avgjøres entydig (krever manuelt overstyr).
+  app.post("/api/admin/partners/backfill-front-id", requireAdmin, async (_req, res) => {
+    try {
+      const result = await runPartnerFrontIdBackfill();
+      res.json(result);
+    } catch (err) {
+      console.error("[Admin] frontId-backfill feilet:", err);
+      res.status(500).json({ error: "Backfill feilet" });
+    }
+  });
 
   app.post("/api/partner/login", loginLimiter, async (req, res) => {
     const { email, password } = req.body;
