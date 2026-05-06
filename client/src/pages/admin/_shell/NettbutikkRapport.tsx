@@ -14,7 +14,8 @@ import {
 } from "./_shell";
 import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, useTopProducts,
-  useCustomers, useCustomerStats, useProductFunnel, formatNok,
+  useCustomers, useCustomerStats, useProductFunnel,
+  useProductScrollEngagement, formatNok,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
@@ -208,6 +209,10 @@ export default function NettbutikkRapport() {
   // periode. Bygges på storefront `view_item`/`add_to_cart`-events
   // pluss faktiske kjøp fra order_items.
   const funnelQ = useProductFunnel(periodDef.days);
+  // Task #1411 — Scroll-engasjement per produkt. Bruker samme periode-
+  // velger som resten av rapporten slik at innholds-teamet kan
+  // sammenligne scroll-tall mot trafikken i samme tidsvindu.
+  const scrollQ = useProductScrollEngagement({ days: periodDef.days });
 
   const stats = statsQ.data;
   const channels = channelQ.data?.channels ?? [];
@@ -575,6 +580,125 @@ export default function NettbutikkRapport() {
               Visninger og handlekurv-events kommer fra storefront-tracking
               (<code>view_item</code>, <code>add_to_cart</code>). Kjøp aggregeres
               fra ordrelinjer og ekskluderer kansellerte/refunderte ordrer.
+            </p>
+          </>
+        )}
+      </Card>
+
+      {/* Scroll-engasjement per produkt — Task #1411 */}
+      <Card
+        title="Scroll-engasjement per produkt"
+        subtitle={`Andel av produkt-besøk som leste til 50 % og 90 % · ${periodDef.label.toLowerCase()}`}
+      >
+        {scrollQ.isLoading && (
+          <StateNote testId="state-scroll-loading">Henter scroll-engasjement…</StateNote>
+        )}
+        {scrollQ.isError && (
+          <StateNote testId="state-scroll-error" tone="warn">
+            Feil: {(scrollQ.error as Error).message}
+          </StateNote>
+        )}
+        {scrollQ.isSuccess && (scrollQ.data?.rows.length ?? 0) === 0 && (
+          <StateNote testId="state-scroll-empty">
+            Ingen scroll-events registrert ennå i valgt periode. Tallene fylles
+            etter hvert som besøkende ruller forbi 50 % og 90 % av en
+            produkt-side (storefront <code>view_item_scroll</code>).
+          </StateNote>
+        )}
+        {scrollQ.data && scrollQ.data.rows.length > 0 && (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4" data-testid="row-scroll-totals">
+              <KpiCard
+                accent={accent}
+                label="Totale visninger"
+                value={scrollQ.data.totalViews.toLocaleString("nb-NO")}
+                sub="Sum view_item"
+                testId="kpi-scroll-views"
+              />
+              <KpiCard
+                accent={accent}
+                label="Nådde 50 %"
+                value={scrollQ.data.totalScroll50.toLocaleString("nb-NO")}
+                sub={
+                  scrollQ.data.totalViews > 0
+                    ? `${((scrollQ.data.totalScroll50 / scrollQ.data.totalViews) * 100).toFixed(1)} % av visninger`
+                    : "—"
+                }
+                testId="kpi-scroll-50"
+              />
+              <KpiCard
+                accent={accent}
+                label="Nådde 90 %"
+                value={scrollQ.data.totalScroll90.toLocaleString("nb-NO")}
+                sub={
+                  scrollQ.data.totalViews > 0
+                    ? `${((scrollQ.data.totalScroll90 / scrollQ.data.totalViews) * 100).toFixed(1)} % av visninger`
+                    : "—"
+                }
+                testId="kpi-scroll-90"
+              />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2">Produkt</th>
+                    <th className="text-right">Visninger</th>
+                    <th className="text-right">50 %</th>
+                    <th className="text-right">90 %</th>
+                    <th className="text-right">Andel 50 %</th>
+                    <th className="text-right">Andel 90 %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scrollQ.data.rows.map((r) => {
+                    const fmtPct = (n: number | null) =>
+                      n == null ? "—" : `${(n * 100).toFixed(1)} %`;
+                    // Tidlig "bounce" — under 30 % nådde 50 % av siden.
+                    // Hjelper innholds-teamet identifisere produkter som
+                    // bør forbedres over folden.
+                    const bouncing =
+                      r.scroll50Rate != null && r.views >= 20 && r.scroll50Rate < 0.3;
+                    return (
+                      <tr
+                        key={r.productSlug}
+                        className="border-b border-slate-50 last:border-0"
+                        data-testid={`row-product-scroll-${r.productSlug}`}
+                      >
+                        <td className="py-2.5">
+                          <div className="font-medium text-slate-800 flex items-center gap-2" data-testid={`text-scroll-name-${r.productSlug}`}>
+                            {r.productName}
+                            {bouncing && (
+                              <StatusPill tone="warn">Bouncer tidlig</StatusPill>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono">{r.productSlug}</div>
+                        </td>
+                        <td className="text-right tabular-nums" data-testid={`text-scroll-views-${r.productSlug}`}>
+                          {r.views.toLocaleString("nb-NO")}
+                        </td>
+                        <td className="text-right tabular-nums" data-testid={`text-scroll-50-${r.productSlug}`}>
+                          {r.scroll50.toLocaleString("nb-NO")}
+                        </td>
+                        <td className="text-right tabular-nums" data-testid={`text-scroll-90-${r.productSlug}`}>
+                          {r.scroll90.toLocaleString("nb-NO")}
+                        </td>
+                        <td className="text-right tabular-nums text-slate-600" data-testid={`text-scroll-50-rate-${r.productSlug}`}>
+                          {fmtPct(r.scroll50Rate)}
+                        </td>
+                        <td className="text-right tabular-nums text-slate-700 font-semibold" data-testid={`text-scroll-90-rate-${r.productSlug}`}>
+                          {fmtPct(r.scroll90Rate)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-3">
+              Scroll-events kommer fra storefront (<code>view_item_scroll</code>) og
+              fyres maksimalt én gang per terskel per produkt-besøk.
+              Tallene oppdateres automatisk hvert minutt.
             </p>
           </>
         )}

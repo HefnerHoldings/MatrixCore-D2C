@@ -471,6 +471,46 @@ export function useProductFunnel(days = 30) {
   });
 }
 
+// Task #1411 — Scroll-engasjement per produkt. Viser hvor stor andel av
+// produkt-besøkene som leste til 50 % og 90 % av siden, slik at
+// innholds-teamet kan finne produkt-sider som "bouncer" tidlig.
+export interface ProductScrollRow {
+  productSlug: string;
+  productName: string;
+  views: number;
+  scroll50: number;
+  scroll90: number;
+  scroll50Rate: number | null;
+  scroll90Rate: number | null;
+}
+
+export interface ProductScrollResponse {
+  days: number;
+  totalViews: number;
+  totalScroll50: number;
+  totalScroll90: number;
+  rows: ProductScrollRow[];
+}
+
+export function useProductScrollEngagement(opts: {
+  days?: number;
+  from?: string;
+  to?: string;
+} = {}) {
+  const params = new URLSearchParams();
+  if (opts.from) params.set("from", opts.from);
+  if (opts.to) params.set("to", opts.to);
+  if (!opts.from && !opts.to) params.set("days", String(opts.days ?? 30));
+  const url = `/api/analytics/product-scroll-engagement?${params.toString()}`;
+  return useQuery<ProductScrollResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ProductScrollResponse>(url),
+    // Tallene oppdateres når nye events kommer inn — refetch periodisk
+    // så panelet føles "live" uten manuell refresh.
+    refetchInterval: 60_000,
+  });
+}
+
 export interface InventoryAlert {
   productId: string;
   productName: string;

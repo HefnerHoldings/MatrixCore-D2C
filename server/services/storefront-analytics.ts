@@ -148,3 +148,113 @@ export async function getProductFunnel(days: number): Promise<ProductFunnelRepor
     rows: out,
   };
 }
+
+// Task #1411 — Scroll-engasjement per produkt. Aggregerer
+// `view_item_scroll_50` / `view_item_scroll_90` mot `view_item` fra
+// `storefront_product_events` slik at innholds-teamet kan se hvor
+// stor andel av produkt-besøkene som leste til 50 % og 90 %.
+export interface ProductScrollRow {
+  productSlug: string;
+  productName: string;
+  views: number;
+  scroll50: number;
+  scroll90: number;
+  /** Andel av views som nådde 50 %. `null` når views = 0. */
+  scroll50Rate: number | null;
+  /** Andel av views som nådde 90 %. `null` når views = 0. */
+  scroll90Rate: number | null;
+}
+
+export interface ProductScrollReport {
+  days: number;
+  totalViews: number;
+  totalScroll50: number;
+  totalScroll90: number;
+  rows: ProductScrollRow[];
+}
+
+export async function getProductScrollEngagement(
+  days: number,
+  opts?: { from?: Date; to?: Date },
+): Promise<ProductScrollReport> {
+  // Eksplisitt fra/til vinner over `days` slik at admin kan filtrere
+  // på dato-intervall (Done #2). Faller tilbake til `days` når UI ikke
+  // sender datoer (initial load, eldre lenker).
+  const endDate = opts?.to ?? new Date();
+  const startDate = opts?.from ?? (() => {
+    const d = new Date(endDate);
+    d.setDate(d.getDate() - days);
+    return d;
+  })();
+
+  await ensureStorefrontProductEventsTable();
+
+  const rows = await db.execute(sql`
+    WITH ev AS (
+      SELECT
+        ${storefrontProductEvents.productSlug} AS slug,
+        SUM(CASE WHEN ${storefrontProductEvents.eventName} = 'view_item'             THEN 1 ELSE 0 END)::int AS views,
+        SUM(CASE WHEN ${storefrontProductEvents.eventName} = 'view_item_scroll_50'   THEN 1 ELSE 0 END)::int AS scroll_50,
+        SUM(CASE WHEN ${storefrontProductEvents.eventName} = 'view_item_scroll_90'   THEN 1 ELSE 0 END)::int AS scroll_90
+      FROM ${storefrontProductEvents}
+      WHERE ${storefrontProductEvents.createdAt} >= ${startDate}
+        AND ${storefrontProductEvents.createdAt} <  ${endDate}
+        AND ${storefrontProductEvents.productSlug} IS NOT NULL
+        AND ${storefrontProductEvents.eventName} IN (
+          'view_item', 'view_item_scroll_50', 'view_item_scroll_90'
+        )
+      GROUP BY ${storefrontProductEvents.productSlug}
+    )
+    SELECT
+      ev.slug                AS product_slug,
+      ev.views               AS views,
+      ev.scroll_50           AS scroll_50,
+      ev.scroll_90           AS scroll_90,
+      ${productsTable.name}  AS product_name
+    FROM ev
+    LEFT JOIN ${productsTable} ON ${productsTable.slug} = ev.slug
+    WHERE ev.views > 0 OR ev.scroll_50 > 0 OR ev.scroll_90 > 0
+    ORDER BY ev.views DESC, ev.scroll_90 DESC
+  `);
+
+  type Row = {
+    product_slug: string;
+    views: number | string;
+    scroll_50: number | string;
+    scroll_90: number | string;
+    product_name: string | null;
+  };
+
+  const out: ProductScrollRow[] = (rows.rows as Row[]).map((r) => {
+    const views = Number(r.views) || 0;
+    const scroll50 = Number(r.scroll_50) || 0;
+    const scroll90 = Number(r.scroll_90) || 0;
+    return {
+      productSlug: r.product_slug,
+      productName: r.product_name ?? r.product_slug,
+      views,
+      scroll50,
+      scroll90,
+      scroll50Rate: views > 0 ? scroll50 / views : null,
+      scroll90Rate: views > 0 ? scroll90 / views : null,
+    };
+  });
+
+  const totals = out.reduce(
+    (acc, r) => {
+      acc.views += r.views;
+      acc.scroll50 += r.scroll50;
+      acc.scroll90 += r.scroll90;
+      return acc;
+    },
+    { views: 0, scroll50: 0, scroll90: 0 },
+  );
+
+  return {
+    days,
+    totalViews: totals.views,
+    totalScroll50: totals.scroll50,
+    totalScroll90: totals.scroll90,
+    rows: out,
+  };
+}

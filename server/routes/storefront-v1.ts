@@ -124,7 +124,6 @@ import {
 import {
   storefrontProductEvents,
   STOREFRONT_PRODUCT_EVENT_NAMES,
-  type StorefrontProductEventName,
 } from "@shared/schema";
 import { ensureStorefrontProductEventsTable } from "../services/storefront-product-events-ensure";
 import {
@@ -2318,6 +2317,20 @@ export function registerStorefrontV1Routes(app: Express): void {
         try {
           const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
           const rawSlug = typeof payload.productSlug === "string" ? payload.productSlug.trim() : "";
+          // Task #1411 — `view_item_scroll` har en `threshold`-payload
+          // (50 eller 90). Vi serialiserer den inn i event_name som
+          // `view_item_scroll_50` / `view_item_scroll_90` slik at
+          // aggregat-spørringen kan telle terskler uten å lese JSON.
+          // Andre threshold-verdier (eller manglende threshold) regnes
+          // som ugyldige og ignoreres for ikke å forsøple datasettet.
+          let storedEventName: string = eventName;
+          if (eventName === "view_item_scroll") {
+            const threshold = typeof payload.threshold === "number" ? payload.threshold : null;
+            if (threshold !== 50 && threshold !== 90) {
+              return res.status(204).end();
+            }
+            storedEventName = `view_item_scroll_${threshold}`;
+          }
           if (rawSlug) {
             const productId = typeof payload.productId === "string" && payload.productId.length > 0
               ? payload.productId
@@ -2331,7 +2344,11 @@ export function registerStorefrontV1Routes(app: Express): void {
             await ensureStorefrontProductEventsTable();
             await db.insert(storefrontProductEvents).values({
               frontId: frontIdOf(req),
-              eventName: eventName as StorefrontProductEventName,
+              // event_name er en TEXT-kolonne; storedEventName kan være
+              // én av wire-navnene eller den utvidede `view_item_scroll_50`/
+              // `_90`-varianten (Task #1411). Vi caster bredt for å unngå
+              // å lekke persistens-spesifikke navn inn i wire-typen.
+              eventName: storedEventName,
               productSlug: rawSlug,
               productId,
               sessionId: req.sessionID ?? null,

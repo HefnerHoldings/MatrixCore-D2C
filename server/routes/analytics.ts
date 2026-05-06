@@ -198,6 +198,38 @@ export function registerAnalyticsRoutes(app: Express) {
     }
   });
 
+  // Task #1411 — Scroll-engasjement per produkt. Aggregerer
+  // `view_item_scroll_50` / `view_item_scroll_90` mot `view_item` slik
+  // at innholds-teamet kan se hvilke produkt-sider som "bouncer" tidlig.
+  // Støtter både `days` (default 30) og eksplisitt `from`/`to` for
+  // dato-filter i UI.
+  app.get("/api/analytics/product-scroll-engagement", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const fromRaw = typeof req.query.from === "string" ? req.query.from : undefined;
+      const toRaw = typeof req.query.to === "string" ? req.query.to : undefined;
+      const fromDate = fromRaw ? new Date(fromRaw) : undefined;
+      const toDate = toRaw ? new Date(toRaw) : undefined;
+      if (fromDate && Number.isNaN(fromDate.getTime())) {
+        return res.status(400).json({ error: "Ugyldig from-dato" });
+      }
+      if (toDate && Number.isNaN(toDate.getTime())) {
+        return res.status(400).json({ error: "Ugyldig to-dato" });
+      }
+      const { getProductScrollEngagement } = await import("../services/storefront-analytics");
+      const result = await getProductScrollEngagement(days, {
+        from: fromDate,
+        to: toDate,
+      });
+      // Korte cache-perioder; tallene oppdateres når nye events kommer inn.
+      res.setHeader("Cache-Control", "no-store");
+      res.json(result);
+    } catch (error) {
+      console.error("Product scroll engagement error:", error);
+      res.status(500).json({ error: "Kunne ikke hente scroll-engasjement" });
+    }
+  });
+
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
