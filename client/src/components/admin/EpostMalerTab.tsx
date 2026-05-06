@@ -58,6 +58,10 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
   const [editDesign, setEditDesign] = useState<any | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("visual");
   const [testEmail, setTestEmail] = useState("");
+  // Task #993 — Visnings-valuta + locale for preview/test-send slik at admin
+  // ser hvordan `*Formatted`-vars rendres for utenlandske kunder.
+  const [previewCurrency, setPreviewCurrency] = useState<string>("NOK");
+  const [previewLocale, setPreviewLocale] = useState<string>("nb-NO");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [testStatus, setTestStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasChanges, setHasChanges] = useState(false);
@@ -81,12 +85,17 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
   });
 
   const previewQuery = useQuery<{ subject: string; html: string }>({
-    queryKey: ["email-template-preview", selectedType, editSubject, editHtml],
+    queryKey: ["email-template-preview", selectedType, editSubject, editHtml, previewCurrency, previewLocale],
     queryFn: async () => {
       const res = await fetch(`/api/admin/email-templates/${selectedType}/preview`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subject: editSubject, htmlContent: editHtml }),
+        body: JSON.stringify({
+          subject: editSubject,
+          htmlContent: editHtml,
+          displayCurrency: previewCurrency,
+          locale: previewLocale,
+        }),
       });
       if (!res.ok) throw new Error("Failed");
       return res.json();
@@ -233,7 +242,13 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
       const res = await fetch(`/api/admin/email-templates/${selectedType}/test`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: testEmail, subject: editSubject, htmlContent: html }),
+        body: JSON.stringify({
+          email: testEmail,
+          subject: editSubject,
+          htmlContent: html,
+          displayCurrency: previewCurrency,
+          locale: previewLocale,
+        }),
       });
       if (!res.ok) throw new Error("Failed to send test");
       return res.json();
@@ -522,6 +537,36 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                 placeholder="din@epost.no"
                 className="flex-1 max-w-xs px-2.5 py-1 border border-stone-300 bg-white text-stone-800 text-xs focus:outline-none focus:ring-1 focus:ring-stone-400"
               />
+              <span
+                className="text-[11px] text-stone-500 ml-2"
+                title="Visnings-valuta og locale brukes til å bygge {{...Formatted}}-vars dynamisk i preview og test-send."
+              >
+                Valuta:
+              </span>
+              <select
+                data-testid="select-preview-currency"
+                value={previewCurrency}
+                onChange={(e) => setPreviewCurrency(e.target.value)}
+                className="px-2 py-1 border border-stone-300 bg-white text-stone-800 text-xs focus:outline-none focus:ring-1 focus:ring-stone-400"
+              >
+                <option value="NOK">NOK (kr)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="USD">USD ($)</option>
+                <option value="SEK">SEK</option>
+                <option value="DKK">DKK</option>
+              </select>
+              <select
+                data-testid="select-preview-locale"
+                value={previewLocale}
+                onChange={(e) => setPreviewLocale(e.target.value)}
+                className="px-2 py-1 border border-stone-300 bg-white text-stone-800 text-xs focus:outline-none focus:ring-1 focus:ring-stone-400"
+              >
+                <option value="nb-NO">nb-NO</option>
+                <option value="nn-NO">nn-NO</option>
+                <option value="sv-SE">sv-SE</option>
+                <option value="da-DK">da-DK</option>
+                <option value="en-GB">en-GB</option>
+              </select>
               <button
                 data-testid="btn-send-test"
                 onClick={() => sendTestMutation.mutate()}
