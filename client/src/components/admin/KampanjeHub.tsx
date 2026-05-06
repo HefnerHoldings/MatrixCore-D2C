@@ -5,7 +5,7 @@ import {
   ArrowLeft, Pause, Play, Edit3, Copy, Trash2, Download, Link as LinkIcon,
   Megaphone, FileText, FlaskConical, UsersRound, LineChart, Target,
   ExternalLink, Plus, X, BarChart3, DollarSign, MousePointerClick, Eye,
-  ShoppingCart, TrendingUp, Sparkles, AlertCircle, Send,
+  ShoppingCart, TrendingUp, Sparkles, AlertCircle, Send, History,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -332,6 +332,13 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
             </div>
           </div>
 
+          {/* Task #734 — Front-historikk: hvem byttet front, når og fra → til.
+              Henter audit-rader fra hub-endepunktet (ingen ekstra rundtur). */}
+          <FrontHistoryPanel
+            history={data.frontHistory || []}
+            fronts={frontsList}
+          />
+
           <div className="bg-white border border-stone-200 p-4">
             <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3 flex items-center gap-1.5">
               <Sparkles size={12} className="text-[#D4AF37]" /> Hurtigvurdering
@@ -393,6 +400,91 @@ function Kpi({ icon, label, value, sub, testId }: { icon: React.ReactNode; label
       </div>
       <div className="text-base font-semibold text-stone-900 mt-1">{value}</div>
       {sub && <div className="text-[10px] text-stone-500 mt-0.5">{sub}</div>}
+    </div>
+  );
+}
+
+interface FrontHistoryEntry {
+  id: string;
+  createdAt: string | null;
+  adminUser: string;
+  adminUserName: string | null;
+  fromFrontId: string | null;
+  fromFrontName: string | null;
+  toFrontId: string | null;
+  toFrontName: string | null;
+}
+
+function FrontHistoryPanel({
+  history,
+  fronts,
+}: {
+  history: FrontHistoryEntry[];
+  fronts?: Array<{ id: string; name: string }>;
+}) {
+  const frontById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of fronts ?? []) m.set(f.id, f.name);
+    return m;
+  }, [fronts]);
+
+  const resolveName = (id: string | null, fallback: string | null) => {
+    if (!id) return "Ingen / default";
+    return fallback || frontById.get(id) || id.slice(0, 8);
+  };
+
+  const formatWhen = (iso: string | null) => {
+    if (!iso) return "—";
+    try {
+      const d = new Date(iso);
+      return d.toLocaleString("nb-NO", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  return (
+    <div className="bg-white border border-stone-200 p-4" data-testid="panel-front-history">
+      <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3 flex items-center gap-1.5">
+        <History size={12} className="text-stone-500" /> Front-historikk
+      </h3>
+      {history.length === 0 ? (
+        <p className="text-[11px] text-stone-500" data-testid="text-front-history-empty">
+          Ingen front-bytter registrert ennå.
+        </p>
+      ) : (
+        <ul className="space-y-2.5">
+          {history.map((h) => {
+            const fromName = resolveName(h.fromFrontId, h.fromFrontName);
+            const toName = resolveName(h.toFrontId, h.toFrontName);
+            const who = h.adminUserName || h.adminUser || "ukjent";
+            return (
+              <li
+                key={h.id}
+                className="text-[11px] text-stone-600 border-l-2 border-stone-200 pl-2"
+                data-testid={`row-front-history-${h.id}`}
+              >
+                <div className="text-stone-800">
+                  <span className="font-medium" data-testid={`text-front-history-from-${h.id}`}>{fromName}</span>
+                  <span className="text-stone-400 mx-1">→</span>
+                  <span className="font-medium" data-testid={`text-front-history-to-${h.id}`}>{toName}</span>
+                </div>
+                <div className="text-stone-500 mt-0.5">
+                  <span data-testid={`text-front-history-user-${h.id}`}>{who}</span>
+                  <span className="mx-1">·</span>
+                  <span data-testid={`text-front-history-when-${h.id}`}>{formatWhen(h.createdAt)}</span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }
