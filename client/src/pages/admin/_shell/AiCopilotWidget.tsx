@@ -57,6 +57,10 @@ interface PreviewResult {
   warning?: string;
 }
 
+interface BatchPreviewResponse {
+  previews: Record<string, PreviewResult | { error: string }>;
+}
+
 export function AiCopilotWidget() {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -73,6 +77,21 @@ export function AiCopilotWidget() {
   const q = useQuery<SuggestionsResponse>({
     queryKey: ["/api/admin/ai-copilot/suggestions"],
     queryFn: () => fetchJson<SuggestionsResponse>("/api/admin/ai-copilot/suggestions?limit=5"),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const suggestionIds = (q.data?.suggestions ?? []).map((s) => s.id);
+  const suggestionIdsKey = suggestionIds.join(",");
+  const previewsQ = useQuery<BatchPreviewResponse>({
+    queryKey: ["/api/admin/ai-copilot/previews", suggestionIdsKey],
+    enabled: suggestionIds.length > 0,
+    queryFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/ai-copilot/previews", {
+        ids: suggestionIds,
+      });
+      return res.json() as Promise<BatchPreviewResponse>;
+    },
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -113,6 +132,7 @@ export function AiCopilotWidget() {
       setPreview(null);
       setPreviewError(null);
       qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/suggestions"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/previews"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/audit-logs"] });
     },
     onError: (err: unknown) => {
@@ -130,6 +150,7 @@ export function AiCopilotWidget() {
     onSuccess: () => {
       toast({ title: "Forslag avvist" });
       qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/suggestions"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/previews"] });
     },
     onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
@@ -410,8 +431,57 @@ export function AiCopilotWidget() {
                 >
                   {s.consequenceText}
                 </div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mt-1">
-                  {s.type}
+                <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mt-1 flex items-center gap-2">
+                  <span>{s.type}</span>
+                  {(() => {
+                    const p = previewsQ.data?.previews?.[s.id];
+                    if (previewsQ.isLoading || (previewsQ.isFetching && !p && !previewsQ.isError)) {
+                      return (
+                        <span
+                          className="text-slate-400 normal-case tracking-normal font-sans"
+                          data-testid={`text-preview-rowcount-loading-${s.id}`}
+                        >
+                          beregner antall …
+                        </span>
+                      );
+                    }
+                    if (!p) {
+                      return (
+                        <span
+                          className="text-rose-600 normal-case tracking-normal font-sans"
+                          data-testid={`text-preview-rowcount-error-${s.id}`}
+                        >
+                          kunne ikke beregne antall
+                        </span>
+                      );
+                    }
+                    if ("error" in p) {
+                      return (
+                        <span
+                          className="text-rose-600 normal-case tracking-normal font-sans"
+                          data-testid={`text-preview-rowcount-error-${s.id}`}
+                        >
+                          kunne ikke beregne antall
+                        </span>
+                      );
+                    }
+                    const isZero = p.count === 0;
+                    return (
+                      <span
+                        className={`normal-case tracking-normal font-sans px-1.5 py-0.5 rounded ${
+                          isZero
+                            ? "bg-amber-100 text-amber-900 border border-amber-300"
+                            : "bg-violet-50 text-violet-800"
+                        }`}
+                        data-testid={`text-preview-rowcount-${s.id}`}
+                        title={isZero ? "Vil ikke påvirke noen rader" : undefined}
+                      >
+                        {isZero
+                          ? "0 rader — ingen effekt"
+                          : `${p.count} ${p.count === 1 ? "rad" : "rader"}`}
+                      </span>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
