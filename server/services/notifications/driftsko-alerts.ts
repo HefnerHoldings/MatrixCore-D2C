@@ -869,6 +869,105 @@ const MIN_INTERVAL_MS = 60 * 1000;
 // piggy-backet på den per-minutt throttlen.
 let lastConsentDuplicateScanAt = 0;
 const CONSENT_DUPLICATE_INTERVAL_MS = 60 * 60 * 1000;
+export const CONSENT_DUPLICATE_INTERVAL_MS_EXPORT = CONSENT_DUPLICATE_INTERVAL_MS;
+
+// Task #890 — Persistert status om vakten, slik at Driftsko-konsollen kan
+// vise "sist kjørt"-tidspunkt og current-count uten å grave i loggene.
+// Modul-globalen `lastConsentDuplicateScanAt` resettes ved restart, så vi
+// speiler den i system_settings for å gi operatøren en sann tilstand.
+export interface ConsentDuplicateGuardStatus {
+  lastRunAt: string | null;
+  totalGroups: number;
+  totalExtraRows: number;
+  sampledGroups: number;
+  triggered: boolean;
+  forced: boolean;
+  intervalMs: number;
+  nextDueAt: string | null;
+}
+
+const consentGuardStatusSchema = z.object({
+  lastRunAt: z.string().nullable().default(null),
+  totalGroups: z.number().int().nonnegative().default(0),
+  totalExtraRows: z.number().int().nonnegative().default(0),
+  sampledGroups: z.number().int().nonnegative().default(0),
+  triggered: z.boolean().default(false),
+  forced: z.boolean().default(false),
+});
+
+async function persistConsentGuardStatus(snapshot: {
+  lastRunAt: Date;
+  totalGroups: number;
+  totalExtraRows: number;
+  sampledGroups: number;
+  triggered: boolean;
+  forced: boolean;
+}): Promise<void> {
+  try {
+    await storage.setSystemSetting(SYSTEM_SETTING_KEYS.CONSENT_DUPLICATE_GUARD_STATUS, {
+      lastRunAt: snapshot.lastRunAt.toISOString(),
+      totalGroups: snapshot.totalGroups,
+      totalExtraRows: snapshot.totalExtraRows,
+      sampledGroups: snapshot.sampledGroups,
+      triggered: snapshot.triggered,
+      forced: snapshot.forced,
+    });
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "Klarte ikke persistere consent-vakt-status", {
+      error: String(err),
+    });
+  }
+}
+
+export async function getConsentDuplicateGuardStatus(): Promise<ConsentDuplicateGuardStatus> {
+  let lastRunAt: string | null = null;
+  let totalGroups = 0;
+  let totalExtraRows = 0;
+  let sampledGroups = 0;
+  let triggered = false;
+  let forced = false;
+  try {
+    const raw = await storage.getSystemSetting<unknown>(SYSTEM_SETTING_KEYS.CONSENT_DUPLICATE_GUARD_STATUS);
+    if (raw != null) {
+      const parsed = consentGuardStatusSchema.safeParse(raw);
+      if (parsed.success) {
+        lastRunAt = parsed.data.lastRunAt;
+        totalGroups = parsed.data.totalGroups;
+        totalExtraRows = parsed.data.totalExtraRows;
+        sampledGroups = parsed.data.sampledGroups;
+        triggered = parsed.data.triggered;
+        forced = parsed.data.forced;
+      }
+    }
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "Klarte ikke lese consent-vakt-status", { error: String(err) });
+  }
+
+  // Foretrekk modul-globalens timestamp hvis den er nyere — den oppdateres
+  // synkront når skannen kjører, mens system_setting-skrivingen kan ligge
+  // bak hvis den feilet midlertidig.
+  if (lastConsentDuplicateScanAt > 0) {
+    const inMemoryIso = new Date(lastConsentDuplicateScanAt).toISOString();
+    if (!lastRunAt || new Date(inMemoryIso).getTime() > new Date(lastRunAt).getTime()) {
+      lastRunAt = inMemoryIso;
+    }
+  }
+
+  const nextDueAt = lastRunAt
+    ? new Date(new Date(lastRunAt).getTime() + CONSENT_DUPLICATE_INTERVAL_MS).toISOString()
+    : null;
+
+  return {
+    lastRunAt,
+    totalGroups,
+    totalExtraRows,
+    sampledGroups,
+    triggered,
+    forced,
+    intervalMs: CONSENT_DUPLICATE_INTERVAL_MS,
+    nextDueAt,
+  };
+}
 
 export async function processDriftskoAlerts(options: { force?: boolean } = {}): Promise<{
   scanned: number;
@@ -927,6 +1026,17 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
         ...consentMeta,
       },
     );
+    // Task #890 — persistér status så Driftsko-konsollen kan vise siste
+    // kjøring + current-count uten å lese loggene. Vi lagrer alltid (også
+    // ved 0 funn) slik at "sist grønn"-tidspunktet er ferskt.
+    await persistConsentGuardStatus({
+      lastRunAt: new Date(now),
+      totalGroups: Number(consentMeta.totalGroups ?? 0),
+      totalExtraRows: Number(consentMeta.totalExtraRows ?? 0),
+      sampledGroups: Number(consentMeta.sampledGroups ?? 0),
+      triggered: consentCandidates.length > 0,
+      forced: Boolean(options.force),
+    });
     candidates.push(...consentCandidates);
   }
 

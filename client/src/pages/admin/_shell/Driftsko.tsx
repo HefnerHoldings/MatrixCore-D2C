@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   BarChart3,
@@ -16,6 +17,7 @@ import {
   Plug,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   X,
@@ -52,6 +54,7 @@ import {
   useSourceHealthSummary,
   useWooSyncStatus,
   adminModulesApi,
+  fetchJson,
   type RenderJobRow,
   type RenderJobStatus,
   type ScheduleRunHistoryRow,
@@ -828,6 +831,13 @@ export default function Driftsko() {
           </div>
         </div>
 
+        {/* Task #890 — Status-widget for consent-duplikat-vakten (Task #593).
+            Vakten kjører bare én gang i timen, så uten en synlig status må
+            operatøren grave i loggene for å bekrefte at sjekken lever.
+            Widgeten viser sist-kjørt + current-count og lar drift kjøre
+            skannen manuelt hvis de vil bekrefte status nå. */}
+        <ConsentDuplicateGuardWidget />
+
         {/* TABS */}
         <div className="flex items-end justify-between border-b border-stone-200">
           <div className="flex">
@@ -1355,6 +1365,134 @@ function ScheduleRunHistorySection({
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+// Task #890 — Status-widget for consent-duplikat-vakten (Task #593).
+// Vakten kjører i bakgrunnen hver time fra `processDriftskoAlerts` og
+// dispatcher varsel hvis to is_current=true-rader finnes for samme
+// identitet. Status (sist kjørt + current-count) er persistert via
+// `system_settings.consent_duplicate_guard_status` og hentes herfra
+// slik at operatøren ser at vakten lever uten å lese loggene.
+interface ConsentDuplicateGuardStatusDto {
+  lastRunAt: string | null;
+  totalGroups: number;
+  totalExtraRows: number;
+  sampledGroups: number;
+  triggered: boolean;
+  forced: boolean;
+  intervalMs: number;
+  nextDueAt: string | null;
+}
+
+function ConsentDuplicateGuardWidget() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const QUERY_KEY = ["/api/admin/driftsko-alerts/consent-duplicate-status"] as const;
+  const statusQ = useQuery<{ status: ConsentDuplicateGuardStatusDto }>({
+    queryKey: QUERY_KEY,
+    queryFn: () =>
+      fetchJson<{ status: ConsentDuplicateGuardStatusDto }>(
+        "/api/admin/driftsko-alerts/consent-duplicate-status",
+      ),
+    // Vakten kjører max én gang i timen, så det er ikke nødvendig med
+    // aggressiv polling. 5 min holder for å fange opp en ny kjøring.
+    refetchInterval: 5 * 60_000,
+  });
+  const runMut = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/admin/driftsko-alerts/run", {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QUERY_KEY });
+      toast({ title: "Skann startet", description: "Consent-duplikat-vakten kjørte nå." });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Klarte ikke kjøre skann",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  const status = statusQ.data?.status;
+  const lastRunLabel = status?.lastRunAt ? formatRelative(status.lastRunAt) : "aldri kjørt";
+  const totalGroups = status?.totalGroups ?? 0;
+  const totalExtraRows = status?.totalExtraRows ?? 0;
+  const isHealthy = !!status?.lastRunAt && totalGroups === 0;
+  const isUnknown = !status?.lastRunAt;
+  const dotCls = isUnknown
+    ? "bg-stone-400"
+    : isHealthy
+      ? "bg-green-500"
+      : "bg-red-500";
+  const stateLabel = isUnknown ? "Ukjent" : isHealthy ? "Grønn" : "Brudd oppdaget";
+  const stateCls = isUnknown
+    ? "text-stone-600"
+    : isHealthy
+      ? "text-green-700"
+      : "text-red-700";
+  const nextDueLabel = status?.nextDueAt ? formatRelative(status.nextDueAt) : "—";
+
+  return (
+    <div
+      className="border border-stone-200 bg-white px-3 py-2.5 flex items-center justify-between gap-3"
+      data-testid="widget-consent-duplicate-guard"
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <ShieldCheck className="w-4 h-4 text-stone-500 shrink-0" strokeWidth={1.5} />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <div className="text-[11px] font-semibold text-stone-900">Consent-duplikat-vakt</div>
+            <span className={`inline-flex items-center gap-1 text-[10px] ${stateCls}`} data-testid="status-consent-guard">
+              <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
+              {stateLabel}
+            </span>
+          </div>
+          <div className="text-[10px] text-stone-500 mt-0.5 truncate">
+            Sist kjørt: <span data-testid="text-consent-guard-last-run">{lastRunLabel}</span>
+            <span className="mx-1.5 text-stone-300">·</span>
+            Neste planlagt: {nextDueLabel}
+            <span className="mx-1.5 text-stone-300">·</span>
+            Sjekken kjøres hver time
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-3 shrink-0">
+        <div className="text-right">
+          <div className="text-[9px] uppercase tracking-wider text-stone-500">Grupper m/&gt;1 current</div>
+          <div className="text-sm font-semibold tabular-nums text-stone-900" data-testid="text-consent-guard-groups">
+            {totalGroups}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="text-[9px] uppercase tracking-wider text-stone-500">Ekstra rader</div>
+          <div className="text-sm font-semibold tabular-nums text-stone-900" data-testid="text-consent-guard-extra">
+            {totalExtraRows}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => runMut.mutate()}
+          disabled={runMut.isPending}
+          className="px-2.5 py-1.5 border border-stone-200 hover:bg-stone-50 inline-flex items-center gap-1.5 text-[11px] text-stone-700 disabled:opacity-50"
+          data-testid="button-run-consent-guard"
+        >
+          {runMut.isPending ? (
+            <RefreshCw className="w-3 h-3 animate-spin" />
+          ) : (
+            <Play className="w-3 h-3" />
+          )}
+          {runMut.isPending ? "Kjører…" : "Kjør skann nå"}
+        </button>
+      </div>
     </div>
   );
 }

@@ -47,6 +47,12 @@ export const SYSTEM_SETTING_KEYS = {
   // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,
   // terskler og dedup-vindu). Lagres som JSONB i system_settings.
   DRIFTSKO_ALERTS: "driftsko_alerts",
+  // Task #890 — Persisterer siste kjøring av consent-duplikat-vakten
+  // (Task #593) slik at admin-konsollen kan vise "sist kjørt" og current-
+  // count uten å grave i loggene, og slik at status overlever
+  // prosess-restart (modul-globalen `lastConsentDuplicateScanAt` i
+  // driftsko-alerts.ts gjør det ikke).
+  CONSENT_DUPLICATE_GUARD_STATUS: "consent_duplicate_guard_status",
   // Task #609 — Overstyringer for Kaptein-AI sin system-prompt. Lagres som
   // JSONB med { rolePersona, brandVoice, additionalGuidelines, updatedAt,
   // updatedBy }. `buildSystemPrompt` i server/kaptein-context.ts smelter
