@@ -36,6 +36,8 @@ const FIELD_MAP: Record<string, FieldDef> = {
   max_scroll_depth: { source: "behavior", column: "max_scroll_depth" },
   cta_click_count: { source: "behavior", column: "cta_click_count" },
   visit_count: { source: "behavior", column: "visit_count" },
+  reached_product_scroll_50: { source: "behavior", column: "reached_product_scroll_50" },
+  reached_product_scroll_90: { source: "behavior", column: "reached_product_scroll_90" },
 
   funnel_step: { source: "funnel", column: "step" },
 
@@ -67,7 +69,7 @@ const CUSTOMER_COLUMNS: Record<string, any> = {
   first_utm_source: customers.firstUtmSource,
 };
 
-const ALLOWED_OPERATORS = new Set(["equals", "not_equals", "contains", "greater_than", "less_than", "in_last_days", "is_not_null", "in_list", "not_in_list"]);
+const ALLOWED_OPERATORS = new Set(["equals", "not_equals", "contains", "greater_than", "less_than", "in_last_days", "is_not_null", "in_list", "not_in_list", "is_true", "is_false"]);
 
 interface SegmentQuery {
   conditions: ReturnType<typeof sql>[];
@@ -163,6 +165,8 @@ function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value:
       return sql`${colExpr} >= NOW() - make_interval(days => ${d})`;
     }
     case "is_not_null": return sql`${colExpr} IS NOT NULL AND ${colExpr} != ''`;
+    case "is_true": return sql`${colExpr} IS TRUE`;
+    case "is_false": return sql`${colExpr} IS NOT TRUE`;
     case "in_list": {
       const items = value.split(",").map(s => s.trim()).filter(Boolean);
       if (items.length === 0) return null;
@@ -220,6 +224,8 @@ function parseSegmentRules(rulesInput: any): SegmentQuery {
         max_scroll_depth: sql`tp_agg.max_scroll`,
         cta_click_count: sql`tp_agg.total_cta_clicks`,
         visit_count: sql`tp_agg.visit_cnt`,
+        reached_product_scroll_50: sql`tp_agg.reached_product_scroll_50`,
+        reached_product_scroll_90: sql`tp_agg.reached_product_scroll_90`,
       };
       const col = BEHAVIOR_COLUMNS[fieldDef.column];
       if (!col) continue;
@@ -257,7 +263,10 @@ function buildAdvancedSegmentSQL(parsed: SegmentQuery, selectFields: ReturnType<
       SELECT
         COALESCE(MAX(t.scroll_depth_max), 0) AS max_scroll,
         COALESCE(SUM(t.cta_click_count), 0) AS total_cta_clicks,
-        COUNT(DISTINCT t.session_id) AS visit_cnt
+        COUNT(DISTINCT t.session_id) AS visit_cnt,
+        COALESCE(MAX(CASE WHEN t.page ~* '/produkt/[a-z0-9][a-z0-9-]*' THEN t.scroll_depth_max END), 0) AS product_max_scroll,
+        (COALESCE(MAX(CASE WHEN t.page ~* '/produkt/[a-z0-9][a-z0-9-]*' THEN t.scroll_depth_max END), 0) >= 50) AS reached_product_scroll_50,
+        (COALESCE(MAX(CASE WHEN t.page ~* '/produkt/[a-z0-9][a-z0-9-]*' THEN t.scroll_depth_max END), 0) >= 90) AS reached_product_scroll_90
       FROM touchpoints t
       WHERE t.visitor_id = orders.visitor_id
     ) tp_agg ON true`);
@@ -859,6 +868,45 @@ export function getDefaultSegments() {
           { field: "max_scroll_depth", operator: "greater_than", value: "70" },
           { field: "cta_click_count", operator: "greater_than", value: "0" },
           { field: "visit_count", operator: "greater_than", value: "1" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Engasjerte produktlesere (≥50% scroll)",
+      description: "Besøkende som har scrollet minst 50% ned på en produkt-side — primær zielgruppe for retargeting med utdypende innhold",
+      rules: {
+        conditions: [
+          { field: "reached_product_scroll_50", operator: "is_true", value: "" },
+          { field: "created_at", operator: "in_last_days", value: "30" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Dyptlesende interesserte (≥90% scroll)",
+      description: "Besøkende som leste hele produkt-siden — sterkeste intensjons-signalet uten kjøp; egnet for tidsbegrenset tilbud",
+      rules: {
+        conditions: [
+          { field: "reached_product_scroll_90", operator: "is_true", value: "" },
+          { field: "created_at", operator: "in_last_days", value: "30" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Glansere — ekskluder fra retargeting",
+      description: "Besøkende som ikke nådde 50% scroll på noen produkt-side. Brukes som ekskluderings-publikum så retargeting-budsjett ikke kastes på lite engasjerte profiler",
+      rules: {
+        conditions: [
+          { field: "reached_product_scroll_50", operator: "is_false", value: "" },
+          { field: "created_at", operator: "in_last_days", value: "30" },
         ],
         match: "all",
       },

@@ -529,6 +529,7 @@ function isOrderEditableForAddLine(status: string): boolean {
 async function getOrderRecommendations(
   excludeProductIds: Set<string>,
   limit = 2,
+  visitorId: string | null = null,
 ): Promise<OrderRecommendation[]> {
   try {
     const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
@@ -570,21 +571,73 @@ async function getOrderRecommendations(
       if (existing == null) priceById.set(row.productId, row.priceOre);
     }
 
-    const out: OrderRecommendation[] = [];
-    for (const c of candidates) {
-      if (out.length >= limit) break;
+    let deepCats = new Set<string>();
+    let veryDeepCats = new Set<string>();
+    if (visitorId) {
+      try {
+        const { getDeepReadCategories } = await import(
+          "../services/scroll-engagement-service"
+        );
+        deepCats = (await getDeepReadCategories(visitorId, 50)) as Set<string>;
+        veryDeepCats = (await getDeepReadCategories(visitorId, 90)) as Set<string>;
+      } catch (err) {
+        logger.warn(
+          "StorefrontV1",
+          "Kunne ikke hente scroll-engasjement for anbefalinger",
+          { visitorId, error: String(err) },
+        );
+      }
+    }
+
+    const { categoryForProduct } = await import(
+      "../services/vita-pura-product-categories"
+    );
+
+    type Ranked = {
+      product: { id: string; slug: string; name: string };
+      priceMinor: number;
+      baseRank: number;
+      boost: number;
+      reason: string;
+    };
+    const ranked: Ranked[] = [];
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
       const p = c.productId ? productById.get(c.productId) : undefined;
       if (!p) continue;
       const price = priceById.get(p.id);
       if (price == null || price <= 0) continue;
-      out.push({
-        productId: p.id,
-        productSlug: p.slug,
-        name: p.name,
+      const cat = categoryForProduct(p.slug, null);
+      let boost = 0;
+      let reason = i === 0
+        ? "Ofte kjøpt av andre i samme periode"
+        : "Topp 3 hos kunder som handlet i det siste";
+      if (cat && veryDeepCats.has(cat)) {
+        boost = 2;
+        reason = "Du leste hele en lignende produktside — disse passer godt";
+      } else if (cat && deepCats.has(cat)) {
+        boost = 1;
+        reason = "Basert på en produktside du leste grundig";
+      }
+      ranked.push({
+        product: { id: p.id, slug: p.slug, name: p.name },
         priceMinor: price,
-        reason: out.length === 0
-          ? "Ofte kjøpt av andre i samme periode"
-          : "Topp 3 hos kunder som handlet i det siste",
+        baseRank: i,
+        boost,
+        reason,
+      });
+    }
+    ranked.sort((a, b) => (b.boost - a.boost) || (a.baseRank - b.baseRank));
+
+    const out: OrderRecommendation[] = [];
+    for (const r of ranked) {
+      if (out.length >= limit) break;
+      out.push({
+        productId: r.product.id,
+        productSlug: r.product.slug,
+        name: r.product.name,
+        priceMinor: r.priceMinor,
+        reason: r.reason,
       });
     }
     return out;
@@ -607,7 +660,11 @@ async function buildOrderConfirmationPayload(
   for (const it of items) {
     if (it.productId) usedProductIds.add(it.productId);
   }
-  const recommendations = await getOrderRecommendations(usedProductIds);
+  const recommendations = await getOrderRecommendations(
+    usedProductIds,
+    2,
+    (order as { visitorId?: string | null }).visitorId ?? null,
+  );
 
   const referralPart = await (async () => {
     if (!order.customerId) return {};
