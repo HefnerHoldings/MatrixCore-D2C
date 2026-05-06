@@ -400,6 +400,13 @@ type DragGuides = {
   draggedY: number;
   draggedW: number;
   draggedH: number;
+  // Task #698 — Sekundære hjelpelinjer for medlems-noder under område-
+  // drag. Disse inneholder kun rå koordinater (ingen edge-/nabo-meta) og
+  // gjengis med tynnere/dottet stil slik at admin ser hvilke individuelle
+  // medlemmer som kolliderer med naboer uten at det kveler den primære
+  // område-rammen sin signalering.
+  memberVertical?: number[];
+  memberHorizontal?: number[];
 };
 
 const VERTICAL_EDGE_ORDER: VerticalGuideEdge[] = ["V", "M", "H"];
@@ -498,6 +505,48 @@ function computeDragGuides(dragged: SnapRect, others: SnapRect[]): DragGuides {
     draggedY: dragged.y,
     draggedW: dw,
     draggedH: dh,
+  };
+}
+
+// Task #698 — Lette hjelpelinjer for medlems-noder under område-drag.
+// Gir kun deduplikerte x-/y-koordinater der minst én av medlemmene
+// snapper mot kantene/midten til en utenfor-rekt (annet område eller
+// ikke-medlems-node). Vi sporer ikke edge/nabo-metadata her — disse
+// linjene er sekundære og rendres i en tynnere stil. Vi filtrerer også
+// ut x-/y-verdier som allerede vises som primær (område-)hjelpelinje
+// slik at samme linje ikke tegnes to ganger.
+function computeMemberDragGuides(
+  members: SnapRect[],
+  others: SnapRect[],
+  excludeX: Set<number>,
+  excludeY: Set<number>,
+): { vertical: number[]; horizontal: number[] } {
+  const vertSet = new Set<number>();
+  const horzSet = new Set<number>();
+  if (members.length === 0 || others.length === 0) return { vertical: [], horizontal: [] };
+  // Pre-bygger member-id-sett så vi raskt kan utelukke medlemmer fra
+  // others-listen (de skal ikke snappe mot seg selv eller hverandre).
+  const memberIds = new Set(members.map((m) => m.id));
+  const filteredOthers = others.filter((o) => !memberIds.has(o.id));
+  for (const m of members) {
+    const mw = nodeW(m), mh = nodeH(m);
+    const mXs = [m.x, m.x + mw / 2, m.x + mw];
+    const mYs = [m.y, m.y + mh / 2, m.y + mh];
+    for (const o of filteredOthers) {
+      const ow = nodeW(o), oh = nodeH(o);
+      const oXs = [o.x, o.x + ow / 2, o.x + ow];
+      const oYs = [o.y, o.y + oh / 2, o.y + oh];
+      for (const mx of mXs) for (const ox of oXs) {
+        if (Math.abs(mx - ox) <= GUIDE_TOLERANCE) vertSet.add(ox);
+      }
+      for (const my of mYs) for (const oy of oYs) {
+        if (Math.abs(my - oy) <= GUIDE_TOLERANCE) horzSet.add(oy);
+      }
+    }
+  }
+  return {
+    vertical: [...vertSet].filter((x) => !excludeX.has(x)),
+    horizontal: [...horzSet].filter((y) => !excludeY.has(y)),
   };
 }
 
@@ -1413,7 +1462,31 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     if (dragAreaId) {
       const d = areas.find((a) => a.id === dragAreaId);
       if (!d) return null;
-      return computeDragGuides(d, areas);
+      const base = computeDragGuides(d, areas);
+      // Task #698 — Hvis admin drar et område med medlems-noder, vis
+      // også sekundære hjelpelinjer for de individuelle medlemmene mot
+      // naboområder og ikke-medlems-noder. Medlemskap låses ved drag-
+      // start i dragAreaStartRef (samme regel som snap-deltaen), så et
+      // nabo-område som krysses underveis ikke "stjeler" noder her
+      // heller. Vi ekskluderer x/y som allerede vises som primær
+      // område-linje for å unngå dobbel-render.
+      const memberIds = dragAreaStartRef.current?.areaId === dragAreaId
+        ? dragAreaStartRef.current?.memberIds ?? []
+        : [];
+      if (memberIds.length === 0) return base;
+      const memberSet = new Set(memberIds);
+      const members = nodes.filter((n) => memberSet.has(n.id));
+      const otherAreas = areas.filter((a) => a.id !== dragAreaId);
+      const nonMemberNodes = nodes.filter((n) => !memberSet.has(n.id));
+      const excludeX = new Set(base.vertical.map((g) => g.x));
+      const excludeY = new Set(base.horizontal.map((g) => g.y));
+      const member = computeMemberDragGuides(
+        members,
+        [...nonMemberNodes, ...otherAreas],
+        excludeX,
+        excludeY,
+      );
+      return { ...base, memberVertical: member.vertical, memberHorizontal: member.horizontal };
     }
     if (resizeId) {
       // Task #696 — Hvis multi-resize er aktiv, bygg en syntetisk gruppe-
@@ -2851,6 +2924,30 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             {/* hjelpelinjen når brukeren slipper. */}
             {dragGuides && (
               <g data-testid="flow-drag-guides">
+                {/* Task #698 — Sekundære hjelpelinjer for medlems-noder */}
+                {/* under område-drag. Tegnet under primær-linjene slik */}
+                {/* at badgene på område-grensen forblir lesbare. Bruker */}
+                {/* tynnere stiplet (1 px, "2 4") og lavere opacity, og */}
+                {/* en kjøligere lilla-tone for å tydelig skille fra de */}
+                {/* primære cyan/amber område-linjene. */}
+                {dragGuides.memberVertical?.map((x, i) => (
+                  <line
+                    key={`gmv-${i}-${x}`}
+                    x1={x} y1={0} x2={x} y2="100%"
+                    stroke="#a78bfa" strokeWidth={1}
+                    strokeDasharray="2 4" opacity={0.55}
+                    data-testid={`flow-guide-member-v-${x}`}
+                  />
+                ))}
+                {dragGuides.memberHorizontal?.map((y, i) => (
+                  <line
+                    key={`gmh-${i}-${y}`}
+                    x1={0} y1={y} x2="100%" y2={y}
+                    stroke="#a78bfa" strokeWidth={1}
+                    strokeDasharray="2 4" opacity={0.55}
+                    data-testid={`flow-guide-member-h-${y}`}
+                  />
+                ))}
                 {dragGuides.vertical.map((g, i) => {
                   const multi = g.edges.length > 1;
                   const color = multi ? "#f59e0b" : "#06b6d4";
