@@ -58,8 +58,25 @@ export interface LowStockReportResult {
 }
 
 let lastLowStockReportRunDate: string | null = null;
+let osloClockOverride: { osloDate: string; osloHour: number } | null = null;
+
+type SendGenericEmailFn = (params: {
+  to: string;
+  subject: string;
+  html?: string;
+  text?: string;
+  type?: string;
+  relatedEntityType?: string;
+  relatedEntityId?: string;
+  metadata?: Record<string, unknown>;
+  frontId?: string | null;
+}) => Promise<{ ok: boolean; error?: string }>;
+let sendEmailOverride: SendGenericEmailFn | null = null;
 
 function osloDateAndHour(): { osloDate: string; osloHour: number; osloWeekday: number } {
+  if (osloClockOverride) {
+    return { ...osloClockOverride, osloWeekday: 0 };
+  }
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Oslo",
     year: "numeric", month: "2-digit", day: "2-digit",
@@ -453,7 +470,8 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
         lowSkus,
       });
 
-      const { sendGenericEmail } = await import("../email");
+      const sendGenericEmail = sendEmailOverride
+        ?? (await import("../email")).sendGenericEmail;
       let sent = 0;
       let failed = 0;
       for (const rcpt of recipients) {
@@ -546,4 +564,22 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
 /** Test-only: nullstill in-process idempotens-flagget. */
 export function __resetLowStockReportLastRun(): void {
   lastLowStockReportRunDate = null;
+}
+
+/** Test-only: overstyr Oslo-klokka slik at jobben kan trigges utenfor
+ *  06:xx-vinduet i tester. Send `null` for å slå av overstyringen og
+ *  falle tilbake til ekte klokke. */
+export function __setLowStockReportOsloClockOverride(
+  override: { osloDate: string; osloHour: number } | null,
+): void {
+  osloClockOverride = override;
+}
+
+/** Test-only: overstyr `sendGenericEmail`-implementasjonen slik at
+ *  integrasjonstester kan fange e-post-payload uten ekte Resend-kall.
+ *  Send `null` for å nullstille til prod-implementasjonen. */
+export function __setLowStockReportSendEmailOverride(
+  impl: SendGenericEmailFn | null,
+): void {
+  sendEmailOverride = impl;
 }
