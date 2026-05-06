@@ -126,6 +126,7 @@ export class KustomAdapter implements PaymentProvider {
     const reference = `${args.orderId}-${Date.now().toString(36)}`.replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
     const created = await this.kustomFetch("/checkout/v1/sessions", {
       method: "POST",
+      idempotencyKey: `session:${args.orderId}`,
       body: {
         merchant_id: this.merchantId,
         reference,
@@ -215,10 +216,10 @@ export class KustomAdapter implements PaymentProvider {
     }
     const result = await this.kustomFetch(`/checkout/v1/sessions/${encodeURIComponent(sessionRef)}/refunds`, {
       method: "POST",
+      idempotencyKey: `refund:${args.paymentId}:${requested}`,
       body: {
         amount: requested,
         reason: args.reason ?? "requested_by_customer",
-        idempotency_key: `refund:${args.paymentId}:${requested}`,
       },
     }) as { refund_id?: string; amount_refunded?: number; status?: string };
 
@@ -332,15 +333,22 @@ export class KustomAdapter implements PaymentProvider {
     };
   }
 
-  private async kustomFetch(path: string, init: { method?: string; body?: unknown }): Promise<unknown> {
+  private async kustomFetch(
+    path: string,
+    init: { method?: string; body?: unknown; idempotencyKey?: string },
+  ): Promise<unknown> {
     const url = `${this.baseUrl}${path}`;
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.apiKey}`,
+      "Content-Type": "application/json",
+      "Kustom-Merchant-Id": this.merchantId,
+    };
+    if (init.idempotencyKey) {
+      headers["Idempotency-Key"] = init.idempotencyKey;
+    }
     const res = await fetch(url, {
       method: init.method ?? "GET",
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        "Content-Type": "application/json",
-        "Kustom-Merchant-Id": this.merchantId,
-      },
+      headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
     if (!res.ok) {
