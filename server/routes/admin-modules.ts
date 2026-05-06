@@ -741,7 +741,30 @@ export function registerAdminModulesRoutes(app: Express): void {
         db.select().from(automationFlows).where(cond).orderBy(desc(automationFlows.createdAt)).limit(pageSize).offset(offset),
         db.select({ c: sql<number>`count(*)::int` }).from(automationFlows).where(cond),
       ]);
-      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+      // Task #1314 — Berik flow-listen med `currentFailureStreak` slik at
+      // UI-en kan vise samme streak-tall som Orb-varselet uten å åpne
+      // kjørings-loggen. Vi henter de ~20 nyeste runs per flow i parallel
+      // (pageSize er typisk 25, så ≤25 små indekserte queries) og kjører
+      // de gjennom samme `computeFailureStreak`-helper som
+      // automation-runner-en bruker — UI og notifikasjon må alltid være
+      // enige om streak-tellingen.
+      const STREAK_WINDOW = 20;
+      const { computeFailureStreak } = await import("../services/automation/failure-streak");
+      const streakByFlow = new Map<string, number>();
+      await Promise.all(rows.map(async (f) => {
+        const recent = await db
+          .select({ id: automationRuns.id, status: automationRuns.status })
+          .from(automationRuns)
+          .where(and(
+            eq(automationRuns.kind, "automation_flow"),
+            eq(automationRuns.referenceId, f.id),
+          ))
+          .orderBy(desc(automationRuns.startedAt))
+          .limit(STREAK_WINDOW);
+        streakByFlow.set(f.id, computeFailureStreak(recent.map((r) => ({ id: r.id, status: r.status }))));
+      }));
+      const enriched = rows.map((r) => ({ ...r, currentFailureStreak: streakByFlow.get(r.id) ?? 0 }));
+      res.json({ rows: enriched, page, pageSize, total: totalRow[0]?.c ?? 0 });
     } catch (err) { fail(res, "GET automation/flows", err); }
   });
 

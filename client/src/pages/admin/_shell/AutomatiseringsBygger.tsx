@@ -4363,6 +4363,25 @@ export default function AutomatiseringsBygger() {
                         if (!pill) return null;
                         return <span data-testid={`pill-autoflow-last-${i}`}><StatusPill tone={pill.tone}>{pill.label}</StatusPill></span>;
                       })()}
+                      {/* Task #1314 — streak-badge. Tellingen kommer fra serveren
+                          (samme `computeFailureStreak` som Orb-varselet bruker), så
+                          UI og notifikasjon er alltid enige. Klikkbar — åpner flow-
+                          editoren rett på "Kjøringer"-fanen. */}
+                      {f.currentFailureStreak >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditorInitialTab("runs");
+                            setEditorFlow(f);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium rounded-full px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition"
+                          data-testid={`badge-autoflow-streak-${i}`}
+                          title="Åpne kjørings-loggen for å se feilene"
+                        >
+                          <span aria-hidden>⚠</span>
+                          {f.currentFailureStreak} feil på rad
+                        </button>
+                      )}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1" data-testid={`text-autoflow-trigger-${i}`}>
                       Utløser: {f.trigger}{f.description ? ` · ${f.description}` : ""}

@@ -4746,6 +4746,10 @@ export interface AutomationFlowRow {
   id: string; frontId: string | null; name: string; trigger: string; description: string | null;
   isActive: boolean; nodes: unknown[]; edges: unknown[]; settings: Record<string, unknown>;
   lastRunAt: string | null; createdAt: string; updatedAt: string;
+  // Task #1314 — antall påfølgende failed-runs (samme tall som Orb-varselet
+  // bruker). 0 hvis siste run var completed/skipped/running. Gjør at flow-
+  // listen kan vise streak-badge uten å åpne kjørings-loggen.
+  currentFailureStreak: number;
 }
 export interface AutomationRunRow {
   id: string; kind: string; referenceId: string | null; frontId: string | null;
