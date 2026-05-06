@@ -4,6 +4,7 @@ import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNer
 import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
+import type { CampaignPageSection } from "@shared/schema";
 
 const accent = ACCENTS.violet;
 
@@ -310,7 +311,7 @@ export default function LandingsBygger() {
             <MessageMatchSection />
 
 
-            <BlockSegmentEditor block={selectedBlock} />
+            <BlockSegmentEditor block={selectedBlock} pages={all} />
 
           </div>
         </Card>
@@ -354,20 +355,24 @@ const DEFAULT_MATCH_RULES: MatchRule[] = [
   },
 ];
 
-// Task #765 / #1121 / #1119 — Per-segment editor for alle redigerbare blokker.
+// Task #765 / #1121 / #1119 / #1193 — Per-segment editor for alle redigerbare blokker.
 // Tre faner (Standard / Returnerende / Abonnent). Datamodellen
 // (`CampaignPageSection.contentBySegment` + `landingPageBlock.propsBySegment`
 // i storefront-v1) støtter dette for alle blokker; her får UI samme tre
 // faner for hero, tekst, produkt, USP og CTA via en gjenbrukbar
 // <SegmentTabs>-komponent og en kind→fields-tabell.
 //
-// Persistens (#1119): for hero-blokken lagres variantene mot
-// `campaign_landing_blocks.props_by_segment` i Postgres slik at de
-// deles på tvers av nettlesere/økter og leveres ut via storefront
-// `/api/storefront/v1/landing/:slug`. For øvrige blokk-kinds lagres
-// utkast fortsatt i localStorage til server-persistens utvides.
+// Persistens:
+// - Hero-blokken lagres mot `campaign_landing_blocks.props_by_segment` i
+//   Postgres (#1119) via subscription-campaign-API'et og leveres ut via
+//   storefront `/api/storefront/v1/landing/:slug`.
+// - Øvrige blokk-kinds (text/product/usp/cta) lagres mot den valgte
+//   campaign-page sin `sections[].contentBySegment` (#1193) via
+//   `PUT /api/campaign-pages/:id`, slik at variantene følger en
+//   bestemt landingsside og deles på tvers av nettlesere/økter.
+//   Tomme returning/subscriber-varianter skrives som fravær av
+//   overstyring (ikke tom verdi).
 type SegmentKey = "anonymous" | "returning" | "subscriber";
-const SEGMENT_KEYS: readonly SegmentKey[] = ["anonymous", "returning", "subscriber"] as const;
 
 type ServerLandingBlock = {
   kind: string;
@@ -457,11 +462,6 @@ const DEFAULT_ANONYMOUS_BY_BLOCK_ID: Record<string, Record<string, string>> = {
   },
 };
 
-type BlockVariants = Partial<Record<SegmentKey, Record<string, string>>>;
-type AllBlockVariants = Record<string, BlockVariants>;
-
-const SEGMENT_VARIANTS_STORAGE_KEY = "landings:segmentVariants:v2";
-
 function emptyValuesFor(kind: BlockKind): Record<string, string> {
   return Object.fromEntries(FIELDS_BY_KIND[kind].map((f) => [f.key, ""]));
 }
@@ -469,19 +469,6 @@ function emptyValuesFor(kind: BlockKind): Record<string, string> {
 function isVariantEmpty(v: Record<string, string> | undefined): boolean {
   if (!v) return true;
   return Object.values(v).every((x) => !x || !x.trim());
-}
-
-function loadAllVariants(): AllBlockVariants {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(SEGMENT_VARIANTS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed as AllBlockVariants;
-  } catch {
-    return {};
-  }
 }
 
 function readVariantFromUnknown(
@@ -530,40 +517,16 @@ function SegmentTabs({
   );
 }
 
-function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
+function BlockSegmentEditor({ block, pages }: { block: CanvasBlock; pages: CampaignPage[] }) {
   const isHero = block.kind === "hero";
   const fields = FIELDS_BY_KIND[block.kind];
   const empty = useMemo(() => emptyValuesFor(block.kind), [block.kind]);
   const [activeSegment, setActiveSegment] = useState<SegmentKey>("anonymous");
 
-  // localStorage state — brukes for ikke-hero blokker.
-  const [allVariants, setAllVariants] = useState<AllBlockVariants>(() => loadAllVariants());
-  const [localSavedAt, setLocalSavedAt] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (isHero) return;
-    if (typeof window === "undefined") return;
-    try {
-      const toSave: AllBlockVariants = {};
-      for (const [bid, v] of Object.entries(allVariants)) {
-        const out: BlockVariants = {};
-        for (const seg of SEGMENT_KEYS) {
-          const data = v[seg];
-          if (!data) continue;
-          if (seg === "anonymous" || !isVariantEmpty(data)) {
-            out[seg] = data;
-          }
-        }
-        if (Object.keys(out).length > 0) toSave[bid] = out;
-      }
-      window.localStorage.setItem(SEGMENT_VARIANTS_STORAGE_KEY, JSON.stringify(toSave));
-      setLocalSavedAt(Date.now());
-    } catch { /* swallow quota / private-mode errors */ }
-  }, [isHero, allVariants]);
-
-  // Server-state (Task #1119) — kun for hero-blokken.
   const queryClient = useQueryClient();
   const { toast } = useToast();
+
+  // Hero-server-state (Task #1119) — knyttet til subscription-campaigns.
   const [campaignId, setCampaignId] = useState<string>("");
 
   const campaignsQ = useQuery<{ campaigns: SubscriptionCampaignSummary[] }>({
@@ -646,6 +609,98 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
     },
   });
 
+  // Non-hero (Task #1193) — server-state knyttet til en valgt
+  // campaign-page sin `sections[].contentBySegment`.
+  const [pageId, setPageId] = useState<string>("");
+  useEffect(() => {
+    if (isHero) return;
+    if (pageId || pages.length === 0) return;
+    setPageId(pages[0].id);
+  }, [isHero, pageId, pages]);
+
+  const pageQueryKey = useMemo(() => ["admin", "campaign-page", pageId] as const, [pageId]);
+  const pageQ = useQuery<CampaignPage>({
+    queryKey: pageQueryKey,
+    queryFn: () => apiRequest<CampaignPage>(`/api/campaign-pages/${pageId}`),
+    enabled: !isHero && pageId.length > 0,
+  });
+
+  const sectionId = useMemo(() => `block-${block.id}`, [block.id]);
+
+  const [pageVariants, setPageVariants] = useState<Record<SegmentKey, Record<string, string>>>({
+    anonymous: {}, returning: {}, subscriber: {},
+  });
+  const [pageDirty, setPageDirty] = useState(false);
+  const [pageSavedAt, setPageSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (isHero) return;
+    if (!pageQ.data) return;
+    const sec = (pageQ.data.sections ?? []).find((s) => s.id === sectionId);
+    setPageVariants({
+      anonymous: {
+        ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}),
+        ...readVariantFromUnknown(sec?.content ?? null, fields),
+      },
+      returning:  readVariantFromUnknown(sec?.contentBySegment?.returning ?? null, fields),
+      subscriber: readVariantFromUnknown(sec?.contentBySegment?.subscriber ?? null, fields),
+    });
+    setPageDirty(false);
+    setPageSavedAt(null);
+  }, [isHero, pageQ.data, sectionId, fields, block.id]);
+
+  const savePage = useMutation({
+    mutationFn: async () => {
+      if (!pageQ.isSuccess || !pageQ.data) {
+        throw new Error("Kan ikke lagre før siden er hentet.");
+      }
+      const existing: CampaignPageSection[] = pageQ.data.sections ?? [];
+      const idx = existing.findIndex((s) => s.id === sectionId);
+      const overrides: { returning?: Record<string, unknown>; subscriber?: Record<string, unknown> } = {};
+      if (!isVariantEmpty(pageVariants.returning))  overrides.returning  = { ...pageVariants.returning };
+      if (!isVariantEmpty(pageVariants.subscriber)) overrides.subscriber = { ...pageVariants.subscriber };
+      const newSection: CampaignPageSection = {
+        id: sectionId,
+        type: block.kind,
+        order: idx >= 0 ? existing[idx].order : existing.length,
+        content: { ...empty, ...pageVariants.anonymous },
+        ...(Object.keys(overrides).length > 0 ? { contentBySegment: overrides } : {}),
+      };
+      const nextSections: CampaignPageSection[] = idx >= 0
+        ? existing.map((s, i) => (i === idx ? newSection : s))
+        : [...existing, newSection];
+
+      // Optimistisk oppdatering: skriv inn direkte i React Query-cachen
+      // og rull tilbake på feil.
+      const previous = queryClient.getQueryData<CampaignPage>(pageQueryKey);
+      if (previous) {
+        queryClient.setQueryData<CampaignPage>(pageQueryKey, { ...previous, sections: nextSections });
+      }
+      try {
+        return await apiRequest<CampaignPage>(`/api/campaign-pages/${pageId}`, {
+          method: "PUT",
+          body: JSON.stringify({ sections: nextSections }),
+        });
+      } catch (err) {
+        if (previous) queryClient.setQueryData(pageQueryKey, previous);
+        throw err;
+      }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData<CampaignPage>(pageQueryKey, updated);
+      setPageSavedAt(Date.now());
+      setPageDirty(false);
+      toast({ title: `${block.navn}-varianter lagret` });
+    },
+    onError: (err) => {
+      toast({
+        title: `Kunne ikke lagre ${block.navn.toLowerCase()}-varianter`,
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
   // Beregn aktive felt-verdier + fallback-status per segment.
   let segmentValues: Record<string, string>;
   let isFallback: boolean;
@@ -654,17 +709,9 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
     segmentValues = { ...empty, ...v };
     isFallback = activeSegment !== "anonymous" && isVariantEmpty(v);
   } else {
-    const blockState: BlockVariants = allVariants[block.id] ?? {};
-    const anonymousValues: Record<string, string> = {
-      ...empty,
-      ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}),
-      ...(blockState.anonymous ?? {}),
-    };
-    segmentValues =
-      activeSegment === "anonymous"
-        ? anonymousValues
-        : { ...empty, ...(blockState[activeSegment] ?? {}) };
-    isFallback = activeSegment !== "anonymous" && isVariantEmpty(blockState[activeSegment]);
+    const v = pageVariants[activeSegment] ?? {};
+    segmentValues = { ...empty, ...v };
+    isFallback = activeSegment !== "anonymous" && isVariantEmpty(v);
   }
 
   const tab = SEGMENT_TABS.find((t) => t.key === activeSegment)!;
@@ -677,17 +724,11 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
       }));
       setDirty(true);
     } else {
-      setAllVariants((prev) => {
-        const cur: BlockVariants = prev[block.id] ?? {};
-        const segCur =
-          activeSegment === "anonymous"
-            ? { ...empty, ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}), ...(cur.anonymous ?? {}) }
-            : { ...empty, ...(cur[activeSegment] ?? {}) };
-        return {
-          ...prev,
-          [block.id]: { ...cur, [activeSegment]: { ...segCur, [fieldKey]: value } },
-        };
-      });
+      setPageVariants((prev) => ({
+        ...prev,
+        [activeSegment]: { ...prev[activeSegment], [fieldKey]: value },
+      }));
+      setPageDirty(true);
     }
   }
 
@@ -695,20 +736,59 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
   const blocksLoading = isHero && campaignId.length > 0 && blocksQ.isLoading;
   const blocksFailed = isHero && campaignId.length > 0 && blocksQ.isError;
   const blocksReady = isHero && campaignId.length > 0 && blocksQ.isSuccess;
-  // For hero må vi ha lest gjeldende blokk-liste før vi tillater redigering;
-  // ellers kan en PUT etter et mislykket GET overskrive andre blokker.
-  const disableInputs = isHero && !blocksReady;
-  const savedAt = isHero ? serverSavedAt : localSavedAt;
+
+  const noPages = !isHero && pages.length === 0;
+  const pageLoading = !isHero && pageId.length > 0 && pageQ.isLoading;
+  const pageFailed = !isHero && pageId.length > 0 && pageQ.isError;
+  const pageReady = !isHero && pageId.length > 0 && pageQ.isSuccess;
+
+  // Vi må ha lest gjeldende blokk-/seksjons-liste før vi tillater
+  // redigering; ellers kan en PUT etter et mislykket GET overskrive
+  // andre blokker/seksjoner.
+  const disableInputs = isHero ? !blocksReady : !pageReady;
+  const dirtyFlag = isHero ? dirty : pageDirty;
+  const savedAt = isHero ? serverSavedAt : pageSavedAt;
 
   return (
     <div className="border-t border-slate-100 pt-4" data-testid={`section-block-segment-editor-${block.id}`}>
       <div className="flex items-center justify-between mb-2">
         <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
           {block.navn}-blokk · varianter per segment
-          {savedAt !== null && !dirty && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid={`text-block-saved-${block.id}`}>lagret</span>}
-          {dirty && <span className="ml-2 text-amber-600 normal-case tracking-normal" data-testid={`text-block-dirty-${block.id}`}>ulagrede endringer</span>}
+          {savedAt !== null && !dirtyFlag && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid={`text-block-saved-${block.id}`}>lagret</span>}
+          {dirtyFlag && <span className="ml-2 text-amber-600 normal-case tracking-normal" data-testid={`text-block-dirty-${block.id}`}>ulagrede endringer</span>}
         </div>
       </div>
+
+      {!isHero && (
+        <>
+          <label className="block mb-2" data-testid={`field-block-page-${block.id}`}>
+            <span className="text-[11px] text-slate-600 block mb-1">Landingsside</span>
+            <select
+              value={pageId}
+              onChange={(e) => setPageId(e.target.value)}
+              disabled={noPages}
+              className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:opacity-60"
+              data-testid={`select-block-page-${block.id}`}
+            >
+              {noPages && <option>Ingen landingssider ennå</option>}
+              {pages.map((p) => (
+                <option key={p.id} value={p.id} data-testid={`option-block-page-${block.id}-${p.id}`}>
+                  {p.title} · /{p.slug}{p.status !== "published" ? ` (${p.status})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {pageFailed && (
+            <div className="text-[11px] text-rose-600 mb-2" data-testid={`text-block-page-error-${block.id}`}>
+              Kunne ikke hente siden: {String((pageQ.error as Error).message)}
+            </div>
+          )}
+          {pageLoading && (
+            <div className="text-[11px] text-slate-500 mb-2" data-testid={`text-block-page-loading-${block.id}`}>Henter side…</div>
+          )}
+        </>
+      )}
 
       {isHero && (
         <>
@@ -753,7 +833,7 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
 
       {isFallback && (
         <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid={`note-block-fallback-${block.id}`}>
-          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten{isHero ? "" : ". Lagres ikke som overstyring"}.
+          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten. Lagres som fravær av overstyring.
         </div>
       )}
 
@@ -804,7 +884,7 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
         })}
       </div>
 
-      {isHero && (
+      {isHero ? (
         <div className="mt-3 flex justify-end">
           <button
             type="button"
@@ -814,6 +894,18 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
             data-testid="button-hero-save"
           >
             {save.isPending ? "Lagrer…" : "Lagre hero-varianter"}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            onClick={() => savePage.mutate()}
+            disabled={!pageReady || savePage.isPending || !pageDirty || pageFailed}
+            className={`text-[12px] ${accent.bg} text-white rounded px-3 py-1.5 disabled:opacity-50`}
+            data-testid={`button-block-save-${block.id}`}
+          >
+            {savePage.isPending ? "Lagrer…" : `Lagre ${block.navn.toLowerCase()}-varianter`}
           </button>
         </div>
       )}
