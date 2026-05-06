@@ -12,6 +12,17 @@
 // bruke vanlig `fetch` for alt utenfor kontrakten.
 
 import { z } from "zod";
+
+// Task #1054 — sikker richtext-rendering. Re-eksporter Markdown-parser
+// og URL-sanitizer slik at storefronts kan importere alt fra SDK-en.
+export {
+  parseMarkdown,
+  parseInline,
+  sanitizeUrl,
+  type BlockNode as MarkdownBlockNode,
+  type InlineNode as MarkdownInlineNode,
+} from "./markdown";
+
 import {
   STOREFRONT_API_BASE,
   STOREFRONT_ROUTES,
