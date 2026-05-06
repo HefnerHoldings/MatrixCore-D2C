@@ -11,7 +11,7 @@ import { invalidateOrderCaches, invalidateNewsletterCaches } from "./cache";
 const MAX_WOO_RETRIES = 3;
 const WOO_RETRY_DELAY_MS = 5000;
 
-interface BackgroundOrderContext {
+export interface BackgroundOrderContext {
   localOrderId: string;
   orderData: {
     firstName: string;
@@ -261,6 +261,81 @@ function buildSubscriptionInfoText(ctx: BackgroundOrderContext): string {
   return lines.join(" ");
 }
 
+// Task #951 — Eksportert helper som kapsler inn valg av display-valuta /
+// locale / kurs-tabell for ordre-bekreftelses-eposten, slik at wiring-en
+// kan testes uten å boote hele ordre-prosessoren. Best-effort: kaster
+// aldri — ved feil returneres tomme verdier (kun NOK).
+export interface OrderCurrencyLookup {
+  displayCurrency: string | null;
+  displayLocale: string | null;
+}
+export interface ResolvedConfirmationEmailCurrency {
+  displayCurrency: string | null;
+  displayLocale: string | null;
+  currencyRates: import("@shared/lib/money").RatesTable | undefined;
+}
+export async function resolveConfirmationEmailCurrency(
+  localOrderId: string,
+  deps: {
+    getOrder: (id: string) => Promise<OrderCurrencyLookup | null | undefined>;
+    loadRates: () => Promise<import("@shared/lib/money").RatesTable>;
+  },
+): Promise<ResolvedConfirmationEmailCurrency> {
+  let displayCurrency: string | null = null;
+  let displayLocale: string | null = null;
+  let currencyRates: import("@shared/lib/money").RatesTable | undefined;
+  try {
+    const order = await deps.getOrder(localOrderId);
+    displayCurrency = order?.displayCurrency ?? null;
+    displayLocale = order?.displayLocale ?? null;
+    if (displayCurrency && displayCurrency !== "NOK") {
+      currencyRates = await deps.loadRates();
+    }
+  } catch (ccyErr) {
+    logger.error("BackgroundOrder", `Display-currency lookup failed for order ${localOrderId}`, {
+      error: ccyErr instanceof Error ? ccyErr.message : String(ccyErr),
+    });
+  }
+  return { displayCurrency, displayLocale, currencyRates };
+}
+
+// Task #951 — Bygger den eksakte param-objektet som
+// `sendOrderConfirmationEmail` blir kalt med fra
+// `sendConfirmationEmailSafe`. Eksportert utelukkende for at
+// integrasjonstester skal kunne verifisere at resolved-currency-feltene
+// faktisk når frem til e-post-helperen — uten å måtte boote hele
+// ordre-prosessoren med DB, WooCommerce og Resend.
+export interface BuildOrderConfirmationParamsExtras {
+  referralCode?: string;
+  referralUrl?: string;
+  recommendedProducts?: Array<{ name: string; price: number; url?: string }>;
+}
+export function buildOrderConfirmationEmailParams(
+  ctx: BackgroundOrderContext,
+  wooOrderId: number,
+  resolved: ResolvedConfirmationEmailCurrency,
+  extras: BuildOrderConfirmationParamsExtras,
+): Parameters<typeof sendOrderConfirmationEmail>[0] {
+  return {
+    customerEmail: ctx.orderData.email,
+    firstName: ctx.orderData.firstName,
+    orderNumber: `RT-${wooOrderId}`,
+    productName: "Royal Tan — 30 dagers forbruk",
+    productDescription: "Velkomstpakke",
+    productPrice: 179,
+    shippingPrice: 49,
+    totalPrice: ctx.orderValue,
+    subscriptionInfo: buildSubscriptionInfoText(ctx),
+    customerPhone: ctx.orderData.phone,
+    referralCode: extras.referralCode,
+    referralUrl: extras.referralUrl,
+    recommendedProducts: extras.recommendedProducts,
+    displayCurrency: resolved.displayCurrency,
+    displayLocale: resolved.displayLocale,
+    currencyRates: resolved.currencyRates,
+  };
+}
+
 async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId: number): Promise<void> {
   try {
     if (ctx.orderData.email) {
@@ -274,25 +349,22 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
       // siste kjente kurser, slik at e-posten kan vise pris i visnings-
       // valuta + base-valuta i parantes (samme `formatPrice`-helper som
       // storefronten). Best-effort: ved feil sendes e-posten i kun NOK.
-      let displayCurrency: string | null = null;
-      let displayLocale: string | null = null;
-      let currencyRates: Awaited<ReturnType<typeof import("@shared/lib/money").buildRatesTable>> | undefined;
-      try {
-        const order = await storage.getOrderById(ctx.localOrderId);
-        displayCurrency = order?.displayCurrency ?? null;
-        displayLocale = order?.displayLocale ?? null;
-        if (displayCurrency && displayCurrency !== "NOK") {
-          // Task #936 — bruk cachet rates-tabell (TTL ~10 min) for å unngå
-          // ekstra DB-treff per ordre. Cachen invalideres av ECB-syncen
-          // og manuell admin-override.
-          const { getCachedRatesTable } = await import("./services/currency/rates-cache");
-          currencyRates = await getCachedRatesTable();
-        }
-      } catch (ccyErr) {
-        logger.error("BackgroundOrder", `Display-currency lookup failed for order ${ctx.localOrderId}`, {
-          error: ccyErr instanceof Error ? ccyErr.message : String(ccyErr),
-        });
-      }
+      // Task #951 — selve oppslags-logikken er flyttet til
+      // `resolveConfirmationEmailCurrency` for at wiring-en skal være
+      // testbar uten å boote hele ordre-prosessoren.
+      const resolvedCurrency = await resolveConfirmationEmailCurrency(
+        ctx.localOrderId,
+        {
+          getOrder: (id) => storage.getOrderById(id),
+          loadRates: async () => {
+            // Task #936 — bruk cachet rates-tabell (TTL ~10 min) for å unngå
+            // ekstra DB-treff per ordre. Cachen invalideres av ECB-syncen
+            // og manuell admin-override.
+            const { getCachedRatesTable } = await import("./services/currency/rates-cache");
+            return getCachedRatesTable();
+          },
+        },
+      );
       // Slå opp customer på e-post/telefon (orderData har ikke customerId
       // direkte — checkout-pipeline kobler det på order-raden, men her
       // kjøres vi i bakgrunn og må selv finne det).
@@ -341,27 +413,16 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
         logger.error("BackgroundOrder", `Referral/recommendation build failed for order ${ctx.localOrderId}`, { error: String(refErr) });
       }
 
-      await sendOrderConfirmationEmail({
-        customerEmail: ctx.orderData.email,
-        firstName: ctx.orderData.firstName,
-        orderNumber: `RT-${wooOrderId}`,
-        productName: "Royal Tan — 30 dagers forbruk",
-        productDescription: "Velkomstpakke",
-        productPrice: 179,
-        shippingPrice: 49,
-        totalPrice: ctx.orderValue,
-        subscriptionInfo: buildSubscriptionInfoText(ctx),
-        customerPhone: ctx.orderData.phone,
-        referralCode,
-        referralUrl,
-        recommendedProducts,
-        // Task #881 — videreformidle valgt visnings-valuta + locale + kurser
-        // til e-post-helperen så pris-strenger formatteres som
-        // "€X,XX (kr Y)" i stedet for kun NOK.
-        displayCurrency,
-        displayLocale,
-        currencyRates,
-      });
+      // Task #881 / #951 — bygg param-objektet via en eksportert helper
+      // slik at integrasjonstester kan verifisere at resolved-currency-
+      // feltene faktisk når frem til `sendOrderConfirmationEmail`.
+      await sendOrderConfirmationEmail(
+        buildOrderConfirmationEmailParams(ctx, wooOrderId, resolvedCurrency, {
+          referralCode,
+          referralUrl,
+          recommendedProducts,
+        }),
+      );
     }
     if (ctx.orderData.phone) {
       const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
