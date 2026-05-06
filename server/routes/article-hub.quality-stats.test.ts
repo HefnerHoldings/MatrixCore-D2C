@@ -269,6 +269,57 @@ test("klyngefilter inkluderer pillar + spokes, men ekskluderer fremmede artikler
 });
 
 // ---------------------------------------------------------------------------
+// Task #1027 — `excludeArticleId` ekskluderer den åpne artikkelen fra snittet
+// Handleren legger på `ne(articles.id, excludeArticleId)` i SQL-laget; her
+// speiler vi den filtreringen i JS og verifiserer at aggregatet endrer seg
+// som forventet (snittet og bøtte-prosentene reflekterer "klyngen uten meg
+// selv"), og at filteret returneres uendret tilbake til frontend.
+// ---------------------------------------------------------------------------
+
+test("excludeArticleId: aggregat utelater den åpne artikkelen fra snitt og prosenter", () => {
+  const allRows: QualityStatsRow[] = [
+    row("self",    makeNovelty("red",   { score: 0.95 })), // den åpne artikkelen
+    row("peer-a",  makeNovelty("green", { score: 0.10 })),
+    row("peer-b",  makeNovelty("green", { score: 0.20 })),
+    row("peer-c",  makeNovelty("yellow",{ score: 0.50 })),
+  ];
+  const filters: QualityStatsFilters = {
+    days: 7,
+    clusterId: "cluster-1",
+    categoryId: null,
+    excludeArticleId: "self",
+  };
+
+  // Speiler DB-filteret (`ne(articles.id, excludeArticleId)`).
+  const filtered = allRows.filter(r => r.id !== filters.excludeArticleId);
+  const result = aggregateQualityStats(filtered, filters);
+
+  assert.equal(result.articlesAnalyzed, 3, "den åpne artikkelen er ekskludert");
+  assert.deepEqual(result.novelty.counts, { green: 2, yellow: 1, red: 0 });
+  // Uten exclude ville snittet vært (0.95+0.1+0.2+0.5)/4 = 0.4375. Med
+  // exclude blir det (0.1+0.2+0.5)/3 ≈ 0.2667 → 0.267, som er en reelt
+  // mer rettferdig baseline for "Denne vs. klyngen"-pilen.
+  assert.equal(result.novelty.avgScore, 0.267);
+  // 2/3 = 66.7 %, 1/3 = 33.3 %
+  assert.deepEqual(result.novelty.percentages, { green: 66.7, yellow: 33.3, red: 0 });
+  assert.equal(result.filters.excludeArticleId, "self", "filtret speiles tilbake");
+});
+
+test("excludeArticleId: utelatt → samme resultat som om feltet ikke fantes", () => {
+  const rows: QualityStatsRow[] = [
+    row("a1", makeNovelty("green", { score: 0.2 })),
+    row("a2", makeNovelty("red",   { score: 0.9 })),
+  ];
+  const baseline = aggregateQualityStats(rows, BASE_FILTERS);
+  const withNullExclude = aggregateQualityStats(rows, {
+    ...BASE_FILTERS,
+    excludeArticleId: null,
+  });
+  assert.deepEqual(withNullExclude.novelty, baseline.novelty);
+  assert.equal(withNullExclude.articlesAnalyzed, baseline.articlesAnalyzed);
+});
+
+// ---------------------------------------------------------------------------
 // 5) Top-5 widget-typer: sortert etter injiserte først, deretter foreslåtte
 // ---------------------------------------------------------------------------
 

@@ -64,6 +64,11 @@ interface CategoryRow {
 }
 
 interface Props {
+  /** Task #1027 — den åpne artikkelens id. Når satt sender vi den til
+   *  /quality-stats som `excludeArticleId` slik at artikkelen selv ikke
+   *  drar sitt eget snitt og bøtte-prosenter i "Denne artikkelen vs.
+   *  klyngen"-panelet. */
+  articleId?: string | null;
   articleClusterId: string | null;
   articleCategoryId: string | null;
   /** Task #667 — den åpne artikkelens egen novelty-rapport. Brukes til å
@@ -400,7 +405,7 @@ function ArticleVsClusterCard({
   );
 }
 
-export function QualityDashboardTab({ articleClusterId, articleCategoryId, articleNoveltyReport }: Props) {
+export function QualityDashboardTab({ articleId, articleClusterId, articleCategoryId, articleNoveltyReport }: Props) {
   const [days, setDays] = useState<7 | 30>(7);
   const [clusterId, setClusterId] = useState<string>(articleClusterId ?? "");
   const [categoryId, setCategoryId] = useState<string>(articleCategoryId ?? "");
@@ -417,16 +422,22 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId, artic
     queryFn: () => apiRequest<CategoryRow[]>("/api/categories"),
   });
 
+  // Task #1027 — ekskluder den åpne artikkelen kun når sammenligningspanelet
+  // faktisk vises (dvs. når novelty-rapporten finnes). Da blir baseline-
+  // utvalget (snitt + bøtte-prosenter) reelt "klyngen uten meg selv".
+  const excludeArticleId = articleNoveltyReport && articleId ? articleId : null;
+
   const queryUrl = useMemo(() => {
     const params = new URLSearchParams();
     params.set("days", String(days));
     if (clusterId) params.set("clusterId", clusterId);
     if (categoryId) params.set("categoryId", categoryId);
+    if (excludeArticleId) params.set("excludeArticleId", excludeArticleId);
     return `/api/admin/article-hub/quality-stats?${params.toString()}`;
-  }, [days, clusterId, categoryId]);
+  }, [days, clusterId, categoryId, excludeArticleId]);
 
   const statsQ = useQuery<QualityStats>({
-    queryKey: ["article-hub-quality-stats", days, clusterId, categoryId],
+    queryKey: ["article-hub-quality-stats", days, clusterId, categoryId, excludeArticleId],
     queryFn: () => apiRequest<QualityStats>(queryUrl),
   });
 

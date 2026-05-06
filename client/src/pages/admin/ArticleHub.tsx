@@ -357,6 +357,7 @@ export default function ArticleHub() {
           {activeTab === "ytelse" && <PerformanceTab article={article} viewCount={article.views || 0} />}
           {activeTab === "kvalitet" && (
             <QualityDashboardTab
+              articleId={article.id}
               articleClusterId={hub.cluster?.id ?? null}
               articleCategoryId={article.categoryId ?? null}
               articleNoveltyReport={article.noveltyReport ?? null}

@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { eq, desc, and, gte, isNotNull, inArray } from "drizzle-orm";
+import { eq, desc, and, gte, isNotNull, inArray, ne } from "drizzle-orm";
 import {
   articles,
   categories,
@@ -167,6 +167,12 @@ export type QualityStatsFilters = {
   days: number;
   clusterId: string | null;
   categoryId: string | null;
+  /** Task #1027 — når satt, ekskluderes denne artikkelen fra rad-utvalget
+   *  som mater novelty-snitt og bøtte-prosenter. Frontend bruker dette i
+   *  "Denne artikkelen vs. klyngen"-panelet slik at sammenligningen ikke
+   *  inkluderer artikkelen selv (som ellers ville drøyet snittet mot sin
+   *  egen score og dempet differanse-pilen). */
+  excludeArticleId?: string | null;
 };
 
 export type NoveltyTimeseriesBucket = {
@@ -426,8 +432,16 @@ export function registerArticleHubRoutes(app: Express): void {
 
       const clusterIdRaw = typeof req.query.clusterId === "string" ? req.query.clusterId : "";
       const categoryIdRaw = typeof req.query.categoryId === "string" ? req.query.categoryId : "";
+      const excludeArticleIdRaw =
+        typeof req.query.excludeArticleId === "string" ? req.query.excludeArticleId : "";
       const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
       const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
+      // Task #1027 — frontend sender artikkelens id i "Denne vs. klyngen"-
+      // panelet. Vi ekskluderer raden i DB-spørringen slik at den ikke drar
+      // sitt eget snitt og bøtte-prosenter (rapporten sammenlignes mot et
+      // rent baseline-utvalg).
+      const excludeArticleId =
+        excludeArticleIdRaw && isValidId(excludeArticleIdRaw) ? excludeArticleIdRaw : null;
 
       // Task #649 — DB-vinduet er kalenderbasert i UTC og samkjørt med
       // bøttene som `aggregateQualityStats` produserer (begge bruker
@@ -456,7 +470,7 @@ export function registerArticleHubRoutes(app: Express): void {
         }
       }
 
-      const filters = { days, clusterId, categoryId };
+      const filters: QualityStatsFilters = { days, clusterId, categoryId, excludeArticleId };
 
       // Task #664 — pipeline-versjon-bytter i samme vindu. Hentes uavhengig
       // av artikkel-filteret (klynge/kategori) siden en pipeline-endring er
@@ -476,6 +490,8 @@ export function registerArticleHubRoutes(app: Express): void {
         isNotNull(articles.noveltyReport),
       ];
       if (categoryId) conditions.push(eq(articles.categoryId, categoryId));
+      // Task #1027 — ekskluder den åpne artikkelen fra klynge-snittet/bøttene.
+      if (excludeArticleId) conditions.push(ne(articles.id, excludeArticleId));
       if (clusterArticleIds !== null) {
         if (clusterArticleIds.length === 0) {
           // Ingen artikler i klyngen → tomt resultat uten ekstra DB-runde.
