@@ -486,8 +486,11 @@ function CreateClientModal({ fronts, onClose, onCreated }: { fronts: FrontOption
             </div>
           </div>
           <div>
-            <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">PRODUKT-ALLOWLIST (TENANT-GRENSE)</div>
-            <p className="text-[11px] text-slate-500 mb-1.5">Klienten kan kun se og kjøpe produktene du krysser av her. Tomt = klienten ser ingen produkter.</p>
+            <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">PRODUKT-ALLOWLIST (VALGFRI INNSNEVRING)</div>
+            <p className="text-[11px] text-slate-500 mb-1.5">
+              <strong>Tom liste = hele frontens katalog</strong> (klienten ser alt fronten eksponerer).
+              Kryss av produkter kun hvis du vil <em>begrense</em> klienten til et utvalg (f.eks. en pilot-SKU).
+            </p>
             <div className="border border-slate-200 rounded max-h-40 overflow-y-auto p-2 text-[12px]" data-testid="list-mcp-products">
               {productsQ.isLoading ? (
                 <div className="text-slate-400 text-center py-2">Laster produkter…</div>
@@ -687,10 +690,12 @@ function ClientDrawer({ clientId, onClose, onRevealKey }: { clientId: string; on
           </div>
 
           <div className="pt-4 border-t border-slate-200">
-            <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-2">PRODUKT-ALLOWLIST (TENANT-GRENSE)</div>
+            <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-2">PRODUKT-ALLOWLIST (VALGFRI INNSNEVRING)</div>
             <p className="text-[11px] text-slate-500 mb-2">
-              Klienten ser kun produktene som er krysset av. Tomt = klienten ser ingenting.
-              {row.allowedProductIds.length > 0 ? ` (${row.allowedProductIds.length} valgt)` : " (ingen valgt — agenten vil få tomme søk)"}
+              <strong>Tom liste = hele frontens katalog.</strong> Kryss kun av hvis du vil begrense klienten til et utvalg (f.eks. en pilot-SKU).
+              {row.allowedProductIds.length > 0
+                ? ` (${row.allowedProductIds.length} valgt — innsnevret pilot-modus)`
+                : " (ingen valgt — klienten ser hele frontens katalog)"}
             </p>
             <div className="border border-slate-200 rounded max-h-48 overflow-y-auto p-2 text-[12px] mb-3" data-testid="list-mcp-drawer-products">
               {productsQ.isLoading ? (
@@ -948,10 +953,11 @@ Content-Type: application/json`}</pre>
           <section>
             <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">6. TENANT-ISOLASJON</h3>
             <p>
-              Hver API-nøkkel er bundet til én front OG en eksplisitt produkt-allowlist. Klienten kan aldri
-              se eller handle på produkter utenfor allowlisten — heller ikke ved å sende en eksplisitt
-              SKU/slug fra en annen tenant. Cart og checkout sjekker også at kurven tilhører riktig
-              klient/front før den brukes.
+              Hver API-nøkkel er bundet til én front. Klienten ser automatisk hele frontens katalog
+              (front_products) — admin trenger ikke vedlikeholde en egen liste. Hvis du vil begrense
+              klienten til et utvalg (f.eks. en pilot-SKU) kan du sette en valgfri produkt-allowlist;
+              klienten ser da kun snittet av fronten og allowlisten. Cart og checkout sjekker også at
+              kurven tilhører riktig klient/front før den brukes.
             </p>
           </section>
         </div>

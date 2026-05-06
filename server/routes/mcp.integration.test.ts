@@ -3,7 +3,7 @@
 // for søk/kurv. Verktøyene kalles direkte via `__test_only`-eksporten.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { sql, eq, inArray } from "drizzle-orm";
+import { sql, eq, and, inArray } from "drizzle-orm";
 
 import { db } from "../db";
 import { products, productInventory } from "@shared/schema";
@@ -246,19 +246,86 @@ describe("MCP tenant-isolasjon, scopes og rate-limit", { skip: SKIP }, () => {
     );
   });
 
-  it("klient med tom allowlist får ingen produkter og 'forbidden' på get/add", async () => {
+  it("Task #1081 — tom allowlist betyr 'hele frontens katalog' (ikke 'ingenting')", async () => {
     const empty: McpClient = { ...clientAFull, allowedProductIds: [] };
-    const sr = (await mcp.tool_search_catalog(empty, { query: "Test Product", limit: 10 })) as { count: number };
-    assert.equal(sr.count, 0);
+    // Søk skal returnere produkter på fronten (her: produkt A), uten
+    // å lekke produkter fra en annen front.
+    const sr = (await mcp.tool_search_catalog(empty, { query: "Test Product", limit: 25 })) as {
+      count: number; products: Array<{ slug: string }>;
+    };
+    const slugs = sr.products.map((p) => p.slug);
+    assert.ok(slugs.includes(SLUG_A), "tom allowlist skal eksponere hele frontens katalog");
+    assert.ok(!slugs.includes(SLUG_B), "tom allowlist skal IKKE eksponere produkter fra en annen front");
 
+    // get_product på et produkt på fronten skal nå funke.
+    const gp = (await mcp.tool_get_product(empty, { id_or_slug: SLUG_A })) as { slug: string };
+    assert.equal(gp.slug, SLUG_A);
+
+    // Men produkter på en ANNEN front skal fortsatt 404-e (front-grensen
+    // gjelder fortsatt).
     await assert.rejects(
-      mcp.tool_get_product(empty, { id_or_slug: SLUG_A }),
-      (err: Error & { code?: string }) => err.code === "forbidden",
+      mcp.tool_get_product(empty, { id_or_slug: SLUG_B }),
+      (err: Error & { code?: string }) => err.code === "not_found",
     );
+
+    // add_to_cart på SKU på fronten skal funke.
+    const add = (await mcp.tool_add_to_cart(empty, { sku: SKU_A, quantity: 1 })) as {
+      cart_id: string; items: Array<{ sku: string }>;
+    };
+    assert.equal(add.items[0].sku, SKU_A);
+
+    // …men en SKU fra en annen front skal fortsatt 404-e.
     await assert.rejects(
-      mcp.tool_add_to_cart(empty, { sku: SKU_A, quantity: 1 }),
-      (err: Error & { code?: string }) => err.code === "forbidden",
+      mcp.tool_add_to_cart(empty, { sku: SKU_B, quantity: 1 }),
+      (err: Error & { code?: string }) => err.code === "not_found",
     );
+  });
+
+  it("Task #1081 — ikke-tom allowlist virker fortsatt som en innsnevring (pilot-SKU)", async () => {
+    // Legg til et ekstra produkt C på samme front som klient A, og
+    // begrens klienten til kun produkt A (pilot-modus).
+    const [pc] = await db.insert(products).values({
+      name: `Test Product C (${TAG})`,
+      slug: `${TAG}-front-a-c`,
+      description: "Pilot-innsnevring",
+      status: "active",
+    }).returning();
+    await db.insert(productInventory).values({
+      sku: `${TAG}-SKU-C`,
+      productId: pc.id,
+      productName: pc.name,
+      stockQuantity: 5,
+      stockStatus: "instock",
+      manageStock: true,
+      priceOre: 9900,
+    });
+    await db.insert(frontProducts).values({ frontId: `${TAG}-front-a`, productId: pc.id });
+
+    try {
+      const narrowed: McpClient = { ...clientAFull, allowedProductIds: [productAId] };
+      const sr = (await mcp.tool_search_catalog(narrowed, { query: "Test Product", limit: 25 })) as {
+        count: number; products: Array<{ slug: string }>;
+      };
+      const slugs = sr.products.map((p) => p.slug);
+      assert.ok(slugs.includes(SLUG_A), "produkt A skal være med (i allowlist)");
+      assert.ok(!slugs.includes(`${TAG}-front-a-c`), "produkt C skal være utenfor pilot-allowlist");
+
+      await assert.rejects(
+        mcp.tool_get_product(narrowed, { id_or_slug: `${TAG}-front-a-c` }),
+        (err: Error & { code?: string }) => err.code === "not_found",
+      );
+      await assert.rejects(
+        mcp.tool_add_to_cart(narrowed, { sku: `${TAG}-SKU-C`, quantity: 1 }),
+        (err: Error & { code?: string }) => err.code === "not_found",
+      );
+    } finally {
+      await db.delete(frontProducts).where(and(
+        eq(frontProducts.frontId, `${TAG}-front-a`),
+        eq(frontProducts.productId, pc.id),
+      ));
+      await db.delete(productInventory).where(eq(productInventory.productId, pc.id));
+      await db.delete(products).where(eq(products.id, pc.id));
+    }
   });
 
   // -----------------------------------------------------------------

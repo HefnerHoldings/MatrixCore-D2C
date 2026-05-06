@@ -346,24 +346,26 @@ const TOOL_DEFS = [
 // ---------------------------------------------------------------------
 function clientAllowlist(client: McpClient): string[] {
   // Tenant-katalog-grense: hvilke produkt-ID-er klienten har lov til å
-  // se. Tomt array = klienten har ingen produkter godkjent ennå (og
-  // skal derfor få tomme resultater fra alle katalog-verktøy).
+  // se. Etter Task #1081 betyr tomt array "hele frontens katalog" —
+  // selve front-koblingen (front_products) er da den autoritative
+  // grensen. Et ikke-tomt array virker som en valgfri innsnevring (f.eks.
+  // til en pilot-SKU).
   return (client.allowedProductIds as string[] | null) ?? [];
 }
 
 async function tool_search_catalog(client: McpClient, params: unknown): Promise<unknown> {
   const args = z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(25).default(10) }).parse(params);
   const allowed = clientAllowlist(client);
-  if (allowed.length === 0) {
-    return { count: 0, products: [], note: "No products are whitelisted for this client. Ask the admin to allow products in the MCP-klienter panel." };
-  }
   const like = `%${args.query.replace(/[%_]/g, "")}%`;
-  // Tenant-katalog-grense (Task #761): join mot front_products på
+  // Tenant-katalog-grense (Task #761 + #1081): join mot front_products på
   // client.frontId så vi kun returnerer produkter som ER eksponert på
-  // klientens front. Defense-in-depth selv om allowedProductIds normalt
-  // er ⊆ front_products (validert ved create/patch). Hvis admin senere
-  // fjerner et produkt fra fronten skal det forsvinne fra søk uavhengig
-  // av en stale allowlist.
+  // klientens front. Hvis allowedProductIds er satt brukes den som en
+  // ekstra innsnevring (f.eks. pilot-SKU). Tom liste = hele fronten.
+  const whereClauses = [
+    eq(products.status, "active"),
+    or(ilike(products.name, like), ilike(products.slug, like)),
+  ];
+  if (allowed.length > 0) whereClauses.push(inArray(products.id, allowed));
   const rows = await db
     .select({ id: products.id, name: products.name, slug: products.slug, description: products.description, status: products.status })
     .from(products)
@@ -371,11 +373,7 @@ async function tool_search_catalog(client: McpClient, params: unknown): Promise<
       eq(frontProducts.productId, products.id),
       eq(frontProducts.frontId, client.frontId),
     ))
-    .where(and(
-      eq(products.status, "active"),
-      inArray(products.id, allowed),
-      or(ilike(products.name, like), ilike(products.slug, like)),
-    ))
+    .where(and(...whereClauses))
     .limit(args.limit);
   if (rows.length === 0) return { count: 0, products: [] };
 
@@ -414,16 +412,16 @@ async function tool_search_catalog(client: McpClient, params: unknown): Promise<
 async function tool_get_product(client: McpClient, params: unknown): Promise<unknown> {
   const args = z.object({ id_or_slug: z.string().min(1).max(200) }).parse(params);
   const allowed = clientAllowlist(client);
-  if (allowed.length === 0) {
-    const e: Error & { code?: string } = new Error("No products are whitelisted for this client.");
-    e.code = "forbidden";
-    throw e;
-  }
-  // Tenant-katalog-grense (Task #761): join mot front_products på
+  // Tenant-katalog-grense (Task #761 + #1081): join mot front_products på
   // client.frontId så vi 404-er for produkter som ikke er eksponert på
-  // klientens front, selv om allowlist-en skulle inneholde id-en. Skjul
-  // også forskjellen mellom "ikke på fronten" og "finnes ikke" — agenten
-  // skal ikke kunne probe katalogen via 404 vs forbidden.
+  // klientens front. Hvis allowedProductIds er satt brukes den som en
+  // ekstra innsnevring; tom liste = hele fronten. Skjul forskjellen
+  // mellom "ikke på fronten" og "finnes ikke" — agenten skal ikke kunne
+  // probe katalogen via 404 vs forbidden.
+  const whereClauses = [
+    or(eq(products.id, args.id_or_slug), eq(products.slug, args.id_or_slug)),
+  ];
+  if (allowed.length > 0) whereClauses.push(inArray(products.id, allowed));
   const [row] = await db
     .select({
       id: products.id,
@@ -437,10 +435,7 @@ async function tool_get_product(client: McpClient, params: unknown): Promise<unk
       eq(frontProducts.productId, products.id),
       eq(frontProducts.frontId, client.frontId),
     ))
-    .where(and(
-      or(eq(products.id, args.id_or_slug), eq(products.slug, args.id_or_slug)),
-      inArray(products.id, allowed),
-    ))
+    .where(and(...whereClauses))
     .limit(1);
   if (!row) {
     const e: Error & { code?: string } = new Error("Product not found");
@@ -474,11 +469,6 @@ async function tool_add_to_cart(client: McpClient, params: unknown): Promise<unk
   }).parse(params);
 
   const allowed = clientAllowlist(client);
-  if (allowed.length === 0) {
-    const e: Error & { code?: string } = new Error("No products are whitelisted for this client.");
-    e.code = "forbidden";
-    throw e;
-  }
   const [invRow] = await db.select().from(productInventory).where(eq(productInventory.sku, args.sku)).limit(1);
   if (!invRow) {
     const e: Error & { code?: string } = new Error(`SKU not found: ${args.sku}`);
@@ -490,17 +480,19 @@ async function tool_add_to_cart(client: McpClient, params: unknown): Promise<unk
     e.code = "invalid_sku";
     throw e;
   }
-  if (!allowed.includes(invRow.productId)) {
-    // Cross-tenant SKU. Returner 'not_found' (ikke 'forbidden') for å
-    // unngå å lekke at SKU-en finnes i en annen tenant.
+  if (allowed.length > 0 && !allowed.includes(invRow.productId)) {
+    // Innsnevret allowlist (Task #1081): SKU-en er ikke i pilot-listen.
+    // Returner 'not_found' (ikke 'forbidden') for å unngå å lekke at
+    // SKU-en finnes i en annen tenant — eller utenfor pilot-utvalget.
     const e: Error & { code?: string } = new Error(`SKU not found: ${args.sku}`);
     e.code = "not_found";
     throw e;
   }
-  // Defense-in-depth: produktet må også være på fronten i front_products,
-  // selv om allowedProductIds normalt er ⊆ front_products (validert ved
-  // create/patch). Hvis admin senere fjerner et produkt fra fronten skal
-  // ny add_to_cart blokkeres uavhengig av en gammel allowlist-cache.
+  // Tenant-katalog-grense (Task #761 + #1081): produktet MÅ ligge i
+  // front_products for klientens front. Når allowlist er tom er dette
+  // den eneste grensen; når allowlist er satt er den en innsnevring
+  // oppå front-koblingen. Hvis admin senere fjerner et produkt fra
+  // fronten blir nye add_to_cart blokkert uavhengig av allowlist.
   const [onFront] = await db
     .select({ productId: frontProducts.productId })
     .from(frontProducts)
