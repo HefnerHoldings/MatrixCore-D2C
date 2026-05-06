@@ -525,6 +525,7 @@ function Row({ label, value }: { label: string; value: string }) {
 function ActiveConsentsCard({ customerId }: { customerId: string }) {
   const [, setLocation] = useLocation();
   const frontsQ = useFronts();
+  const [overrideRow, setOverrideRow] = useState<ConsentRow | null>(null);
   const consentsUrl = `/api/admin/cookie-banner/_/consents?customerId=${encodeURIComponent(customerId)}&currentOnly=true&limit=50`;
   const { data, isLoading, isError } = useQuery<{ consents: ConsentRow[] }>({
     queryKey: ["customer-consents", customerId],
@@ -623,12 +624,22 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
                     <Globe size={11} className="text-stone-500" />
                     {frontName(c.frontId)}
                   </span>
-                  <span
-                    className="text-[11px] text-stone-500 shrink-0"
-                    data-testid={`text-consent-meta-${frontKey}`}
-                  >
-                    Oppdatert {formatDateTime(c.createdAt)} · kilde: {sourceLabel(c.source)}
-                  </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span
+                      className="text-[11px] text-stone-500"
+                      data-testid={`text-consent-meta-${frontKey}`}
+                    >
+                      Oppdatert {formatDateTime(c.createdAt)} · kilde: {sourceLabel(c.source)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOverrideRow(c)}
+                      className="text-[11px] font-medium text-stone-700 hover:text-stone-900 underline underline-offset-2"
+                      data-testid={`button-withdraw-consent-${frontKey}`}
+                    >
+                      Trekk tilbake
+                    </button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {enabled.length > 0 ? (
@@ -655,7 +666,137 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
           })}
         </div>
       )}
+
+      <WithdrawConsentDialog
+        customerId={customerId}
+        row={overrideRow}
+        frontLabel={overrideRow ? frontName(overrideRow.frontId) : ""}
+        onClose={() => setOverrideRow(null)}
+      />
     </div>
+  );
+}
+
+// Task #879 — bekreftelses-dialog som lar kundeservice toggle hvilke
+// kategorier kunden fortsatt skal ha aktive på en gitt front og lagrer
+// resultatet via admin-override-endepunktet.
+function WithdrawConsentDialog({
+  customerId,
+  row,
+  frontLabel,
+  onClose,
+}: {
+  customerId: string;
+  row: ConsentRow | null;
+  frontLabel: string;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [draft, setDraft] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  // Synkroniser lokal toggle-state hver gang en ny rad åpnes — vi
+  // pre-fyller med kundens nåværende verdier slik at en agent kan
+  // skru av kun det kunden ber om uten å miste andre kategorier.
+  useEffect(() => {
+    if (row) {
+      const purposes = row.purposes ?? {};
+      const seeded: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(purposes)) {
+        seeded[k] = Boolean(v);
+      }
+      // Hvis ingen kategorier finnes ennå, gi i det minste markedsføring
+      // som en toggle å skru av (vanligste support-scenarioet).
+      if (Object.keys(seeded).length === 0) seeded.marketing = false;
+      setDraft(seeded);
+      setError(null);
+    }
+  }, [row?.id]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      apiRequest<{ ok: boolean }>(`/api/admin/cookie-banner/_/consents/admin-override`, {
+        method: "POST",
+        body: JSON.stringify({
+          customerId,
+          frontId: row?.frontId ?? null,
+          purposes: draft,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["customer-consents", customerId] });
+      toast({ title: "Samtykke oppdatert", description: "Endringen er logget i audit-loggen." });
+      onClose();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const open = row !== null;
+  const handleOpenChange = (o: boolean) => {
+    if (!o && !save.isPending) onClose();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="rounded-none max-w-md" data-testid="dialog-withdraw-consent">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ShieldCheck size={16} /> Endre samtykker — {frontLabel}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <p className="text-xs text-stone-600">
+            Skru av kategoriene kunden ber om å ikke lenger motta. Endringen logges som <code>admin_override</code> i audit-loggen.
+          </p>
+          <div className="space-y-2">
+            {Object.keys(draft).length === 0 && (
+              <p className="text-sm text-stone-500 italic">Ingen kategorier å endre.</p>
+            )}
+            {Object.entries(draft).map(([key, value]) => (
+              <label
+                key={key}
+                className="flex items-center justify-between gap-3 border border-stone-200 px-3 py-2 cursor-pointer hover:bg-stone-50"
+                data-testid={`row-toggle-consent-${key}`}
+              >
+                <span className="text-sm text-stone-700 capitalize">{key}</span>
+                <input
+                  type="checkbox"
+                  checked={value}
+                  onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.checked }))}
+                  className="h-4 w-4 accent-stone-800"
+                  data-testid={`checkbox-consent-${key}`}
+                />
+              </label>
+            ))}
+          </div>
+          {error && (
+            <p className="text-xs text-red-600" data-testid="error-withdraw-consent">{error}</p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onClose()}
+            disabled={save.isPending}
+            className="rounded-none"
+            data-testid="button-cancel-withdraw"
+          >
+            Avbryt
+          </Button>
+          <Button
+            type="button"
+            onClick={() => save.mutate()}
+            disabled={save.isPending || Object.keys(draft).length === 0}
+            className="rounded-none"
+            data-testid="button-confirm-withdraw"
+          >
+            {save.isPending ? "Lagrer…" : "Lagre endring"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
