@@ -599,6 +599,21 @@ function defaultOp(type: FilterFieldType): FilterFieldOp {
   }
 }
 
+// Task #1332 — hvilke operatorer admin kan velge per felt-type i den
+// nye multi-rad-editoren. Enum låses til "in" (multi-select gir
+// IN-semantikk implisitt). String/number/date får velge mellom et lite
+// sett som dekker de praktiske kombinasjonene
+// (eq + contains for tekst, eq/gte/lte for tall og dato — slik at admin
+// f.eks. kan kombinere `price >= 100 AND price <= 500`).
+export function allowedOpsForType(type: FilterFieldType): FilterFieldOp[] {
+  switch (type) {
+    case "string": return ["eq", "contains"];
+    case "number": return ["eq", "gte", "lte"];
+    case "date":   return ["eq", "gte", "lte"];
+    case "enum":   return ["in"];
+  }
+}
+
 /**
  * Task #682 — Validerer alle filter-felter manifestet kjenner til mot
  * et `filters`-jsonb-objekt. Returnerer kun feltene som har en gyldig
@@ -665,6 +680,9 @@ function buildFilterCondition(
     case "date": {
       const d = new Date(resolved.value as string);
       if (resolved.op === "lte") return lte(fieldDef.expr, d);
+      // Task #1332 — admin kan velge eq for å treffe eksakt tidspunkt
+      // (sjelden, men tillat for konsistens med tall-feltene).
+      if (resolved.op === "eq")  return eq(fieldDef.expr, d);
       return gte(fieldDef.expr, d);
     }
     case "string":
@@ -675,6 +693,75 @@ function buildFilterCondition(
       return ilike(fieldDef.expr, `%${v}%`);
     }
   }
+}
+
+/**
+ * Task #1332 — leser den nye `filters.conditions[]`-listen som lar admin
+ * legge inn flere rader pr. felt-key med valgbar operator. Hver rad blir
+ * til én WHERE-betingelse, og runneren AND-er dem sammen — slik at
+ * `price >= 100 AND price <= 500` (eller flere `contains`-klausuler på
+ * samme tekst-kolonne) blir mulig uten at admin må skrive JSON.
+ *
+ * Bakoverkompatibilitet: rapporter lagret før denne tasken har ingen
+ * `conditions`-array, så funksjonen returnerer tom liste og runneren
+ * faller tilbake til den eksisterende `resolveFilterFields`-stien (én
+ * rad pr. key med default-op).
+ */
+export function resolveConditions(
+  dataSource: ReportDataSource,
+  filters: unknown,
+): ResolvedFilterField[] {
+  const def = DATA_SOURCE_REGISTRY[dataSource];
+  if (!def.filterFields) return [];
+  if (!filters || typeof filters !== "object") return [];
+  const raw = (filters as Record<string, unknown>).conditions;
+  if (!Array.isArray(raw)) return [];
+  const out: ResolvedFilterField[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const c = item as Record<string, unknown>;
+    const key = typeof c.key === "string" ? c.key : null;
+    if (!key) continue;
+    const fieldDef = def.filterFields[key];
+    if (!fieldDef) continue;
+    const allowed = allowedOpsForType(fieldDef.type);
+    const requestedOp = typeof c.op === "string" ? c.op as FilterFieldOp : null;
+    const op: FilterFieldOp = requestedOp && allowed.includes(requestedOp)
+      ? requestedOp
+      : (fieldDef.op ?? defaultOp(fieldDef.type));
+    const rawVal = c.value;
+    if (fieldDef.type === "enum") {
+      if (!Array.isArray(rawVal) || !fieldDef.allowed) continue;
+      const vals = rawVal.filter(
+        (v): v is string => typeof v === "string" && fieldDef.allowed!.includes(v),
+      );
+      if (vals.length === 0) continue;
+      out.push({ key, type: "enum", op: "in", value: vals });
+      continue;
+    }
+    if (fieldDef.type === "number") {
+      const n = typeof rawVal === "number" ? rawVal : Number(rawVal);
+      if (!Number.isFinite(n)) continue;
+      out.push({ key, type: "number", op, value: n });
+      continue;
+    }
+    if (fieldDef.type === "date") {
+      const s = typeof rawVal === "string"
+        ? rawVal
+        : rawVal instanceof Date ? rawVal.toISOString() : null;
+      if (!s) continue;
+      const t = Date.parse(s);
+      if (Number.isNaN(t)) continue;
+      out.push({ key, type: "date", op, value: new Date(t).toISOString() });
+      continue;
+    }
+    // string
+    if (typeof rawVal !== "string") continue;
+    const trimmed = rawVal.trim();
+    if (trimmed.length === 0) continue;
+    out.push({ key, type: "string", op, value: trimmed });
+  }
+  return out;
 }
 
 export function isKnownDataSource(value: string): value is ReportDataSource {
@@ -692,6 +779,9 @@ export interface ReportFilterFieldManifest {
   label: string;
   type: FilterFieldType;
   op: FilterFieldOp;
+  // Task #1332 — operatorene admin kan velge for raden i den nye
+  // multi-rad-editoren. Speiler `allowedOpsForType` på server-siden.
+  allowedOps: FilterFieldOp[];
   // Kun satt for type="enum" — UI-en bygger en multi-select av disse.
   allowed?: string[];
 }
@@ -723,6 +813,7 @@ export function getReportColumnsManifest(): ReportColumnsManifest[] {
           label: ff.label ?? key.charAt(0).toUpperCase() + key.slice(1),
           type: ff.type,
           op: ff.op ?? defaultOp(ff.type),
+          allowedOps: allowedOpsForType(ff.type),
           ...(ff.type === "enum" && ff.allowed ? { allowed: [...ff.allowed] } : {}),
         }))
       : [];
@@ -793,12 +884,26 @@ async function generateReportRows(
   // Ugyldige eller tomme verdier dropper vi stille — UI-en gir admin
   // umiddelbar tilbakemelding via preview-knappen.
   if (dataSource.filterFields) {
-    const resolved = resolveFilterFields(def.dataSource, def.filters);
-    for (const r of resolved) {
-      const fieldDef = dataSource.filterFields[r.key];
-      if (!fieldDef) continue;
-      const cond = buildFilterCondition(fieldDef, r);
-      if (cond) conditions.push(cond);
+    // Task #1332 — den nye `conditions[]`-formen er kanonisk. Når den er
+    // satt eier den hele filter-staten for kjente filter-keys; vi hopper
+    // dermed over legacy single-key-stien for å unngå dobbeltfiltrering
+    // hvis klienten skulle sende begge formene samtidig.
+    const conds = resolveConditions(def.dataSource, def.filters);
+    if (conds.length > 0) {
+      for (const r of conds) {
+        const fieldDef = dataSource.filterFields[r.key];
+        if (!fieldDef) continue;
+        const cond = buildFilterCondition(fieldDef, r);
+        if (cond) conditions.push(cond);
+      }
+    } else {
+      const resolved = resolveFilterFields(def.dataSource, def.filters);
+      for (const r of resolved) {
+        const fieldDef = dataSource.filterFields[r.key];
+        if (!fieldDef) continue;
+        const cond = buildFilterCondition(fieldDef, r);
+        if (cond) conditions.push(cond);
+      }
     }
   }
   // Task #672 — admin-valgte numerisk-terskel-filtre. Bygger

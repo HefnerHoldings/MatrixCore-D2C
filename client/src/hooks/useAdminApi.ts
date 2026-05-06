@@ -4713,6 +4713,9 @@ export interface ReportFilterFieldManifest {
   label: string;
   type: ReportFilterFieldType;
   op: ReportFilterFieldOp;
+  // Task #1332 — operatorene admin kan velge i den nye multi-rad-editoren.
+  // Tom/missing → behandle som [op] (single default).
+  allowedOps?: ReportFilterFieldOp[];
   // Kun satt for type="enum".
   allowed?: string[];
 }
