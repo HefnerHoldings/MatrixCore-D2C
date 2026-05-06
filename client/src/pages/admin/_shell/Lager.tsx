@@ -362,6 +362,31 @@ export default function Lager() {
         </Card>
       </div>
 
+      {/* Task #1024 — Per-front lavt-lager-varslings-konfig. Hver front kan
+          sette egen terskel-overstyring, varslings-time (Oslo) og frekvens
+          (daglig/ukentlig/av) uten kode-endring. */}
+      <Card
+        title="Lavt-lager-varsler pr. front"
+        subtitle={frontsQ.data ? `${frontsQ.data.length} front(er) — sett terskel og varslings-tid` : "Henter…"}
+        className="col-span-12"
+      >
+        {frontsQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-alerts-loading">Henter fronter…</div>}
+        {frontsQ.data && frontsQ.data.length === 0 && <AdminEmptyState />}
+        {frontsQ.data && frontsQ.data.length > 0 && (
+          <div className="space-y-2">
+            {frontsQ.data.map((f) => (
+              <FrontAlertSettingsRow key={f.id} front={f} />
+            ))}
+          </div>
+        )}
+        <p className="text-[11px] text-slate-400 mt-3">
+          Terskel-overstyring brukes som golv: jobben varsler ved
+          <code className="bg-slate-100 px-1 rounded mx-1">≤ MAX(per-SKU-grense, overstyring)</code>
+          slik at en front med høyere overstyring varsles tidligere.
+          Standard er daglig 06:00 Oslo.
+        </p>
+      </Card>
+
       {/* Task #727 — Lokasjon × Front-tilordning. Lar admin koble et lager til
           riktig partner-front så natt-rapporten kan splitte lavt-lager-varsler
           på rett mottaker. Tomt valg = arves til default-fronten. */}
@@ -535,5 +560,153 @@ export default function Lager() {
       />
     )}
     </>
+  );
+}
+
+// Task #1024 — Per-front lavt-lager-konfig-rad. Henter `alertSettings` for
+// fronten, lar admin endre terskel-overstyring, time (Oslo) og frekvens, og
+// patcher tilbake. Lagring er pr. rad så feil på én front ikke blokkerer de
+// andre.
+interface LowStockAlert {
+  frequency: "daily" | "weekly" | "off";
+  osloHour: number;
+  weeklyDay: number;
+  minThresholdOverride: number | null;
+}
+const WEEKDAYS = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
+
+function FrontAlertSettingsRow({ front }: { front: FrontLite }) {
+  const qc = useQueryClient();
+  const cfgQ = useQuery<{ frontId: string; lowStock: LowStockAlert }>({
+    queryKey: [`/api/admin/fronts/${front.id}/alert-settings`],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/fronts/${front.id}/alert-settings`, { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  const [draft, setDraft] = useState<LowStockAlert | null>(null);
+  const current = draft ?? cfgQ.data?.lowStock ?? null;
+  const dirty = draft !== null && cfgQ.data && JSON.stringify(draft) !== JSON.stringify(cfgQ.data.lowStock);
+  const saveMut = useMutation({
+    mutationFn: async (next: LowStockAlert) => {
+      const r = await fetch(`/api/admin/fronts/${front.id}/alert-settings`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lowStock: next }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/fronts/${front.id}/alert-settings`] });
+      setDraft(null);
+    },
+  });
+
+  const update = (patch: Partial<LowStockAlert>) => {
+    if (!current) return;
+    setDraft({ ...current, ...patch });
+  };
+
+  return (
+    <div className="border border-slate-200 px-3 py-2 flex flex-wrap items-center gap-3" data-testid={`row-alert-${front.slug}`}>
+      <div className="min-w-[140px]">
+        <div className="text-sm font-medium text-slate-800">{front.name}</div>
+        <div className="text-[11px] text-slate-500 font-mono">
+          {front.slug}{front.isDefault ? " · default" : ""}{front.isActive === false ? " · inaktiv" : ""}
+        </div>
+      </div>
+      {cfgQ.isLoading && <div className="text-xs text-slate-500">Henter…</div>}
+      {cfgQ.isError && <div className="text-xs text-rose-700">Feil: {(cfgQ.error as Error).message}</div>}
+      {current && (
+        <>
+          <label className="text-xs text-slate-600 flex items-center gap-1.5">
+            Frekvens
+            <select
+              className="border border-slate-200 px-2 py-1 text-xs"
+              value={current.frequency}
+              onChange={(e) => update({ frequency: e.target.value as LowStockAlert["frequency"] })}
+              data-testid={`select-alert-freq-${front.slug}`}
+            >
+              <option value="daily">Daglig</option>
+              <option value="weekly">Ukentlig</option>
+              <option value="off">Av</option>
+            </select>
+          </label>
+          <label className="text-xs text-slate-600 flex items-center gap-1.5">
+            Time (Oslo)
+            <select
+              className="border border-slate-200 px-2 py-1 text-xs disabled:opacity-50"
+              value={current.osloHour}
+              disabled={current.frequency === "off"}
+              onChange={(e) => update({ osloHour: Number(e.target.value) })}
+              data-testid={`select-alert-hour-${front.slug}`}
+            >
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-slate-600 flex items-center gap-1.5">
+            Ukedag
+            <select
+              className="border border-slate-200 px-2 py-1 text-xs disabled:opacity-50"
+              value={current.weeklyDay}
+              disabled={current.frequency !== "weekly"}
+              onChange={(e) => update({ weeklyDay: Number(e.target.value) })}
+              data-testid={`select-alert-day-${front.slug}`}
+            >
+              {WEEKDAYS.map((label, idx) => (
+                <option key={idx} value={idx}>{label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-slate-600 flex items-center gap-1.5">
+            Min. terskel
+            <input
+              type="number"
+              min={0}
+              max={10000}
+              className="w-20 border border-slate-200 px-2 py-1 text-xs disabled:opacity-50"
+              value={current.minThresholdOverride ?? ""}
+              placeholder="—"
+              disabled={current.frequency === "off"}
+              onChange={(e) => {
+                const v = e.target.value.trim();
+                update({ minThresholdOverride: v === "" ? null : Math.max(0, Math.floor(Number(v) || 0)) });
+              }}
+              data-testid={`input-alert-threshold-${front.slug}`}
+            />
+          </label>
+          <div className="ml-auto flex items-center gap-2">
+            {saveMut.isError && (
+              <span className="text-[11px] text-rose-700" data-testid={`error-alert-${front.slug}`}>
+                {(saveMut.error as Error).message}
+              </span>
+            )}
+            <button
+              type="button"
+              className="text-xs border border-slate-200 px-2 py-1 hover:bg-slate-50 disabled:opacity-40"
+              onClick={() => setDraft(null)}
+              disabled={!dirty || saveMut.isPending}
+              data-testid={`btn-alert-cancel-${front.slug}`}
+            >
+              Forkast
+            </button>
+            <button
+              type="button"
+              className="text-xs bg-blue-600 text-white px-2 py-1 disabled:opacity-40"
+              onClick={() => draft && saveMut.mutate(draft)}
+              disabled={!dirty || saveMut.isPending}
+              data-testid={`btn-alert-save-${front.slug}`}
+            >
+              {saveMut.isPending ? "Lagrer…" : "Lagre"}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

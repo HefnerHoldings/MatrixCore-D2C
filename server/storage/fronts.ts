@@ -203,6 +203,26 @@ export async function ensureFrontProvisioningColumns(): Promise<void> {
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_checked_at TIMESTAMP`);
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_status TEXT`);
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_detail TEXT`);
+  // Task #1024 — per-front varslings-konfig (lavt-lager osv).
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS alert_settings JSONB DEFAULT '{}'::jsonb`);
+}
+
+// Task #1024 — Patch per-front alert_settings (delvis merge på topp-nivå).
+export async function patchFrontAlertSettings(
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<Front | undefined> {
+  const existing = await getFrontById(id);
+  if (!existing) return undefined;
+  const merged = {
+    ...((existing.alertSettings as Record<string, unknown> | null) ?? {}),
+    ...patch,
+  };
+  const [row] = await db.update(fronts)
+    .set({ alertSettings: merged, updatedAt: new Date() })
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
 }
 
 // Task #483 — Patch provisjonerings-progress for én front. Merger inn de nye

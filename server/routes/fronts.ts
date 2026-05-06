@@ -20,6 +20,7 @@ import {
   insertFrontSchema, insertCompanyProfileSchema, insertTrackingProfileSchema,
   insertEmailSenderProfileSchema, insertPaymentMethodSchema, insertTermsVersionSchema,
   FRONT_PROVISIONING_STEPS,
+  frontAlertSettingsSchema, frontLowStockAlertSchema, DEFAULT_FRONT_LOW_STOCK_ALERT,
 } from "@shared/schema";
 
 export function registerFrontsRoutes(app: Express): void {
@@ -291,6 +292,30 @@ export function registerFrontsRoutes(app: Express): void {
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
     invalidateFrontCache(req.params.id);
     res.json(front);
+  }));
+
+  // ----- Task #1024 — Per-front lavt-lager-varslings-konfig -----
+  //
+  // GET returnerer effektiv konfig (med default fylt inn) slik at admin-UI
+  // alltid har konkrete verdier å rendre. PATCH validerer mot Zod og lagrer
+  // hele lowStock-blokken (delvis merge på topp-nivå).
+  app.get("/api/admin/fronts/:id/alert-settings", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const parsed = frontAlertSettingsSchema.parse(front.alertSettings ?? {});
+    res.json({
+      frontId: front.id,
+      lowStock: parsed.lowStock ?? DEFAULT_FRONT_LOW_STOCK_ALERT,
+    });
+  }));
+
+  app.patch("/api/admin/fronts/:id/alert-settings", requireAdmin, asyncHandler(async (req, res) => {
+    const body = z.object({ lowStock: frontLowStockAlertSchema }).parse(req.body);
+    const front = await store.patchFrontAlertSettings(req.params.id, { lowStock: body.lowStock });
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    invalidateFrontCache(req.params.id);
+    const parsed = frontAlertSettingsSchema.parse(front.alertSettings ?? {});
+    res.json({ frontId: front.id, lowStock: parsed.lowStock });
   }));
 
   // Hvit-merket admin-config (delvis merge).

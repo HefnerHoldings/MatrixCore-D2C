@@ -281,6 +281,11 @@ export const fronts = pgTable("fronts", {
   contractCheckedAt: timestamp("contract_checked_at"),
   contractStatus: text("contract_status"), // "ok" | "failed" | null
   contractDetail: text("contract_detail"),
+  // Task #1024 — Per-front varslings-konfig (lavt-lager etc). JSONB slik at
+  // nye varslingsknapper kan legges til uten ny migrasjon. Skjema:
+  // `frontAlertSettingsSchema`. Default `{}` betyr "arv standard"
+  // (daglig 06:00 Oslo, ingen treshold-overstyring).
+  alertSettings: jsonb("alert_settings").default(sql`'{}'::jsonb`),
   // Task #753 — Vipps Checkout → Kustom-migrasjon (tvunget Q2-Q4 2026).
   // `checkoutProvider` styrer hvilken checkout-leverandør front bruker:
   //   "vipps_checkout" (legacy, default) | "kustom" (ny etter migrasjon).
@@ -381,6 +386,44 @@ export interface FrontWhiteLabelConfig {
   // Eventuell egen tagline som vises i admin-shell.
   adminTagline?: string | null;
 }
+
+// Task #1024 — Per-front lavt-lager-varslings-konfig.
+//
+// `frequency` styrer om varselet sendes hver Oslo-dato ("daily"), kun på
+// `weeklyDay` (0=søn..6=lør, default 1=mandag) i Oslo, eller helt av.
+// `osloHour` overstyrer 06-vinduet — tillater at f.eks. en partner får
+// varsel kl. 09 lokal tid. `minThresholdOverride` brukes som golv:
+// effektiv terskel pr SKU = MAX(per-sku-threshold, override). Dette
+// betyr at en partner som setter "10" får varsel ved ≤10 selv om
+// product_inventory har ≤5 — altså tidligere enn standard, slik
+// brifet i Task #1024 ber om.
+export const FRONT_ALERT_FREQUENCIES = ["daily", "weekly", "off"] as const;
+export type FrontAlertFrequency = typeof FRONT_ALERT_FREQUENCIES[number];
+
+export const frontLowStockAlertSchema = z.object({
+  frequency: z.enum(FRONT_ALERT_FREQUENCIES).default("daily"),
+  osloHour: z.number().int().min(0).max(23).default(6),
+  weeklyDay: z.number().int().min(0).max(6).default(1),
+  minThresholdOverride: z.number().int().min(0).max(10000).nullable().default(null),
+});
+export type FrontLowStockAlert = z.infer<typeof frontLowStockAlertSchema>;
+
+export const frontAlertSettingsSchema = z.object({
+  lowStock: frontLowStockAlertSchema.optional().default({
+    frequency: "daily",
+    osloHour: 6,
+    weeklyDay: 1,
+    minThresholdOverride: null,
+  }),
+});
+export type FrontAlertSettings = z.infer<typeof frontAlertSettingsSchema>;
+
+export const DEFAULT_FRONT_LOW_STOCK_ALERT: FrontLowStockAlert = {
+  frequency: "daily",
+  osloHour: 6,
+  weeklyDay: 1,
+  minThresholdOverride: null,
+};
 
 export const insertFrontSchema = createInsertSchema(fronts).omit({
   id: true,
