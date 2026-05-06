@@ -1731,6 +1731,46 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
   function updateArea(id: string, patch: Partial<CanvasArea>) {
     setAreas((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   }
+  // Task #1022 — Undo for navne- og fargeendringer på områder.
+  // For navnet vil vi ikke pushe én undo-entry per tastetrykk (det ville
+  // fylt stacken med små steg). I stedet snapper vi navnet ved fokus og
+  // pusher én snapshot ved blur/Enter — men kun hvis navnet faktisk
+  // endret seg. Snapshotet inneholder det GAMLE navnet slik at Ctrl+Z
+  // ruller hele commit-en tilbake i én operasjon.
+  const areaNameEditBaselineRef = useRef<{ id: string; name: string } | null>(null);
+  function beginAreaNameEdit(id: string, name: string) {
+    areaNameEditBaselineRef.current = { id, name };
+  }
+  function commitAreaNameEdit(id: string) {
+    const baseline = areaNameEditBaselineRef.current;
+    areaNameEditBaselineRef.current = null;
+    if (!baseline || baseline.id !== id) return;
+    const current = areas.find((a) => a.id === id);
+    if (!current || current.name === baseline.name) return;
+    // Bygg snapshot som reflekterer pre-edit-tilstand (gammelt navn) —
+    // vi kan ikke bare kalle pushUndoSnapshot() siden `areas` allerede
+    // er oppdatert med det nye navnet.
+    const snapshot: EditorSnapshot = {
+      nodes: snapshotNodes(nodes),
+      areas: areas.map((a) => (a.id === id ? { ...a, name: baseline.name } : { ...a })),
+      edges: snapshotEdges(edges),
+    };
+    setUndoStack((s) => {
+      const next = [...s, snapshot];
+      if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
+      return next;
+    });
+    setRedoStack([]);
+  }
+  // Fargevalg er en diskret handling (klikk på en swatch), så vi pusher
+  // pre-snapshot synkront før vi skriver. Hopp over hvis fargen ikke
+  // faktisk endrer seg, slik at undo-stacken ikke får tomme entries.
+  function changeAreaColor(id: string, color: string) {
+    const current = areas.find((a) => a.id === id);
+    if (!current || current.color === color) return;
+    pushUndoSnapshot(nodes);
+    updateArea(id, { color });
+  }
   function removeArea(id: string) {
     pushUndoSnapshot(nodes);
     setAreas((prev) => prev.filter((a) => a.id !== id));
@@ -3448,7 +3488,15 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                   <label className="text-[10px] tracking-wider uppercase text-slate-500">Navn</label>
                   <input
                     value={a.name}
+                    onFocus={() => beginAreaNameEdit(a.id, a.name)}
                     onChange={(e) => updateArea(a.id, { name: e.target.value })}
+                    onBlur={() => commitAreaNameEdit(a.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        (e.currentTarget as HTMLInputElement).blur();
+                      }
+                    }}
                     className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
                     data-testid="input-area-name"
                   />
@@ -3459,7 +3507,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                     {AREA_COLORS.map((c) => (
                       <button
                         key={c.value}
-                        onClick={() => updateArea(a.id, { color: c.value })}
+                        onClick={() => changeAreaColor(a.id, c.value)}
                         title={c.label}
                         aria-label={c.label}
                         className={`w-6 h-6 rounded-md border ${a.color === c.value ? "ring-2 ring-cyan-500 border-white" : "border-slate-200"}`}
