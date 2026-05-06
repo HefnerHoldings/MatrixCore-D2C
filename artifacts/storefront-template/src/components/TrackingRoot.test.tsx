@@ -5,10 +5,12 @@ import { memoryLocation } from "wouter/memory-location";
 import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
 
 const trackEventMock = vi.fn();
+const getCapabilitiesMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     trackEvent: (...args: unknown[]) => trackEventMock(...args),
+    getCapabilities: (...args: unknown[]) => getCapabilitiesMock(...args),
   },
 }));
 
@@ -17,6 +19,12 @@ import { TrackingRoot } from "./TrackingRoot";
 describe("<TrackingRoot /> — auto page_view ved navigasjon", () => {
   beforeEach(() => {
     trackEventMock.mockReset();
+    getCapabilitiesMock.mockReset();
+    getCapabilitiesMock.mockResolvedValue({
+      features: {},
+      disabledMessages: {},
+      disabledDescriptions: {},
+    });
   });
 
   afterEach(() => {
@@ -181,6 +189,12 @@ function setAdminPreviewFlag(value: boolean | undefined): void {
 describe("<TrackingRoot /> — auto-detekt admin-preview (Task #591)", () => {
   beforeEach(() => {
     trackEventMock.mockReset();
+    getCapabilitiesMock.mockReset();
+    getCapabilitiesMock.mockResolvedValue({
+      features: {},
+      disabledMessages: {},
+      disabledDescriptions: {},
+    });
     setAdminPreviewFlag(undefined);
   });
 
@@ -223,6 +237,70 @@ describe("<TrackingRoot /> — auto-detekt admin-preview (Task #591)", () => {
     await waitFor(() => expect(trackEventMock).toHaveBeenCalled());
     expect(queryByTestId("banner-tracking_pixels-disabled")).not.toBeInTheDocument();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("viser admin-overstyrt tekst i preview-banneret når frontCapabilities.disabledMessages.tracking_pixels er satt (Task #1278)", async () => {
+    setAdminPreviewFlag(true);
+    trackEventMock.mockRejectedValue(
+      new FeatureDisabledError("tracking_pixels", "demo-front", "Av"),
+    );
+    getCapabilitiesMock.mockResolvedValue({
+      features: {},
+      disabledMessages: {
+        tracking_pixels:
+          "Sporing er midlertidig pauset i påvente av ny GDPR-vurdering.",
+      },
+      disabledDescriptions: {
+        tracking_pixels:
+          "Vi skrur den på igjen så snart personvernombudet har signert.",
+      },
+    });
+    const { hook } = memoryLocation({ path: "/" });
+
+    const { findByTestId } = render(
+      <Router hook={hook}>
+        <TrackingRoot />
+      </Router>,
+    );
+
+    const banner = await findByTestId("banner-tracking_pixels-disabled");
+    await waitFor(() =>
+      expect(banner.textContent).toContain(
+        "Sporing er midlertidig pauset i påvente av ny GDPR-vurdering.",
+      ),
+    );
+    expect(banner.textContent).toContain(
+      "Vi skrur den på igjen så snart personvernombudet har signert.",
+    );
+  });
+
+  it("eksplisitt disabledTitle/disabledDescription-prop vinner over caps og default", async () => {
+    setAdminPreviewFlag(true);
+    trackEventMock.mockRejectedValue(
+      new FeatureDisabledError("tracking_pixels", "demo-front", "Av"),
+    );
+    getCapabilitiesMock.mockResolvedValue({
+      features: {},
+      disabledMessages: { tracking_pixels: "Skal ikke vises." },
+      disabledDescriptions: { tracking_pixels: "Skal heller ikke vises." },
+    });
+    const { hook } = memoryLocation({ path: "/" });
+
+    const { findByTestId } = render(
+      <Router hook={hook}>
+        <TrackingRoot
+          disabledTitle="Eksplisitt overskrift"
+          disabledDescription="Eksplisitt under-tekst"
+        />
+      </Router>,
+    );
+
+    const banner = await findByTestId("banner-tracking_pixels-disabled");
+    await waitFor(() =>
+      expect(banner.textContent).toContain("Eksplisitt overskrift"),
+    );
+    expect(banner.textContent).toContain("Eksplisitt under-tekst");
+    expect(banner.textContent).not.toContain("Skal ikke vises.");
   });
 
   it("rendrer ingenting i admin-preview når tracking faktisk fungerer", async () => {
