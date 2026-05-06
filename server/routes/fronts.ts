@@ -9,6 +9,7 @@ import { invalidateFrontCache } from "../services/front-resolver";
 import { verifyDomainDns, enqueueSslIssuance, expectedRecordsFor, isValidHostname } from "../services/front-provisioning";
 import {
   provisionPartnerSubdomain,
+  removePartnerSubdomain,
   partnerSubdomainFor,
   getConfiguredProvider,
   isDnsProviderConfigured,
@@ -194,9 +195,47 @@ export function registerFrontsRoutes(app: Express): void {
   }));
 
   app.delete("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
+    // Task #1035 — Rydd opp DNS-record hos leverandøren når en front
+    // slettes, slik at vi ikke samler opp foreldreløse CNAME-records og
+    // slug-en kan gjenbrukes umiddelbart.
+    //
+    // VIKTIG: vi må bare rive ned DNS-recorden når selve front-slettingen
+    // faktisk lykkes. `store.deleteFront` returnerer `false` for default-
+    // fronten (den nektes slettet) — å fjerne DNS-recorden i det tilfellet
+    // ville ført til at den aktive default-fronten plutselig mistet
+    // subdomenet sitt. Derfor henter vi fronten først (for å få record-id),
+    // gjør slettingen, og kjører DNS-ryddingen ETTER at slettingen er
+    // bekreftet OK.
+    const front = await store.getFrontById(req.params.id);
     const ok = await store.deleteFront(req.params.id);
     if (!ok) return res.status(400).json({ error: "Kan ikke slette default-fronten" });
     invalidateFrontCache(req.params.id);
+
+    if (front) {
+      try {
+        const progress = (front.provisioningProgress ?? {}) as Record<
+          string,
+          { data?: { recordId?: string } }
+        >;
+        const recordId = progress.dns_subdomain?.data?.recordId;
+        const removal = await removePartnerSubdomain(front.slug, recordId);
+        if (removal.status === "failed") {
+          logger.warn("Fronts", "DNS-rydding feilet ved sletting av front (fortsetter)", {
+            frontId: front.id,
+            slug: front.slug,
+            error: removal.error,
+          });
+        }
+      } catch (err: unknown) {
+        // removePartnerSubdomain skal ikke kaste, men ekstra sikkerhetsnett.
+        logger.warn("Fronts", "DNS-rydding kastet ved sletting av front (fortsetter)", {
+          frontId: front.id,
+          slug: front.slug,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
     res.json({ ok: true });
   }));
 
