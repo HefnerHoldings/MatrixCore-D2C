@@ -11,7 +11,14 @@ import { eq } from "drizzle-orm";
 import { db } from "../../db";
 import { connectorsInstalled, webhookInbox, connectorSecrets } from "@shared/schema/connectors";
 import { registerConnector, clearRegistryForTests } from "./registry";
-import { ingestWebhook, runDispatchAttempt, setDispatchHandler, processRetryQueue } from "./webhook-runner";
+import {
+  ingestWebhook,
+  runDispatchAttempt,
+  setDispatchHandler,
+  processRetryQueue,
+  cleanupWebhookInbox,
+  _resetWebhookInboxCleanupRateLimitForTests,
+} from "./webhook-runner";
 import { setSecret, _resetCachedKeyForTests } from "./secret-store";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -228,5 +235,156 @@ describe("webhook-runner: HMAC-stub-connector", { skip: SKIP }, () => {
     assert.ok(summary.attempted >= 1, "retry-køen skal plukke opp NULL-raden");
     const after = await db.select().from(webhookInbox).where(eq(webhookInbox.id, res.inboxId!));
     assert.equal(after[0].status, "processed");
+  });
+});
+
+// Task #1005 — retention-rydding av webhook_inbox.
+describe("webhook-runner: cleanupWebhookInbox", { skip: SKIP }, () => {
+  let connectorId = "";
+
+  before(async () => {
+    const [row] = await db.insert(connectorsInstalled).values({
+      kind: "data",
+      provider: "inbox-cleanup-stub",
+      displayName: "Inbox cleanup test",
+      status: "active",
+      config: {},
+    }).returning();
+    connectorId = row.id;
+  });
+
+  after(async () => {
+    if (!connectorId) return;
+    await db.delete(webhookInbox).where(eq(webhookInbox.connectorId, connectorId));
+    await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, connectorId));
+    delete process.env.WEBHOOK_INBOX_RETENTION_DAYS;
+    _resetWebhookInboxCleanupRateLimitForTests();
+  });
+
+  it("sletter gamle 'processed'-rader, men beholder 'failed'/'dead'/'pending' og rader innenfor retention", async () => {
+    process.env.WEBHOOK_INBOX_RETENTION_DAYS = "30";
+    _resetWebhookInboxCleanupRateLimitForTests();
+
+    // Rydd evt. eksisterende rader for connectoren før vi setter inn fixtures.
+    await db.delete(webhookInbox).where(eq(webhookInbox.connectorId, connectorId));
+
+    const oldDate = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000); // 60 dager
+    const freshDate = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000); // 5 dager
+
+    await db.insert(webhookInbox).values([
+      // Skal slettes: gammel og processed
+      { connectorId, kind: "data", provider: "inbox-cleanup-stub",
+        externalEventId: "evt-old-processed", status: "processed",
+        rawPayload: { x: 1 }, createdAt: oldDate, updatedAt: oldDate },
+      // Skal beholdes: gammel men failed (drift kan etterforske)
+      { connectorId, kind: "data", provider: "inbox-cleanup-stub",
+        externalEventId: "evt-old-failed", status: "failed",
+        rawPayload: { x: 2 }, createdAt: oldDate, updatedAt: oldDate },
+      // Skal beholdes: gammel men dead
+      { connectorId, kind: "data", provider: "inbox-cleanup-stub",
+        externalEventId: "evt-old-dead", status: "dead",
+        rawPayload: { x: 3 }, createdAt: oldDate, updatedAt: oldDate },
+      // Skal beholdes: gammel men pending (ikke ferdig prosessert)
+      { connectorId, kind: "data", provider: "inbox-cleanup-stub",
+        externalEventId: "evt-old-pending", status: "pending",
+        rawPayload: { x: 4 }, createdAt: oldDate, updatedAt: oldDate },
+      // Skal beholdes: fersk og processed (innenfor retention)
+      { connectorId, kind: "data", provider: "inbox-cleanup-stub",
+        externalEventId: "evt-fresh-processed", status: "processed",
+        rawPayload: { x: 5 }, createdAt: freshDate, updatedAt: freshDate },
+    ]);
+
+    const deleted = await cleanupWebhookInbox({ force: true });
+    assert.equal(deleted, 1, "kun den gamle processed-raden skal slettes");
+
+    const remaining = await db.select().from(webhookInbox)
+      .where(eq(webhookInbox.connectorId, connectorId));
+    const remainingIds = remaining.map((r) => r.externalEventId).sort();
+    assert.deepEqual(remainingIds, [
+      "evt-fresh-processed",
+      "evt-old-dead",
+      "evt-old-failed",
+      "evt-old-pending",
+    ]);
+  });
+
+  it("rate-limiter cleanup-jobben slik at den ikke kjører på hvert retry-kall", async () => {
+    process.env.WEBHOOK_INBOX_RETENTION_DAYS = "30";
+    _resetWebhookInboxCleanupRateLimitForTests();
+
+    await db.delete(webhookInbox).where(eq(webhookInbox.connectorId, connectorId));
+    const oldDate = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    await db.insert(webhookInbox).values({
+      connectorId, kind: "data", provider: "inbox-cleanup-stub",
+      externalEventId: "evt-rate-1", status: "processed",
+      rawPayload: { x: 1 }, createdAt: oldDate, updatedAt: oldDate,
+    });
+
+    const first = await cleanupWebhookInbox();
+    assert.equal(first, 1, "første kjøring skal slette gammel rad");
+
+    await db.insert(webhookInbox).values({
+      connectorId, kind: "data", provider: "inbox-cleanup-stub",
+      externalEventId: "evt-rate-2", status: "processed",
+      rawPayload: { x: 2 }, createdAt: oldDate, updatedAt: oldDate,
+    });
+
+    const second = await cleanupWebhookInbox();
+    assert.equal(second, 0, "andre kjøring skal hoppe over pga. rate-limit");
+
+    const stillThere = await db.select().from(webhookInbox)
+      .where(eq(webhookInbox.connectorId, connectorId));
+    assert.equal(stillThere.length, 1, "raden skal fortsatt være der etter rate-limited kjøring");
+
+    const forced = await cleanupWebhookInbox({ force: true });
+    assert.equal(forced, 1, "force-kjøring skal slette uansett rate-limit");
+  });
+
+  it("processRetryQueue rapporterer inboxRowsDeleted i summary", async () => {
+    process.env.WEBHOOK_INBOX_RETENTION_DAYS = "30";
+    _resetWebhookInboxCleanupRateLimitForTests();
+
+    await db.delete(webhookInbox).where(eq(webhookInbox.connectorId, connectorId));
+    const oldDate = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    await db.insert(webhookInbox).values({
+      connectorId, kind: "data", provider: "inbox-cleanup-stub",
+      externalEventId: "evt-via-retry", status: "processed",
+      rawPayload: { x: 1 }, createdAt: oldDate, updatedAt: oldDate,
+    });
+
+    const summary = await processRetryQueue(0);
+    assert.equal(summary.inboxRowsDeleted, 1,
+      "retry-jobben skal kjøre cleanup og rapportere antall slettede rader");
+  });
+
+  it("mapping-helse-monitorens sample-vindu (siste 100 createdAt DESC) påvirkes ikke når nyere rader eksisterer", async () => {
+    process.env.WEBHOOK_INBOX_RETENTION_DAYS = "30";
+    _resetWebhookInboxCleanupRateLimitForTests();
+    await db.delete(webhookInbox).where(eq(webhookInbox.connectorId, connectorId));
+
+    // 5 nylige + 5 gamle processed
+    const fresh = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000);
+    const old = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    const rows: Array<typeof webhookInbox.$inferInsert> = [];
+    for (let i = 0; i < 5; i++) {
+      rows.push({ connectorId, kind: "data", provider: "inbox-cleanup-stub",
+        externalEventId: `fresh-${i}`, status: "processed",
+        rawPayload: { i }, createdAt: fresh, updatedAt: fresh });
+    }
+    for (let i = 0; i < 5; i++) {
+      rows.push({ connectorId, kind: "data", provider: "inbox-cleanup-stub",
+        externalEventId: `old-${i}`, status: "processed",
+        rawPayload: { i }, createdAt: old, updatedAt: old });
+    }
+    await db.insert(webhookInbox).values(rows);
+
+    await cleanupWebhookInbox({ force: true });
+
+    // Simuler sample-vinduet til mapping-helse-monitoren: siste 100 rader sortert
+    // på createdAt DESC. Etter cleanup skal de 5 ferske rader fortsatt være der.
+    const sample = await db.select({ id: webhookInbox.id, createdAt: webhookInbox.createdAt })
+      .from(webhookInbox)
+      .where(eq(webhookInbox.connectorId, connectorId));
+    assert.equal(sample.length, 5, "kun de 5 ferske rader skal være igjen");
   });
 });

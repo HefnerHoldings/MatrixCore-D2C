@@ -12,7 +12,7 @@
 
 import { createHash } from "node:crypto";
 import { db } from "../../db";
-import { eq, and, lte, sql, inArray } from "drizzle-orm";
+import { eq, and, lt, sql, inArray } from "drizzle-orm";
 import { webhookInbox, connectorsInstalled, webhookMappings } from "@shared/schema/connectors";
 import type { BaseConnector, ConnectorContext, ParsedWebhookEvent } from "./base-connector";
 import { ConnectorError } from "./base-connector";
@@ -282,6 +282,95 @@ export async function runDispatchAttempt(inboxId: string): Promise<{ status: "pr
   }
 }
 
+// Task #1005 — Retention-rydding av webhook_inbox.
+//
+// `webhook_inbox` er append-only og en av de største tabellene i
+// connector-stacken. Etter at en rad er prosessert har den ingen
+// funksjonell verdi — vi beholder den kun for revisjons-/replay-formål
+// en avgrenset periode. Ryddejobben sletter rader eldre enn
+// `WEBHOOK_INBOX_RETENTION_DAYS` (default 30) der status er
+// 'processed' eller 'duplicate' (sistnevnte forekommer ikke i tabellen
+// i praksis siden duplikater aldri lagres, men vi tar høyde for det).
+//
+// Vi hopper bevisst over status='failed' og 'dead' (samt 'pending'/
+// 'processing'): drift skal kunne etterforske disse i ro og fred uten
+// å risikere at en periodisk jobb sletter dem mens en sak utredes.
+// Ønsker drift å rydde dead-letter-rader gjøres det manuelt.
+//
+// Mapping-helse-monitorens sample-vindu (siste 100 webhooks pr.
+// connector, sortert på createdAt DESC) påvirkes ikke: så lenge
+// inntakstrafikken på en connector er normal vil de siste 100 rader
+// alltid være innenfor retention. Hvis en connector har stille periode
+// > retention, faller eldre 'processed'-rader bort — dette er ønsket
+// adferd, da gamle rader uansett ikke representerer dagens payload-
+// struktur.
+//
+// Som Task #1003 rate-limites jobben til maks én kjøring per time per
+// prosess slik at retry-køen (kjøres hvert 30. sek) ikke banker DB-en
+// med en delete på hver iterasjon. Tester kan tvinge en kjøring via
+// `cleanupWebhookInbox({ force: true })`.
+const WEBHOOK_INBOX_CLEANUP_MIN_INTERVAL_MS = 60 * 60 * 1000;
+let lastWebhookInboxCleanupAt = 0;
+
+function envInt(key: string, fallback: number, min = 1, max = 3650): number {
+  const raw = process.env[key];
+  if (!raw) return fallback;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+/**
+ * Task #1005 — slett gamle webhook_inbox-rader. Returnerer antall
+ * slettede rader. Rate-limit: én kjøring per time per prosess med
+ * mindre `force: true`. Sletter kun rader med status='processed' eller
+ * 'duplicate' for å bevare 'failed'/'dead' for drift-etterforskning.
+ */
+export async function cleanupWebhookInbox(
+  opts: { force?: boolean; now?: number } = {},
+): Promise<number> {
+  const { force = false, now = Date.now() } = opts;
+  if (!force && now - lastWebhookInboxCleanupAt < WEBHOOK_INBOX_CLEANUP_MIN_INTERVAL_MS) {
+    return 0;
+  }
+  lastWebhookInboxCleanupAt = now;
+
+  const retentionDays = envInt("WEBHOOK_INBOX_RETENTION_DAYS", 30, 1, 3650);
+  const cutoff = new Date(now - retentionDays * 24 * 60 * 60 * 1000);
+
+  try {
+    // Bruk rowCount fremfor RETURNING for å unngå å materialisere alle
+    // slettede ID-er ved første store backlog-rydding (samme mønster som
+    // cleanupMappingAlertHistory i Task #1003).
+    const result = await db
+      .delete(webhookInbox)
+      .where(and(
+        lt(webhookInbox.createdAt, cutoff),
+        inArray(webhookInbox.status, ["processed", "duplicate"]),
+      ));
+    const deleted = (result as { rowCount?: number | null }).rowCount ?? 0;
+    if (deleted > 0) {
+      logger.info(TAG, "ryddet gamle webhook_inbox-rader", {
+        deleted,
+        retentionDays,
+        cutoff: cutoff.toISOString(),
+      });
+    }
+    return deleted;
+  } catch (err) {
+    logger.warn(TAG, "cleanupWebhookInbox feilet", {
+      error: err instanceof Error ? err.message : String(err),
+      retentionDays,
+    });
+    return 0;
+  }
+}
+
+/** Test-only: nullstill rate-limit-timestampet for cleanup-jobben. */
+export function _resetWebhookInboxCleanupRateLimitForTests(): void {
+  lastWebhookInboxCleanupAt = 0;
+}
+
 /** Kjøres periodisk fra en bakgrunnsjobb. Plukker opp 'failed'- OG
  *  'pending'-rader hvor nextAttemptAt har passert (eller er NULL) og
  *  prøver dispatch på nytt. 'pending' inkluderes fordi
@@ -290,7 +379,13 @@ export async function runDispatchAttempt(inboxId: string): Promise<{ status: "pr
  *  feiler. NULL-fallback fanger eventuelt eldre rader hvor
  *  nextAttemptAt ikke ble satt — slik at ingen webhook-rader kan bli
  *  hengende i 'pending' for alltid. */
-export async function processRetryQueue(limit = 25): Promise<{ attempted: number; processed: number; dead: number }> {
+export async function processRetryQueue(limit = 25): Promise<{ attempted: number; processed: number; dead: number; inboxRowsDeleted: number }> {
+  // Task #1005 — kjør retention-rydding som del av samme periodiske
+  // jobb. cleanupWebhookInbox er rate-limited internt (én kjøring per
+  // time) så denne kallraden er effektivt en no-op i 119 av 120
+  // 30-sekunders-iterasjoner.
+  const inboxRowsDeleted = await cleanupWebhookInbox();
+
   const due = await db
     .select({ id: webhookInbox.id })
     .from(webhookInbox)
@@ -307,7 +402,7 @@ export async function processRetryQueue(limit = 25): Promise<{ attempted: number
     if (res.status === "processed") processed++;
     if (res.status === "dead") dead++;
   }
-  return { attempted: due.length, processed, dead };
+  return { attempted: due.length, processed, dead, inboxRowsDeleted };
 }
 
 /** Manuell retry/replay fra admin-UI. */
