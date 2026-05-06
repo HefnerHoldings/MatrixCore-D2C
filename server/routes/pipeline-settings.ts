@@ -515,6 +515,9 @@ export function registerPipelineSettingsRoutes(app: Express) {
         current: {
           promptNoveltyThreshold: settings?.promptNoveltyThreshold ?? null,
           articleNoveltyThreshold: settings?.articleNoveltyThreshold ?? null,
+          noveltyRedAlertPct: settings?.noveltyRedAlertPct ?? null,
+          autoRegenSuccessFloor: settings?.autoRegenSuccessFloor ?? null,
+          noveltyAlertCooldownHours: settings?.noveltyAlertCooldownHours ?? null,
         },
       });
     } catch (error: unknown) {
@@ -533,7 +536,20 @@ export function registerPipelineSettingsRoutes(app: Express) {
         autoGenerateProposals, autoPublish, researchEnabled,
         pillarFrequency, researchFrequency,
         promptNoveltyThreshold, articleNoveltyThreshold,
+        noveltyRedAlertPct, autoRegenSuccessFloor, noveltyAlertCooldownHours,
       } = req.body;
+
+      // Task #665 — clamp kvalitets-varsel-tersklene til fornuftige verdier.
+      const clampUnit = (v: unknown): number | undefined => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return undefined;
+        return Math.max(0, Math.min(1, n));
+      };
+      const clampCooldown = (v: unknown): number | undefined => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return undefined;
+        return Math.max(1, Math.min(168, Math.round(n)));
+      };
 
       const settingsData: Record<string, unknown> = {};
       if (focusKeywords !== undefined) settingsData.focusKeywords = focusKeywords;
@@ -556,6 +572,18 @@ export function registerPipelineSettingsRoutes(app: Express) {
       if (researchFrequency !== undefined) settingsData.researchFrequency = researchFrequency;
       if (promptNoveltyThreshold !== undefined) settingsData.promptNoveltyThreshold = promptNoveltyThreshold;
       if (articleNoveltyThreshold !== undefined) settingsData.articleNoveltyThreshold = articleNoveltyThreshold;
+      if (noveltyRedAlertPct !== undefined) {
+        const v = clampUnit(noveltyRedAlertPct);
+        if (v !== undefined) settingsData.noveltyRedAlertPct = v;
+      }
+      if (autoRegenSuccessFloor !== undefined) {
+        const v = clampUnit(autoRegenSuccessFloor);
+        if (v !== undefined) settingsData.autoRegenSuccessFloor = v;
+      }
+      if (noveltyAlertCooldownHours !== undefined) {
+        const v = clampCooldown(noveltyAlertCooldownHours);
+        if (v !== undefined) settingsData.noveltyAlertCooldownHours = v;
+      }
 
       const saved = await storage.upsertPipelineSettings(settingsData);
 

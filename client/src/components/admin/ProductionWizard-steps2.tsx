@@ -252,6 +252,71 @@ export function StepAutomation({
               />
             </div>
           </div>
+
+          {/* Task #665 — kvalitets-varsel-terskler for daglig novelty-jobb */}
+          <div className="border border-stone-200 p-3 bg-stone-50/40 space-y-3">
+            <div>
+              <div className="text-xs font-semibold text-stone-700 mb-0.5">Kvalitets-varsel (daglig jobb)</div>
+              <p className="text-[11px] text-stone-500">Når andelen røde novelty-rapporter eller suksessraten på auto-regen krysser disse tersklene, sender systemet et varsel.</p>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-medium text-stone-600">Rød-andel terskel</label>
+                <span className="text-[11px] tabular-nums text-stone-700">
+                  {(state.noveltyRedAlertPct * 100).toFixed(0)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(state.noveltyRedAlertPct * 100)}
+                onChange={(e) => update("noveltyRedAlertPct", Number(e.target.value) / 100)}
+                className="w-full accent-[#D4AF37]"
+                data-testid="slider-novelty-red-alert-pct"
+              />
+              <p className="text-[10px] text-stone-400 mt-0.5">Varsel når mer enn så stor andel av novelty-rapporter er røde i siste 7 dager.</p>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-medium text-stone-600">Auto-regen min. suksessrate</label>
+                <span className="text-[11px] tabular-nums text-stone-700">
+                  {(state.autoRegenSuccessFloor * 100).toFixed(0)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(state.autoRegenSuccessFloor * 100)}
+                onChange={(e) => update("autoRegenSuccessFloor", Number(e.target.value) / 100)}
+                className="w-full accent-[#D4AF37]"
+                data-testid="slider-auto-regen-success-floor"
+              />
+              <p className="text-[10px] text-stone-400 mt-0.5">Varsel når suksessraten på auto-regen faller under denne terskelen.</p>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-medium text-stone-600">Cooldown (timer)</label>
+                <span className="text-[11px] tabular-nums text-stone-700">
+                  {state.noveltyAlertCooldownHours}t
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={168}
+                value={state.noveltyAlertCooldownHours}
+                onChange={(e) => update("noveltyAlertCooldownHours", Number(e.target.value))}
+                className="w-full accent-[#D4AF37]"
+                data-testid="slider-novelty-alert-cooldown-hours"
+              />
+              <p className="text-[10px] text-stone-400 mt-0.5">Minste tid mellom varsler per terskel (1–168 timer).</p>
+            </div>
+          </div>
         </div>
 
         <div className="lg:col-span-2 space-y-3">
@@ -436,6 +501,16 @@ export function StepSummary({
               </span>
               <span className="px-2 py-1 border border-stone-200 bg-stone-50 text-stone-600">
                 Research: {state.researchFrequency}/uke
+              </span>
+              {/* Task #665 — vis kvalitets-varsel-tersklene i oppsummeringen. */}
+              <span className="px-2 py-1 border border-stone-200 bg-stone-50 text-stone-600" data-testid="summary-novelty-red-alert-pct">
+                Rød-varsel: {(state.noveltyRedAlertPct * 100).toFixed(0)}%
+              </span>
+              <span className="px-2 py-1 border border-stone-200 bg-stone-50 text-stone-600" data-testid="summary-auto-regen-success-floor">
+                Auto-regen min: {(state.autoRegenSuccessFloor * 100).toFixed(0)}%
+              </span>
+              <span className="px-2 py-1 border border-stone-200 bg-stone-50 text-stone-600" data-testid="summary-novelty-alert-cooldown-hours">
+                Cooldown: {state.noveltyAlertCooldownHours}t
               </span>
             </div>
           </SummaryCard>

@@ -59,6 +59,9 @@ export function ProductionWizard({
     researchFrequency: 1,
     promptNoveltyThreshold: 0.85,
     articleNoveltyThreshold: 0.82,
+    noveltyRedAlertPct: 0.30,
+    autoRegenSuccessFloor: 0.50,
+    noveltyAlertCooldownHours: 24,
   });
 
   const { data: recs, isLoading: recsLoading } = useQuery<WizardRecommendations>({
@@ -86,6 +89,17 @@ export function ProductionWizard({
       articleNoveltyThreshold: typeof recs.current!.articleNoveltyThreshold === "number"
         ? recs.current!.articleNoveltyThreshold
         : prev.articleNoveltyThreshold,
+      // Task #665 — hydrer kvalitets-varsel-tersklene fra lagrede settings
+      // for ikke å overskrive verdier redaktøren har justert.
+      noveltyRedAlertPct: typeof recs.current!.noveltyRedAlertPct === "number"
+        ? recs.current!.noveltyRedAlertPct
+        : prev.noveltyRedAlertPct,
+      autoRegenSuccessFloor: typeof recs.current!.autoRegenSuccessFloor === "number"
+        ? recs.current!.autoRegenSuccessFloor
+        : prev.autoRegenSuccessFloor,
+      noveltyAlertCooldownHours: typeof recs.current!.noveltyAlertCooldownHours === "number"
+        ? recs.current!.noveltyAlertCooldownHours
+        : prev.noveltyAlertCooldownHours,
     }));
     setHydrated(true);
   }, [open, recs, hydrated]);
