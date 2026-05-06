@@ -65,6 +65,15 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
     return Math.max(2, Math.min(20, Math.floor(v)));
   })();
   const [failureStreakThreshold, setFailureStreakThreshold] = useState<number>(initialThreshold);
+  // Task #1313 — Pause-bryter for streak-varsling. Lagres på
+  // settings.failureStreakAlertsPaused og brukes av runner-en til å
+  // hoppe over maybeNotifyFailureStreak helt. Selve flowen kjører
+  // som vanlig — det er kun varslingen som er pauset.
+  const initialAlertsPaused = (() => {
+    const s = editing?.settings as Record<string, unknown> | undefined;
+    return s?.failureStreakAlertsPaused === true;
+  })();
+  const [failureStreakAlertsPaused, setFailureStreakAlertsPaused] = useState<boolean>(initialAlertsPaused);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,14 +112,27 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
               min={2}
               max={20}
               value={failureStreakThreshold}
+              disabled={failureStreakAlertsPaused}
               onChange={(e) => {
                 const n = Math.floor(Number(e.target.value));
                 if (Number.isFinite(n)) setFailureStreakThreshold(Math.max(2, Math.min(20, n)));
               }}
-              className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2"
+              className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2 disabled:bg-slate-50 disabled:text-slate-400"
               data-testid="input-autoflow-failure-streak-threshold"
             />
             <div className="text-[11px] text-slate-500 mt-1">Send admin-varsel når flow-en feiler dette antall ganger på rad. Tillatt: 2–20.</div>
+            <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={failureStreakAlertsPaused}
+                onChange={(e) => setFailureStreakAlertsPaused(e.target.checked)}
+                data-testid="checkbox-autoflow-failure-streak-paused"
+              />
+              Pause streak-varsling
+            </label>
+            <div className="text-[11px] text-slate-500 mt-1">
+              Slå på for testflows eller flows med kjent ustabil integrasjon. Selve flowen kjører som vanlig — kun varslene er pauset. Husk å skru på igjen.
+            </div>
           </div>
           {error && <div className="text-[12px] text-rose-600" data-testid="text-autoflow-error">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
@@ -125,7 +147,7 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
                   const existingSettings = (editing?.settings && typeof editing.settings === "object")
                     ? (editing.settings as Record<string, unknown>)
                     : {};
-                  const settings = { ...existingSettings, failureStreakThreshold };
+                  const settings = { ...existingSettings, failureStreakThreshold, failureStreakAlertsPaused };
                   const body = { name: name.trim(), trigger, description: description || null, isActive, settings };
                   if (editing) await adminModulesApi.updateAutomationFlow(editing.id, body);
                   else await adminModulesApi.createAutomationFlow(body);
@@ -4316,6 +4338,18 @@ export default function AutomatiseringsBygger() {
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-slate-800" data-testid={`text-autoflow-name-${i}`}>{f.name}</span>
                       <StatusPill tone={f.isActive ? "ok" : "neutral"}>{f.isActive ? "Aktiv" : "Pauset"}</StatusPill>
+                      {(() => {
+                        // Task #1313 — Synlig påminnelse om at admin har
+                        // pauset streak-varsling for denne flowen, slik at
+                        // ingen glemmer at varslene er av.
+                        const s = f.settings as Record<string, unknown> | null | undefined;
+                        if (s?.failureStreakAlertsPaused !== true) return null;
+                        return (
+                          <span data-testid={`pill-autoflow-alerts-paused-${i}`}>
+                            <StatusPill tone="warn">Varsling pauset</StatusPill>
+                          </span>
+                        );
+                      })()}
                       {(() => {
                         // Task #636 — Felles ærlig sannhetstabell. automation_flows
                         // er event-trigget (ingen schedule-kadens), så foreldet-

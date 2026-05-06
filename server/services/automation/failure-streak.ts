@@ -69,3 +69,18 @@ export function streakAlreadyAlerted(
   if (!settings || typeof settings !== "object") return false;
   return (settings as Record<string, unknown>).activeFailureStreakAlerted === true;
 }
+
+/**
+ * Task #1313 — Admin kan pause streak-varsling per flow uten å
+ * deaktivere selve flowen. Brukes for testflows eller flows som er
+ * kjent ustabile mens en integrasjon repareres. Når flagget er satt
+ * hopper runner-en helt over `maybeNotifyFailureStreak`, slik at
+ * admin ikke spammes mens feilen er kjent. Selve flow-kjøringen og
+ * run-historikken er upåvirket — varslene er pauset, ikke flowen.
+ */
+export function isFailureStreakAlertingPaused(
+  settings: Record<string, unknown> | null | undefined,
+): boolean {
+  if (!settings || typeof settings !== "object") return false;
+  return (settings as Record<string, unknown>).failureStreakAlertsPaused === true;
+}

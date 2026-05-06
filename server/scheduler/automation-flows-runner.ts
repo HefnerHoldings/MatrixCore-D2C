@@ -35,6 +35,7 @@ import {
   computeFailureStreak,
   readFailureStreakThreshold,
   streakAlreadyAlerted,
+  isFailureStreakAlertingPaused,
   type StreakRun,
 } from "../services/automation/failure-streak";
 import { createAdminNotification } from "../notifications";
@@ -82,6 +83,12 @@ async function maybeNotifyFailureStreak(
 ): Promise<void> {
   try {
     const settings = (flow.settings ?? {}) as Record<string, unknown>;
+    // Task #1313 — Admin har eksplisitt pauset streak-varsling for
+    // denne flowen (typisk testflow eller flow med kjent ustabil
+    // integrasjon). Hopp over notifikasjonen helt; vi rører heller
+    // ikke `activeFailureStreakAlerted`-flagget slik at varslene
+    // gjenopptas korrekt når admin slår pausen av igjen.
+    if (isFailureStreakAlertingPaused(settings)) return;
     const threshold = readFailureStreakThreshold(settings);
     if (streakAlreadyAlerted(settings)) return;
 

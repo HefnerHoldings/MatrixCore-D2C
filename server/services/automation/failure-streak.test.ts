@@ -6,6 +6,7 @@ import {
   computeFailureStreak,
   readFailureStreakThreshold,
   streakAlreadyAlerted,
+  isFailureStreakAlertingPaused,
   DEFAULT_FAILURE_STREAK_THRESHOLD,
   MIN_FAILURE_STREAK_THRESHOLD,
   MAX_FAILURE_STREAK_THRESHOLD,
@@ -67,4 +68,21 @@ test("streakAlreadyAlerted: flow-flagg activeFailureStreakAlerted=true → true"
 test("streakAlreadyAlerted: flagg false eller annen verdi → false", () => {
   assert.equal(streakAlreadyAlerted({ activeFailureStreakAlerted: false }), false);
   assert.equal(streakAlreadyAlerted({ activeFailureStreakAlerted: "true" as unknown as boolean }), false);
+});
+
+// Task #1313 — Pause-bryter for streak-varsling.
+test("isFailureStreakAlertingPaused: tom/manglende settings → false", () => {
+  assert.equal(isFailureStreakAlertingPaused(undefined), false);
+  assert.equal(isFailureStreakAlertingPaused(null), false);
+  assert.equal(isFailureStreakAlertingPaused({}), false);
+});
+
+test("isFailureStreakAlertingPaused: failureStreakAlertsPaused=true → true", () => {
+  assert.equal(isFailureStreakAlertingPaused({ failureStreakAlertsPaused: true }), true);
+});
+
+test("isFailureStreakAlertingPaused: ikke-boolean truthy verdi → false (krever streng true)", () => {
+  assert.equal(isFailureStreakAlertingPaused({ failureStreakAlertsPaused: "true" as unknown as boolean }), false);
+  assert.equal(isFailureStreakAlertingPaused({ failureStreakAlertsPaused: 1 as unknown as boolean }), false);
+  assert.equal(isFailureStreakAlertingPaused({ failureStreakAlertsPaused: false }), false);
 });
