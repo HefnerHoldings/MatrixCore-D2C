@@ -9,7 +9,15 @@ interface Partner {
   utmSources: string[];
   campaignIds: string[];
   isActive: boolean;
+  frontId: string | null;
   createdAt: string;
+}
+
+interface FrontOption {
+  id: string;
+  slug: string;
+  name: string;
+  isActive: boolean;
 }
 
 interface PartnerForm {
@@ -18,6 +26,7 @@ interface PartnerForm {
   password: string;
   utmSources: string;
   isActive: boolean;
+  frontId: string;
 }
 
 export function PartnereTab() {
@@ -25,7 +34,7 @@ export function PartnereTab() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<PartnerForm>({
-    name: "", email: "", password: "", utmSources: "", isActive: true,
+    name: "", email: "", password: "", utmSources: "", isActive: true, frontId: "",
   });
   const [error, setError] = useState("");
 
@@ -37,6 +46,17 @@ export function PartnereTab() {
       return res.json();
     },
   });
+
+  const { data: frontList = [] } = useQuery<FrontOption[]>({
+    queryKey: ["admin-fronts"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/fronts");
+      if (!res.ok) throw new Error("Feil");
+      return res.json();
+    },
+  });
+  const activeFronts = frontList.filter(f => f.isActive);
+  const frontById = new Map(frontList.map(f => [f.id, f]));
 
   const createMutation = useMutation({
     mutationFn: async (data: any) => {
@@ -107,7 +127,7 @@ export function PartnereTab() {
   function resetForm() {
     setShowForm(false);
     setEditingId(null);
-    setForm({ name: "", email: "", password: "", utmSources: "", isActive: true });
+    setForm({ name: "", email: "", password: "", utmSources: "", isActive: true, frontId: "" });
     setError("");
   }
 
@@ -119,6 +139,7 @@ export function PartnereTab() {
       password: "",
       utmSources: (p.utmSources || []).join(", "),
       isActive: p.isActive,
+      frontId: p.frontId ?? "",
     });
     setShowForm(true);
     setError("");
@@ -132,12 +153,15 @@ export function PartnereTab() {
       .map(s => s.trim())
       .filter(Boolean);
 
+    const frontId = form.frontId ? form.frontId : null;
+
     if (editingId) {
       const data: any = {
         name: form.name,
         email: form.email,
         utmSources,
         isActive: form.isActive,
+        frontId,
       };
       if (form.password) data.password = form.password;
       updateMutation.mutate({ id: editingId, data });
@@ -148,6 +172,7 @@ export function PartnereTab() {
         password: form.password,
         utmSources,
         isActive: form.isActive,
+        frontId,
       });
     }
   }
@@ -255,6 +280,32 @@ export function PartnereTab() {
                 data-testid="input-partner-utm"
               />
             </div>
+            <div>
+              <label className="block text-[10px] font-medium text-stone-500 mb-1">
+                Front
+              </label>
+              <select
+                value={form.frontId}
+                onChange={(e) => setForm(f => ({ ...f, frontId: e.target.value }))}
+                className="w-full border border-stone-200 rounded px-3 py-1.5 text-xs focus:outline-none focus:border-[#D4AF37] bg-white"
+                data-testid="select-partner-front"
+              >
+                <option value="">Ingen front</option>
+                {activeFronts.map(f => (
+                  <option key={f.id} value={f.id} data-testid={`option-front-${f.slug}`}>
+                    {f.name} ({f.slug})
+                  </option>
+                ))}
+                {editingId && form.frontId && !frontById.get(form.frontId)?.isActive && frontById.get(form.frontId) && (
+                  <option value={form.frontId}>
+                    {frontById.get(form.frontId)!.name} ({frontById.get(form.frontId)!.slug}) — inaktiv
+                  </option>
+                )}
+              </select>
+              <p className="text-[9px] text-stone-400 mt-1">
+                Brukes til å oppdage feil tenant-pålogging i partnerportalen.
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -321,7 +372,18 @@ export function PartnereTab() {
                     {p.isActive ? "Aktiv" : "Inaktiv"}
                   </span>
                 </div>
-                <p className="text-[10px] text-stone-400 mt-0.5">{p.email}</p>
+                <p className="text-[10px] text-stone-400 mt-0.5">
+                  {p.email}
+                  {p.frontId && frontById.get(p.frontId) ? (
+                    <span className="ml-2 text-stone-500" data-testid={`text-partner-front-${p.id}`}>
+                      · Front: {frontById.get(p.frontId)!.name} ({frontById.get(p.frontId)!.slug})
+                    </span>
+                  ) : (
+                    <span className="ml-2 text-stone-300" data-testid={`text-partner-front-${p.id}`}>
+                      · Ingen front
+                    </span>
+                  )}
+                </p>
                 {p.utmSources && p.utmSources.length > 0 && (
                   <div className="flex items-center gap-1 mt-1.5 flex-wrap">
                     {p.utmSources.map((s, i) => (
