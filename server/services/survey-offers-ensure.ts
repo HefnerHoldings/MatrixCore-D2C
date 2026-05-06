@@ -114,6 +114,19 @@ export async function ensureSurveyOfferTables(): Promise<void> {
       `);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_approval_audit_queue_idx ON survey_approval_audit (queue_id, created_at)`);
 
+      // Task #997 — atomic idempotency-claim for /reply. (queue_id, idempotency_key)
+      // er PRIMARY KEY slik at to konkurrente INSERTs aldri kan begge lykkes —
+      // vinneren får RETURNING-raden, taperen blir deduplisert.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS survey_reply_idempotency (
+          queue_id VARCHAR NOT NULL,
+          idempotency_key VARCHAR NOT NULL,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          PRIMARY KEY (queue_id, idempotency_key)
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_reply_idempotency_queue_time_idx ON survey_reply_idempotency (queue_id, created_at)`);
+
       logger.info(TAG, "survey-offer-tabeller sikret");
     } catch (err) {
       ensurePromise = null;

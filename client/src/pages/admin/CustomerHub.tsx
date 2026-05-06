@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -1032,6 +1032,21 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
     queryFn: () => apiRequest<CommunicationLog[]>(`/api/admin/customers/${customerId}/communications`),
   });
 
+  // Task #997 — idempotency-nøkler per failed log id. Vi gjenbruker samme
+  // nøkkel innen et 30-sekunders vindu slik at dobbel-klikk fra samme
+  // bruker (eller fra to faner samtidig) blir deduplisert på serveren.
+  // Etter vinduet utløper genereres en ny nøkkel slik at en bevisst
+  // ny retry senere fortsatt går igjennom.
+  const idempotencyKeysRef = useRef<Map<string, { key: string; expiresAt: number }>>(new Map());
+  const getIdempotencyKey = (logId: string): string => {
+    const now = Date.now();
+    const existing = idempotencyKeysRef.current.get(logId);
+    if (existing && existing.expiresAt > now) return existing.key;
+    const key = `retry-${logId}-${now}-${Math.random().toString(36).slice(2, 10)}`;
+    idempotencyKeysRef.current.set(logId, { key, expiresAt: now + 30_000 });
+    return key;
+  };
+
   // Task #915 — re-poster mot /reply med samme subject/body/templateType.
   // Endepunktet logger en ny communication_logs-rad selv (med ny status),
   // så vi invalider bare query'en når mutationen fullføres.
@@ -1039,14 +1054,20 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
     mutationFn: async (log: CommunicationLog) => {
       const payload = buildSupportRetryPayload(log);
       if (!payload) throw new Error("Mangler informasjon for å sende på nytt");
-      return apiRequest<{ ok: boolean; sentOk: boolean; error?: string | null }>(
+      const idempotencyKey = getIdempotencyKey(log.id);
+      return apiRequest<{ ok: boolean; sentOk: boolean; deduplicated?: boolean; error?: string | null }>(
         `/api/admin/survey-approval-queue/${payload.queueId}/reply`,
-        { method: "POST", body: JSON.stringify(payload.body) },
+        { method: "POST", body: JSON.stringify({ ...payload.body, idempotencyKey }) },
       );
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
-      if (res?.sentOk) {
+      if (res?.deduplicated) {
+        toast({
+          title: "Allerede sendt",
+          description: "Forrige forsøk er fortsatt under behandling — vi sendte ikke på nytt.",
+        });
+      } else if (res?.sentOk) {
         toast({ title: "Sendt på nytt", description: "Meldingen ble levert." });
       } else {
         toast({

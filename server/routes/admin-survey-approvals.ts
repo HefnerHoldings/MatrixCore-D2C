@@ -82,6 +82,9 @@ const replyBody = z
     variables: z.record(z.string(), z.string().max(2000)).default({}),
     subjectOverride: z.string().min(1).max(200).optional(),
     bodyOverride: z.string().min(1).max(8000).optional(),
+    // Task #997 — idempotency-nøkkel for å unngå dobbel utsending når
+    // support trykker «Prøv igjen» raskt flere ganger eller fra to faner.
+    idempotencyKey: z.string().min(1).max(200).optional(),
   })
   .superRefine((val, ctx) => {
     if (val.channel === "sms") {
@@ -511,11 +514,88 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
   // ===================================================================
   app.post("/api/admin/survey-approval-queue/:id/reply", requireAdmin, async (req: Request, res: Response) => {
     try {
+      await ensureSurveyOfferTables();
       const row = await loadOwnedRow(req, res, req.params.id);
       if (!row) return;
       if (row.kind !== "support_followup") return res.status(400).json({ error: "ikke_support_followup" });
       if (row.status !== "pending") return res.status(409).json({ error: "ikke_pending" });
       const body = replyBody.parse(req.body);
+      const session = sessionOf(req);
+
+      // Task #997 — atomisk idempotency-claim med queue-debounce.
+      //
+      // Steg 1: Forsøk å INSERTe (queueId, idempotencyKey) i
+      //   `survey_reply_idempotency`. Tabellen har (queue_id, idempotency_key)
+      //   som PRIMARY KEY, så to konkurrente INSERTs med samme nøkkel
+      //   kan ALDRI begge lykkes — vinneren får RETURNING-raden, taperen
+      //   blir deduplisert. Dette er trygt på tvers av faner / admin-økter
+      //   så lenge klienten gjenbruker nøkkelen.
+      //
+      //   Hvis klienten ikke sender en idempotencyKey, genererer vi en
+      //   server-side fallback per request slik at INSERT alltid lykkes
+      //   for det requesten. Cross-request dedup faller da tilbake på
+      //   queue-debouncen i steg 2.
+      //
+      // Steg 2: Queue-debounce — sjekk om en ANNEN claim på samme queue
+      //   ble registrert STRENGT FØR vår claim, innenfor de siste 5
+      //   sekundene. Hvis ja: vi taper kappløpet uavhengig av nøkkel og
+      //   returnerer dedup. Det forhindrer dobbel utsending når to
+      //   admins / to faner sender med ulike idempotencyKey-er nesten
+      //   samtidig. "Strengt før" gir en deterministisk vinner og
+      //   forhindrar at to samtidige requests begge tror den andre vant.
+      const effectiveKey = body.idempotencyKey ?? `srv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      const claim = await db.execute<{ created_at: Date }>(sql`
+        INSERT INTO survey_reply_idempotency (queue_id, idempotency_key)
+        VALUES (${row.id}, ${effectiveKey})
+        ON CONFLICT (queue_id, idempotency_key) DO NOTHING
+        RETURNING created_at
+      `);
+      if (claim.rows.length === 0) {
+        // Eksakt samme nøkkel allerede prosessert (eller under prosessering).
+        await logApprovalAudit({
+          queueId: row.id,
+          actorId: session.userId ?? null,
+          actorName: null,
+          action: "support_reply_deduplicated",
+          details: {
+            reason: "duplicate_key",
+            idempotencyKey: effectiveKey,
+            channel: body.channel,
+          },
+        });
+        return res.json({ ok: true, deduplicated: true, channel: body.channel, sentOk: true });
+      }
+      const ourCreatedAt = claim.rows[0].created_at;
+      const earlier = await db.execute<{ idempotency_key: string }>(sql`
+        SELECT idempotency_key FROM survey_reply_idempotency
+        WHERE queue_id = ${row.id}
+          AND idempotency_key <> ${effectiveKey}
+          AND created_at < ${ourCreatedAt}
+          AND created_at > ${ourCreatedAt}::timestamp - interval '5 seconds'
+        LIMIT 1
+      `);
+      if (earlier.rows.length > 0) {
+        // En annen retry-claim vant kappløpet. Vi sletter VÅR egen
+        // claim slik at en bevisst, senere retry med samme nøkkel
+        // fortsatt kan gå igjennom hvis vinnerens utsending feilet.
+        await db.execute(sql`
+          DELETE FROM survey_reply_idempotency
+          WHERE queue_id = ${row.id} AND idempotency_key = ${effectiveKey}
+        `);
+        await logApprovalAudit({
+          queueId: row.id,
+          actorId: session.userId ?? null,
+          actorName: null,
+          action: "support_reply_deduplicated",
+          details: {
+            reason: "queue_debounce",
+            idempotencyKey: effectiveKey,
+            winnerKey: earlier.rows[0].idempotency_key,
+            channel: body.channel,
+          },
+        });
+        return res.json({ ok: true, deduplicated: true, channel: body.channel, sentOk: true });
+      }
 
       // Hent svaret + invitasjon for å finne mottaker-adresse.
       const [response] = await db
@@ -550,8 +630,6 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
         if (!recipientEmail) recipientEmail = offerRow?.email ?? null;
       }
 
-      const session = sessionOf(req);
-
       // Task #884 — SMS-grenen: send via Twilio og logg til
       // communication_logs (channel=sms). sendGenericSms logger selv med
       // riktig relatedEntityType/relatedEntityId, så vi unngår dobbel-
@@ -585,6 +663,7 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
             recipientPhone,
             sentOk,
             error: sendError,
+            idempotencyKey: body.idempotencyKey ?? null,
           },
         });
         return res.json({ ok: true, sentOk, channel: "sms", recipientPhone, error: sendError });
@@ -680,6 +759,7 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
           templateType: useFreeText ? "support_freeform_reply" : body.templateType,
           recipientEmail,
           sentOk,
+          idempotencyKey: body.idempotencyKey ?? null,
         },
       });
 
