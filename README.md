@@ -105,7 +105,6 @@ Royal Tan is a single-product subscription e-commerce platform selling a beta-ca
 │   │   └── system.ts           # Partners, reviews, logging
 │   └── permissions.ts          # RBAC definitions
 │
-├── migrations/                 # Drizzle database migrations
 ├── docs/                       # API documentation
 ├── SYSTEM_ARCHITECTURE.md      # Complete system architecture (1400 lines)
 ├── CONTENT_SYSTEM.md           # AI content pipeline documentation

@@ -283,7 +283,6 @@ betakaroten.plus/
 │   ├── permissions.ts              # RBAC-definisjoner
 │   └── faq-data.ts                 # Statisk FAQ-data
 │
-├── migrations/                      # Drizzle database-migrasjoner
 ├── docs/                           # API-dokumentasjon
 ├── scripts/                        # Byggeskript, seeding
 ├── drizzle.config.ts               # Drizzle-konfigurasjon
