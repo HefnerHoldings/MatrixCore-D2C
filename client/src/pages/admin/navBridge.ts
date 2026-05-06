@@ -122,6 +122,7 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     prod: { kind: "hubPage", hub: "nettbutikk", page: "prod" },
     lager: { kind: "hubPage", hub: "nettbutikk", page: "lager" },
     anm: { kind: "hubPage", hub: "nettbutikk", page: "anm" },
+    sokeanalyse: { kind: "hubPage", hub: "nettbutikk", page: "sokeanalyse" },
     review: { kind: "hubPage", hub: "nettbutikk", page: "anm" },
     kunder: { kind: "hubPage", hub: "nettbutikk", page: "kunder" },
     // Task #607 — "Segmenter" peker nå til en kanonisk hub-side

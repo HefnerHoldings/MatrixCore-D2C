@@ -145,6 +145,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #450 — bundle/kit-administrasjon.
       bundles: "Bundles",
       anm: "Anmeldelser",
+      // Task #937 — Søke-analyse: topp-spørringer, CTR og no-click-spørringer.
+      sokeanalyse: "Sokeanalyse",
       kunder: "KundeVerkstedet",
       // Task #607 — "Segmenter" i sidebar (Nettbutikk → KUNDER) er ikke
       // lenger en død lenke; den åpner SegmentBygger-overlay-en.

@@ -184,6 +184,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "lager",    label: "Lager",              icon: <span>▦</span>, active: isActive("lager") },
         { id: "bundles",  label: "Bundles & kit",      icon: <span>◇</span>, active: isActive("bundles") },
         { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, active: isActive("anm") },
+        // Task #937 — Søke-analyse: topp-spørringer + CTR fra Sok-siden.
+        { id: "sokeanalyse", label: "Søke-analyse",    icon: <span>⌕</span>, active: isActive("sokeanalyse") },
       ],
     },
     {

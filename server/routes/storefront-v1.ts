@@ -115,6 +115,11 @@ import {
   bundleComponentClicks,
 } from "@shared/schema";
 import { ensureReferralTrackingEventsTable } from "../services/referral-tracking-events-ensure";
+import { searchAnalyticsEvents } from "@shared/schema";
+import {
+  ensureSearchAnalyticsEventsTable,
+  normalizeSearchQuery,
+} from "../services/search-analytics-events-ensure";
 import {
   storefrontProductEvents,
   STOREFRONT_PRODUCT_EVENT_NAMES,
@@ -2120,21 +2125,22 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Andre eventName-er fortsetter å bare ack-e (beacon-API-mønster):
       // tracking-pixel-relayet bruker uansett egne CAPI-paths.
       const eventName = parsed.data.eventName;
+      const payloadObj = (parsed.data.payload ?? {}) as Record<string, unknown>;
+
       // Task #938 — persist bundle-komponent klikk så admin kan vise
       // klikk-fordeling per komponent for siste 30 dager.
       if (eventName === "product_click") {
         try {
-          const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
-          if (payload.source === "bundle_component") {
-            const bundleId = typeof payload.bundleId === "string" ? payload.bundleId : "";
-            const componentSku = typeof payload.componentSku === "string" ? payload.componentSku : "";
+          if (payloadObj.source === "bundle_component") {
+            const bundleId = typeof payloadObj.bundleId === "string" ? payloadObj.bundleId : "";
+            const componentSku = typeof payloadObj.componentSku === "string" ? payloadObj.componentSku : "";
             if (bundleId && componentSku) {
               await ensureInventoryExtTables();
               await db.insert(bundleComponentClicks).values({
                 bundleId,
-                bundleSku: typeof payload.bundleSku === "string" ? payload.bundleSku : null,
+                bundleSku: typeof payloadObj.bundleSku === "string" ? payloadObj.bundleSku : null,
                 componentSku,
-                productId: typeof payload.productId === "string" ? payload.productId : null,
+                productId: typeof payloadObj.productId === "string" ? payloadObj.productId : null,
                 url: parsed.data.url ?? null,
               });
             }
@@ -2145,6 +2151,53 @@ export function registerStorefrontV1Routes(app: Express): void {
           });
         }
       }
+
+      // Task #937 — Søke-analyse: persistér både `search_performed`
+      // (impression) og `product_click` med `source = "search_result"`
+      // (= klikk fra et søkeresultat) til `search_analytics_events`
+      // slik at admin-rapporten kan vise topp-spørringer + CTR.
+      const isSearchPerformed = eventName === "search_performed";
+      const isSearchClick =
+        eventName === "product_click" && payloadObj.source === "search_result";
+      if (isSearchPerformed || isSearchClick) {
+        try {
+          const queryNorm = normalizeSearchQuery(payloadObj.query);
+          if (queryNorm) {
+            const queryText = String(payloadObj.query).trim().slice(0, 256);
+            const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+              ?? crypto
+                .createHash("sha256")
+                .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+                .digest("hex")
+                .slice(0, 32);
+            const productSlug = typeof payloadObj.productSlug === "string" ? payloadObj.productSlug : null;
+            const productId = typeof payloadObj.productId === "string" ? payloadObj.productId : null;
+            const resultCountRaw = payloadObj.resultCount;
+            const resultCount = typeof resultCountRaw === "number" && Number.isFinite(resultCountRaw)
+              ? Math.max(0, Math.floor(resultCountRaw))
+              : null;
+            await ensureSearchAnalyticsEventsTable();
+            await db.insert(searchAnalyticsEvents).values({
+              frontId: frontIdOf(req),
+              eventName: isSearchPerformed ? "search_performed" : "search_click",
+              queryText,
+              queryNorm,
+              productId,
+              productSlug,
+              resultCount,
+              visitorHash,
+              customerId: parsed.data.customerId ?? null,
+              url: parsed.data.url ?? null,
+            });
+          }
+        } catch (err) {
+          logger.warn("StorefrontV1", "tracking/event search persist feilet", {
+            error: String(err),
+            eventName,
+          });
+        }
+      }
+
       const isReferralEvent =
         eventName === "referral_share_clicked" || eventName === "referral_link_visited";
       if (isReferralEvent) {

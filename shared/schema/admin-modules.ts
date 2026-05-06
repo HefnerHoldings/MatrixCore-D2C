@@ -1495,3 +1495,48 @@ export const insertIncomeForecastSnapshotSchema = createInsertSchema(incomeForec
 });
 export type InsertIncomeForecastSnapshot = z.infer<typeof insertIncomeForecastSnapshotSchema>;
 export type IncomeForecastSnapshot = typeof incomeForecastSnapshots.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #937 — Søke-analyse: lagre on-site søk + klikk slik at editorer
+// ser hvilke spørringer som faktisk leder til produkt-klikk, og hvilke
+// som returnerer treff men ingen klikker.
+//
+// Vi lagrer to event-typer:
+//   - "search_performed" — Sok-siden har vist treff for `query` (impression)
+//   - "search_click"     — kunden klikket et spesifikt produkt fra
+//                          søkeresultatet (kommer fra `product_click`
+//                          med `source = "search_result"` i payload).
+//
+// `query_norm` er trimmet+lowercased så aggregering grupperer
+// "Tan", "tan " og "TAN" sammen. Original-tekst beholdes for visning.
+// ---------------------------------------------------------------------
+export const searchAnalyticsEvents = pgTable("search_analytics_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  eventName: text("event_name").notNull(),
+  queryText: text("query_text").notNull(),
+  queryNorm: text("query_norm").notNull(),
+  productId: varchar("product_id"),
+  productSlug: text("product_slug"),
+  resultCount: integer("result_count"),
+  visitorHash: text("visitor_hash"),
+  customerId: varchar("customer_id"),
+  url: text("url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("search_analytics_events_query_idx").on(table.queryNorm),
+  index("search_analytics_events_event_idx").on(table.eventName),
+  index("search_analytics_events_created_idx").on(table.createdAt),
+  index("search_analytics_events_front_idx").on(table.frontId),
+]);
+
+export const SEARCH_ANALYTICS_EVENT_NAMES = ["search_performed", "search_click"] as const;
+export type SearchAnalyticsEventName = typeof SEARCH_ANALYTICS_EVENT_NAMES[number];
+
+export const insertSearchAnalyticsEventSchema = createInsertSchema(searchAnalyticsEvents, {
+  eventName: z.enum(SEARCH_ANALYTICS_EVENT_NAMES),
+  queryText: z.string().min(1).max(256),
+  queryNorm: z.string().min(1).max(256),
+}).omit({ id: true, createdAt: true });
+export type InsertSearchAnalyticsEvent = z.infer<typeof insertSearchAnalyticsEventSchema>;
+export type SearchAnalyticsEvent = typeof searchAnalyticsEvents.$inferSelect;
