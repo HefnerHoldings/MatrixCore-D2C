@@ -7,7 +7,7 @@
 // gjennomsnittlig varighet og siste friskmelding. Klikk åpner samme
 // mapping-editor som de øvrige listene.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "./ui";
 import {
@@ -30,6 +30,47 @@ const RECURRING_DAY_PRESETS: Array<{ label: string; days: number }> = [
   { label: "30 dager", days: 30 },
   { label: "90 dager", days: 90 },
 ];
+
+// Task #1012 — Drift overvåker ofte én bestemt connector daglig, og
+// ønsker at filteret (og det valgte vinduet) overlever full
+// sideoppdatering. Vi bruker samme localStorage-grep som de øvrige
+// admin-filtrene (jf. `Ordre.tsx`) med en versjonert nøkkel slik at
+// fremtidige feltendringer kan migreres rent. Default-tilstand er
+// fortsatt "Alle"/7 dager når ingenting er lagret.
+const FILTER_LS_KEY = "admin:integrasjoner:recurring-filter:v1";
+const VALID_DAYS = new Set<number>(RECURRING_DAY_PRESETS.map((p) => p.days));
+
+type PersistedFilter = {
+  connectorId: string;
+  days: number;
+};
+
+function loadPersistedFilter(): PersistedFilter {
+  if (typeof window === "undefined") return { connectorId: "", days: 7 };
+  try {
+    const raw = window.localStorage.getItem(FILTER_LS_KEY);
+    if (!raw) return { connectorId: "", days: 7 };
+    const parsed = JSON.parse(raw) as Partial<PersistedFilter> | null;
+    const connectorId =
+      typeof parsed?.connectorId === "string" ? parsed.connectorId : "";
+    const days =
+      typeof parsed?.days === "number" && VALID_DAYS.has(parsed.days)
+        ? parsed.days
+        : 7;
+    return { connectorId, days };
+  } catch {
+    return { connectorId: "", days: 7 };
+  }
+}
+
+function savePersistedFilter(value: PersistedFilter): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(FILTER_LS_KEY, JSON.stringify(value));
+  } catch {
+    /* ignore — privacy-mode etc. */
+  }
+}
 
 // Task #1011 — CSV-eksport for ukerapport. Drift sender ukentlige
 // oppsummeringer til leverandører om de mest problematiske mapping-
@@ -127,9 +168,20 @@ export function RecurringAlertsSection({
   installedById: Map<string, InstalledConnector>;
   onOpenMapping: (connectorId: string, mappingId: string) => void;
 }) {
-  const [days, setDays] = useState<number>(7);
+  // Task #1012 — last persistert filter ved første render (lazy
+  // initializer). `includeAcked` lagres bevisst ikke: det er en
+  // session-flagg som drift skrur av/på under en feilsøkings-økt og
+  // ikke en daglig overvåkings-preferanse.
+  const [initialFilter] = useState<PersistedFilter>(() => loadPersistedFilter());
+  const [days, setDays] = useState<number>(initialFilter.days);
   const [includeAcked, setIncludeAcked] = useState<boolean>(false);
-  const [connectorFilter, setConnectorFilter] = useState<string>("");
+  const [connectorFilter, setConnectorFilter] = useState<string>(
+    initialFilter.connectorId,
+  );
+
+  useEffect(() => {
+    savePersistedFilter({ connectorId: connectorFilter, days });
+  }, [connectorFilter, days]);
 
   const recurringQ = useQuery<{
     items: RecurringAlertItem[];
