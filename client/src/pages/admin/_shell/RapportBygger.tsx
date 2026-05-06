@@ -8,7 +8,7 @@ import {
   useReportDefinitions, useAutomationRuns, adminModulesApi,
   useReportColumnsManifest,
   type ReportDefinitionRow, type AutomationRunRow, type ReportPreviewResult,
-  type ReportColumnsManifestRow,
+  type ReportColumnsManifestRow, type ReportFilterFieldManifest,
   useGa4ByChannel,
 } from "@/hooks/useAdminApi";
 
@@ -69,14 +69,25 @@ function readColumnsFromFilters(filters: unknown): string[] {
   return c.filter((v): v is string => typeof v === "string");
 }
 
-// Task #673 — leser eksisterende enum-filter-verdier (f.eks. filters.severity
-// eller filters.status). Brukes til å forhåndsutfylle multi-select-velgerne
-// i drawer-en. Returnerer kun strenger.
-function readEnumFilterFromFilters(filters: unknown, key: string): string[] {
-  if (!filters || typeof filters !== "object") return [];
-  const v = (filters as Record<string, unknown>)[key];
-  if (!Array.isArray(v)) return [];
-  return v.filter((s): s is string => typeof s === "string");
+// Task #682 — leser eksisterende filter-verdier (alle nøkler unntatt
+// `columns`) fra et lagret `filters`-jsonb. Brukes til å forhåndsutfylle
+// rad-editoren når admin redigerer en eksisterende rapport. Verdier
+// beholdes som typede primitives — string for string/date, number for
+// number, string[] for enum-multi-select. Andre former (objekter, null
+// osv.) hoppes over.
+type FilterRowValue = string | number | string[];
+function readFilterValuesFromFilters(filters: unknown): Record<string, FilterRowValue> {
+  if (!filters || typeof filters !== "object") return {};
+  const out: Record<string, FilterRowValue> = {};
+  for (const [k, v] of Object.entries(filters as Record<string, unknown>)) {
+    if (k === "columns") continue;
+    if (typeof v === "string" || typeof v === "number") out[k] = v;
+    else if (Array.isArray(v)) {
+      const arr = v.filter((s): s is string => typeof s === "string");
+      if (arr.length > 0) out[k] = arr;
+    }
+  }
+  return out;
 }
 
 // Task #672 — leser eksisterende numerisk-terskel-filter fra
@@ -118,25 +129,23 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
   // slik at valg ikke tapes når admin bytter datakilde og bytter tilbake.
   const [columnsByDs, setColumnsByDs] = useState<Record<string, string[]>>(() => {
     if (editing) return { [editing.dataSource]: readColumnsFromFilters(editing.filters) };
-    if (seed && seed.columns.length > 0) return { [seed.dataSource]: [...seed.columns] };
+    if (seed) return { [seed.dataSource]: [...seed.columns] };
     return {};
   });
-  // Task #673 — enum-filter-valg pr. dataSource pr. nøkkel
-  // ({ ai_pulse: { severity: ["high"], status: ["pending"] } }). Holdes
-  // separat fra `columnsByDs` slik at bytte av datakilde ikke skraper
-  // valg, og slik at hver enum-filter-multi-select kan toggles uavhengig.
-  const [enumFiltersByDs, setEnumFiltersByDs] = useState<Record<string, Record<string, string[]>>>(() => {
+  // Task #682 — strukturert filter-editor pr. dataSource. Hver datakilde
+  // har sin egen ordnet liste av aktive rader (rekkefølgen styrer hvor
+  // raden vises i drawer-en) og en map med rad-verdier. Holdes per
+  // dataSource slik at bytte av datakilde ikke skraper valg.
+  const [filterRowKeysByDs, setFilterRowKeysByDs] = useState<Record<string, string[]>>(() => {
     if (!editing) return {};
-    // Vi vet ikke hvilke enum-keys som finnes før manifestet er hentet,
-    // men `readEnumFilterFromFilters` plukker opp arbitrære arrays. Vi
-    // forhåndslaster severity/status — dette er de eneste som finnes pr.
-    // Task #673; nye keys vil dukke opp naturlig når brukeren toggler.
-    const sev = readEnumFilterFromFilters(editing.filters, "severity");
-    const sta = readEnumFilterFromFilters(editing.filters, "status");
-    const inner: Record<string, string[]> = {};
-    if (sev.length) inner.severity = sev;
-    if (sta.length) inner.status = sta;
-    return Object.keys(inner).length > 0 ? { [editing.dataSource]: inner } : {};
+    const vals = readFilterValuesFromFilters(editing.filters);
+    const keys = Object.keys(vals);
+    return keys.length > 0 ? { [editing.dataSource]: keys } : {};
+  });
+  const [filterValuesByDs, setFilterValuesByDs] = useState<Record<string, Record<string, FilterRowValue>>>(() => {
+    if (!editing) return {};
+    const vals = readFilterValuesFromFilters(editing.filters);
+    return Object.keys(vals).length > 0 ? { [editing.dataSource]: vals } : {};
   });
   // Task #672 — numerisk-terskel-valg pr. dataSource pr. nøkkel
   // ({ seo: { seoScore: { min: "70", max: "" } } }). Holdes som
@@ -197,22 +206,43 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
     });
   };
 
-  // Task #673 — enum-filter-helpers. Selected = aktive valg pr. nøkkel
-  // for valgt dataSource. Toggle = legg til/fjern enkelt-verdi.
-  const selectedEnumValues = (key: string): string[] =>
-    enumFiltersByDs[dataSource]?.[key] ?? [];
-  const toggleEnumValue = (key: string, value: string) => {
-    setEnumFiltersByDs((prev) => {
+  // Task #682 — Helpers for den strukturerte filter-editoren. Hver rad
+  // har en `key` (valgt felt) og en typed `value`. Validering skjer per
+  // type (number må være endelig tall, date må parse, enum må ha minst
+  // én valgt verdi, string må ikke være tom).
+  const filterFieldList: ReportFilterFieldManifest[] = manifestRow?.filterFields ?? [];
+  const filterFieldsByKey = useMemo(() => {
+    const map: Record<string, ReportFilterFieldManifest> = {};
+    for (const ff of filterFieldList) map[ff.key] = ff;
+    return map;
+  }, [filterFieldList]);
+  const activeRowKeys = filterRowKeysByDs[dataSource] ?? [];
+  const valuesForDs = filterValuesByDs[dataSource] ?? {};
+
+  const initialValueForType = (t: ReportFilterFieldManifest["type"]): FilterRowValue =>
+    t === "enum" ? [] : "";
+
+  const addFilterRow = () => {
+    // Plukk første felt som ikke allerede er en aktiv rad.
+    const candidate = filterFieldList.find((ff) => !activeRowKeys.includes(ff.key));
+    if (!candidate) return;
+    setFilterRowKeysByDs((prev) => ({
+      ...prev,
+      [dataSource]: [...(prev[dataSource] ?? []), candidate.key],
+    }));
+    setFilterValuesByDs((prev) => {
       const dsBucket = { ...(prev[dataSource] ?? {}) };
-      const cur = dsBucket[key] ?? [];
-      const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value];
-      if (next.length === 0) delete dsBucket[key];
-      else dsBucket[key] = next;
+      if (!(candidate.key in dsBucket)) dsBucket[candidate.key] = initialValueForType(candidate.type);
       return { ...prev, [dataSource]: dsBucket };
     });
   };
-  const clearEnumValues = (key: string) => {
-    setEnumFiltersByDs((prev) => {
+
+  const removeFilterRow = (key: string) => {
+    setFilterRowKeysByDs((prev) => ({
+      ...prev,
+      [dataSource]: (prev[dataSource] ?? []).filter((k) => k !== key),
+    }));
+    setFilterValuesByDs((prev) => {
       const dsBucket = { ...(prev[dataSource] ?? {}) };
       delete dsBucket[key];
       return { ...prev, [dataSource]: dsBucket };
@@ -241,26 +271,116 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
     });
   };
 
-  // Task #673 — Bygg den endelige `filters`-jsonb fra drawer-state. Brukes
-  // både på lagre-stien og på preview-stien slik at admin ser nøyaktig de
-  // radene rapporten vil sende. Bevarer ukjente nøkler i `editing.filters`
-  // (forward-compat) og fjerner enum-keys vi ikke har valg for.
+  const changeFilterRowKey = (oldKey: string, newKey: string) => {
+    if (oldKey === newKey) return;
+    const newDef = filterFieldsByKey[newKey];
+    if (!newDef) return;
+    setFilterRowKeysByDs((prev) => ({
+      ...prev,
+      [dataSource]: (prev[dataSource] ?? []).map((k) => (k === oldKey ? newKey : k)),
+    }));
+    setFilterValuesByDs((prev) => {
+      const dsBucket = { ...(prev[dataSource] ?? {}) };
+      delete dsBucket[oldKey];
+      dsBucket[newKey] = initialValueForType(newDef.type);
+      return { ...prev, [dataSource]: dsBucket };
+    });
+  };
+
+  // Task #682 — Bygg den endelige `filters`-jsonb fra drawer-state.
+  // Bevarer ukjente nøkler i `editing.filters` (forward-compat) og
+  // overstyrer kun nøkler manifestet kjenner til. Numerisk-terskel-
+  // filtre (Task #672) skrives som `{ min, max }`-objekter etterpå.
+  const setFilterRowValue = (key: string, value: FilterRowValue) => {
+    setFilterValuesByDs((prev) => {
+      const dsBucket = { ...(prev[dataSource] ?? {}) };
+      dsBucket[key] = value;
+      return { ...prev, [dataSource]: dsBucket };
+    });
+  };
+
+  const toggleEnumRowValue = (key: string, value: string) => {
+    const cur = valuesForDs[key];
+    const arr = Array.isArray(cur) ? cur : [];
+    const next = arr.includes(value) ? arr.filter((v) => v !== value) : [...arr, value];
+    setFilterRowValue(key, next);
+  };
+
+  // Task #682 — Validerer hver aktive rad og returnerer evt. feil-tekst
+  // som UI-en viser inline. Tomme verdier behandles som "fjern raden"
+  // og blir ikke en feil — de ekskluderes bare fra det lagrede
+  // `filters`-objektet.
+  const filterRowError = (key: string): string | null => {
+    const def = filterFieldsByKey[key];
+    if (!def) return null; // ukjent key (datakilde byttet) — vi viser advarsel separat
+    const v = valuesForDs[key];
+    if (v === undefined || v === null) return null;
+    if (def.type === "enum") return null; // tom = ikke filter
+    if (def.type === "number") {
+      if (typeof v !== "string" && typeof v !== "number") return "Ugyldig tall";
+      const s = String(v).trim();
+      if (s.length === 0) return null;
+      if (!Number.isFinite(Number(s))) return "Må være et tall";
+      return null;
+    }
+    if (def.type === "date") {
+      if (typeof v !== "string") return "Ugyldig dato";
+      if (v.trim().length === 0) return null;
+      if (Number.isNaN(Date.parse(v))) return "Må være en gyldig dato";
+      return null;
+    }
+    // string: alltid gyldig (tom = ikke filter)
+    return null;
+  };
+  const hasAnyFilterError = (): boolean =>
+    activeRowKeys.some((k) => filterRowError(k) !== null);
+  const duplicateRowKey = (() => {
+    const seen = new Set<string>();
+    for (const k of activeRowKeys) { if (seen.has(k)) return k; seen.add(k); }
+    return null;
+  })();
+
+  // Task #673/#682 — Bygg den endelige `filters`-jsonb fra drawer-state.
+  // Brukes både på lagre-stien og på preview-stien slik at admin ser
+  // nøyaktig de radene rapporten vil sende. Bevarer ukjente nøkler i
+  // `editing.filters` (forward-compat) og overstyrer kun nøkler
+  // manifestet kjenner til. Numerisk-terskel-filtre (Task #672) skrives
+  // som `{ min, max }`-objekter etterpå.
   const buildFiltersForSubmit = (): Record<string, unknown> => {
     const base = (editing?.filters && typeof editing.filters === "object")
       ? { ...(editing.filters as Record<string, unknown>) }
       : {};
     if (selectedColumns.length > 0) base.columns = selectedColumns;
     else delete base.columns;
-    // Skriv enum-filtre for ALLE keys manifestet kjenner til. Tom liste
-    // fjernes slik at runneren ser «ikke valgt» i stedet for «ingen
-    // matcher» (sistnevnte ville returnert null rader i query-en).
-    if (manifestRow?.enumFilters) {
-      const dsBucket = enumFiltersByDs[dataSource] ?? {};
-      for (const ef of manifestRow.enumFilters) {
-        const sel = dsBucket[ef.key] ?? [];
-        if (sel.length > 0) base[ef.key] = sel;
-        else delete base[ef.key];
+    // Fjern alle filter-felter fra base (de overskrives basert på
+    // den aktive rad-listen — tomme/ugyldige verdier dropper helt).
+    for (const ff of filterFieldList) delete base[ff.key];
+    for (const key of activeRowKeys) {
+      const def = filterFieldsByKey[key];
+      if (!def) continue;
+      const v = valuesForDs[key];
+      if (def.type === "enum") {
+        if (Array.isArray(v) && v.length > 0) base[key] = v;
+        continue;
       }
+      if (def.type === "number") {
+        const s = String(v ?? "").trim();
+        if (s.length === 0) continue;
+        const n = Number(s);
+        if (!Number.isFinite(n)) continue;
+        base[key] = n;
+        continue;
+      }
+      if (def.type === "date") {
+        const s = String(v ?? "").trim();
+        if (s.length === 0) continue;
+        if (Number.isNaN(Date.parse(s))) continue;
+        base[key] = s;
+        continue;
+      }
+      // string
+      const s = String(v ?? "").trim();
+      if (s.length > 0) base[key] = s;
     }
     // Task #672 — numerisk-terskel-filtre: skriv `{ min, max }`-objekt
     // pr. nøkkel når minst én side er satt. Tom streng på en side
@@ -483,85 +603,145 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
             )}
           </div>
 
-          {/* Task #673 — enum-filter-velgere (severity/status osv.). En seksjon
-              pr. nøkkel manifestet eksponerer for valgt dataSource. Tom liste
-              = ingen filter (alle verdier inkluderes). */}
-          {manifestRow?.enumFilters?.map((ef) => {
-            const sel = selectedEnumValues(ef.key);
-            // Task #976 — finn lagrede verdier som ikke lenger finnes i
-            // manifestets `allowed`-liste (f.eks. fordi schema-enum'en har
-            // endret seg: `alert` → `critical`). `resolveEnumFilter` på
-            // serveren ignorerer disse stille, så uten varsel ville rapporten
-            // plutselig kjørt med færre filter-verdier enn admin trodde.
-            const unknownValues = sel.filter((v) => !ef.allowed.includes(v));
-            return (
-              <div key={ef.key} data-testid={`section-enum-filter-${ef.key}`}>
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] tracking-wider uppercase text-slate-500">{ef.label}</label>
-                  <button
-                    type="button"
-                    onClick={() => clearEnumValues(ef.key)}
-                    className="text-[11px] text-slate-600 hover:underline"
-                    data-testid={`btn-enum-filter-clear-${ef.key}`}
-                  >Vis alle</button>
-                </div>
-                {unknownValues.length > 0 && (
-                  <div
-                    className="mt-2 text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded px-2 py-1.5"
-                    data-testid={`warn-enum-filter-unknown-${ef.key}`}
-                  >
-                    <div className="mb-1">
-                      {unknownValues.length === 1
-                        ? "Lagret verdi finnes ikke lenger i schema og blir ignorert:"
-                        : `${unknownValues.length} lagrede verdier finnes ikke lenger i schema og blir ignorert:`}
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {unknownValues.map((value) => (
-                        <button
-                          key={value}
-                          type="button"
-                          onClick={() => toggleEnumValue(ef.key, value)}
-                          className="text-[11px] font-mono px-2 py-0.5 rounded border border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
-                          title={`Fjern "${value}"`}
-                          data-testid={`btn-enum-filter-remove-unknown-${ef.key}-${value}`}
-                        >{value} ✕</button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`list-enum-filter-${ef.key}`}>
-                  {ef.allowed.map((value) => {
-                    const checked = sel.includes(value);
-                    return (
-                      <label
-                        key={value}
-                        className={`text-[11px] font-mono px-2 py-1 rounded border cursor-pointer ${
-                          checked
-                            ? "bg-slate-900 text-white border-slate-900"
-                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                        }`}
-                        data-testid={`label-enum-filter-${ef.key}-${value}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleEnumValue(ef.key, value)}
-                          className="hidden"
-                          data-testid={`checkbox-enum-filter-${ef.key}-${value}`}
-                        />
-                        {value}
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="mt-1 text-[11px] text-slate-500" data-testid={`text-enum-filter-summary-${ef.key}`}>
-                  {sel.length === 0
-                    ? `Ingen valg — viser alle ${ef.label.toLowerCase()}-verdier`
-                    : `${sel.length} valgt`}
-                </div>
+          {/* Task #682 — Strukturert filter-editor. Erstatter det tidligere
+              JSON-tekstfeltet og den lokale enum-multiselecten. Hver rad
+              er én filter-betingelse: key-dropdown (felter manifestet
+              eksponerer for valgt dataSource) + typed value-input (string
+              text, number, date, eller enum multi-select chips) + slett. */}
+          <div data-testid="section-filter-editor">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Filtre</label>
+              <button
+                type="button"
+                onClick={addFilterRow}
+                disabled={filterFieldList.length === 0 || activeRowKeys.length >= filterFieldList.length}
+                className="text-[11px] border border-slate-300 rounded px-2 py-0.5 hover:bg-slate-50 disabled:opacity-40"
+                data-testid="btn-add-filter-row"
+              >+ Legg til filter</button>
+            </div>
+            {filterFieldList.length === 0 && (
+              <div className="mt-1 text-[11px] text-slate-500" data-testid="text-filter-no-fields">
+                Ingen filter-felter er tilgjengelige for denne datakilden.
               </div>
-            );
-          })}
+            )}
+            {filterFieldList.length > 0 && activeRowKeys.length === 0 && (
+              <div className="mt-1 text-[11px] text-slate-500" data-testid="text-filter-empty">
+                Ingen filtre — bruk «+ Legg til filter» for å begrense radene.
+              </div>
+            )}
+            <div className="mt-2 space-y-2" data-testid="list-filter-rows">
+              {activeRowKeys.map((key, idx) => {
+                const def = filterFieldsByKey[key];
+                const value = valuesForDs[key];
+                const errMsg = filterRowError(key);
+                // Bygg key-dropdown-alternativer: alltid ta med rad-nøkkelen
+                // sjøl om den ikke matcher manifestet (datakilde byttet),
+                // og ekskluder andre nøkler som allerede har en aktiv rad.
+                const otherActive = new Set(activeRowKeys.filter((k) => k !== key));
+                const options = filterFieldList.filter((ff) => !otherActive.has(ff.key));
+                const optionContainsKey = options.some((o) => o.key === key);
+                return (
+                  <div
+                    key={`${key}-${idx}`}
+                    className="border border-slate-200 rounded-md p-2 bg-slate-50/40 space-y-1"
+                    data-testid={`row-filter-${idx}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={key}
+                        onChange={(e) => changeFilterRowKey(key, e.target.value)}
+                        className="text-[12px] border border-slate-200 rounded px-2 py-1 bg-white flex-1 min-w-0"
+                        data-testid={`select-filter-key-${idx}`}
+                      >
+                        {!optionContainsKey && (
+                          <option value={key} disabled>{key} (ukjent)</option>
+                        )}
+                        {options.map((o) => (
+                          <option key={o.key} value={o.key}>{o.label}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => removeFilterRow(key)}
+                        className="text-[11px] text-rose-600 border border-rose-200 rounded px-2 py-1 hover:bg-rose-50"
+                        data-testid={`btn-filter-remove-${idx}`}
+                      >Fjern</button>
+                    </div>
+                    {def && def.type === "string" && (
+                      <input
+                        type="text"
+                        value={typeof value === "string" ? value : ""}
+                        onChange={(e) => setFilterRowValue(key, e.target.value)}
+                        placeholder={def.op === "contains" ? "Inneholder…" : "Eksakt verdi…"}
+                        className="w-full text-[12px] border border-slate-200 rounded px-2 py-1"
+                        data-testid={`input-filter-value-${idx}`}
+                      />
+                    )}
+                    {def && def.type === "number" && (
+                      <input
+                        type="number"
+                        value={typeof value === "string" || typeof value === "number" ? String(value) : ""}
+                        onChange={(e) => setFilterRowValue(key, e.target.value)}
+                        placeholder="Tall…"
+                        className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 font-mono"
+                        data-testid={`input-filter-value-${idx}`}
+                      />
+                    )}
+                    {def && def.type === "date" && (
+                      <input
+                        type="date"
+                        value={typeof value === "string" ? value.slice(0, 10) : ""}
+                        onChange={(e) => setFilterRowValue(key, e.target.value)}
+                        className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 font-mono"
+                        data-testid={`input-filter-value-${idx}`}
+                      />
+                    )}
+                    {def && def.type === "enum" && def.allowed && (
+                      <div className="flex flex-wrap gap-1.5" data-testid={`list-filter-enum-${idx}`}>
+                        {def.allowed.map((opt) => {
+                          const arr = Array.isArray(value) ? value : [];
+                          const checked = arr.includes(opt);
+                          return (
+                            <label
+                              key={opt}
+                              className={`text-[11px] font-mono px-2 py-1 rounded border cursor-pointer ${
+                                checked
+                                  ? "bg-slate-900 text-white border-slate-900"
+                                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                              }`}
+                              data-testid={`label-filter-enum-${idx}-${opt}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleEnumRowValue(key, opt)}
+                                className="hidden"
+                                data-testid={`checkbox-filter-enum-${idx}-${opt}`}
+                              />
+                              {opt}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {!def && (
+                      <div className="text-[11px] text-amber-700" data-testid={`text-filter-unknown-${idx}`}>
+                        «{key}» er ikke et gyldig filter for denne datakilden — fjern eller bytt nøkkel.
+                      </div>
+                    )}
+                    {errMsg && (
+                      <div className="text-[11px] text-rose-600" data-testid={`text-filter-error-${idx}`}>{errMsg}</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {duplicateRowKey && (
+              <div className="mt-1 text-[11px] text-rose-600" data-testid="text-filter-duplicate">
+                Dupliserte filter-nøkler oppdaget («{duplicateRowKey}») — endre eller fjern raden.
+              </div>
+            )}
+          </div>
 
           {/* Task #672 — numerisk-terskel-velgere (seoScore/llmScore osv.).
               En seksjon pr. nøkkel manifestet eksponerer for valgt
@@ -621,14 +801,14 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
             {/* Task #655 — Forhåndsvis output før lagring/utsending. */}
             <button
-              disabled={previewing || saving}
+              disabled={previewing || saving || hasAnyFilterError() || duplicateRowKey !== null}
               onClick={async () => {
                 setPreviewing(true); setPreviewError(null);
                 try {
-                  // Task #673 — bruk de aktuelle drawer-valgene (kolonner +
-                  // enum-filtre) i preview-en, ikke bare det som var lagret
-                  // i `editing.filters`. Slik ser admin nøyaktig de radene
-                  // den planlagte rapporten ville sendt.
+                  // Task #673 + #682 — bruk de aktuelle drawer-valgene
+                  // (kolonner + strukturerte filtre) i preview-en. Slik ser
+                  // admin nøyaktig de radene den planlagte rapporten ville
+                  // sendt.
                   const result = await adminModulesApi.previewReportDefinition({
                     dataSource,
                     filters: buildFiltersForSubmit(),
@@ -648,16 +828,15 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
               data-testid="btn-preview-report"
             >{previewing ? "Henter…" : "Forhåndsvis"}</button>
             <button
-              disabled={!name.trim() || saving}
+              disabled={!name.trim() || saving || hasAnyFilterError() || duplicateRowKey !== null}
               onClick={async () => {
                 setSaving(true); setError(null);
                 try {
-                  // Task #653 + #673 — bygg `filters` ved å bevare evt.
-                  // eksisterende ukjente felter, overstyre `columns` basert
-                  // på admin-valget, og legge inn enum-filtre (severity,
-                  // status osv.) når admin har valgt verdier. Tom liste
-                  // for en gitt nøkkel = fjern nøkkelen slik at runneren
-                  // faller tilbake til "ingen filter / alle verdier".
+                  // Task #682 — bygg `filters` ved å bevare evt. ukjente
+                  // felter, overstyre `columns` basert på admin-valget, og
+                  // skrive de typede filter-feltene fra rad-editoren. Tomme
+                  // / ugyldige rader dropper helt slik at runneren ser
+                  // "ikke valgt" og inkluderer alle rader for det feltet.
                   const baseFilters = buildFiltersForSubmit();
                   const body = {
                     name: name.trim(), dataSource, visualization, schedule, format,

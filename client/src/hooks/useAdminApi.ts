@@ -4645,12 +4645,27 @@ export interface ReportDefinitionRow {
 }
 // Task #653 — kolonne-manifest pr. dataSource (matcher
 // `getReportColumnsManifest()` på server-siden).
+// Task #682 — typede filter-felter (string/number/date/enum) som
+// drawer-en bygger en strukturert editor av (key-dropdown + typed value-
+// input + add/remove-rader). Kontrakt matcher
+// `getReportColumnsManifest()` på server-siden.
+export type ReportFilterFieldType = "string" | "number" | "date" | "enum";
+export type ReportFilterFieldOp = "eq" | "gte" | "lte" | "contains" | "in";
+export interface ReportFilterFieldManifest {
+  key: string;
+  label: string;
+  type: ReportFilterFieldType;
+  op: ReportFilterFieldOp;
+  // Kun satt for type="enum".
+  allowed?: string[];
+}
 export interface ReportColumnsManifestRow {
   dataSource: string;
   columns: string[];
   defaultColumns: string[];
-  // Task #673 — enum-filtre (severity/status osv.) som drawer-en eksponerer
-  // som multi-select. Tom liste når dataSource ikke har enum-filtre.
+  // Task #682 — generelle typede filter-felter.
+  filterFields?: ReportFilterFieldManifest[];
+  // Task #673 — bakoverkompatibel utdrag med kun enum-feltene.
   enumFilters?: Array<{ key: string; label: string; allowed: string[] }>;
   // Task #672 — numerisk-terskel-filtre (min/max). Tom liste når
   // dataSource ikke har numerisk-filtre. Drawer-en eksponerer to

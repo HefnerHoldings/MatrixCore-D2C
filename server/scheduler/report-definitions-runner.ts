@@ -18,7 +18,7 @@
 //   - 'monthly'                   → +30d
 //   - 'manual' / null / ukjent    → ingen automatisk planlegging
 import { db } from "../db";
-import { eq, and, lte, or, isNull, gte, desc, inArray, type SQL } from "drizzle-orm";
+import { eq, and, lte, or, isNull, gte, desc, inArray, ilike, type SQL } from "drizzle-orm";
 import type { AnyPgColumn, AnyPgTable } from "drizzle-orm/pg-core";
 import {
   reportDefinitions,
@@ -112,16 +112,39 @@ interface ColumnDef {
   format?: (v: unknown) => unknown;
 }
 
-// Task #673 — Generisk enum-filter. UI-en eksponerer en multi-select for
-// hver registrert nøkkel (f.eks. "severity", "status"); runneren leser
-// `filters[key]` (en array av strenger), filtrerer bort ukjente verdier
-// mot `allowed`-whitelisten, og legger inn en `IN (...)` WHERE-betingelse
-// dersom én eller flere gyldige verdier står igjen. Tom/manglende liste
-// = ingen filter (alle verdier inkluderes).
+// Task #682 — Generisk typet filter-felt. UI-en bygger en strukturert
+// editor (key-dropdown + typed value-input + add/remove-rad) som lagrer
+// valgene i `filters[key]`. Runneren validerer per type og bygger en
+// passende WHERE-betingelse (eq/gte/ilike/in).
+//
+//   - "string"  → `ilike '%value%'`  (substring, case-insensitive)
+//   - "number"  → `>= value`         (default — typisk "min X")
+//   - "date"    → `>= value`         (default — typisk "siden X")
+//   - "enum"    → `IN (...)`         (multi-select fra `allowed`-whitelist)
+//
+// Hvert felt kan eksplisitt overstyre `op` til "eq" når substring-/min-
+// semantikken ikke passer (f.eks. "wooStatus = completed" eksakt match).
+type FilterFieldType = "string" | "number" | "date" | "enum";
+type FilterFieldOp = "eq" | "gte" | "lte" | "contains" | "in";
+
+interface FilterFieldDef {
+  type: FilterFieldType;
+  expr: AnyPgColumn;
+  // UI-vennlig label (vises i drawer-en). Default = key med stor forbokstav.
+  label?: string;
+  // Eksplisitt operator. Default per type: string=contains, number=gte,
+  // date=gte, enum=in.
+  op?: FilterFieldOp;
+  // Whitelist med lovlige verdier — kun nødvendig for type="enum".
+  allowed?: readonly string[];
+}
+
+// Task #673 — bakoverkompatibel alias som tester og ev. eldre kall fortsatt
+// kan referere; en `EnumFilterDef` er nå bare et `filterFields`-felt med
+// `type: "enum"` og en `allowed`-whitelist.
 interface EnumFilterDef {
   expr: AnyPgColumn;
   allowed: readonly string[];
-  // UI-vennlig label (vises i drawer-en); default = key med stor forbokstav.
   label?: string;
 }
 
@@ -152,9 +175,10 @@ interface DataSourceDef<TKeys extends string = string> {
   orderBy: SQL | AnyPgColumn;
   // Front-scope hvis tabellen har en frontId-kolonne. Ellers null.
   frontIdColumn: AnyPgColumn | null;
-  // Task #673 — valgfri enum-filter-tabell. Map: filter-nøkkel (slik den
-  // står i `filters`-jsonb) → kolonne + lovlige verdier.
-  enumFilters?: Record<string, EnumFilterDef>;
+  // Task #682 — typede filter-felter (string/number/date/enum). Erstatter
+  // den tidligere `enumFilters`-tabellen (som nå utledes automatisk fra
+  // alle felt med `type: "enum"` for bakoverkompatibilitet).
+  filterFields?: Record<string, FilterFieldDef>;
   // Task #672 — valgfri numerisk-filter-tabell. Map: filter-nøkkel →
   // kolonne + UI-hint for min/max.
   numericFilters?: Record<string, NumericFilterDef>;
@@ -183,12 +207,28 @@ function defineDataSource<const TColumns extends Record<string, ColumnDef>>(
     rangeColumn: AnyPgColumn | null;
     orderBy: SQL | AnyPgColumn;
     frontIdColumn: AnyPgColumn | null;
-    enumFilters?: Record<string, EnumFilterDef>;
+    filterFields?: Record<string, FilterFieldDef>;
     numericFilters?: Record<string, NumericFilterDef>;
     summary: (rowCount: number, daysWindow: number) => string;
   },
 ): DataSourceDef<keyof TColumns & string> {
   return def as DataSourceDef<keyof TColumns & string>;
+}
+
+// Task #682 — Hent enum-filter-tabell utledet fra `filterFields`. Brukt
+// internt for å bevare bakoverkompatibilitet med `resolveEnumFilter` og
+// manifest-utgangens `enumFilters`-felt.
+function enumFiltersFromFields(
+  fields: Record<string, FilterFieldDef> | undefined,
+): Record<string, EnumFilterDef> | undefined {
+  if (!fields) return undefined;
+  const out: Record<string, EnumFilterDef> = {};
+  for (const [key, def] of Object.entries(fields)) {
+    if (def.type === "enum" && def.allowed) {
+      out[key] = { expr: def.expr, allowed: def.allowed, label: def.label };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 const ORDERS_DATA_SOURCE = defineDataSource({
@@ -220,6 +260,16 @@ const ORDERS_DATA_SOURCE = defineDataSource({
   rangeColumn: orders.createdAt,
   orderBy: desc(orders.createdAt),
   frontIdColumn: orders.frontId,
+  // Task #682 — typede filter-felter. Admin kan velge én eller flere
+  // rader i drawer-en uten å skrive JSON.
+  filterFields: {
+    wooStatus:     { type: "string", expr: orders.wooStatus,     op: "eq",       label: "Woo-status (eksakt)" },
+    paymentStatus: { type: "string", expr: orders.paymentStatus, op: "eq",       label: "Betalingsstatus (eksakt)" },
+    email:         { type: "string", expr: orders.email,         op: "contains", label: "E-post inneholder" },
+    utmSource:     { type: "string", expr: orders.utmSource,     op: "eq",       label: "UTM-kilde (eksakt)" },
+    minOrderValue: { type: "number", expr: orders.orderValue,    op: "gte",      label: "Min. ordreverdi (øre)" },
+    since:         { type: "date",   expr: orders.createdAt,     op: "gte",      label: "Opprettet etter" },
+  },
   summary: (n, days) => `${n} ordre (siste ${days} dager)`,
 });
 
@@ -243,6 +293,13 @@ const ARTICLES_DATA_SOURCE = defineDataSource({
   rangeColumn: articles.createdAt,
   orderBy: desc(articles.createdAt),
   frontIdColumn: null,
+  filterFields: {
+    status:        { type: "string", expr: articles.status,        op: "eq",       label: "Status (eksakt)" },
+    titleContains: { type: "string", expr: articles.title,         op: "contains", label: "Tittel inneholder" },
+    minViews:      { type: "number", expr: articles.views,         op: "gte",      label: "Min. visninger" },
+    minSeoScore:   { type: "number", expr: articles.seoScore,      op: "gte",      label: "Min. SEO-score" },
+    publishedAfter: { type: "date",  expr: articles.publishedAt,   op: "gte",      label: "Publisert etter" },
+  },
   summary: (n, days) => `${n} artikler (siste ${days} dager)`,
 });
 
@@ -269,6 +326,14 @@ const CUSTOMERS_DATA_SOURCE = defineDataSource({
   rangeColumn: customers.createdAt,
   orderBy: desc(customers.createdAt),
   frontIdColumn: null,
+  filterFields: {
+    rfmSegment:   { type: "string", expr: customers.rfmSegment,   op: "eq",       label: "RFM-segment (eksakt)" },
+    customerType: { type: "string", expr: customers.customerType, op: "eq",       label: "Kundetype (eksakt)" },
+    countryCode:  { type: "string", expr: customers.countryCode,  op: "eq",       label: "Landkode (eksakt)" },
+    email:        { type: "string", expr: customers.email,        op: "contains", label: "E-post inneholder" },
+    minOrders:    { type: "number", expr: customers.totalOrders,  op: "gte",      label: "Min. antall ordre" },
+    minRevenue:   { type: "number", expr: customers.totalRevenue, op: "gte",      label: "Min. total omsetning (øre)" },
+  },
   summary: (n, days) => `${n} kunder (registrert siste ${days} dager)`,
 });
 
@@ -288,6 +353,11 @@ const PRODUCTS_DATA_SOURCE = defineDataSource({
   rangeColumn: null, // produkter er ikke et tidsserie-datasett — ingen 30d-filter.
   orderBy: desc(products.createdAt),
   frontIdColumn: null,
+  filterFields: {
+    status:       { type: "string", expr: products.status, op: "eq",       label: "Status (eksakt)" },
+    nameContains: { type: "string", expr: products.name,   op: "contains", label: "Navn inneholder" },
+    slug:         { type: "string", expr: products.slug,   op: "eq",       label: "Slug (eksakt)" },
+  },
   summary: (n) => `${n} produkter (alle)`,
 });
 
@@ -314,6 +384,15 @@ const CAMPAIGNS_DATA_SOURCE = defineDataSource({
   rangeColumn: adCampaigns.createdAt,
   orderBy: desc(adCampaigns.createdAt),
   frontIdColumn: null,
+  filterFields: {
+    status:        { type: "string", expr: adCampaigns.status,           op: "eq",       label: "Status (eksakt)" },
+    platform:      { type: "string", expr: adCampaigns.platform,         op: "eq",       label: "Plattform (eksakt)" },
+    objective:     { type: "string", expr: adCampaigns.objective,        op: "eq",       label: "Mål (eksakt)" },
+    nameContains:  { type: "string", expr: adCampaigns.name,             op: "contains", label: "Navn inneholder" },
+    minSpend:      { type: "number", expr: adCampaigns.totalSpend,       op: "gte",      label: "Min. brukt budsjett (øre)" },
+    minConversions:{ type: "number", expr: adCampaigns.totalConversions, op: "gte",      label: "Min. konverteringer" },
+    startedAfter:  { type: "date",   expr: adCampaigns.startDate,        op: "gte",      label: "Startet etter" },
+  },
   summary: (n, days) => `${n} kampanjer (opprettet siste ${days} dager)`,
 });
 
@@ -340,6 +419,13 @@ const SEO_DATA_SOURCE = defineDataSource({
   rangeColumn: articles.lastScoredAt,
   orderBy: desc(articles.lastScoredAt),
   frontIdColumn: null,
+  filterFields: {
+    status:               { type: "string", expr: articles.status,           op: "eq",  label: "Status (eksakt)" },
+    minSeoScore:          { type: "number", expr: articles.seoScore,         op: "gte", label: "Min. SEO-score" },
+    minReadabilityScore:  { type: "number", expr: articles.readabilityScore, op: "gte", label: "Min. lesbarhet" },
+    minLlmScore:          { type: "number", expr: articles.llmScore,         op: "gte", label: "Min. LLM-score" },
+    scoredAfter:          { type: "date",   expr: articles.lastScoredAt,     op: "gte", label: "Skoret etter" },
+  },
   // Task #672 — terskel-filtre for de tre score-feltene. Admin kan sette
   // min/max for hver, slik at SEO-rapporten kan snevres inn på f.eks.
   // `seoScore < 70` (artikler som trenger oppmerksomhet) eller
@@ -379,11 +465,14 @@ const AI_PULSE_DATA_SOURCE = defineDataSource({
   rangeColumn: aiPulseInsights.createdAt,
   orderBy: desc(aiPulseInsights.createdAt),
   frontIdColumn: aiPulseInsights.frontId,
-  // Task #673 — admin kan filtrere på alvorlighet og status. Whitelist
-  // bygges fra schema-konstantene slik at tester og UI deler sannhet.
-  enumFilters: {
-    severity: { expr: aiPulseInsights.severity, allowed: AI_PULSE_SEVERITIES, label: "Alvorlighet" },
-    status:   { expr: aiPulseInsights.status,   allowed: AI_PULSE_STATUSES,   label: "Status" },
+  // Task #673 + #682 — admin kan filtrere på alvorlighet og status (enum-
+  // multi-select med whitelist fra schema-konstantene), pluss signal-type
+  // (string eq) og minste signal-score (number gte).
+  filterFields: {
+    severity:    { type: "enum",   expr: aiPulseInsights.severity,    allowed: AI_PULSE_SEVERITIES, label: "Alvorlighet" },
+    status:      { type: "enum",   expr: aiPulseInsights.status,      allowed: AI_PULSE_STATUSES,   label: "Status" },
+    signalType:  { type: "string", expr: aiPulseInsights.signalType,  op: "eq",                     label: "Signal-type (eksakt)" },
+    minScore:    { type: "number", expr: aiPulseInsights.signalScore, op: "gte",                    label: "Min. signal-score" },
   },
   summary: (n, days) => `${n} AI-pulse-signaler (siste ${days} dager)`,
 });
@@ -428,7 +517,7 @@ export function resolveColumns(dataSource: ReportDataSource, filters: unknown): 
 }
 
 /**
- * Task #673 — leser admin-valgte enum-filtre fra `filters[key]`.
+ * Task #673 + #682 — leser admin-valgte enum-filtre fra `filters[key]`.
  * Returnerer den filtrerte/validerte verdilista (kun strenger som finnes
  * i `allowed`-whitelisten). Tom liste / ukjent dataSource / ukjent
  * key / bare ugyldige verdier → tom array (ingen WHERE-betingelse).
@@ -442,14 +531,14 @@ export function resolveEnumFilter(
   filters: unknown,
 ): string[] {
   const def = DATA_SOURCE_REGISTRY[dataSource];
-  const enumDef = def.enumFilters?.[key];
-  if (!enumDef) return [];
+  const fieldDef = def.filterFields?.[key];
+  if (!fieldDef || fieldDef.type !== "enum" || !fieldDef.allowed) return [];
   const requested = (filters && typeof filters === "object" && filters !== null
     ? (filters as Record<string, unknown>)[key]
     : null);
   if (!Array.isArray(requested)) return [];
   return requested.filter(
-    (v): v is string => typeof v === "string" && enumDef.allowed.includes(v),
+    (v): v is string => typeof v === "string" && fieldDef.allowed!.includes(v),
   );
 }
 
@@ -487,6 +576,107 @@ export function resolveNumericFilter(
   return { min: parse(obj.min), max: parse(obj.max) };
 }
 
+
+// Task #682 — Admin-vennlige filter-verdier kan komme inn på flere
+// JSON-former (string fra <input>, number fra <input type="number">,
+// ISO-streng fra <input type="date">). Vi normaliserer per type og
+// returnerer enten en konkret SQL-betingelse eller `null` (fjernes).
+export interface ResolvedFilterField {
+  key: string;
+  type: FilterFieldType;
+  op: FilterFieldOp;
+  // Den normaliserte verdien — string for string/date, number for number,
+  // string[] for enum. Bevart slik at testene kan inspisere uten DB.
+  value: string | number | string[];
+}
+
+function defaultOp(type: FilterFieldType): FilterFieldOp {
+  switch (type) {
+    case "string": return "contains";
+    case "number": return "gte";
+    case "date":   return "gte";
+    case "enum":   return "in";
+  }
+}
+
+/**
+ * Task #682 — Validerer alle filter-felter manifestet kjenner til mot
+ * et `filters`-jsonb-objekt. Returnerer kun feltene som har en gyldig
+ * verdi etter normalisering — tomme strenger, ugyldige tall, ugyldige
+ * datoer og tomme enum-lister droppes. Eksportert for unit-testing.
+ */
+export function resolveFilterFields(
+  dataSource: ReportDataSource,
+  filters: unknown,
+): ResolvedFilterField[] {
+  const def = DATA_SOURCE_REGISTRY[dataSource];
+  if (!def.filterFields) return [];
+  const obj = (filters && typeof filters === "object" && filters !== null
+    ? (filters as Record<string, unknown>)
+    : null);
+  if (!obj) return [];
+  const out: ResolvedFilterField[] = [];
+  for (const [key, fieldDef] of Object.entries(def.filterFields)) {
+    const raw = obj[key];
+    if (raw === undefined || raw === null || raw === "") continue;
+    const op = fieldDef.op ?? defaultOp(fieldDef.type);
+    if (fieldDef.type === "enum") {
+      const values = resolveEnumFilter(dataSource, key, filters);
+      if (values.length > 0) out.push({ key, type: "enum", op, value: values });
+      continue;
+    }
+    if (fieldDef.type === "number") {
+      const n = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(n)) continue;
+      out.push({ key, type: "number", op, value: n });
+      continue;
+    }
+    if (fieldDef.type === "date") {
+      // Accept ISO string or Date; reject anything else.
+      const s = typeof raw === "string" ? raw : raw instanceof Date ? raw.toISOString() : null;
+      if (!s) continue;
+      const t = Date.parse(s);
+      if (Number.isNaN(t)) continue;
+      out.push({ key, type: "date", op, value: new Date(t).toISOString() });
+      continue;
+    }
+    // string
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) continue;
+    out.push({ key, type: "string", op, value: trimmed });
+  }
+  return out;
+}
+
+function buildFilterCondition(
+  fieldDef: FilterFieldDef,
+  resolved: ResolvedFilterField,
+): SQL | null {
+  switch (resolved.type) {
+    case "enum":
+      return inArray(fieldDef.expr, resolved.value as string[]);
+    case "number": {
+      const n = resolved.value as number;
+      if (resolved.op === "lte") return lte(fieldDef.expr, n);
+      if (resolved.op === "eq")  return eq(fieldDef.expr, n);
+      return gte(fieldDef.expr, n);
+    }
+    case "date": {
+      const d = new Date(resolved.value as string);
+      if (resolved.op === "lte") return lte(fieldDef.expr, d);
+      return gte(fieldDef.expr, d);
+    }
+    case "string":
+    default: {
+      const v = resolved.value as string;
+      if (resolved.op === "eq") return eq(fieldDef.expr, v);
+      // Default contains → ilike
+      return ilike(fieldDef.expr, `%${v}%`);
+    }
+  }
+}
+
 export function isKnownDataSource(value: string): value is ReportDataSource {
   return (REPORT_DATA_SOURCES as readonly string[]).includes(value);
 }
@@ -497,13 +687,26 @@ export function isKnownDataSource(value: string): value is ReportDataSource {
  * `filters.columns`. Holder UI-en i synk med runner-registret uten å
  * duplisere kolonnelista i frontend-koden.
  */
+export interface ReportFilterFieldManifest {
+  key: string;
+  label: string;
+  type: FilterFieldType;
+  op: FilterFieldOp;
+  // Kun satt for type="enum" — UI-en bygger en multi-select av disse.
+  allowed?: string[];
+}
+
 export interface ReportColumnsManifest {
   dataSource: ReportDataSource;
   columns: string[];
   defaultColumns: string[];
-  // Task #673 — enum-filtre admin kan velge mellom (severity/status osv.).
-  // Tom liste når dataSource ikke har enum-filtre. UI-en bygger en
-  // multi-select pr. nøkkel og lagrer valg i `filters[key]`.
+  // Task #682 — typede filter-felter (string/number/date/enum) admin
+  // kan legge til som rader i den visuelle filter-editoren. Tom liste
+  // når dataSource ikke har filter-felter.
+  filterFields: ReportFilterFieldManifest[];
+  // Task #673 — bakoverkompatibel utdrag med kun enum-feltene. Beholdt
+  // for eksisterende klienter som leser denne; nye klienter bør lese
+  // `filterFields` direkte.
   enumFilters: Array<{ key: string; label: string; allowed: string[] }>;
   // Task #672 — numerisk-terskel-filtre (min/max). Tom liste når
   // dataSource ikke har numeriske filtre. UI-en bygger to input-felter
@@ -514,13 +717,18 @@ export interface ReportColumnsManifest {
 export function getReportColumnsManifest(): ReportColumnsManifest[] {
   return REPORT_DATA_SOURCES.map((ds) => {
     const def = DATA_SOURCE_REGISTRY[ds];
-    const enumFilters = def.enumFilters
-      ? Object.entries(def.enumFilters).map(([key, ef]) => ({
+    const filterFields: ReportFilterFieldManifest[] = def.filterFields
+      ? Object.entries(def.filterFields).map(([key, ff]) => ({
           key,
-          label: ef.label ?? key.charAt(0).toUpperCase() + key.slice(1),
-          allowed: [...ef.allowed],
+          label: ff.label ?? key.charAt(0).toUpperCase() + key.slice(1),
+          type: ff.type,
+          op: ff.op ?? defaultOp(ff.type),
+          ...(ff.type === "enum" && ff.allowed ? { allowed: [...ff.allowed] } : {}),
         }))
       : [];
+    const enumFilters = filterFields
+      .filter((f) => f.type === "enum" && f.allowed)
+      .map((f) => ({ key: f.key, label: f.label, allowed: f.allowed ?? [] }));
     const numericFilters = def.numericFilters
       ? Object.entries(def.numericFilters).map(([key, nf]) => ({
           key,
@@ -533,6 +741,7 @@ export function getReportColumnsManifest(): ReportColumnsManifest[] {
       dataSource: ds,
       columns: Object.keys(def.columns),
       defaultColumns: [...def.defaultColumns],
+      filterFields,
       enumFilters,
       numericFilters,
     };
@@ -578,15 +787,18 @@ async function generateReportRows(
   if (def.frontId && dataSource.frontIdColumn) {
     conditions.push(eq(dataSource.frontIdColumn, def.frontId));
   }
-  // Task #673 — admin-valgte enum-filtre (severity/status osv.). Hvert
-  // filter blir til en `IN (...)`-betingelse. Tom/missing/bare ugyldige
-  // verdier → ingen WHERE-betingelse (alle rader inkluderes).
-  if (dataSource.enumFilters) {
-    for (const [key, enumDef] of Object.entries(dataSource.enumFilters)) {
-      const values = resolveEnumFilter(def.dataSource, key, def.filters);
-      if (values.length > 0) {
-        conditions.push(inArray(enumDef.expr, values));
-      }
+  // Task #682 — admin-valgte typede filter-felter (string/number/date/
+  // enum). Hver gyldig verdi blir til én WHERE-betingelse via
+  // `buildFilterCondition` (eq/gte/lte/contains/in alt etter felt).
+  // Ugyldige eller tomme verdier dropper vi stille — UI-en gir admin
+  // umiddelbar tilbakemelding via preview-knappen.
+  if (dataSource.filterFields) {
+    const resolved = resolveFilterFields(def.dataSource, def.filters);
+    for (const r of resolved) {
+      const fieldDef = dataSource.filterFields[r.key];
+      if (!fieldDef) continue;
+      const cond = buildFilterCondition(fieldDef, r);
+      if (cond) conditions.push(cond);
     }
   }
   // Task #672 — admin-valgte numerisk-terskel-filtre. Bygger
@@ -971,5 +1183,7 @@ export const __testApi = {
   rowsToHtmlTable,
   resolveColumns,
   resolveEnumFilter,
+  resolveNumericFilter,
+  resolveFilterFields,
   REPORT_DATA_SOURCES,
 };

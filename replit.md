@@ -68,10 +68,16 @@ Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-
 - **AI-Powered Creative Suite**: AI-driven content generation, ad creation (Kreativt Verksted), brandbook generation, and creative intelligence engines.
 - **Admin Panel (MatrixCORE)**: Comprehensive dashboard with modules for sales, marketing, content automation (Autopilot), creative intelligence, and analytics. Features the Orb AI assistant.
 - **Customer Hub**: 360° customer profiles with order history, tracking timelines, communication logs, and AI recommendations.
-- **Marketing Automation**: Visual workflow builder (iPaaS engine) for triggers, actions, and cross-channel campaigns (email, SMS, push).
+- **Marketing Automation**: Visual workflow builder (iPaaS engine) for triggers, actions, conditions, splits, transformations, and cross-channel campaigns (email, SMS, push).
 - **Payment Gateway Integration**: Adapter pattern for multiple PSPs (Stripe, Vipps, Klarna) with idempotent webhooks and seamless billing integration.
-- **Customer Self-Service Portal**: `/min-side` for subscription management, order history, and returns.
-- **Satisfaction Survey System**: Customizable survey builder with AI sentiment analysis, UGC approval queues, and gift card rewards.
+- **Customer Self-Service Portal (`/min-side`)**: Subscribers can view/manage subscriptions, order history, returns, and update personal info.
+- **Satisfaction Survey System**: Visual builder with AI assistance, AI-powered sentiment analysis, UGC approval queues with gift card rewards, reporting, and A/B testing.
+- **Ads Partners System**: Admin-side management and external portal for ad partners.
+- **Content Pipeline (Autopilot)**: Automated content generation from keyword research to publication, SEO scoring, and internal linking.
+- **Review System**: Product and video reviews with admin management.
+- **Inventory Management**: Multi-warehouse, bundles, purchase orders, bulk price import, audit logs.
+- **Billing & Accounting**: Sequential invoice numbering, KID generation, PDF invoices, 3PL integration (PostNord, Bring), NS 4102 accounting, automated payment matching.
+- **Marketing Orchestration**: Drag-and-drop flow builder, push notifications, cross-channel sending, campaign publishing to Meta/Google/TikTok.
 
 ## User preferences
 
@@ -79,11 +85,27 @@ Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-
 
 ## Gotchas
 
-- **DB Schema Drift**: `npm run db:push -- --force` is often required to bypass interactive prompts during schema updates. Direct SQL `ALTER TABLE ... ADD COLUMN IF NOT EXISTS ...` might be necessary for specific cumulative changes.
-- **Two React Instances in Sandbox**: `artifacts/mockup-sandbox` might bundle its own React, leading to `useContext` errors if not explicitly aliased/deduplicated to the root `node_modules` React.
-- **Vite HMR**: Disabled in `server/vite.ts` to avoid conflicts with WebSocket servers.
-- **SSRF Guards**: External API calls (WooCommerce, Brønnøysund, website scanning) have strict SSRF protection; local development might require `_ALLOW_INSECURE_URL=true` flags.
-- **Behavioral Fraud Engine Columns**: `composite_fraud_score` and `signature_match_ids` are updated via raw SQL as they are not part of Drizzle's `orders` schema.
+- **DB Schema Drift:** `npm run db:push -- --force` is the canonical way to apply schema changes. `scripts/db-push-noninteractive.sh` handles this for automation. Avoid manual `psql` unless absolutely necessary; ensure changes are reflected in Drizzle schema files.
+- **Drizzle DDL Limitations:** Column renames and complex schema changes can block `db:push`, sometimes requiring direct SQL `ALTER TABLE` statements. The `orders` table does not have an `updatedAt` column; do not include it in update operations.
+- **Vite HMR Conflicts:** Vite HMR is disabled (`hmr: false`) to prevent conflicts with WebSocket servers (`/ws`, `/ws/orb-realtime`); manual refresh may be needed for some client-side changes.
+- **SSRF Guards:** External URL lookups include robust SSRF protection; `WOO_ALLOW_INSECURE_URL=true` or `STOREFRONT_DEPLOY_ALLOW_INSECURE=true` can bypass locally.
+- **Webhook Secrets:** `RESEND_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`, and `KLARNA_WEBHOOK_SECRET` are crucial for webhook verification in production.
+- **Klarna Webhooks:** Do not have signing; rely on a shared bearer token.
+- **Twilio DLR:** Twilio DLR route is fail-closed; if `TWILIO_AUTH_TOKEN` is not configured, it returns 503 for unsigned requests.
+- **Vipps Recurring:** `agreementId` must be present in subscription metadata for renewals.
+- **Stripe API Versioning:** Avoid pinning `apiVersion` in the Stripe adapter; let the SDK pick up the default.
+- **Tracking Event Kinds:** Use specific event kinds like `purchase_pixel` and `purchase_capi` for tracking, not generic `"purchase"`.
+- **Tracking Firewall:** Checkout pipeline includes a tracking firewall that queues or discards tracking events based on fraud scores.
+- **Rate Limiting:** Be aware of API rate limits for Twilio, Resend, Anthropic, and OpenAI.
+- **Feature Flags:** Storefront features are controlled by per-front feature flags (`front_feature_flags` table).
+- **Cache Invalidation:** Changes to products, product images, economics, or inventory require invalidating the `storefront-list-cache` for immediate reflection on the storefront.
+- **AI Model Costs:** OpenAI GPT-4o usage can incur significant costs; monitor AI-powered features.
+- **Admin CSS Isolation:** Global CSS in `client/src/index.css` applies luxury styling; admin-specific styling is scoped via `.admin-nerve-scope` to prevent leakage. Ensure `@source` directives in `client/src/index.css` correctly point to admin component files for Tailwind.
+- **FFmpeg Concurrency:** FFmpeg render jobs are limited to 2 parallel executions to prevent server overload.
+- **WooCommerce Config:** Environment variables are fallback; primary config is in the `sites` table.
+- **Fraud Engine Column Update:** `composite_fraud_score` and `signature_match_ids` on `orders` are updated via raw SQL due to not being in Drizzle schema.
+- **React Deduplication:** When integrating sandbox components, ensure React and related libraries are deduplicated to avoid `useContext` errors due to multiple React instances.
+- **Connector Weekly Report:** Mandag 07:xx Europe/Oslo via `runHourlyTasks`; idempotent pr. ISO-uke i `automation_runs` (kind=`connector_weekly_report`). Konfig under `system_settings.CONNECTOR_WEEKLY_REPORT`. CSV-vedlegg sendes via `getResendClient()` (eksportert fra `server/email.ts`).
 
 ## Pointers
 
