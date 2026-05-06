@@ -48,6 +48,14 @@ export const driftskoAlertThresholdsSchema = z.object({
   // Task #447: hvor mange timer før evidenceDueBy vi varsler om en
   // dispute-frist som nærmer seg (default 72t = 3 dager).
   disputeDeadlineLeadHours: z.number().int().min(1).max(336).default(72),
+  // Task #1073: hvor gammel `fronts.checkout_last_success_at` får være før
+  // vi anser fronten som "stille" og varsler. Default 2t = fanger silent
+  // regresjoner (rotert webhook-secret etc.) før de står hele dagen.
+  frontCheckoutStaleHours: z.number().int().min(1).max(168).default(2),
+  // Task #1073: en aktiv front med null trafikk skal ikke spamme
+  // operatøren. Vi krever minst én betalt ordre i dette vinduet for at
+  // stale-varselet skal fyre. Default 24t.
+  frontCheckoutTrafficLookbackHours: z.number().int().min(1).max(168).default(24),
 });
 
 export const driftskoAlertSettingsSchema = z.object({
@@ -78,6 +86,8 @@ const DEFAULT_SETTINGS: DriftskoAlertSettings = {
     wooSyncStuckMinutes: 30,
     payoutMissingHours: 24,
     disputeDeadlineLeadHours: 72,
+    frontCheckoutStaleHours: 2,
+    frontCheckoutTrafficLookbackHours: 24,
   },
   dedupWindowMinutes: 30,
 };
@@ -235,7 +245,9 @@ export type AlertKind =
   // Task #593 — vakt mot to gjeldende consent-rader for samme identitet
   | "consent_log_duplicate_current"
   // Task #1100 — butikk-import-jobb gikk fra running → failed
-  | "store_import_failed";
+  | "store_import_failed"
+  // Task #1073 — front med trafikk men ingen vellykket checkout siste X timer
+  | "front_checkout_stale";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
@@ -247,6 +259,7 @@ const KIND_LABELS: Record<AlertKind, string> = {
   survey_approval_backlog: "Survey-godkjennings-kø lar vente",
   consent_log_duplicate_current: "Dobbelt gjeldende samtykke",
   store_import_failed: "Butikk-import feilet",
+  front_checkout_stale: "Front uten vellykket checkout",
 };
 
 interface AlertCandidate {
@@ -738,6 +751,111 @@ async function findConsentLogDuplicateCurrent(): Promise<AlertCandidate[]> {
   }
 }
 
+// Task #1073 — Aktive fronter som ikke har stemplet
+// `fronts.checkout_last_success_at` på en stund, men som har trafikk
+// (=ferske paid/captured/authorized-ordre). Fanger silent regresjoner
+// f.eks. når Kustom-webhook-secret er rotert feil etter migrasjon og
+// Vipps Checkout er slått av.
+//
+// Vi krever både stale checkout-stempel OG fersk ordre-trafikk for å
+// unngå å spamme operatøren for fronter som er aktive i flagget men
+// uten reell trafikk (parkerte staging-fronter etc.).
+
+interface StaleFrontRow {
+  id: string;
+  name: string;
+  slug: string;
+  checkout_provider: string | null;
+  checkout_last_success_at: Date | string | null;
+  checkout_last_success_provider: string | null;
+  recent_orders: number;
+  last_order_at: Date | string | null;
+  hours_since_success: number | null;
+}
+
+async function findStaleCheckoutFronts(
+  staleHours: number,
+  trafficLookbackHours: number,
+): Promise<AlertCandidate[]> {
+  try {
+    const rows = (await db.execute(sql`
+      WITH recent_traffic AS (
+        SELECT
+          front_id,
+          COUNT(*)::int AS recent_orders,
+          MAX(created_at) AS last_order_at
+        FROM orders
+        WHERE created_at > NOW() - (${trafficLookbackHours} || ' hours')::interval
+          AND payment_status IN ('paid', 'captured', 'authorized')
+          AND front_id IS NOT NULL
+        GROUP BY front_id
+      )
+      SELECT
+        f.id,
+        f.name,
+        f.slug,
+        f.checkout_provider,
+        f.checkout_last_success_at,
+        f.checkout_last_success_provider,
+        rt.recent_orders,
+        rt.last_order_at,
+        CASE
+          WHEN f.checkout_last_success_at IS NULL THEN NULL
+          ELSE EXTRACT(EPOCH FROM (NOW() - f.checkout_last_success_at)) / 3600.0
+        END AS hours_since_success
+      FROM fronts f
+      JOIN recent_traffic rt ON rt.front_id = f.id
+      WHERE f.is_active = TRUE
+        AND (
+          f.checkout_last_success_at IS NULL
+          OR f.checkout_last_success_at < NOW() - (${staleHours} || ' hours')::interval
+        )
+      ORDER BY f.checkout_last_success_at NULLS FIRST, f.name
+      LIMIT 20
+    `)).rows as unknown as StaleFrontRow[];
+
+    return rows.map((r) => {
+      const ageHours = r.hours_since_success != null
+        ? Math.round(Number(r.hours_since_success))
+        : null;
+      const lastOrder = r.last_order_at
+        ? new Date(r.last_order_at).toISOString()
+        : "ukjent";
+      const provider = r.checkout_provider ?? "vipps_checkout";
+      const lastProvider = r.checkout_last_success_provider ?? "—";
+      const ageLabel = ageHours == null
+        ? "aldri (siden Task #754 ble rullet ut)"
+        : `${ageHours} t (terskel ${staleHours} t)`;
+      const title = `Front "${r.name}" har ingen vellykket checkout på ${ageLabel}`;
+      const message =
+        `Aktiv provider: ${provider}. Siste vellykkede provider: ${lastProvider}.\n` +
+        `Trafikk siste ${trafficLookbackHours} t: ${r.recent_orders} betalt(e) ordre, ` +
+        `nyeste ${lastOrder}.\n\n` +
+        `Sannsynlig årsak: webhook-secret rotert feil, provider-config endret, ` +
+        `eller checkout-feil hos provider. Sjekk admin → Checkout-migrasjon for ` +
+        `denne fronten og verifisér at ${provider}-webhooks treffer ` +
+        `\`fronts.checkout_last_success_at\`-stemplet.`;
+      return {
+        kind: "front_checkout_stale" as const,
+        entityKey: r.id,
+        title,
+        message,
+        link: "/admin/_shell/checkout-migrasjon",
+        logMeta: {
+          frontId: r.id,
+          frontSlug: r.slug,
+          provider,
+          ageHours,
+          recentOrders: r.recent_orders,
+        },
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findStaleCheckoutFronts feilet", { error: String(err) });
+    return [];
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Hovedjobb
 // ---------------------------------------------------------------------------
@@ -786,6 +904,11 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
   // Task #447 — finans-overvåking
   candidates.push(...(await findMissingPayouts(settings.thresholds.payoutMissingHours)));
   candidates.push(...(await findDisputesNearDeadline(settings.thresholds.disputeDeadlineLeadHours)));
+  // Task #1073 — silent regresjon på checkout per front
+  candidates.push(...(await findStaleCheckoutFronts(
+    settings.thresholds.frontCheckoutStaleHours,
+    settings.thresholds.frontCheckoutTrafficLookbackHours,
+  )));
 
   // Task #593 — Consent-duplikat-vakt. Kjører maks én gang i timen, eller
   // umiddelbart hvis force er satt (admin trykker "Kjør skann nå"). Vi
