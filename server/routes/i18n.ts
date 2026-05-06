@@ -285,7 +285,12 @@ export function registerI18nRoutes(app: Express): void {
       });
     }
 
-    const dbRates = await store.listLatestRates();
+    // Task #995 — gå via samme in-memory cache som kvitterings-/faktura-flyten
+    // (Task #936) i stedet for et direkte DB-treff per storefront-sidelast.
+    // ECB-sync og admin-`upsertRate` invaliderer cachen, så ferske kurser
+    // vises umiddelbart etter en skriving.
+    const { getCachedRateRows } = await import("../services/currency/rates-cache");
+    const dbRates = await getCachedRateRows();
 
     // Front-konfigen styrer hvilke kurser storefronten faktisk får servert:
     //   * `rateMode === 'manual'` → bruk konfig.manualRates som autoritativ
@@ -327,6 +332,11 @@ export function registerI18nRoutes(app: Express): void {
       }
     }
 
+    // Task #995 — kort Cache-Control som matcher rates-cachen sin TTL-følelse.
+    // Kursene oppdateres bare av ECB-sync (~hver 4. time) eller manuell admin-
+    // override, så CDN/browser kan trygt holde svaret i 60s. Server-side
+    // invalidering er fortsatt umiddelbar via `invalidateRatesCache()`.
+    res.setHeader("Cache-Control", "public, max-age=60");
     res.json({
       supportedLocales: config?.supportedLocales ?? ["nb-NO"],
       defaultLocale: config?.defaultLocale ?? "nb-NO",
