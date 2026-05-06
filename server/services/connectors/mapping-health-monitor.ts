@@ -171,6 +171,14 @@ export interface MonitorRunSummary {
   recoveries: number;
   stillAlerting: number;
   /**
+   * Task #999 — antall alarmer som hadde utløpt snooze (snoozeUntil < now)
+   * mens ackedAt fortsatt var satt og regelen fortsatt var under terskel.
+   * For disse er ack-feltene nullstilt og en oppfølgings-notification
+   * sendt slik at drift faktisk får et nytt pling i stedet for at alarmen
+   * stille kommer tilbake i default-listen.
+   */
+  snoozeExpiredReminders: number;
+  /**
    * Task #1003 — antall historikk-rader som denne kjøringen ryddet bort
    * fordi de var eldre enn `historyRetentionDays`. 0 hvis kjøringen
    * hoppet over opprydningen pga. rate-limit.
@@ -245,6 +253,7 @@ export async function runMappingHealthMonitor(): Promise<MonitorRunSummary> {
     newAlerts: 0,
     recoveries: 0,
     stillAlerting: 0,
+    snoozeExpiredReminders: 0,
     historyRowsDeleted: 0,
     config,
   };
@@ -366,6 +375,37 @@ async function scanConnector(
     }
 
     if (isUnhealthy && existingAlert) {
+      // Task #999 — hvis drift har kvittert ut alarmen med en snooze, og
+      // snoozen nå er utløpt mens regelen fortsatt er under terskel, så
+      // sender vi en oppfølgings-notification og nullstiller ack-feltene
+      // slik at alarmen er fersk igjen i default-listen. Uten dette ville
+      // alarmen kommet stille tilbake og bare blitt synlig for noen som
+      // tilfeldigvis åpnet fanen.
+      const now = Date.now();
+      const snoozeExpired = existingAlert.snoozeUntil != null
+        && existingAlert.snoozeUntil.getTime() < now
+        && existingAlert.ackedAt != null;
+      if (snoozeExpired) {
+        await sendSnoozeExpiredNotification(connector, m, health, config);
+        await db
+          .update(connectorMappingAlerts)
+          .set({
+            ackedAt: null,
+            ackedBy: null,
+            ackComment: null,
+            snoozeUntil: null,
+            // Oppdater også snapshot + triggeredAt slik at alarmen
+            // fremstår som ny i UI-en (sortering på triggeredAt).
+            hitRate: Math.round(health.hitRate * 10_000),
+            evaluated: health.evaluated,
+            hits: health.hits,
+            thresholdBp: Math.round(config.threshold * 10_000),
+            triggeredAt: new Date(now),
+          })
+          .where(eq(connectorMappingAlerts.mappingId, m.id));
+        summary.snoozeExpiredReminders++;
+        continue;
+      }
       summary.stillAlerting++;
       continue;
     }
@@ -451,6 +491,63 @@ async function sendAlertNotification(
   });
 
   logger.warn(TAG, "mapping under terskel — alarm sendt", {
+    connectorId: connector.id,
+    mappingId: mapping.id,
+    hitRate: health.hitRate,
+    threshold: config.threshold,
+  });
+}
+
+async function sendSnoozeExpiredNotification(
+  connector: { id: string; kind: string; provider: string; displayName: string | null },
+  mapping: { id: string; sourceEventType: string; sourcePath: string; targetEvent: string },
+  health: MappingHealth,
+  config: MonitorConfig,
+): Promise<void> {
+  // Task #999 — egen "snooze utløpt" notification slik at drift skjønner
+  // at det ikke er en helt ny alarm, men den samme regelen som de allerede
+  // har sett på og kvittert ut for en periode. Bruker eget prefix i tittel
+  // og en setning som forklarer at snoozen er utløpt.
+  const title = `Snooze utløpt — fortsatt under terskel: ${health.connectorLabel}`;
+  const message = [
+    `Mapping-regelen "${mapping.sourcePath}" → "${mapping.targetEvent}" ble kvittert ut, men snoozen er utløpt `
+      + `og treffer fortsatt kun ${formatPercent(health.hitRate)} `
+      + `av siste ${health.evaluated} webhooks (${health.hits}/${health.evaluated}).`,
+    `Terskelen er ${formatPercent(config.threshold)}.`,
+    `Alarmen er gjort fersk igjen — ta en ny kikk eller eskaler til leverandøren.`,
+  ].join(" ");
+
+  try {
+    await db.insert(adminNotifications).values({
+      type: "connector_mapping_health",
+      title,
+      message,
+      link: `/admin/_shell/koblinger?connector=${connector.id}&tab=mappings`,
+    });
+  } catch (err) {
+    logger.warn(TAG, "createAdminNotification (snooze-expired) feilet", {
+      mappingId: mapping.id,
+      error: String(err),
+    });
+  }
+
+  await recordAudit({
+    connectorId: connector.id,
+    action: "mapping_updated",
+    details: {
+      reason: "mapping_health_snooze_expired",
+      mappingId: mapping.id,
+      sourceEventType: mapping.sourceEventType,
+      sourcePath: mapping.sourcePath,
+      targetEvent: mapping.targetEvent,
+      hitRate: health.hitRate,
+      evaluated: health.evaluated,
+      hits: health.hits,
+      threshold: config.threshold,
+    },
+  });
+
+  logger.warn(TAG, "snooze utløpt — påminnelse sendt", {
     connectorId: connector.id,
     mappingId: mapping.id,
     hitRate: health.hitRate,

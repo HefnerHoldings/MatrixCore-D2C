@@ -362,6 +362,105 @@ describe("mapping-health-monitor", { skip: SKIP }, () => {
     }
   });
 
+  it("sender påminnelse + nullstiller ack når snooze er utløpt og regelen fortsatt er under terskel (Task #999)", async () => {
+    // Utløs alarm
+    await runMappingHealthMonitor();
+    const before = await db.select().from(connectorMappingAlerts)
+      .where(eq(connectorMappingAlerts.mappingId, unhealthyMappingId));
+    assert.equal(before.length, 1, "alarm-rad skal eksistere");
+
+    // Drift kvitterer ut alarmen med en snooze som allerede er utløpt
+    // (simulerer at de snoozet for 24t for 25t siden).
+    const ackedAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const snoozeUntil = new Date(Date.now() - 60 * 60 * 1000);
+    await db
+      .update(connectorMappingAlerts)
+      .set({
+        ackedAt,
+        ackedBy: "drift-user",
+        ackComment: "varslet leverandør",
+        snoozeUntil,
+      })
+      .where(eq(connectorMappingAlerts.mappingId, unhealthyMappingId));
+
+    // Tøm tidligere notifications for å måle bare det monitor-kjøringen gjør.
+    await db.delete(adminNotifications).where(eq(adminNotifications.type, "connector_mapping_health"));
+
+    const summary = await runMappingHealthMonitor();
+    assert.equal(summary.snoozeExpiredReminders, 1, "skal telle påminnelse for utløpt snooze");
+    assert.equal(summary.newAlerts, 0, "ikke en ny alarm — samme mapping");
+    assert.equal(summary.recoveries, 0, "ikke friskmeldt — fortsatt under terskel");
+
+    const after = await db.select().from(connectorMappingAlerts)
+      .where(eq(connectorMappingAlerts.mappingId, unhealthyMappingId));
+    assert.equal(after.length, 1, "alarm-raden skal fortsatt finnes");
+    assert.equal(after[0].ackedAt, null, "ackedAt skal være nullstilt");
+    assert.equal(after[0].ackedBy, null, "ackedBy skal være nullstilt");
+    assert.equal(after[0].ackComment, null, "ackComment skal være nullstilt");
+    assert.equal(after[0].snoozeUntil, null, "snoozeUntil skal være nullstilt");
+    assert.ok(
+      after[0].triggeredAt.getTime() > before[0].triggeredAt.getTime(),
+      "triggeredAt skal være oppdatert til ny verdi",
+    );
+
+    const notifs = await db.select().from(adminNotifications)
+      .where(eq(adminNotifications.type, "connector_mapping_health"));
+    assert.equal(notifs.length, 1, "én påminnelses-notification skal være sendt");
+    assert.match(notifs[0].title, /snooze utløpt/i);
+    assert.match(notifs[0].title, /Monitor-test/);
+    assert.match(notifs[0].message, /\$\.missing/);
+
+    // En ny monitor-kjøring uten ny ack skal ikke sende ny påminnelse —
+    // alarmen er nå "fersk" og skal de-dupes som vanlig stillAlerting.
+    await db.delete(adminNotifications).where(eq(adminNotifications.type, "connector_mapping_health"));
+    const followUp = await runMappingHealthMonitor();
+    assert.equal(followUp.snoozeExpiredReminders, 0, "ingen ny påminnelse uten ny snooze");
+    assert.equal(followUp.stillAlerting, 1);
+    const followUpNotifs = await db.select().from(adminNotifications)
+      .where(eq(adminNotifications.type, "connector_mapping_health"));
+    assert.equal(followUpNotifs.length, 0, "ingen ekstra notification");
+  });
+
+  it("rydder bort alarm-rad og ack-status ved friskmelding etter snooze (Task #999)", async () => {
+    // Utløs alarm + kvitter med snooze som er utløpt
+    await runMappingHealthMonitor();
+    await db
+      .update(connectorMappingAlerts)
+      .set({
+        ackedAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+        ackedBy: "drift-user",
+        ackComment: "ser på det",
+        snoozeUntil: new Date(Date.now() - 60 * 60 * 1000),
+      })
+      .where(eq(connectorMappingAlerts.mappingId, unhealthyMappingId));
+
+    // Friskmeld regelen før neste monitor-kjøring — recovery-stien skal
+    // vinne over snooze-expiry-stien (ikke isUnhealthy lenger).
+    await db.update(webhookMappings)
+      .set({ sourcePath: "$.id" })
+      .where(eq(webhookMappings.id, unhealthyMappingId));
+
+    await db.delete(adminNotifications).where(eq(adminNotifications.type, "connector_mapping_health"));
+
+    const summary = await runMappingHealthMonitor();
+    assert.equal(summary.recoveries, 1, "skal friskmeldes selv om snoozen var utløpt");
+    assert.equal(summary.snoozeExpiredReminders, 0, "ingen påminnelse — regelen er frisk");
+
+    const after = await db.select().from(connectorMappingAlerts)
+      .where(eq(connectorMappingAlerts.mappingId, unhealthyMappingId));
+    assert.equal(after.length, 0, "alarm-raden (med ack-feltene) skal være ryddet bort");
+
+    const notifs = await db.select().from(adminNotifications)
+      .where(eq(adminNotifications.type, "connector_mapping_health"));
+    assert.equal(notifs.length, 1, "kun friskmeldt-varsel skal være sendt");
+    assert.match(notifs[0].title, /friskmeldt/i);
+
+    // Reset for andre tester
+    await db.update(webhookMappings)
+      .set({ sourcePath: "$.missing" })
+      .where(eq(webhookMappings.id, unhealthyMappingId));
+  });
+
   it("rydder bort alarm-rader for mappinger som er deaktivert", async () => {
     // Sørg for at det er en alarm-rad
     await runMappingHealthMonitor();
