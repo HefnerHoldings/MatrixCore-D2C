@@ -100,6 +100,7 @@ export function TrackingVeiviser() {
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [testingSlug, setTestingSlug] = useState<string | null>(null);
   const [copiedVar, setCopiedVar] = useState<string | null>(null);
+  const [historyFailOnly, setHistoryFailOnly] = useState<Record<string, boolean>>({});
 
   const trackingQ = useQuery<TrackingResponse>({
     queryKey: ["/api/admin/tracking-config"],
@@ -450,16 +451,49 @@ export function TrackingVeiviser() {
                         </p>
                       )}
 
-                      {it.recentTests.length > 0 && (
+                      {it.recentTests.length > 0 && (() => {
+                        const failOnly = historyFailOnly[it.slug] ?? false;
+                        const visibleTests = failOnly
+                          ? it.recentTests.filter((h) => !h.ok)
+                          : it.recentTests;
+                        return (
                         <div
                           className="mt-3 border border-slate-200 bg-slate-50/60 px-3 py-2"
                           data-testid={`test-history-${it.slug}`}
                         >
-                          <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">
-                            Siste {it.recentTests.length} testkjøringer
-                          </p>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                              Siste {it.recentTests.length} testkjøringer
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setHistoryFailOnly((prev) => ({
+                                  ...prev,
+                                  [it.slug]: !failOnly,
+                                }))
+                              }
+                              aria-pressed={failOnly}
+                              className={`text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 border transition-colors ${
+                                failOnly
+                                  ? "bg-rose-100 border-rose-300 text-rose-800"
+                                  : "bg-white border-slate-300 text-slate-600 hover:bg-slate-100"
+                              }`}
+                              data-testid={`toggle-history-fail-only-${it.slug}`}
+                            >
+                              {failOnly ? "Viser kun feil" : "Kun feil"}
+                            </button>
+                          </div>
+                          {visibleTests.length === 0 ? (
+                            <p
+                              className="text-[11px] text-slate-500 italic"
+                              data-testid={`test-history-empty-${it.slug}`}
+                            >
+                              Ingen feil i de siste {it.recentTests.length} kjøringene
+                            </p>
+                          ) : (
                           <ul className="space-y-1">
-                            {it.recentTests.map((h) => (
+                            {visibleTests.map((h) => (
                               <li
                                 key={h.id}
                                 className="text-[11px] text-slate-700 flex items-start gap-2"
@@ -493,8 +527,10 @@ export function TrackingVeiviser() {
                               </li>
                             ))}
                           </ul>
+                          )}
                         </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   );
                 })}
