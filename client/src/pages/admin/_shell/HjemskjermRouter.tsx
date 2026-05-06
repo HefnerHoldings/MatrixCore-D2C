@@ -844,6 +844,25 @@ export default function HjemskjermRouter() {
     });
     setRemovedToasts((prev) => prev.filter((t) => t.id !== toast.id));
   };
+  // Task #1410 — angrer alle ventende widget-fjerninger på én gang.
+  // Hver toast.index ble fanget mot draft slik den var i øyeblikket
+  // widgeten ble fjernet, så vi må replaye angringen i motsatt
+  // rekkefølge (LIFO) — det tilsvarer at admin trykker individuell
+  // «Angre» fra nyeste til eldste, og rekonstruerer eksakt forrige
+  // layout. Lukker hele toast-stabelen etterpå.
+  const undoAllRemovedWidgets = () => {
+    setDraft((prev) => {
+      const next = [...prev];
+      for (let i = removedToasts.length - 1; i >= 0; i--) {
+        const toast = removedToasts[i];
+        if (next.includes(toast.key)) continue;
+        const insertAt = Math.max(0, Math.min(toast.index, next.length));
+        next.splice(insertAt, 0, toast.key);
+      }
+      return next;
+    });
+    setRemovedToasts([]);
+  };
   const dismissToast = (id: number) => {
     setRemovedToasts((prev) => prev.filter((t) => t.id !== id));
   };
@@ -1140,6 +1159,25 @@ export default function HjemskjermRouter() {
             className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 pointer-events-none"
             data-testid="stack-undo-toasts"
           >
+            {removedToasts.length > 1 && (
+              <div
+                className="pointer-events-auto flex items-center gap-3 rounded-md bg-slate-950 text-white text-[12px] px-3 py-2 shadow-lg border border-cyan-700"
+                data-testid="bar-undo-all-removed"
+                role="status"
+              >
+                <span>
+                  <span className="font-medium">{removedToasts.length}</span> widgets fjernet
+                </span>
+                <button
+                  type="button"
+                  onClick={undoAllRemovedWidgets}
+                  className="font-mono text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
+                  data-testid="btn-undo-all-removed"
+                >
+                  Angre alle
+                </button>
+              </div>
+            )}
             {removedToasts.map((toast) => (
               <div
                 key={toast.id}
