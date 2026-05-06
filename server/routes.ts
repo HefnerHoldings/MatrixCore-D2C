@@ -154,6 +154,7 @@ import {
   registerAdminStorefrontDeployRoutes,
   registerStorefrontDeployBootstrapRoute,
 } from "./routes/admin-storefront-deploy";
+import { registerAdminLegacyForwardsRoutes } from "./routes/admin-legacy-forwards";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
 import { registerStoreImportRoutes } from "./routes/store-import";
@@ -587,6 +588,8 @@ export async function registerRoutes(
   // istedenfor å SSH-e inn. Public bootstrap-endepunktet leses av
   // storefront-prosessen ved oppstart hvis env ikke er satt direkte.
   registerAdminStorefrontDeployRoutes(app);
+  // Task #585 — admin-API for å lese telemetri om v1→legacy forwarding.
+  registerAdminLegacyForwardsRoutes(app);
   registerStorefrontDeployBootstrapRoute(app);
   // Task #821 — Multi-valuta + multi-locale.
   try {

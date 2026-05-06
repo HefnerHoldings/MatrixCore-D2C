@@ -26,6 +26,7 @@ import { handleStorefrontOrderCreate } from "./orders";
 import { handleStorefrontReviewSubmit } from "./reviews";
 import { recordConsent } from "../services/consent-log";
 import { logger } from "../logger";
+import { recordLegacyForward } from "../services/legacy-forwarding-telemetry";
 import { requireFrontFeature } from "../middleware/storefront-feature";
 import {
   STOREFRONT_API_BASE,
@@ -429,6 +430,12 @@ async function callLegacy(
   req: Request,
   opts: { url: string; method?: string; body?: unknown },
 ): Promise<LegacyResponse> {
+  // Task #585 — Fang v1-rutens metode + path FØR vi muterer `req` til
+  // legacy-shape. Brukes som telemetri-nøkkel slik at admin-flaten kan
+  // vise hvilke v1-endepunkter som fortsatt round-tripper gjennom
+  // legacy-koden i siste 1h/24h.
+  const v1Method = (req.method || "GET").toUpperCase();
+  const v1Path = (req.originalUrl || req.url || "").split("?")[0] || "";
   const { res: fakeRes, done } = buildFakeResponse();
   // Mutér i stedet for å konstruere en ny Request. Vi MÅ beholde
   // session, cookies, headers og connection — alt trengs av legacy-
@@ -461,6 +468,8 @@ async function callLegacy(
   // allerede kaller. Forwarding-handleren markerer i stedet sin egen
   // respons med `X-Storefront-Forwarded-Through-Legacy`.
   for (const h of LEGACY_DEPRECATION_HEADERS) delete captured.headers[h];
+  // Task #585 — registrer at v1-rute X round-tripet gjennom legacy.
+  recordLegacyForward(`${v1Method} ${v1Path}`);
   return captured;
 }
 
