@@ -63,22 +63,26 @@ function hasLocalEditsSinceLastPush(
   return updatedAt.getTime() > lastAutoRepushedAt.getTime() + 1000;
 }
 
-export async function autoRepushArticle(req: Request, sourceId: string): Promise<void> {
+// Task #1230 — Returnerer antall kopier som faktisk ble pushet (skipper
+// teller ikke). Brukes av CrossFrontSyncIndicator-pollen til å trigge en
+// kort toast når auto-sync har forplantet seg.
+export async function autoRepushArticle(req: Request, sourceId: string): Promise<number> {
   try {
     const [source] = await db.select().from(articles).where(eq(articles.id, sourceId)).limit(1);
-    if (!source) return;
+    if (!source) return 0;
 
     const clones = await db.select()
       .from(articles)
       .where(eq(articles.sourceArticleId, sourceId));
     const eligible = clones.filter((c) => c.autoRepush === true);
-    if (eligible.length === 0) return;
+    if (eligible.length === 0) return 0;
 
     const baseUpdate: Record<string, unknown> = {};
     for (const f of ARTICLE_AUTO_REPUSH_FIELDS) {
       baseUpdate[f] = (source as Record<string, unknown>)[f];
     }
 
+    let pushed = 0;
     for (const clone of eligible) {
       try {
         if (hasLocalEditsSinceLastPush(clone.updatedAt, clone.lastAutoRepushedAt)) {
@@ -97,6 +101,7 @@ export async function autoRepushArticle(req: Request, sourceId: string): Promise
         await db.update(articles)
           .set({ ...baseUpdate, updatedAt: now, lastAutoRepushedAt: now } as never)
           .where(eq(articles.id, clone.id));
+        pushed += 1;
         await logAudit(req, "cross_front_repush_auto", "article", clone.id, {
           sourceArticleId: sourceId,
           frontId: clone.frontId,
@@ -109,29 +114,32 @@ export async function autoRepushArticle(req: Request, sourceId: string): Promise
         });
       }
     }
+    return pushed;
   } catch (err) {
     logger.error("CrossFrontAutoRepush", "Auto-repush artikkel feilet", {
       sourceId, error: String(err),
     });
+    return 0;
   }
 }
 
-export async function autoRepushCampaign(req: Request, sourceId: string): Promise<void> {
+export async function autoRepushCampaign(req: Request, sourceId: string): Promise<number> {
   try {
     const [source] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, sourceId)).limit(1);
-    if (!source) return;
+    if (!source) return 0;
 
     const clones = await db.select()
       .from(adCampaigns)
       .where(eq(adCampaigns.sourceCampaignId, sourceId));
     const eligible = clones.filter((c) => c.autoRepush === true);
-    if (eligible.length === 0) return;
+    if (eligible.length === 0) return 0;
 
     const baseUpdate: Record<string, unknown> = {};
     for (const f of CAMPAIGN_AUTO_REPUSH_FIELDS) {
       baseUpdate[f] = (source as Record<string, unknown>)[f];
     }
 
+    let pushed = 0;
     for (const clone of eligible) {
       try {
         if (hasLocalEditsSinceLastPush(clone.updatedAt, clone.lastAutoRepushedAt)) {
@@ -149,6 +157,7 @@ export async function autoRepushCampaign(req: Request, sourceId: string): Promis
         await db.update(adCampaigns)
           .set({ ...baseUpdate, updatedAt: now, lastAutoRepushedAt: now } as never)
           .where(eq(adCampaigns.id, clone.id));
+        pushed += 1;
         await logAudit(req, "cross_front_repush_auto", "ad_campaign", clone.id, {
           sourceCampaignId: sourceId,
           frontId: clone.frontId,
@@ -160,9 +169,11 @@ export async function autoRepushCampaign(req: Request, sourceId: string): Promis
         });
       }
     }
+    return pushed;
   } catch (err) {
     logger.error("CrossFrontAutoRepush", "Auto-repush kampanje feilet", {
       sourceId, error: String(err),
     });
+    return 0;
   }
 }

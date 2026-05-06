@@ -141,6 +141,9 @@ export const articles = pgTable("articles", {
   // eksisterende kopier til created_at). Hvis updatedAt > denne, har en
   // partner-redaktør gjort lokale endringer; auto-repush hopper da over og
   // logger en `cross_front_repush_auto_skipped`-audit-rad.
+  // Task #1230 — Samme kolonne brukes av CrossFrontSyncIndicator for å vise
+  // "Sist auto-synket: ..." per kopi og trigge toast når en lagring har
+  // forplantet seg til kopiene.
   lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
 }, (table) => [
   index("articles_status_idx").on(table.status),

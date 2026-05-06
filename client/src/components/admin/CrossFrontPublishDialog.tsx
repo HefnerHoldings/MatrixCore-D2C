@@ -8,9 +8,9 @@
 // en kopi av samme kilde markeres som "Allerede publisert" og kan ikke
 // velges på nytt — bruk "Re-push"-knappen i Hub-panelet for å oppdatere
 // dem fra kilden.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, X, Send, Image as ImageIcon, Tag, Type, AlertTriangle } from "lucide-react";
+import { Loader2, X, Send, Image as ImageIcon, Tag, Type, AlertTriangle, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 interface AccessibleFront {
@@ -27,6 +27,8 @@ interface CloneSummary {
   autoRepush?: boolean | null;
   // Task #1231 — Brukes til å varsle editor om at auto-sync vil hoppe over
   // denne kopien fordi den er endret lokalt siden forrige push.
+  // Task #1230 — Brukes også til å vise "Sist auto-synket: ..." og trigge
+  // toast når auto-sync har forplantet seg.
   updatedAt?: string | null;
   lastAutoRepushedAt?: string | null;
 }
@@ -69,6 +71,22 @@ type Props = BaseProps & (
       defaults: { name: string };
     }
 );
+
+// Task #1230 — Kort, lesbar relativ tid ("nå", "2 min siden", "i går kl 14:30").
+function formatAutoRepushTimestamp(iso: string): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return iso;
+  const diffMs = Date.now() - t;
+  const sec = Math.round(diffMs / 1000);
+  if (sec < 10) return "nå";
+  if (sec < 60) return `${sec} sek siden`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} min siden`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${hr} t siden`;
+  const d = new Date(t);
+  return d.toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -465,7 +483,37 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
   const { data, isLoading } = useQuery<ClonesResponse>({
     queryKey: [clonesUrl],
     queryFn: () => fetchJson(clonesUrl),
+    // Task #1230 — Poll lett mens panelet er åpent slik at vi fanger opp
+    // auto-repush som har skjedd i bakgrunnen etter editor lagret kilden.
+    refetchInterval: 8000,
+    refetchIntervalInBackground: false,
   });
+
+  // Task #1230 — Vis toast når auto-sync har pushet til én eller flere
+  // kopier siden forrige refetch. Vi sammenligner lastAutoRepushedAt per
+  // kopi mot siste sett vi så.
+  const seenAutoRepushAtRef = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (!data?.clones) return;
+    const next = new Map<string, string>();
+    let pushedCount = 0;
+    for (const c of data.clones) {
+      if (c.lastAutoRepushedAt) next.set(c.id, c.lastAutoRepushedAt);
+    }
+    const prev = seenAutoRepushAtRef.current;
+    if (prev) {
+      next.forEach((ts, id) => {
+        if (prev.get(id) !== ts) pushedCount += 1;
+      });
+    }
+    seenAutoRepushAtRef.current = next;
+    if (pushedCount > 0 && prev) {
+      toast({
+        title: "Auto-pushet til kopier",
+        description: `${pushedCount} kop${pushedCount === 1 ? "i" : "ier"} ble oppdatert automatisk fra kilden`,
+      });
+    }
+  }, [data, toast]);
 
   const repushMutation = useMutation({
     mutationFn: async () => {
@@ -594,6 +642,16 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
                         Bruk «Re-push» for å overstyre.
                       </span>
                     </div>
+                  )}
+                  {/* Task #1230 — Per-kopi tidsstempel for siste auto-sync. */}
+                  {c.lastAutoRepushedAt && (
+                    <span
+                      className="text-[10px] text-emerald-700 flex items-center gap-1 ml-0"
+                      data-testid={`text-last-auto-repush-${c.id}`}
+                    >
+                      <RefreshCw size={9} />
+                      Sist auto-synket: {formatAutoRepushTimestamp(c.lastAutoRepushedAt)}
+                    </span>
                   )}
                 </li>
               );

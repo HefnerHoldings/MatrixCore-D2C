@@ -112,6 +112,9 @@ export const adCampaigns = pgTable("ad_campaigns", {
   // siden forrige push. NULL = aldri pushet etter opprettelse. Hvis
   // updatedAt > denne, hopper auto-repush over kopien og logger en
   // `cross_front_repush_auto_skipped`-audit-rad.
+  // Task #1230 — Samme kolonne brukes av CrossFrontSyncIndicator for å vise
+  // "Sist auto-synket: ..." per kopi og trigge toast når auto-sync har
+  // forplantet seg til kopiene.
   lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
