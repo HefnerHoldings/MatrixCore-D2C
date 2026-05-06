@@ -267,6 +267,32 @@ export function TrackingVeiviser() {
                             <span data-testid={`status-${it.slug}`}>
                               <StatusPill tone={tone}>{statusLabel(it.status)}</StatusPill>
                             </span>
+                            {it.recentTests.length > 0 && (() => {
+                              const trend = it.recentTests.slice(0, 5).slice().reverse();
+                              const oldest = trend[0];
+                              const titleText =
+                                `Siste ${trend.length} testkjøringer (eldst → nyest). ` +
+                                `Eldste: ${formatRelative(oldest.createdAt)}.`;
+                              return (
+                                <span
+                                  className="inline-flex items-center gap-1"
+                                  title={titleText}
+                                  aria-label={titleText}
+                                  data-testid={`trend-${it.slug}`}
+                                >
+                                  {trend.map((h) => (
+                                    <span
+                                      key={h.id}
+                                      className={`inline-block w-1.5 h-1.5 rounded-full ${
+                                        h.ok ? "bg-emerald-500" : "bg-rose-500"
+                                      }`}
+                                      title={`${h.ok ? "✓" : "✕"} ${formatRelative(h.createdAt)} — ${h.message}`}
+                                      data-testid={`trend-dot-${it.slug}-${h.id}`}
+                                    />
+                                  ))}
+                                </span>
+                              );
+                            })()}
                           </div>
                           <p className="text-xs text-slate-600 mt-1">{it.summary}</p>
                           <p
