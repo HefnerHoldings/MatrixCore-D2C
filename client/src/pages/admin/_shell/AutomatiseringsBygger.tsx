@@ -12,7 +12,7 @@
 // markør. Vi legger på `x/y/label` for canvas-rendering — runner
 // ignorerer disse feltene. Etter "Kjør nå" leser vi siste run-detaljer
 // og fargelegger noder som faktisk ble besøkt.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav, runStatusPill,
@@ -2272,6 +2272,56 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     }));
     setZoom(clamped);
   }
+  // Task #686 — Ctrl/⌘ + scrollehjul (og touchpad pinch, som nettlesere
+  // sender som wheel + ctrlKey) zoomer rundt musepekeren. Vanlig
+  // scrollehjul uten modifier brukes til pan i canvas. Vi må binde
+  // listeneren manuelt med { passive: false } for å kunne kalle
+  // preventDefault — Reacts onWheel er passive som standard.
+  const zoomRef = useRef(zoom);
+  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
+  // Canvas-noden er conditionally mounted (kun synlig i tab="canvas"),
+  // så et useEffect med [] vil ikke binde nytt listenere når admin
+  // bytter tab og tilbake. Vi sporer derfor selve DOM-elementet i state
+  // og rebinder via useEffect når elementet endrer seg.
+  const [canvasEl, setCanvasEl] = useState<HTMLDivElement | null>(null);
+  const setCanvasRef = useCallback((node: HTMLDivElement | null) => {
+    canvasRef.current = node;
+    setCanvasEl(node);
+  }, []);
+  useEffect(() => {
+    const el = canvasEl;
+    if (!el) return;
+    function onWheel(e: WheelEvent) {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const rect = el!.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const cur = zoomRef.current;
+        // Eksponentiell skalering gjør pinch-to-zoom jevnt og hindrer
+        // hopp ved store deltaY-verdier fra musehjul.
+        const factor = Math.exp(-e.deltaY * 0.0015);
+        const next = clampZoom(cur * factor);
+        if (next === cur) return;
+        setPan((p) => ({
+          x: mx - ((mx - p.x) / cur) * next,
+          y: my - ((my - p.y) / cur) * next,
+        }));
+        setZoom(next);
+        zoomRef.current = next;
+      } else {
+        // Pan med vanlig scrollehjul/touchpad. preventDefault hindrer at
+        // siden bak canvas scroller samtidig.
+        e.preventDefault();
+        const dx = e.deltaX;
+        const dy = e.deltaY;
+        if (dx === 0 && dy === 0) return;
+        setPan((p) => ({ x: p.x - dx, y: p.y - dy }));
+      }
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [canvasEl]);
   function onFitToScreen() {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -2547,7 +2597,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
 
         {/* Canvas */}
         <div
-          ref={canvasRef}
+          ref={setCanvasRef}
           onPointerDown={onPointerDownCanvas}
           onPointerMove={onPointerMoveCanvas}
           onPointerUp={onPointerUpCanvas}
