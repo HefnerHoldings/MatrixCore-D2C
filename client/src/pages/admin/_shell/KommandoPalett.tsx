@@ -1,9 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import {
   classifyGlobalSearchNl,
   recordRecentRoute,
+  reorderFavoriteRoutes,
   toggleFavoriteRoute,
   useAdminUserPrefs,
   useGlobalSearchV2,
@@ -154,9 +173,84 @@ function labelForRoute(path: string): string {
   return path;
 }
 
+// Task #1181 — Sortable wrapper for favoritt-rader. Bruker en separat
+// drag-handle slik at hovedklikket fortsatt navigerer til ruta.
+function SortableFavRow({ id, children }: { id: string; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.6 : 1,
+  };
+  return (
+    <li ref={setNodeRef} style={style} className="flex items-stretch">
+      <button
+        type="button"
+        className="text-white/30 hover:text-white/70 cursor-grab active:cursor-grabbing px-1.5 select-none touch-none"
+        aria-label="Dra for å endre rekkefølge"
+        title="Dra for å endre rekkefølge"
+        data-testid={`drag-handle-fav-${id}`}
+        {...attributes}
+        {...listeners}
+      >
+        ⋮⋮
+      </button>
+      <div className="flex-1 min-w-0">{children}</div>
+    </li>
+  );
+}
+
+function PaletteRowInner({
+  item,
+  isSelected,
+  isFav,
+  favKey,
+  onRun,
+  onToggleFav,
+}: {
+  item: PaletteItem;
+  isSelected: boolean;
+  isFav: boolean;
+  favKey: string | null;
+  onRun: () => void;
+  onToggleFav: () => void;
+}) {
+  return (
+    <div className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-md text-left ${isSelected ? "bg-white/10" : "hover:bg-white/5"}`}>
+      <button
+        type="button"
+        className="flex-1 flex items-center gap-3 min-w-0 text-left"
+        onClick={onRun}
+        data-testid={`btn-palette-item-${item.id}`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? "bg-emerald-400" : "bg-white/20"}`} />
+        <span className="flex-1 min-w-0">
+          <span className="block text-[13px] font-medium text-white truncate">{item.label}</span>
+          {item.sub && <span className="block text-[11px] text-white/40 truncate">{item.sub}</span>}
+        </span>
+        {item.shortcut && (
+          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/15 text-white/60">{item.shortcut}</kbd>
+        )}
+      </button>
+      {favKey && favKey.startsWith("/admin") && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggleFav(); }}
+          className={`text-[11px] font-mono px-1.5 py-0.5 rounded border ${isFav ? "border-amber-400/60 text-amber-300" : "border-white/15 text-white/40 hover:text-white/80"}`}
+          data-testid={`btn-fav-${item.id}`}
+          title={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
+        >
+          ★
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function KommandoPalett() {
   const [, setLocation] = useLocation();
   const qc = useQueryClient();
+  const { toast } = useToast();
   const { user } = useAdminMe();
   const role: Role = user?.role ?? "viewer";
   const [query, setQuery] = useState("");
@@ -174,6 +268,17 @@ export default function KommandoPalett() {
   const { data, isFetching } = useGlobalSearchV2(debounced);
   const prefsQ = useAdminUserPrefs();
 
+  // Task #1181 — optimistisk lokal rekkefølge på favoritter, slik at drag-
+  // and-drop / Alt+↑↓ føles umiddelbart selv før serveren bekrefter den
+  // nye rekkefølgen. Resettes når server-data faktisk endres.
+  const serverFavorites = prefsQ.data?.favorites ?? null;
+  const [localFavOrder, setLocalFavOrder] = useState<string[] | null>(null);
+  useEffect(() => { setLocalFavOrder(null); }, [serverFavorites?.join("|")]);
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
   // Task #1135 — naturlig språk → palette-handling. Kalles separat fra
   // tradisjonelt søk så vi også kan vise treff som "vis ordre i dag".
   const [nlAction, setNlAction] = useState<NlActionDto | null>(null);
@@ -185,8 +290,43 @@ export default function KommandoPalett() {
     });
     return () => { cancelled = true; };
   }, [debounced]);
-  const favorites = prefsQ.data?.favorites ?? [];
+  const favorites = useMemo(() => {
+    const base = serverFavorites ?? [];
+    if (!localFavOrder) return base;
+    // Hold lokal rekkefølge i sync med dagens server-set: respekter eksisterende
+    // entries og legg på nye som server har men lokal ikke (f.eks. nettopp lagt til).
+    const baseSet = new Set(base);
+    const ordered = localFavOrder.filter((p) => baseSet.has(p));
+    const seen = new Set(ordered);
+    for (const p of base) if (!seen.has(p)) ordered.push(p);
+    return ordered;
+  }, [serverFavorites, localFavOrder]);
   const recentRoutes = prefsQ.data?.recentRoutes ?? [];
+
+  const persistFavoriteOrder = (next: string[]) => {
+    const previous = localFavOrder;
+    setLocalFavOrder(next);
+    void reorderFavoriteRoutes(next).then((ok) => {
+      if (!ok) {
+        setLocalFavOrder(previous);
+        toast({
+          title: "Kunne ikke lagre rekkefølgen",
+          description: "Favorittene ble rullet tilbake. Prøv igjen.",
+          variant: "destructive",
+        });
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+    });
+  };
+  const onFavDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const oldIdx = favorites.indexOf(String(active.id));
+    const newIdx = favorites.indexOf(String(over.id));
+    if (oldIdx < 0 || newIdx < 0) return;
+    persistFavoriteOrder(arrayMove(favorites, oldIdx, newIdx));
+  };
 
   const quickActions: PaletteItem[] = useMemo(() => {
     const all: PaletteItem[] = [
@@ -208,8 +348,8 @@ export default function KommandoPalett() {
       if (favorites.length > 0) {
         out.push({
           label: "FAVORITTER",
-          items: favorites.map((path, i) => ({
-            id: `fav-${i}`, label: labelForRoute(path), sub: path, href: path, favoriteKey: path,
+          items: favorites.map((path) => ({
+            id: `fav-${path}`, label: labelForRoute(path), sub: path, href: path, favoriteKey: path,
           })),
         });
       }
@@ -273,6 +413,22 @@ export default function KommandoPalett() {
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Task #1181 — Alt+↑/↓ flytter valgt favoritt opp/ned uten å miste fokus
+    // i input-feltet, så brukere kan reorder fra tastaturet alene.
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      const sel = flatItems[selectedIdx];
+      const favKey = sel?.favoriteKey;
+      if (favKey && favorites.includes(favKey) && sel?.id?.startsWith("fav-")) {
+        e.preventDefault();
+        const idx = favorites.indexOf(favKey);
+        const target = e.key === "ArrowUp" ? idx - 1 : idx + 1;
+        if (target < 0 || target >= favorites.length) return;
+        persistFavoriteOrder(arrayMove(favorites, idx, target));
+        const delta = target - idx;
+        setSelectedIdx((i) => Math.max(0, Math.min(flatItems.length - 1, i + delta)));
+        return;
+      }
+    }
     if (e.key === "ArrowDown") { e.preventDefault(); setSelectedIdx((i) => Math.min(i + 1, Math.max(flatItems.length - 1, 0))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSelectedIdx((i) => Math.max(i - 1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); runItem(flatItems[selectedIdx]); }
@@ -315,51 +471,50 @@ export default function KommandoPalett() {
           </div>
 
           <div className="max-h-[60vh] overflow-y-auto py-2">
-            {groups.map((g) => (
-              <div key={g.label} className="px-2 pt-2">
-                <div className="text-[10px] tracking-wider text-white/40 uppercase px-2 pb-1">{g.label}</div>
-                <ul>
-                  {g.items.map((it) => {
-                    runningIdx += 1;
-                    const isSel = runningIdx === selectedIdx;
-                    const favKey = it.favoriteKey ?? it.href;
-                    const isFav = favKey ? favorites.includes(favKey) : false;
-                    return (
-                      <li key={it.id}>
-                        <div className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-md text-left ${isSel ? "bg-white/10" : "hover:bg-white/5"}`}>
-                          <button
-                            type="button"
-                            className="flex-1 flex items-center gap-3 min-w-0 text-left"
-                            onClick={() => runItem(it)}
-                            data-testid={`btn-palette-item-${it.id}`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${isSel ? "bg-emerald-400" : "bg-white/20"}`} />
-                            <span className="flex-1 min-w-0">
-                              <span className="block text-[13px] font-medium text-white truncate">{it.label}</span>
-                              {it.sub && <span className="block text-[11px] text-white/40 truncate">{it.sub}</span>}
-                            </span>
-                            {it.shortcut && (
-                              <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/15 text-white/60">{it.shortcut}</kbd>
-                            )}
-                          </button>
-                          {favKey && favKey.startsWith("/admin") && (
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); void toggleFav(favKey); }}
-                              className={`text-[11px] font-mono px-1.5 py-0.5 rounded border ${isFav ? "border-amber-400/60 text-amber-300" : "border-white/15 text-white/40 hover:text-white/80"}`}
-                              data-testid={`btn-fav-${it.id}`}
-                              title={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
-                            >
-                              ★
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
+            {groups.map((g) => {
+              const isFavGroup = g.label === "FAVORITTER";
+              const renderRow = (it: PaletteItem) => {
+                runningIdx += 1;
+                const isSel = runningIdx === selectedIdx;
+                const favKey = it.favoriteKey ?? it.href;
+                const isFav = favKey ? favorites.includes(favKey) : false;
+                const inner = (
+                  <PaletteRowInner
+                    item={it}
+                    isSelected={isSel}
+                    isFav={isFav}
+                    favKey={favKey ?? null}
+                    onRun={() => runItem(it)}
+                    onToggleFav={() => favKey && void toggleFav(favKey)}
+                  />
+                );
+                if (isFavGroup && it.favoriteKey) {
+                  return <SortableFavRow key={it.id} id={it.favoriteKey}>{inner}</SortableFavRow>;
+                }
+                return <li key={it.id}>{inner}</li>;
+              };
+              return (
+                <div key={g.label} className="px-2 pt-2">
+                  <div className="text-[10px] tracking-wider text-white/40 uppercase px-2 pb-1 flex items-center gap-2">
+                    <span>{g.label}</span>
+                    {isFavGroup && favorites.length > 1 && (
+                      <span className="text-[9px] text-white/30 font-normal normal-case tracking-normal" data-testid="hint-fav-reorder">
+                        Dra eller bruk Alt+↑/↓ for å sortere
+                      </span>
+                    )}
+                  </div>
+                  {isFavGroup ? (
+                    <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={onFavDragEnd}>
+                      <SortableContext items={favorites} strategy={verticalListSortingStrategy}>
+                        <ul data-testid="list-palette-favorites">{g.items.map(renderRow)}</ul>
+                      </SortableContext>
+                    </DndContext>
+                  ) : (
+                    <ul>{g.items.map(renderRow)}</ul>
+                  )}
+                </div>
+              );
+            })}
             {showEmptyState && (
               <div className="px-4 py-8 text-center text-[12px] text-white/40" data-testid="empty-palette-no-results">
                 Ingen treff for «{debounced}»

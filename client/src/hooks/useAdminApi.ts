@@ -2170,6 +2170,23 @@ export async function toggleFavoriteRoute(route: string, action: "add" | "remove
   }).catch(() => undefined);
 }
 
+// Task #1181 — Persist user-defined ordering of favorite admin routes shown
+// i ⌘K-paletten. Returnerer true ved suksess slik at UI kan rulle tilbake
+// og varsle brukeren hvis lagringen feiler.
+export async function reorderFavoriteRoutes(order: string[]): Promise<boolean> {
+  try {
+    const res = await fetch("/api/admin/user-prefs/favorite-order", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export interface AdminTeamMember {
   id: string;
   name: string;

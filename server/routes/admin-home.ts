@@ -368,6 +368,56 @@ export function registerAdminHomeRoutes(app: Express) {
     }
   });
 
+  // Task #1181 — per-bruker rekkefølge på favoritter i ⌘K-paletten.
+  // Tar imot en eksplisitt rekkefølge over rutene som allerede ligger i
+  // favoritter; ukjente eller dupliserte ruter ignoreres, og manglende ruter
+  // fra dagens liste legges på slutten så vi aldri taper eksisterende
+  // favoritter ved en partial reorder fra klienten.
+  app.post("/api/admin/user-prefs/favorite-order", requireAdmin, async (req, res) => {
+    try {
+      await ensureReady();
+      const userId = req.session.userId;
+      if (!userId) return res.status(401).json({ error: "Ikke autorisert" });
+      const raw = req.body?.order;
+      if (!Array.isArray(raw)) return res.status(400).json({ error: "Ugyldig rekkefølge" });
+      const desired = raw
+        .filter((v: unknown): v is string => typeof v === "string")
+        .map((v) => v.slice(0, 200))
+        .filter((v) => v.startsWith("/admin"));
+      const [row] = await db.select().from(adminUserPrefs).where(eq(adminUserPrefs.userId, userId)).limit(1);
+      const current = row?.favorites ?? [];
+      const currentSet = new Set(current);
+      const seen = new Set<string>();
+      const reordered: string[] = [];
+      for (const path of desired) {
+        if (!currentSet.has(path)) continue;
+        if (seen.has(path)) continue;
+        seen.add(path);
+        reordered.push(path);
+      }
+      // Behold favoritter som klient ikke nevnte (f.eks. lagt til på en annen
+      // fane) — plasser dem på slutten i opprinnelig rekkefølge.
+      for (const path of current) {
+        if (!seen.has(path)) {
+          seen.add(path);
+          reordered.push(path);
+        }
+      }
+      const next = reordered.slice(0, FAVORITES_LIMIT);
+      if (row) {
+        await db.update(adminUserPrefs)
+          .set({ favorites: next, updatedAt: new Date() })
+          .where(eq(adminUserPrefs.userId, userId));
+      } else {
+        await db.insert(adminUserPrefs).values({ userId, favorites: next, recentRoutes: [] });
+      }
+      res.json({ ok: true, favorites: next });
+    } catch (error) {
+      logger.error("AdminHome", "Kunne ikke oppdatere rekkefølge på favoritter", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere rekkefølge" });
+    }
+  });
+
   // Task #1135 — per-bruker rekkefølge/skjul av seksjoner i Nettbutikk-dashbordet.
   app.post("/api/admin/user-prefs/nettbutikk-layout", requireAdmin, async (req, res) => {
     try {
