@@ -4652,6 +4652,10 @@ export interface ReportColumnsManifestRow {
   // Task #673 — enum-filtre (severity/status osv.) som drawer-en eksponerer
   // som multi-select. Tom liste når dataSource ikke har enum-filtre.
   enumFilters?: Array<{ key: string; label: string; allowed: string[] }>;
+  // Task #672 — numerisk-terskel-filtre (min/max). Tom liste når
+  // dataSource ikke har numerisk-filtre. Drawer-en eksponerer to
+  // input-felter pr. nøkkel og lagrer valg i `filters[key] = { min, max }`.
+  numericFilters?: Array<{ key: string; label: string; min: number | null; max: number | null }>;
 }
 // Task #655 — Forhåndsvisnings-respons fra
 // POST /api/admin/report-definitions/preview.

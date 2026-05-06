@@ -24,6 +24,7 @@ import {
   isKnownDataSource,
   resolveColumns,
   resolveEnumFilter,
+  resolveNumericFilter,
   rowsToCsv,
   getReportColumnsManifest,
   type ReportDataSource,
@@ -122,7 +123,88 @@ test("getReportColumnsManifest: dekker alle dataSources og er konsistent med res
     // eller en tom array). Manifest-utgangen er kontrakten UI-en stoler
     // på og må aldri være `undefined`.
     assert.ok(Array.isArray(row!.enumFilters), `enumFilters må være en array for "${ds}"`);
+    // Task #672 — `numericFilters` er alltid satt på samme måte.
+    assert.ok(Array.isArray(row!.numericFilters), `numericFilters må være en array for "${ds}"`);
   }
+});
+
+// Task #672 — Manifest-en eksponerer SEO sine score-terskler. Hvis en
+// av nøklene fjernes må også UI-en miste velgeren — derfor speiler
+// testen den eksakte forventede listen.
+test("getReportColumnsManifest: seo eksponerer numerisk-filtre for score-feltene", () => {
+  const manifest = getReportColumnsManifest();
+  const seo = manifest.find((m) => m.dataSource === "seo");
+  assert.ok(seo, "seo må finnes i manifestet");
+  const keys = seo!.numericFilters.map((n) => n.key).sort();
+  assert.deepEqual(keys, ["llmScore", "readabilityScore", "seoScore"]);
+  for (const nf of seo!.numericFilters) {
+    assert.equal(nf.min, 0, `${nf.key} skal foreslå min=0`);
+    assert.equal(nf.max, 100, `${nf.key} skal foreslå max=100`);
+    assert.ok(nf.label.length > 0, `${nf.key} skal ha label`);
+  }
+});
+
+test("getReportColumnsManifest: ikke-seo datakilder har tom numericFilters-liste", () => {
+  const manifest = getReportColumnsManifest();
+  for (const m of manifest) {
+    if (m.dataSource === "seo") continue;
+    assert.deepEqual(m.numericFilters, [], `${m.dataSource} skal ikke eksponere numerisk-filtre`);
+  }
+});
+
+// Task #672 — `resolveNumericFilter`-pakkbarhet (kjørt uten DB).
+test("resolveNumericFilter: respekterer admin-valgt min og max", () => {
+  const r = resolveNumericFilter("seo", "seoScore", { seoScore: { min: 70, max: 90 } });
+  assert.deepEqual(r, { min: 70, max: 90 });
+});
+
+test("resolveNumericFilter: bare min eller bare max gir null på den andre siden", () => {
+  assert.deepEqual(
+    resolveNumericFilter("seo", "llmScore", { llmScore: { min: 90 } }),
+    { min: 90, max: null },
+  );
+  assert.deepEqual(
+    resolveNumericFilter("seo", "seoScore", { seoScore: { max: 70 } }),
+    { min: null, max: 70 },
+  );
+});
+
+test("resolveNumericFilter: parser numeriske strenger (UI sender ofte string fra <input>)", () => {
+  const r = resolveNumericFilter("seo", "seoScore", { seoScore: { min: "70", max: "90" } });
+  assert.deepEqual(r, { min: 70, max: 90 });
+});
+
+test("resolveNumericFilter: ignorerer ugyldige verdier (NaN, tom streng, objekt, array)", () => {
+  assert.deepEqual(
+    resolveNumericFilter("seo", "seoScore", { seoScore: { min: "abc", max: "" } }),
+    { min: null, max: null },
+  );
+  assert.deepEqual(
+    resolveNumericFilter("seo", "seoScore", { seoScore: { min: NaN, max: Infinity } }),
+    { min: null, max: null },
+  );
+  assert.deepEqual(
+    resolveNumericFilter("seo", "seoScore", { seoScore: [70, 90] }),
+    { min: null, max: null },
+  );
+});
+
+test("resolveNumericFilter: tom/missing/feil type gir { min: null, max: null }", () => {
+  assert.deepEqual(resolveNumericFilter("seo", "seoScore", {}), { min: null, max: null });
+  assert.deepEqual(resolveNumericFilter("seo", "seoScore", null), { min: null, max: null });
+  assert.deepEqual(resolveNumericFilter("seo", "seoScore", "not-an-object"), { min: null, max: null });
+  assert.deepEqual(resolveNumericFilter("seo", "seoScore", { seoScore: null }), { min: null, max: null });
+});
+
+test("resolveNumericFilter: ukjent key / dataSource uten numerisk-filtre → tomt", () => {
+  assert.deepEqual(
+    resolveNumericFilter("seo", "fooBar", { fooBar: { min: 1, max: 2 } }),
+    { min: null, max: null },
+  );
+  assert.deepEqual(
+    resolveNumericFilter("orders", "seoScore", { seoScore: { min: 1, max: 2 } }),
+    { min: null, max: null },
+  );
 });
 
 // Task #673 — Manifest-en eksponerer ai_pulse sine severity- og status-

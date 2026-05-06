@@ -72,6 +72,8 @@ const seeded: {
   campaignId?: string;
   // Task #654 — egne fixtures for SEO og AI-pulse.
   seoArticleId?: string;
+  // Task #672 — ekstra SEO-artikkel med lav score brukt av terskel-filter-testene.
+  seoLowScoreArticleId?: string;
   aiPulseId?: string;
   // Task #673 — ekstra pulse-rader brukt av severity/status-filter-testene.
   aiPulseWarnId?: string;
@@ -178,6 +180,26 @@ before(async () => {
     .returning({ id: articles.id });
   seeded.seoArticleId = seoA?.id;
 
+  // Task #672 — én ekstra SEO-artikkel med _lav_ score-profil. Brukes
+  // av terskel-filter-testene under for å verifisere at `seoScore`/
+  // `llmScore`-min/max faktisk inkluderer/ekskluderer rader på riktig
+  // side av grensen. Falt innenfor 30-dagers-vinduet.
+  const [seoLow] = await db
+    .insert(articles)
+    .values({
+      title: `SEO-Lavscore ${RUN_TAG}`,
+      slug: `seo-lavscore-${RUN_TAG}`,
+      content: "Trenger SEO-arbeid.",
+      status: "published",
+      publishedAt: new Date(),
+      seoScore: 45,
+      readabilityScore: 50,
+      llmScore: 60,
+      lastScoredAt: new Date(),
+    })
+    .returning({ id: articles.id });
+  seeded.seoLowScoreArticleId = seoLow?.id;
+
   // Task #654 — AI-pulse fra `ai_pulse_insights`. createdAt defaultes
   // til now() så raden faller innenfor 30-dagers-vinduet uten ekstra
   // håndtering. dateKey er ikke unique-constrained — én tag per kjøring
@@ -237,6 +259,7 @@ after(async () => {
   if (seeded.customerId)     await db.delete(customers).where(eq(customers.id, seeded.customerId)).catch(() => {});
   if (seeded.articleId)      await db.delete(articles).where(eq(articles.id, seeded.articleId)).catch(() => {});
   if (seeded.seoArticleId)   await db.delete(articles).where(eq(articles.id, seeded.seoArticleId)).catch(() => {});
+  if (seeded.seoLowScoreArticleId) await db.delete(articles).where(eq(articles.id, seeded.seoLowScoreArticleId)).catch(() => {});
   if (seeded.productId)      await db.delete(products).where(eq(products.id, seeded.productId)).catch(() => {});
   if (seeded.campaignId)     await db.delete(adCampaigns).where(eq(adCampaigns.id, seeded.campaignId)).catch(() => {});
   if (seeded.aiPulseId)          await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseId)).catch(() => {});
@@ -523,4 +546,105 @@ test("generateReportRows: blandet input — gyldige verdier brukes, ugyldige ign
   // Bare den gyldige "alert" skal regne som filter-input.
   assert.equal(ours.length, 1);
   assert.equal(ours[0].severity, "alert");
+});
+
+// Task #672 — `filters.seoScore` / `llmScore` / `readabilityScore` styrer
+// terskel-WHERE-klausulen for SEO-rapporten. Vi seedet to artikler — én
+// med høy score-profil (87/72/91) og én med lav (45/50/60) — og verifiserer
+// at min/max-grenser inkluderer/ekskluderer riktig artikkel.
+function makeSeoDef(filters: Record<string, unknown>): ReportDefinition {
+  return {
+    ...makeDef("seo"),
+    filters: { columns: ["id", "seoScore", "readabilityScore", "llmScore"], ...filters },
+  };
+}
+
+function ourSeoRows(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  // Filtrer ned til kun våre to seedede artikler (RUN_TAG-uniqueness gir
+  // oss en stabil måte å plukke ut akkurat våre rader på i en delt DB).
+  return rows.filter(
+    (r) => r.id === seeded.seoArticleId || r.id === seeded.seoLowScoreArticleId,
+  );
+}
+
+test("generateReportRows: seo uten terskel-filter returnerer begge seedete artikler", async () => {
+  const report = await __testApi.generateReportRows(makeSeoDef({}));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 2, `forventet begge seedede SEO-artikler, fikk ${ours.length}`);
+});
+
+test("generateReportRows: filters.seoScore.min=70 inkluderer høy-score (87), ekskluderer lav-score (45)", async () => {
+  // Speiler task-eksempelet "topp-artikler å lære av" — admin setter
+  // en min-grense for å se kun artikler over en bestemt skår.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: 70 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1, `forventet 1 rad (seoScore>=70), fikk ${ours.length}`);
+  assert.equal(ours[0].id, seeded.seoArticleId, "kun høy-score-artikkelen skal være med");
+  assert.equal(ours[0].seoScore, 87);
+});
+
+test("generateReportRows: filters.seoScore.max=70 inkluderer lav-score (45), ekskluderer høy-score (87)", async () => {
+  // Speiler task-eksempelet "artikler som trenger oppmerksomhet" —
+  // admin setter en max-grense for å se kun artikler under terskelen.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { max: 70 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1, `forventet 1 rad (seoScore<=70), fikk ${ours.length}`);
+  assert.equal(ours[0].id, seeded.seoLowScoreArticleId, "kun lav-score-artikkelen skal være med");
+  assert.equal(ours[0].seoScore, 45);
+});
+
+test("generateReportRows: filters.seoScore.min=40 og max=90 inkluderer begge artiklene (begge i spennet)", async () => {
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: 40, max: 90 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 2, "begge artiklene ligger i [40, 90]-spennet");
+});
+
+test("generateReportRows: filters.llmScore.min=90 ekskluderer lav-score-artikkelen", async () => {
+  // llmScore: høy=91, lav=60 → kun høy-score-artikkelen passerer 90+.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    llmScore: { min: 90 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].id, seeded.seoArticleId);
+  assert.equal(ours[0].llmScore, 91);
+});
+
+test("generateReportRows: kombinert seoScore.min + llmScore.min legges som AND", async () => {
+  // Begge betingelsene må være sanne — kun høy-score-artikkelen
+  // (87, 91) tilfredsstiller seoScore>=70 OG llmScore>=80.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: 70 },
+    llmScore: { min: 80 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1, "kun høy-score-artikkelen passerer begge tersklene");
+  assert.equal(ours[0].id, seeded.seoArticleId);
+});
+
+test("generateReportRows: ugyldige terskel-verdier ignoreres (parser-validering)", async () => {
+  // Bare søppel som min/max → skal oppføre seg som ingen filter, ellers
+  // ville en ubrukelig WHERE skjult alle radene.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: "ikke-et-tall", max: "" },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 2, "ugyldige verdier → ingen WHERE → begge rader");
+});
+
+test("generateReportRows: numerisk-strenger fra UI-input parses og brukes som tall", async () => {
+  // <input type="number"> i React produserer typisk strenger; sjekk at
+  // runneren tolker dem som tall.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: "70" },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].id, seeded.seoArticleId);
 });

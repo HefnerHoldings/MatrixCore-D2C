@@ -60,6 +60,25 @@ function readEnumFilterFromFilters(filters: unknown, key: string): string[] {
   return v.filter((s): s is string => typeof s === "string");
 }
 
+// Task #672 — leser eksisterende numerisk-terskel-filter fra
+// `filters[key]` (forventet form `{ min?, max? }`) og returnerer
+// streng-input-verdier som passer i <input type="number">-felter.
+// Tom streng = "ikke satt", slik at vi ikke pusher placeholder-tall
+// videre når admin lar feltet stå tomt.
+function readNumericFilterFromFilters(filters: unknown, key: string): { min: string; max: string } {
+  const empty = { min: "", max: "" };
+  if (!filters || typeof filters !== "object") return empty;
+  const v = (filters as Record<string, unknown>)[key];
+  if (!v || typeof v !== "object" || Array.isArray(v)) return empty;
+  const obj = v as Record<string, unknown>;
+  const fmt = (x: unknown): string => {
+    if (typeof x === "number" && Number.isFinite(x)) return String(x);
+    if (typeof x === "string" && x.trim() !== "" && Number.isFinite(Number(x))) return x;
+    return "";
+  };
+  return { min: fmt(obj.min), max: fmt(obj.max) };
+}
+
 function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
 }) {
@@ -89,6 +108,21 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
     const inner: Record<string, string[]> = {};
     if (sev.length) inner.severity = sev;
     if (sta.length) inner.status = sta;
+    return Object.keys(inner).length > 0 ? { [editing.dataSource]: inner } : {};
+  });
+  // Task #672 — numerisk-terskel-valg pr. dataSource pr. nøkkel
+  // ({ seo: { seoScore: { min: "70", max: "" } } }). Holdes som
+  // strenger i state slik at <input type="number"> kan tømmes uten å
+  // tvinge inn en placeholder-verdi. Forhåndslaster de SEO-nøklene som
+  // pr. Task #672 har terskel-filter; nye nøkler dukker opp naturlig
+  // når manifestet utvides og brukeren skriver inn en verdi.
+  const [numericFiltersByDs, setNumericFiltersByDs] = useState<Record<string, Record<string, { min: string; max: string }>>>(() => {
+    if (!editing) return {};
+    const inner: Record<string, { min: string; max: string }> = {};
+    for (const k of ["seoScore", "readabilityScore", "llmScore"]) {
+      const v = readNumericFilterFromFilters(editing.filters, k);
+      if (v.min !== "" || v.max !== "") inner[k] = v;
+    }
     return Object.keys(inner).length > 0 ? { [editing.dataSource]: inner } : {};
   });
   const [saving, setSaving] = useState(false);
@@ -157,6 +191,28 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
     });
   };
 
+  // Task #672 — numerisk-terskel-helpers. Verdiene holdes som strenger
+  // (slik <input type="number"> bruker dem). Tom streng = "ikke satt".
+  const numericValue = (key: string): { min: string; max: string } =>
+    numericFiltersByDs[dataSource]?.[key] ?? { min: "", max: "" };
+  const setNumericBound = (key: string, side: "min" | "max", value: string) => {
+    setNumericFiltersByDs((prev) => {
+      const dsBucket = { ...(prev[dataSource] ?? {}) };
+      const cur = dsBucket[key] ?? { min: "", max: "" };
+      const next = { ...cur, [side]: value };
+      if (next.min === "" && next.max === "") delete dsBucket[key];
+      else dsBucket[key] = next;
+      return { ...prev, [dataSource]: dsBucket };
+    });
+  };
+  const clearNumericFilter = (key: string) => {
+    setNumericFiltersByDs((prev) => {
+      const dsBucket = { ...(prev[dataSource] ?? {}) };
+      delete dsBucket[key];
+      return { ...prev, [dataSource]: dsBucket };
+    });
+  };
+
   // Task #673 — Bygg den endelige `filters`-jsonb fra drawer-state. Brukes
   // både på lagre-stien og på preview-stien slik at admin ser nøyaktig de
   // radene rapporten vil sende. Bevarer ukjente nøkler i `editing.filters`
@@ -176,6 +232,26 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
         const sel = dsBucket[ef.key] ?? [];
         if (sel.length > 0) base[ef.key] = sel;
         else delete base[ef.key];
+      }
+    }
+    // Task #672 — numerisk-terskel-filtre: skriv `{ min, max }`-objekt
+    // pr. nøkkel når minst én side er satt. Tom streng på en side
+    // utelates fra objektet (runneren tolker manglende side som "ingen
+    // grense"), og tomme nøkler fjernes helt slik at runneren ikke
+    // legger inn unødvendige WHERE-betingelser.
+    if (manifestRow?.numericFilters) {
+      const dsBucket = numericFiltersByDs[dataSource] ?? {};
+      for (const nf of manifestRow.numericFilters) {
+        const cur = dsBucket[nf.key];
+        const out: Record<string, number> = {};
+        if (cur?.min !== undefined && cur.min !== "" && Number.isFinite(Number(cur.min))) {
+          out.min = Number(cur.min);
+        }
+        if (cur?.max !== undefined && cur.max !== "" && Number.isFinite(Number(cur.max))) {
+          out.max = Number(cur.max);
+        }
+        if (Object.keys(out).length > 0) base[nf.key] = out;
+        else delete base[nf.key];
       }
     }
     return base;
@@ -383,6 +459,59 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
                   {sel.length === 0
                     ? `Ingen valg — viser alle ${ef.label.toLowerCase()}-verdier`
                     : `${sel.length} valgt`}
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Task #672 — numerisk-terskel-velgere (seoScore/llmScore osv.).
+              En seksjon pr. nøkkel manifestet eksponerer for valgt
+              dataSource. Tomt min/max = ingen grense på den siden av
+              spennet (runneren utelater WHERE-betingelsen). */}
+          {manifestRow?.numericFilters?.map((nf) => {
+            const cur = numericValue(nf.key);
+            const placeholderMin = nf.min !== null ? String(nf.min) : "min";
+            const placeholderMax = nf.max !== null ? String(nf.max) : "max";
+            const isSet = cur.min !== "" || cur.max !== "";
+            return (
+              <div key={nf.key} data-testid={`section-numeric-filter-${nf.key}`}>
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] tracking-wider uppercase text-slate-500">{nf.label}</label>
+                  <button
+                    type="button"
+                    onClick={() => clearNumericFilter(nf.key)}
+                    className="text-[11px] text-slate-600 hover:underline"
+                    data-testid={`btn-numeric-filter-clear-${nf.key}`}
+                  >Vis alle</button>
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={cur.min}
+                    onChange={(e) => setNumericBound(nf.key, "min", e.target.value)}
+                    placeholder={placeholderMin}
+                    className="w-24 text-sm border border-slate-200 rounded-md px-2 py-1.5"
+                    data-testid={`input-numeric-filter-${nf.key}-min`}
+                  />
+                  <span className="text-[12px] text-slate-400">til</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={cur.max}
+                    onChange={(e) => setNumericBound(nf.key, "max", e.target.value)}
+                    placeholder={placeholderMax}
+                    className="w-24 text-sm border border-slate-200 rounded-md px-2 py-1.5"
+                    data-testid={`input-numeric-filter-${nf.key}-max`}
+                  />
+                  {nf.min !== null && nf.max !== null && (
+                    <span className="text-[11px] text-slate-400 font-mono">({nf.min}–{nf.max})</span>
+                  )}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500" data-testid={`text-numeric-filter-summary-${nf.key}`}>
+                  {!isSet
+                    ? `Ingen terskel — viser alle ${nf.label.toLowerCase()}-verdier`
+                    : `Filter: ${cur.min !== "" ? `≥ ${cur.min}` : "uten min"} ${cur.max !== "" ? `og ≤ ${cur.max}` : "og uten max"}`}
                 </div>
               </div>
             );

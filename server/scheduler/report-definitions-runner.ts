@@ -125,6 +125,21 @@ interface EnumFilterDef {
   label?: string;
 }
 
+// Task #672 — Numerisk terskel-filter. UI-en eksponerer min/max-input pr.
+// registrert nøkkel (f.eks. "seoScore"); runneren leser `filters[key]`
+// (et objekt `{ min?, max? }`), validerer at verdiene er tall og legger
+// inn `>=`/`<=`-betingelser på kolonnen. Tom/manglende grense = ingen
+// betingelse for den siden av spennet.
+interface NumericFilterDef {
+  expr: AnyPgColumn;
+  // UI-vennlig label (vises i drawer-en); default = key med stor forbokstav.
+  label?: string;
+  // Anbefalte grenser som vises i UI-en (typisk 0/100 for score-felter).
+  // Ren visnings-hint — runneren håndhever ingen klamping.
+  min?: number;
+  max?: number;
+}
+
 interface DataSourceDef<TKeys extends string = string> {
   from: AnyPgTable;
   columns: Record<TKeys, ColumnDef>;
@@ -140,6 +155,9 @@ interface DataSourceDef<TKeys extends string = string> {
   // Task #673 — valgfri enum-filter-tabell. Map: filter-nøkkel (slik den
   // står i `filters`-jsonb) → kolonne + lovlige verdier.
   enumFilters?: Record<string, EnumFilterDef>;
+  // Task #672 — valgfri numerisk-filter-tabell. Map: filter-nøkkel →
+  // kolonne + UI-hint for min/max.
+  numericFilters?: Record<string, NumericFilterDef>;
   summary: (rowCount: number, daysWindow: number) => string;
 }
 
@@ -166,6 +184,7 @@ function defineDataSource<const TColumns extends Record<string, ColumnDef>>(
     orderBy: SQL | AnyPgColumn;
     frontIdColumn: AnyPgColumn | null;
     enumFilters?: Record<string, EnumFilterDef>;
+    numericFilters?: Record<string, NumericFilterDef>;
     summary: (rowCount: number, daysWindow: number) => string;
   },
 ): DataSourceDef<keyof TColumns & string> {
@@ -321,6 +340,15 @@ const SEO_DATA_SOURCE = defineDataSource({
   rangeColumn: articles.lastScoredAt,
   orderBy: desc(articles.lastScoredAt),
   frontIdColumn: null,
+  // Task #672 — terskel-filtre for de tre score-feltene. Admin kan sette
+  // min/max for hver, slik at SEO-rapporten kan snevres inn på f.eks.
+  // `seoScore < 70` (artikler som trenger oppmerksomhet) eller
+  // `llmScore >= 90` (toppartikler å lære av). Score-felter går 0–100.
+  numericFilters: {
+    seoScore:         { expr: articles.seoScore,         label: "SEO-score",         min: 0, max: 100 },
+    readabilityScore: { expr: articles.readabilityScore, label: "Lesbarhets-score", min: 0, max: 100 },
+    llmScore:         { expr: articles.llmScore,         label: "LLM-score",         min: 0, max: 100 },
+  },
   summary: (n, days) => `${n} artikler SEO-skoret (siste ${days} dager)`,
 });
 
@@ -425,6 +453,40 @@ export function resolveEnumFilter(
   );
 }
 
+/**
+ * Task #672 — leser admin-valgte numerisk-terskel-filter fra
+ * `filters[key]`. Forventet form: `{ min?: number; max?: number }`.
+ * Returnerer normaliserte grenser (kun gyldige, endelige tall) eller
+ * `null` for siden av spennet som ikke er satt. Tom/manglende objekt /
+ * ukjent dataSource / ukjent key → `{ min: null, max: null }` (ingen
+ * WHERE-betingelse).
+ *
+ * Eksportert slik at unit-testene kan validere parsingen uten DB.
+ */
+export function resolveNumericFilter(
+  dataSource: ReportDataSource,
+  key: string,
+  filters: unknown,
+): { min: number | null; max: number | null } {
+  const empty = { min: null, max: null };
+  const def = DATA_SOURCE_REGISTRY[dataSource];
+  const numDef = def.numericFilters?.[key];
+  if (!numDef) return empty;
+  if (!filters || typeof filters !== "object") return empty;
+  const raw = (filters as Record<string, unknown>)[key];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty;
+  const obj = raw as Record<string, unknown>;
+  const parse = (v: unknown): number | null => {
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    if (typeof v === "string" && v.trim() !== "") {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  };
+  return { min: parse(obj.min), max: parse(obj.max) };
+}
+
 export function isKnownDataSource(value: string): value is ReportDataSource {
   return (REPORT_DATA_SOURCES as readonly string[]).includes(value);
 }
@@ -443,6 +505,10 @@ export interface ReportColumnsManifest {
   // Tom liste når dataSource ikke har enum-filtre. UI-en bygger en
   // multi-select pr. nøkkel og lagrer valg i `filters[key]`.
   enumFilters: Array<{ key: string; label: string; allowed: string[] }>;
+  // Task #672 — numerisk-terskel-filtre (min/max). Tom liste når
+  // dataSource ikke har numeriske filtre. UI-en bygger to input-felter
+  // pr. nøkkel og lagrer valg i `filters[key] = { min, max }`.
+  numericFilters: Array<{ key: string; label: string; min: number | null; max: number | null }>;
 }
 
 export function getReportColumnsManifest(): ReportColumnsManifest[] {
@@ -455,11 +521,20 @@ export function getReportColumnsManifest(): ReportColumnsManifest[] {
           allowed: [...ef.allowed],
         }))
       : [];
+    const numericFilters = def.numericFilters
+      ? Object.entries(def.numericFilters).map(([key, nf]) => ({
+          key,
+          label: nf.label ?? key.charAt(0).toUpperCase() + key.slice(1),
+          min: nf.min ?? null,
+          max: nf.max ?? null,
+        }))
+      : [];
     return {
       dataSource: ds,
       columns: Object.keys(def.columns),
       defaultColumns: [...def.defaultColumns],
       enumFilters,
+      numericFilters,
     };
   });
 }
@@ -512,6 +587,17 @@ async function generateReportRows(
       if (values.length > 0) {
         conditions.push(inArray(enumDef.expr, values));
       }
+    }
+  }
+  // Task #672 — admin-valgte numerisk-terskel-filtre. Bygger
+  // `kolonne >= min` / `kolonne <= max`-betingelser per registrerte
+  // numerisk-nøkkel. `null`-verdier hopper over den siden av spennet,
+  // slik at kun-min eller kun-max også fungerer.
+  if (dataSource.numericFilters) {
+    for (const [key, numDef] of Object.entries(dataSource.numericFilters)) {
+      const { min, max } = resolveNumericFilter(def.dataSource, key, def.filters);
+      if (min !== null) conditions.push(gte(numDef.expr, min));
+      if (max !== null) conditions.push(lte(numDef.expr, max));
     }
   }
 
