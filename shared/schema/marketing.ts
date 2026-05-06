@@ -116,6 +116,12 @@ export const adCampaigns = pgTable("ad_campaigns", {
   // "Sist auto-synket: ..." per kopi og trigge toast når auto-sync har
   // forplantet seg til kopiene.
   lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
+  // Task #1492 — Pause auto-sync midlertidig på kilden. Settes på kilde-
+  // raden (sourceCampaignId IS NULL) når editor jobber med en større
+  // omskrivning. Mens true hopper `autoRepushCampaign` over alle pushes
+  // for denne kilden uavhengig av per-kopi `autoRepush`-flagg. Default
+  // false — opt-in via knapp i CrossFrontSyncIndicator.
+  autoRepushPaused: boolean("auto_repush_paused").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

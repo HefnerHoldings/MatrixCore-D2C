@@ -145,6 +145,13 @@ export const articles = pgTable("articles", {
   // "Sist auto-synket: ..." per kopi og trigge toast når en lagring har
   // forplantet seg til kopiene.
   lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
+  // Task #1492 — Pause auto-sync midlertidig på kilden.
+  // Settes på en kilde-rad (sourceArticleId IS NULL) når editor jobber med
+  // en større omskrivning og ikke vil at hver mellomlagring skal forplante
+  // seg til alle kopier. Mens true hopper `autoRepushArticle` over alle
+  // pushes for denne kilden uavhengig av per-kopi `autoRepush`-flagg.
+  // Default false — opt-in via knapp i CrossFrontSyncIndicator.
+  autoRepushPaused: boolean("auto_repush_paused").default(false).notNull(),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),

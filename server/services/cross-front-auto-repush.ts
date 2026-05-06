@@ -71,6 +71,25 @@ export async function autoRepushArticle(req: Request, sourceId: string): Promise
     const [source] = await db.select().from(articles).where(eq(articles.id, sourceId)).limit(1);
     if (!source) return 0;
 
+    // Task #1492 — Hvis editor har pauset auto-sync på kilden, hopp over
+    // alle pushes uavhengig av per-kopi `autoRepush`-flagg. Logg én
+    // sammendrags-rad for sporbarhet (bare når det faktisk finnes kopier
+    // som ville blitt pushet, så vi ikke spammer audit-loggen).
+    if (source.autoRepushPaused === true) {
+      const clones = await db.select({ id: articles.id, autoRepush: articles.autoRepush })
+        .from(articles)
+        .where(eq(articles.sourceArticleId, sourceId));
+      const eligibleCount = clones.filter((c) => c.autoRepush === true).length;
+      if (eligibleCount > 0) {
+        await logAudit(req, "cross_front_repush_auto_paused", "article", sourceId, {
+          sourceArticleId: sourceId,
+          skippedCount: eligibleCount,
+          reason: "source_paused",
+        });
+      }
+      return 0;
+    }
+
     const clones = await db.select()
       .from(articles)
       .where(eq(articles.sourceArticleId, sourceId));
@@ -127,6 +146,22 @@ export async function autoRepushCampaign(req: Request, sourceId: string): Promis
   try {
     const [source] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, sourceId)).limit(1);
     if (!source) return 0;
+
+    // Task #1492 — Pause på kilden stopper alle auto-pushes.
+    if (source.autoRepushPaused === true) {
+      const clones = await db.select({ id: adCampaigns.id, autoRepush: adCampaigns.autoRepush })
+        .from(adCampaigns)
+        .where(eq(adCampaigns.sourceCampaignId, sourceId));
+      const eligibleCount = clones.filter((c) => c.autoRepush === true).length;
+      if (eligibleCount > 0) {
+        await logAudit(req, "cross_front_repush_auto_paused", "ad_campaign", sourceId, {
+          sourceCampaignId: sourceId,
+          skippedCount: eligibleCount,
+          reason: "source_paused",
+        });
+      }
+      return 0;
+    }
 
     const clones = await db.select()
       .from(adCampaigns)

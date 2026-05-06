@@ -198,6 +198,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         id: articles.id,
         sourceArticleId: articles.sourceArticleId,
         frontId: articles.frontId,
+        autoRepushPaused: articles.autoRepushPaused,
       }).from(articles).where(eq(articles.id, articleId)).limit(1);
 
       if (!self) return res.status(404).json({ error: "Artikkel ikke funnet" });
@@ -225,7 +226,14 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         if (src) sourceInfo = src;
       }
 
-      res.json({ clones, source: sourceInfo, frontId: self?.frontId ?? null });
+      // Task #1492 — `selfAutoRepushPaused` brukes av CrossFrontSyncIndicator
+      // til å vise pause-banner med «Slå på igjen»-knapp på kilde-artikkelen.
+      res.json({
+        clones,
+        source: sourceInfo,
+        frontId: self?.frontId ?? null,
+        selfAutoRepushPaused: self?.autoRepushPaused === true,
+      });
     } catch (error) {
       logger.error("CrossFront", "Liste kopier feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente kopier" });
@@ -459,6 +467,51 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
     }
   });
 
+  // Task #1492 — Pause/gjenoppta auto-sync på en kilde-artikkel.
+  // Kalles fra «Pause auto-sync»-knapp i CrossFrontSyncIndicator. Mens
+  // pauset hopper `autoRepushArticle` over alle kopier uavhengig av per-
+  // kopi `autoRepush`-flagg.
+  app.patch("/api/admin/cross-front/articles/:sourceId/auto-repush-paused", requireAdmin, async (req, res) => {
+    try {
+      const { sourceId } = req.params;
+      if (!isValidId(sourceId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const paused = (req.body as { paused?: unknown })?.paused;
+      if (typeof paused !== "boolean") {
+        return res.status(400).json({ error: "Forventet { paused: boolean }" });
+      }
+
+      const [source] = await db.select({
+        id: articles.id,
+        sourceArticleId: articles.sourceArticleId,
+        frontId: articles.frontId,
+      }).from(articles).where(eq(articles.id, sourceId)).limit(1);
+
+      if (!source) return res.status(404).json({ error: "Artikkel ikke funnet" });
+      if (source.sourceArticleId) {
+        return res.status(400).json({ error: "Pause kan bare settes på kilde-artikkelen, ikke på en kopi" });
+      }
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Ingen tilgang" });
+      }
+
+      // Ikke bump `updatedAt` — pause er metadata, ikke en innholds-endring.
+      // (Hvis vi bumpet updatedAt ville en påfølgende un-pause kunne trigge
+      // hasLocalEditsSinceLastPush på kopiene.)
+      await db.update(articles).set({ autoRepushPaused: paused })
+        .where(eq(articles.id, sourceId));
+
+      await logAudit(req, "cross_front_auto_repush_pause_toggle", "article", sourceId, {
+        paused,
+      });
+
+      res.json({ success: true, autoRepushPaused: paused });
+    } catch (error) {
+      logger.error("CrossFront", "Toggle auto-repush pause (artikkel) feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere pause" });
+    }
+  });
+
   // ============================================================
   // KAMPANJER
   // ============================================================
@@ -473,6 +526,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         id: adCampaigns.id,
         sourceCampaignId: adCampaigns.sourceCampaignId,
         frontId: adCampaigns.frontId,
+        autoRepushPaused: adCampaigns.autoRepushPaused,
       }).from(adCampaigns).where(eq(adCampaigns.id, campaignId)).limit(1);
 
       if (!self) return res.status(404).json({ error: "Kampanje ikke funnet" });
@@ -498,7 +552,14 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         if (src) sourceInfo = src;
       }
 
-      res.json({ clones, source: sourceInfo, frontId: self?.frontId ?? null });
+      // Task #1492 — `selfAutoRepushPaused` brukes av CrossFrontSyncIndicator
+      // til å vise pause-banner med «Slå på igjen»-knapp på kilde-kampanjen.
+      res.json({
+        clones,
+        source: sourceInfo,
+        frontId: self?.frontId ?? null,
+        selfAutoRepushPaused: self?.autoRepushPaused === true,
+      });
     } catch (error) {
       logger.error("CrossFront", "Liste kampanje-kopier feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente kopier" });
@@ -710,6 +771,46 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
     } catch (error) {
       logger.error("CrossFront", "Toggle auto-repush (kampanje) feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere auto-repush" });
+    }
+  });
+
+  // Task #1492 — Pause/gjenoppta auto-sync på en kilde-kampanje.
+  app.patch("/api/admin/cross-front/campaigns/:sourceId/auto-repush-paused", requireAdmin, async (req, res) => {
+    try {
+      const { sourceId } = req.params;
+      if (!isValidId(sourceId)) return res.status(400).json({ error: "Ugyldig kampanje-ID" });
+
+      const paused = (req.body as { paused?: unknown })?.paused;
+      if (typeof paused !== "boolean") {
+        return res.status(400).json({ error: "Forventet { paused: boolean }" });
+      }
+
+      const [source] = await db.select({
+        id: adCampaigns.id,
+        sourceCampaignId: adCampaigns.sourceCampaignId,
+        frontId: adCampaigns.frontId,
+      }).from(adCampaigns).where(eq(adCampaigns.id, sourceId)).limit(1);
+
+      if (!source) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      if (source.sourceCampaignId) {
+        return res.status(400).json({ error: "Pause kan bare settes på kilde-kampanjen, ikke på en kopi" });
+      }
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Ingen tilgang" });
+      }
+
+      // Ikke bump `updatedAt` — pause er metadata.
+      await db.update(adCampaigns).set({ autoRepushPaused: paused })
+        .where(eq(adCampaigns.id, sourceId));
+
+      await logAudit(req, "cross_front_auto_repush_pause_toggle", "ad_campaign", sourceId, {
+        paused,
+      });
+
+      res.json({ success: true, autoRepushPaused: paused });
+    } catch (error) {
+      logger.error("CrossFront", "Toggle auto-repush pause (kampanje) feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere pause" });
     }
   });
 }

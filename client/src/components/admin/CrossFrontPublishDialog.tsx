@@ -10,7 +10,7 @@
 // dem fra kilden.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, X, Send, Image as ImageIcon, Tag, Type, AlertTriangle, RefreshCw } from "lucide-react";
+import { Loader2, X, Send, Image as ImageIcon, Tag, Type, AlertTriangle, RefreshCw, Pause, Play } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 interface AccessibleFront {
@@ -37,6 +37,9 @@ interface ClonesResponse {
   clones: CloneSummary[];
   source: { id: string; frontId: string | null } | null;
   frontId: string | null;
+  // Task #1492 — true når editor har pauset auto-sync på denne kilden.
+  // Brukes til å vise pause-banner med «Slå på igjen»-knapp.
+  selfAutoRepushPaused?: boolean;
 }
 
 interface ArticleTargetState {
@@ -535,6 +538,33 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     },
   });
 
+  // Task #1492 — Pause/gjenoppta auto-sync på kilden. Treffes fra knappen
+  // ved siden av «Re-push»; mens pauset hopper auto-repush over alle
+  // kopier uavhengig av per-kopi `autoRepush`-flagg.
+  const pauseMutation = useMutation({
+    mutationFn: async (paused: boolean) => {
+      const url = entityType === "article"
+        ? `/api/admin/cross-front/articles/${entityId}/auto-repush-paused`
+        : `/api/admin/cross-front/campaigns/${entityId}/auto-repush-paused`;
+      return fetchJson<{ success: boolean; autoRepushPaused: boolean }>(url, {
+        method: "PATCH",
+        body: JSON.stringify({ paused }),
+      });
+    },
+    onSuccess: (res) => {
+      toast({
+        title: res.autoRepushPaused ? "Auto-sync pauset" : "Auto-sync gjenopptatt",
+        description: res.autoRepushPaused
+          ? "Lagringer på kilden forplantes ikke til kopier før du slår på igjen"
+          : "Lagringer på kilden vil igjen pushes til kopier med auto-sync",
+      });
+      qc.invalidateQueries({ queryKey: [clonesUrl] });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke endre pause-status", description: err.message, variant: "destructive" });
+    },
+  });
+
   // Task #1086 — Auto-repush-toggle per kopi.
   const autoRepushMutation = useMutation({
     mutationFn: async ({ cloneId, enabled }: { cloneId: string; enabled: boolean }) => {
@@ -564,10 +594,40 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
 
   const clones = data?.clones ?? [];
   const source = data?.source ?? null;
+  const isPaused = data?.selfAutoRepushPaused === true;
+  // Pause-knapp vises kun på kilde-rader (ikke på kopier — der er `source`
+  // satt) og bare når det finnes minst én kopi som ville blitt pushet.
+  const showPauseControls = !source && clones.length > 0;
   const frontNameById = new Map((fronts ?? []).map((f) => [f.id, f.name]));
 
   return (
     <div className="space-y-2" data-testid="panel-cross-front-sync">
+      {/* Task #1492 — Pause-banner: vises når editor har pauset auto-sync
+          på kilden. «Slå på igjen»-knappen kaller PATCH-endepunktet. */}
+      {isPaused && showPauseControls && (
+        <div
+          className="text-[11px] text-amber-900 bg-amber-100 border border-amber-300 px-2 py-1.5 flex items-start gap-1.5"
+          data-testid="banner-auto-sync-paused"
+        >
+          <Pause size={12} className="mt-0.5 flex-shrink-0" />
+          <div className="flex-1">
+            <div className="font-semibold">Auto-sync er pauset</div>
+            <div className="text-amber-800">
+              Lagringer på denne kilden forplantes ikke til kopier før du slår på igjen.
+            </div>
+          </div>
+          <button
+            onClick={() => pauseMutation.mutate(false)}
+            disabled={pauseMutation.isPending}
+            className="text-[10px] uppercase tracking-wider px-2 py-1 border border-amber-400 text-amber-900 hover:bg-amber-50 disabled:opacity-60 flex items-center gap-1"
+            data-testid="button-resume-auto-sync"
+          >
+            {pauseMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Play size={10} />}
+            Slå på igjen
+          </button>
+        </div>
+      )}
+
       {source && (
         <div
           className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1.5 flex items-start gap-1.5"
@@ -677,6 +737,21 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
             >
               {repushMutation.isPending && <Loader2 size={11} className="animate-spin" />}
               Re-push til {clones.length} kop{clones.length === 1 ? "i" : "ier"}
+            </button>
+          )}
+          {/* Task #1492 — Pause-knapp på kilden. Vises bare når dette er en
+              kilde-rad og det finnes minst én kopi. Når pauset vises i stedet
+              banneret med «Slå på igjen»-knappen øverst i panelet. */}
+          {showPauseControls && !isPaused && (
+            <button
+              onClick={() => pauseMutation.mutate(true)}
+              disabled={pauseMutation.isPending}
+              className="w-full text-xs px-2.5 py-1.5 border border-stone-300 text-stone-700 hover:border-stone-500 disabled:opacity-60 flex items-center justify-center gap-1.5"
+              data-testid="button-pause-auto-sync"
+              title="Stopp auto-sync til alle kopier midlertidig — bruk dette når du jobber med en større omskrivning"
+            >
+              {pauseMutation.isPending ? <Loader2 size={11} className="animate-spin" /> : <Pause size={11} />}
+              Pause auto-sync
             </button>
           )}
         </div>
