@@ -543,7 +543,18 @@ function StorefrontDeployPanel() {
                   Sett <code className="font-mono">STOREFRONT_RESTART_HOOK_URL</code> (og evt.{" "}
                   <code className="font-mono">STOREFRONT_RESTART_HOOK_TOKEN</code>) på admin-
                   serveren for å aktivere "Restart nå"-knappen — uten den må drift restarte
-                  storefront-deploymenten manuelt og bekrefte her.
+                  storefront-deploymenten manuelt og bekrefte her. Se drift-guiden{" "}
+                  <a
+                    href="/docs/architecture/15-storefront-restart-hook.md"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono underline font-medium text-amber-900 hover:text-amber-950"
+                    data-testid="link-restart-hook-guide"
+                  >
+                    docs/architecture/15-storefront-restart-hook.md
+                  </a>{" "}
+                  for payload-format (<code className="font-mono">{`{ reason, adminUser, adminBaseUrl, frontSlug, requestedAt }`}</code>),
+                  Replit Deployments-oppsett, end-to-end-test og sikkerhetsanbefalinger.
                 </div>
               </div>
             )}
