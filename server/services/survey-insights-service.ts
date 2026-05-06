@@ -869,6 +869,193 @@ export async function computeSurveyQuestionFeed(args: {
   };
 }
 
+// Task #855 — NPS- og snitt-trend over tid med valgbart vindu.
+//
+// Returnerer ukentlige eller månedlige bøtter avhengig av valgt vindu:
+//   - "4w"  → siste 4 uker, ukentlig
+//   - "3m"  → siste 3 måneder, ukentlig
+//   - "12m" → siste 12 måneder, månedlig
+//
+// Hver bøtte har både NPS og snitt-overall (gjennomsnitt av alle
+// star-svar i perioden) så front kan tegne to linjer i samme kurve.
+export type SurveyTrendWindow = "4w" | "3m" | "12m";
+export type SurveyTrendBucket = "week" | "month";
+
+export interface SurveyTrendPoint {
+  periodStart: string;          // ISO-dato
+  periodLabel: string;          // "2026-W18" eller "2026-05"
+  responses: number;            // antall NPS-svar i perioden
+  starResponses: number;        // antall star-svar (1..5) i perioden
+  promoters: number;
+  passives: number;
+  detractors: number;
+  nps: number | null;
+  averageOverall: number | null;
+}
+
+export interface SurveyTrend {
+  window: SurveyTrendWindow;
+  bucket: SurveyTrendBucket;
+  from: string;                 // ISO start på vinduet
+  to: string;                   // ISO slutt (nå)
+  points: SurveyTrendPoint[];   // sortert kronologisk, alle bøtter (også tomme)
+  npsDelta: number | null;      // siste − nest siste (null hvis < 2 punkter med NPS)
+  averageDelta: number | null;  // tilsvarende for snitt-overall
+}
+
+function monthStartUtc(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+}
+
+function monthLabel(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function addWeeksUtc(d: Date, n: number): Date {
+  const x = new Date(d.getTime());
+  x.setUTCDate(x.getUTCDate() + n * 7);
+  return x;
+}
+
+function addMonthsUtc(d: Date, n: number): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
+}
+
+function windowConfig(window: SurveyTrendWindow): { bucket: SurveyTrendBucket; from: Date } {
+  const now = new Date();
+  if (window === "12m") {
+    const start = monthStartUtc(now);
+    return { bucket: "month", from: addMonthsUtc(start, -11) };
+  }
+  if (window === "3m") {
+    const start = isoWeekStartUtc(now);
+    return { bucket: "week", from: addWeeksUtc(start, -12) };
+  }
+  // default 4w
+  const start = isoWeekStartUtc(now);
+  return { bucket: "week", from: addWeeksUtc(start, -3) };
+}
+
+export async function computeSurveyTrend(
+  survey: Survey,
+  window: SurveyTrendWindow = "3m",
+): Promise<SurveyTrend> {
+  const { bucket, from } = windowConfig(window);
+  const now = new Date();
+
+  const { nodes } = await loadSurveyGraph(survey);
+  const questionById = new Map<string, GraphNodeLike>(
+    nodes.filter((n) => n.kind === "question").map((q) => [q.id, q] as const),
+  );
+
+  const responses = await db
+    .select()
+    .from(surveyResponses)
+    .where(eq(surveyResponses.surveyId, survey.id))
+    .orderBy(desc(surveyResponses.completedAt));
+
+  // Bygg tomme bøtter for hele vinduet, slik at kurven viser perioder
+  // uten svar som "—" istedenfor å hoppe over dem.
+  type Bucket = {
+    periodStart: Date;
+    label: string;
+    promoters: number;
+    passives: number;
+    detractors: number;
+    responses: number;
+    starSum: number;
+    starCount: number;
+  };
+  const buckets = new Map<string, Bucket>();
+  if (bucket === "week") {
+    let cur = isoWeekStartUtc(from);
+    const endExclusive = addWeeksUtc(isoWeekStartUtc(now), 1);
+    while (cur < endExclusive) {
+      const key = cur.toISOString();
+      buckets.set(key, {
+        periodStart: new Date(cur.getTime()),
+        label: isoWeekLabel(cur),
+        promoters: 0, passives: 0, detractors: 0,
+        responses: 0, starSum: 0, starCount: 0,
+      });
+      cur = addWeeksUtc(cur, 1);
+    }
+  } else {
+    let cur = monthStartUtc(from);
+    const endExclusive = addMonthsUtc(monthStartUtc(now), 1);
+    while (cur < endExclusive) {
+      const key = cur.toISOString();
+      buckets.set(key, {
+        periodStart: new Date(cur.getTime()),
+        label: monthLabel(cur),
+        promoters: 0, passives: 0, detractors: 0,
+        responses: 0, starSum: 0, starCount: 0,
+      });
+      cur = addMonthsUtc(cur, 1);
+    }
+  }
+
+  const fromMs = from.getTime();
+  for (const r of responses) {
+    const completed = r.completedAt instanceof Date ? r.completedAt : new Date(String(r.completedAt));
+    if (completed.getTime() < fromMs) continue;
+    const periodStart = bucket === "week" ? isoWeekStartUtc(completed) : monthStartUtc(completed);
+    const key = periodStart.toISOString();
+    const b = buckets.get(key);
+    if (!b) continue;
+    const stars = asRecord(r.starScores);
+    for (const [qid, raw] of Object.entries(stars)) {
+      const v = parseNumeric(raw);
+      if (v == null) continue;
+      const q = questionById.get(qid);
+      if (q?.questionType === "nps") {
+        // Tell hver NPS-svar individuelt (samme semantikk som
+        // `computeSurveyInsights` over): én NPS-respons per svar, slik
+        // at promoter/passive/detractor og nevneren er konsistente
+        // også for undersøkelser med flere NPS-spørsmål.
+        const score = Math.max(0, Math.min(10, Math.round(v)));
+        b.responses += 1;
+        if (score >= 9) b.promoters += 1;
+        else if (score >= 7) b.passives += 1;
+        else b.detractors += 1;
+      } else {
+        b.starSum += v;
+        b.starCount += 1;
+      }
+    }
+  }
+
+  const points: SurveyTrendPoint[] = Array.from(buckets.values())
+    .sort((a, b) => a.periodStart.getTime() - b.periodStart.getTime())
+    .map((b) => ({
+      periodStart: b.periodStart.toISOString(),
+      periodLabel: b.label,
+      responses: b.responses,
+      starResponses: b.starCount,
+      promoters: b.promoters,
+      passives: b.passives,
+      detractors: b.detractors,
+      nps: b.responses > 0 ? Math.round(((b.promoters - b.detractors) / b.responses) * 100) : null,
+      averageOverall: b.starCount > 0 ? b.starSum / b.starCount : null,
+    }));
+
+  function lastTwoDelta(get: (p: SurveyTrendPoint) => number | null): number | null {
+    const valued = points.map(get).filter((v): v is number => v != null);
+    if (valued.length < 2) return null;
+    return Number((valued[valued.length - 1] - valued[valued.length - 2]).toFixed(2));
+  }
+
+  return {
+    window,
+    bucket,
+    from: from.toISOString(),
+    to: now.toISOString(),
+    points,
+    npsDelta: lastTwoDelta((p) => p.nps),
+    averageDelta: lastTwoDelta((p) => p.averageOverall),
+  };
+}
+
 // Re-eksport for tester.
 export const __test__ = { tierForOffer, CANONICAL_OFFER_TIERS, shortAlias };
 export type { Survey, SurveyResponse };

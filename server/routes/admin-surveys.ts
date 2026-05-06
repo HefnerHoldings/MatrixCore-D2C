@@ -40,6 +40,8 @@ import {
 import {
   computeSurveyInsights,
   buildSurveyInsightsCsv,
+  computeSurveyTrend,
+  type SurveyTrendWindow,
 } from "../services/survey-insights-service";
 
 const TAG = "AdminSurveys";
@@ -315,6 +317,25 @@ export function registerAdminSurveysRoutes(app: Express): void {
       res.json(insights);
     } catch (e) {
       logger.error(TAG, "insights failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #855 — NPS- og snitt-trend over tid (uke/måned-bøtter).
+  // Vindu = "4w" (siste 4 uker, ukentlig) | "3m" (siste 3 mnd, ukentlig)
+  // | "12m" (siste 12 mnd, månedlig). Default 3m.
+  app.get("/api/admin/surveys/:id/insights/trend", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const raw = String(req.query.window ?? "3m");
+      const window: SurveyTrendWindow = raw === "4w" || raw === "12m" ? raw : "3m";
+      const trend = await computeSurveyTrend(survey, window);
+      res.json(trend);
+    } catch (e) {
+      logger.error(TAG, "insights trend failed", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
     }
   });
