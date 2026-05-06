@@ -154,7 +154,92 @@ hooken sannsynligvis aldri kalt — sjekk admin-loggene for
   staging/prod-storefront, og egen `STOREFRONT_RESTART_HOOK_URL` per
   admin-deployment.
 
-## 5. Feilsøking
+
+## 6. Innebygd webhook-mottaker (`scripts/restart-hook-receiver.ts`)
+
+For team som ikke bruker Replit Deployments redeploy-API-et — typisk
+selv-hostet PM2 / systemd / docker compose — finnes en ferdig liten
+mottaker i repoet (Task #1381). Den validerer Bearer-token, skriver
+audit-spor og kjører en konfigurerbar shell-kommando som kan binde
+admin-knappen mot `systemctl restart`, `pm2 restart`, eller hva enn
+orchestratoren bruker — uten ekstra infrastruktur.
+
+### 6.1. Konfigurasjon (env)
+
+| Variabel | Påkrevd | Default | Beskrivelse |
+|---|---|---|---|
+| `RESTART_HOOK_RECEIVER_TOKEN` | ja | — | Bearer-token (≥ 16 tegn, 32+ anbefales). Må matche `STOREFRONT_RESTART_HOOK_TOKEN` på admin-deploymenten. |
+| `RESTART_HOOK_RECEIVER_COMMAND` | ja | — | Shell-kommando som kjøres ved trigger, f.eks. `systemctl restart storefront-royal-tan` eller `pm2 restart storefront`. |
+| `RESTART_HOOK_RECEIVER_PORT` | nei | `8910` | Lytter-port. |
+| `RESTART_HOOK_RECEIVER_HOST` | nei | `0.0.0.0` | Bind-adresse. Sett til `127.0.0.1` hvis bak en lokal proxy. |
+| `RESTART_HOOK_RECEIVER_PATH` | nei | `/hooks/storefront-restart` | URL-path som matches mot innkommende request. |
+| `RESTART_HOOK_RECEIVER_METHOD` | nei | `POST` | HTTP-metode som kreves. |
+| `RESTART_HOOK_RECEIVER_AUDIT_LOG` | nei | `./logs/restart-hook-receiver.log` | Append-only JSONL-fil med alle trigger-, auth- og kommando-events. |
+| `RESTART_HOOK_RECEIVER_RATE_LIMIT` | nei | `10` | Maks restart-trigger pr. minutt. |
+| `RESTART_HOOK_RECEIVER_BODY_LIMIT` | nei | `16384` | Max body-størrelse i bytes. |
+| `RESTART_HOOK_RECEIVER_SHELL` | nei | `/bin/sh` | Shell som kjører kommandoen. |
+
+Mottakeren krever **token** og feiler ved oppstart hvis token mangler —
+en åpen restart-knapp på internett er ikke et alternativ. HTTPS
+forutsettes terminert av en reverse proxy (nginx / Caddy / Cloudflare)
+foran mottakeren, fordi admin-SSRF-guarden krever `https://`.
+
+### 6.2. Eksempel-deploy (systemd)
+
+```bash
+# 1. Kjør mottakeren under en service-bruker som har lov til å restarte
+#    storefront-prosessen (sudoers eller egen systemd-unit + PolicyKit).
+sudo -u ops RESTART_HOOK_RECEIVER_TOKEN="$(openssl rand -hex 32)" \
+  RESTART_HOOK_RECEIVER_COMMAND="systemctl restart storefront-royal-tan" \
+  npx tsx scripts/restart-hook-receiver.ts
+
+# 2. Sett opp nginx (eller Caddy) til å TLS-terminere og proxe:
+#    server {
+#      listen 443 ssl;
+#      server_name ops.royaltan.no;
+#      location /hooks/ { proxy_pass http://127.0.0.1:8910; }
+#    }
+
+# 3. Lim hook-URL og samme token inn i admin-deploymentens secrets:
+STOREFRONT_RESTART_HOOK_URL="https://ops.royaltan.no/hooks/storefront-restart"
+STOREFRONT_RESTART_HOOK_TOKEN="<samme token>"
+```
+
+Eksempel som systemd-unit (`/etc/systemd/system/restart-hook-receiver.service`):
+
+```ini
+[Unit]
+Description=Royal Tan storefront restart hook receiver
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/royal-tan
+EnvironmentFile=/etc/royal-tan/restart-hook.env
+ExecStart=/usr/bin/npx tsx scripts/restart-hook-receiver.ts
+Restart=on-failure
+User=ops
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`/etc/royal-tan/restart-hook.env` inneholder `RESTART_HOOK_RECEIVER_TOKEN`,
+`RESTART_HOOK_RECEIVER_COMMAND` og evt. overrides — chmod 600.
+
+### 6.3. Audit-spor på mottaker-siden
+
+Hver innkommende request skriver én JSON-linje til
+`RESTART_HOOK_RECEIVER_AUDIT_LOG` med `requestId`, `ip`, `payload`, og
+event-type (`restart_triggered`, `auth_rejected`, `rate_limited`,
+`command_completed`, `command_failed`). Sammen med admin-sidens
+`RESTART_TRIGGERED` / `RESTART_COMPLETED`-events i `audit_logs`-tabellen
+gir dette en uavhengig dobbel-bok som lar drift rekonstruere hva som
+faktisk skjedde, også hvis admin-DB-en er utilgjengelig.
+
+Healthsjekk: `GET /healthz` returnerer `{ "ok": true }` uten å trigge
+restart, slik at en uptime-monitor kan verifisere at mottakeren lever.
+
+## 7. Feilsøking
 
 | Symptom | Sannsynlig årsak |
 |---|---|
