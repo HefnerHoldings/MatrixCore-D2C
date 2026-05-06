@@ -4331,6 +4331,14 @@ export default function AutomatiseringsBygger() {
 
   const activeCount = flows.filter((f) => f.isActive).length;
   const failedCount = runs.filter((r) => r.status === "failed").length;
+  // Task #1505 — Hurtigfilter "Kun feil-streak". Bruker samme terskel
+  // (>= 2) som badge-en og Orb-varselet, slik at admin enkelt kan
+  // hoppe rett til de problematiske flowene uten å skrolle.
+  const [streakOnly, setStreakOnly] = useState(false);
+  const streakFlowCount = flows.filter((f) => (f.currentFailureStreak ?? 0) >= 2).length;
+  const visibleFlows = streakOnly
+    ? flows.filter((f) => (f.currentFailureStreak ?? 0) >= 2)
+    : flows;
 
   return (
     <NerveShell
@@ -4350,7 +4358,15 @@ export default function AutomatiseringsBygger() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE FLOWS"  value={flowsQ.isSuccess ? String(activeCount) : "—"} sub={`av ${total} totalt`} icon="↻" />
         <KpiCard accent={accent} label="KJØRINGER 50"  value={String(runs.length)} sub="siste registrert" icon="≡" />
-        <KpiCard accent={accent} label="FEILEDE"       value={String(failedCount)} sub="krever undersøkelse" icon="!" />
+        <KpiCard
+          accent={accent}
+          label="FEILEDE"
+          value={String(failedCount)}
+          sub={streakFlowCount > 0 ? `${streakFlowCount} flow${streakFlowCount === 1 ? "" : "s"} med aktiv feil-streak` : "krever undersøkelse"}
+          icon="!"
+          onClick={() => { setStreakOnly(true); setPage(1); }}
+          testId="kpi-autoflow-failed"
+        />
         <KpiCard accent={accent} label="SIDE"          value={`${page}/${totalPages}`} sub="paginering" icon="$" />
       </div>
 
@@ -4367,8 +4383,23 @@ export default function AutomatiseringsBygger() {
 
       <Card title="Flows" subtitle={`${total} ${total === 1 ? "flow" : "flows"}`}
         action={
-          <input type="text" placeholder="Søk flow…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-autoflow" />
+          <div className="flex items-center gap-2">
+            {/* Task #1505 — Hurtigfilter "Kun feil-streak". */}
+            <button
+              type="button"
+              onClick={() => { setStreakOnly((v) => { if (!v) setPage(1); return !v; }); }}
+              aria-pressed={streakOnly}
+              className={`text-[11px] rounded-full px-2.5 py-1 border transition ${streakOnly
+                ? "bg-amber-100 text-amber-800 border-amber-300"
+                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}
+              data-testid="chip-autoflow-streak-only"
+              title="Vis kun flows med to eller flere feil på rad"
+            >
+              <span aria-hidden>⚠</span> Kun feil-streak{streakFlowCount > 0 ? ` (${streakFlowCount})` : ""}
+            </button>
+            <input type="text" placeholder="Søk flow…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-autoflow" />
+          </div>
         }
       >
         {flowsQ.isLoading && <StateNote testId="state-autoflows-loading">Henter automatiseringer…</StateNote>}
@@ -4380,9 +4411,16 @@ export default function AutomatiseringsBygger() {
             <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-autoflow">Opprett din første automatisering</button>
           </div>
         )}
-        {flows.length > 0 && (
+        {flows.length > 0 && streakOnly && visibleFlows.length === 0 && (
+          <div className="py-10 text-center" data-testid="empty-autoflows-streak">
+            <div className="text-sm text-slate-700 font-medium">Ingen flows med aktiv feil-streak.</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">Alt ser rent ut akkurat nå. Slå av filteret for å se alle flows.</div>
+            <button onClick={() => setStreakOnly(false)} className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-clear-streak-filter">Vis alle flows</button>
+          </div>
+        )}
+        {visibleFlows.length > 0 && (
           <ul className="divide-y divide-slate-100">
-            {flows.map((f, i) => {
+            {visibleFlows.map((f, i) => {
               const last = lastRunByFlow.get(f.id);
               return (
                 <li key={f.id} className="py-3.5 flex items-center gap-4 hover:bg-slate-50 -mx-3 px-3 rounded transition" data-testid={`row-autoflow-${i}`}>
