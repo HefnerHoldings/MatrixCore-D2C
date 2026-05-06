@@ -3928,21 +3928,46 @@ function FlowRunsPanel({
             Ingen kjøringer registrert ennå. Klikk «Kjør nå» eller vent på neste scheduler-tick.
           </div>
         )}
-        {runs.length > 0 && (
+        {runs.length > 0 && (() => {
+          // Task #1504 — Marker den første failed-runen i den AKTIVE
+          // streaken (den eldste påfølgende failure før neste
+          // completed-run, jf. server-side `computeFailureStreak`).
+          // Bare meningsfullt når vi viser den fulle, usorterte
+          // historikken (filter="all"); under "Bare feilede" eller
+          // tids-vinduer kan vi ikke skille streaken fra eldre feil
+          // og hopper derfor over markeringen.
+          let streakStartId: string | null = null;
+          let activeStreakLength = 0;
+          if (filter === "all") {
+            const failedIds: string[] = [];
+            for (const r of runs) {
+              if (r.status === "failed") failedIds.push(r.id);
+              else if (r.status === "completed") break;
+              // skipped / running bryter ikke streaken
+            }
+            if (failedIds.length >= 2) {
+              streakStartId = failedIds[failedIds.length - 1];
+              activeStreakLength = failedIds.length;
+            }
+          }
+          return (
           <ul className="divide-y divide-slate-100">
             {runs.map((r) => {
               const isActive = selectedRunId === r.id;
               const det = (r.details ?? {}) as {
                 matched?: number; executedCount?: number; failures?: number; manual?: boolean;
                 executed?: Array<{ ok?: boolean }>;
+                streakAlertSent?: boolean; streakLength?: number; streakThreshold?: number;
               };
               const failures = det.failures ?? det.executed?.filter((x) => !x.ok).length ?? 0;
               const executedCount = det.executedCount ?? det.executed?.length ?? 0;
+              const isStreakStart = streakStartId === r.id;
+              const isStreakAlert = det.streakAlertSent === true;
               return (
                 <li key={r.id}>
                   <button
                     onClick={() => onSelectRun(r)}
-                    className={`w-full text-left px-4 py-2.5 ${isActive ? "bg-cyan-50" : "hover:bg-slate-50"}`}
+                    className={`w-full text-left px-4 py-2.5 ${isActive ? "bg-cyan-50" : "hover:bg-slate-50"} ${isStreakStart ? "border-l-2 border-rose-500" : ""}`}
                     data-testid={`row-flow-run-${r.id}`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -3955,12 +3980,40 @@ function FlowRunsPanel({
                       {failures > 0 && <> {" · "}<span className="text-rose-600 font-semibold">Feil: {failures}</span></>}
                       {det.manual && <> {" · "}<span className="text-amber-700">Manuell</span></>}
                     </div>
+                    {(isStreakStart || isStreakAlert) && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {isStreakStart && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium"
+                            title={`Streaken er ${activeStreakLength} påfølgende feil totalt`}
+                            data-testid={`badge-flow-run-streak-start-${r.id}`}
+                          >
+                            ● Streak startet her · {activeStreakLength} feil totalt
+                          </span>
+                        )}
+                        {isStreakAlert && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium"
+                            title={
+                              det.streakLength != null && det.streakThreshold != null
+                                ? `Varsel sendt: ${det.streakLength} feil på rad (terskel ${det.streakThreshold})`
+                                : "Streak-varsel sendt til admin"
+                            }
+                            data-testid={`badge-flow-run-streak-alert-${r.id}`}
+                          >
+                            ▲ Streak-varsel sendt
+                            {det.streakLength != null ? ` · ${det.streakLength}` : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </button>
                 </li>
               );
             })}
           </ul>
-        )}
+          );
+        })()}
         {!loading && !isError && (canLoadMore || fetching) && (
           <div className="p-3 border-t border-slate-100">
             <button
