@@ -2813,7 +2813,17 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                 {dragGuides.vertical.map((g, i) => {
                   const multi = g.edges.length > 1;
                   const color = multi ? "#f59e0b" : "#06b6d4";
-                  const label = g.edges.join("+");
+                  const draggedLabel = g.edges.join("+");
+                  // Task #701 — Inkluder også nabo-kanten(e) i badgen så
+                  // admin ser hele match-paret ("H↔V") uten å sjekke
+                  // nabo-noden. Når flere naboer/kanter matcher samme
+                  // linje slås de sammen og sorteres etter V/M/H-rekken.
+                  const neighborEdgeSet = new Set<VerticalGuideEdge>();
+                  for (const n of g.neighbors) for (const e of n.edges) neighborEdgeSet.add(e);
+                  const neighborEdges = VERTICAL_EDGE_ORDER.filter((e) => neighborEdgeSet.has(e));
+                  const label = neighborEdges.length > 0
+                    ? `${draggedLabel}↔${neighborEdges.join("/")}`
+                    : draggedLabel;
                   const labelY = Math.max(12, dragGuides.draggedY + dragGuides.draggedH / 2);
                   const badgeW = 10 + label.length * 7;
                   return (
@@ -2843,7 +2853,15 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                 {dragGuides.horizontal.map((g, i) => {
                   const multi = g.edges.length > 1;
                   const color = multi ? "#f59e0b" : "#06b6d4";
-                  const label = g.edges.join("+");
+                  const draggedLabel = g.edges.join("+");
+                  // Task #701 — Samme syntaks som vertikal-badgen, men med
+                  // T/M/B for nabo-kanten (f.eks. "T↔B" eller "M↔T/B").
+                  const neighborEdgeSet = new Set<HorizontalGuideEdge>();
+                  for (const n of g.neighbors) for (const e of n.edges) neighborEdgeSet.add(e);
+                  const neighborEdges = HORIZONTAL_EDGE_ORDER.filter((e) => neighborEdgeSet.has(e));
+                  const label = neighborEdges.length > 0
+                    ? `${draggedLabel}↔${neighborEdges.join("/")}`
+                    : draggedLabel;
                   const labelX = Math.max(20, dragGuides.draggedX + dragGuides.draggedW / 2);
                   const badgeW = 10 + label.length * 7;
                   return (
