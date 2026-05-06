@@ -42,6 +42,21 @@ import { recordAudit } from "../services/connectors/audit";
 import { replayInboxItem } from "../services/connectors/webhook-runner";
 import { migrateExistingSecrets } from "../services/connectors/migrate-existing-secrets";
 import { runMappingHealthMonitor, getMonitorConfig } from "../services/connectors/mapping-health-monitor";
+import {
+  loadRecurringAlerts,
+  RECURRING_DEFAULT_DAYS,
+  RECURRING_DEFAULT_LIMIT,
+  RECURRING_MAX_DAYS,
+  RECURRING_MAX_LIMIT,
+} from "../services/connectors/recurring-alerts-aggregate";
+import {
+  getConnectorWeeklyReportSettings,
+  updateConnectorWeeklyReportSettings,
+  buildConnectorWeeklyReportCsv,
+  runConnectorWeeklyReport,
+  getConnectorWeeklyReportLastRun,
+  connectorWeeklyReportSettingsInputSchema,
+} from "../scheduler/connector-weekly-report";
 import type { BaseConnector } from "../services/connectors/base-connector";
 import { inArray } from "drizzle-orm";
 import {
@@ -1027,10 +1042,6 @@ export function registerAdminConnectorRoutes(app: Express): void {
   // settes til "kvittert" når raden har en aktiv ack — ellers
   // "friskmeldt". Snitt-varighet beregnes fortsatt kun fra historikken
   // (acked-alarmen er per definisjon ikke ferdig).
-  const RECURRING_DEFAULT_DAYS = 7;
-  const RECURRING_MAX_DAYS = 90;
-  const RECURRING_DEFAULT_LIMIT = 10;
-  const RECURRING_MAX_LIMIT = 50;
   app.get("/api/admin/connectors/mappings/health-alerts/recurring", requireAdmin, async (req: Request, res: Response) => {
     const rawDays = typeof req.query.days === "string" ? Number.parseInt(req.query.days, 10) : RECURRING_DEFAULT_DAYS;
     const days = Number.isFinite(rawDays) && rawDays > 0
@@ -1052,178 +1063,64 @@ export function registerAdminConnectorRoutes(app: Express): void {
       ? req.query.connectorId.trim()
       : null;
 
-    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-
-    // Aggregér pr. (connectorId, mappingId) — `count(*)` gir antall
-    // friskmeldte alarmer i vinduet, `avg(resolvedAt - triggeredAt)`
-    // gir gjennomsnittlig varighet i sekunder (postgres-interval), og
-    // `max(resolvedAt)` lar oss vise når mappingen sist ble friskmeldt.
-    // Bruker SQL-aggregat fremfor å hente alle rader til Node — listen
-    // kan vokse til titusener over tid.
-    //
-    // Henter litt flere rader enn `limit` når includeAcked er PÅ, slik
-    // at sammenslåingen med ack'ede alarmer fortsatt kan rangere riktig
-    // når en acked-mapping slår ut en historikk-mapping fra topp-N.
-    // Task #1010: connector-filter brukes også her, og ackedRows-spørringen
-    // (lenger ned) respekterer samme filter for å holde datakildene konsistente.
-    const whereClause = connectorIdFilter
-      ? and(
-          gte(connectorMappingAlertHistory.resolvedAt, since),
-          eq(connectorMappingAlertHistory.connectorId, connectorIdFilter),
-        )
-      : gte(connectorMappingAlertHistory.resolvedAt, since);
-    const fetchLimit = includeAcked ? Math.min(RECURRING_MAX_LIMIT * 2, limit * 4) : limit;
-    const historyRows = await db
-      .select({
-        mappingId: connectorMappingAlertHistory.mappingId,
-        connectorId: connectorMappingAlertHistory.connectorId,
-        alertCount: sql<number>`count(*)::int`.as("alert_count"),
-        avgDurationSec: sql<number>`coalesce(extract(epoch from avg(${connectorMappingAlertHistory.resolvedAt} - ${connectorMappingAlertHistory.triggeredAt})), 0)::float8`.as("avg_duration_sec"),
-        lastResolvedAt: sql<Date>`max(${connectorMappingAlertHistory.resolvedAt})`.as("last_resolved_at"),
-      })
-      .from(connectorMappingAlertHistory)
-      .where(whereClause)
-      .groupBy(connectorMappingAlertHistory.mappingId, connectorMappingAlertHistory.connectorId)
-      .orderBy(desc(sql`count(*)`), desc(sql`max(${connectorMappingAlertHistory.resolvedAt})`))
-      .limit(fetchLimit);
-
-    // Aggregert form pr. (connectorId, mappingId). `resolvedCount` er
-    // antall historikk-rader (friskmeldinger), `ackedCount` er enten 0
-    // eller 1 (unique-index på mappingId i connector_mapping_alerts
-    // garanterer maks én aktiv rad pr. mapping).
-    type Aggregate = {
-      mappingId: string;
-      connectorId: string;
-      resolvedCount: number;
-      ackedCount: number;
-      avgDurationSec: number;       // beregnes fra historikken
-      lastResolvedAt: Date | null;
-      ackedAt: Date | null;         // null hvis ingen aktiv ack
-      ackedTriggeredAt: Date | null; // når den aktive alarmen først ble utløst
-    };
-    const aggregates = new Map<string, Aggregate>();
-    const keyOf = (connectorId: string, mappingId: string) => `${connectorId}:${mappingId}`;
-
-    for (const r of historyRows) {
-      const lastResolved = r.lastResolvedAt instanceof Date
-        ? r.lastResolvedAt
-        : new Date(r.lastResolvedAt);
-      aggregates.set(keyOf(r.connectorId, r.mappingId), {
-        mappingId: r.mappingId,
-        connectorId: r.connectorId,
-        resolvedCount: Number(r.alertCount),
-        ackedCount: 0,
-        avgDurationSec: Number(r.avgDurationSec),
-        lastResolvedAt: lastResolved,
-        ackedAt: null,
-        ackedTriggeredAt: null,
-      });
-    }
-
-    // Task #1013 — slå inn aktive ack'ede alarmer. Vi henter rader fra
-    // connector_mapping_alerts med ackedAt satt, filtrert på samme
-    // tidsvindu via triggeredAt, så acked-alarmer som ble utløst utenfor
-    // vinduet ikke forurenser topp-listen.
-    if (includeAcked) {
-      const ackedRows = await db
-        .select({
-          mappingId: connectorMappingAlerts.mappingId,
-          connectorId: connectorMappingAlerts.connectorId,
-          ackedAt: connectorMappingAlerts.ackedAt,
-          triggeredAt: connectorMappingAlerts.triggeredAt,
-        })
-        .from(connectorMappingAlerts)
-        .where(and(
-          sql`${connectorMappingAlerts.ackedAt} is not null`,
-          gte(connectorMappingAlerts.triggeredAt, since),
-        ));
-
-      for (const a of ackedRows) {
-        const k = keyOf(a.connectorId, a.mappingId);
-        const ackedAt = a.ackedAt instanceof Date ? a.ackedAt : (a.ackedAt ? new Date(a.ackedAt) : null);
-        const triggered = a.triggeredAt instanceof Date ? a.triggeredAt : new Date(a.triggeredAt);
-        const existing = aggregates.get(k);
-        if (existing) {
-          existing.ackedCount = 1;
-          existing.ackedAt = ackedAt;
-          existing.ackedTriggeredAt = triggered;
-        } else {
-          aggregates.set(k, {
-            mappingId: a.mappingId,
-            connectorId: a.connectorId,
-            resolvedCount: 0,
-            ackedCount: 1,
-            avgDurationSec: 0,
-            lastResolvedAt: null,
-            ackedAt,
-            ackedTriggeredAt: triggered,
-          });
-        }
-      }
-    }
-
-    // Sorter på alertCount (synkende), så på siste hendelse (synkende),
-    // og kapp til limit. Samme rangering som ren historikk-modus, bare
-    // utvidet til å inkludere acked-tellingen når toggle er PÅ.
-    const sorted = Array.from(aggregates.values()).sort((a, b) => {
-      const aTotal = a.resolvedCount + a.ackedCount;
-      const bTotal = b.resolvedCount + b.ackedCount;
-      if (bTotal !== aTotal) return bTotal - aTotal;
-      const aLast = Math.max(
-        a.lastResolvedAt?.getTime() ?? 0,
-        a.ackedAt?.getTime() ?? 0,
-      );
-      const bLast = Math.max(
-        b.lastResolvedAt?.getTime() ?? 0,
-        b.ackedAt?.getTime() ?? 0,
-      );
-      return bLast - aLast;
-    }).slice(0, limit);
-
-    const mappingIds = Array.from(new Set(sorted.map((r) => r.mappingId)));
-    const mappingRows = mappingIds.length > 0
-      ? await db.select().from(webhookMappings).where(inArray(webhookMappings.id, mappingIds))
-      : [];
-    const mappingById = new Map(mappingRows.map((m) => [m.id, m]));
-
-    const items = sorted.map((r) => {
-      const m = mappingById.get(r.mappingId) ?? null;
-      const status: "friskmeldt" | "kvittert" = r.ackedCount > 0 ? "kvittert" : "friskmeldt";
-      // lastEventAt = nyeste hendelse for raden (resolved eller acked).
-      // Brukes av UI-en og CSV-en til å vise "sist hendelse" når en
-      // mapping kun har acked-alarmer og dermed ingen lastResolvedAt.
-      const lastEventMs = Math.max(
-        r.lastResolvedAt?.getTime() ?? 0,
-        r.ackedAt?.getTime() ?? 0,
-      );
-      return {
-        mappingId: r.mappingId,
-        connectorId: r.connectorId,
-        sourceEventType: m?.sourceEventType ?? null,
-        sourcePath: m?.sourcePath ?? null,
-        targetEvent: m?.targetEvent ?? null,
-        isActive: m?.isActive ?? null,
-        alertCount: r.resolvedCount + r.ackedCount,
-        resolvedCount: r.resolvedCount,
-        ackedCount: r.ackedCount,
-        avgDurationMs: Math.max(0, Math.round(r.avgDurationSec * 1000)),
-        lastResolvedAt: r.lastResolvedAt ? r.lastResolvedAt.toISOString() : null,
-        ackedAt: r.ackedAt ? r.ackedAt.toISOString() : null,
-        lastEventAt: new Date(lastEventMs).toISOString(),
-        status,
-      };
+    // Task #1014 — selve aggregeringen er flyttet til en delt helper
+    // (`server/services/connectors/recurring-alerts-aggregate.ts`) slik at
+    // den ukentlige rapport-jobben kan bygge nøyaktig samme topp-liste
+    // som UI-en eksporterer. Route'n er nå en tynn input-validering +
+    // serialisering.
+    const result = await loadRecurringAlerts({
+      days, limit, connectorId: connectorIdFilter, includeAcked,
     });
 
     res.json({
-      items,
-      days,
-      limit,
-      since: since.toISOString(),
-      // Task #1010 — ekko av filter-input slik at klienten kan vise
-      // hvilken connector som ble brukt i aggregeringen.
-      connectorId: connectorIdFilter,
-      // Task #1013 — ekko av toggle-input.
-      includeAcked,
+      items: result.items,
+      days: result.days,
+      limit: result.limit,
+      since: result.since.toISOString(),
+      connectorId: result.connectorId,
+      includeAcked: result.includeAcked,
     });
+  });
+
+  // -------------------------------------------------------------------
+  // Task #1014 — ukentlig rapport-jobb (mandag morgen, Europe/Oslo).
+  // -------------------------------------------------------------------
+  // Drift har en konfigurerbar mottakerliste, valg for "tom uke"-oppførsel
+  // og kan trigge en manuell kjøring fra Integrasjoner-fanen. Last-run-
+  // status (timestamp + suksess/feil + antall rader/mottakere) hentes så
+  // UI-en kan vise at mandagens utsending faktisk gikk gjennom.
+  app.get("/api/admin/connectors/weekly-report/settings", requireAdmin, async (_req, res) => {
+    const settings = await getConnectorWeeklyReportSettings();
+    const lastRun = await getConnectorWeeklyReportLastRun();
+    res.json({ settings, lastRun });
+  });
+
+  app.put("/api/admin/connectors/weekly-report/settings", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = connectorWeeklyReportSettingsInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: "invalid_settings", issues: parsed.error.flatten() });
+    }
+    const settings = await updateConnectorWeeklyReportSettings(parsed.data);
+    res.json({ settings });
+  });
+
+  app.post("/api/admin/connectors/weekly-report/run-now", requireAdmin, async (_req, res) => {
+    try {
+      const result = await runConnectorWeeklyReport({ trigger: "manual" });
+      res.json({ ok: true, result });
+    } catch (err) {
+      logger.error(TAG, "weekly-report run-now feilet", { error: String(err) });
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Forhåndsvisning av CSV-en uten å sende e-post — gjør det enkelt for
+  // drift å se i UI-en hvordan mandagens vedlegg ser ut.
+  app.get("/api/admin/connectors/weekly-report/preview.csv", requireAdmin, async (_req, res) => {
+    const result = await loadRecurringAlerts({ days: 7, limit: RECURRING_DEFAULT_LIMIT, includeAcked: true });
+    const csv = await buildConnectorWeeklyReportCsv(result.items);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="ukerapport-mapping-toppliste-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send("\uFEFF" + csv);
   });
 }

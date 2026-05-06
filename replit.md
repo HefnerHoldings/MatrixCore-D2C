@@ -77,6 +77,7 @@ Royal Tan is a luxury e-commerce platform for subscription-based beta-carotene s
 - **Tracking Event Kinds:** Use specific event kinds like `purchase_pixel` and `purchase_capi` for tracking, not generic `"purchase"`.
 - **Feature Flags:** Storefront features are controlled by per-front feature flags (`front_feature_flags` table).
 - **WooCommerce Config:** Environment variables are fallback; primary config is in the `sites` table.
+- **Connector Weekly Report:** Mandag 07:xx Europe/Oslo via `runHourlyTasks`; idempotent pr. ISO-uke i `automation_runs` (kind=`connector_weekly_report`). Konfig under `system_settings.CONNECTOR_WEEKLY_REPORT`. CSV-vedlegg sendes via `getResendClient()` (eksportert fra `server/email.ts`).
 
 ## Pointers
 

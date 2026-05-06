@@ -317,6 +317,10 @@ async function runHourlyTasks(): Promise<void> {
     // (med fallback til default-fronten for warehouses uten front_id).
     // No-op'er utenfor 06:xx Oslo, samme vindu som natt-rapporten.
     const { processLowStockReport } = await import("./low-stock-report");
+    // Task #1014 — ukentlig "topp gjentakende mappinger"-rapport på e-post
+    // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
+    // automation_runs, så å kalle den hver time er trygt.
+    const { processConnectorWeeklyReport } = await import("./connector-weekly-report");
     // Task #1127 — flusher AI-copilot-køede subscription_winback-rader
     // (communication_logs) og inkasso_notice-rader (invoice_reminders)
     // som mangler faktisk e-postutsending. Begge er idempotente.
@@ -354,9 +358,10 @@ async function runHourlyTasks(): Promise<void> {
       processInvoiceRemindersFlush(),
       processAutoAssignReview(),
       processTrackingHealthWatch(),
+      processConnectorWeeklyReport(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

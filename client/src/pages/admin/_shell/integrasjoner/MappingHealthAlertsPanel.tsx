@@ -19,6 +19,7 @@ import { formatTriggeredAt } from "./formatters";
 import { AckDialog } from "./AckDialog";
 import { RecurringAlertsSection } from "./RecurringAlertsSection";
 import { ResolvedAlertsHistorySection } from "./ResolvedAlertsHistorySection";
+import { WeeklyReportSettingsCard } from "./WeeklyReportSettingsCard";
 
 export function MappingHealthAlertsPanel({
   installedById,
@@ -396,6 +397,9 @@ export function MappingHealthAlertsPanel({
         installedById={installedById}
         onOpenMapping={onOpenMapping}
       />
+
+      {/* ---------- Task #1014: Ukentlig CSV-rapport på e-post ---------- */}
+      <WeeklyReportSettingsCard />
 
       {/* ---------- Task #989: Historikk over friskmeldte alarmer ---------- */}
       <ResolvedAlertsHistorySection

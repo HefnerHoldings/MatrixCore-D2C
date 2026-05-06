@@ -77,6 +77,10 @@ export const SYSTEM_SETTING_KEYS = {
   // Brukes av scheduleren til å sammenligne forrige kjøring med
   // gjeldende slik at vi kun varsler ved ekte status-overganger.
   TRACKING_HEALTH_WATCH: "tracking_health_watch",
+  // Task #1014 — Konfig for ukentlig "topp gjentakende mappinger"-rapport.
+  // Skjema: connectorWeeklyReportSettingsSchema
+  // (`server/scheduler/connector-weekly-report.ts`).
+  CONNECTOR_WEEKLY_REPORT: "connector_weekly_report",
 } as const;
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både
