@@ -184,6 +184,11 @@ interface CommunicationLog {
   relatedEntityId: string | null;
   metadata: any;
   createdAt: string;
+  // Task #996 — server-derivert flagg: true hvis raden har lagret html eller
+  // tekst som /communication-log/:id/retry kan re-sende. Lar Kunde-Hub vise
+  // generisk "Prøv igjen via utboks"-knapp for ordrebekreftelse,
+  // abandoned-cart, marketing-flows og SMS-rader uten queueId.
+  hasRetryableContent?: boolean;
 }
 
 const RFM_SEGMENTS = [
@@ -1005,6 +1010,20 @@ function buildSupportRetryPayload(log: CommunicationLog): {
   };
 }
 
+// Task #996 — sjekker om en feilet rad kan re-sendes via den generiske
+// utboks-retry-ruten (/api/admin/communication-log/:id/retry). Denne ruten
+// gjenoppbygger meldingen fra lagret html/text på raden, så vi krever
+// minst tekstinnhold for SMS og minst html eller tekst for e-post.
+function canRetryViaOutbox(log: CommunicationLog): boolean {
+  if (log.status !== "failed" && log.status !== "bouncing") return false;
+  if (log.channel !== "email" && log.channel !== "sms") return false;
+  // For SMS holder textContent på selve raden, for e-post stoler vi på det
+  // server-deriverte hasRetryableContent-flagget (htmlContent sendes ikke i
+  // listing-payloaden for å holde størrelsen nede).
+  if (log.channel === "sms") return Boolean(log.textContent);
+  return Boolean(log.hasRetryableContent || log.textContent);
+}
+
 function CommunicationsTab({ customerId }: { customerId: string }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -1046,6 +1065,43 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
     },
   });
 
+  // Task #996 — generisk retry for feilede rader uten metadata.queueId
+  // Note: /retry-ruten oppdaterer raden in-place (retryCount++, status,
+  // errorMessage) selv når Resend/Twilio-utsendingen feiler igjen — derfor
+  // inval'er vi query'en både ved suksess og feil slik at UI alltid speiler
+  // siste tilstand fra serveren.
+  // (ordrebekreftelse, abandoned-cart, marketing-flows, SMS-rader). Ruten
+  // oppdaterer den eksisterende communication_logs-raden in-place
+  // (status='sent' / 'failed' + retry_count++), så vi inval'er bare query'en.
+  const outboxRetryMutation = useMutation({
+    mutationFn: async (log: CommunicationLog) => {
+      return apiRequest<{ ok: boolean; status: string; messageId?: string | null; error?: string }>(
+        `/api/admin/communication-log/${log.id}/retry`,
+        { method: "POST" },
+      );
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
+      if (res?.status === "sent") {
+        toast({ title: "Sendt på nytt", description: "Meldingen ble levert via utboks." });
+      } else {
+        toast({
+          title: "Forsøk logget",
+          description: res?.error ? `Utsending feilet igjen: ${res.error}` : "Utsending feilet igjen — se loggen.",
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (e: unknown) => {
+      queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
+      toast({
+        title: "Kunne ikke sende på nytt",
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      });
+    },
+  });
+
   if (isLoading) {
     return (
       <div className="border border-stone-200 bg-white p-8 flex justify-center" data-testid="loading-communications">
@@ -1079,6 +1135,13 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
             const isFailed = log.status === "failed";
             const retryPayload = isFailed ? buildSupportRetryPayload(log) : null;
             const isRetrying = retryMutation.isPending && retryMutation.variables?.id === log.id;
+            // Task #996 — vis "Prøv igjen via utboks" når det _ikke_ finnes
+            // en queueId-basert support-retry, men raden har lagret innhold
+            // vi kan re-sende. Dekker ordrebekreftelse, abandoned-cart,
+            // marketing-flows og SMS-rader uten queueId.
+            const showOutboxRetry = isFailed && !retryPayload && canRetryViaOutbox(log);
+            const isOutboxRetrying =
+              outboxRetryMutation.isPending && outboxRetryMutation.variables?.id === log.id;
             return (
               <div
                 key={log.id}
@@ -1155,6 +1218,23 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                           <><Loader2 size={12} className="mr-1 animate-spin" /> Sender…</>
                         ) : (
                           <><RefreshCw size={12} className="mr-1" /> Prøv igjen</>
+                        )}
+                      </Button>
+                    )}
+                    {showOutboxRetry && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs border-red-300 text-red-700 hover:bg-red-50 hover:text-red-800"
+                        disabled={outboxRetryMutation.isPending}
+                        onClick={() => outboxRetryMutation.mutate(log)}
+                        data-testid={`button-comm-outbox-retry-${log.id}`}
+                        title="Re-sender meldingen via utboks-køen"
+                      >
+                        {isOutboxRetrying ? (
+                          <><Loader2 size={12} className="mr-1 animate-spin" /> Sender…</>
+                        ) : (
+                          <><RefreshCw size={12} className="mr-1" /> Prøv igjen via utboks</>
                         )}
                       </Button>
                     )}

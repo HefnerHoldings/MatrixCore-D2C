@@ -1940,6 +1940,10 @@ export function registerIntelligenceRoutes(app: Express) {
       // re-poste fritekst-svar (subject/body) mot /reply når et support-svar
       // har feilet. `htmlContent` utelates fortsatt for å holde payloaden
       // kompakt — retry bygger nytt HTML-wrappet markup på serversiden.
+      // Task #996 — `hasRetryableContent` er en server-derivert flagg som
+      // forteller Kunde-Hub om raden kan re-sendes via /communication-log/:id/retry
+      // (krever lagret html_content eller text_content). Vi sender ikke
+      // htmlContent selv (kan være stort) — kun flagget.
       const logs = await db.select({
         id: communicationLogs.id,
         channel: communicationLogs.channel,
@@ -1955,6 +1959,7 @@ export function registerIntelligenceRoutes(app: Express) {
         relatedEntityId: communicationLogs.relatedEntityId,
         metadata: communicationLogs.metadata,
         createdAt: communicationLogs.createdAt,
+        hasRetryableContent: sql<boolean>`(${communicationLogs.htmlContent} IS NOT NULL OR ${communicationLogs.textContent} IS NOT NULL)`,
       })
         .from(communicationLogs)
         .where(inArray(communicationLogs.recipientAddress, recipients))

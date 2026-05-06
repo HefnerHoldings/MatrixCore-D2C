@@ -101,6 +101,30 @@ async function getTwilioClient() {
   return twilio(apiKey, apiKeySecret, { accountSid });
 }
 
+// Task #996 — eksportert lavnivå-send for retry fra utboks/Kunde-Hub.
+// Sender via Twilio MessageAPI uten å skrive en ny rad i communication_logs
+// (kalleren — `/api/admin/communication-log/:id/retry` — oppdaterer den
+// eksisterende raden via markCommunicationLogResult). Returnerer providerSid
+// hvis Twilio aksepterte meldingen.
+export async function sendSmsRaw(params: {
+  to: string;
+  body: string;
+  from?: string;
+}): Promise<{ providerSid: string | null }> {
+  const client = await getTwilioClient();
+  const fromNumber = params.from ?? (await getFromNumber());
+  if (!fromNumber) throw new Error("Twilio from-number ikke konfigurert");
+  const toFormatted = formatNorwegianPhone(params.to);
+  const callbackUrl = getTwilioStatusCallbackUrl();
+  const sent = await client.messages.create({
+    body: params.body,
+    from: fromNumber,
+    to: toFormatted,
+    ...(callbackUrl ? { statusCallback: callbackUrl } : {}),
+  });
+  return { providerSid: sent?.sid ?? null };
+}
+
 // Task #448 — auth-token brukes til X-Twilio-Signature-verifisering på
 // StatusCallback (DLR). Vi henter fra samme connector som SMS-utsending,
 // med env-fallback. Returnerer null hvis ingen er konfigurert — kalleren
