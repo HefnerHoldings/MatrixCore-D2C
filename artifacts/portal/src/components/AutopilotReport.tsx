@@ -48,7 +48,7 @@ export function AutopilotReport() {
 
   if (isLoading) {
     return (
-      <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5 animate-pulse" data-testid="loading-autopilot-report">
+      <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5 animate-pulse" data-testid="loading-autopilot-report">
         <div className="h-5 bg-stone-700 rounded w-1/3 mb-4" />
         <div className="h-20 bg-stone-700/50 rounded" />
       </div>
@@ -59,30 +59,30 @@ export function AutopilotReport() {
 
   return (
     <div className="space-y-4" data-testid="panel-partner-autopilot">
-      <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5">
-        <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+      <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5">
+        <h3 className="text-sm font-bold text-[var(--portal-text)] mb-4 flex items-center gap-2">
           <Zap size={16} className="text-[var(--portal-accent)]" />
           Ukentlig Autopilot
         </h3>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
           <div className="bg-[var(--portal-card-deep)] rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-white">{data.totalAssetsGenerated}</div>
-            <div className="text-[10px] text-stone-400 mt-0.5">Generert totalt</div>
+            <div className="text-2xl font-bold text-[var(--portal-text)]">{data.totalAssetsGenerated}</div>
+            <div className="text-[10px] text-[var(--portal-text-muted)] mt-0.5">Generert totalt</div>
           </div>
           <div className="bg-[var(--portal-card-deep)] rounded-lg p-3 text-center">
             <div className="text-2xl font-bold text-green-400">{data.approvedAssets}</div>
-            <div className="text-[10px] text-stone-400 mt-0.5">Godkjent</div>
+            <div className="text-[10px] text-[var(--portal-text-muted)] mt-0.5">Godkjent</div>
           </div>
           <div className="bg-[var(--portal-card-deep)] rounded-lg p-3 text-center">
             <div className="text-2xl font-bold text-amber-400">{data.pendingAssets}</div>
-            <div className="text-[10px] text-stone-400 mt-0.5">Venter</div>
+            <div className="text-[10px] text-[var(--portal-text-muted)] mt-0.5">Venter</div>
           </div>
           <div className="bg-[var(--portal-card-deep)] rounded-lg p-3 text-center">
             <div className="text-2xl font-bold text-[var(--portal-accent)]">
               {data.weeklyStats?.qualityGatePassRate != null ? `${data.weeklyStats.qualityGatePassRate}%` : "—"}
             </div>
-            <div className="text-[10px] text-stone-400 mt-0.5">Quality Gate</div>
+            <div className="text-[10px] text-[var(--portal-text-muted)] mt-0.5">Quality Gate</div>
           </div>
         </div>
 
@@ -95,10 +95,10 @@ export function AutopilotReport() {
               { label: "Sider", value: data.weeklyStats.landingPagesGenerated, icon: Globe },
             ].map((stat) => (
               <div key={stat.label} className="flex items-center gap-2 bg-stone-800/50 rounded-lg px-3 py-2">
-                <stat.icon size={14} className="text-stone-500" />
+                <stat.icon size={14} className="text-[var(--portal-text-muted)]" />
                 <div>
-                  <div className="text-sm font-bold text-white">{stat.value}</div>
-                  <div className="text-[9px] text-stone-500">{stat.label}</div>
+                  <div className="text-sm font-bold text-[var(--portal-text)]">{stat.value}</div>
+                  <div className="text-[9px] text-[var(--portal-text-muted)]">{stat.label}</div>
                 </div>
               </div>
             ))}
@@ -106,7 +106,7 @@ export function AutopilotReport() {
         )}
 
         {data.lastRunDate && (
-          <div className="text-[10px] text-stone-500 flex items-center gap-1">
+          <div className="text-[10px] text-[var(--portal-text-muted)] flex items-center gap-1">
             <Clock size={10} />
             Siste kjøring: {new Date(data.lastRunDate).toLocaleDateString("nb-NO", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
           </div>
@@ -114,8 +114,8 @@ export function AutopilotReport() {
       </div>
 
       {data.topRecommendations.length > 0 && (
-        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5">
-          <h3 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
+        <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5">
+          <h3 className="text-sm font-bold text-[var(--portal-text)] mb-3 flex items-center gap-2">
             <Target size={16} className="text-[var(--portal-accent)]" />
             Targeting-anbefalinger
           </h3>
@@ -125,17 +125,17 @@ export function AutopilotReport() {
               return (
                 <div key={i} className="flex items-center gap-3 bg-[var(--portal-card-deep)] rounded-lg p-3" data-testid={`card-recommendation-${i}`}>
                   <div className="w-8 h-8 bg-stone-800 rounded-lg flex items-center justify-center flex-shrink-0">
-                    <Icon size={14} className="text-stone-400" />
+                    <Icon size={14} className="text-[var(--portal-text-muted)]" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-medium text-white truncate">{rec.title}</div>
-                    <div className="text-[10px] text-stone-500">{rec.targetSegment}</div>
+                    <div className="text-xs font-medium text-[var(--portal-text)] truncate">{rec.title}</div>
+                    <div className="text-[10px] text-[var(--portal-text-muted)]">{rec.targetSegment}</div>
                   </div>
                   <div className="text-right flex-shrink-0">
                     <div className={`text-xs font-bold ${rec.qualityScore >= 70 ? "text-green-400" : rec.qualityScore >= 50 ? "text-amber-400" : "text-red-400"}`}>
                       {rec.qualityScore}
                     </div>
-                    <div className="text-[9px] text-stone-500">ROAS {rec.expectedRoas}x</div>
+                    <div className="text-[9px] text-[var(--portal-text-muted)]">ROAS {rec.expectedRoas}x</div>
                   </div>
                 </div>
               );

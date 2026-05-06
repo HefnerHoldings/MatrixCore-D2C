@@ -142,6 +142,11 @@ export type ArticleListResponse = z.infer<typeof articleListResponse>;
 // Task #710 — `portalBg`/`portalCard`/`portalCardDeep` lar tenant
 // overstyre portalens shell-farger (lys/mørk/egendefinert). Alle tre er
 // nullable; portalen faller tilbake til default-mørk hvis de mangler.
+//
+// Task #1032 — `portalText`/`portalTextMuted`/`portalBorder` følger
+// samme mønster slik at lys-shell ikke ender med default-hvit tekst på
+// lys bakgrunn. Alle nullable; portalen faller tilbake til default-mørk
+// kontrastsett (#FFFFFF / #A8A29E / #292524) når de mangler.
 export const theme = z.object({
   frontId: uuid,
   frontSlug: slug,
@@ -156,6 +161,9 @@ export const theme = z.object({
   portalBg: z.string().nullable().default(null),
   portalCard: z.string().nullable().default(null),
   portalCardDeep: z.string().nullable().default(null),
+  portalText: z.string().nullable().default(null),
+  portalTextMuted: z.string().nullable().default(null),
+  portalBorder: z.string().nullable().default(null),
   brandingExtra: z.record(z.unknown()).default({}),
 });
 export type Theme = z.infer<typeof theme>;

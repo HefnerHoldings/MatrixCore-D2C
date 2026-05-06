@@ -33,12 +33,12 @@ function KpiCard({ label, value, icon, accent }: {
   label: string; value: string; icon: React.ReactNode; accent?: boolean;
 }) {
   return (
-    <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4" data-testid={`kpi-${label.toLowerCase().replace(/\s+/g, "-")}`}>
-      <div className="flex items-center gap-2 text-stone-400 mb-2">
+    <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-4" data-testid={`kpi-${label.toLowerCase().replace(/\s+/g, "-")}`}>
+      <div className="flex items-center gap-2 text-[var(--portal-text-muted)] mb-2">
         {icon}
         <span className="text-xs font-medium">{label}</span>
       </div>
-      <p className={`text-xl font-bold ${accent ? "text-[var(--portal-accent)]" : "text-white"}`}>{value}</p>
+      <p className={`text-xl font-bold ${accent ? "text-[var(--portal-accent)]" : "text-[var(--portal-text)]"}`}>{value}</p>
     </div>
   );
 }
@@ -92,16 +92,16 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
     <div className="space-y-6 max-w-6xl" data-testid="section-oversikt">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-lg font-bold text-white" data-testid="text-oversikt-title">Ytelse siste {periodLabels[period]}</h2>
-          <p className="text-xs text-stone-500 mt-0.5">Oppdateres hvert 5. min</p>
+          <h2 className="text-lg font-bold text-[var(--portal-text)]" data-testid="text-oversikt-title">Ytelse siste {periodLabels[period]}</h2>
+          <p className="text-xs text-[var(--portal-text-muted)] mt-0.5">Oppdateres hvert 5. min</p>
         </div>
-        <div className="flex gap-1 bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-1">
+        <div className="flex gap-1 bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-1">
           {(["7", "30", "90"] as Period[]).map(p => (
             <button
               key={p}
               onClick={() => setPeriod(p)}
               className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                period === p ? "bg-[var(--portal-accent)] text-black" : "text-stone-400 hover:text-white"
+                period === p ? "bg-[var(--portal-accent)] text-black" : "text-[var(--portal-text-muted)] hover:text-[var(--portal-text)]"
               }`}
               data-testid={`button-period-${p}`}
             >
@@ -114,7 +114,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
       {isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 animate-pulse">
+            <div key={i} className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-4 animate-pulse">
               <div className="h-3 bg-stone-700 rounded w-20 mb-3" />
               <div className="h-6 bg-stone-700 rounded w-16" />
             </div>
@@ -135,15 +135,15 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {trends && trends.length > 0 && (
-          <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="trend-chart">
-            <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+          <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5" data-testid="trend-chart">
+            <h3 className="text-sm font-bold text-[var(--portal-text)] mb-4 flex items-center gap-2">
               <TrendingUp size={16} className="text-[var(--portal-accent)]" />
               Daglig trend
             </h3>
             <div className="space-y-3">
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] text-stone-400">Besok</span>
+                  <span className="text-[10px] text-[var(--portal-text-muted)]">Besok</span>
                   <span className="text-[10px] text-[var(--portal-accent)]">{fmt(trends.reduce((s, d) => s + d.sessions, 0))} totalt</span>
                 </div>
                 <div className="flex items-end gap-0.5 h-16">
@@ -163,7 +163,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] text-stone-400">Konverteringer</span>
+                  <span className="text-[10px] text-[var(--portal-text-muted)]">Konverteringer</span>
                   <span className="text-[10px] text-emerald-400">{fmt(trends.reduce((s, d) => s + d.conversions, 0))} totalt</span>
                 </div>
                 <div className="flex items-end gap-0.5 h-12">
@@ -182,16 +182,16 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
                 </div>
               </div>
               <div className="flex justify-between">
-                <span className="text-[9px] text-stone-500">{trends[0]?.date}</span>
-                <span className="text-[9px] text-stone-500">{trends[trends.length - 1]?.date}</span>
+                <span className="text-[9px] text-[var(--portal-text-muted)]">{trends[0]?.date}</span>
+                <span className="text-[9px] text-[var(--portal-text-muted)]">{trends[trends.length - 1]?.date}</span>
               </div>
             </div>
           </div>
         )}
 
         {funnel && (
-          <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="funnel-viz">
-            <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+          <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5" data-testid="funnel-viz">
+            <h3 className="text-sm font-bold text-[var(--portal-text)] mb-4 flex items-center gap-2">
               <Layers size={16} className="text-[var(--portal-accent)]" />
               Konverteringstrakt
             </h3>
@@ -209,10 +209,10 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
                 return (
                   <div key={step.label}>
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs text-stone-300">{step.label}</span>
+                      <span className="text-xs text-[var(--portal-text)]">{step.label}</span>
                       <div className="flex items-center gap-2">
                         {dropoff !== null && dropoff > 0 && <span className="text-[10px] text-red-400">-{dropoff}%</span>}
-                        <span className="text-xs font-bold text-white">{fmt(step.value)}</span>
+                        <span className="text-xs font-bold text-[var(--portal-text)]">{fmt(step.value)}</span>
                       </div>
                     </div>
                     <div className="h-6 bg-stone-800 rounded overflow-hidden">
@@ -220,7 +220,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
                     </div>
                     {i < arr.length - 1 && (
                       <div className="flex justify-center py-1">
-                        <ArrowRight size={12} className="text-stone-600 rotate-90" />
+                        <ArrowRight size={12} className="text-[var(--portal-text-muted)] rotate-90" />
                       </div>
                     )}
                   </div>
@@ -232,33 +232,33 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
       </div>
 
       {campaignsData && campaignsData.length > 0 && (
-        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="top-campaigns-table">
-          <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+        <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5" data-testid="top-campaigns-table">
+          <h3 className="text-sm font-bold text-[var(--portal-text)] mb-4 flex items-center gap-2">
             <Megaphone size={16} className="text-[var(--portal-accent)]" />
             Topp kampanjer
           </h3>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-stone-700">
-                  <th className="text-left text-[10px] font-medium text-stone-400 py-2 pr-3">Kampanje</th>
-                  <th className="text-left text-[10px] font-medium text-stone-400 py-2 pr-3">Status</th>
-                  <th className="text-right text-[10px] font-medium text-stone-400 py-2 pr-3">Konv.</th>
-                  <th className="text-right text-[10px] font-medium text-stone-400 py-2">Inntekt</th>
+                <tr className="border-b border-[var(--portal-border)]">
+                  <th className="text-left text-[10px] font-medium text-[var(--portal-text-muted)] py-2 pr-3">Kampanje</th>
+                  <th className="text-left text-[10px] font-medium text-[var(--portal-text-muted)] py-2 pr-3">Status</th>
+                  <th className="text-right text-[10px] font-medium text-[var(--portal-text-muted)] py-2 pr-3">Konv.</th>
+                  <th className="text-right text-[10px] font-medium text-[var(--portal-text-muted)] py-2">Inntekt</th>
                 </tr>
               </thead>
               <tbody>
                 {[...campaignsData].sort((a, b) => (b.totalRevenue || 0) - (a.totalRevenue || 0)).map((c) => (
-                  <tr key={c.id} className="border-b border-stone-800" data-testid={`campaign-row-${c.id}`}>
-                    <td className="py-2 pr-3 text-stone-300">{c.name}</td>
+                  <tr key={c.id} className="border-b border-[var(--portal-border)]" data-testid={`campaign-row-${c.id}`}>
+                    <td className="py-2 pr-3 text-[var(--portal-text)]">{c.name}</td>
                     <td className="py-2 pr-3">
                       <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
                         c.status === "active" ? "bg-emerald-500/10 text-emerald-400" :
                         c.status === "paused" ? "bg-amber-500/10 text-amber-400" :
-                        "bg-stone-700/50 text-stone-400"
+                        "bg-stone-700/50 text-[var(--portal-text-muted)]"
                       }`}>{c.status}</span>
                     </td>
-                    <td className="py-2 pr-3 text-right text-white">{fmt(c.totalConversions || 0)}</td>
+                    <td className="py-2 pr-3 text-right text-[var(--portal-text)]">{fmt(c.totalConversions || 0)}</td>
                     <td className="py-2 text-right text-[var(--portal-accent)] font-medium">{formatKr(c.totalRevenue || 0)}</td>
                   </tr>
                 ))}

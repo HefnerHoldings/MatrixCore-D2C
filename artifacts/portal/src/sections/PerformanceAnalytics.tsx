@@ -70,31 +70,31 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
   return (
     <div className="space-y-8" data-testid="partner-performance-analytics">
       <div>
-        <h2 className="text-lg font-bold text-white" data-testid="text-section-title">Ytelsesanalyse</h2>
-        <p className="text-xs text-stone-500 mt-0.5">Se hvem som responderer best på annonsene dine</p>
+        <h2 className="text-lg font-bold text-[var(--portal-text)]" data-testid="text-section-title">Ytelsesanalyse</h2>
+        <p className="text-xs text-[var(--portal-text-muted)] mt-0.5">Se hvem som responderer best på annonsene dine</p>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg p-3" data-testid="metric-total-spend">
-          <div className="flex items-center gap-1.5 text-stone-500 text-[10px] mb-1">
+        <div className="bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded-lg p-3" data-testid="metric-total-spend">
+          <div className="flex items-center gap-1.5 text-[var(--portal-text-muted)] text-[10px] mb-1">
             <TrendingDown size={12} />Totalt forbruk
           </div>
-          <div className="text-white font-bold">{Math.round(totalSpend).toLocaleString("nb-NO")} kr</div>
+          <div className="text-[var(--portal-text)] font-bold">{Math.round(totalSpend).toLocaleString("nb-NO")} kr</div>
         </div>
-        <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg p-3" data-testid="metric-total-revenue">
-          <div className="flex items-center gap-1.5 text-stone-500 text-[10px] mb-1">
+        <div className="bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded-lg p-3" data-testid="metric-total-revenue">
+          <div className="flex items-center gap-1.5 text-[var(--portal-text-muted)] text-[10px] mb-1">
             <TrendingUp size={12} />Inntekt
           </div>
-          <div className="text-white font-bold">{Math.round(totalRevenue).toLocaleString("nb-NO")} kr</div>
+          <div className="text-[var(--portal-text)] font-bold">{Math.round(totalRevenue).toLocaleString("nb-NO")} kr</div>
         </div>
-        <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg p-3" data-testid="metric-conversions">
-          <div className="flex items-center gap-1.5 text-stone-500 text-[10px] mb-1">
+        <div className="bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded-lg p-3" data-testid="metric-conversions">
+          <div className="flex items-center gap-1.5 text-[var(--portal-text-muted)] text-[10px] mb-1">
             <Target size={12} />Konverteringer
           </div>
-          <div className="text-white font-bold">{totalConversions}</div>
+          <div className="text-[var(--portal-text)] font-bold">{totalConversions}</div>
         </div>
-        <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg p-3" data-testid="metric-roas">
-          <div className="flex items-center gap-1.5 text-stone-500 text-[10px] mb-1">
+        <div className="bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded-lg p-3" data-testid="metric-roas">
+          <div className="flex items-center gap-1.5 text-[var(--portal-text-muted)] text-[10px] mb-1">
             <BarChart3 size={12} />ROAS
           </div>
           <div className={`font-bold ${roasColor(parseFloat(overallRoas))}`}>{overallRoas}x</div>
@@ -103,8 +103,8 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
 
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Users size={14} className="text-stone-400" />
+          <h3 className="text-sm font-semibold text-[var(--portal-text)] flex items-center gap-2">
+            <Users size={14} className="text-[var(--portal-text-muted)]" />
             Demografisk breakdown
           </h3>
           <div className="flex items-center gap-1.5">
@@ -115,7 +115,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
                 className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
                   dimension === d.id
                     ? "bg-[var(--portal-accent)]/20 text-[var(--portal-accent)]"
-                    : "bg-stone-800 text-stone-500 hover:text-white"
+                    : "bg-stone-800 text-[var(--portal-text-muted)] hover:text-[var(--portal-text)]"
                 }`}
                 data-testid={`dimension-${d.id}`}
               >
@@ -128,39 +128,39 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
         {demographics.isError ? (
           <div className="text-center py-12" data-testid="error-demographics">
             <AlertTriangle size={28} className="mx-auto text-red-400 mb-2" />
-            <p className="text-stone-400 text-xs mb-3">Kunne ikke laste demografi-data</p>
-            <button onClick={() => demographics.refetch()} className="px-3 py-1.5 bg-stone-800 text-stone-300 rounded text-xs hover:bg-stone-700">Prøv igjen</button>
+            <p className="text-[var(--portal-text-muted)] text-xs mb-3">Kunne ikke laste demografi-data</p>
+            <button onClick={() => demographics.refetch()} className="px-3 py-1.5 bg-stone-800 text-[var(--portal-text)] rounded text-xs hover:bg-stone-700">Prøv igjen</button>
           </div>
         ) : demographics.isLoading ? (
-          <div className="flex items-center justify-center py-16 text-stone-500">
+          <div className="flex items-center justify-center py-16 text-[var(--portal-text-muted)]">
             <Loader2 className="animate-spin mr-2" size={16} />Laster data...
           </div>
         ) : !demoData.length ? (
-          <div className="text-center py-16 text-stone-500">
+          <div className="text-center py-16 text-[var(--portal-text-muted)]">
             <Users size={28} className="mx-auto mb-2 opacity-40" />
             <p className="text-xs">Ingen demografiske data tilgjengelig</p>
           </div>
         ) : (
-          <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg overflow-hidden">
+          <div className="bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded-lg overflow-hidden">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-stone-800">
-                  <th className="text-left px-3 py-2.5 text-stone-400 font-medium">{DIMENSIONS.find(d => d.id === dimension)?.label}</th>
-                  <th className="text-right px-3 py-2.5 text-stone-400 font-medium">Visninger</th>
-                  <th className="text-right px-3 py-2.5 text-stone-400 font-medium">Klikk</th>
-                  <th className="text-right px-3 py-2.5 text-stone-400 font-medium">CTR</th>
-                  <th className="text-right px-3 py-2.5 text-stone-400 font-medium">Konv.</th>
-                  <th className="text-right px-3 py-2.5 text-stone-400 font-medium">ROAS</th>
+                <tr className="border-b border-[var(--portal-border)]">
+                  <th className="text-left px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">{DIMENSIONS.find(d => d.id === dimension)?.label}</th>
+                  <th className="text-right px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">Visninger</th>
+                  <th className="text-right px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">Klikk</th>
+                  <th className="text-right px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">CTR</th>
+                  <th className="text-right px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">Konv.</th>
+                  <th className="text-right px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">ROAS</th>
                 </tr>
               </thead>
               <tbody>
                 {demoData.map((row: any, i: number) => (
-                  <tr key={i} className="border-b border-stone-800/50 hover:bg-stone-800/20">
-                    <td className="px-3 py-2 text-white font-medium">{row.value}</td>
-                    <td className="px-3 py-2 text-right text-stone-300">{row.impressions.toLocaleString("nb-NO")}</td>
-                    <td className="px-3 py-2 text-right text-stone-300">{row.clicks.toLocaleString("nb-NO")}</td>
-                    <td className="px-3 py-2 text-right text-stone-300">{row.ctr}%</td>
-                    <td className="px-3 py-2 text-right text-stone-300">{row.conversions}</td>
+                  <tr key={i} className="border-b border-[var(--portal-border)]/50 hover:bg-stone-800/20">
+                    <td className="px-3 py-2 text-[var(--portal-text)] font-medium">{row.value}</td>
+                    <td className="px-3 py-2 text-right text-[var(--portal-text)]">{row.impressions.toLocaleString("nb-NO")}</td>
+                    <td className="px-3 py-2 text-right text-[var(--portal-text)]">{row.clicks.toLocaleString("nb-NO")}</td>
+                    <td className="px-3 py-2 text-right text-[var(--portal-text)]">{row.ctr}%</td>
+                    <td className="px-3 py-2 text-right text-[var(--portal-text)]">{row.conversions}</td>
                     <td className="px-3 py-2 text-right">
                       <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${roasBg(row.roas)} ${roasColor(row.roas)}`}>
                         {row.roas}x
@@ -175,43 +175,43 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
       </div>
 
       <div>
-        <h3 className="text-sm font-semibold text-white flex items-center gap-2 mb-3">
-          <ExternalLink size={14} className="text-stone-400" />
+        <h3 className="text-sm font-semibold text-[var(--portal-text)] flex items-center gap-2 mb-3">
+          <ExternalLink size={14} className="text-[var(--portal-text-muted)]" />
           Landingssider
         </h3>
         {landingPages.isError ? (
           <div className="text-center py-12" data-testid="error-landing-pages">
             <AlertTriangle size={28} className="mx-auto text-red-400 mb-2" />
-            <p className="text-stone-400 text-xs mb-3">Kunne ikke laste landingsside-data</p>
-            <button onClick={() => landingPages.refetch()} className="px-3 py-1.5 bg-stone-800 text-stone-300 rounded text-xs hover:bg-stone-700">Prøv igjen</button>
+            <p className="text-[var(--portal-text-muted)] text-xs mb-3">Kunne ikke laste landingsside-data</p>
+            <button onClick={() => landingPages.refetch()} className="px-3 py-1.5 bg-stone-800 text-[var(--portal-text)] rounded text-xs hover:bg-stone-700">Prøv igjen</button>
           </div>
         ) : landingPages.isLoading ? (
-          <div className="flex items-center justify-center py-12 text-stone-500">
+          <div className="flex items-center justify-center py-12 text-[var(--portal-text-muted)]">
             <Loader2 className="animate-spin mr-2" size={16} />Laster...
           </div>
         ) : !landingPages.data?.length ? (
-          <div className="text-center py-12 text-stone-500">
+          <div className="text-center py-12 text-[var(--portal-text-muted)]">
             <ExternalLink size={24} className="mx-auto mb-2 opacity-40" />
             <p className="text-xs">Ingen landingssidedata ennå</p>
           </div>
         ) : (
-          <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg overflow-hidden">
+          <div className="bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded-lg overflow-hidden">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-stone-800">
-                  <th className="text-left px-3 py-2.5 text-stone-400 font-medium">URL</th>
-                  <th className="text-right px-3 py-2.5 text-stone-400 font-medium">Klikk</th>
-                  <th className="text-right px-3 py-2.5 text-stone-400 font-medium">Konv.</th>
-                  <th className="text-right px-3 py-2.5 text-stone-400 font-medium">Konv.rate</th>
+                <tr className="border-b border-[var(--portal-border)]">
+                  <th className="text-left px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">URL</th>
+                  <th className="text-right px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">Klikk</th>
+                  <th className="text-right px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">Konv.</th>
+                  <th className="text-right px-3 py-2.5 text-[var(--portal-text-muted)] font-medium">Konv.rate</th>
                 </tr>
               </thead>
               <tbody>
                 {landingPages.data.map((lp: any, i: number) => (
-                  <tr key={i} className="border-b border-stone-800/50">
-                    <td className="px-3 py-2 text-white truncate max-w-[200px]">{lp.label || lp.url}</td>
-                    <td className="px-3 py-2 text-right text-stone-300">{lp.clicks}</td>
-                    <td className="px-3 py-2 text-right text-stone-300">{lp.conversions}</td>
-                    <td className={`px-3 py-2 text-right ${lp.conversionRate > 3 ? "text-emerald-400" : "text-stone-400"}`}>
+                  <tr key={i} className="border-b border-[var(--portal-border)]/50">
+                    <td className="px-3 py-2 text-[var(--portal-text)] truncate max-w-[200px]">{lp.label || lp.url}</td>
+                    <td className="px-3 py-2 text-right text-[var(--portal-text)]">{lp.clicks}</td>
+                    <td className="px-3 py-2 text-right text-[var(--portal-text)]">{lp.conversions}</td>
+                    <td className={`px-3 py-2 text-right ${lp.conversionRate > 3 ? "text-emerald-400" : "text-[var(--portal-text-muted)]"}`}>
                       {lp.conversionRate}%
                     </td>
                   </tr>
@@ -224,36 +224,36 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
 
       {(reports.data?.length || 0) > 0 && (
         <div>
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2 mb-3">
-            <FileText size={14} className="text-stone-400" />
+          <h3 className="text-sm font-semibold text-[var(--portal-text)] flex items-center gap-2 mb-3">
+            <FileText size={14} className="text-[var(--portal-text-muted)]" />
             AI-rapporter
           </h3>
           <div className="space-y-2">
             {reports.data.map((report: any) => (
-              <div key={report.id} className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg overflow-hidden" data-testid={`report-${report.id}`}>
+              <div key={report.id} className="bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded-lg overflow-hidden" data-testid={`report-${report.id}`}>
                 <button
                   onClick={() => setExpandedReport(expandedReport === report.id ? null : report.id)}
                   className="w-full flex items-center justify-between p-3 text-left hover:bg-stone-800/20 transition-colors"
                 >
                   <div>
-                    <span className="text-white text-xs font-medium">
+                    <span className="text-[var(--portal-text)] text-xs font-medium">
                       {report.reportType === "weekly" ? "Ukentlig rapport" : report.reportType}
                     </span>
-                    <span className="text-stone-500 text-[10px] ml-2">
+                    <span className="text-[var(--portal-text-muted)] text-[10px] ml-2">
                       {new Date(report.createdAt).toLocaleDateString("nb-NO")}
                     </span>
                   </div>
-                  <ChevronDown size={14} className={`text-stone-400 transition-transform ${expandedReport === report.id ? "rotate-180" : ""}`} />
+                  <ChevronDown size={14} className={`text-[var(--portal-text-muted)] transition-transform ${expandedReport === report.id ? "rotate-180" : ""}`} />
                 </button>
                 {expandedReport === report.id && (
-                  <div className="border-t border-stone-800 p-3 space-y-3">
-                    <p className="text-stone-300 text-xs">{report.summary}</p>
+                  <div className="border-t border-[var(--portal-border)] p-3 space-y-3">
+                    <p className="text-[var(--portal-text)] text-xs">{report.summary}</p>
                     {report.aiGeneratedContent && (
                       <div className="bg-stone-900/50 rounded p-3">
                         <div className="flex items-center gap-1.5 text-[var(--portal-accent)] text-[10px] font-medium mb-1.5">
                           <Sparkles size={10} />AI-analyse
                         </div>
-                        <div className="text-stone-300 text-xs whitespace-pre-wrap leading-relaxed">{report.aiGeneratedContent}</div>
+                        <div className="text-[var(--portal-text)] text-xs whitespace-pre-wrap leading-relaxed">{report.aiGeneratedContent}</div>
                       </div>
                     )}
                     {report.recommendations?.length > 0 && (
@@ -261,7 +261,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
                         {report.recommendations.map((r: string, i: number) => (
                           <li key={i} className="flex items-start gap-1.5 text-xs">
                             <ArrowRight size={10} className="text-[var(--portal-accent)] mt-0.5 shrink-0" />
-                            <span className="text-stone-300">{r}</span>
+                            <span className="text-[var(--portal-text)]">{r}</span>
                           </li>
                         ))}
                       </ul>

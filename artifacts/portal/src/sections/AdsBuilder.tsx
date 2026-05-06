@@ -148,43 +148,43 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
   return (
     <div className="max-w-3xl" data-testid="section-ads-builder">
       <div className="mb-6">
-        <h2 className="text-lg font-bold text-white">Ads Builder</h2>
-        <p className="text-xs text-stone-500 mt-0.5">Opprett nye annonse-varianter</p>
+        <h2 className="text-lg font-bold text-[var(--portal-text)]">Ads Builder</h2>
+        <p className="text-xs text-[var(--portal-text-muted)] mt-0.5">Opprett nye annonse-varianter</p>
       </div>
 
       <div className="flex items-center gap-2 mb-6">
         {steps.map((s, i) => (
           <div key={s.id} className="flex items-center gap-2">
             <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
-              i < currentIdx ? "bg-emerald-500 text-white" :
+              i < currentIdx ? "bg-emerald-500 text-[var(--portal-text)]" :
               i === currentIdx ? "bg-[var(--portal-accent)] text-black" :
-              "bg-stone-700 text-stone-400"
+              "bg-stone-700 text-[var(--portal-text-muted)]"
             }`}>
               {i < currentIdx ? <Check size={14} /> : i + 1}
             </div>
-            <span className={`text-xs hidden sm:inline ${i === currentIdx ? "text-white font-medium" : "text-stone-500"}`}>{s.label}</span>
-            {i < steps.length - 1 && <ChevronRight size={14} className="text-stone-600" />}
+            <span className={`text-xs hidden sm:inline ${i === currentIdx ? "text-[var(--portal-text)] font-medium" : "text-[var(--portal-text-muted)]"}`}>{s.label}</span>
+            {i < steps.length - 1 && <ChevronRight size={14} className="text-[var(--portal-text-muted)]" />}
           </div>
         ))}
       </div>
 
       {step === "campaign" && (
         <div className="space-y-3" data-testid="step-select-campaign">
-          <h3 className="text-sm font-bold text-white mb-2">Velg kampanje med skrivetilgang</h3>
+          <h3 className="text-sm font-bold text-[var(--portal-text)] mb-2">Velg kampanje med skrivetilgang</h3>
           {writeCampaigns.length === 0 ? (
-            <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-6 text-center">
-              <p className="text-stone-400 text-sm">Du har ingen kampanjer med skrivetilgang</p>
+            <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-6 text-center">
+              <p className="text-[var(--portal-text-muted)] text-sm">Du har ingen kampanjer med skrivetilgang</p>
             </div>
           ) : writeCampaigns.map(c => (
             <button
               key={c.id}
               onClick={() => { setSelectedCampaign(c); setStep("adset"); }}
-              className="w-full bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 text-left hover:border-[var(--portal-accent)]/30 transition-colors group"
+              className="w-full bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-4 text-left hover:border-[var(--portal-accent)]/30 transition-colors group"
               data-testid={`select-campaign-${c.id}`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-white">{c.name}</span>
-                <ChevronRight size={16} className="text-stone-600 group-hover:text-[var(--portal-accent)]" />
+                <span className="text-sm font-medium text-[var(--portal-text)]">{c.name}</span>
+                <ChevronRight size={16} className="text-[var(--portal-text-muted)] group-hover:text-[var(--portal-accent)]" />
               </div>
             </button>
           ))}
@@ -193,34 +193,34 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
 
       {step === "adset" && (
         <div className="space-y-3" data-testid="step-select-adset">
-          <h3 className="text-sm font-bold text-white mb-2">Velg adset i {selectedCampaign?.name}</h3>
+          <h3 className="text-sm font-bold text-[var(--portal-text)] mb-2">Velg adset i {selectedCampaign?.name}</h3>
           {(campaignDetail?.adSets || []).length === 0 ? (
-            <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-6 text-center">
-              <p className="text-stone-400 text-sm">Ingen adsets i denne kampanjen</p>
+            <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-6 text-center">
+              <p className="text-[var(--portal-text-muted)] text-sm">Ingen adsets i denne kampanjen</p>
             </div>
           ) : (campaignDetail?.adSets || []).map(s => (
             <button
               key={s.id}
               onClick={() => { setSelectedAdSet(s); setStep("create"); }}
-              className="w-full bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 text-left hover:border-[var(--portal-accent)]/30 transition-colors group"
+              className="w-full bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-4 text-left hover:border-[var(--portal-accent)]/30 transition-colors group"
               data-testid={`select-adset-${s.id}`}
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-white">{s.name}</span>
-                  <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-stone-400 uppercase">{s.format}</span>
+                  <span className="text-sm font-medium text-[var(--portal-text)]">{s.name}</span>
+                  <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-[var(--portal-text-muted)] uppercase">{s.format}</span>
                 </div>
-                <ChevronRight size={16} className="text-stone-600 group-hover:text-[var(--portal-accent)]" />
+                <ChevronRight size={16} className="text-[var(--portal-text-muted)] group-hover:text-[var(--portal-accent)]" />
               </div>
               {s.bannerSizes && s.bannerSizes.length > 0 && (
-                <p className="text-[10px] text-stone-500 mt-1">Storrelser: {s.bannerSizes.join(", ")}</p>
+                <p className="text-[10px] text-[var(--portal-text-muted)] mt-1">Storrelser: {s.bannerSizes.join(", ")}</p>
               )}
               {s.placementTypes && s.placementTypes.length > 0 && (
-                <p className="text-[10px] text-stone-500 mt-1">Plasseringer: {s.placementTypes.join(", ")}</p>
+                <p className="text-[10px] text-[var(--portal-text-muted)] mt-1">Plasseringer: {s.placementTypes.join(", ")}</p>
               )}
             </button>
           ))}
-          <button onClick={() => setStep("campaign")} className="text-xs text-stone-400 hover:text-[var(--portal-accent)] transition-colors" data-testid="button-back-step">
+          <button onClick={() => setStep("campaign")} className="text-xs text-[var(--portal-text-muted)] hover:text-[var(--portal-accent)] transition-colors" data-testid="button-back-step">
             Tilbake
           </button>
         </div>
@@ -228,8 +228,8 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
 
       {step === "create" && (
         <div className="space-y-4" data-testid="step-create-variant">
-          <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5 space-y-4">
-            <div className="flex items-center gap-2 text-xs text-stone-400 mb-2">
+          <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5 space-y-4">
+            <div className="flex items-center gap-2 text-xs text-[var(--portal-text-muted)] mb-2">
               <span>{selectedCampaign?.name}</span>
               <ChevronRight size={12} />
               <span>{selectedAdSet?.name}</span>
@@ -239,57 +239,57 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
             {format === "native" && (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-stone-400 mb-1.5 flex items-center gap-1">
+                  <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5 flex items-center gap-1">
                     <Type size={12} /> Overskrift
                   </label>
                   <input
                     value={headline}
                     onChange={e => setHeadline(e.target.value)}
-                    className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)]"
+                    className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)]"
                     placeholder="Skriv overskrift..."
                     data-testid="input-headline"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-400 mb-1.5">Primaertekst</label>
+                  <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5">Primaertekst</label>
                   <textarea
                     value={primaryText}
                     onChange={e => setPrimaryText(e.target.value)}
-                    className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)] min-h-[80px]"
+                    className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)] min-h-[80px]"
                     placeholder="Skriv primaertekst..."
                     data-testid="input-primary-text"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-400 mb-1.5">Beskrivelse</label>
+                  <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5">Beskrivelse</label>
                   <input
                     value={description}
                     onChange={e => setDescription(e.target.value)}
-                    className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)]"
+                    className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)]"
                     placeholder="Kort beskrivelse..."
                     data-testid="input-description"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-400 mb-1.5 flex items-center gap-1">
+                  <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5 flex items-center gap-1">
                     <Image size={12} /> Bilde-URL
                   </label>
                   <input
                     value={imageUrl}
                     onChange={e => setImageUrl(e.target.value)}
-                    className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)]"
+                    className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)]"
                     placeholder="https://..."
                     data-testid="input-image-url"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-400 mb-1.5 flex items-center gap-1">
+                  <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5 flex items-center gap-1">
                     <Globe size={12} /> CTA
                   </label>
                   <select
                     value={callToAction}
                     onChange={e => setCta(e.target.value)}
-                    className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)]"
+                    className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)]"
                     data-testid="select-cta"
                   >
                     <option value="SHOP_NOW">Kjop na</option>
@@ -304,24 +304,24 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
             {format === "display" && (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-stone-400 mb-1.5 flex items-center gap-1">
+                  <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5 flex items-center gap-1">
                     <Image size={12} /> Banner-bilde URL
                   </label>
                   <input
                     value={imageUrl}
                     onChange={e => setImageUrl(e.target.value)}
-                    className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)]"
+                    className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)]"
                     placeholder="https://..."
                     data-testid="input-banner-url"
                   />
                 </div>
                 {selectedAdSet?.bannerSizes && selectedAdSet.bannerSizes.length > 0 && (
                   <div>
-                    <label className="block text-xs font-medium text-stone-400 mb-1.5">Bannerstorrelse</label>
+                    <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5">Bannerstorrelse</label>
                     <select
                       value={selectedBannerSize}
                       onChange={e => setSelectedBannerSize(e.target.value)}
-                      className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)]"
+                      className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)]"
                       data-testid="select-banner-size"
                     >
                       <option value="">Velg storrelse...</option>
@@ -337,22 +337,22 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
             {format === "content" && (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-stone-400 mb-1.5">Beskrivelse av innholdsplassering</label>
+                  <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5">Beskrivelse av innholdsplassering</label>
                   <textarea
                     value={description}
                     onChange={e => setDescription(e.target.value)}
-                    className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)] min-h-[80px]"
+                    className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)] min-h-[80px]"
                     placeholder="Beskrivelse av innholdsplassering..."
                     data-testid="input-content-description"
                   />
                 </div>
                 {selectedAdSet?.placementTypes && selectedAdSet.placementTypes.length > 0 && (
                   <div>
-                    <label className="block text-xs font-medium text-stone-400 mb-1.5">Plasseringstype</label>
+                    <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5">Plasseringstype</label>
                     <select
                       value={selectedPlacementType}
                       onChange={e => setSelectedPlacementType(e.target.value)}
-                      className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)]"
+                      className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)]"
                       data-testid="select-placement-type"
                     >
                       <option value="">Velg plassering...</option>
@@ -366,13 +366,13 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
             )}
 
             <div>
-              <label className="block text-xs font-medium text-stone-400 mb-1.5 flex items-center gap-1">
+              <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5 flex items-center gap-1">
                 <Globe size={12} /> Landingsside
               </label>
               <select
                 value={landingPageId}
                 onChange={e => setLandingPageId(e.target.value)}
-                className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)]"
+                className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)]"
                 data-testid="select-landing-page"
               >
                 <option value="">Standard landingsside</option>
@@ -383,12 +383,12 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
             </div>
 
             {(headline || primaryText || imageUrl) && (
-              <div className="border border-stone-700/50 rounded-lg p-4 bg-[var(--portal-card-deep)]">
-                <p className="text-[10px] text-stone-500 mb-2 flex items-center gap-1"><Wand2 size={10} /> Forhandsvisning</p>
+              <div className="border border-[var(--portal-border)] rounded-lg p-4 bg-[var(--portal-card-deep)]">
+                <p className="text-[10px] text-[var(--portal-text-muted)] mb-2 flex items-center gap-1"><Wand2 size={10} /> Forhandsvisning</p>
                 {imageUrl && <img src={imageUrl} alt="Preview" className="w-full h-32 object-cover rounded mb-2" />}
-                {headline && <p className="text-sm font-bold text-white">{headline}</p>}
-                {primaryText && <p className="text-xs text-stone-300 mt-1">{primaryText}</p>}
-                {description && <p className="text-[11px] text-stone-400 mt-1">{description}</p>}
+                {headline && <p className="text-sm font-bold text-[var(--portal-text)]">{headline}</p>}
+                {primaryText && <p className="text-xs text-[var(--portal-text)] mt-1">{primaryText}</p>}
+                {description && <p className="text-[11px] text-[var(--portal-text-muted)] mt-1">{description}</p>}
               </div>
             )}
           </div>
@@ -396,7 +396,7 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
           <div className="flex gap-3">
             <button
               onClick={() => setStep("adset")}
-              className="px-4 py-2 text-xs text-stone-400 hover:text-white transition-colors"
+              className="px-4 py-2 text-xs text-[var(--portal-text-muted)] hover:text-[var(--portal-text)] transition-colors"
               data-testid="button-back-create"
             >
               Tilbake
@@ -421,18 +421,18 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
         <div className="space-y-4" data-testid="step-done">
           <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-5 text-center">
             <Check size={32} className="mx-auto text-emerald-400 mb-2" />
-            <h3 className="text-sm font-bold text-white mb-1">Variant opprettet!</h3>
-            <p className="text-xs text-stone-400">Variant {createdVariant.variantLabel} er klar</p>
+            <h3 className="text-sm font-bold text-[var(--portal-text)] mb-1">Variant opprettet!</h3>
+            <p className="text-xs text-[var(--portal-text-muted)]">Variant {createdVariant.variantLabel} er klar</p>
           </div>
 
           {createdVariant.trackingUrl && (
-            <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4">
-              <p className="text-xs text-stone-400 mb-2 flex items-center gap-1"><ExternalLink size={12} /> Sporings-URL</p>
+            <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-4">
+              <p className="text-xs text-[var(--portal-text-muted)] mb-2 flex items-center gap-1"><ExternalLink size={12} /> Sporings-URL</p>
               <div className="bg-[var(--portal-card-deep)] rounded p-3 flex items-start gap-2">
-                <p className="text-xs text-stone-300 font-mono break-all flex-1">{createdVariant.trackingUrl}</p>
+                <p className="text-xs text-[var(--portal-text)] font-mono break-all flex-1">{createdVariant.trackingUrl}</p>
                 <button
                   onClick={() => navigator.clipboard.writeText(createdVariant.trackingUrl)}
-                  className="text-stone-400 hover:text-[var(--portal-accent)] transition-colors shrink-0"
+                  className="text-[var(--portal-text-muted)] hover:text-[var(--portal-accent)] transition-colors shrink-0"
                   data-testid="button-copy-tracking-url"
                 >
                   <Copy size={14} />
@@ -442,15 +442,15 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
           )}
 
           {createdVariant.trackingUrl && (
-            <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4">
-              <p className="text-xs text-stone-400 mb-2">Piksel HTML</p>
+            <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-4">
+              <p className="text-xs text-[var(--portal-text-muted)] mb-2">Piksel HTML</p>
               <div className="bg-[var(--portal-card-deep)] rounded p-3 flex items-start gap-2">
-                <code className="text-xs text-stone-300 font-mono break-all flex-1">
+                <code className="text-xs text-[var(--portal-text)] font-mono break-all flex-1">
                   {`<img src="${createdVariant.trackingUrl}&event=impression" width="1" height="1" style="display:none" />`}
                 </code>
                 <button
                   onClick={() => navigator.clipboard.writeText(`<img src="${createdVariant.trackingUrl}&event=impression" width="1" height="1" style="display:none" />`)}
-                  className="text-stone-400 hover:text-[var(--portal-accent)] transition-colors shrink-0"
+                  className="text-[var(--portal-text-muted)] hover:text-[var(--portal-accent)] transition-colors shrink-0"
                   data-testid="button-copy-pixel"
                 >
                   <Copy size={14} />

@@ -356,30 +356,44 @@ export type FrontProvisioningProgress = Partial<Record<FrontProvisioningStepId, 
 // pr. front via `brandingExtra` uten ny build. Alle tre er valgfrie —
 // hvis de ikke er satt bruker portalen sin default-mørke shell.
 //
+// Task #1032 — Utvider med tekst-/muted-/border-farger så lys-shell ikke
+// blir lavkontrast (lys bakgrunn med default-hvit tekst). Alle tre nye
+// felt er også valgfrie hex-strenger; portalen faller tilbake til
+// default-mørk når de ikke er satt.
+//
 // Vi typer dem som hex (#RRGGBB) — admin-UI gjør validering før save,
 // og portal-koden faller tilbake til default ved ugyldige verdier slik
 // at en feilkonfigurasjon aldri tar ned portalen.
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Forventer hex-farge på formen #RRGGBB");
 
 export const portalShellColorsSchema = z.object({
-  portalBg:       hexColor.optional(),
-  portalCard:     hexColor.optional(),
-  portalCardDeep: hexColor.optional(),
+  portalBg:        hexColor.optional(),
+  portalCard:      hexColor.optional(),
+  portalCardDeep:  hexColor.optional(),
+  portalText:      hexColor.optional(),
+  portalTextMuted: hexColor.optional(),
+  portalBorder:    hexColor.optional(),
 });
 export type PortalShellColors = z.infer<typeof portalShellColorsSchema>;
 
 // Default-mørk (det som har vært hardkodet i portalen).
 export const DEFAULT_PORTAL_SHELL_DARK: Required<PortalShellColors> = {
-  portalBg:       "#0C0C0C",
-  portalCard:     "#242424",
-  portalCardDeep: "#1A1A1A",
+  portalBg:        "#0C0C0C",
+  portalCard:      "#242424",
+  portalCardDeep:  "#1A1A1A",
+  portalText:      "#FFFFFF",
+  portalTextMuted: "#A8A29E",
+  portalBorder:    "#292524",
 };
 
 // Lys-preset som admin kan velge med ett klikk.
 export const DEFAULT_PORTAL_SHELL_LIGHT: Required<PortalShellColors> = {
-  portalBg:       "#F7F6F2",
-  portalCard:     "#FFFFFF",
-  portalCardDeep: "#EFEDE7",
+  portalBg:        "#F7F6F2",
+  portalCard:      "#FFFFFF",
+  portalCardDeep:  "#EFEDE7",
+  portalText:      "#1F2937",
+  portalTextMuted: "#64748B",
+  portalBorder:    "#E5E7EB",
 };
 
 // Hvit-merket admin-config (alle felt valgfri).

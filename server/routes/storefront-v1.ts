@@ -849,9 +849,14 @@ export function registerStorefrontV1Routes(app: Express): void {
       logoUrl: f.logoUrl ?? null,
       faviconUrl: (branding.faviconUrl as string | undefined) ?? null,
       fonts: (branding.fonts as { heading: string; body: string } | undefined) ?? null,
-      portalBg:       pickHex(branding.portalBg),
-      portalCard:     pickHex(branding.portalCard),
-      portalCardDeep: pickHex(branding.portalCardDeep),
+      portalBg:        pickHex(branding.portalBg),
+      portalCard:      pickHex(branding.portalCard),
+      portalCardDeep:  pickHex(branding.portalCardDeep),
+      // Task #1032 — Tekst-/muted-/border-farger plukkes ut på samme
+      // måte. Portal-bundlen setter dem som CSS-vars; null => default.
+      portalText:      pickHex(branding.portalText),
+      portalTextMuted: pickHex(branding.portalTextMuted),
+      portalBorder:    pickHex(branding.portalBorder),
       brandingExtra: branding,
     };
     res.set("Cache-Control", "public, max-age=300");

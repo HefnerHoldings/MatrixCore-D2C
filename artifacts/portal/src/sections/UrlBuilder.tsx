@@ -24,7 +24,7 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       onClick={handleCopy}
-      className="text-stone-400 hover:text-[var(--portal-accent)] transition-colors shrink-0"
+      className="text-[var(--portal-text-muted)] hover:text-[var(--portal-accent)] transition-colors shrink-0"
       data-testid="button-copy"
     >
       {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
@@ -45,7 +45,7 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
     },
   });
 
-  if (isLoading) return <div className="text-stone-400 text-sm">Laster URLer...</div>;
+  if (isLoading) return <div className="text-[var(--portal-text-muted)] text-sm">Laster URLer...</div>;
 
   const campaigns = data?.campaigns || [];
   const allAdSets = data?.adSets || [];
@@ -67,17 +67,17 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
   return (
     <div className="max-w-6xl" data-testid="section-url-builder">
       <div className="mb-4">
-        <h2 className="text-lg font-bold text-white">URL Builder</h2>
-        <p className="text-xs text-stone-500 mt-0.5">Alle sporings-URLer og piksler samlet</p>
+        <h2 className="text-lg font-bold text-[var(--portal-text)]">URL Builder</h2>
+        <p className="text-xs text-[var(--portal-text-muted)] mt-0.5">Alle sporings-URLer og piksler samlet</p>
       </div>
 
       <div className="flex gap-3 mb-6 flex-wrap">
         <div className="flex items-center gap-2">
-          <Filter size={14} className="text-stone-400" />
+          <Filter size={14} className="text-[var(--portal-text-muted)]" />
           <select
             value={filterCampaign}
             onChange={e => { setFilterCampaign(e.target.value); setFilterAdSet("all"); }}
-            className="bg-[var(--portal-card)] border border-stone-700 rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--portal-accent)]"
+            className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded px-3 py-1.5 text-xs text-[var(--portal-text)] focus:outline-none focus:border-[var(--portal-accent)]"
             data-testid="filter-campaign"
           >
             <option value="all">Alle kampanjer</option>
@@ -87,7 +87,7 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
         <select
           value={filterAdSet}
           onChange={e => setFilterAdSet(e.target.value)}
-          className="bg-[var(--portal-card)] border border-stone-700 rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--portal-accent)]"
+          className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded px-3 py-1.5 text-xs text-[var(--portal-text)] focus:outline-none focus:border-[var(--portal-accent)]"
           data-testid="filter-adset"
         >
           <option value="all">Alle adsets</option>
@@ -96,30 +96,30 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-8 text-center">
-          <Link2 size={32} className="mx-auto text-stone-600 mb-3" />
-          <p className="text-stone-400 text-sm">Ingen varianter funnet</p>
+        <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-8 text-center">
+          <Link2 size={32} className="mx-auto text-[var(--portal-text-muted)] mb-3" />
+          <p className="text-[var(--portal-text-muted)] text-sm">Ingen varianter funnet</p>
         </div>
       ) : (
         <div className="space-y-4">
           {filtered.map(v => (
-            <div key={v.id} className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4" data-testid={`url-variant-${v.id}`}>
+            <div key={v.id} className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-4" data-testid={`url-variant-${v.id}`}>
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
                   <span className="w-6 h-6 rounded bg-[var(--portal-accent)]/10 text-[var(--portal-accent)] text-xs font-bold flex items-center justify-center">{v.variantLabel}</span>
                   <div>
-                    <p className="text-sm font-medium text-white">{v.headline || `Variant ${v.variantLabel}`}</p>
-                    <p className="text-[10px] text-stone-500">{getCampaignName(v.campaignId)} / {getAdSetName(v.adSetId)}</p>
+                    <p className="text-sm font-medium text-[var(--portal-text)]">{v.headline || `Variant ${v.variantLabel}`}</p>
+                    <p className="text-[10px] text-[var(--portal-text-muted)]">{getCampaignName(v.campaignId)} / {getAdSetName(v.adSetId)}</p>
                   </div>
                 </div>
-                {v.adFormat && <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-stone-400 uppercase">{v.adFormat}</span>}
+                {v.adFormat && <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-[var(--portal-text-muted)] uppercase">{v.adFormat}</span>}
               </div>
 
               {v.trackingUrl && (
                 <div className="mb-3">
-                  <p className="text-[10px] text-stone-500 mb-1 flex items-center gap-1"><Link2 size={10} /> Sporings-URL</p>
+                  <p className="text-[10px] text-[var(--portal-text-muted)] mb-1 flex items-center gap-1"><Link2 size={10} /> Sporings-URL</p>
                   <div className="bg-[var(--portal-card-deep)] rounded p-2.5 flex items-start gap-2">
-                    <code className="text-[11px] text-stone-300 font-mono break-all flex-1">{v.trackingUrl}</code>
+                    <code className="text-[11px] text-[var(--portal-text)] font-mono break-all flex-1">{v.trackingUrl}</code>
                     <CopyButton text={v.trackingUrl} />
                   </div>
                 </div>
@@ -127,19 +127,19 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
 
               {v.trackingUrl && (
                 <div>
-                  <p className="text-[10px] text-stone-500 mb-1 flex items-center gap-1"><Code size={10} /> Piksel HTML</p>
+                  <p className="text-[10px] text-[var(--portal-text-muted)] mb-1 flex items-center gap-1"><Code size={10} /> Piksel HTML</p>
                   <div className="bg-[var(--portal-card-deep)] rounded p-2.5 flex items-start gap-2">
-                    <code className="text-[11px] text-stone-300 font-mono break-all flex-1">{generatePixel(v.trackingUrl)}</code>
+                    <code className="text-[11px] text-[var(--portal-text)] font-mono break-all flex-1">{generatePixel(v.trackingUrl)}</code>
                     <CopyButton text={generatePixel(v.trackingUrl)} />
                   </div>
                 </div>
               )}
 
               {v.bannerSize && (
-                <p className="text-[10px] text-stone-500 mt-2">Bannerstorrelse: <span className="text-stone-300">{v.bannerSize}</span></p>
+                <p className="text-[10px] text-[var(--portal-text-muted)] mt-2">Bannerstorrelse: <span className="text-[var(--portal-text)]">{v.bannerSize}</span></p>
               )}
               {v.placementType && (
-                <p className="text-[10px] text-stone-500 mt-1">Plassering: <span className="text-stone-300">{v.placementType}</span></p>
+                <p className="text-[10px] text-[var(--portal-text-muted)] mt-1">Plassering: <span className="text-[var(--portal-text)]">{v.placementType}</span></p>
               )}
             </div>
           ))}

@@ -133,15 +133,15 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
     <div className="max-w-6xl space-y-6" data-testid="section-ai-analyse">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
+          <h2 className="text-lg font-bold text-[var(--portal-text)] flex items-center gap-2">
             <Brain size={20} className="text-[var(--portal-accent)]" /> AI Analyse
           </h2>
-          <p className="text-xs text-stone-500 mt-0.5">Automatisk scoring og anbefalinger for dine kampanjer</p>
+          <p className="text-xs text-[var(--portal-text-muted)] mt-0.5">Automatisk scoring og anbefalinger for dine kampanjer</p>
         </div>
         <button
           onClick={handleRefresh}
           disabled={isFetching}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--portal-card)] border border-stone-700/50 rounded-lg text-xs text-stone-400 hover:text-[var(--portal-accent)] hover:border-[var(--portal-accent)]/30 transition-colors disabled:opacity-50"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg text-xs text-[var(--portal-text-muted)] hover:text-[var(--portal-accent)] hover:border-[var(--portal-accent)]/30 transition-colors disabled:opacity-50"
           data-testid="button-refresh-analysis"
         >
           <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} />
@@ -150,27 +150,27 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
       </div>
 
       {isLoading ? (
-        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-8 text-center">
+        <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-8 text-center">
           <div className="w-8 h-8 mx-auto mb-3 border-2 border-[var(--portal-accent)]/20 border-t-[var(--portal-accent)] rounded-full animate-spin" />
-          <p className="text-stone-400 text-sm">Analyserer kampanjer...</p>
+          <p className="text-[var(--portal-text-muted)] text-sm">Analyserer kampanjer...</p>
         </div>
       ) : campaigns.length === 0 ? (
-        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-8 text-center">
-          <Brain size={32} className="mx-auto text-stone-600 mb-3" />
-          <p className="text-stone-400 text-sm">Ingen kampanjedata a analysere</p>
+        <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-8 text-center">
+          <Brain size={32} className="mx-auto text-[var(--portal-text-muted)] mb-3" />
+          <p className="text-[var(--portal-text-muted)] text-sm">Ingen kampanjedata a analysere</p>
         </div>
       ) : (
         <>
-          <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="scoring-table">
-            <h3 className="text-sm font-bold text-white mb-4">Kampanje-scoring (0-100)</h3>
+          <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5" data-testid="scoring-table">
+            <h3 className="text-sm font-bold text-[var(--portal-text)] mb-4">Kampanje-scoring (0-100)</h3>
             <div className="space-y-3">
               {campaigns.map((c, i) => (
                 <div key={c.campaignId} className="flex items-center gap-3 p-3 bg-[var(--portal-card-deep)] rounded-lg" data-testid={`score-campaign-${c.campaignId}`}>
-                  <span className="text-[10px] text-stone-500 w-4 text-right">{i + 1}.</span>
+                  <span className="text-[10px] text-[var(--portal-text-muted)] w-4 text-right">{i + 1}.</span>
                   <ScoreBadge score={c.score} />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{c.campaignName}</p>
-                    <div className="flex items-center gap-3 text-[10px] text-stone-500 mt-0.5">
+                    <p className="text-sm font-medium text-[var(--portal-text)] truncate">{c.campaignName}</p>
+                    <div className="flex items-center gap-3 text-[10px] text-[var(--portal-text-muted)] mt-0.5">
                       <span>CTR: {c.ctr}%</span>
                       <span>Konv: {c.convRate}%</span>
                       <span>ROAS: {c.roas}x</span>
@@ -183,8 +183,8 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
           </div>
 
           {actionPoints.length > 0 && (
-            <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="action-points">
-              <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+            <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5" data-testid="action-points">
+              <h3 className="text-sm font-bold text-[var(--portal-text)] mb-4 flex items-center gap-2">
                 <Target size={16} className="text-[var(--portal-accent)]" /> Handlingspunkter
               </h3>
               <div className="space-y-2">
@@ -198,7 +198,7 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
                   return (
                     <div key={i} className={`flex items-start gap-3 p-3 rounded-lg border ${color}`} data-testid={`action-point-${i}`}>
                       <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${textColor} bg-current/10 shrink-0`}>{priorityLabel}</span>
-                      <span className="text-xs text-stone-300">{ap.text}</span>
+                      <span className="text-xs text-[var(--portal-text)]">{ap.text}</span>
                     </div>
                   );
                 })}
@@ -207,16 +207,16 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
           )}
 
           {formatComparison.length > 1 && (
-            <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="type-comparison">
-              <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+            <div className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5" data-testid="type-comparison">
+              <h3 className="text-sm font-bold text-[var(--portal-text)] mb-4 flex items-center gap-2">
                 <BarChart3 size={16} className="text-[var(--portal-accent)]" /> Type-sammenligning
               </h3>
               <div className="space-y-2">
                 {formatComparison.map(f => (
                   <div key={f.format} className="flex items-center gap-3 p-3 bg-[var(--portal-card-deep)] rounded-lg">
-                    <span className="px-2 py-1 bg-stone-700/30 rounded text-xs text-stone-300 uppercase font-medium w-20 text-center">{f.format}</span>
+                    <span className="px-2 py-1 bg-stone-700/30 rounded text-xs text-[var(--portal-text)] uppercase font-medium w-20 text-center">{f.format}</span>
                     <ScoreBadge score={f.avgScore} size="sm" />
-                    <span className="text-xs text-stone-400">{f.campaigns} adsets</span>
+                    <span className="text-xs text-[var(--portal-text-muted)]">{f.campaigns} adsets</span>
                   </div>
                 ))}
               </div>
@@ -224,12 +224,12 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
           )}
 
           {campaigns.map(c => (
-            <div key={c.campaignId} className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid={`analysis-campaign-${c.campaignId}`}>
+            <div key={c.campaignId} className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-5" data-testid={`analysis-campaign-${c.campaignId}`}>
               <div className="flex items-center gap-3 mb-4">
                 <ScoreBadge score={c.score} size="lg" />
                 <div>
-                  <h3 className="text-sm font-bold text-white">{c.campaignName}</h3>
-                  <div className="flex items-center gap-4 text-xs text-stone-400 mt-1">
+                  <h3 className="text-sm font-bold text-[var(--portal-text)]">{c.campaignName}</h3>
+                  <div className="flex items-center gap-4 text-xs text-[var(--portal-text-muted)] mt-1">
                     <span>{fmt(c.totalImpressions)} visn.</span>
                     <span>{fmt(c.totalClicks)} klikk</span>
                     <span>{fmt(c.totalConversions)} konv.</span>
@@ -240,7 +240,7 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
 
               {c.recommendations.length > 0 && (
                 <div className="mb-4">
-                  <p className="text-xs font-medium text-stone-400 mb-2 flex items-center gap-1">
+                  <p className="text-xs font-medium text-[var(--portal-text-muted)] mb-2 flex items-center gap-1">
                     <Lightbulb size={12} /> Anbefalinger
                   </p>
                   <div className="space-y-2">
@@ -253,20 +253,20 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
 
               {c.landingPageAnalysis && c.landingPageAnalysis.length > 0 && (
                 <div className="mb-4">
-                  <p className="text-xs font-medium text-stone-400 mb-2 flex items-center gap-1">
+                  <p className="text-xs font-medium text-[var(--portal-text-muted)] mb-2 flex items-center gap-1">
                     <Globe size={12} /> Landingsside-anbefalinger
                   </p>
                   <div className="space-y-2">
                     {c.landingPageAnalysis.map((lp, i) => (
                       <div key={i} className="flex items-start gap-2 p-2 bg-[var(--portal-card-deep)] rounded-lg">
-                        <span className="text-[10px] text-stone-500 shrink-0">{lp.pageId === "default" ? "Standard" : lp.pageId}</span>
+                        <span className="text-[10px] text-[var(--portal-text-muted)] shrink-0">{lp.pageId === "default" ? "Standard" : lp.pageId}</span>
                         <div className="flex-1">
-                          <div className="flex gap-3 text-[10px] text-stone-400">
+                          <div className="flex gap-3 text-[10px] text-[var(--portal-text-muted)]">
                             <span>{lp.clicks} klikk</span>
                             <span>{lp.conversions} konv.</span>
                             <span>{lp.convRate.toFixed(1)}% konv.rate</span>
                           </div>
-                          <p className="text-[11px] text-stone-300 mt-1">{lp.recommendation}</p>
+                          <p className="text-[11px] text-[var(--portal-text)] mt-1">{lp.recommendation}</p>
                         </div>
                       </div>
                     ))}
@@ -276,15 +276,15 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
 
               {c.variantScores.length > 0 && (
                 <div className="mb-4">
-                  <p className="text-xs font-medium text-stone-400 mb-2">Variant-rangering</p>
+                  <p className="text-xs font-medium text-[var(--portal-text-muted)] mb-2">Variant-rangering</p>
                   <div className="space-y-1.5">
                     {c.variantScores.map((v, i) => (
                       <div key={v.id} className="flex items-center gap-2 text-xs">
-                        <span className="w-4 text-right text-[10px] text-stone-500">{i + 1}.</span>
+                        <span className="w-4 text-right text-[10px] text-[var(--portal-text-muted)]">{i + 1}.</span>
                         <ScoreBadge score={v.score} size="sm" />
-                        <span className="text-stone-300">Variant {v.label}</span>
-                        <span className="text-stone-500 ml-auto">CTR: {v.ctr.toFixed(1)}%</span>
-                        <span className="text-stone-500">ROAS: {v.roas.toFixed(1)}x</span>
+                        <span className="text-[var(--portal-text)]">Variant {v.label}</span>
+                        <span className="text-[var(--portal-text-muted)] ml-auto">CTR: {v.ctr.toFixed(1)}%</span>
+                        <span className="text-[var(--portal-text-muted)]">ROAS: {v.roas.toFixed(1)}x</span>
                       </div>
                     ))}
                   </div>
@@ -293,14 +293,14 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
 
               {c.adSetScores.length > 0 && (
                 <div>
-                  <p className="text-xs font-medium text-stone-400 mb-2">Adset-rangering</p>
+                  <p className="text-xs font-medium text-[var(--portal-text-muted)] mb-2">Adset-rangering</p>
                   <div className="space-y-1.5">
                     {c.adSetScores.map((s, i) => (
                       <div key={s.id} className="flex items-center gap-2 text-xs">
-                        <span className="w-4 text-right text-[10px] text-stone-500">{i + 1}.</span>
+                        <span className="w-4 text-right text-[10px] text-[var(--portal-text-muted)]">{i + 1}.</span>
                         <ScoreBadge score={s.score} size="sm" />
-                        <span className="text-stone-300">{s.name}</span>
-                        <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-stone-500 uppercase ml-auto">{s.format}</span>
+                        <span className="text-[var(--portal-text)]">{s.name}</span>
+                        <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-[var(--portal-text-muted)] uppercase ml-auto">{s.format}</span>
                       </div>
                     ))}
                   </div>
