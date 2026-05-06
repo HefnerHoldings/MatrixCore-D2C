@@ -211,6 +211,84 @@ function restartActionMeta(action: string): RestartActionMeta {
   }
 }
 
+// Task #1382 — Pakk ut hook-status, polling-utfall og feilmelding fra
+// `details`-blobben slik at hver rad i restart-historikken kan vise
+// strukturerte felter i stedet for en JSON-streng.
+interface RestartEventDetails {
+  hookStatus: number | null;
+  hookMethod: string | null;
+  pollOutcome: string | null;
+  pollAttempts: number | null;
+  pollMs: number | null;
+  errorMessage: string | null;
+  phase: string | null;
+}
+
+function pickNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function pickString(value: unknown): string | null {
+  if (typeof value === "string" && value.trim() !== "") return value;
+  return null;
+}
+
+function extractRestartDetails(
+  action: string,
+  details: Record<string, unknown> | null,
+): RestartEventDetails {
+  const d = (details ?? {}) as Record<string, unknown>;
+  const a = action.replace(/^storefront_deploy\./, "");
+  const phase = pickString(d.phase);
+  // hookStatus ligger på toppnivå for både RESTART_FAILED(phase=hook) og
+  // RESTART_COMPLETED (lagret som `hookStatus`).
+  const hookStatus =
+    pickNumber(d.hookStatus) ??
+    (phase === "hook" ? pickNumber(d.status) : null);
+  const hookMethod = pickString(d.hookMethod);
+  const pollAttempts = pickNumber(d.attempts);
+  const pollMs = pickNumber(d.totalMs);
+  const errorMessage = pickString(d.error);
+
+  let pollOutcome: string | null = null;
+  if (a === "restart_completed") {
+    pollOutcome =
+      pollAttempts != null
+        ? `Verifisert (${pollAttempts} forsøk${pollMs != null ? `, ${pollMs}ms` : ""})`
+        : "Verifisert";
+  } else if (a === "restart_failed") {
+    if (phase === "hook") {
+      pollOutcome = "Avbrutt før polling";
+    } else if (phase === "poll") {
+      pollOutcome =
+        pollAttempts != null
+          ? `Timeout etter ${pollAttempts} forsøk${pollMs != null ? ` (${pollMs}ms)` : ""}`
+          : "Timeout";
+    } else {
+      pollOutcome = "Feilet";
+    }
+  } else if (a === "restart_triggered") {
+    pollOutcome = "Venter på /healthz";
+  } else if (a === "confirm_restart") {
+    pollOutcome = "Bekreftet manuelt";
+  }
+
+  return {
+    hookStatus,
+    hookMethod,
+    pollOutcome,
+    pollAttempts,
+    pollMs,
+    errorMessage,
+    phase,
+  };
+}
+
 function StorefrontDeployPanel() {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -1427,59 +1505,111 @@ function StorefrontDeployPanel() {
             Ingen restart-hendelser logget ennå.
           </div>
         ) : (
-          <ol className="space-y-2" data-testid="list-restart-events">
-            {data.restartEvents.map((ev) => {
-              const meta = restartActionMeta(ev.action);
-              const toneClass =
-                meta.tone === "ok"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                  : meta.tone === "fail"
-                    ? "border-red-200 bg-red-50 text-red-900"
-                    : meta.tone === "manual"
-                      ? "border-stone-200 bg-stone-50 text-stone-800"
-                      : "border-amber-200 bg-amber-50 text-amber-900";
-              const Icon =
-                meta.tone === "ok"
-                  ? CheckCircle2
-                  : meta.tone === "fail"
-                    ? AlertCircle
-                    : meta.tone === "manual"
-                      ? Info
-                      : Zap;
-              return (
-                <li
-                  key={ev.id}
-                  className={`flex items-start gap-3 border p-2.5 ${toneClass}`}
-                  data-testid={`row-restart-event-${ev.id}`}
-                >
-                  <Icon size={14} className="mt-0.5 flex-shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap text-xs">
-                      <span className="font-semibold" data-testid={`label-restart-${ev.id}`}>
-                        {meta.label}
-                      </span>
-                      <span className="text-stone-500 font-mono text-[11px]">
-                        {formatTime(ev.createdAt)}
-                      </span>
-                      <span className="text-stone-500 text-[11px]">
-                        ({formatRelative(ev.createdAt)})
-                      </span>
-                      {ev.adminUser && (
-                        <span className="text-stone-500 text-[11px]">
-                          av {ev.adminUser}
+          <div className="overflow-x-auto">
+            <table
+              className="w-full text-xs border-collapse"
+              data-testid="table-restart-events"
+            >
+              <thead>
+                <tr className="text-left text-stone-500 border-b border-stone-200">
+                  <th className="py-2 pr-3 font-medium">Når</th>
+                  <th className="py-2 pr-3 font-medium">Hendelse</th>
+                  <th className="py-2 pr-3 font-medium">Av</th>
+                  <th className="py-2 pr-3 font-medium">Hook</th>
+                  <th className="py-2 pr-3 font-medium">Polling</th>
+                  <th className="py-2 font-medium">Feilmelding</th>
+                </tr>
+              </thead>
+              <tbody data-testid="list-restart-events">
+                {data.restartEvents.map((ev) => {
+                  const meta = restartActionMeta(ev.action);
+                  const det = extractRestartDetails(ev.action, ev.details);
+                  const labelTone =
+                    meta.tone === "ok"
+                      ? "text-emerald-700"
+                      : meta.tone === "fail"
+                        ? "text-red-700"
+                        : meta.tone === "manual"
+                          ? "text-stone-700"
+                          : "text-amber-700";
+                  const Icon =
+                    meta.tone === "ok"
+                      ? CheckCircle2
+                      : meta.tone === "fail"
+                        ? AlertCircle
+                        : meta.tone === "manual"
+                          ? Info
+                          : Zap;
+                  const hookCell =
+                    det.hookStatus != null
+                      ? `HTTP ${det.hookStatus}`
+                      : meta.tone === "manual"
+                        ? "—"
+                        : det.hookMethod
+                          ? det.hookMethod
+                          : "—";
+                  return (
+                    <tr
+                      key={ev.id}
+                      className="border-b border-stone-100 align-top hover:bg-stone-50"
+                      data-testid={`row-restart-event-${ev.id}`}
+                    >
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        <div
+                          className="font-mono text-[11px] text-stone-700"
+                          data-testid={`text-restart-time-${ev.id}`}
+                        >
+                          {formatTime(ev.createdAt)}
+                        </div>
+                        <div className="text-[10px] text-stone-500">
+                          {formatRelative(ev.createdAt)}
+                        </div>
+                      </td>
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-semibold ${labelTone}`}
+                          data-testid={`label-restart-${ev.id}`}
+                        >
+                          <Icon size={12} />
+                          {meta.label}
                         </span>
-                      )}
-                    </div>
-                    {ev.details && (
-                      <div className="mt-1 font-mono text-[10px] text-stone-600 break-all">
-                        {JSON.stringify(ev.details)}
-                      </div>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+                      </td>
+                      <td
+                        className="py-2 pr-3 text-stone-700 whitespace-nowrap"
+                        data-testid={`text-restart-user-${ev.id}`}
+                      >
+                        {ev.adminUser ?? <span className="text-stone-400">—</span>}
+                      </td>
+                      <td
+                        className="py-2 pr-3 text-stone-700 whitespace-nowrap font-mono text-[11px]"
+                        data-testid={`text-restart-hook-${ev.id}`}
+                      >
+                        {hookCell}
+                      </td>
+                      <td
+                        className="py-2 pr-3 text-stone-700"
+                        data-testid={`text-restart-poll-${ev.id}`}
+                      >
+                        {det.pollOutcome ?? <span className="text-stone-400">—</span>}
+                      </td>
+                      <td
+                        className="py-2 text-stone-600 break-words max-w-xs"
+                        data-testid={`text-restart-error-${ev.id}`}
+                      >
+                        {det.errorMessage ? (
+                          <span className="font-mono text-[10px] text-red-700">
+                            {det.errorMessage}
+                          </span>
+                        ) : (
+                          <span className="text-stone-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
 
