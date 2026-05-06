@@ -247,7 +247,12 @@ export type AlertKind =
   // Task #1100 — butikk-import-jobb gikk fra running → failed
   | "store_import_failed"
   // Task #1073 — front med trafikk men ingen vellykket checkout siste X timer
-  | "front_checkout_stale";
+  | "front_checkout_stale"
+  // Task #1274 — auto-DNS-provisjonering feilet eller mismatch ved
+  // front-opprettelse / re-trigger. Drift må gripe inn (rette CNAME,
+  // sjekke API-token e.l.) før wizarden kan fullføres.
+  | "dns_provision_failed"
+  | "dns_provision_mismatch";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
@@ -260,6 +265,8 @@ const KIND_LABELS: Record<AlertKind, string> = {
   consent_log_duplicate_current: "Dobbelt gjeldende samtykke",
   store_import_failed: "Butikk-import feilet",
   front_checkout_stale: "Front uten vellykket checkout",
+  dns_provision_failed: "Auto-DNS feilet",
+  dns_provision_mismatch: "Auto-DNS peker feil",
 };
 
 interface AlertCandidate {

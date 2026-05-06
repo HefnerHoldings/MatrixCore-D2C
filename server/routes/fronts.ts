@@ -15,6 +15,8 @@ import {
   isDnsProviderConfigured,
 } from "../services/dns-provisioner";
 import { buildBrandKitStream } from "../services/brand-kit-export";
+import { dispatchAdHocAlert } from "../services/notifications/driftsko-alerts";
+import type { DnsProvisionResult } from "../services/dns-provisioner";
 import { logger } from "../logger";
 import {
   insertFrontSchema, insertCompanyProfileSchema, insertTrackingProfileSchema,
@@ -22,6 +24,57 @@ import {
   FRONT_PROVISIONING_STEPS,
   frontAlertSettingsSchema, frontLowStockAlertSchema, DEFAULT_FRONT_LOW_STOCK_ALERT,
 } from "@shared/schema";
+
+// Task #1274 — Send drifts-varsel når auto-DNS feiler eller peker feil ved
+// front-opprettelse / re-trigger. `skipped` (noop / dev) varsles ALDRI.
+// Bruker dispatchAdHocAlert som respekterer driftskø-mottakerlister + dedup,
+// så samme front+status ikke spammer ved gjentatte re-triggere.
+async function notifyDnsProvisionIssue(params: {
+  frontId: string;
+  slug: string;
+  dns: DnsProvisionResult;
+  trigger: "create" | "retrigger";
+}): Promise<void> {
+  const { frontId, slug, dns, trigger } = params;
+  if (dns.status !== "failed" && dns.status !== "mismatch") return;
+  try {
+    const kind = dns.status === "failed" ? "dns_provision_failed" : "dns_provision_mismatch";
+    const triggerLabel = trigger === "create" ? "ved opprettelse" : "ved re-trigger";
+    const title = dns.status === "failed"
+      ? `Auto-DNS feilet for ${dns.fqdn} (${triggerLabel})`
+      : `Auto-DNS-record peker feil for ${dns.fqdn} (${triggerLabel})`;
+    const message = [
+      `Front-id: ${frontId}`,
+      `Slug: ${slug}`,
+      `FQDN: ${dns.fqdn}`,
+      `Provider: ${dns.provider}`,
+      `Status: ${dns.status}`,
+      dns.target ? `Forventet mål: ${dns.target}` : null,
+      dns.error ? `Feilmelding: ${dns.error}` : null,
+      "",
+      dns.status === "mismatch"
+        ? "Recorden finnes hos leverandøren, men peker mot et annet mål. Rett CNAME manuelt og re-trigg fra front-wizarden."
+        : "API-kallet til DNS-leverandøren feilet. Sjekk token/zone-konfig og re-trigg fra front-wizarden når feilen er rettet.",
+    ].filter(Boolean).join("\n");
+    await dispatchAdHocAlert({
+      kind,
+      // entityKey inkluderer status slik at en `mismatch`-rad ikke blokkerer
+      // en senere `failed`-rad innen samme dedup-vindu (de er ulike feil).
+      entityKey: `${frontId}:${dns.status}`,
+      title,
+      message,
+      link: "/admin/_shell/fronts",
+    });
+  } catch (err: unknown) {
+    // Varsling skal ALDRI velte selve front-opprettelsen.
+    logger.warn("Fronts", "Klarte ikke sende drifts-varsel for DNS-feil", {
+      frontId,
+      slug,
+      status: dns.status,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
 
 export function registerFrontsRoutes(app: Express): void {
   // ----- fronter -----
@@ -88,8 +141,12 @@ export function registerFrontsRoutes(app: Express): void {
     // logger vi det på fronten og lar admin re-trigge senere; vi velter
     // ALDRI selve front-opprettelsen.
     let frontWithDns = front;
+    // Holdes utenfor try/catch så vi alltid kan varsle drift, selv om
+    // patchFrontProvisioning eller updateFront skulle kaste etterpå.
+    let dnsResult: Awaited<ReturnType<typeof provisionPartnerSubdomain>> | null = null;
     try {
       const dns = await provisionPartnerSubdomain(parsed.slug);
+      dnsResult = dns;
       const stamped: Record<string, unknown> = {
         dns_subdomain: {
           // `mismatch` regnes IKKE som done — admin må rette pekeren først.
@@ -123,6 +180,7 @@ export function registerFrontsRoutes(app: Express): void {
           invalidateFrontCache(front.id);
         }
       }
+
     } catch (err: unknown) {
       // Beleilig sikkerhetsnett — provisionPartnerSubdomain kaster ikke,
       // men patchFrontProvisioning kan feile (f.eks. DB-blip). Logg og
@@ -131,6 +189,18 @@ export function registerFrontsRoutes(app: Express): void {
         frontId: front.id,
         slug: parsed.slug,
         error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // Task #1274 — Varsle drift hvis auto-DNS feilet eller peker feil sted.
+    // `skipped` (noop / dev) varsles ALDRI. Kjøres UTENFOR try/catch over så
+    // varsling alltid skjer selv om patch/update etter DNS-kallet kastet.
+    if (dnsResult) {
+      await notifyDnsProvisionIssue({
+        frontId: front.id,
+        slug: parsed.slug,
+        dns: dnsResult,
+        trigger: "create",
       });
     }
 
@@ -167,6 +237,17 @@ export function registerFrontsRoutes(app: Express): void {
         invalidateFrontCache(front.id);
       }
     }
+
+    // Task #1274 — Varsle drift når re-trigger fortsatt feiler/mismatch.
+    // dispatchAdHocAlert dedup'er på (kind, entityKey) så gjentatte
+    // re-triggere innen dedup-vinduet ikke spammer mottakerlisten.
+    await notifyDnsProvisionIssue({
+      frontId: front.id,
+      slug: front.slug,
+      dns,
+      trigger: "retrigger",
+    });
+
     res.json(dns);
   }));
 
