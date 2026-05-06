@@ -276,7 +276,7 @@ export function registerReviewRoutes(app: Express) {
   // matchende linjer.
   app.get("/api/admin/reviews/:id/product-options", requireAdmin, async (req, res) => {
     try {
-      const { review, orderProducts, allProducts } = await storage.getReviewProductOptions(req.params.id);
+      const { review, order, orderProducts, allProducts } = await storage.getReviewProductOptions(req.params.id);
       if (!review) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
@@ -285,6 +285,9 @@ export function registerReviewRoutes(app: Express) {
         currentProductSlug: review.productSlug,
         productLinkReviewed: review.productLinkReviewed,
         orderId: review.orderId,
+        // Task #1066 — sammendrag av ordren (nummer, dato, totalsum)
+        // så moderator får ekstra kontekst i link-dialogen.
+        order,
         orderProducts,
         allProducts,
       });

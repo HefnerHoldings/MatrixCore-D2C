@@ -25,6 +25,7 @@ import {
   type SmsSuppression, smsSuppressions,
   emailOutbox,
   orderItems,
+  orders,
   products,
 } from "@shared/schema";
 
@@ -203,35 +204,105 @@ export async function getProductReviews(options?: {
 export interface ReviewProductOption {
   slug: string;
   name: string;
+  // Task #1066 — kvantum og snapshot-enhetspris (i kroner) fra
+  // `order_items`, slik at moderator kan skille like navn på samme
+  // ordre. Aggregert per distinkt slug: quantity er sum over linjer,
+  // unitPrice er prisen på første linje med slugen (alle linjer for
+  // samme slug har normalt samme snapshot-pris).
+  quantity: number;
+  unitPrice: number;
+}
+// Task #1066 — Sammendrag av ordren anmeldelsen tilhører, brukt i
+// "Knytt til produkt"-dialogen så moderator får ordrekontekst.
+// `missing` settes når anmeldelsen har en `orderId`, men ordren er
+// slettet (FK på review-raden er nullable / soft-detached).
+export interface ReviewOrderSummary {
+  id: string;
+  orderNumber: string | null;
+  createdAt: string;
+  total: number;
+  currency: string | null;
+  missing: boolean;
 }
 export async function getReviewProductOptions(reviewId: string): Promise<{
   review: ProductReview | undefined;
+  order: ReviewOrderSummary | null;
   orderProducts: ReviewProductOption[];
   allProducts: ReviewProductOption[];
 }> {
   const [review] = await db.select().from(productReviews).where(eq(productReviews.id, reviewId));
   if (!review) {
-    return { review: undefined, orderProducts: [], allProducts: [] };
+    return { review: undefined, order: null, orderProducts: [], allProducts: [] };
   }
 
   // Slå opp alle linjer på ordren via `order_items.product_slug` og
   // berik med katalog-navn der vi har det. Vi tar bare distinkte slugs
   // og hopper over linjer uten slug (snapshot fra fri-tekst-import).
+  // Task #1066 — Aggregerer kvantum per slug og holder snapshot-pris
+  // fra første linje, slik at UI kan vise "2 × 199 kr" pr. produkt.
   let orderProducts: ReviewProductOption[] = [];
+  let order: ReviewOrderSummary | null = null;
   if (review.orderId) {
+    const [orderRow] = await db
+      .select({
+        id: orders.id,
+        wooOrderId: orders.wooOrderId,
+        createdAt: orders.createdAt,
+        orderValue: orders.orderValue,
+        currency: orders.currency,
+      })
+      .from(orders)
+      .where(eq(orders.id, review.orderId));
+    if (orderRow) {
+      order = {
+        id: orderRow.id,
+        orderNumber: orderRow.wooOrderId,
+        createdAt: orderRow.createdAt instanceof Date
+          ? orderRow.createdAt.toISOString()
+          : String(orderRow.createdAt),
+        total: Number(orderRow.orderValue ?? 0),
+        currency: orderRow.currency,
+        missing: false,
+      };
+    } else {
+      // Task #1066 — anmeldelsen peker på en ordre som ikke lenger
+      // finnes (slettet). Vi returnerer en tom skall så UI kan vise
+      // "ordren er slettet" uten å feile.
+      order = {
+        id: review.orderId,
+        orderNumber: null,
+        createdAt: "",
+        total: 0,
+        currency: null,
+        missing: true,
+      };
+    }
+
     const itemRows = await db
       .select({
         slug: orderItems.productSlug,
         snapshotName: orderItems.productName,
+        quantity: orderItems.quantity,
+        unitPrice: orderItems.unitPrice,
       })
       .from(orderItems)
       .where(eq(orderItems.orderId, review.orderId));
-    const seen = new Set<string>();
+    const bySlug = new Map<string, ReviewProductOption>();
     for (const it of itemRows) {
-      if (!it.slug || seen.has(it.slug)) continue;
-      seen.add(it.slug);
-      orderProducts.push({ slug: it.slug, name: it.snapshotName || it.slug });
+      if (!it.slug) continue;
+      const existing = bySlug.get(it.slug);
+      if (existing) {
+        existing.quantity += Number(it.quantity ?? 0);
+      } else {
+        bySlug.set(it.slug, {
+          slug: it.slug,
+          name: it.snapshotName || it.slug,
+          quantity: Number(it.quantity ?? 0),
+          unitPrice: Number(it.unitPrice ?? 0),
+        });
+      }
     }
+    orderProducts = Array.from(bySlug.values());
     if (orderProducts.length > 0) {
       const catalog = await db
         .select({ slug: products.slug, name: products.name })
@@ -239,7 +310,7 @@ export async function getReviewProductOptions(reviewId: string): Promise<{
         .where(sql`${products.slug} = ANY(${orderProducts.map((p) => p.slug)})`);
       const byCatalog = new Map(catalog.map((p) => [p.slug, p.name]));
       orderProducts = orderProducts.map((p) => ({
-        slug: p.slug,
+        ...p,
         name: byCatalog.get(p.slug) ?? p.name,
       }));
     }
@@ -250,9 +321,14 @@ export async function getReviewProductOptions(reviewId: string): Promise<{
     .from(products)
     .where(eq(products.status, "active"))
     .orderBy(asc(products.name));
-  const allProducts: ReviewProductOption[] = allRows.map((r) => ({ slug: r.slug, name: r.name }));
+  const allProducts: ReviewProductOption[] = allRows.map((r) => ({
+    slug: r.slug,
+    name: r.name,
+    quantity: 0,
+    unitPrice: 0,
+  }));
 
-  return { review, orderProducts, allProducts };
+  return { review, order, orderProducts, allProducts };
 }
 
 // Task #1057 — Setter `productSlug` (eller bekrefter "ingen tilknytning"
