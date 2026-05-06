@@ -527,6 +527,47 @@ export function registerAnalyticsRoutes(app: Express) {
     }
   });
 
+  // Task #1161 — CSV-eksport av samme rapport. Markedsteamet bruker den
+  // til styre-møter og månedsrapporter. Gjenbruker access-control-logikken
+  // og vindu-clampet fra JSON-endepunktet over for å unngå drift.
+  app.get("/api/analytics/traffic-conversion.csv", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const role = req.session.role;
+      const sessionFrontId = req.session.frontId ?? null;
+      const queryFrontId = (req.query.frontId as string | undefined) ?? null;
+      let frontId: string | null;
+      if (role === "superadmin") {
+        if (queryFrontId === null) frontId = sessionFrontId;
+        else if (queryFrontId === "" || queryFrontId === "all") frontId = null;
+        else frontId = queryFrontId;
+      } else {
+        if (!sessionFrontId) {
+          return res.status(403).json({
+            error: "Ingen aktiv front for denne brukeren — kan ikke eksportere rapporten",
+          });
+        }
+        frontId = sessionFrontId;
+      }
+      const { getTrafficConversionReport, buildTrafficConversionCsv } = await import(
+        "../services/traffic-conversion-service"
+      );
+      const report = await getTrafficConversionReport(days, frontId);
+      const csv = buildTrafficConversionCsv(report);
+      // Filnavn: `seo-llm-konvertering-30d-2026-05-05.csv`. Datoen er
+      // siste dag i vinduet (i dag, UTC) — gir en tydelig "snapshot per
+      // dato"-konvensjon for arkivering.
+      const today = new Date().toISOString().slice(0, 10);
+      const filename = `seo-llm-konvertering-${days}d-${today}.csv`;
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(csv);
+    } catch (error) {
+      console.error("Traffic-conversion CSV error:", error);
+      res.status(500).json({ error: "Kunne ikke eksportere trafikk-konverterings-rapport" });
+    }
+  });
+
   app.get("/api/analytics/attribution", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);

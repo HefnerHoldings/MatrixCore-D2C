@@ -297,6 +297,25 @@ export default function TrafikkKonvertering() {
               </button>
             ))}
           </div>
+          {/* Task #1161 — eksporter rapporten til CSV. Vi sender samme
+              periode + front-filter som JSON-spørringen så CSV-en matcher
+              det brukeren ser på skjermen. */}
+          <button
+            type="button"
+            onClick={() => {
+              const params = new URLSearchParams();
+              params.set("days", String(days));
+              if (frontIdParam === null) params.set("frontId", "all");
+              else if (typeof frontIdParam === "string") params.set("frontId", frontIdParam);
+              window.location.href = `/api/analytics/traffic-conversion.csv?${params.toString()}`;
+            }}
+            disabled={!data}
+            className="text-sm border border-violet-300 bg-violet-600 text-white rounded-md px-3 py-1.5 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            data-testid="button-export-csv"
+            title="Last ned kanal-tabell og topp landingssider som CSV"
+          >
+            Eksporter rapport
+          </button>
         </div>
       }
     >
