@@ -109,7 +109,7 @@ function readNumericFilterFromFilters(filters: unknown, key: string): { min: str
   return { min: fmt(obj.min), max: fmt(obj.max) };
 }
 
-function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, seed, pendingDrop, onConsumePendingDrop }: {
+export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, seed, pendingDrop, onConsumePendingDrop }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
   // Task #677 — Når admin klikker et felt i Felt-bibliotek-card-en åpner vi
   // drawer-en med en seed: hvilken dataSource som var aktiv i biblioteket og

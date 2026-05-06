@@ -1185,5 +1185,7 @@ export const __testApi = {
   resolveEnumFilter,
   resolveNumericFilter,
   resolveFilterFields,
+  buildFilterCondition,
+  DATA_SOURCE_REGISTRY,
   REPORT_DATA_SOURCES,
 };
