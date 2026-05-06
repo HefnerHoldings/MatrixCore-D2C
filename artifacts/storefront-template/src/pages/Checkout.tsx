@@ -57,7 +57,7 @@ export default function Checkout() {
   // har en abonnements-linje, slik at engangs-ordre ikke ser banneret.
   const [subscriptionsForcedDisabled, setSubscriptionsForcedDisabled] = useState(false);
   const [cart, setCart] = useState<CartSnapshot>(() => getCart());
-  const { bundles: suggestedBundles } = useBundles();
+  const { bundles: suggestedBundles, disabled: bundlesDisabled } = useBundles();
   const [, setLocation] = useLocation();
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
   const adminPreview = useAdminPreview();
@@ -775,9 +775,14 @@ export default function Checkout() {
       </DesignSlot>
 
       <DesignSlot id="checkout-bundles" label="Bundle-upsell" hint="Foreslåtte bundles før fullføring.">
-        {suggestedBundles.length > 0 && (
+        {/* Render BundleBlock også når `bundlesDisabled=true` med tom
+            liste, slik at admin-preview kan vise FeatureOffBanner for
+            "bundles" i kassen. Sluttkunder ser fortsatt ingenting —
+            vi gater wrapperen på `adminPreview` så vi ikke får en
+            tom div med marginTop i live storefront. */}
+        {(suggestedBundles.length > 0 || (bundlesDisabled && adminPreview)) && (
           <div data-testid="block-checkout-bundles" style={{ marginTop: 24 }}>
-            <BundleBlock bundles={suggestedBundles} heading="Legg til før du fullfører" onAddBundle={onAddSuggestedBundle} />
+            <BundleBlock bundles={suggestedBundles} disabled={bundlesDisabled} heading="Legg til før du fullfører" onAddBundle={onAddSuggestedBundle} />
           </div>
         )}
       </DesignSlot>

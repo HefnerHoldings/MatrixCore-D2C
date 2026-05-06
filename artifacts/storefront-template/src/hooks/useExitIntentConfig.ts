@@ -12,9 +12,13 @@ export interface UseExitIntentConfigOptions {
 
 export function useExitIntentConfig(
   opts: UseExitIntentConfigOptions = {},
-): { config: ExitIntentConfig | null; loading: boolean } {
+): { config: ExitIntentConfig | null; loading: boolean; disabled: boolean } {
   const [config, setConfig] = useState<ExitIntentConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  // Skiller "admin har slått av exit_intent" fra "admin har bevisst
+  // satt enabled=false i konfigen" — kun den første skal trigge
+  // FeatureOffBanner i admin-preview.
+  const [disabled, setDisabled] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -23,6 +27,7 @@ export function useExitIntentConfig(
       .then((c) => {
         if (cancelled) return;
         setConfig(c);
+        setDisabled(false);
         setLoading(false);
       })
       .catch((err) => {
@@ -38,6 +43,7 @@ export function useExitIntentConfig(
             discountCode: null,
             aiHandlerUrl: null,
           });
+          setDisabled(true);
         } else {
           // eslint-disable-next-line no-console
           console.warn("useExitIntentConfig: load failed", err);
@@ -48,5 +54,5 @@ export function useExitIntentConfig(
     return () => { cancelled = true; };
   }, [opts.loader]);
 
-  return { config, loading };
+  return { config, loading, disabled };
 }

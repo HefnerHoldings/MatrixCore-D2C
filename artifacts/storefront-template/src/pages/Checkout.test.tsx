@@ -383,6 +383,43 @@ describe("<Checkout /> — subscriptions feature_disabled-banner", () => {
     }
   });
 
+  it("viser banner-bundles-disabled i admin-preview når sdk.listBundles kaster FeatureDisabledError('bundles')", async () => {
+    // Task #1277 — pilot-redaktører skal se i kassen at bundle-
+    // upsellen er av, selv om suggestedBundles-listen er tom.
+    const w = window as unknown as { __MATRIXCORE__?: { adminPreview?: boolean } };
+    w.__MATRIXCORE__ = { adminPreview: true };
+    try {
+      listBundlesMock.mockReset();
+      listBundlesMock.mockRejectedValue(
+        new FeatureDisabledError("bundles", "demo", "Av"),
+      );
+      getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
+
+      renderAt("/kasse");
+
+      expect(
+        await screen.findByTestId("banner-bundles-disabled"),
+      ).toBeInTheDocument();
+    } finally {
+      delete w.__MATRIXCORE__;
+    }
+  });
+
+  it("viser ikke banner-bundles-disabled i live storefront (adminPreview=false) selv om bundles er av", async () => {
+    listBundlesMock.mockReset();
+    listBundlesMock.mockRejectedValue(
+      new FeatureDisabledError("bundles", "demo", "Av"),
+    );
+    getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
+
+    renderAt("/kasse");
+
+    await waitFor(() => expect(listBundlesMock).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("banner-bundles-disabled"),
+    ).not.toBeInTheDocument();
+  });
+
   it("viser ikke banneret i live storefront (adminPreview=false) selv om caps.features.checkout=false", async () => {
     // Live oppførsel: banneret skal kun komme etter at server faktisk
     // avviser createCheckoutDraft — slik at ingen pilot-banner lekker

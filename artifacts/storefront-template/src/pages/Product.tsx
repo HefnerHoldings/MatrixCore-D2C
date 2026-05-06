@@ -228,6 +228,12 @@ export default function Product() {
           <ProductStars average={product.rating.average} count={product.rating.count} />
         )}
 
+        {/* I admin-preview viser vi et FeatureOffBanner når try_on er
+            av, så pilot-redaktører ser at "Se på meg" er skrudd av —
+            sluttkunder får fortsatt ingenting. */}
+        {adminPreview && caps?.features.try_on === false && (
+          <FeatureOffBanner feature="try_on" />
+        )}
         {/* "Se på meg"-knapp gated på try_on-feature. */}
         {caps?.features.try_on === true && (
           <button
@@ -772,7 +778,11 @@ function BundlesForProduct({ productId }: { productId: string }) {
   // `track` er stabil (useCallback med [] deps i useTracking) så vi
   // kan trygt referere den her uten å trigge re-render-løkker.
   const { track } = useTracking();
-  if (loading || disabled) return null;
+  if (loading) return null;
+  // Når SDK-et returnerer `feature_disabled` for "bundles" lar vi
+  // BundleBlock selv håndtere admin-preview-banneret (samme mønster
+  // som CookieBanner/TrackingRoot — sluttkunden ser fortsatt ingenting).
+  if (disabled) return <BundleBlock bundles={[]} disabled />;
 
   const onAddBundle = (b: BundleViewModel) => {
     addBundleToCart({

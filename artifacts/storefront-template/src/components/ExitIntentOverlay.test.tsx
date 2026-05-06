@@ -96,3 +96,49 @@ describe("<ExitIntentOverlay />", () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe("<ExitIntentOverlay /> — admin-preview FeatureOffBanner", () => {
+  let getExitIntentMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    sessionStorage.clear();
+    const sdkModule = await import("@/lib/sdk");
+    getExitIntentMock = sdkModule.sdk.getExitIntent as ReturnType<typeof vi.fn>;
+    getExitIntentMock.mockReset();
+  });
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+    if (typeof window !== "undefined") delete window.__MATRIXCORE__;
+  });
+
+  it("rendrer ingenting når SDK-et returnerer feature_disabled og previewDisabled ikke er satt", async () => {
+    const { FeatureDisabledError } = await import("@matrixcore/storefront-sdk");
+    getExitIntentMock.mockRejectedValue(
+      new FeatureDisabledError("exit_intent", "demo-front", "Av"),
+    );
+    const { container } = render(<ExitIntentOverlay />);
+    // Vent til hooken har satt state.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("viser banner-exit_intent-disabled når feature_disabled og previewDisabled=true", async () => {
+    const { FeatureDisabledError } = await import("@matrixcore/storefront-sdk");
+    getExitIntentMock.mockRejectedValue(
+      new FeatureDisabledError("exit_intent", "demo-front", "Av"),
+    );
+    render(<ExitIntentOverlay previewDisabled />);
+    expect(await screen.findByTestId("banner-exit_intent-disabled")).toBeInTheDocument();
+  });
+
+  it("viser banner automatisk når window.__MATRIXCORE__.adminPreview = true", async () => {
+    (window as Window).__MATRIXCORE__ = { adminPreview: true };
+    const { FeatureDisabledError } = await import("@matrixcore/storefront-sdk");
+    getExitIntentMock.mockRejectedValue(
+      new FeatureDisabledError("exit_intent", "demo-front", "Av"),
+    );
+    render(<ExitIntentOverlay />);
+    expect(await screen.findByTestId("banner-exit_intent-disabled")).toBeInTheDocument();
+  });
+});
