@@ -1474,6 +1474,41 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     return out;
   }, [dragGuides]);
 
+  // Task #690 — Live "hvem blokkerer dropp-cellen"-overlay.
+  // Mens admin drar en node viser vi en svak skygge over alle andre
+  // noders bbox (de cellene som er opptatt), og en sterkere rose-tone
+  // over de som den dratte noden faktisk overlapper akkurat nå —
+  // altså de som ville utløst auto-bump fra Task #685 hvis admin
+  // slapp her. Den dratte noden får i tillegg en grønn (ok) eller
+  // rose (blokkert) ramme rundt sin egen bbox + et lite badge over
+  // toppkanten, slik at signalet er åpenbart før slipp i stedet for
+  // etter at noden allerede har hoppet. Beregnes kun under drag, så
+  // overlayen forsvinner automatisk når dragId nullstilles i
+  // onPointerUpCanvas.
+  const dragBlockOverlay = useMemo(() => {
+    if (!dragId) return null;
+    const dragged = nodes.find((n) => n.id === dragId);
+    if (!dragged) return null;
+    const dw = nodeW(dragged), dh = nodeH(dragged);
+    const occupied = nodes
+      .filter((n) => n.id !== dragId)
+      .map((n) => ({
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        w: nodeW(n),
+        h: nodeH(n),
+        blocking: nodesOverlap(dragged, n),
+      }));
+    const blockerCount = occupied.reduce((acc, o) => acc + (o.blocking ? 1 : 0), 0);
+    return {
+      dragged: { x: dragged.x, y: dragged.y, w: dw, h: dh },
+      occupied,
+      ok: blockerCount === 0,
+      blockerCount,
+    };
+  }, [dragId, nodes]);
+
   // Forhåndshent siste run for å vise besøkte noder fra forrige kjøring.
   useEffect(() => {
     let cancelled = false;
@@ -2680,6 +2715,90 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             })}
             {/* Pågående koble-strek fra valgt kilde til musepekeren — */}
             {/* utelatt for enkelhet; visuell pille på kilde-noden gir tilstrekkelig hint. */}
+
+            {/* Task #690 — Skygge over opptatte celler mens en node dras.
+                Tegnes FØR hjelpelinjene slik at dashed guides legger seg
+                oppå skyggene. Skyggene viser bbox-en til hver nabo-node
+                (slate-tone for kun "opptatt", rose-tone for de som den
+                dratte noden faktisk overlapper akkurat nå). Den dratte
+                noden får en grønn eller rose ramme + et lite "OK"/
+                "Blokkert"-badge over toppkanten, slik at admin ser før
+                slipp om plassen vil utløse auto-bump (Task #685). */}
+            {dragBlockOverlay && (
+              <g data-testid="flow-drag-block-overlay" pointerEvents="none">
+                {dragBlockOverlay.occupied.map((o) => (
+                  <rect
+                    key={`block-${o.id}`}
+                    x={o.x}
+                    y={o.y}
+                    width={o.w}
+                    height={o.h}
+                    rx={6}
+                    fill={o.blocking ? "#f43f5e" : "#94a3b8"}
+                    fillOpacity={o.blocking ? 0.22 : 0.1}
+                    stroke={o.blocking ? "#f43f5e" : "#94a3b8"}
+                    strokeOpacity={o.blocking ? 0.7 : 0.35}
+                    strokeWidth={o.blocking ? 1.5 : 1}
+                    strokeDasharray={o.blocking ? undefined : "3 3"}
+                    data-testid={`flow-drag-block-cell-${o.id}`}
+                    data-blocking={o.blocking ? "true" : "false"}
+                  />
+                ))}
+                {(() => {
+                  const d = dragBlockOverlay.dragged;
+                  const ok = dragBlockOverlay.ok;
+                  const color = ok ? "#10b981" : "#f43f5e";
+                  const label = ok
+                    ? "OK"
+                    : `Blokkert${dragBlockOverlay.blockerCount > 1 ? ` ×${dragBlockOverlay.blockerCount}` : ""}`;
+                  const badgeW = 12 + label.length * 7;
+                  const badgeX = d.x + d.w / 2 - badgeW / 2;
+                  const badgeY = Math.max(0, d.y - 22);
+                  return (
+                    <g
+                      data-testid="flow-drag-block-dragged"
+                      data-drop-state={ok ? "ok" : "blocked"}
+                    >
+                      <rect
+                        x={d.x}
+                        y={d.y}
+                        width={d.w}
+                        height={d.h}
+                        rx={8}
+                        fill="none"
+                        stroke={color}
+                        strokeWidth={2}
+                        strokeDasharray="6 4"
+                        opacity={0.9}
+                      />
+                      <g>
+                        <rect
+                          x={badgeX}
+                          y={badgeY}
+                          width={badgeW}
+                          height={18}
+                          rx={4}
+                          fill={color}
+                          stroke="#0b1220"
+                          strokeOpacity={0.15}
+                        />
+                        <text
+                          x={d.x + d.w / 2}
+                          y={badgeY + 13}
+                          textAnchor="middle"
+                          fontSize={11}
+                          fontWeight={700}
+                          fill="#ffffff"
+                          data-testid="text-flow-drag-block-status"
+                        >
+                          {label}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })()}
+              </g>
+            )}
 
             {/* Task #670 — Stiplede hjelpelinjer mens en node dras. */}
             {/* Task #688 — En liten badge på linjen viser hvilken kant av */}
