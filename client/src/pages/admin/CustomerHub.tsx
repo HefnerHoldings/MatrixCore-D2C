@@ -28,6 +28,7 @@ import {
   Activity,
   MessageSquare,
   ShieldCheck,
+  Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1163,12 +1164,43 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
             const showOutboxRetry = isFailed && !retryPayload && canRetryViaOutbox(log);
             const isOutboxRetrying =
               outboxRetryMutation.isPending && outboxRetryMutation.variables?.id === log.id;
+            // Task #998 — markér rader som er generert automatisk av systemet
+            // (f.eks. "survey_negative_followup" som skrives ved submit av et
+            // negativt undersøkelses-svar) slik at første support-respondent
+            // ser eksplisitt at ingen menneskelig agent har sett saken ennå.
+            // Vi godtar både den nye metadata-markøren og selve type-koden,
+            // slik at eldre rader uten markør i metadata fortsatt får merket.
+            const meta = (log.metadata && typeof log.metadata === "object")
+              ? (log.metadata as Record<string, unknown>)
+              : null;
+            const metaSource = typeof meta?.source === "string" ? (meta.source as string) : null;
+            const metaAutoHandoff = meta?.autoHandoff === true;
+            const isAutoHandoff =
+              metaSource === "auto_handoff" ||
+              metaAutoHandoff ||
+              log.type === "survey_negative_followup";
+            const handoffTrigger = typeof meta?.handoffTrigger === "string"
+              ? (meta.handoffTrigger as string)
+              : null;
+            const handoffGeneratedAt = typeof meta?.handoffGeneratedAt === "string"
+              ? (meta.handoffGeneratedAt as string)
+              : null;
+            const handoffTooltip = isAutoHandoff
+              ? `Automatisk generert av systemet${
+                  handoffTrigger === "negative_survey_submit"
+                    ? " da kunden sendte inn et negativt tilfredshets-svar"
+                    : ""
+                }. Ingen menneskelig agent har sett saken ennå.${
+                  handoffGeneratedAt ? ` Generert ${new Date(handoffGeneratedAt).toLocaleString("nb-NO")}.` : ""
+                }`
+              : "";
             return (
               <div
                 key={log.id}
-                className={`px-5 py-3 text-sm ${isFailed ? "bg-red-50/40 border-l-4 border-red-500" : ""}`}
+                className={`px-5 py-3 text-sm ${isFailed ? "bg-red-50/40 border-l-4 border-red-500" : isAutoHandoff ? "bg-indigo-50/30 border-l-4 border-indigo-400" : ""}`}
                 data-testid={`row-comm-${log.id}`}
                 data-status={log.status}
+                data-auto-handoff={isAutoHandoff ? "true" : undefined}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -1181,6 +1213,17 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                           aria-label={`Utsending feilet${log.errorMessage ? `: ${log.errorMessage}` : ""}`}
                         >
                           <AlertTriangle size={14} />
+                        </span>
+                      )}
+                      {isAutoHandoff && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-help"
+                          title={handoffTooltip}
+                          aria-label={handoffTooltip}
+                          data-testid={`badge-auto-handoff-${log.id}`}
+                        >
+                          <Bot size={11} />
+                          Automatisk handoff
                         </span>
                       )}
                       <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 ${log.channel === "email" ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>

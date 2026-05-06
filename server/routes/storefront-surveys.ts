@@ -267,6 +267,16 @@ export function registerStorefrontSurveysRoutes(app: Express): void {
                     starScores: body.starScores,
                     sentimentBucket: response.aiBucket ?? null,
                     drilldownPath: `/admin/marked/tilfredshets-rapport?survey=${invitation.surveyId}&response=${response.id}`,
+                    // Task #998 — markør som lar Kunde-Hub-tidslinjen vise at
+                    // denne raden ble generert automatisk av systemet ved
+                    // submit, ikke skrevet av en agent. Brukes til å rendre
+                    // et "automatisk handoff"-merke slik at første
+                    // respondent vet at ingen menneskelig support har sett
+                    // saken ennå.
+                    source: "auto_handoff",
+                    autoHandoff: true,
+                    handoffTrigger: "negative_survey_submit",
+                    handoffGeneratedAt: new Date().toISOString(),
                   },
                 });
               }
