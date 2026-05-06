@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import {
   formatRelative,
   useIntegrationsStats,
@@ -239,7 +240,7 @@ export default function Feilrapport() {
       pageCrumbs={["Koblinger", "Synk & feil", "Feilrapport"]}
       pageTitle="Feilrapport"
       pageSubtitle="Feil og varsler fra alle koblinger og webhooks"
-      nav={koblingerNav("feil")}
+      nav={useKoblingerNav("feil")}
       accent={accent}
     >
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">

@@ -12,7 +12,8 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, NerveShell, koblingerNav } from "./_shell";
+import { ACCENTS, NerveShell } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import {
   api,
   KIND_LABEL,
@@ -127,7 +128,7 @@ export function Integrasjoner() {
       pageCrumbs={["Koblinger", "Integrasjoner"]}
       pageTitle="Integrasjoner"
       pageSubtitle="Connectors, secrets, webhook-mappinger og innboks"
-      nav={koblingerNav("integrasjoner")}
+      nav={useKoblingerNav("integrasjoner")}
       accent={accent}
     >
       <div style={{ display: "grid", gap: 16 }} data-testid="page-integrasjoner">

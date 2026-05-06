@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShell, StatusPill, koblingerNav, markedNav, useNerveNavSelect } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShell, StatusPill, markedNav, useNerveNavSelect } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
@@ -301,7 +302,7 @@ function KoblingerHubInner() {
   // Task #705 — Sidebar-en har bare én "Oversikt"-lenke for KoblingerHub
   // etter rydden. Highlightingen skal forbli på "oversikt" uansett hvilken
   // intern fane brukeren har åpen.
-  const nav = useMemo(() => koblingerNav("oversikt"), []);
+  const nav = useKoblingerNav("oversikt");
 
   const switchSlug = (slug: KoblingerSlug) => {
     setActiveSlug(slug);

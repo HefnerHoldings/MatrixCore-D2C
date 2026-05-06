@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import {
   formatRelative,
@@ -128,7 +129,7 @@ export default function Ga4Konfig() {
       pageCrumbs={["Koblinger", "GA4"]}
       pageTitle="Google Analytics 4"
       pageSubtitle="OAuth-oppkobling, property-valg og sync-historikk"
-      nav={koblingerNav("ga4")}
+      nav={useKoblingerNav("ga4")}
       accent={accent}
       headerActions={
         <>

@@ -29,7 +29,7 @@ const TOUR_SEEN_KEY = "matrix_tour_seen";
 
 export type NavSection = {
   label: string;
-  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean; requiresSuperAdmin?: boolean }[];
+  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean; requiresSuperAdmin?: boolean; notConfigured?: boolean; notConfiguredHint?: string }[];
 };
 
 export type NerveNavSelectHandler = (id: string, currentHub?: HubKey) => void;
@@ -226,7 +226,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
   ];
 }
 
-type ActiveMatch = string | ((id: string) => boolean) | null | undefined;
+export type ActiveMatch = string | ((id: string) => boolean) | null | undefined;
 
 function matcher(active: ActiveMatch): (id: string) => boolean {
   if (typeof active === "function") return active;
@@ -2229,10 +2229,13 @@ export function NerveShell({
                       data-testid={`nav-${it.id}`}
                       type="button"
                       onClick={onNavSelect ? () => onNavSelect(it.id, activeHub) : undefined}
+                      title={it.notConfigured ? (it.notConfiguredHint ?? "Ikke konfigurert ennå — klikk for å sette opp") : undefined}
                       className={`group relative w-full flex items-center gap-3 px-3 py-2 rounded-md text-[13px] transition-all ${
                         it.active
                           ? "text-white"
-                          : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                          : it.notConfigured
+                            ? "text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.03]"
+                            : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
                       }`}
                       style={
                         it.active
@@ -2261,7 +2264,17 @@ export function NerveShell({
                         {it.icon}
                       </span>
                       <span className="flex-1 text-left tracking-tight">{it.label}</span>
+                      {it.notConfigured && !it.active && (
+                        <span
+                          data-testid={`badge-not-configured-${it.id}`}
+                          className="text-[8px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm font-mono"
+                          style={{ background: "rgba(255,255,255,0.04)", color: "rgb(113 113 122)", border: "1px solid rgba(255,255,255,0.06)" }}
+                        >
+                          ikke konfigurert
+                        </span>
+                      )}
                       {(() => {
+                        if (it.notConfigured) return null;
                         const live = computeBadge(it.id);
                         if (live?.isError) {
                           // Task #799 — eksponer kilden til feilen i tooltip

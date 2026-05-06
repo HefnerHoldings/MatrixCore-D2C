@@ -16,6 +16,10 @@ vi.mock("./_shell", () => ({
   koblingerNav: () => [],
 }));
 
+vi.mock("./useKoblingerNav", () => ({
+  useKoblingerNav: () => [],
+}));
+
 vi.mock("./_states", () => ({
   ErrorBanner: ({ detail }: { detail: string }) => <div role="alert">{detail}</div>,
   LoadingPanel: ({ label }: { label: string }) => <div>{label}</div>,

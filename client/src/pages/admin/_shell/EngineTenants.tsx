@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ACCENTS, Card, KpiCard, NerveShell, koblingerNav, useEscClose } from "./_shell";
+import { ACCENTS, Card, KpiCard, NerveShell, useEscClose } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import {
   EngineTenantAuditRow,
   EngineTenantPatch,
@@ -695,7 +696,7 @@ export default function EngineTenants() {
       pageCrumbs={["MatrixCore", "Koblinger", "Engine-tenants"]}
       pageTitle="Engine-tenants"
       pageSubtitle="Behavioral fraud-engine — partner-nøkler, rate-limit, allowed-origins og scoring"
-      nav={koblingerNav("engine-tenants")}
+      nav={useKoblingerNav("engine-tenants")}
       accent={accent}
       liveLabel="ENGINE"
     >

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import { useSourceHealth, adminModulesApi, type SourceHealthCheckRow, type SourceHealthTestResult } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
@@ -137,7 +138,7 @@ export default function KildeDetalj() {
       pageCrumbs={["Koblinger", "Kilder", sourceId]}
       pageTitle={`Kilde — ${sourceId}`}
       pageSubtitle="Tilkobling og helsestatus"
-      nav={koblingerNav("butikker")} accent={accent}
+      nav={useKoblingerNav("butikker")} accent={accent}
       headerActions={
         <div className="flex items-center gap-2">
           <button

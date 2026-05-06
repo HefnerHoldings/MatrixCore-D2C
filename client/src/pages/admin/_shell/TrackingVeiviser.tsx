@@ -7,7 +7,8 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 
 type TrackingStatus = "on" | "off" | "error";
@@ -192,7 +193,7 @@ export function TrackingVeiviser() {
       pageCrumbs={["Koblinger", "Tracking-veiviser"]}
       pageTitle="Skru på tracking"
       pageSubtitle="Fire ferdig-kodede moduler er stille til disse nøklene er satt — sjekk status og test live"
-      nav={koblingerNav("tracking-veiviser")}
+      nav={useKoblingerNav("tracking-veiviser")}
       accent={accent}
       headerActions={
         <button

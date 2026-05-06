@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 
 // Backend-typer — speiler shape fra GET /api/admin/services
@@ -151,7 +152,7 @@ export function Tjenester() {
       pageCrumbs={["Koblinger", "Tjenester"]}
       pageTitle="Tjenester"
       pageSubtitle="Eksterne integrasjoner — status, oppsett og test"
-      nav={koblingerNav("tjenester")}
+      nav={useKoblingerNav("tjenester")}
       accent={accent}
     >
       {isLoading && <LoadingPanel label="Henter tjeneste-status …" />}
