@@ -831,6 +831,20 @@ function labelForAdminRoute(path: string): string {
   return path;
 }
 
+// Task #1182 — utled HubKey fra første path-segment under /admin slik at
+// favoritt-/nylig-rader i ⌘K-paletten kan farges med samme hub-markør som
+// de statiske Hubs-radene. `/admin` (uten segment) regnes som MatrixCore.
+function hubFromAdminPath(path: string): HubKey | undefined {
+  const parts = path.split("/").filter(Boolean);
+  if (parts[0] !== "admin") return undefined;
+  if (parts.length < 2) return "matrixcore";
+  const seg = parts[1];
+  if (seg === "nettbutikk" || seg === "innhold" || seg === "marked" || seg === "koblinger") {
+    return seg;
+  }
+  return "matrixcore";
+}
+
 const STATIC_PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
   { group: "Hubs", items: [
     { id: "h-mc", label: "MatrixCore",     sub: "Sentralt panel · alle hubs",         hub: "matrixcore", kind: "page" },
@@ -1385,6 +1399,7 @@ export function NerveShell({
           label: labelForAdminRoute(path),
           sub: path,
           kind: "page",
+          hub: hubFromAdminPath(path),
           href: path,
           favoriteKey: path,
         },
@@ -1404,6 +1419,7 @@ export function NerveShell({
             label: labelForAdminRoute(path),
             sub: path,
             kind: "page",
+            hub: hubFromAdminPath(path),
             href: path,
             favoriteKey: path,
           },
