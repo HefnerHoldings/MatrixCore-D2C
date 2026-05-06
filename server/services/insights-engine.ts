@@ -213,12 +213,12 @@ const roasDropSignal: SignalDefinition = {
       SELECT c.campaign_id,
         ac.name AS campaign_name,
         ac.platform AS platform,
-        curr.spend AS curr_spend, curr.revenue AS curr_revenue,
+        c.spend AS curr_spend, c.revenue AS curr_revenue,
         prev.spend AS prev_spend, prev.revenue AS prev_revenue
       FROM curr c
       JOIN ad_campaigns ac ON ac.id = c.campaign_id
       LEFT JOIN prev ON prev.campaign_id = c.campaign_id
-      WHERE curr.spend > 0
+      WHERE c.spend > 0
         AND prev.spend > 0
         AND ac.status = 'active'
     `)).rows as Array<{

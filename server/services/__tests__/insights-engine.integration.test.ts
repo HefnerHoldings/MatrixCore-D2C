@@ -28,6 +28,7 @@ import { db } from "../../db";
 import {
   aiPulseInsights,
   productInventory,
+  adCampaigns,
   adCreativeVariants,
   pageViews,
   orders,
@@ -35,7 +36,7 @@ import {
   articles,
   marketingKnowledgeBase,
 } from "@shared/schema";
-import { regenerateInsight, osloDateKey } from "../insights-engine";
+import { regenerateInsight, osloDateKey, SIGNAL_CATALOG } from "../insights-engine";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SKIP = HAS_DB ? undefined : "DATABASE_URL ikke satt — hopper over";
@@ -57,6 +58,7 @@ const FB_SUCCESS_SEED_COUNT = 200;
 describe("insights-engine — integrasjons-test (Task #1279)", { skip: SKIP }, () => {
   const inventoryIds: string[] = [];
   const variantIds: string[] = [];
+  const campaignIds: string[] = [];
   const pageViewIds: string[] = [];
   const orderIds: string[] = [];
   const fbEventIds: string[] = [];
@@ -178,6 +180,9 @@ describe("insights-engine — integrasjons-test (Task #1279)", { skip: SKIP }, (
     if (variantIds.length > 0) {
       try { await db.delete(adCreativeVariants).where(inArray(adCreativeVariants.id, variantIds)); } catch { /* */ }
     }
+    if (campaignIds.length > 0) {
+      try { await db.delete(adCampaigns).where(inArray(adCampaigns.id, campaignIds)); } catch { /* */ }
+    }
     if (articleIds.length > 0) {
       try { await db.delete(articles).where(inArray(articles.id, articleIds)); } catch { /* */ }
     }
@@ -247,6 +252,81 @@ describe("insights-engine — integrasjons-test (Task #1279)", { skip: SKIP }, (
     assert.ok(Array.isArray(signalData.all), "signalData.all skal være en array");
     const skus = (signalData.all ?? []).map((r) => r.sku);
     assert.ok(skus.includes(TEST_SKU), `vår test-SKU (${TEST_SKU}) skulle vært i signalData.all (fikk: ${skus.join(",")})`);
+  });
+
+  it("roas_drop-signalet plukkes opp når seedet kampanje viser ≥25 % ROAS-fall", async () => {
+    // Task #1489 — regresjonstest for SQL-aliasen i `roasDropSignal`.
+    // Tidligere refererte WHERE-klausulen `curr.spend > 0` mens FROM-en
+    // hadde aliaset CTE-en som `c`, så signalet kastet
+    // `invalid reference to FROM-clause entry for table "curr"` og ble
+    // logget som warn uten å trigge.
+    //
+    // Vi seeder en aktiv ad_campaigns-rad og to ad_creative_variants:
+    //  - "curr"-rad: updated_at NOW(), spend=200 / revenue=200 → ROAS 1.0
+    //  - "prev"-rad: updated_at 10d siden, spend=200 / revenue=800 → ROAS 4.0
+    // Fall = (4.0 - 1.0) / 4.0 = 75 % → langt over 25 %-terskelen og
+    // utløser severity=alert (drop ≥ 50 %).
+    //
+    // Vi kaller signal-evaluatoren direkte fra SIGNAL_CATALOG istedenfor
+    // hele `regenerateInsight`, fordi stock_out (score 95) alltid slår
+    // roas_drop (max 90) i pickTopCandidate. Direktekallet beviser at
+    // SQL-en faktisk kjører og at signalet returnerer en kandidat.
+    const [campaign] = await db.insert(adCampaigns).values({
+      name: `IT Insights ROAS-drop kampanje ${RUN_ID}`,
+      status: "active",
+      platform: "meta",
+    }).returning();
+    campaignIds.push(campaign.id);
+
+    const now = new Date();
+    const tenDaysAgo = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000);
+
+    const [currVariant] = await db.insert(adCreativeVariants).values({
+      creativeId: `it-roas-curr-${RUN_ID}`,
+      campaignId: campaign.id,
+      utmContent: `it-roas-curr-utm-${RUN_ID}`,
+      variantLabel: "A",
+      status: "active",
+      spend: 200,
+      revenue: 200,
+    }).returning();
+    variantIds.push(currVariant.id);
+    await db.update(adCreativeVariants)
+      .set({ updatedAt: now })
+      .where(eq(adCreativeVariants.id, currVariant.id));
+
+    const [prevVariant] = await db.insert(adCreativeVariants).values({
+      creativeId: `it-roas-prev-${RUN_ID}`,
+      campaignId: campaign.id,
+      utmContent: `it-roas-prev-utm-${RUN_ID}`,
+      variantLabel: "B",
+      status: "active",
+      spend: 200,
+      revenue: 800,
+    }).returning();
+    variantIds.push(prevVariant.id);
+    await db.update(adCreativeVariants)
+      .set({ updatedAt: tenDaysAgo })
+      .where(eq(adCreativeVariants.id, prevVariant.id));
+
+    const roasSignal = SIGNAL_CATALOG.find((s) => s.type === "roas_drop");
+    assert.ok(roasSignal, "roas_drop skal finnes i SIGNAL_CATALOG");
+
+    const candidate = await roasSignal!.evaluate({ now, frontId: TEST_FRONT_ID });
+    assert.ok(candidate, "roas_drop skal returnere en kandidat for seedet ROAS-fall");
+    assert.equal(candidate!.type, "roas_drop");
+    assert.equal(candidate!.severity, "alert", `forventet alert-severity ved 75 % fall, fikk ${candidate!.severity}`);
+
+    const data = candidate!.signalData as {
+      campaignId: string;
+      campaignName: string;
+      currRoas: number;
+      prevRoas: number;
+      dropPct: number;
+    };
+    assert.equal(data.campaignId, campaign.id);
+    assert.equal(data.dropPct, 75);
+    assert.ok(data.currRoas < data.prevRoas);
   });
 
   it("regenerateInsight: idempotent per (front, dag) — andre kjøring overskriver forrige rad", async () => {
