@@ -1203,6 +1203,15 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     perNode: Record<string, { x: number; y: number; w: number; h: number }>;
   } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  // Task #687 — Mini-kart. canvasSize sporer canvas-elementets faktiske
+  // viewport-bredde/høyde slik at vi kan tegne en ramme rundt det
+  // synlige området i mini-kartet og rotere ev. resize. minimapVisible
+  // styrer skjul/vis (lagres ikke — admin sin lokale preferanse pr.
+  // editor-økt). minimapDragRef holder pågående drag i mini-kartet
+  // (klikk eller drag = pan i hovedcanvas).
+  const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [minimapVisible, setMinimapVisible] = useState(true);
+  const minimapDragRef = useRef<{ active: boolean } | null>(null);
   // Task #657 — Kjørings-logg-fane. Per-flow runs leses via samme
   // /api/admin/automation/runs-endepunkt (limit=50, referenceId=flow.id).
   // Parent kaller refresh() → invalidate("/api/admin/automation/runs")
@@ -1276,6 +1285,25 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
   const [spaceDown, setSpaceDown] = useState(false);
   const spaceDownRef = useRef(false);
   useEffect(() => { spaceDownRef.current = spaceDown; }, [spaceDown]);
+  // Task #687 — Hold canvasSize i synk med faktisk DOM-størrelse, slik
+  // at mini-kartets viewport-ramme er korrekt også når vinduet
+  // resizes eller inspector-panelet endrer bredde.
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      setCanvasSize({ w: r.width, h: r.height });
+    };
+    update();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
   const panStateRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
   // Baseline-snapshot for dirty-deteksjon. Oppdateres etter vellykket
   // lagring slik at "Save → Run nå" kan kjøres uten å lukke editoren.
@@ -3470,6 +3498,133 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             <div className="absolute bottom-3 left-3 text-[11px] bg-slate-900/85 text-white px-2 py-1 rounded shadow pointer-events-none" data-testid="hint-flow-pan">
               Pan-modus — drag for å flytte canvas
             </div>
+          )}
+          {/* Task #687 — Mini-kart nede til høyre. Tegner alle noder
+              skalert ned + en ramme rundt det synlige området. Klikk/
+              drag i mini-kartet flytter pan-posisjonen i hovedcanvas.
+              Verdens-bounds beregnes som union av nodene OG det
+              synlige området, slik at viewport-rammen alltid får plass
+              i mini-kartet uansett hvor langt admin har pannet. */}
+          {minimapVisible ? (() => {
+            const MINI_W = 208;
+            const MINI_H = 144;
+            const MINI_PAD = 10;
+            const cw = canvasSize.w || 1;
+            const ch = canvasSize.h || 1;
+            // Verdens-bounds: union av noder og synlig viewport.
+            let nMinX = 0, nMinY = 0, nMaxX = 200, nMaxY = 200;
+            if (nodes.length > 0) {
+              nMinX = Math.min(...nodes.map((n) => n.x));
+              nMinY = Math.min(...nodes.map((n) => n.y));
+              nMaxX = Math.max(...nodes.map((n) => n.x + nodeW(n)));
+              nMaxY = Math.max(...nodes.map((n) => n.y + nodeH(n)));
+            }
+            const vMinX = -pan.x / zoom;
+            const vMinY = -pan.y / zoom;
+            const vMaxX = (cw - pan.x) / zoom;
+            const vMaxY = (ch - pan.y) / zoom;
+            const minX = Math.min(nMinX, vMinX);
+            const minY = Math.min(nMinY, vMinY);
+            const maxX = Math.max(nMaxX, vMaxX);
+            const maxY = Math.max(nMaxY, vMaxY);
+            const worldW = Math.max(1, maxX - minX);
+            const worldH = Math.max(1, maxY - minY);
+            const innerW = MINI_W - MINI_PAD * 2;
+            const innerH = MINI_H - MINI_PAD * 2;
+            const scale = Math.min(innerW / worldW, innerH / worldH);
+            const offX = MINI_PAD + (innerW - worldW * scale) / 2 - minX * scale;
+            const offY = MINI_PAD + (innerH - worldH * scale) / 2 - minY * scale;
+            // Konverter klikk på mini-kartet → pan slik at det punktet
+            // havner i sentrum av hovedcanvas-viewporten.
+            const panToMinimapPoint = (mx: number, my: number) => {
+              const worldX = (mx - offX) / scale;
+              const worldY = (my - offY) / scale;
+              setPan({ x: cw / 2 - worldX * zoom, y: ch / 2 - worldY * zoom });
+            };
+            const onMiniPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              minimapDragRef.current = { active: true };
+              (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+              panToMinimapPoint(e.clientX - r.left, e.clientY - r.top);
+            };
+            const onMiniPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+              if (!minimapDragRef.current?.active) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              panToMinimapPoint(e.clientX - r.left, e.clientY - r.top);
+            };
+            const onMiniPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+              minimapDragRef.current = null;
+              (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
+            };
+            const nodeFill = (n: CanvasNode) =>
+              n.type === "trigger" ? "#67e8f9"
+              : n.type === "branch" ? "#d8b4fe"
+              : "#86efac";
+            const vx = offX + vMinX * scale;
+            const vy = offY + vMinY * scale;
+            const vw = (vMaxX - vMinX) * scale;
+            const vh = (vMaxY - vMinY) * scale;
+            return (
+              <div
+                className="absolute bottom-3 right-3 bg-white/95 border border-slate-200 rounded-md shadow-md overflow-hidden"
+                style={{ width: MINI_W }}
+                data-testid="flow-minimap"
+              >
+                <div className="flex items-center justify-between px-2 py-1 border-b border-slate-200 bg-slate-50">
+                  <span className="text-[10px] font-medium tracking-wider uppercase text-slate-500">Mini-kart</span>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setMinimapVisible(false); }}
+                    className="text-[11px] text-slate-500 hover:text-slate-800 px-1 leading-none"
+                    title="Skjul mini-kart"
+                    data-testid="btn-flow-minimap-hide"
+                  >×</button>
+                </div>
+                <svg
+                  width={MINI_W}
+                  height={MINI_H}
+                  className="block bg-slate-50 cursor-crosshair touch-none select-none"
+                  onPointerDown={onMiniPointerDown}
+                  onPointerMove={onMiniPointerMove}
+                  onPointerUp={onMiniPointerUp}
+                  onPointerCancel={onMiniPointerUp}
+                  data-testid="svg-flow-minimap"
+                >
+                  {nodes.map((n) => (
+                    <rect
+                      key={n.id}
+                      x={offX + n.x * scale}
+                      y={offY + n.y * scale}
+                      width={Math.max(2, nodeW(n) * scale)}
+                      height={Math.max(2, nodeH(n) * scale)}
+                      rx={1.5}
+                      fill={nodeFill(n)}
+                      stroke={n.id === selectedId ? "#0891b2" : "#94a3b8"}
+                      strokeWidth={n.id === selectedId ? 1.2 : 0.6}
+                      data-testid={`flow-minimap-node-${n.id}`}
+                    />
+                  ))}
+                  <rect
+                    x={vx}
+                    y={vy}
+                    width={Math.max(4, vw)}
+                    height={Math.max(4, vh)}
+                    fill="rgba(8, 145, 178, 0.10)"
+                    stroke="#0891b2"
+                    strokeWidth={1.2}
+                    pointerEvents="none"
+                    data-testid="flow-minimap-viewport"
+                  />
+                </svg>
+              </div>
+            );
+          })() : (
+            <button
+              onClick={(e) => { e.stopPropagation(); setMinimapVisible(true); }}
+              className="absolute bottom-3 right-3 text-[11px] bg-white/95 border border-slate-200 rounded-md shadow-md px-2 py-1 text-slate-700 hover:bg-slate-50"
+              title="Vis mini-kart"
+              data-testid="btn-flow-minimap-show"
+            >Vis mini-kart</button>
           )}
         </div>
 
