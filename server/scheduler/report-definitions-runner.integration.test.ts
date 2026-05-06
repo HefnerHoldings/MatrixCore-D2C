@@ -78,6 +78,11 @@ const seeded: {
   // Task #673 — ekstra pulse-rader brukt av severity/status-filter-testene.
   aiPulseWarnId?: string;
   aiPulseInfoActedId?: string;
+  // Task #1522 — tre ordre med forskjellig orderValue brukt av
+  // multi-condition-filter-testene (intervall: low/in-range/high).
+  orderLowId?: string;
+  orderMidId?: string;
+  orderHighId?: string;
 } = {};
 
 before(async () => {
@@ -251,6 +256,59 @@ before(async () => {
     })
     .returning({ id: aiPulseInsights.id });
   seeded.aiPulseInfoActedId = actedInsight?.id;
+
+  // Task #1522 — tre ordre med klart adskilte orderValue-er. Brukes av
+  // multi-condition-filter-testene under for å verifisere at admin kan
+  // ANDe `orderValue >= X AND orderValue <= Y` på samme felt-key og at
+  // kun raden i intervallet returneres.
+  const t1522Tag = `t1522_${RUN_TAG.slice(-8)}`;
+  const [oLow] = await db
+    .insert(orders)
+    .values({
+      wooOrderId: `woo-${t1522Tag}-low`,
+      firstName: "Lav",
+      lastName: "Verdi",
+      email: `${t1522Tag}-low@example.test`,
+      phone: `+47${t1522Tag.slice(-7)}1`,
+      orderValue: 50,
+      wooStatus: "processing",
+      paymentStatus: "paid",
+      utmCampaign: t1522Tag,
+    })
+    .returning({ id: orders.id });
+  seeded.orderLowId = oLow?.id;
+
+  const [oMid] = await db
+    .insert(orders)
+    .values({
+      wooOrderId: `woo-${t1522Tag}-mid`,
+      firstName: "Mid",
+      lastName: "Verdi",
+      email: `${t1522Tag}-mid@example.test`,
+      phone: `+47${t1522Tag.slice(-7)}2`,
+      orderValue: 300,
+      wooStatus: "processing",
+      paymentStatus: "paid",
+      utmCampaign: t1522Tag,
+    })
+    .returning({ id: orders.id });
+  seeded.orderMidId = oMid?.id;
+
+  const [oHigh] = await db
+    .insert(orders)
+    .values({
+      wooOrderId: `woo-${t1522Tag}-high`,
+      firstName: "Høy",
+      lastName: "Verdi",
+      email: `${t1522Tag}-high@example.test`,
+      phone: `+47${t1522Tag.slice(-7)}3`,
+      orderValue: 5000,
+      wooStatus: "processing",
+      paymentStatus: "paid",
+      utmCampaign: t1522Tag,
+    })
+    .returning({ id: orders.id });
+  seeded.orderHighId = oHigh?.id;
 });
 
 after(async () => {
@@ -265,6 +323,9 @@ after(async () => {
   if (seeded.aiPulseId)          await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseId)).catch(() => {});
   if (seeded.aiPulseWarnId)      await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseWarnId)).catch(() => {});
   if (seeded.aiPulseInfoActedId) await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseInfoActedId)).catch(() => {});
+  if (seeded.orderLowId)  await db.delete(orders).where(eq(orders.id, seeded.orderLowId)).catch(() => {});
+  if (seeded.orderMidId)  await db.delete(orders).where(eq(orders.id, seeded.orderMidId)).catch(() => {});
+  if (seeded.orderHighId) await db.delete(orders).where(eq(orders.id, seeded.orderHighId)).catch(() => {});
 });
 
 function makeDef(dataSource: ReportDataSource, columns?: string[]): ReportDefinition {
@@ -647,4 +708,93 @@ test("generateReportRows: numerisk-strenger fra UI-input parses og brukes som ta
   const ours = ourSeoRows(report.rows);
   assert.equal(ours.length, 1);
   assert.equal(ours[0].id, seeded.seoArticleId);
+});
+
+// ---------------------------------------------------------------------
+// Task #1522 — Multi-condition filtre via `filters.conditions[]`.
+// Verifiserer ende-til-ende mot ekte Postgres at admin kan ANDe flere
+// rader på samme felt-key (intervall) og at kun rader i intervallet
+// returneres. Dekker også at legacy single-key-formen fortsatt fungerer.
+// ---------------------------------------------------------------------
+
+const T1522_TAG = `t1522_${RUN_TAG.slice(-8)}`;
+
+function makeOrdersConditionsDef(filters: Record<string, unknown>): ReportDefinition {
+  return {
+    ...makeDef("orders"),
+    // Tag våre rader via utmCampaign så vi kan plukke dem ut uten å
+    // bli støyet av andre fixtures eller historiske ordre.
+    filters: { columns: ["id", "wooOrderId", "orderValue", "utmCampaign"], ...filters },
+  };
+}
+
+function ourT1522Orders(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  return rows.filter((r) => r.utmCampaign === T1522_TAG);
+}
+
+test("generateReportRows: filters.conditions med gte+lte på samme key returnerer kun raden i intervallet", async () => {
+  // Tre seedede ordre: 50, 300, 5000. Intervall [100, 500] → kun 300.
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    conditions: [
+      { key: "minOrderValue", op: "gte", value: 100 },
+      { key: "minOrderValue", op: "lte", value: 500 },
+    ],
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 1, `forventet 1 rad i [100, 500], fikk ${ours.length}: ${JSON.stringify(ours.map((r) => r.orderValue))}`);
+  assert.equal(ours[0].id, seeded.orderMidId);
+  assert.equal(ours[0].orderValue, 300);
+});
+
+test("generateReportRows: filters.conditions ekskluderer rader utenfor intervallet (low og high)", async () => {
+  // Smalere intervall som ekskluderer alle tre — verifiserer at low (50)
+  // og high (5000) ikke smyger seg inn ved en feil.
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    conditions: [
+      { key: "minOrderValue", op: "gte", value: 1000 },
+      { key: "minOrderValue", op: "lte", value: 2000 },
+    ],
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 0, `forventet 0 rader i [1000, 2000], fikk ${ours.length}`);
+});
+
+test("generateReportRows: filters.conditions med ukjent op faller tilbake til default (gte) → bare rader >= verdien", async () => {
+  // Ukjent op for number-felt → resolveConditions normaliserer til
+  // default (gte). Med value=400 forventer vi kun 5000-raden (300<400,
+  // 50<400, 5000>=400).
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    conditions: [{ key: "minOrderValue", op: "fooBar", value: 400 }],
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].id, seeded.orderHighId);
+});
+
+test("generateReportRows: filters.conditions med ugyldig type-kombo droppes (string-felt med tall-verdi → ingen WHERE for den raden)", async () => {
+  // wooStatus er et string-felt — en tall-verdi skal droppes. Den eneste
+  // gyldige conditions-raden er gte 100 → kun 300- og 5000-radene matcher.
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    conditions: [
+      { key: "wooStatus", op: "eq", value: 42 }, // ugyldig — droppes
+      { key: "minOrderValue", op: "gte", value: 100 },
+    ],
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 2, `forventet 2 rader (>=100), fikk ${ours.length}`);
+  const values = ours.map((r) => r.orderValue).sort((a, b) => Number(a) - Number(b));
+  assert.deepEqual(values, [300, 5000]);
+});
+
+test("generateReportRows: legacy single-key-filtre fungerer fortsatt når `conditions[]` mangler", async () => {
+  // Lagrede rapporter fra før task #1332 har bare `filters[key] = value`.
+  // Runneren må fortsatt anvende dem via `resolveFilterFields`-stien.
+  // minOrderValue=400 → kun 5000-raden av våre tre.
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    minOrderValue: 400,
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 1, `legacy-filter skal fortsatt skille radene; fikk ${ours.length}`);
+  assert.equal(ours[0].id, seeded.orderHighId);
+  assert.equal(ours[0].orderValue, 5000);
 });

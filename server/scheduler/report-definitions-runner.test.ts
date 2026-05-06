@@ -23,6 +23,7 @@ import {
   REPORT_DATA_SOURCES,
   isKnownDataSource,
   resolveColumns,
+  resolveConditions,
   resolveEnumFilter,
   resolveNumericFilter,
   resolveFilterFields,
@@ -641,4 +642,164 @@ test("buildFilterCondition: bygger riktig kolonne-referanse (orders.woo_status)"
   });
   // Kolonne-mapping må peke på `orders.woo_status` (ikke camelCase).
   assert.match(sqlString(cond).sql, /"orders"\."woo_status"/);
+});
+
+// ---------------------------------------------------------------------
+// Task #1522 — Multi-condition filtre via `filters.conditions[]`.
+// `resolveConditions` lar admin AND-e flere rader på samme felt-key
+// (typisk `price >= 100 AND price <= 500`) uten å skrive JSON. Disse
+// testene dekker:
+//   - normalisering av flere conditions på samme key (intervall),
+//   - whitelisting av op pr. type (ukjent op faller tilbake til default
+//     for typen, ikke til feltets `op` hvis det er utenfor whitelisten),
+//   - drop av rader med ugyldig type-kombo (string-felt med number-verdi,
+//     tallfelt med ikke-finite verdi, enum med ukjent verdi, ukjent key),
+//   - bakoverkompatibilitet: når `conditions[]` mangler skal legacy
+//     single-key-formen (`filters[key] = value`) fortsatt fungere via
+//     `resolveFilterFields`.
+// ---------------------------------------------------------------------
+
+test("resolveConditions: multi-condition på samme key (gte AND lte) bevares som to rader", () => {
+  // Intervall-eksempelet fra task-beskrivelsen — to rader med samme
+  // felt-key og motsatte operatorer skal begge slippe gjennom slik at
+  // runneren kan AND-e dem til `>= 100 AND <= 500`.
+  const r = resolveConditions("orders", {
+    conditions: [
+      { key: "minOrderValue", op: "gte", value: 100 },
+      { key: "minOrderValue", op: "lte", value: 500 },
+    ],
+  });
+  assert.equal(r.length, 2);
+  assert.deepEqual(r[0], { key: "minOrderValue", type: "number", op: "gte", value: 100 });
+  assert.deepEqual(r[1], { key: "minOrderValue", type: "number", op: "lte", value: 500 });
+});
+
+test("resolveConditions: gte+lte på samme key bygger SQL med både `>=` og `<=` mot samme kolonne", () => {
+  const conds = resolveConditions("orders", {
+    conditions: [
+      { key: "minOrderValue", op: "gte", value: 100 },
+      { key: "minOrderValue", op: "lte", value: 500 },
+    ],
+  });
+  const fieldDef = __testApi.DATA_SOURCE_REGISTRY.orders.filterFields!.minOrderValue;
+  const sqls = conds.map((c) => __testApi.buildFilterCondition(fieldDef, c));
+  // Begge SQL-uttrykkene skal bygges (ikke null) og peke på order_value.
+  for (const s of sqls) {
+    assert.ok(s, "buildFilterCondition skal returnere SQL for hver condition");
+  }
+  const q1 = sqlString(sqls[0]);
+  const q2 = sqlString(sqls[1]);
+  assert.match(q1.sql, />=\s*\$1/);
+  assert.deepEqual(q1.params, [100]);
+  assert.match(q2.sql, /<=\s*\$1/);
+  assert.deepEqual(q2.params, [500]);
+  assert.match(q1.sql, /"orders"\."order_value"/);
+  assert.match(q2.sql, /"orders"\."order_value"/);
+});
+
+test("resolveConditions: ukjent op faller tilbake til default-op for typen", () => {
+  // "fooBar" er ikke i allowedOpsForType("number") = [eq, gte, lte] →
+  // resolveConditions skal ignorere den og bruke default ("gte" for
+  // number-felter via `defaultOp`/feltets `op`).
+  const r = resolveConditions("orders", {
+    conditions: [{ key: "minOrderValue", op: "fooBar", value: 250 }],
+  });
+  assert.equal(r.length, 1);
+  assert.equal(r[0].op, "gte", "ukjent op → default for number-typen");
+  assert.equal(r[0].value, 250);
+});
+
+test("resolveConditions: enum-felt med ukjent op låses uansett til 'in'", () => {
+  // allowedOpsForType("enum") = ["in"] → uavhengig av hva admin sender
+  // ender vi alltid på IN-semantikk.
+  const r = resolveConditions("ai_pulse", {
+    conditions: [{ key: "severity", op: "eq", value: ["alert"] }],
+  });
+  assert.equal(r.length, 1);
+  assert.equal(r[0].op, "in");
+  assert.deepEqual(r[0].value, ["alert"]);
+});
+
+test("resolveConditions: ugyldig type-kombo droppes (string-felt med tall-verdi)", () => {
+  // wooStatus er definert som type "string" — en number-verdi har ingen
+  // mening og skal ikke produsere en WHERE-betingelse (ellers ville vi
+  // pushe `wooStatus ilike '%42%'` og maskere bugs i UI-en).
+  const r = resolveConditions("orders", {
+    conditions: [{ key: "wooStatus", op: "eq", value: 42 }],
+  });
+  assert.deepEqual(r, []);
+});
+
+test("resolveConditions: ugyldig type-kombo droppes (number-felt med ikke-finite verdi)", () => {
+  const r = resolveConditions("orders", {
+    conditions: [
+      { key: "minOrderValue", op: "gte", value: "abc" },
+      { key: "minOrderValue", op: "lte", value: NaN },
+      { key: "minOrderValue", op: "lte", value: Infinity },
+    ],
+  });
+  assert.deepEqual(r, []);
+});
+
+test("resolveConditions: ugyldig type-kombo droppes (date-felt med tall-verdi)", () => {
+  const r = resolveConditions("orders", {
+    conditions: [{ key: "since", op: "gte", value: 12345 }],
+  });
+  assert.deepEqual(r, []);
+});
+
+test("resolveConditions: enum-felt med ukjent verdi filtreres bort, blandet input beholder kun gyldige", () => {
+  // Bare ugyldige verdier → drop hele raden (ingen IN ('TOTALLY_FAKE')).
+  assert.deepEqual(
+    resolveConditions("ai_pulse", {
+      conditions: [{ key: "severity", op: "in", value: ["TOTALLY_FAKE"] }],
+    }),
+    [],
+  );
+  // Blandet → bare gyldige verdier slipper gjennom.
+  const mixed = resolveConditions("ai_pulse", {
+    conditions: [{ key: "severity", op: "in", value: ["alert", "TOTALLY_FAKE", "warn"] }],
+  });
+  assert.equal(mixed.length, 1);
+  assert.deepEqual([...(mixed[0].value as string[])].sort(), ["alert", "warn"]);
+});
+
+test("resolveConditions: ukjente keys og malformerte rader ignoreres uten å kaste", () => {
+  const r = resolveConditions("orders", {
+    conditions: [
+      null,
+      "not-an-object",
+      { /* missing key */ op: "gte", value: 100 },
+      { key: 123, op: "gte", value: 100 }, // key må være string
+      { key: "totally_made_up", op: "gte", value: 100 }, // ukjent key
+      { key: "minOrderValue", op: "gte", value: 250 }, // den eneste gyldige
+    ],
+  });
+  assert.equal(r.length, 1);
+  assert.equal(r[0].key, "minOrderValue");
+  assert.equal(r[0].value, 250);
+});
+
+test("resolveConditions: tom/missing/feil type på `conditions` → tom liste (ingen WHERE)", () => {
+  assert.deepEqual(resolveConditions("orders", {}), []);
+  assert.deepEqual(resolveConditions("orders", { conditions: [] }), []);
+  assert.deepEqual(resolveConditions("orders", { conditions: "ikke-array" }), []);
+  assert.deepEqual(resolveConditions("orders", null), []);
+  assert.deepEqual(resolveConditions("orders", "not-an-object"), []);
+});
+
+test("resolveConditions: legacy single-key-filtre bevares — `conditions[]` fraværende → tom (fall-back via resolveFilterFields)", () => {
+  // Når admin lagret rapporten _før_ multi-condition-tasken finnes det
+  // ingen `conditions`-array — bare `filters[key] = value`. Da skal
+  // resolveConditions returnere tom liste, og runneren vil falle tilbake
+  // til den eksisterende `resolveFilterFields`-stien som fortsatt leser
+  // legacy-formen. Vi verifiserer begge sider av kontrakten her.
+  const legacyFilters = { wooStatus: "completed", minOrderValue: 1500 };
+  assert.deepEqual(resolveConditions("orders", legacyFilters), [], "ingen conditions-array → ingen multi-condition-rader");
+
+  const legacy = resolveFilterFields("orders", legacyFilters);
+  assert.equal(legacy.length, 2, "legacy-stien skal fortsatt plukke opp begge feltene");
+  const byKey = Object.fromEntries(legacy.map((r) => [r.key, r]));
+  assert.deepEqual(byKey.wooStatus, { key: "wooStatus", type: "string", op: "eq", value: "completed" });
+  assert.deepEqual(byKey.minOrderValue, { key: "minOrderValue", type: "number", op: "gte", value: 1500 });
 });
