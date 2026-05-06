@@ -19,19 +19,18 @@ const HUB_CRUMB: Record<HubName, string> = {
   matrixcore: "MatrixCore", nettbutikk: "Nettbutikk", innhold: "Innhold & SEO", marked: "Marked & vekst", koblinger: "Koblinger",
 };
 
-type FieldGroup = { label: string; color: string; soft: string; fields: string[]; badge?: string };
-// Task #674 — SEO og AI-PULSE speiler kolonnene som
-// `server/scheduler/report-definitions-runner.ts` eksponerer for de samme
-// datakildene, slik at felt-biblioteket viser hva som faktisk havner i
-// rapporten når admin velger "SEO" eller "AI-pulse" i drawer-en.
-const fieldGroups: FieldGroup[] = [
-  { label: "ORDRE",     color: "text-blue-700",    soft: "bg-blue-50",    fields: ["ordrenummer", "beløp", "kunde", "status", "kanal", "dato"] },
-  { label: "PRODUKT",   color: "text-emerald-700", soft: "bg-emerald-50", fields: ["navn", "SKU", "kategori", "lagerbeholdning", "pris", "kostpris"] },
-  { label: "KAMPANJE",  color: "text-pink-700",    soft: "bg-pink-50",    fields: ["navn", "ROAS", "spend", "konverteringer", "CPA", "CTR"] },
-  { label: "ARTIKKEL",  color: "text-violet-700",  soft: "bg-violet-50",  fields: ["tittel", "visninger", "CTR", "konvertering", "publisert", "forfatter"] },
-  { label: "SEO",       color: "text-sky-700",     soft: "bg-sky-50",     fields: ["id", "title", "slug", "seoScore", "readabilityScore", "llmScore", "lastScoredAt"] },
-  { label: "AI-PULSE",  color: "text-amber-700",   soft: "bg-amber-50",   fields: ["dateKey", "signalType", "severity", "title", "message", "status", "frontId"], badge: "P" },
-];
+// Task #677 — Kart fra dataSource → label brukt i Felt-bibliotek-card-en og
+// for å speile valgene i drawer-en. Holdes synkronisert med
+// `<select data-testid="select-report-datasource">` i drawer-en.
+const DATA_SOURCE_LABELS: Record<string, string> = {
+  orders: "Ordre",
+  products: "Produkter",
+  customers: "Kunder",
+  campaigns: "Kampanjer",
+  articles: "Artikler",
+  seo: "SEO",
+  ai_pulse: "AI-pulse",
+};
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
   const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
@@ -79,20 +78,26 @@ function readNumericFilterFromFilters(filters: unknown, key: string): { min: str
   return { min: fmt(obj.min), max: fmt(obj.max) };
 }
 
-function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
+function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, seed }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
+  // Task #677 — Når admin klikker et felt i Felt-bibliotek-card-en åpner vi
+  // drawer-en med en seed: hvilken dataSource som var aktiv i biblioteket og
+  // hvilke kolonner som allerede skal være avkrysset.
+  seed?: { dataSource: string; columns: string[] } | null;
 }) {
   const [name, setName] = useState(editing?.name ?? "");
-  const [dataSource, setDataSource] = useState(editing?.dataSource ?? "orders");
+  const [dataSource, setDataSource] = useState(editing?.dataSource ?? seed?.dataSource ?? "orders");
   const [visualization, setVisualization] = useState(editing?.visualization ?? "line");
   const [schedule, setSchedule] = useState(editing?.schedule ?? "weekly");
   const [recipients, setRecipients] = useState((editing?.recipients ?? []).join(", "));
   const [format, setFormat] = useState(editing?.format ?? "pdf");
   // Task #653 — kolonne-valg pr. dataSource. Map dataSource → kolonneliste,
   // slik at valg ikke tapes når admin bytter datakilde og bytter tilbake.
-  const [columnsByDs, setColumnsByDs] = useState<Record<string, string[]>>(() =>
-    editing ? { [editing.dataSource]: readColumnsFromFilters(editing.filters) } : {},
-  );
+  const [columnsByDs, setColumnsByDs] = useState<Record<string, string[]>>(() => {
+    if (editing) return { [editing.dataSource]: readColumnsFromFilters(editing.filters) };
+    if (seed && seed.columns.length > 0) return { [seed.dataSource]: [...seed.columns] };
+    return {};
+  });
   // Task #673 — enum-filter-valg pr. dataSource pr. nøkkel
   // ({ ai_pulse: { severity: ["high"], status: ["pending"] } }). Holdes
   // separat fra `columnsByDs` slik at bytte av datakilde ikke skraper
@@ -670,6 +675,8 @@ export default function RapportBygger() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<ReportDefinitionRow | null>(null);
+  // Task #677 — Seed for drawer-en når admin klikker et felt i Felt-bibliotek-card-en.
+  const [drawerSeed, setDrawerSeed] = useState<{ dataSource: string; columns: string[] } | null>(null);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/report-definitions"] });
 
@@ -779,26 +786,13 @@ export default function RapportBygger() {
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Felt-bibliotek" subtitle="Dra felt inn i kanvas" className="col-span-3">
-          <input type="text" placeholder="Søk i felt…"
-            className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 mb-3 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-field-search" />
-          <div className="space-y-4">
-            {fieldGroups.map((g) => (
-              <div key={g.label}>
-                <div className={`text-[10px] tracking-wider ${g.color} uppercase font-semibold mb-1.5`}>{g.label}</div>
-                <ul className="space-y-1">
-                  {g.fields.map((f, i) => (
-                    <li key={f} className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50" data-testid={`field-${g.label.toLowerCase()}-${i}`}>
-                      <span className="text-slate-400 text-[10px] font-mono select-none">≡</span>
-                      <span className="flex-1">{f}</span>
-                      <span className={`text-[9px] tracking-wider px-1 py-0.5 rounded ${g.soft} ${g.color}`}>{g.badge ?? g.label.charAt(0)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </Card>
+        <FeltBibliotekCard
+          onPickField={(ds, col) => {
+            setEditing(null);
+            setDrawerSeed({ dataSource: ds, columns: [col] });
+            setDrawerOpen(true);
+          }}
+        />
 
         <Card title="Rapport-kanvas" subtitle="Salg per kanal — siste 30 dager" className="col-span-9">
           <div className="border border-slate-200 rounded-md p-4 bg-slate-50/40">
@@ -843,8 +837,106 @@ export default function RapportBygger() {
         <Ga4ChannelCard accent={accent} />
       </div>
 
-      <ReportDefinitionDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} accentBg={accent.bg} />
+      <ReportDefinitionDrawer
+        key={editing?.id ?? (drawerSeed ? `seed-${drawerSeed.dataSource}-${drawerSeed.columns.join(",")}` : "new")}
+        open={drawerOpen}
+        onClose={() => { setDrawerOpen(false); setDrawerSeed(null); }}
+        onSaved={refresh}
+        editing={editing}
+        accentBg={accent.bg}
+        seed={drawerSeed}
+      />
     </NerveShell>
+  );
+}
+
+// Task #677 — Felt-bibliotek-card-en. Henter ekte kolonne-manifest fra
+// `useReportColumnsManifest()` (samme kilde som drawer-en bruker), lar admin
+// velge dataSource, søke i kolonne-navn, og klikke et felt for å åpne drawer-en
+// med det feltet ferdig avkrysset for valgt dataSource. Erstatter den gamle
+// hardkodede `fieldGroups`-konstanten som drev to ulike "felt-bibliotek".
+function FeltBibliotekCard({ onPickField }: { onPickField: (dataSource: string, column: string) => void }) {
+  const manifestQ = useReportColumnsManifest();
+  const rows = manifestQ.data?.rows ?? [];
+  const dataSources = useMemo(() => rows.map((r) => r.dataSource), [rows]);
+  const [activeDs, setActiveDs] = useState<string>("orders");
+  const [search, setSearch] = useState("");
+
+  // Når manifestet kommer inn, sørg for at activeDs faktisk finnes i listen.
+  const effectiveDs = dataSources.includes(activeDs) ? activeDs : (dataSources[0] ?? "orders");
+  const activeRow = rows.find((r) => r.dataSource === effectiveDs);
+  const q = search.trim().toLowerCase();
+  const filteredCols = activeRow?.columns.filter((c) => !q || c.toLowerCase().includes(q)) ?? [];
+
+  return (
+    <Card title="Felt-bibliotek" subtitle="Ekte kolonner fra rapport-runneren" className="col-span-3">
+      <div className="flex flex-wrap gap-1 mb-3" data-testid="list-felt-bibliotek-datasources">
+        {dataSources.map((ds) => {
+          const active = ds === effectiveDs;
+          return (
+            <button
+              key={ds}
+              type="button"
+              onClick={() => setActiveDs(ds)}
+              className={`text-[11px] px-2 py-1 rounded border ${active ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}
+              data-testid={`btn-felt-bibliotek-ds-${ds}`}
+            >
+              {DATA_SOURCE_LABELS[ds] ?? ds}
+            </button>
+          );
+        })}
+      </div>
+      <input
+        type="text"
+        placeholder="Søk i felt…"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 mb-3 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+        data-testid="input-field-search"
+      />
+      {manifestQ.isLoading && (
+        <StateNote testId="state-felt-bibliotek-loading">Henter kolonner…</StateNote>
+      )}
+      {manifestQ.isError && (
+        <StateNote testId="state-felt-bibliotek-error" tone="warn">
+          Kunne ikke hente kolonneliste: {(manifestQ.error as Error).message}
+        </StateNote>
+      )}
+      {activeRow && (
+        <>
+          <ul className="space-y-1 max-h-[380px] overflow-y-auto pr-1" data-testid={`list-felt-bibliotek-${effectiveDs}`}>
+            {filteredCols.length === 0 && (
+              <li className="text-[12px] text-slate-400 px-2 py-1.5" data-testid="text-felt-bibliotek-empty">
+                Ingen felt matcher «{search}».
+              </li>
+            )}
+            {filteredCols.map((col) => {
+              const isDefault = activeRow.defaultColumns.includes(col);
+              return (
+                <li key={col}>
+                  <button
+                    type="button"
+                    onClick={() => onPickField(effectiveDs, col)}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50 text-left"
+                    data-testid={`btn-felt-bibliotek-field-${effectiveDs}-${col}`}
+                    title={`Legg ${col} til som kolonne i en ny rapport`}
+                  >
+                    <span className="text-slate-400 text-[10px] font-mono select-none">+</span>
+                    <span className="flex-1 truncate font-mono">{col}</span>
+                    {isDefault && (
+                      <span className="text-[9px] tracking-wider px-1 py-0.5 rounded bg-slate-100 text-slate-500">DEF</span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-2 text-[11px] text-slate-500" data-testid="text-felt-bibliotek-summary">
+            {activeRow.columns.length} felt totalt · {activeRow.defaultColumns.length} default
+          </div>
+        </>
+      )}
+    </Card>
   );
 }
 
