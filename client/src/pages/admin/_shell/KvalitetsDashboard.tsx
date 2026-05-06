@@ -146,6 +146,58 @@ function buildDrilldownCsv(
   return "\uFEFF" + [header, ...body].join("\r\n") + "\r\n";
 }
 
+// Task #663 — CSV-eksport av Tidsutvikling-grafen så redaktører kan plotte
+// novelty-trenden mot pipeline-versjoner i Excel/Sheets eller dele tallene i
+// ukerapporter. Kolonner: dato,grønn,gul,rød,total. Vi gjenbruker `csvEscape`
+// over for samme RFC 4180 + formel-injeksjon-beskyttelse.
+function buildTimeseriesCsv(
+  buckets: { date: string; green: number; yellow: number; red: number }[],
+): string {
+  const header = ["dato", "grønn", "gul", "rød", "total"].map(csvEscape).join(",");
+  const body = buckets.map((b) => [
+    b.date,
+    b.green,
+    b.yellow,
+    b.red,
+    b.green + b.yellow + b.red,
+  ].map(csvEscape).join(","));
+  return "\uFEFF" + [header, ...body].join("\r\n") + "\r\n";
+}
+
+function slugifyFilterPart(value: string): string {
+  const lower = value
+    .toLowerCase()
+    .replace(/æ/g, "ae")
+    .replace(/ø/g, "o")
+    .replace(/å/g, "a");
+  const slug = lower.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug || "ukjent";
+}
+
+function downloadTimeseriesCsv(
+  buckets: { date: string; green: number; yellow: number; red: number }[],
+  days: number,
+  clusterName: string | null,
+  categoryName: string | null,
+): void {
+  const csv = buildTimeseriesCsv(buckets);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const today = new Date().toISOString().slice(0, 10);
+  const filterParts: string[] = [];
+  if (clusterName) filterParts.push(`klynge-${slugifyFilterPart(clusterName)}`);
+  if (categoryName) filterParts.push(`kategori-${slugifyFilterPart(categoryName)}`);
+  const filterSlug = filterParts.length > 0 ? filterParts.join("-") : "alle";
+  const filename = `novelty-trend-${days}d-${filterSlug}-${today}.csv`;
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 function downloadDrilldownCsv(
   widgetType: string,
   days: number,
@@ -320,6 +372,56 @@ export default function KvalitetsDashboard() {
   const bucketsHaveData = buckets.some((b) => b.green + b.yellow + b.red > 0);
   const pipelineChanges = stats?.pipelineChanges ?? [];
 
+  const selectedClusterName = clusterId
+    ? clustersQ.data?.find((c) => c.id === clusterId)?.name ?? null
+    : null;
+  const selectedCategoryName = categoryId
+    ? categoriesQ.data?.find((c) => c.id === categoryId)?.name ?? null
+    : null;
+
+  const timeseriesDownloadDisabled = !statsQ.isSuccess || !bucketsHaveData;
+  const timeseriesAction = (
+    <button
+      type="button"
+      onClick={() => downloadTimeseriesCsv(buckets, days, selectedClusterName, selectedCategoryName)}
+      disabled={timeseriesDownloadDisabled}
+      className={`text-[11px] border rounded-md px-2 py-1 transition ${
+        timeseriesDownloadDisabled
+          ? "border-slate-200 text-slate-400 cursor-not-allowed bg-slate-50"
+          : "border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-violet-700 hover:border-violet-200"
+      }`}
+      data-testid="button-download-timeseries-csv"
+      title={timeseriesDownloadDisabled ? "Ingen data å laste ned" : "Last ned tidsserien som CSV"}
+    >
+      ↓ Last ned CSV
+    </button>
+  );
+
+  const selectedClusterName = clusterId
+    ? clustersQ.data?.find((c) => c.id === clusterId)?.name ?? null
+    : null;
+  const selectedCategoryName = categoryId
+    ? categoriesQ.data?.find((c) => c.id === categoryId)?.name ?? null
+    : null;
+
+  const timeseriesDownloadDisabled = !statsQ.isSuccess || !bucketsHaveData;
+  const timeseriesAction = (
+    <button
+      type="button"
+      onClick={() => downloadTimeseriesCsv(buckets, days, selectedClusterName, selectedCategoryName)}
+      disabled={timeseriesDownloadDisabled}
+      className={`text-[11px] border rounded-md px-2 py-1 transition ${
+        timeseriesDownloadDisabled
+          ? "border-slate-200 text-slate-400 cursor-not-allowed bg-slate-50"
+          : "border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-violet-700 hover:border-violet-200"
+      }`}
+      data-testid="button-download-timeseries-csv"
+      title={timeseriesDownloadDisabled ? "Ingen data å laste ned" : "Last ned tidsserien som CSV"}
+    >
+      ↓ Last ned CSV
+    </button>
+  );
+
   const headerActions = (
     <div className="flex items-center gap-2">
       <button
@@ -459,7 +561,12 @@ export default function KvalitetsDashboard() {
       <Card
         title="Tidsutvikling"
         subtitle={`Daglig fordeling av novelty-status siste ${days} dager`}
-        action={statsQ.isLoading ? <span className="text-[11px] text-slate-400">Henter…</span> : null}
+        action={
+          <div className="flex items-center gap-2">
+            {statsQ.isLoading && <span className="text-[11px] text-slate-400">Henter…</span>}
+            {timeseriesAction}
+          </div>
+        }
       >
         {statsQ.isLoading && <StateNote testId="state-timeseries-loading">Henter tidsserie…</StateNote>}
         {statsQ.isError && (
