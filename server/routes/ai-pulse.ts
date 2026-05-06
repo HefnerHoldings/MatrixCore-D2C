@@ -21,6 +21,11 @@ import {
   markInsightActed,
   listInsightHistory,
 } from "../services/insights-engine";
+import {
+  describeInsightThresholds,
+  setInsightThresholds,
+  validateThresholdsPartial,
+} from "../services/insights-thresholds";
 
 const idSchema = z.string().min(8).max(64);
 
@@ -96,6 +101,46 @@ export function registerAiPulseRoutes(app: Express): void {
     } catch (err) {
       logger.error("ai-pulse", "GET /history failed", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+
+  // Task #1280 — GET/PUT terskel-konfig per front. Skoper på samme
+  // frontIdFromRequest som /today så admin justerer tersklene som
+  // gjelder for sin aktive front.
+  app.get("/api/admin/ai-pulse/thresholds", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const frontId = frontIdFromRequest(req);
+      const resolved = await describeInsightThresholds(frontId);
+      res.json(resolved);
+    } catch (err) {
+      logger.error("ai-pulse", "GET /thresholds failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente terskler" });
+    }
+  });
+
+  app.put("/api/admin/ai-pulse/thresholds", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const frontId = frontIdFromRequest(req);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const actorId = (req.session as { userId?: string } | undefined)?.userId ?? null;
+      // `{ reset: true }` nullstiller alle overstyringer for fronten;
+      // ellers validerer vi tidlig så caller får en pen 400 i stedet for 500.
+      let payload: Parameters<typeof setInsightThresholds>[1];
+      if (body && body.reset === true) {
+        payload = { reset: true };
+      } else {
+        try {
+          payload = validateThresholdsPartial(body);
+        } catch (err) {
+          return res.status(400).json({ error: String((err as Error).message) });
+        }
+      }
+      const values = await setInsightThresholds(frontId, payload, actorId);
+      const resolved = await describeInsightThresholds(frontId);
+      res.json({ values, ...resolved });
+    } catch (err) {
+      logger.error("ai-pulse", "PUT /thresholds failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke lagre terskler" });
     }
   });
 

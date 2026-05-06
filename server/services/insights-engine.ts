@@ -31,13 +31,20 @@ import {
 } from "@shared/schema";
 import { callAI } from "../ai-provider";
 import { logger } from "../logger";
+import {
+  DEFAULT_INSIGHT_THRESHOLDS,
+  getInsightThresholds,
+  type InsightThresholds,
+} from "./insights-thresholds";
 
 const TZ = "Europe/Oslo";
 // Min-score for å regnes som en "ekte" anbefaling. Under denne
 // terskelen returnerer motoren en "ingen-signal"-melding slik at UI
 // kan vise en rolig "alt ser greit ut"-stripe i stedet for å hause
-// opp et ikke-problem.
-const MIN_ACTIONABLE_SCORE = 30;
+// opp et ikke-problem. Default-verdien (30) er beholdt som
+// `DEFAULT_INSIGHT_THRESHOLDS.minActionableScore` — task #1280 lar
+// fronter overstyre denne sammen med øvrige terskler.
+const MIN_ACTIONABLE_SCORE = DEFAULT_INSIGHT_THRESHOLDS.minActionableScore;
 
 // ---------- Types ---------------------------------------------------------
 
@@ -67,6 +74,14 @@ interface SignalContext {
   // dette eksplisitt; å innføre per-front-scoping på disse krever en
   // datamodell-utvidelse som ligger utenfor task #612.
   frontId: string | null;
+  // Task #1280 — Justerbare terskler per front. Defaults brukes når
+  // ingen overstyring er satt. Optional for bakoverkompatibilitet med
+  // tester som ikke bryr seg om terskel-justering.
+  thresholds?: InsightThresholds;
+}
+
+function thresholdsOf(ctx: SignalContext): InsightThresholds {
+  return ctx.thresholds ?? DEFAULT_INSIGHT_THRESHOLDS;
 }
 
 interface SignalDefinition {
@@ -171,7 +186,8 @@ const stockLowSignal: SignalDefinition = {
 
 const roasDropSignal: SignalDefinition = {
   type: "roas_drop",
-  async evaluate(_ctx: SignalContext): Promise<SignalCandidate | null> {
+  async evaluate(ctx: SignalContext): Promise<SignalCandidate | null> {
+    const thresholds = thresholdsOf(ctx);
     // Sammenligner siste 7d ROAS mot forrige 7d på aktive kampanjer.
     // Bruker ad_creative_variants som datakilde — det er der spend/revenue
     // faktisk lever (jf. server/services/ads-service.ts).
@@ -233,7 +249,7 @@ const roasDropSignal: SignalDefinition = {
       const prevRoas = pr / ps;
       if (prevRoas <= 0) continue;
       const drop = (prevRoas - currRoas) / prevRoas; // 0..1
-      if (drop < 0.25) continue; // krever ≥25 % fall for å trigge
+      if (drop < thresholds.roasDropMinRatio) continue; // krever ≥X % fall for å trigge
       if (!worst || drop > worst.drop) {
         worst = {
           campaignId: r.campaign_id,
@@ -284,6 +300,7 @@ const conversionDropSignal: SignalDefinition = {
     // "front-spesifikke ordrer mot global trafikk" når en frontId er
     // satt. Dette er bedre enn helt globalt fordi dropp i ordrer for
     // den aktive fronten uansett er det viktigste signalet.
+    const thresholds = thresholdsOf(ctx);
     const frontFilter = ctx.frontId ? sql`AND front_id = ${ctx.frontId}` : sql``;
     const [row] = (await db.execute(sql`
       WITH curr AS (
@@ -310,13 +327,13 @@ const conversionDropSignal: SignalDefinition = {
     const pv = Number(row.prev_visitors) || 0;
     const co = Number(row.curr_orders) || 0;
     const po = Number(row.prev_orders) || 0;
-    // Krever minst 100 besøk per uke for at signalet skal være meningsfylt.
-    if (cv < 100 || pv < 100) return null;
+    // Krever minst N besøk per uke for at signalet skal være meningsfylt.
+    if (cv < thresholds.conversionMinVisitorsPerWeek || pv < thresholds.conversionMinVisitorsPerWeek) return null;
     const currCr = co / cv;
     const prevCr = po / pv;
     if (prevCr <= 0) return null;
     const drop = (prevCr - currCr) / prevCr;
-    if (drop < 0.2) return null; // ≥20 % fall
+    if (drop < thresholds.conversionDropMinRatio) return null; // ≥X % fall
     const score = Math.min(85, Math.round(45 + drop * 80));
     const severity: AiPulseSeverity = drop >= 0.4 ? "alert" : "warn";
     return {
@@ -346,7 +363,8 @@ const conversionDropSignal: SignalDefinition = {
 
 const trackingFailureSignal: SignalDefinition = {
   type: "tracking_failure",
-  async evaluate(_ctx: SignalContext): Promise<SignalCandidate | null> {
+  async evaluate(ctx: SignalContext): Promise<SignalCandidate | null> {
+    const thresholds = thresholdsOf(ctx);
     const [row] = (await db.execute(sql`
       SELECT COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE success = true)::int AS succeeded
@@ -356,9 +374,9 @@ const trackingFailureSignal: SignalDefinition = {
     if (!row) return null;
     const total = Number(row.total) || 0;
     const succeeded = Number(row.succeeded) || 0;
-    if (total < 20) return null; // for lite data
+    if (total < thresholds.trackingFailureMinEvents) return null; // for lite data
     const successRate = succeeded / total;
-    if (successRate >= 0.9) return null; // alt under 90 % trigger
+    if (successRate >= thresholds.trackingFailureSuccessRate) return null; // alt under terskel trigger
     const score = Math.round(40 + (1 - successRate) * 60); // 40–100
     const severity: AiPulseSeverity = successRate < 0.7 ? "alert" : "warn";
     return {
@@ -426,7 +444,8 @@ const syncFailureSignal: SignalDefinition = {
 
 const contentGapSignal: SignalDefinition = {
   type: "content_gap",
-  async evaluate(_ctx: SignalContext): Promise<SignalCandidate | null> {
+  async evaluate(ctx: SignalContext): Promise<SignalCandidate | null> {
+    const thresholds = thresholdsOf(ctx);
     const [row] = (await db.execute(sql`
       SELECT MAX(published_at) AS last_published
       FROM articles
@@ -448,7 +467,7 @@ const contentGapSignal: SignalDefinition = {
       };
     }
     const daysSince = Math.floor((Date.now() - last.getTime()) / 86400000);
-    if (daysSince < 14) return null;
+    if (daysSince < thresholds.contentGapDaysSinceLastPublish) return null;
     const score = Math.min(70, 30 + daysSince); // 30+ etter 0d, kapper 70
     return {
       type: "content_gap",
@@ -494,6 +513,7 @@ export const SIGNAL_CATALOG: ReadonlyArray<SignalDefinition> = [
 export function pickTopCandidate(
   candidates: ReadonlyArray<SignalCandidate>,
   recent: ReadonlyArray<{ signalType: string; severity: string; status: string }> = [],
+  minActionableScore: number = MIN_ACTIONABLE_SCORE,
 ): SignalCandidate | null {
   const severityRank: Record<AiPulseSeverity, number> = { alert: 3, warn: 2, info: 1 };
   const recentByType = new Map<string, { severity: string; status: string }>();
@@ -505,7 +525,7 @@ export function pickTopCandidate(
     }
   }
   const adjusted = candidates
-    .filter((c) => c.score >= MIN_ACTIONABLE_SCORE)
+    .filter((c) => c.score >= minActionableScore)
     .map((c) => {
       const r = recentByType.get(c.type);
       if (!r) return { c, eff: c.score };
@@ -514,7 +534,7 @@ export function pickTopCandidate(
       const factor = r.status === "acted" ? 0 : 0.5;
       return { c, eff: c.score * factor };
     })
-    .filter((x) => x.eff >= MIN_ACTIONABLE_SCORE);
+    .filter((x) => x.eff >= minActionableScore);
   if (adjusted.length === 0) return null;
   const sorted = adjusted.sort((a, b) => {
     if (b.eff !== a.eff) return b.eff - a.eff;
@@ -754,7 +774,12 @@ export async function regenerateInsight(
 ): Promise<BuildResult> {
   const now = opts.now ?? new Date();
   const dateKey = osloDateKey(now);
-  const ctx: SignalContext = { now, frontId };
+  // Last per-front terskler (med globale defaults) før vi evaluerer signalene.
+  const thresholds = await getInsightThresholds(frontId).catch((err) => {
+    logger.warn("insights-engine", `getInsightThresholds feilet, bruker defaults: ${String(err)}`);
+    return DEFAULT_INSIGHT_THRESHOLDS;
+  });
+  const ctx: SignalContext = { now, frontId, thresholds };
 
   const candidates: SignalCandidate[] = [];
   for (const sig of SIGNAL_CATALOG) {
@@ -772,7 +797,7 @@ export async function regenerateInsight(
     logger.warn("insights-engine", `loadRecentSignals feilet: ${String(err)}`);
     return [] as Array<{ signalType: string; severity: string; status: string }>;
   });
-  const top = pickTopCandidate(candidates, recent);
+  const top = pickTopCandidate(candidates, recent, thresholds.minActionableScore);
   let candidate: SignalCandidate;
   if (!top) {
     candidate = {
