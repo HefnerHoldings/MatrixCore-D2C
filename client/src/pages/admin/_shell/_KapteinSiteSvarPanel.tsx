@@ -20,6 +20,12 @@ import { Loader2, MessageSquare, User, Bot, Play, AlertCircle, Sparkles, Pencil,
 import { apiRequest } from "@/lib/admin-utils";
 import { Button } from "@/components/ui/button";
 
+interface KapteinVoiceOverrideSnapshot {
+  rolePersona?: string;
+  brandVoice?: string;
+  additionalGuidelines?: string;
+}
+
 interface KapteinResponse {
   id: number;
   sessionId: string;
@@ -27,6 +33,16 @@ interface KapteinResponse {
   assistantResponse: string;
   activeTab: string | null;
   createdAt: string;
+  // Task #1186 — Stempel for AI-stemme-overstyringen som var aktiv da svaret
+  // ble produsert, slik at admin kan se hvilken konfig-versjon som lå bak
+  // det opprinnelige svaret før de sammenligner med "Kjør på nytt".
+  voiceVersionHash: string | null;
+  voiceOverride: KapteinVoiceOverrideSnapshot | null;
+}
+
+interface KapteinResponsesResponse {
+  currentVoiceVersionHash: string;
+  responses: KapteinResponse[];
 }
 
 interface RerunResult {
@@ -42,11 +58,13 @@ function truncate(s: string | null, max = 280): string {
 }
 
 export function KapteinSisteSvarPanel() {
-  const { data, isLoading, error } = useQuery<KapteinResponse[]>({
+  const { data, isLoading, error } = useQuery<KapteinResponsesResponse>({
     queryKey: ["/api/admin/kaptein/recent-responses"],
     queryFn: () =>
-      apiRequest<KapteinResponse[]>("/api/admin/kaptein/recent-responses"),
+      apiRequest<KapteinResponsesResponse>("/api/admin/kaptein/recent-responses"),
   });
+  const responses = data?.responses ?? [];
+  const currentHash = data?.currentVoiceVersionHash ?? null;
 
   const [reruns, setReruns] = useState<Record<number, RerunResult>>({});
   const [editing, setEditing] = useState<Record<number, boolean>>({});
@@ -70,6 +88,28 @@ export function KapteinSisteSvarPanel() {
 
   const resetPrompt = (r: KapteinResponse) => {
     setEdits((prev) => ({ ...prev, [r.id]: r.userPrompt ?? "" }));
+  };
+
+  // Task #1186 — Vis et lesbart navn for hash-en (8 tegn fra sha256, eller
+  // "Ingen overstyring" hvis stemmen var blank). Brukes både som badge på
+  // hver rad og i forklarings-tooltipen.
+  const formatHash = (hash: string | null): string => {
+    if (!hash) return "ukjent";
+    if (hash === "none") return "Ingen overstyring";
+    return hash;
+  };
+
+  const buildOverrideTooltip = (r: KapteinResponse): string => {
+    if (!r.voiceOverride) {
+      return "Ingen lagret AI-stemme-snapshot for dette svaret.";
+    }
+    const o = r.voiceOverride;
+    const parts: string[] = [];
+    if (o.rolePersona?.trim()) parts.push(`Rolle: ${o.rolePersona.trim()}`);
+    if (o.brandVoice?.trim()) parts.push(`Merkevarestemme: ${o.brandVoice.trim()}`);
+    if (o.additionalGuidelines?.trim())
+      parts.push(`Retningslinjer: ${o.additionalGuidelines.trim()}`);
+    return parts.length === 0 ? "Tom AI-stemme-overstyring." : parts.join("\n\n");
   };
 
   const handleRerun = async (r: KapteinResponse) => {
@@ -134,15 +174,28 @@ export function KapteinSisteSvarPanel() {
         <div className="text-xs text-red-600" data-testid="error-kaptein-siste-svar">
           Kunne ikke hente Kaptein-historikk: {(error as Error).message}
         </div>
-      ) : !data || data.length === 0 ? (
+      ) : responses.length === 0 ? (
         <div className="text-xs text-stone-500 py-8 text-center border border-dashed border-stone-200">
           Ingen Kaptein-samtaler ennå. Åpne Kaptein-chatten og still et
           spørsmål — svaret dukker opp her.
         </div>
       ) : (
+        <>
+          {currentHash && (
+            <div
+              className="text-[10px] text-stone-500 mb-2 font-mono"
+              data-testid="text-current-voice-hash"
+              title="Hash av AI-stemme-overstyringen som er aktiv akkurat nå."
+            >
+              Dagens AI-stemme: <span className="text-stone-700">{formatHash(currentHash)}</span>
+            </div>
+          )}
         <ul className="space-y-3">
-          {data.map((r) => {
+          {responses.map((r) => {
             const rerun = reruns[r.id];
+            const sameAsCurrent =
+              !!currentHash && !!r.voiceVersionHash && r.voiceVersionHash === currentHash;
+            const hasStamp = !!r.voiceVersionHash;
             return (
               <li
                 key={r.id}
@@ -154,6 +207,38 @@ export function KapteinSisteSvarPanel() {
                   <span>
                     {new Date(r.createdAt).toLocaleString("nb-NO")}
                     {r.activeTab ? ` · ${r.activeTab}` : ""}
+                  </span>
+                </div>
+
+                {/* Task #1186 — Versjons-stempel for AI-stemme-overstyringen */}
+                <div
+                  className={`flex items-center gap-2 mb-2 text-[10px] ${
+                    sameAsCurrent
+                      ? "text-emerald-700"
+                      : hasStamp
+                        ? "text-amber-700"
+                        : "text-stone-400"
+                  }`}
+                  data-testid={`stamp-voice-version-${r.id}`}
+                  title={buildOverrideTooltip(r)}
+                >
+                  <span
+                    className={`inline-block px-1.5 py-0.5 font-mono border ${
+                      sameAsCurrent
+                        ? "border-emerald-300 bg-emerald-50"
+                        : hasStamp
+                          ? "border-amber-300 bg-amber-50"
+                          : "border-stone-200 bg-white"
+                    }`}
+                  >
+                    AI-stemme: {formatHash(r.voiceVersionHash)}
+                  </span>
+                  <span className="uppercase tracking-wide">
+                    {!hasStamp
+                      ? "Ukjent versjon (eldre svar)"
+                      : sameAsCurrent
+                        ? "Samme som dagens — ingen reell forskjell forventet"
+                        : "Eldre versjon — ny stemme er aktiv nå"}
                   </span>
                 </div>
                 {r.userPrompt && (
@@ -309,6 +394,7 @@ export function KapteinSisteSvarPanel() {
             );
           })}
         </ul>
+        </>
       )}
     </div>
   );

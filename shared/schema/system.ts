@@ -571,6 +571,12 @@ export const aiConversations = pgTable("ai_conversations", {
   toolCalls: jsonb("tool_calls"),
   toolResults: jsonb("tool_results"),
   activeTab: text("active_tab"),
+  // Task #1186 — Stempel for AI-stemme-overstyringen som var aktiv da svaret
+  // ble produsert. `voiceVersionHash` er en kort, stabil hash slik at
+  // før/etter-sammenligningen mot dagens overstyring blir entydig, og
+  // `voiceOverride` lagrer selve verdien for å vise hva stemmen besto av.
+  voiceVersionHash: text("voice_version_hash"),
+  voiceOverride: jsonb("voice_override"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
