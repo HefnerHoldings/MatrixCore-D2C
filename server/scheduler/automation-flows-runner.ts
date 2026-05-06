@@ -21,14 +21,15 @@
 // kan ha en `branch: "true" | "false"` markør; edges uten markør
 // behandles som "begge" (legacy-grafer fortsetter å fungere).
 import { db } from "../db";
-import { eq, and, gte, isNotNull, desc, sql, notInArray } from "drizzle-orm";
+import { eq, and, gte, isNotNull, desc, sql, notInArray, lte } from "drizzle-orm";
 import {
   automationFlows,
   orders,
   abandonedCarts,
+  productReviews,
   type AutomationFlow,
 } from "@shared/schema";
-import { automationRuns } from "@shared/schema/admin-modules";
+import { automationRuns, automationPendingSteps } from "@shared/schema/admin-modules";
 import { startRun, finishRun } from "../services/automation/run-history";
 import {
   computeFailureStreak,
@@ -161,13 +162,42 @@ export function evaluateBranch(node: FlowNode, ctx: Record<string, unknown>): bo
   return String(actual) === expected;
 }
 
-// Pure besøks-rekkefølge for grafen — uten side-effekter. Brukes både
-// internt av walkGraph og av tester for å verifisere at branch-edges
-// tolkes riktig (kun rett gren følges, false-grenens noder hoppes over).
-export function visitedNodeOrder(graph: FlowGraph, trigger: FlowNode, ctx: Record<string, unknown>): string[] {
+// Task #656 — En `delay`-node "sover" grafen: traverseringen stopper
+// på den, og dens downstream-edges materialiseres som pending-rader
+// med `scheduledAt = now + delay`. Når raden vekkes plukkes hver
+// nextNodeId opp som ny startnode for samme flow + samme context.
+export interface PendingContinuation {
+  delayNodeId: string;
+  nextNodeId: string;
+  delayMs: number;
+}
+
+// Parser en delay-nodes config til antall millisekunder å sove.
+// Aksepterer `{ amount, unit }` der unit ∈ "minutes" | "hours" | "days".
+// Negative/NaN-verdier behandles som 0 slik at en feilkonfigurert node
+// ikke "henger" en flow for alltid — admin ser raskt at noden ikke gjør
+// noe nyttig og kan rette opp.
+export function parseDelayMs(node: FlowNode): number {
+  const cfg = (node.config ?? {}) as Record<string, unknown>;
+  const rawAmount = typeof cfg.amount === "number" ? cfg.amount : Number(cfg.amount ?? 0);
+  const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : 0;
+  const unit = String(cfg.unit ?? "minutes");
+  const unitMs = unit === "days" ? 86_400_000 : unit === "hours" ? 3_600_000 : 60_000;
+  return Math.floor(amount * unitMs);
+}
+
+// Pure traversering — returnerer både besøks-rekkefølgen og en liste
+// med pending continuations (én per outgoing edge fra hver delay-node
+// vi traff). Brukes både av walkGraph og av tester.
+export function traverseGraph(
+  graph: FlowGraph,
+  start: FlowNode,
+  ctx: Record<string, unknown>,
+): { visited: string[]; pending: PendingContinuation[] } {
   const visited = new Set<string>();
   const order: string[] = [];
-  const queue: string[] = [trigger.id];
+  const pending: PendingContinuation[] = [];
+  const queue: string[] = [start.id];
   while (queue.length > 0) {
     const cur = queue.shift()!;
     if (visited.has(cur)) continue;
@@ -175,13 +205,28 @@ export function visitedNodeOrder(graph: FlowGraph, trigger: FlowNode, ctx: Recor
     const node = graph.nodes.find((n) => n.id === cur);
     if (!node) continue;
     order.push(cur);
+    if (node.type === "delay") {
+      // Stopp traverseringen her — downstream-noder skal kjøres senere
+      // som egne pending-steg, ikke i samme tick.
+      const delayMs = parseDelayMs(node);
+      for (const e of graph.edges.filter((x) => x.from === cur)) {
+        pending.push({ delayNodeId: cur, nextNodeId: e.to, delayMs });
+      }
+      continue;
+    }
     const chosenBranch = node.type === "branch" ? (evaluateBranch(node, ctx) ? "true" : "false") : null;
     for (const e of graph.edges.filter((x) => x.from === cur)) {
       if (chosenBranch !== null && e.branch && e.branch !== chosenBranch) continue;
       queue.push(e.to);
     }
   }
-  return order;
+  return { visited: order, pending };
+}
+
+// Bakoverkompatibel — legacy API som kun returnerer visited-listen.
+// Tester for branch-traversering bruker fortsatt denne signaturen.
+export function visitedNodeOrder(graph: FlowGraph, trigger: FlowNode, ctx: Record<string, unknown>): string[] {
+  return traverseGraph(graph, trigger, ctx).visited;
 }
 
 // Task #679 — per-iterasjon entitet-kontekst (ordre/cart) som
@@ -195,28 +240,59 @@ export interface EntityContext {
   entityLabel?: string | null;
 }
 
-// Traverserer grafen fra trigger-noden i én gitt context. Action-
+// Traverserer grafen fra startnoden i én gitt context. Action-
 // noder utføres i besøks-rekkefølge; branch-noder velger hvilken
-// edge-gren som skal følges. Visited-sett forhindrer løkker.
-// Returnerer både utførte actions og hele besøks-sporet (incl. trigger
-// + branch-noder) slik at UI kan markere ALLE besøkte noder etter
-// "Kjør nå" — ikke bare action-noder.
+// edge-gren som skal følges; delay-noder stopper traverseringen og
+// returneres som pending continuations. Visited-sett forhindrer løkker.
+// Returnerer både utførte actions, hele besøks-sporet og evt. pending
+// continuations som kalleren må persistere som rader i
+// `automation_pending_steps`.
 async function walkGraph(
   graph: FlowGraph,
-  trigger: FlowNode,
+  start: FlowNode,
   ctx: Record<string, unknown>,
   frontId: string | null,
   entity?: EntityContext,
-): Promise<{ executed: ExecutedAction[]; visited: string[] }> {
+): Promise<{ executed: ExecutedAction[]; visited: string[]; pending: PendingContinuation[] }> {
   const executed: ExecutedAction[] = [];
-  const visited = visitedNodeOrder(graph, trigger, ctx);
+  const { visited, pending } = traverseGraph(graph, start, ctx);
   for (const id of visited) {
     const node = graph.nodes.find((n) => n.id === id);
     if (node?.type === "action") {
       executed.push(await executeAction(node, ctx, frontId, entity));
     }
   }
-  return { executed, visited };
+  return { executed, visited, pending };
+}
+
+async function persistPendingContinuations(
+  flow: AutomationFlow,
+  pending: PendingContinuation[],
+  ctx: Record<string, unknown>,
+  entity: EntityContext | undefined,
+): Promise<number> {
+  if (pending.length === 0) return 0;
+  const now = Date.now();
+  const rows = pending.map((p) => ({
+    flowId: flow.id,
+    frontId: flow.frontId ?? null,
+    delayNodeId: p.delayNodeId,
+    nextNodeId: p.nextNodeId,
+    context: ctx as Record<string, unknown>,
+    entity: (entity ?? null) as Record<string, unknown> | null,
+    scheduledAt: new Date(now + p.delayMs),
+  }));
+  try {
+    await db.insert(automationPendingSteps).values(rows);
+    // Returnerer faktisk antall persisterte rader så `pendingScheduled`
+    // i automation_runs.details aldri over-rapporterer (review-feedback
+    // task #656): hvis insert feiler skal admin se 0 — ikke "5 venter"
+    // når ingenting er køet.
+    return rows.length;
+  } catch (err) {
+    logger.warn(TAG, `Failed to persist ${rows.length} pending step(s) for flow ${flow.id}: ${String(err)}`);
+    return 0;
+  }
 }
 
 interface ExecutedAction {
@@ -285,6 +361,7 @@ interface TriggerResult {
   executed: ExecutedAction[];
   visited: string[];
   processedEntityIds: string[];
+  pendingScheduled: number;
 }
 
 // Henter set av entityId-er som denne flow-en allerede har prosessert
@@ -319,15 +396,19 @@ async function runTrigger(
   manual: boolean,
   alreadyProcessed: Set<string>,
 ): Promise<TriggerResult> {
-  const out: TriggerResult = { matched: 0, executed: [], visited: [], processedEntityIds: [] };
+  const out: TriggerResult = { matched: 0, executed: [], visited: [], processedEntityIds: [], pendingScheduled: 0 };
 
   // Manuell kjøring: gå grafen én gang med tomt context. Idempotens
   // omgås bevisst — admin har eksplisitt klikket "Kjør nå".
   if (manual || flow.trigger === "manual") {
     out.matched = 1;
-    const { executed, visited } = await walkGraph(graph, trigger, { manual: true, flowName: flow.name }, flow.frontId);
+    const ctx = { manual: true, flowName: flow.name };
+    const { executed, visited, pending } = await walkGraph(graph, trigger, ctx, flow.frontId);
     out.executed.push(...executed);
     for (const id of visited) if (!out.visited.includes(id)) out.visited.push(id);
+    if (pending.length > 0) {
+      out.pendingScheduled += await persistPendingContinuations(flow, pending, ctx, undefined);
+    }
     return out;
   }
 
@@ -373,9 +454,12 @@ async function runTrigger(
           entityKind: "order",
           entityLabel: ord.wooOrderId ?? null,
         };
-        const { executed, visited } = await walkGraph(graph, trigger, ctx, flow.frontId, entity);
+        const { executed, visited, pending } = await walkGraph(graph, trigger, ctx, flow.frontId, entity);
         out.executed.push(...executed);
         for (const id of visited) if (!out.visited.includes(id)) out.visited.push(id);
+        if (pending.length > 0) {
+          out.pendingScheduled += await persistPendingContinuations(flow, pending, ctx, entity);
+        }
       }
       return out;
     }
@@ -404,9 +488,12 @@ async function runTrigger(
           entityKind: "cart",
           entityLabel: cart.email ?? cart.phone ?? null,
         };
-        const { executed, visited } = await walkGraph(graph, trigger, ctx, flow.frontId, entity);
+        const { executed, visited, pending } = await walkGraph(graph, trigger, ctx, flow.frontId, entity);
         out.executed.push(...executed);
         for (const id of visited) if (!out.visited.includes(id)) out.visited.push(id);
+        if (pending.length > 0) {
+          out.pendingScheduled += await persistPendingContinuations(flow, pending, ctx, entity);
+        }
       }
       return out;
     }
@@ -415,14 +502,14 @@ async function runTrigger(
   }
 }
 
-async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ matched: number; executed: ExecutedAction[]; failures: number; visited: string[]; processedEntityIds: string[] }> {
+async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ matched: number; executed: ExecutedAction[]; failures: number; visited: string[]; processedEntityIds: string[]; pendingScheduled: number }> {
   const graph = parseGraph(flow);
   const triggers = findTriggerNodes(graph);
   // Dersom flow-grafen ikke har noder ennå, behandler vi den som
   // "evaluert" — vi teller match-count men utfører ingen actions.
   if (triggers.length === 0) {
     const matched = await evaluateTriggerMatchCount(flow);
-    return { matched, executed: [], failures: 0, visited: [], processedEntityIds: [] };
+    return { matched, executed: [], failures: 0, visited: [], processedEntityIds: [], pendingScheduled: 0 };
   }
   // Last entity-set som denne flyten allerede har prosessert. Manuell
   // "Kjør nå" omgår denne sjekken inni runTrigger.
@@ -431,18 +518,20 @@ async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ mat
   const executed: ExecutedAction[] = [];
   const visited: string[] = [];
   const processedEntityIds: string[] = [];
+  let pendingScheduled = 0;
   for (const t of triggers) {
     const r = await runTrigger(flow, graph, t, manual, alreadyProcessed);
     matched += r.matched;
     executed.push(...r.executed);
     for (const id of r.visited) if (!visited.includes(id)) visited.push(id);
     processedEntityIds.push(...r.processedEntityIds);
+    pendingScheduled += r.pendingScheduled;
     // Legg de nyprosesserte IDene inn i samme set slik at flere
     // trigger-noder i samme flow ikke prosesserer samme entitet.
     for (const id of r.processedEntityIds) alreadyProcessed.add(id);
   }
   const failures = executed.filter((x) => !x.ok).length;
-  return { matched, executed, failures, visited, processedEntityIds };
+  return { matched, executed, failures, visited, processedEntityIds, pendingScheduled };
 }
 
 async function evaluateTriggerMatchCount(flow: AutomationFlow): Promise<number> {
@@ -491,7 +580,7 @@ export async function processAutomationFlowsJob(): Promise<void> {
       details: { trigger: flow.trigger },
     });
     try {
-      const { matched, executed, failures, visited, processedEntityIds } = await executeFlow(flow, false);
+      const { matched, executed, failures, visited, processedEntityIds, pendingScheduled } = await executeFlow(flow, false);
       await db
         .update(automationFlows)
         .set({ lastRunAt: new Date(), updatedAt: new Date() })
@@ -512,7 +601,9 @@ export async function processAutomationFlowsJob(): Promise<void> {
         // disse — gir per-flow idempotens uten egen claim-tabell.
         // `visited` lagres så UI kan markere ALLE besøkte noder
         // (trigger + branch + action), ikke bare action-IDene.
-        details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds },
+        // `pendingScheduled` viser hvor mange delay-baserte fortsettelser
+        // som ble lagt på `automation_pending_steps` (Task #656).
+        details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds, pendingScheduled },
         suppressNotification: true,
       });
       if (failures > 0) await maybeNotifyFailureStreak(flow, runId);
@@ -541,7 +632,7 @@ export async function runAutomationFlowNow(flowId: string): Promise<{ ok: boolea
     details: { trigger: flow.trigger, manual: true },
   });
   try {
-    const { matched, executed, failures, visited, processedEntityIds } = await executeFlow(flow, true);
+    const { matched, executed, failures, visited, processedEntityIds, pendingScheduled } = await executeFlow(flow, true);
     await db
       .update(automationFlows)
       .set({ lastRunAt: new Date(), updatedAt: new Date() })
@@ -551,7 +642,7 @@ export async function runAutomationFlowNow(flowId: string): Promise<{ ok: boolea
       runId,
       status,
       errorMessage: failures > 0 ? `${failures} av ${executed.length} actions feilet` : undefined,
-      details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds, manual: true },
+      details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds, pendingScheduled, manual: true },
       notifyTitle: failures > 0 ? `Automatisering feilet: ${flow.name}` : undefined,
       notifyLink: failures > 0 ? "/admin/matrixcore/auto" : undefined,
     });
@@ -566,5 +657,167 @@ export async function runAutomationFlowNow(flowId: string): Promise<{ ok: boolea
       notifyLink: "/admin/matrixcore/auto",
     });
     return { ok: false, error: msg };
+  }
+}
+
+// ---------------------------------------------------------------------
+// Task #656 — Pending steps (delay-fortsettelser).
+// ---------------------------------------------------------------------
+// `processPendingAutomationStepsJob` plukker rader fra
+// `automation_pending_steps` der `scheduledAt <= now`, sletter raden
+// (idempotens — samme step skal aldri kjøre to ganger), henter den
+// tilhørende flow-en og resumerer traverseringen fra `nextNodeId`
+// med samme context + entity som den opprinnelige walken.
+//
+// Hver pending step logges som sin egen `automation_runs`-rad slik at
+// admin-Run-loggen viser "Vekket fra delay" eksplisitt og fortsatt får
+// failure-varsel hvis en send_email/send_sms i resumeringen feiler.
+//
+// Vi bruker context-feltet fra raden direkte — entiteten kan ha endret
+// seg i mellomtiden (f.eks. ordre kansellert), men vi vil bevare
+// snapshot-en av "slik det så ut da ventetiden startet" for forutsigbar
+// oppførsel. Branch-evaluering på enkle felter som `firstName`/`email`
+// trenger ingen DB-roundtrip.
+const PENDING_BATCH_SIZE = 50;
+
+async function enrichContextForResume(
+  ctx: Record<string, unknown>,
+  entity: EntityContext | undefined,
+): Promise<void> {
+  if (!entity?.entityId) return;
+  if (entity.entityKind === "order") {
+    try {
+      const reviewRows = await db
+        .select({ id: productReviews.id })
+        .from(productReviews)
+        .where(eq(productReviews.orderId, entity.entityId))
+        .limit(50);
+      const count = reviewRows.length;
+      ctx.hasReviews = count > 0 ? "true" : "false";
+      ctx.reviewCount = count;
+    } catch (err) {
+      // DB-feil her skal ikke stoppe resuming — vi setter trygge defaults
+      // slik at branch-evaluering på `hasReviews` faller tilbake på "false".
+      logger.warn(TAG, `enrichContextForResume(orderId=${entity.entityId}) failed: ${String(err)}`);
+      if (ctx.hasReviews === undefined) ctx.hasReviews = "false";
+    }
+  }
+}
+
+interface PendingResumeResult {
+  ok: boolean;
+  executedCount: number;
+  failures: number;
+  visited: string[];
+  pendingScheduled: number;
+}
+
+async function resumePendingStep(
+  flow: AutomationFlow,
+  step: { id: string; nextNodeId: string; delayNodeId: string; context: unknown; entity: unknown },
+): Promise<PendingResumeResult> {
+  const graph = parseGraph(flow);
+  const startNode = graph.nodes.find((n) => n.id === step.nextNodeId);
+  if (!startNode) {
+    // Noden er slettet siden steget ble planlagt — anses som ferdig
+    // uten side-effekt. Vi rapporterer 0 executed og lar finishRun
+    // markere det som completed.
+    return { ok: true, executedCount: 0, failures: 0, visited: [], pendingScheduled: 0 };
+  }
+  const ctx = (step.context && typeof step.context === "object")
+    ? { ...(step.context as Record<string, unknown>) }
+    : {};
+  const entity = (step.entity && typeof step.entity === "object")
+    ? step.entity as EntityContext
+    : undefined;
+  // Task #656 — Berik context med "live" felter som er typiske å sjekke
+  // ETTER en delay (f.eks. "skrev kunden anmeldelse i ventetiden?").
+  // For ordre-entiteter slår vi opp `productReviews` og legger på
+  // `hasReviews` ("true"/"false") + `reviewCount`. Branch-noder kan
+  // bruke disse direkte uten å vite at de er DB-deriverte.
+  await enrichContextForResume(ctx, entity);
+  const { executed, visited, pending } = await walkGraph(graph, startNode, ctx, flow.frontId, entity);
+  let pendingScheduled = 0;
+  if (pending.length > 0) {
+    pendingScheduled = await persistPendingContinuations(flow, pending, ctx, entity);
+  }
+  const failures = executed.filter((x) => !x.ok).length;
+  return { ok: failures === 0, executedCount: executed.length, failures, visited, pendingScheduled };
+}
+
+export async function processPendingAutomationStepsJob(): Promise<void> {
+  // Plukker ferdige steg. Kjører i én batch på inntil PENDING_BATCH_SIZE
+  // for å holde tick-tiden lav når mange delays "modnes" samtidig.
+  let due: Array<typeof automationPendingSteps.$inferSelect>;
+  try {
+    due = await db
+      .select()
+      .from(automationPendingSteps)
+      .where(lte(automationPendingSteps.scheduledAt, new Date()))
+      .orderBy(automationPendingSteps.scheduledAt)
+      .limit(PENDING_BATCH_SIZE);
+  } catch (err) {
+    logger.warn(TAG, `List pending steps failed: ${String(err)}`);
+    return;
+  }
+  if (due.length === 0) return;
+
+  for (const step of due) {
+    // Slett raden FØRST — hvis resume krasjer vil vi ikke kjøre
+    // send_email/send_sms på nytt. Eventuelle feil rapporteres som
+    // failed automation_run.
+    try {
+      await db.delete(automationPendingSteps).where(eq(automationPendingSteps.id, step.id));
+    } catch (err) {
+      logger.warn(TAG, `Delete pending step ${step.id} failed: ${String(err)}`);
+      continue;
+    }
+    const [flow] = await db.select().from(automationFlows).where(eq(automationFlows.id, step.flowId)).limit(1);
+    if (!flow) continue;
+    // Review-feedback task #656: Hvis admin har deaktivert flow-en
+    // siden delay-en startet, skal vi IKKE vekke side-effekter (e-post/SMS).
+    // Raden er allerede slettet ovenfor, så pending-køen tømmes naturlig
+    // og admin kan re-aktivere uten å få en bunke gamle send-out i fleisen.
+    if (!flow.isActive) {
+      logger.info(TAG, `Skipping resume of pending step for inactive flow "${flow.name}" (${flow.id})`);
+      continue;
+    }
+    const runId = await startRun({
+      kind: "automation_flow",
+      referenceId: flow.id,
+      frontId: flow.frontId,
+      details: { trigger: flow.trigger, resumed: true, fromDelayNodeId: step.delayNodeId, nextNodeId: step.nextNodeId },
+    });
+    try {
+      const r = await resumePendingStep(flow, step);
+      const status = r.failures > 0 ? "failed" : "completed";
+      await finishRun({
+        runId,
+        status,
+        errorMessage: r.failures > 0 ? `${r.failures} av ${r.executedCount} actions feilet etter vekking` : undefined,
+        details: {
+          trigger: flow.trigger,
+          resumed: true,
+          fromDelayNodeId: step.delayNodeId,
+          nextNodeId: step.nextNodeId,
+          executedCount: r.executedCount,
+          failures: r.failures,
+          visited: r.visited,
+          pendingScheduled: r.pendingScheduled,
+        },
+        notifyTitle: r.failures > 0 ? `Vekket automatisering feilet: ${flow.name}` : undefined,
+        notifyLink: r.failures > 0 ? "/admin/matrixcore/auto" : undefined,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await finishRun({
+        runId,
+        status: "failed",
+        errorMessage: msg,
+        notifyTitle: `Vekket automatisering feilet: ${flow.name}`,
+        notifyLink: "/admin/matrixcore/auto",
+      });
+      logger.error(TAG, `Resume of pending step ${step.id} (flow "${flow.name}") failed: ${msg}`);
+    }
   }
 }

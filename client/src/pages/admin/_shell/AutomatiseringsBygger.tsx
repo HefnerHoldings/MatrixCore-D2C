@@ -152,10 +152,11 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
 
 type CanvasNode = {
   id: string;
-  type: "trigger" | "action" | "branch";
+  type: "trigger" | "action" | "branch" | "delay";
   kind?: string;          // for trigger: "order_created" | "cart_abandoned" | "manual"
                            // for action:  "send_email" | "send_sms" | "log"
                            // for branch:  "if" (kun én variant per nå)
+                           // for delay:   "wait" (config: { amount, unit })
   label?: string;
   config?: Record<string, unknown>;
   x: number;
@@ -244,6 +245,12 @@ const ACTION_PALETTE: Array<{ kind: string; label: string; icon: string; hint: s
 ];
 const BRANCH_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
   { kind: "if", label: "Sjekk (if/else)", icon: "?", hint: "Forgren basert på context-felt" },
+];
+// Task #656 — Vent-noder. Engine pauser flow-en på en delay-node og
+// scheduler-jobben (`processPendingAutomationStepsJob`) plukker opp
+// fortsettelsene når `scheduledAt` har passert. Config: { amount, unit }.
+const DELAY_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
+  { kind: "wait", label: "Vent (timer/dager)", icon: "⏱", hint: "Sov flow-en før neste steg" },
 ];
 const TRIGGER_LABELS: Record<string, string> = {
   manual: "Manuell",
@@ -934,9 +941,15 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
   // overlapper med eksisterende noder som hadde x/y).
   let needsAutoLayout = false;
   const nodes: CanvasNode[] = rawNodes.map((n, i) => {
-    const rawType = n.type === "trigger" || n.type === "branch" ? n.type : "action";
+    const rawType = n.type === "trigger" || n.type === "branch" || n.type === "delay" ? n.type : "action";
     const type = rawType as CanvasNode["type"];
-    const fallbackKind = type === "trigger" ? flow.trigger : type === "branch" ? "if" : "log";
+    const fallbackKind = type === "trigger"
+      ? flow.trigger
+      : type === "branch"
+        ? "if"
+        : type === "delay"
+          ? "wait"
+          : "log";
     const hasX = typeof n.x === "number";
     const hasY = typeof n.y === "number";
     if (!hasX || !hasY) needsAutoLayout = true;
@@ -1002,6 +1015,7 @@ function nodeLabel(n: CanvasNode): string {
   if (n.label) return n.label;
   if (n.type === "trigger") return TRIGGER_LABELS[n.kind ?? "manual"] ?? n.kind ?? "Trigger";
   if (n.type === "branch") return BRANCH_PALETTE.find((b) => b.kind === n.kind)?.label ?? "Sjekk";
+  if (n.type === "delay") return DELAY_PALETTE.find((d) => d.kind === n.kind)?.label ?? "Vent";
   const found = ACTION_PALETTE.find((a) => a.kind === n.kind);
   return found ? found.label : (n.kind ?? "Handling");
 }
@@ -1009,12 +1023,14 @@ function nodeLabel(n: CanvasNode): string {
 function nodeIcon(n: CanvasNode): string {
   if (n.type === "trigger") return "◉";
   if (n.type === "branch") return "?";
+  if (n.type === "delay") return DELAY_PALETTE.find((d) => d.kind === n.kind)?.icon ?? "⏱";
   return ACTION_PALETTE.find((a) => a.kind === n.kind)?.icon ?? "▢";
 }
 
 function nodeTypeLabel(t: CanvasNode["type"]): string {
   if (t === "trigger") return "Trigger";
   if (t === "branch") return "Sjekk";
+  if (t === "delay") return "Vent";
   return "Handling";
 }
 
@@ -1559,14 +1575,22 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
       ? (TRIGGER_LABELS[kind] ?? kind)
       : type === "branch"
         ? (BRANCH_PALETTE.find((b) => b.kind === kind)?.label ?? "Sjekk")
-        : (ACTION_PALETTE.find((a) => a.kind === kind)?.label ?? kind);
+        : type === "delay"
+          ? (DELAY_PALETTE.find((d) => d.kind === kind)?.label ?? "Vent")
+          : (ACTION_PALETTE.find((a) => a.kind === kind)?.label ?? kind);
+    // Default-config per node-type. Delay får 1 time som trygg startverdi
+    // — admin må bevisst sette dager hvis de vil ha lange ventetider.
+    const defaultConfig: Record<string, unknown> =
+      type === "branch" ? { field: "", equals: "" }
+        : type === "delay" ? { amount: 1, unit: "hours" }
+        : {};
     const n: CanvasNode = {
       id, type, kind, label,
       // Snap-fallback: nye noder havner på grid-cellene som auto-layout
       // bruker, så de ikke står "off-grid" når brukeren slipper dem.
       x: snapToGrid(72 + (nodes.length % 3) * AUTO_COL_W),
       y: snapToGrid(72 + Math.floor(nodes.length / 3) * AUTO_ROW_H),
-      config: type === "branch" ? { field: "", equals: "" } : {},
+      config: defaultConfig,
     };
     // Task #683 — Snapshot pre-mutasjon slik at admin kan angre et
     // node-tillegg fra paletten med Ctrl+Z. Vi snapshotter før
@@ -2592,6 +2616,23 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
               </button>
             ))}
           </div>
+          {/* Task #656 — Tidsforsinkelse. Engine pauser flow-en på en
+              delay-node og scheduler-jobben (`processPendingAutomationStepsJob`)
+              vekker den når `scheduledAt` har passert. */}
+          <div className="text-[10px] tracking-wider uppercase text-slate-500 pt-2">Tidsforsinkelse</div>
+          <div className="space-y-1.5">
+            {DELAY_PALETTE.map((d) => (
+              <button key={d.kind} onClick={() => addNode("delay", d.kind)}
+                className="w-full text-left text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 hover:bg-slate-50"
+                data-testid={`btn-add-delay-${d.kind}`}>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 grid place-items-center rounded bg-amber-50 text-amber-700 text-[11px]">{d.icon}</span>
+                  <span className="truncate">{d.label}</span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 ml-7">{d.hint}</div>
+              </button>
+            ))}
+          </div>
           {/* Task #694 — Område-palette. Ett "Nytt område" gir en
               lavterskel måte å gruppere noder visuelt. Aktive områder
               vises i listen under for rask navigasjon (klikk = velg). */}
@@ -3075,7 +3116,9 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                 ? "bg-cyan-50 border-cyan-200"
                 : n.type === "branch"
                   ? "bg-purple-50 border-purple-200"
-                  : "bg-white border-slate-200";
+                  : n.type === "delay"
+                    ? "bg-amber-50 border-amber-200"
+                    : "bg-white border-slate-200";
             const isBranch = n.type === "branch";
             const nw = nodeW(n);
             const nh = nodeH(n);
@@ -3406,6 +3449,33 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                   />
                   <div className="text-[11px] text-slate-500">
                     Bruk «Ja →» / «Nei →» på selve noden for å koble grenene. Tomt felt = alltid Ja.
+                  </div>
+                </>
+              )}
+              {selected.type === "delay" && (
+                <>
+                  <ConfigField
+                    label="Antall"
+                    value={String(cfg.amount ?? "1")}
+                    onChange={(v) => updateNodeConfig(selected.id, "amount", v)}
+                    placeholder="1"
+                    testId="input-node-config-delay-amount"
+                  />
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-slate-600">Enhet</label>
+                    <select
+                      className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 bg-white"
+                      value={String(cfg.unit ?? "hours")}
+                      onChange={(e) => updateNodeConfig(selected.id, "unit", e.target.value)}
+                      data-testid="select-node-config-delay-unit"
+                    >
+                      <option value="minutes">Minutter</option>
+                      <option value="hours">Timer</option>
+                      <option value="days">Dager</option>
+                    </select>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Flow-en pauser her og fortsetter automatisk når ventetiden er over (sjekkes hvert 5. minutt).
                   </div>
                 </>
               )}

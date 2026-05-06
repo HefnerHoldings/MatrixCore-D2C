@@ -8,6 +8,8 @@ import { strict as assert } from "node:assert";
 import {
   evaluateBranch,
   visitedNodeOrder,
+  traverseGraph,
+  parseDelayMs,
   type FlowGraph,
   type FlowNode,
 } from "./automation-flows-runner";
@@ -101,6 +103,49 @@ test("visitedNodeOrder: enkel kjede uten branch fungerer som BFS", () => {
     ],
   };
   assert.deepEqual(visitedNodeOrder(graph, trigger, {}), ["trigger-1", "a1", "a2"]);
+});
+
+// Task #656 — Delay-noder.
+test("parseDelayMs: minutter/timer/dager med fallback til timer", () => {
+  assert.equal(parseDelayMs({ id: "d", type: "delay", config: { amount: 30, unit: "minutes" } }), 30 * 60_000);
+  assert.equal(parseDelayMs({ id: "d", type: "delay", config: { amount: 2, unit: "hours" } }), 2 * 3_600_000);
+  assert.equal(parseDelayMs({ id: "d", type: "delay", config: { amount: 1, unit: "days" } }), 86_400_000);
+  // Ugyldig/ingen unit → fallback til minutter; ingen amount → 0 (ingen pause)
+  assert.equal(parseDelayMs({ id: "d", type: "delay", config: { amount: 3 } }), 3 * 60_000);
+  assert.equal(parseDelayMs({ id: "d", type: "delay", config: {} }), 0);
+  // Negative amount → klampet til 0 så feilkonfig ikke "henger" flow-en for alltid.
+  assert.equal(parseDelayMs({ id: "d", type: "delay", config: { amount: -5, unit: "hours" } }), 0);
+});
+
+test("traverseGraph: delay-node stopper traversering og emitter PendingContinuation", () => {
+  const graph: FlowGraph = {
+    nodes: [
+      trigger,
+      { id: "d1", type: "delay", kind: "wait", config: { amount: 2, unit: "hours" } },
+      { id: "post", type: "action", kind: "log", config: { note: "after-delay" } },
+    ],
+    edges: [
+      { from: "trigger-1", to: "d1" },
+      { from: "d1", to: "post" },
+    ],
+  };
+  const r = traverseGraph(graph, trigger, {});
+  // Delay-noden er besøkt, men `post` er IKKE — den skal kjøres ved resume.
+  assert.deepEqual(r.visited, ["trigger-1", "d1"]);
+  assert.equal(r.pending.length, 1);
+  assert.equal(r.pending[0].delayNodeId, "d1");
+  assert.equal(r.pending[0].nextNodeId, "post");
+  assert.equal(r.pending[0].delayMs, 2 * 3_600_000);
+});
+
+test("traverseGraph: delay uten utgående edge → ingen pending (flow stopper rett og slett)", () => {
+  const graph: FlowGraph = {
+    nodes: [trigger, { id: "d1", type: "delay", kind: "wait", config: { amount: 1, unit: "hours" } }],
+    edges: [{ from: "trigger-1", to: "d1" }],
+  };
+  const r = traverseGraph(graph, trigger, {});
+  assert.deepEqual(r.visited, ["trigger-1", "d1"]);
+  assert.equal(r.pending.length, 0);
 });
 
 test("visitedNodeOrder: cykler stoppes av visited-set", () => {

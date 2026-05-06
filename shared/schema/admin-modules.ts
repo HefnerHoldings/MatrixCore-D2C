@@ -256,6 +256,46 @@ export type InsertAutomationFlow = z.infer<typeof insertAutomationFlowSchema>;
 export type AutomationFlow = typeof automationFlows.$inferSelect;
 
 // ---------------------------------------------------------------------
+// 4d. Automation pending steps — Task #656.
+//     Når en flow-graf treffer en `delay`-node persisterer runneren
+//     hver downstream-edge som en separat "pending step" med en
+//     `scheduledAt`-tidsstempel. En egen scheduler-jobb plukker rader
+//     der scheduledAt <= now, sletter dem og resumerer traverseringen
+//     fra `nextNodeId` med samme `context` + `entity` som ved
+//     opprinnelig kjøring. Tabellen er bevisst slank — ingen status-
+//     felt; en rad finnes så lenge steget er "due", og slettes når det
+//     er prosessert (vellykket eller ikke). Eventuelle feil logges som
+//     vanlig automation_run-rad.
+// ---------------------------------------------------------------------
+export const automationPendingSteps = pgTable("automation_pending_steps", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  flowId: varchar("flow_id").notNull(),
+  frontId: varchar("front_id"),
+  // ID-en til delay-noden vi sov på (kun for debug/tracing).
+  delayNodeId: varchar("delay_node_id").notNull(),
+  // Neste node som skal kjøres når steget vekkes.
+  nextNodeId: varchar("next_node_id").notNull(),
+  // Snapshot av context-objektet (orderId, firstName, …) slik det så ut
+  // ved walk. Lagres som jsonb slik at vi kan resumere uten å re-spørre
+  // ordre/cart-tabellene (entiteten kan ha endret seg i mellomtiden).
+  context: jsonb("context").notNull().default(sql`'{}'::jsonb`),
+  // Samme form som EntityContext i runner-en. Null for manuelle kjøringer.
+  entity: jsonb("entity"),
+  scheduledAt: timestamp("scheduled_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("automation_pending_steps_due_idx").on(table.scheduledAt),
+  index("automation_pending_steps_flow_idx").on(table.flowId),
+]);
+
+export const insertAutomationPendingStepSchema = createInsertSchema(automationPendingSteps).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAutomationPendingStep = z.infer<typeof insertAutomationPendingStepSchema>;
+export type AutomationPendingStep = typeof automationPendingSteps.$inferSelect;
+
+// ---------------------------------------------------------------------
 // 5. Gavekort — gift_card_designs (selve gift_cards-tabellen er ute av
 //    scope, men design-malene + verdier kan administreres her).
 // ---------------------------------------------------------------------
