@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStatusPill } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
@@ -31,6 +31,26 @@ const DATA_SOURCE_LABELS: Record<string, string> = {
   seo: "SEO",
   ai_pulse: "AI-pulse",
 };
+
+// Task #1021 — MIME-type for HTML5 drag-and-drop payload. Bruker en custom
+// type slik at vi kan ignorere drops fra utsiden (f.eks. tekst dratt fra
+// nettleseren). Payload er JSON-stringified `{ dataSource, column }`.
+const FIELD_DRAG_MIME = "application/x-rapport-felt";
+type PendingFieldDrop = { dataSource: string; column: string };
+
+function parseFieldDrop(e: React.DragEvent): PendingFieldDrop | null {
+  const raw = e.dataTransfer.getData(FIELD_DRAG_MIME);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingFieldDrop>;
+    if (typeof parsed.dataSource === "string" && typeof parsed.column === "string") {
+      return { dataSource: parsed.dataSource, column: parsed.column };
+    }
+  } catch {
+    // ignorer
+  }
+  return null;
+}
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
   const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
@@ -78,12 +98,15 @@ function readNumericFilterFromFilters(filters: unknown, key: string): { min: str
   return { min: fmt(obj.min), max: fmt(obj.max) };
 }
 
-function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, seed }: {
+function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, seed, pendingDrop, onConsumePendingDrop }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
   // Task #677 — Når admin klikker et felt i Felt-bibliotek-card-en åpner vi
   // drawer-en med en seed: hvilken dataSource som var aktiv i biblioteket og
   // hvilke kolonner som allerede skal være avkrysset.
   seed?: { dataSource: string; columns: string[] } | null;
+  // Task #1021 — drop fra felt-biblioteket inn i kanvas/drawer.
+  pendingDrop: PendingFieldDrop | null;
+  onConsumePendingDrop: () => void;
 }) {
   const [name, setName] = useState(editing?.name ?? "");
   const [dataSource, setDataSource] = useState(editing?.dataSource ?? seed?.dataSource ?? "orders");
@@ -262,6 +285,34 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
     return base;
   };
 
+  // Task #1021 — applyFieldDrop: legg en sluppen kolonne inn i `columnsByDs`
+  // for valgt dataSource. Hvis admin slipper et felt fra en annen datakilde
+  // bytter vi automatisk dataSource (og sletter fra den gamle bucket-en
+  // pleier vi IKKE — bytter ikke betyr nullstille tidligere valg).
+  const applyFieldDrop = (drop: PendingFieldDrop) => {
+    if (drop.dataSource !== dataSource) setDataSource(drop.dataSource);
+    setColumnsByDs((prev) => {
+      const cur = prev[drop.dataSource] ?? [];
+      if (cur.includes(drop.column)) return prev;
+      return { ...prev, [drop.dataSource]: [...cur, drop.column] };
+    });
+  };
+
+  // Task #1021 — konsumer pendingDrop fra parent. Brukes når admin slipper
+  // feltet på kanvas-en (utenfor drawer-en); parent åpner drawer + setter
+  // pendingDrop, og denne effekten flytter dropen inn i drawer-state.
+  const lastConsumedRef = useRef<PendingFieldDrop | null>(null);
+  useEffect(() => {
+    if (!open || !pendingDrop) return;
+    if (lastConsumedRef.current === pendingDrop) return;
+    lastConsumedRef.current = pendingDrop;
+    applyFieldDrop(pendingDrop);
+    onConsumePendingDrop();
+    // applyFieldDrop er stabil pr. render og bruker setState-funksjoner —
+    // vi vil bare reagere på pendingDrop/open-endringer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDrop, open]);
+
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex" data-testid="overlay-report-drawer">
@@ -345,7 +396,20 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
             )}
             {manifestRow && (
               <>
-                <div className="mt-2 max-h-56 overflow-y-auto border border-slate-200 rounded-md p-2 grid grid-cols-2 gap-1" data-testid="list-columns">
+                <div
+                  className="mt-2 max-h-56 overflow-y-auto border border-slate-200 rounded-md p-2 grid grid-cols-2 gap-1"
+                  data-testid="list-columns"
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes(FIELD_DRAG_MIME)) {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "copy";
+                    }
+                  }}
+                  onDrop={(e) => {
+                    const drop = parseFieldDrop(e);
+                    if (drop) { e.preventDefault(); applyFieldDrop(drop); }
+                  }}
+                >
                   {manifestRow.columns.map((col) => {
                     const checked = selectedColumns.includes(col);
                     const isDefault = manifestRow.defaultColumns.includes(col);
@@ -707,6 +771,9 @@ export default function RapportBygger() {
   const [editing, setEditing] = useState<ReportDefinitionRow | null>(null);
   // Task #677 — Seed for drawer-en når admin klikker et felt i Felt-bibliotek-card-en.
   const [drawerSeed, setDrawerSeed] = useState<{ dataSource: string; columns: string[] } | null>(null);
+  // Task #1021 — felt sluppet på kanvas-en, leveres til drawer-en når den
+  // åpnes. Drawer rapporterer tilbake via `onConsumePendingDrop`.
+  const [pendingDrop, setPendingDrop] = useState<PendingFieldDrop | null>(null);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/report-definitions"] });
 
@@ -825,6 +892,26 @@ export default function RapportBygger() {
         />
 
         <Card title="Rapport-kanvas" subtitle="Salg per kanal — siste 30 dager" className="col-span-9">
+          {/* Task #1021 — kanvas-en er drop-zone for felt-biblioteket. Når
+              admin slipper et felt åpner vi drawer-en med riktig dataSource
+              og legger kolonnen inn i `columnsByDs`. */}
+          <div
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes(FIELD_DRAG_MIME)) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+              }
+            }}
+            onDrop={(e) => {
+              const drop = parseFieldDrop(e);
+              if (!drop) return;
+              e.preventDefault();
+              setPendingDrop(drop);
+              setEditing(null);
+              setDrawerOpen(true);
+            }}
+            data-testid="dropzone-canvas"
+          >
           <div className="border border-slate-200 rounded-md p-4 bg-slate-50/40">
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Linjegraf · omsetning per måned (siste 12)</div>
             {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
@@ -861,6 +948,7 @@ export default function RapportBygger() {
               </table>
             )}
           </div>
+          </div>
         </Card>
 
         {/* Task #448 — Trafikk-fordeling per kanal-gruppe fra ga4_metrics. */}
@@ -870,11 +958,13 @@ export default function RapportBygger() {
       <ReportDefinitionDrawer
         key={editing?.id ?? (drawerSeed ? `seed-${drawerSeed.dataSource}-${drawerSeed.columns.join(",")}` : "new")}
         open={drawerOpen}
-        onClose={() => { setDrawerOpen(false); setDrawerSeed(null); }}
+        onClose={() => { setDrawerOpen(false); setDrawerSeed(null); setPendingDrop(null); }}
         onSaved={refresh}
         editing={editing}
         accentBg={accent.bg}
         seed={drawerSeed}
+        pendingDrop={pendingDrop}
+        onConsumePendingDrop={() => setPendingDrop(null)}
       />
     </NerveShell>
   );
@@ -947,9 +1037,21 @@ function FeltBibliotekCard({ onPickField }: { onPickField: (dataSource: string, 
                   <button
                     type="button"
                     onClick={() => onPickField(effectiveDs, col)}
-                    className="w-full flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50 text-left"
+                    draggable
+                    onDragStart={(e) => {
+                      // Task #1021 — start drag fra felt-biblioteket. Payload
+                      // er JSON med `dataSource` + `column`. Drop-zoner i
+                      // kanvas/drawer leser denne MIME-typen og legger
+                      // kolonnen inn i `columnsByDs`.
+                      e.dataTransfer.setData(
+                        FIELD_DRAG_MIME,
+                        JSON.stringify({ dataSource: effectiveDs, column: col }),
+                      );
+                      e.dataTransfer.effectAllowed = "copy";
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50 text-left cursor-grab active:cursor-grabbing"
                     data-testid={`btn-felt-bibliotek-field-${effectiveDs}-${col}`}
-                    title={`Legg ${col} til som kolonne i en ny rapport`}
+                    title={`Klikk eller dra ${col} inn i kanvas/drawer`}
                   >
                     <span className="text-slate-400 text-[10px] font-mono select-none">+</span>
                     <span className="flex-1 truncate font-mono">{col}</span>
