@@ -9,9 +9,14 @@
 // bruker-prompt mot `/api/admin/kaptein/rerun-with-voice` med den lagrede
 // AI-stemmen. Det nye svaret vises rett under det opprinnelige slik at
 // admin får en før/etter-sammenligning uten å åpne chatten i en ny fane.
+//
+// Task #1185 — Hver rad kan utvide en redigerbar prompt-boks (forhåndsutfylt
+// med original prompt). Når admin trykker "Kjør på nytt" brukes den redigerte
+// teksten i stedet for den opprinnelige. Dette er en ren prøvekjøring — den
+// redigerte prompten lagres ikke noe sted.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, MessageSquare, User, Bot, Play, AlertCircle, Sparkles } from "lucide-react";
+import { Loader2, MessageSquare, User, Bot, Play, AlertCircle, Sparkles, Pencil, RotateCcw } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { Button } from "@/components/ui/button";
 
@@ -44,9 +49,32 @@ export function KapteinSisteSvarPanel() {
   });
 
   const [reruns, setReruns] = useState<Record<number, RerunResult>>({});
+  const [editing, setEditing] = useState<Record<number, boolean>>({});
+  const [edits, setEdits] = useState<Record<number, string>>({});
+
+  const getPromptFor = (r: KapteinResponse): string => {
+    const draft = edits[r.id];
+    if (typeof draft === "string") return draft;
+    return r.userPrompt ?? "";
+  };
+
+  const toggleEdit = (r: KapteinResponse) => {
+    setEditing((prev) => {
+      const next = !prev[r.id];
+      if (next && typeof edits[r.id] !== "string") {
+        setEdits((p) => ({ ...p, [r.id]: r.userPrompt ?? "" }));
+      }
+      return { ...prev, [r.id]: next };
+    });
+  };
+
+  const resetPrompt = (r: KapteinResponse) => {
+    setEdits((prev) => ({ ...prev, [r.id]: r.userPrompt ?? "" }));
+  };
 
   const handleRerun = async (r: KapteinResponse) => {
-    if (!r.userPrompt) return;
+    const promptToSend = getPromptFor(r).trim();
+    if (!promptToSend) return;
     setReruns((prev) => ({ ...prev, [r.id]: { status: "loading" } }));
     try {
       const result = await apiRequest<{ message: string; generatedAt: string }>(
@@ -54,7 +82,7 @@ export function KapteinSisteSvarPanel() {
         {
           method: "POST",
           body: JSON.stringify({
-            userPrompt: r.userPrompt,
+            userPrompt: promptToSend,
             activeTab: r.activeTab,
           }),
         },
@@ -146,31 +174,85 @@ export function KapteinSisteSvarPanel() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between mt-3 pt-2 border-t border-stone-200">
+                <div className="flex items-center justify-between mt-3 pt-2 border-t border-stone-200 gap-2 flex-wrap">
                   <span className="text-[10px] uppercase tracking-wide text-stone-400">
                     Opprinnelig svar
                   </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleRerun(r)}
-                    disabled={!r.userPrompt || rerun?.status === "loading"}
-                    className="h-7 text-xs"
-                    data-testid={`button-rerun-${r.id}`}
-                    title={
-                      r.userPrompt
-                        ? "Send samme prompt mot Kaptein med dagens AI-stemme"
-                        : "Mangler bruker-prompt — kan ikke kjøres på nytt"
-                    }
-                  >
-                    {rerun?.status === "loading" ? (
-                      <Loader2 size={12} className="animate-spin mr-1.5" />
-                    ) : (
-                      <Play size={12} className="mr-1.5" />
-                    )}
-                    Kjør på nytt med gjeldende stemme
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => toggleEdit(r)}
+                      disabled={!r.userPrompt}
+                      className="h-7 text-xs"
+                      data-testid={`button-edit-prompt-${r.id}`}
+                      title={
+                        r.userPrompt
+                          ? "Rediger prompten før prøvekjøring"
+                          : "Mangler bruker-prompt"
+                      }
+                    >
+                      <Pencil size={12} className="mr-1.5" />
+                      {editing[r.id] ? "Skjul redigering" : "Rediger prompt"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleRerun(r)}
+                      disabled={
+                        !getPromptFor(r).trim() || rerun?.status === "loading"
+                      }
+                      className="h-7 text-xs"
+                      data-testid={`button-rerun-${r.id}`}
+                      title={
+                        getPromptFor(r).trim()
+                          ? "Send prompten mot Kaptein med dagens AI-stemme"
+                          : "Mangler bruker-prompt — kan ikke kjøres på nytt"
+                      }
+                    >
+                      {rerun?.status === "loading" ? (
+                        <Loader2 size={12} className="animate-spin mr-1.5" />
+                      ) : (
+                        <Play size={12} className="mr-1.5" />
+                      )}
+                      Kjør på nytt med gjeldende stemme
+                    </Button>
+                  </div>
                 </div>
+
+                {editing[r.id] && r.userPrompt && (
+                  <div
+                    className="mt-2 border-l-2 border-stone-300 bg-white px-3 py-2"
+                    data-testid={`editor-prompt-${r.id}`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[10px] uppercase tracking-wide text-stone-500">
+                        Redigerbar prompt (kun for prøvekjøring — lagres ikke)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => resetPrompt(r)}
+                        disabled={getPromptFor(r) === (r.userPrompt ?? "")}
+                        className="text-[10px] text-stone-500 hover:text-stone-800 disabled:opacity-40 inline-flex items-center gap-1"
+                        data-testid={`button-reset-prompt-${r.id}`}
+                        title="Tilbakestill til opprinnelig prompt"
+                      >
+                        <RotateCcw size={10} />
+                        Tilbakestill
+                      </button>
+                    </div>
+                    <textarea
+                      value={getPromptFor(r)}
+                      onChange={(e) =>
+                        setEdits((prev) => ({ ...prev, [r.id]: e.target.value }))
+                      }
+                      rows={4}
+                      className="w-full text-xs text-stone-800 leading-relaxed border border-stone-200 bg-stone-50 px-2 py-1.5 font-mono focus:outline-none focus:border-[#D4AF37]"
+                      data-testid={`textarea-prompt-${r.id}`}
+                      placeholder="Skriv inn varianten du vil teste…"
+                    />
+                  </div>
+                )}
 
                 {rerun?.status === "loading" && (
                   <div
