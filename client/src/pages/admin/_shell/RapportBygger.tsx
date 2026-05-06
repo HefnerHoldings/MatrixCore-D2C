@@ -424,6 +424,12 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
               = ingen filter (alle verdier inkluderes). */}
           {manifestRow?.enumFilters?.map((ef) => {
             const sel = selectedEnumValues(ef.key);
+            // Task #976 — finn lagrede verdier som ikke lenger finnes i
+            // manifestets `allowed`-liste (f.eks. fordi schema-enum'en har
+            // endret seg: `alert` → `critical`). `resolveEnumFilter` på
+            // serveren ignorerer disse stille, så uten varsel ville rapporten
+            // plutselig kjørt med færre filter-verdier enn admin trodde.
+            const unknownValues = sel.filter((v) => !ef.allowed.includes(v));
             return (
               <div key={ef.key} data-testid={`section-enum-filter-${ef.key}`}>
                 <div className="flex items-center justify-between">
@@ -435,6 +441,30 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
                     data-testid={`btn-enum-filter-clear-${ef.key}`}
                   >Vis alle</button>
                 </div>
+                {unknownValues.length > 0 && (
+                  <div
+                    className="mt-2 text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded px-2 py-1.5"
+                    data-testid={`warn-enum-filter-unknown-${ef.key}`}
+                  >
+                    <div className="mb-1">
+                      {unknownValues.length === 1
+                        ? "Lagret verdi finnes ikke lenger i schema og blir ignorert:"
+                        : `${unknownValues.length} lagrede verdier finnes ikke lenger i schema og blir ignorert:`}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {unknownValues.map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => toggleEnumValue(ef.key, value)}
+                          className="text-[11px] font-mono px-2 py-0.5 rounded border border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                          title={`Fjern "${value}"`}
+                          data-testid={`btn-enum-filter-remove-unknown-${ef.key}-${value}`}
+                        >{value} ✕</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`list-enum-filter-${ef.key}`}>
                   {ef.allowed.map((value) => {
                     const checked = sel.includes(value);
