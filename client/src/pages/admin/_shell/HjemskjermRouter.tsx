@@ -711,6 +711,17 @@ export default function HjemskjermRouter() {
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  // Task #918 — undo-toasts ved fjerning av widgets. Hver toast husker
+  // widget-nøkkelen, label-en og opprinnelig index, slik at «Angre» kan
+  // sette tilen tilbake i samme posisjon i draft. Stables ved flere fjern
+  // etter hverandre, og hver toast har 5 sekunders auto-timeout.
+  type RemovedToast = {
+    id: number;
+    key: AdminHomeWidgetKey;
+    label: string;
+    index: number;
+  };
+  const [removedToasts, setRemovedToasts] = useState<RemovedToast[]>([]);
 
   // Holder draft synkronisert med server-data så lenge vi ikke aktivt redigerer.
   useEffect(() => {
@@ -765,6 +776,7 @@ export default function HjemskjermRouter() {
       setEditMode(false);
       setDragKey(null);
       setOverKey(null);
+      setRemovedToasts([]);
     },
   });
 
@@ -778,6 +790,7 @@ export default function HjemskjermRouter() {
       setEditMode(false);
       setDragKey(null);
       setOverKey(null);
+      setRemovedToasts([]);
     },
   });
 
@@ -794,12 +807,45 @@ export default function HjemskjermRouter() {
     setOverKey(null);
     setAddOpen(false);
     setScope("personal");
+    setRemovedToasts([]);
   };
 
   // Task #868 — fjerner widget fra draft. Selve lagringen skjer fortsatt via
   // PUT-endpointet når brukeren trykker «Lagre layout».
+  // Task #918 — viser i tillegg en stable-bar undo-toast med 5s timeout
+  // som lar admin angre fjerningen og sette tilen tilbake i samme posisjon.
   const removeWidget = (key: AdminHomeWidgetKey) => {
-    setDraft((prev) => prev.filter((k) => k !== key));
+    const meta = metaByKey.get(key);
+    const label = meta?.label ?? key;
+    let removedIndex = -1;
+    setDraft((prev) => {
+      const idx = prev.indexOf(key);
+      if (idx === -1) return prev;
+      removedIndex = idx;
+      const next = [...prev];
+      next.splice(idx, 1);
+      return next;
+    });
+    if (removedIndex === -1) return;
+    const toastId = Date.now() + Math.floor(Math.random() * 1000);
+    const capturedIndex = removedIndex;
+    setRemovedToasts((prev) => [...prev, { id: toastId, key, label, index: capturedIndex }]);
+    window.setTimeout(() => {
+      setRemovedToasts((prev) => prev.filter((t) => t.id !== toastId));
+    }, 5000);
+  };
+  const undoRemoveWidget = (toast: RemovedToast) => {
+    setDraft((prev) => {
+      if (prev.includes(toast.key)) return prev;
+      const next = [...prev];
+      const insertAt = Math.max(0, Math.min(toast.index, next.length));
+      next.splice(insertAt, 0, toast.key);
+      return next;
+    });
+    setRemovedToasts((prev) => prev.filter((t) => t.id !== toast.id));
+  };
+  const dismissToast = (id: number) => {
+    setRemovedToasts((prev) => prev.filter((t) => t.id !== id));
   };
   // Task #868 — legger til en widget på slutten av draft. Begrenset til
   // widgets som rollen har tilgang til (allowedKeys) og ikke allerede er
@@ -807,6 +853,9 @@ export default function HjemskjermRouter() {
   const addWidget = (key: AdminHomeWidgetKey) => {
     setDraft((prev) => (prev.includes(key) ? prev : [...prev, key]));
     setAddOpen(false);
+    // Task #918 — hvis denne widgeten nylig ble fjernet, lukk tilhørende
+    // undo-toast siden brukeren har lagt den til igjen manuelt.
+    setRemovedToasts((prev) => prev.filter((t) => t.key !== key));
   };
 
   // Tilgjengelige widgets for rollen som ikke allerede ligger i draft.
@@ -1084,6 +1133,43 @@ export default function HjemskjermRouter() {
                 </div>
               );
             })}
+          </div>
+        )}
+        {editMode && removedToasts.length > 0 && (
+          <div
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 pointer-events-none"
+            data-testid="stack-undo-toasts"
+          >
+            {removedToasts.map((toast) => (
+              <div
+                key={toast.id}
+                className="pointer-events-auto flex items-center gap-3 rounded-md bg-slate-900 text-white text-[12px] px-3 py-2 shadow-lg border border-slate-700"
+                data-testid={`toast-removed-${toast.key}`}
+                role="status"
+              >
+                <span className="font-mono text-slate-300">✕</span>
+                <span>
+                  <span className="font-medium">{toast.label}</span> fjernet
+                </span>
+                <button
+                  type="button"
+                  onClick={() => undoRemoveWidget(toast)}
+                  className="font-mono text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
+                  data-testid={`btn-undo-remove-${toast.key}`}
+                >
+                  Angre
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissToast(toast.id)}
+                  className="text-slate-400 hover:text-white text-[14px] leading-none"
+                  aria-label="Lukk"
+                  data-testid={`btn-dismiss-toast-${toast.key}`}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
