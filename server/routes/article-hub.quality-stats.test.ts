@@ -73,6 +73,8 @@ test("aggregateQualityStats: tomt rad-sett → null avgScore + 0 i alle teller",
   assert.deepEqual(result.novelty.percentages, { green: 0, yellow: 0, red: 0 });
   assert.equal(result.novelty.total, 0);
   assert.equal(result.novelty.avgScore, null, "avgScore må være null, ikke 0/NaN");
+  assert.equal(result.novelty.introAvgScore, null, "introAvgScore må være null når ingen segment-data finnes");
+  assert.equal(result.novelty.conclusionAvgScore, null, "conclusionAvgScore må være null når ingen segment-data finnes");
   assert.equal(result.novelty.autoRegenAttempted, 0);
   assert.equal(result.novelty.autoRegenSuccess, 0);
   assert.equal(result.widgets.totalSuggestions, 0);
@@ -133,6 +135,67 @@ test("aggregateQualityStats: ignorerer ikke-numerisk score når avgScore beregne
   assert.equal(result.novelty.total, 2);
   // avg av kun 0.10 (NaN-en hoppes over)
   assert.equal(result.novelty.avgScore, 0.1);
+});
+
+// ---------------------------------------------------------------------------
+// Task #1028 — segment-snitt for intro/konklusjon
+// ---------------------------------------------------------------------------
+
+test("aggregateQualityStats: introAvgScore/conclusionAvgScore bruker kun rapporter med segment-data", () => {
+  const withSegments = (
+    intro: number,
+    conclusion: number,
+  ): NoveltyReport => ({
+    ...makeNovelty("green", { score: 0.3 }),
+    segments: {
+      intro: { score: intro, status: "green" },
+      conclusion: { score: conclusion, status: "green" },
+    },
+  });
+
+  const rows: QualityStatsRow[] = [
+    row("a1", withSegments(0.10, 0.40)),
+    row("a2", withSegments(0.30, 0.60)),
+    // Eldre rapport uten segments — skal ikke påvirke segment-snittene.
+    row("a3", makeNovelty("green", { score: 0.50 })),
+  ];
+  const result = aggregateQualityStats(rows, BASE_FILTERS);
+
+  // (0.10 + 0.30) / 2 = 0.2
+  assert.equal(result.novelty.introAvgScore, 0.2);
+  // (0.40 + 0.60) / 2 = 0.5
+  assert.equal(result.novelty.conclusionAvgScore, 0.5);
+});
+
+test("aggregateQualityStats: ikke-numeriske segment-scores hoppes over", () => {
+  const broken: NoveltyReport = {
+    ...makeNovelty("green"),
+    segments: {
+      intro: { score: Number.NaN as unknown as number, status: "green" },
+      conclusion: { score: 0.4, status: "green" },
+    },
+  };
+  const ok: NoveltyReport = {
+    ...makeNovelty("green"),
+    segments: {
+      intro: { score: 0.2, status: "green" },
+      conclusion: { score: 0.6, status: "green" },
+    },
+  };
+  const result = aggregateQualityStats([row("a1", broken), row("a2", ok)], BASE_FILTERS);
+  // Kun 0.2 teller for intro (NaN-en hoppes over)
+  assert.equal(result.novelty.introAvgScore, 0.2);
+  // (0.4 + 0.6) / 2 = 0.5
+  assert.equal(result.novelty.conclusionAvgScore, 0.5);
+});
+
+test("aggregateQualityStats: ingen artikler har segments → null på begge segment-snitt", () => {
+  const result = aggregateQualityStats(
+    [row("a1", makeNovelty("green")), row("a2", makeNovelty("yellow"))],
+    BASE_FILTERS,
+  );
+  assert.equal(result.novelty.introAvgScore, null);
+  assert.equal(result.novelty.conclusionAvgScore, null);
 });
 
 // ---------------------------------------------------------------------------

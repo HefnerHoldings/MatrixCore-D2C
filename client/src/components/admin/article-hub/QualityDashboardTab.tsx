@@ -38,6 +38,10 @@ interface QualityStats {
     counts: Record<NoveltyStatus, number>;
     percentages: Record<NoveltyStatus, number>;
     avgScore: number | null;
+    /** Task #1028 — klynge-snitt for intro/konklusjons-segmenter. Null
+     *  når ingen artikler i utvalget har segment-data. */
+    introAvgScore: number | null;
+    conclusionAvgScore: number | null;
     autoRegenAttempted: number;
     autoRegenSuccess: number;
   };
@@ -173,9 +177,71 @@ function KpiTile({
 // score = mer unik, så vi behandler `article < cluster` som "bedre" og
 // snur pilen tilsvarende. Faller stille tilbake hvis enten artikkelen
 // mangler novelty-rapport eller aggregatet ikke har en avgScore.
+// Task #1028 — Liten rad som sammenligner én segment-score (intro eller
+// konklusjon) mot klynge-snittet for samme segment. Bruker samme
+// pil/farge-logikk og terskel (|delta| < 0.02 = "på linje") som det
+// totale sammenligningskortet over, slik at redaksjonen kan tolke
+// radene på samme måte.
+function SegmentVsClusterRow({
+  label,
+  articleScore,
+  clusterAvgScore,
+  testIdPrefix,
+}: {
+  label: string;
+  articleScore: number | null;
+  clusterAvgScore: number | null;
+  testIdPrefix: string;
+}) {
+  const hasComparison = articleScore !== null && clusterAvgScore !== null;
+  const delta = hasComparison ? articleScore! - clusterAvgScore! : null;
+  const direction: "better" | "worse" | "equal" | null =
+    delta === null ? null : delta < -0.02 ? "better" : delta > 0.02 ? "worse" : "equal";
+  const ArrowIcon = direction === "better" ? ArrowDown : direction === "worse" ? ArrowUp : Minus;
+  const arrowTone =
+    direction === "better"
+      ? "text-emerald-700"
+      : direction === "worse"
+        ? "text-rose-700"
+        : "text-stone-500";
+  const deltaLabel = delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta.toFixed(2)}`;
+
+  return (
+    <div
+      className="flex items-center justify-between gap-3 border border-stone-200 bg-stone-50/40 px-3 py-2"
+      data-testid={testIdPrefix}
+    >
+      <div className="text-[11px] tracking-[0.12em] uppercase text-stone-500 font-semibold">
+        {label}
+      </div>
+      <div className="flex items-center gap-3 text-[12px] text-stone-700 tabular-nums">
+        <span data-testid={`${testIdPrefix}-article`}>
+          {articleScore !== null ? articleScore.toFixed(2) : "—"}
+        </span>
+        <span className="text-stone-400">vs</span>
+        <span data-testid={`${testIdPrefix}-cluster`}>
+          {clusterAvgScore !== null ? clusterAvgScore.toFixed(2) : "—"}
+        </span>
+        <span className="flex items-center gap-1">
+          <ArrowIcon
+            size={14}
+            className={arrowTone}
+            data-testid={`${testIdPrefix}-arrow-${direction ?? "none"}`}
+          />
+          <span className="font-semibold text-stone-900" data-testid={`${testIdPrefix}-delta`}>
+            {deltaLabel}
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function ArticleVsClusterCard({
   article,
   clusterAvgScore,
+  clusterIntroAvgScore,
+  clusterConclusionAvgScore,
   clusterPercentages,
   clusterTotal,
   scopeLabel,
@@ -183,6 +249,8 @@ function ArticleVsClusterCard({
 }: {
   article: NoveltyReport;
   clusterAvgScore: number | null;
+  clusterIntroAvgScore: number | null;
+  clusterConclusionAvgScore: number | null;
   clusterPercentages: Record<NoveltyStatus, number>;
   clusterTotal: number;
   scopeLabel: string;
@@ -222,6 +290,24 @@ function ArticleVsClusterCard({
 
   const articleStatus = article.status;
   const sameBucketPct = clusterTotal > 0 ? clusterPercentages[articleStatus] : 0;
+
+  // Task #1028 — Per-segment-scores fra artikkelens egen rapport. Eldre
+  // rapporter mangler `segments` helt, så vi tar valgfri kjede og hopper
+  // over ikke-numeriske verdier slik at radene faller stille bort.
+  const articleIntroScore =
+    typeof article.segments?.intro?.score === "number" &&
+    Number.isFinite(article.segments.intro.score)
+      ? article.segments.intro.score
+      : null;
+  const articleConclusionScore =
+    typeof article.segments?.conclusion?.score === "number" &&
+    Number.isFinite(article.segments.conclusion.score)
+      ? article.segments.conclusion.score
+      : null;
+  const showSegmentRows =
+    clusterTotal > 0 &&
+    (articleIntroScore !== null || articleConclusionScore !== null) &&
+    (clusterIntroAvgScore !== null || clusterConclusionAvgScore !== null);
 
   return (
     <div
@@ -283,6 +369,26 @@ function ArticleVsClusterCard({
           </div>
         </div>
       </div>
+
+      {showSegmentRows && (
+        <div
+          className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3"
+          data-testid="hub-article-segments"
+        >
+          <SegmentVsClusterRow
+            label="Intro vs. klynge"
+            articleScore={articleIntroScore}
+            clusterAvgScore={clusterIntroAvgScore}
+            testIdPrefix="hub-article-segment-intro"
+          />
+          <SegmentVsClusterRow
+            label="Konklusjon vs. klynge"
+            articleScore={articleConclusionScore}
+            clusterAvgScore={clusterConclusionAvgScore}
+            testIdPrefix="hub-article-segment-conclusion"
+          />
+        </div>
+      )}
 
       {clusterTotal > 0 && (
         <div className="text-[11px] text-stone-500 mt-3" data-testid="hub-article-bucket-share">
@@ -412,6 +518,8 @@ export function QualityDashboardTab({ articleClusterId, articleCategoryId, artic
         <ArticleVsClusterCard
           article={articleNoveltyReport}
           clusterAvgScore={stats?.novelty.avgScore ?? null}
+          clusterIntroAvgScore={stats?.novelty.introAvgScore ?? null}
+          clusterConclusionAvgScore={stats?.novelty.conclusionAvgScore ?? null}
           clusterPercentages={noveltyPct}
           clusterTotal={noveltyTotal}
           scopeLabel={articleVsClusterScopeLabel}

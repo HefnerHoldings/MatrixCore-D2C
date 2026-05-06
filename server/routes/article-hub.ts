@@ -194,6 +194,12 @@ export type QualityStatsResponse = {
     counts: Record<NoveltyStatus, number>;
     percentages: Record<NoveltyStatus, number>;
     avgScore: number | null;
+    /** Task #1028 — snitt-scores for intro/konklusjon-segmenter når
+     *  artiklene har `noveltyReport.segments`. Null når ingen artikkel
+     *  i utvalget har segment-data, slik at frontend kan falle stille
+     *  tilbake i stedet for å vise 0.00 som "ekte" snitt. */
+    introAvgScore: number | null;
+    conclusionAvgScore: number | null;
     autoRegenAttempted: number;
     autoRegenSuccess: number;
   };
@@ -293,6 +299,12 @@ export function aggregateQualityStats(
   const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
   let scoreSum = 0;
   let scoreCount = 0;
+  // Task #1028 — separate akkumulator for intro/konklusjon-segmenter slik
+  // at vi kan vise per-segment-sammenligning mot klyngen i Kvalitet-tab-en.
+  let introScoreSum = 0;
+  let introScoreCount = 0;
+  let conclusionScoreSum = 0;
+  let conclusionScoreCount = 0;
   let autoRegenAttempted = 0;
   let autoRegenSuccess = 0;
 
@@ -317,6 +329,19 @@ export function aggregateQualityStats(
       if (nr.autoRegenAttempted) {
         autoRegenAttempted += 1;
         if (nr.status !== "red") autoRegenSuccess += 1;
+      }
+      // Task #1028 — segment-snitt. Eldre rapporter mangler `segments`
+      // helt, så vi går via valgfrie kjeder og hopper over ikke-numeriske
+      // verdier på samme måte som hovedscore-en over.
+      const introScore = nr.segments?.intro?.score;
+      if (typeof introScore === "number" && Number.isFinite(introScore)) {
+        introScoreSum += introScore;
+        introScoreCount += 1;
+      }
+      const conclusionScore = nr.segments?.conclusion?.score;
+      if (typeof conclusionScore === "number" && Number.isFinite(conclusionScore)) {
+        conclusionScoreSum += conclusionScore;
+        conclusionScoreCount += 1;
       }
       const computed = nr.computedAt ? new Date(nr.computedAt) : null;
       const bucketDate =
@@ -368,6 +393,12 @@ export function aggregateQualityStats(
         red: pct(noveltyCounts.red),
       },
       avgScore: scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 1000) / 1000 : null,
+      introAvgScore:
+        introScoreCount > 0 ? Math.round((introScoreSum / introScoreCount) * 1000) / 1000 : null,
+      conclusionAvgScore:
+        conclusionScoreCount > 0
+          ? Math.round((conclusionScoreSum / conclusionScoreCount) * 1000) / 1000
+          : null,
       autoRegenAttempted,
       autoRegenSuccess,
     },
