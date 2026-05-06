@@ -37,6 +37,7 @@ import { listActions } from "../services/connectors/action-catalog";
 import type { ConnectorKind } from "../services/connectors/base-connector";
 import { setSecret, deleteSecret, listSecretsForConnector, getSecrets, deleteAllSecretsFor } from "../services/connectors/secret-store";
 import { connectorSecrets } from "@shared/schema/connectors";
+import { users } from "@shared/schema/core";
 import { recordAudit } from "../services/connectors/audit";
 import { replayInboxItem } from "../services/connectors/webhook-runner";
 import { migrateExistingSecrets } from "../services/connectors/migrate-existing-secrets";
@@ -93,7 +94,7 @@ function toIsoOrNull(value: Date | string | null): string | null {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
-function serializeAlert(a: MappingAlertRow) {
+function serializeAlert(a: MappingAlertRow, ackedByName: string | null = null) {
   return {
     id: a.id,
     mappingId: a.mappingId,
@@ -106,9 +107,33 @@ function serializeAlert(a: MappingAlertRow) {
     triggeredAt: toIsoOrNull(a.triggeredAt),
     ackedAt: toIsoOrNull(a.ackedAt),
     ackedBy: a.ackedBy,
+    // Task #1000 — drift vil se hvem som har kvittert ut alarmen, ikke
+    // bare en UUID. Vi joiner ackedBy mot users-tabellen og sender med
+    // displayName/username/email her. Klienten faller tilbake til
+    // ackedBy (UUID) hvis vi ikke finner en bruker.
+    ackedByName,
     ackComment: a.ackComment,
     snoozeUntil: toIsoOrNull(a.snoozeUntil),
   };
+}
+
+// Task #1000 — slår opp visningsnavn (displayName → username → email) for
+// et sett bruker-IDer. Brukes til å berike ack-info i mapping-helse-
+// endepunktene slik at UI viser navnet til den som kvitterte ut, ikke
+// en rå UUID. Returnerer en tom Map hvis lista er tom.
+async function fetchUserNamesByIds(ids: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const unique = Array.from(new Set(ids.filter((x): x is string => !!x)));
+  if (unique.length === 0) return new Map();
+  const rows = await db
+    .select({ id: users.id, displayName: users.displayName, username: users.username, email: users.email })
+    .from(users)
+    .where(inArray(users.id, unique));
+  const map = new Map<string, string>();
+  for (const r of rows) {
+    const name = (r.displayName?.trim() || r.username?.trim() || r.email?.trim() || "").trim();
+    if (name) map.set(r.id, name);
+  }
+  return map;
 }
 
 export function registerAdminConnectorRoutes(app: Express): void {
@@ -697,9 +722,11 @@ export function registerAdminConnectorRoutes(app: Express): void {
     const filtered = includeAcked
       ? alerts
       : alerts.filter((a) => !isAckActive(a, now));
+    // Task #1000 — berik med visningsnavn for ackedBy.
+    const nameMap = await fetchUserNamesByIds(filtered.map((a) => a.ackedBy));
     res.json({
       config: getMonitorConfig(),
-      alerts: filtered.map(serializeAlert),
+      alerts: filtered.map((a) => serializeAlert(a, a.ackedBy ? nameMap.get(a.ackedBy) ?? null : null)),
     });
   });
 
@@ -746,7 +773,9 @@ export function registerAdminConnectorRoutes(app: Express): void {
         snoozeUntil: snoozeUntil ? snoozeUntil.toISOString() : null,
       },
     });
-    res.json({ alert: serializeAlert(row) });
+    // Task #1000 — returner også ackedByName så UI kan vise navnet umiddelbart.
+    const nameMap = await fetchUserNamesByIds([row.ackedBy]);
+    res.json({ alert: serializeAlert(row, row.ackedBy ? nameMap.get(row.ackedBy) ?? null : null) });
   });
 
   app.delete("/api/admin/connectors/mappings/health-alerts/:alertId/ack", requireAdmin, async (req: Request, res: Response) => {
@@ -762,7 +791,7 @@ export function registerAdminConnectorRoutes(app: Express): void {
       actorUserId: userId(req),
       details: { reason: "mapping_health_unacked", mappingId: row.mappingId, alertId: row.id },
     });
-    res.json({ alert: serializeAlert(row) });
+    res.json({ alert: serializeAlert(row, null) });
   });
 
   // POST: tving en kjøring av monitoren utenfor det periodiske intervallet.
@@ -827,10 +856,17 @@ export function registerAdminConnectorRoutes(app: Express): void {
         triggeredAt: string;
         ackedAt: string | null;
         ackedBy: string | null;
+        // Task #1000 — visningsnavn (displayName/username/email) for ackedBy
+        // hvis vi finner en match i users-tabellen. Klienten faller tilbake
+        // til ackedBy (UUID) hvis null.
+        ackedByName: string | null;
         ackComment: string | null;
         snoozeUntil: string | null;
       }>;
     }>();
+
+    // Task #1000 — slå opp navn for alle ackedBy-IDer i én batch.
+    const nameMap = await fetchUserNamesByIds(alerts.map((a) => a.ackedBy));
 
     for (const a of alerts) {
       const m = mappingById.get(a.mappingId) ?? null;
@@ -856,6 +892,7 @@ export function registerAdminConnectorRoutes(app: Express): void {
         triggeredAt: toIsoOrNull(a.triggeredAt) ?? "",
         ackedAt: toIsoOrNull(a.ackedAt),
         ackedBy: a.ackedBy,
+        ackedByName: a.ackedBy ? nameMap.get(a.ackedBy) ?? null : null,
         ackComment: a.ackComment,
         snoozeUntil: toIsoOrNull(a.snoozeUntil),
       });

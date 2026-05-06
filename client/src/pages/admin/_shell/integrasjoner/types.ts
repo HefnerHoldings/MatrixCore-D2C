@@ -138,6 +138,10 @@ export interface ConnectorHealthAlert {
   triggeredAt: string;
   ackedAt: string | null;
   ackedBy: string | null;
+  // Task #1000 — visningsnavn for `ackedBy` slått opp mot users-tabellen
+  // i backend (displayName → username → email). null hvis vi ikke fant
+  // brukeren; UI faller da tilbake til UUID i `ackedBy`.
+  ackedByName?: string | null;
   ackComment: string | null;
   snoozeUntil: string | null;
 }

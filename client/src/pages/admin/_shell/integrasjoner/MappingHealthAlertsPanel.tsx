@@ -313,7 +313,12 @@ export function MappingHealthAlertsPanel({
                     }}
                   >
                     <div>
-                      Kvittert ut av <code>{a.ackedBy ?? "ukjent"}</code> {formatTriggeredAt(a.ackedAt!)}
+                      Kvittert ut av{" "}
+                      <code
+                        data-testid={`text-ack-by-${a.mappingId}`}
+                        title={a.ackedByName && a.ackedBy ? a.ackedBy : undefined}
+                      >{a.ackedByName ?? a.ackedBy ?? "ukjent"}</code>{" "}
+                      {formatTriggeredAt(a.ackedAt!)}
                       {snoozeActive ? <> · skjult til {formatTriggeredAt(a.snoozeUntil!)}</> : null}
                       {a.ackedAt && !snoozeActive && a.snoozeUntil ? <> · snooze utløpt</> : null}
                     </div>
