@@ -694,6 +694,17 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, see
 // tabell, HTML rendres direkte (server-side escapet), PDF tilbys som
 // nedlastbar lenke + "åpne i ny fane" siden iframe-rendering varierer
 // mellom nettlesere.
+// Task #676 — Vi rendrer ALLTID en strukturert tabell med headere som
+// matcher den valgte kolonnelista (`preview.columns`) over de
+// format-spesifikke representasjonene. Slik ser admin øyeblikkelig
+// hvordan dataSource + kolonner + datospenn ser ut, uavhengig av om
+// utsendings-formatet er CSV, HTML eller PDF.
+function formatCellValue(v: unknown): string {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
 function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
   return (
     <div className="space-y-2" data-testid="container-preview-result">
@@ -701,6 +712,49 @@ function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
         <span data-testid="text-preview-summary">{preview.summary}</span>
         <span className="font-mono text-slate-400">{preview.sampleSize} rader · {preview.format.toUpperCase()}</span>
       </div>
+      {/* Task #676 — strukturert tabell-forhåndsvisning. Headere kommer
+          direkte fra `preview.columns` (samme liste runneren bruker når
+          den faktisk sender ut rapporten), så admin ser at kolonne-valget
+          deres faktisk treffer. Tom rad-liste håndteres eksplisitt for å
+          unngå en blank tabell uten forklaring. */}
+      {preview.rows.length === 0 ? (
+        <div
+          className="text-[12px] text-slate-500 bg-slate-50 border border-slate-200 rounded px-3 py-2"
+          data-testid="text-preview-empty"
+        >
+          Ingen rader matcher de valgte filtrene i forhåndsvisningens datospenn.
+        </div>
+      ) : (
+        <div className="border border-slate-200 rounded overflow-x-auto max-h-72" data-testid="container-preview-table">
+          <table className="w-full text-[11px]">
+            <thead className="bg-slate-50 text-slate-600 sticky top-0">
+              <tr>
+                {preview.columns.map((c) => (
+                  <th
+                    key={c}
+                    className="text-left font-mono font-medium px-2 py-1.5 border-b border-slate-200 whitespace-nowrap"
+                    data-testid={`th-preview-${c}`}
+                  >{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {preview.rows.map((row, i) => (
+                <tr key={i} className="border-b border-slate-100 last:border-0" data-testid={`row-preview-${i}`}>
+                  {preview.columns.map((c) => (
+                    <td
+                      key={c}
+                      className="px-2 py-1.5 text-slate-700 align-top whitespace-nowrap max-w-[200px] truncate"
+                      title={formatCellValue(row[c])}
+                      data-testid={`cell-preview-${i}-${c}`}
+                    >{formatCellValue(row[c])}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {preview.format === "csv" && (
         <pre
           className="text-[11px] font-mono bg-slate-50 border border-slate-200 rounded p-2 overflow-x-auto max-h-72 whitespace-pre"
