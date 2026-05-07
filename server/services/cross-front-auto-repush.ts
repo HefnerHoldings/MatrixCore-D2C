@@ -19,6 +19,13 @@
 // hopper vi over for å unngå stille datatap, og logger
 // `cross_front_repush_auto_skipped` i audit-loggen. Editor får advarsel i
 // CrossFrontSyncIndicator og kan re-pushe manuelt for å overstyre.
+//
+// Task #1493 — Beregn diff per kopi før oppdatering, slik at audit-raden
+// `cross_front_repush_auto` får `changedFields: string[]` med presis liste
+// over hvilke felter som faktisk ble overskrevet. Hvis ingen felter har
+// endret seg hopper vi helt over kopien (ingen DB-skriving, ingen audit,
+// ingen «Auto-pushet …»-toast). UI viser listen som «Sist synket: tittel,
+// brødtekst, FAQ» under hver kopi i CrossFrontSyncIndicator.
 
 import type { Request } from "express";
 import { eq } from "drizzle-orm";
@@ -63,6 +70,42 @@ function hasLocalEditsSinceLastPush(
   return updatedAt.getTime() > lastAutoRepushedAt.getTime() + 1000;
 }
 
+// Task #1493 — Sammenlign to verdier dypt nok til å fange opp endringer i
+// både primitiver, datoer og JSON-strukturer (faqSchema, definitions, etc.).
+// Vi normaliserer null/undefined til samme verdi og bruker JSON-stringify
+// for objekter/arrays — alle innholds-feltene som auto-pushes er enten
+// skalarer, ISO-strenger eller serialiserbare strukturer.
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a == null && b == null) return true;
+  if (a == null || b == null) return false;
+  if (a instanceof Date || b instanceof Date) {
+    const ta = a instanceof Date ? a.getTime() : new Date(a as string).getTime();
+    const tb = b instanceof Date ? b.getTime() : new Date(b as string).getTime();
+    return ta === tb;
+  }
+  if (typeof a === "object" || typeof b === "object") {
+    try {
+      return JSON.stringify(a) === JSON.stringify(b);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function computeChangedFields<F extends string>(
+  source: Record<string, unknown>,
+  clone: Record<string, unknown>,
+  fields: ReadonlyArray<F>,
+): F[] {
+  const changed: F[] = [];
+  for (const f of fields) {
+    if (!valuesEqual(source[f], clone[f])) changed.push(f);
+  }
+  return changed;
+}
+
 // Task #1230 — Returnerer antall kopier som faktisk ble pushet (skipper
 // teller ikke). Brukes av CrossFrontSyncIndicator-pollen til å trigge en
 // kort toast når auto-sync har forplantet seg.
@@ -96,10 +139,7 @@ export async function autoRepushArticle(req: Request, sourceId: string): Promise
     const eligible = clones.filter((c) => c.autoRepush === true);
     if (eligible.length === 0) return 0;
 
-    const baseUpdate: Record<string, unknown> = {};
-    for (const f of ARTICLE_AUTO_REPUSH_FIELDS) {
-      baseUpdate[f] = (source as Record<string, unknown>)[f];
-    }
+    const sourceRecord = source as Record<string, unknown>;
 
     let pushed = 0;
     for (const clone of eligible) {
@@ -116,15 +156,29 @@ export async function autoRepushArticle(req: Request, sourceId: string): Promise
           continue;
         }
 
+        // Task #1493 — Beregn diff først. Hvis ingen felter har endret seg
+        // unngår vi både DB-skriving og audit-rad (ingen falsk «Auto-pushet
+        // …»-toast i indikatoren).
+        const changedFields = computeChangedFields(
+          sourceRecord,
+          clone as unknown as Record<string, unknown>,
+          ARTICLE_AUTO_REPUSH_FIELDS,
+        );
+        if (changedFields.length === 0) continue;
+
+        const update: Record<string, unknown> = {};
+        for (const f of changedFields) update[f] = sourceRecord[f];
+
         const now = new Date();
         await db.update(articles)
-          .set({ ...baseUpdate, updatedAt: now, lastAutoRepushedAt: now } as never)
+          .set({ ...update, updatedAt: now, lastAutoRepushedAt: now } as never)
           .where(eq(articles.id, clone.id));
         pushed += 1;
         await logAudit(req, "cross_front_repush_auto", "article", clone.id, {
           sourceArticleId: sourceId,
           frontId: clone.frontId,
           trigger: "source_updated",
+          changedFields,
         });
       } catch (err) {
         // Én kopi som feiler skal ikke stoppe de andre — log og fortsett.
@@ -169,10 +223,7 @@ export async function autoRepushCampaign(req: Request, sourceId: string): Promis
     const eligible = clones.filter((c) => c.autoRepush === true);
     if (eligible.length === 0) return 0;
 
-    const baseUpdate: Record<string, unknown> = {};
-    for (const f of CAMPAIGN_AUTO_REPUSH_FIELDS) {
-      baseUpdate[f] = (source as Record<string, unknown>)[f];
-    }
+    const sourceRecord = source as Record<string, unknown>;
 
     let pushed = 0;
     for (const clone of eligible) {
@@ -188,15 +239,27 @@ export async function autoRepushCampaign(req: Request, sourceId: string): Promis
           continue;
         }
 
+        // Task #1493 — Diff-beregning før push, samme logikk som artikler.
+        const changedFields = computeChangedFields(
+          sourceRecord,
+          clone as unknown as Record<string, unknown>,
+          CAMPAIGN_AUTO_REPUSH_FIELDS,
+        );
+        if (changedFields.length === 0) continue;
+
+        const update: Record<string, unknown> = {};
+        for (const f of changedFields) update[f] = sourceRecord[f];
+
         const now = new Date();
         await db.update(adCampaigns)
-          .set({ ...baseUpdate, updatedAt: now, lastAutoRepushedAt: now } as never)
+          .set({ ...update, updatedAt: now, lastAutoRepushedAt: now } as never)
           .where(eq(adCampaigns.id, clone.id));
         pushed += 1;
         await logAudit(req, "cross_front_repush_auto", "ad_campaign", clone.id, {
           sourceCampaignId: sourceId,
           frontId: clone.frontId,
           trigger: "source_updated",
+          changedFields,
         });
       } catch (err) {
         logger.error("CrossFrontAutoRepush", "Auto-repush av kampanje-kopi feilet", {

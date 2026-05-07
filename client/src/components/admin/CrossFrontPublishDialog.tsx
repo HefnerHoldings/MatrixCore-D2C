@@ -31,6 +31,63 @@ interface CloneSummary {
   // toast når auto-sync har forplantet seg.
   updatedAt?: string | null;
   lastAutoRepushedAt?: string | null;
+  // Task #1493 — Felter som faktisk ble overskrevet ved siste auto-push.
+  // Tom array når kopien aldri har blitt auto-pushet, eller når serveren
+  // av en eller annen grunn ikke fant audit-raden.
+  lastChangedFields?: string[];
+}
+
+// Task #1493 — Norske, lesbare etiketter for de feltene auto-repush kan
+// kopiere. Holdes i synk med ARTICLE_AUTO_REPUSH_FIELDS / CAMPAIGN_AUTO_REPUSH_FIELDS
+// i `server/services/cross-front-auto-repush.ts`. Ukjente felter faller
+// tilbake til feltnavnet (camelCase) — bedre å vise noe enn å droppe det.
+const FIELD_LABELS: Record<string, string> = {
+  // Artikler
+  excerpt: "ingress",
+  content: "brødtekst",
+  metaTitle: "meta-tittel",
+  metaDescription: "meta-beskrivelse",
+  keywords: "nøkkelord",
+  categoryId: "kategori",
+  featuredImageAlt: "bilde-alt",
+  ctaHeadline: "CTA-overskrift",
+  ctaSubheadline: "CTA-undertekst",
+  ctaCallToAction: "CTA-knapp",
+  canonicalUrl: "canonical-URL",
+  ogTitle: "OG-tittel",
+  ogDescription: "OG-beskrivelse",
+  ogImage: "OG-bilde",
+  twitterTitle: "Twitter-tittel",
+  twitterDescription: "Twitter-beskrivelse",
+  twitterImage: "Twitter-bilde",
+  shortAnswer: "kort svar",
+  faqSchema: "FAQ",
+  definitions: "definisjoner",
+  howToSteps: "how-to-steg",
+  citations: "kilder",
+  articleInternalLinks: "interne lenker",
+  articleExternalLinks: "eksterne lenker",
+  searchPhrase: "søkefrase",
+  // Kampanjer
+  objective: "mål",
+  platform: "plattform",
+  targetAudience: "målgruppe",
+  budget: "budsjett",
+  budgetType: "budsjett-type",
+  startDate: "startdato",
+  endDate: "sluttdato",
+  notes: "notater",
+  goalType: "måltype",
+  goalValue: "målverdi",
+  utmSource: "UTM source",
+  utmMedium: "UTM medium",
+  pricingModel: "prismodell",
+  costPerUnit: "kostnad per enhet",
+  suggestedAngles: "vinklinger",
+};
+
+function formatChangedFields(fields: string[]): string {
+  return fields.map((f) => FIELD_LABELS[f] ?? f).join(", ");
 }
 
 interface ClonesResponse {
@@ -711,6 +768,18 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
                     >
                       <RefreshCw size={9} />
                       Sist auto-synket: {formatAutoRepushTimestamp(c.lastAutoRepushedAt)}
+                    </span>
+                  )}
+                  {/* Task #1493 — Diff-oppsummering: hvilke felter ble faktisk
+                      overskrevet ved siste auto-sync. Skjules hvis vi ikke har
+                      data (gamle audit-rader uten changedFields). */}
+                  {c.lastAutoRepushedAt && c.lastChangedFields && c.lastChangedFields.length > 0 && (
+                    <span
+                      className="text-[10px] text-stone-500 ml-3.5"
+                      data-testid={`text-last-changed-fields-${c.id}`}
+                      title={c.lastChangedFields.join(", ")}
+                    >
+                      Sist synket: {formatChangedFields(c.lastChangedFields)}
                     </span>
                   )}
                 </li>

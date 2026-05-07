@@ -23,12 +23,13 @@
 // rad per målfront, slik at sporing kan filtreres per front.
 import type { Express, Request } from "express";
 import { z } from "zod";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import {
   adCampaigns,
   articles,
+  auditLogs,
   fronts,
   users,
 } from "@shared/schema";
@@ -167,6 +168,44 @@ const CAMPAIGN_CLONE_FIELDS = [
   "utmMedium", "pricingModel", "costPerUnit", "suggestedAngles",
 ] as const;
 
+// Task #1493 — Hent siste `changedFields`-liste fra forrige
+// `cross_front_repush_auto`-audit-rad pr. kopi, slik at indikatoren kan
+// vise «Sist synket: tittel, brødtekst, FAQ» under hver kopi. Returnerer
+// en map fra entityId → string[] (felter som ble pushet sist). Tomme rader
+// (eller manglende changedFields) faller tilbake til `[]`.
+async function getLastChangedFieldsByClone(
+  entityType: "article" | "ad_campaign",
+  cloneIds: string[],
+): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>();
+  if (cloneIds.length === 0) return result;
+  // Henter alle audit-rader for gjeldende kopier sortert nyest først;
+  // tar første treff pr. entityId (= siste auto-push). Audit-tabellen er
+  // indeksert på (action, entity_type, created_at), så dette er rimelig
+  // billig selv ved mange kopier.
+  const rows = await db.select({
+    entityId: auditLogs.entityId,
+    details: auditLogs.details,
+    createdAt: auditLogs.createdAt,
+  })
+    .from(auditLogs)
+    .where(and(
+      eq(auditLogs.action, "cross_front_repush_auto"),
+      eq(auditLogs.entityType, entityType),
+      inArray(auditLogs.entityId, cloneIds),
+    ))
+    .orderBy(desc(auditLogs.createdAt));
+  for (const row of rows) {
+    if (!row.entityId || result.has(row.entityId)) continue;
+    const details = row.details as { changedFields?: unknown } | null;
+    const fields = Array.isArray(details?.changedFields)
+      ? (details!.changedFields as unknown[]).filter((x): x is string => typeof x === "string")
+      : [];
+    result.set(row.entityId, fields);
+  }
+  return result;
+}
+
 // ----- registrering -----
 
 export function registerCrossFrontPublishingRoutes(app: Express): void {
@@ -206,7 +245,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         return res.status(403).json({ error: "Du har ikke tilgang til denne artikkelen" });
       }
 
-      const clones = await db.select({
+      const cloneRows = await db.select({
         id: articles.id,
         title: articles.title,
         slug: articles.slug,
@@ -217,6 +256,16 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         autoRepush: articles.autoRepush,
         lastAutoRepushedAt: articles.lastAutoRepushedAt,
       }).from(articles).where(eq(articles.sourceArticleId, articleId));
+
+      // Task #1493 — Berik hver kopi med felt-listen fra forrige auto-push
+      // slik at indikatoren kan vise «Sist synket: tittel, brødtekst, FAQ».
+      const lastChanged = await getLastChangedFieldsByClone(
+        "article", cloneRows.map((c) => c.id),
+      );
+      const clones = cloneRows.map((c) => ({
+        ...c,
+        lastChangedFields: lastChanged.get(c.id) ?? [],
+      }));
 
       let sourceInfo: { id: string; title: string; frontId: string | null } | null = null;
       if (self?.sourceArticleId) {
@@ -534,7 +583,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         return res.status(403).json({ error: "Du har ikke tilgang til denne kampanjen" });
       }
 
-      const clones = await db.select({
+      const cloneRows = await db.select({
         id: adCampaigns.id,
         name: adCampaigns.name,
         status: adCampaigns.status,
@@ -543,6 +592,16 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         autoRepush: adCampaigns.autoRepush,
         lastAutoRepushedAt: adCampaigns.lastAutoRepushedAt,
       }).from(adCampaigns).where(eq(adCampaigns.sourceCampaignId, campaignId));
+
+      // Task #1493 — Samme berikelse som artikler: legg på siste
+      // changedFields-liste pr. kopi.
+      const lastChanged = await getLastChangedFieldsByClone(
+        "ad_campaign", cloneRows.map((c) => c.id),
+      );
+      const clones = cloneRows.map((c) => ({
+        ...c,
+        lastChangedFields: lastChanged.get(c.id) ?? [],
+      }));
 
       let sourceInfo: { id: string; name: string; frontId: string | null } | null = null;
       if (self?.sourceCampaignId) {
