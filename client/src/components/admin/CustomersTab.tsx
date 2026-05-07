@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatKr } from "@/lib/admin-utils";
@@ -113,32 +114,45 @@ interface CustomerDetail {
   }>;
 }
 
-const rfmSegments: { value: string; label: string; color: string; bg: string; description: string }[] = [
-  { value: "champion", label: "Champion", color: "text-stone-600", bg: "bg-stone-100", description: "Høyverdi, hyppige kjøp" },
-  { value: "loyal", label: "Lojal", color: "text-stone-700", bg: "bg-stone-100", description: "Jevnlige gjenkjøp" },
-  { value: "at_risk", label: "At Risk", color: "text-stone-600", bg: "bg-stone-100", description: "Tidligere aktive, faller bort" },
-  { value: "hibernating", label: "Sovende", color: "text-stone-700", bg: "bg-stone-100", description: "Har ikke handlet lenge" },
-  { value: "new", label: "Ny", color: "text-stone-700", bg: "bg-stone-100", description: "Ny kunde, første kjøp" },
-  { value: "lost", label: "Tapt", color: "text-stone-700", bg: "bg-stone-100", description: "Trolig tapt for godt" },
+const RFM_SEGMENT_KEYS: { value: string; key: string; color: string; bg: string }[] = [
+  { value: "champion", key: "champion", color: "text-stone-600", bg: "bg-stone-100" },
+  { value: "loyal", key: "loyal", color: "text-stone-700", bg: "bg-stone-100" },
+  { value: "at_risk", key: "atRisk", color: "text-stone-600", bg: "bg-stone-100" },
+  { value: "hibernating", key: "hibernating", color: "text-stone-700", bg: "bg-stone-100" },
+  { value: "new", key: "new", color: "text-stone-700", bg: "bg-stone-100" },
+  { value: "lost", key: "lost", color: "text-stone-700", bg: "bg-stone-100" },
 ];
 
-function getRfmBadge(segment: string | null) {
-  const s = rfmSegments.find((r) => r.value === segment);
+function useRfmSegments() {
+  const { t } = useTranslation();
+  return RFM_SEGMENT_KEYS.map((s) => ({
+    ...s,
+    label: t(`customers.tab.rfmSeg.${s.key}`),
+    description: t(`customers.tab.rfmSeg.${s.key}Desc`),
+  }));
+}
+
+function RfmBadge({ segment }: { segment: string | null }) {
+  const segs = useRfmSegments();
+  const s = segs.find((r) => r.value === segment);
   if (!s) return <span className="text-xs text-stone-500">—</span>;
   return <span className={`px-2 py-0.5 text-xs font-medium ${s.bg} ${s.color}`}>{s.label}</span>;
 }
 
-function getSubscriptionBadge(status: string | null) {
+function SubscriptionBadge({ status }: { status: string | null }) {
+  const { t } = useTranslation();
   if (!status || status === "none") return <span className="text-xs text-stone-400">—</span>;
-  const map: Record<string, { label: string; bg: string; color: string }> = {
-    active: { label: "Aktiv", bg: "bg-stone-100", color: "text-stone-700" },
-    "on-hold": { label: "Pauset", bg: "bg-stone-100", color: "text-stone-600" },
-    "pending-cancel": { label: "Avslutter", bg: "bg-stone-100", color: "text-stone-600" },
-    cancelled: { label: "Kansellert", bg: "bg-stone-100", color: "text-stone-600" },
-    expired: { label: "Utløpt", bg: "bg-stone-100", color: "text-stone-600" },
+  const map: Record<string, { key: string; bg: string; color: string }> = {
+    active: { key: "active", bg: "bg-stone-100", color: "text-stone-700" },
+    "on-hold": { key: "onHold", bg: "bg-stone-100", color: "text-stone-600" },
+    "pending-cancel": { key: "pendingCancel", bg: "bg-stone-100", color: "text-stone-600" },
+    cancelled: { key: "cancelled", bg: "bg-stone-100", color: "text-stone-600" },
+    expired: { key: "expired", bg: "bg-stone-100", color: "text-stone-600" },
   };
-  const s = map[status] || { label: status, bg: "bg-stone-100", color: "text-stone-600" };
-  return <span className={`px-2 py-0.5 text-xs font-medium ${s.bg} ${s.color}`} data-testid={`badge-sub-${status}`}>{s.label}</span>;
+  const s = map[status];
+  const label = s ? t(`customers.tab.subStatus.${s.key}`) : status;
+  const cls = s ? `${s.bg} ${s.color}` : "bg-stone-100 text-stone-600";
+  return <span className={`px-2 py-0.5 text-xs font-medium ${cls}`} data-testid={`badge-sub-${status}`}>{label}</span>;
 }
 
 function getFraudColor(score: number) {
@@ -166,6 +180,7 @@ function CustomerDetailDialog({
 }: {
   customerId: string; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery<CustomerDetail>({
     queryKey: ["customer-detail", customerId],
@@ -195,7 +210,7 @@ function CustomerDetailDialog({
                 <Users size={18} className="text-stone-600" />
               </div>
               <div>
-                <span>{customer ? `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || customer.phone : "Laster..."}</span>
+                <span>{customer ? `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || customer.phone : t("customers.tab.dialog.loading")}</span>
                 {customer && (
                   <div className="flex items-center gap-3 mt-1 text-sm font-normal text-stone-500">
                     <span className="flex items-center gap-1"><Phone size={12} /> {customer.phone}</span>
@@ -207,7 +222,7 @@ function CustomerDetailDialog({
           </DialogHeader>
           {customer && (
             <div className="mt-3">
-              {getRfmBadge(customer.rfmSegment)}
+              <RfmBadge segment={customer.rfmSegment} />
             </div>
           )}
         </div>
@@ -222,28 +237,28 @@ function CustomerDetailDialog({
               <div className="bg-white p-4">
                 <div className="flex items-center gap-1.5 mb-1">
                   <ShoppingCart size={12} className="text-stone-400" />
-                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordrer</p>
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.dialog.ordersLabel")}</p>
                 </div>
                 <p className="text-2xl font-bold text-stone-900">{customer.totalOrders}</p>
               </div>
               <div className="bg-white p-4">
                 <div className="flex items-center gap-1.5 mb-1">
                   <TrendingUp size={12} className="text-stone-400" />
-                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Omsetning</p>
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.dialog.revenue")}</p>
                 </div>
                 <p className="text-2xl font-bold text-stone-900">{formatRevenue(customer.totalRevenue)}</p>
               </div>
               <div className="bg-white p-4">
                 <div className="flex items-center gap-1.5 mb-1">
                   <Crown size={12} className="text-[#D4AF37]" />
-                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">CLV</p>
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.dialog.clv")}</p>
                 </div>
                 <p className="text-2xl font-bold text-stone-900">{formatRevenue(customer.clv)}</p>
               </div>
               <div className="bg-white p-4">
                 <div className="flex items-center gap-1.5 mb-1">
                   <Shield size={12} className={getFraudColor(customer.fraudScore)} />
-                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Svindelscore</p>
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.dialog.fraudScore")}</p>
                 </div>
                 <p className={`text-2xl font-bold ${getFraudColor(customer.fraudScore)}`}>{customer.fraudScore}</p>
               </div>
@@ -252,34 +267,34 @@ function CustomerDetailDialog({
             {customer.subscriptionStatus && customer.subscriptionStatus !== "none" && (
               <div className="bg-white border border-stone-200 p-5" data-testid="panel-subscription-info">
                 <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                  <Repeat size={12} className="text-stone-500" /> Abonnement
+                  <Repeat size={12} className="text-stone-500" /> {t("customers.tab.dialog.subscription")}
                 </p>
                 <div className="space-y-2.5 text-sm">
                   <div className="flex justify-between items-center">
-                    <span className="text-stone-500">Status:</span>
-                    {getSubscriptionBadge(customer.subscriptionStatus)}
+                    <span className="text-stone-500">{t("customers.tab.dialog.status")}</span>
+                    <SubscriptionBadge status={customer.subscriptionStatus} />
                   </div>
                   {customer.subscriptionDurationDays != null && (
                     <div className="flex justify-between">
-                      <span className="text-stone-500">Varighet:</span>
-                      <span className="text-stone-800 font-medium">{customer.subscriptionDurationDays} dager</span>
+                      <span className="text-stone-500">{t("customers.tab.dialog.duration")}</span>
+                      <span className="text-stone-800 font-medium">{t("customers.hub.stats.days", { count: customer.subscriptionDurationDays })}</span>
                     </div>
                   )}
                   {customer.totalRenewals != null && (
                     <div className="flex justify-between">
-                      <span className="text-stone-500">Fornyelser:</span>
+                      <span className="text-stone-500">{t("customers.tab.dialog.renewals")}</span>
                       <span className="text-stone-800 font-medium">{customer.totalRenewals}</span>
                     </div>
                   )}
                   {customer.subscriptionStartDate && (
                     <div className="flex justify-between">
-                      <span className="text-stone-500">Startet:</span>
+                      <span className="text-stone-500">{t("customers.tab.dialog.started")}</span>
                       <span className="text-stone-800 font-medium">{formatDate(customer.subscriptionStartDate)}</span>
                     </div>
                   )}
                   {customer.subscriptionCancelledDate && (
                     <div className="flex justify-between">
-                      <span className="text-stone-500">Kansellert:</span>
+                      <span className="text-stone-500">{t("customers.tab.dialog.cancelled")}</span>
                       <span className="text-stone-800 font-medium">{formatDate(customer.subscriptionCancelledDate)}</span>
                     </div>
                   )}
@@ -289,18 +304,18 @@ function CustomerDetailDialog({
 
             <div className="grid grid-cols-2 gap-4">
               <div className="bg-white border border-stone-200 p-5">
-                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3">Kundeinformasjon</p>
+                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3">{t("customers.tab.dialog.customerInfo")}</p>
                 <div className="space-y-2.5 text-sm">
-                  <div className="flex justify-between"><span className="text-stone-500">Første ordre:</span><span className="text-stone-800 font-medium">{formatDate(customer.firstOrderAt)}</span></div>
-                  <div className="flex justify-between"><span className="text-stone-500">Siste ordre:</span><span className="text-stone-800 font-medium">{formatDate(customer.lastOrderAt)}</span></div>
-                  <div className="flex justify-between"><span className="text-stone-500">Dager siden siste:</span><span className="text-stone-800 font-medium">{daysSince(customer.lastOrderAt) ?? "—"}</span></div>
-                  <div className="flex justify-between"><span className="text-stone-500">Kansellerte:</span><span className="text-stone-800 font-medium">{customer.cancelledOrders}</span></div>
+                  <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.firstOrder")}</span><span className="text-stone-800 font-medium">{formatDate(customer.firstOrderAt)}</span></div>
+                  <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.lastOrder")}</span><span className="text-stone-800 font-medium">{formatDate(customer.lastOrderAt)}</span></div>
+                  <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.daysSinceLast")}</span><span className="text-stone-800 font-medium">{daysSince(customer.lastOrderAt) ?? "—"}</span></div>
+                  <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.cancelledOrders")}</span><span className="text-stone-800 font-medium">{customer.cancelledOrders}</span></div>
                   <div className="flex justify-between items-center">
-                    <span className="text-stone-500">Status:</span>
+                    <span className="text-stone-500">{t("customers.tab.dialog.status")}</span>
                     {customer.isBlocked ? (
-                      <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-600 font-medium">Blokkert</span>
+                      <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-600 font-medium">{t("customers.tab.dialog.blocked")}</span>
                     ) : (
-                      <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-700 font-medium">Aktiv</span>
+                      <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-700 font-medium">{t("customers.tab.dialog.active")}</span>
                     )}
                   </div>
                   <div className="pt-2">
@@ -312,37 +327,37 @@ function CustomerDetailDialog({
                       className="rounded-none text-xs h-8"
                       data-testid="toggle-block-customer"
                     >
-                      {customer.isBlocked ? <><Shield size={13} className="mr-1" /> Fjern blokkering</> : <><ShieldOff size={13} className="mr-1" /> Blokker kunde</>}
+                      {customer.isBlocked ? <><Shield size={13} className="mr-1" /> {t("customers.tab.dialog.removeBlock")}</> : <><ShieldOff size={13} className="mr-1" /> {t("customers.tab.dialog.blockCustomer")}</>}
                     </Button>
                   </div>
                 </div>
               </div>
 
               <div className="bg-white border border-stone-200 p-5">
-                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3">UTM-attribusjon</p>
+                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3">{t("customers.tab.dialog.utm")}</p>
                 <div className="space-y-1.5 text-sm" data-testid="panel-utm-attribution">
-                  <p className="text-[10px] font-semibold text-stone-500 uppercase mb-1">Første besøk</p>
-                  {customer.firstUtmSource && <div className="flex justify-between"><span className="text-stone-500">Kilde:</span><span className="text-stone-800 font-medium">{customer.firstUtmSource}</span></div>}
-                  {customer.firstUtmMedium && <div className="flex justify-between"><span className="text-stone-500">Medium:</span><span className="text-stone-800 font-medium">{customer.firstUtmMedium}</span></div>}
-                  {customer.firstUtmCampaign && <div className="flex justify-between"><span className="text-stone-500">Kampanje:</span><span className="text-stone-800 font-medium">{customer.firstUtmCampaign}</span></div>}
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase mb-1">{t("customers.tab.dialog.firstVisit")}</p>
+                  {customer.firstUtmSource && <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.source")}</span><span className="text-stone-800 font-medium">{customer.firstUtmSource}</span></div>}
+                  {customer.firstUtmMedium && <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.medium")}</span><span className="text-stone-800 font-medium">{customer.firstUtmMedium}</span></div>}
+                  {customer.firstUtmCampaign && <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.campaign")}</span><span className="text-stone-800 font-medium">{customer.firstUtmCampaign}</span></div>}
                   <div className="border-t border-dotted border-stone-200 my-2" />
-                  <p className="text-[10px] font-semibold text-stone-500 uppercase mb-1">Siste besøk</p>
-                  {customer.lastUtmSource && <div className="flex justify-between"><span className="text-stone-500">Kilde:</span><span className="text-stone-800 font-medium">{customer.lastUtmSource}</span></div>}
-                  {customer.lastUtmMedium && <div className="flex justify-between"><span className="text-stone-500">Medium:</span><span className="text-stone-800 font-medium">{customer.lastUtmMedium}</span></div>}
-                  {customer.lastUtmCampaign && <div className="flex justify-between"><span className="text-stone-500">Kampanje:</span><span className="text-stone-800 font-medium">{customer.lastUtmCampaign}</span></div>}
-                  {!customer.firstUtmSource && !customer.lastUtmSource && <p className="text-stone-500 italic text-xs">Ingen UTM-data</p>}
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase mb-1">{t("customers.tab.dialog.lastVisit")}</p>
+                  {customer.lastUtmSource && <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.source")}</span><span className="text-stone-800 font-medium">{customer.lastUtmSource}</span></div>}
+                  {customer.lastUtmMedium && <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.medium")}</span><span className="text-stone-800 font-medium">{customer.lastUtmMedium}</span></div>}
+                  {customer.lastUtmCampaign && <div className="flex justify-between"><span className="text-stone-500">{t("customers.tab.dialog.campaign")}</span><span className="text-stone-800 font-medium">{customer.lastUtmCampaign}</span></div>}
+                  {!customer.firstUtmSource && !customer.lastUtmSource && <p className="text-stone-500 italic text-xs">{t("customers.tab.dialog.noUtm")}</p>}
                 </div>
               </div>
             </div>
 
             {data?.addresses && data.addresses.length > 0 && (
               <div>
-                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-2 flex items-center gap-1.5"><MapPin size={12} className="text-stone-500" /> Adresser ({data.addresses.length})</p>
+                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-2 flex items-center gap-1.5"><MapPin size={12} className="text-stone-500" /> {t("customers.tab.dialog.addresses", { count: data.addresses.length })}</p>
                 <div className="space-y-2">
                   {data.addresses.map((addr) => (
                     <div key={addr.id} className="flex items-center justify-between px-4 py-3 text-sm bg-white border border-stone-200 hover:bg-stone-50 transition-colors">
                       <span className="text-stone-700">{addr.address}, {addr.zipCode} {addr.city}</span>
-                      <span className="text-xs text-stone-500 bg-stone-100 px-2 py-0.5">Brukt {addr.timesUsed}x</span>
+                      <span className="text-xs text-stone-500 bg-stone-100 px-2 py-0.5">{t("customers.tab.dialog.usedX", { count: addr.timesUsed })}</span>
                     </div>
                   ))}
                 </div>
@@ -351,15 +366,15 @@ function CustomerDetailDialog({
 
             {data?.orders && data.orders.length > 0 && (
               <div>
-                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-2 flex items-center gap-1.5"><ShoppingCart size={12} className="text-stone-500" /> Ordrehistorikk ({data.orders.length})</p>
+                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-2 flex items-center gap-1.5"><ShoppingCart size={12} className="text-stone-500" /> {t("customers.tab.dialog.orderHistory", { count: data.orders.length })}</p>
                 <div className="bg-white border border-stone-200 overflow-hidden">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-stone-200 bg-stone-50">
-                        <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase">Ordre</th>
-                        <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase">Verdi</th>
-                        <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase">Status</th>
-                        <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase">Dato</th>
+                        <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase">{t("customers.tab.dialog.colOrder")}</th>
+                        <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase">{t("customers.tab.dialog.colValue")}</th>
+                        <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase">{t("customers.tab.dialog.colStatus")}</th>
+                        <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase">{t("customers.tab.dialog.colDate")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -372,7 +387,7 @@ function CustomerDetailDialog({
                               order.status === "completed" ? "bg-stone-100 text-stone-700" :
                               order.status === "failed" || order.status === "cancelled" ? "bg-stone-100 text-stone-600" :
                               "bg-stone-100 text-stone-600"
-                            }`}>{order.status || "pending"}</span>
+                            }`}>{order.status || t("customers.tab.dialog.statusPending")}</span>
                           </td>
                           <td className="py-2.5 px-4 text-right text-stone-500 text-xs">{formatDate(order.createdAt)}</td>
                         </tr>
@@ -390,6 +405,8 @@ function CustomerDetailDialog({
 }
 
 export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: string; onNavigate?: (tab: string, filter?: any) => void }) {
+  const { t } = useTranslation();
+  const rfmSegments = useRfmSegments();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const openCustomerHub = (id: string) => setLocation(`/admin/salg/kunder/${id}`);
@@ -453,11 +470,11 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
 
   return (
     <div data-testid="panel-customers-tab">
-      {error && <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>}
+      {error && <p className="text-sm text-stone-500 text-center py-4">{t("customers.tab.errorLoad")}</p>}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-2xl font-bold text-stone-900">Kundeintelligens</h2>
-          <p className="text-stone-500 text-sm mt-1">CLV, RFM-segmentering, attribusjon og handlingsrettet innsikt</p>
+          <h2 className="text-2xl font-bold text-stone-900">{t("customers.tab.title")}</h2>
+          <p className="text-stone-500 text-sm mt-1">{t("customers.tab.subtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -467,7 +484,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
             data-testid="button-generate-customer-insights"
           >
             <Sparkles size={16} className="mr-2" />
-            {aiMutation.isPending ? "Analyserer..." : "AI Innsikt"}
+            {aiMutation.isPending ? t("customers.tab.analyzing") : t("customers.tab.aiInsight")}
           </Button>
           <Button
             onClick={() => rfmMutation.mutateAsync()}
@@ -477,30 +494,30 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
             data-testid="button-recompute-rfm"
           >
             <RefreshCw size={16} className={`mr-2 ${rfmMutation.isPending ? "animate-spin" : ""}`} />
-            Beregn RFM
+            {t("customers.tab.computeRfm")}
           </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="customer-kpis">
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Users size={10} /> Totalt <InfoTooltip text="Totalt antall unike kunder registrert i systemet." size={10} /></div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Users size={10} /> {t("customers.tab.kpi.total")} <InfoTooltip text={t("customers.tab.kpi.totalTip")} size={10} /></div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{stats?.total ?? 0}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Crown size={10} /> Champions <InfoTooltip text="Høyverdi-kunder med hyppige kjøp og høy omsetning. Dine mest verdifulle kunder." size={10} /></div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Crown size={10} /> {t("customers.tab.kpi.champions")} <InfoTooltip text={t("customers.tab.kpi.championsTip")} size={10} /></div>
           <p className="text-xl font-bold text-stone-500 mt-0.5">{stats?.champions ?? 0}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Heart size={10} /> Lojale <InfoTooltip text="Kunder som handler jevnlig og har vist lojalitet over tid." size={10} /></div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Heart size={10} /> {t("customers.tab.kpi.loyal")} <InfoTooltip text={t("customers.tab.kpi.loyalTip")} size={10} /></div>
           <p className="text-xl font-bold text-stone-600 mt-0.5">{stats?.loyal ?? 0}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><AlertTriangle size={10} /> At Risk <InfoTooltip text="Tidligere aktive kunder som viser tegn til å falle bort. Vurder re-engasjement." size={10} /></div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><AlertTriangle size={10} /> {t("customers.tab.kpi.atRisk")} <InfoTooltip text={t("customers.tab.kpi.atRiskTip")} size={10} /></div>
           <p className={`text-xl font-bold mt-0.5 ${(stats?.atRisk ?? 0) > 0 ? "text-stone-500" : "text-stone-900"}`}>{stats?.atRisk ?? 0}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><DollarSign size={10} /> Gj.snitt CLV <InfoTooltip text="Gjennomsnittlig kundelivstidsverdi (Customer Lifetime Value). Estimert totalverdi per kunde." size={10} /></div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><DollarSign size={10} /> {t("customers.tab.kpi.avgClv")} <InfoTooltip text={t("customers.tab.kpi.avgClvTip")} size={10} /></div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{formatRevenue(intelligence.avgClv)}</p>
         </div>
       </div>
@@ -510,7 +527,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
               <Sparkles size={15} className="text-stone-500" />
-              <h3 className="text-sm font-medium text-stone-800">AI Kundeinnsikt</h3>
+              <h3 className="text-sm font-medium text-stone-800">{t("customers.tab.aiPanel")}</h3>
             </div>
             <button onClick={() => setAiAnalysis(null)} className="text-stone-500 hover:text-stone-600"><X size={14} /></button>
           </div>
@@ -528,7 +545,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
         >
           <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
             <Zap size={15} className="text-stone-400" />
-            Handlingssenter
+            {t("customers.tab.actionCenter")}
           </h3>
           {showActionCenter ? <ChevronUp size={15} className="text-stone-500" /> : <ChevronDown size={15} className="text-stone-500" />}
         </button>
@@ -537,7 +554,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
           <div className="p-5 space-y-5">
             <div className="grid lg:grid-cols-3 gap-5">
               <div className="border border-stone-200 p-4">
-                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">RFM-segmenter</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">{t("customers.tab.rfmSegments")}</p>
                 <div className="space-y-2">
                   {intelligence.segmentDistribution.filter(s => s.count > 0).map(seg => {
                     const pct = customers.length > 0 ? Math.round((seg.count / customers.length) * 100) : 0;
@@ -558,14 +575,14 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                           <button
                             onClick={() => onNavigate("audiences", {
                               prefillSegment: {
-                                name: `${seg.label}-målgruppe`,
+                                name: t("customers.tab.audienceNameSuffix", { label: seg.label }),
                                 rules: { match: "all" as const, conditions: [{ field: "rfm_segment", operator: "equals", value: seg.value }] },
                                 segmentType: isHighValue ? "lookalike_seed" : "custom_audience",
                                 includeCustomerValue: isHighValue,
                               },
                             })}
                             className="text-[10px] text-stone-500 hover:text-[#D4AF37] transition-colors flex items-center gap-0.5"
-                            title="Opprett målgruppe"
+                            title={t("customers.tab.createAudienceTitle")}
                             data-testid={`button-create-audience-${seg.value}`}
                           >
                             <UsersRound size={10} />
@@ -578,7 +595,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
               </div>
 
               <div className="border border-stone-200 p-4">
-                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Topp 5 kunder (omsetning)</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">{t("customers.tab.topCustomers")}</p>
                 <div className="space-y-2">
                   {intelligence.topCustomers.map((c, i) => (
                     <button
@@ -593,14 +610,14 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                           {c.firstName || c.lastName ? `${c.firstName || ""} ${c.lastName || ""}`.trim() : c.phone}
                         </p>
                         <div className="flex items-center gap-2">
-                          <span className="text-[10px] text-stone-500">{c.totalOrders} ordrer</span>
-                          {getRfmBadge(c.rfmSegment)}
+                          <span className="text-[10px] text-stone-500">{t("customers.tab.ordersSuffix", { count: c.totalOrders })}</span>
+                          <RfmBadge segment={c.rfmSegment} />
                         </div>
                       </div>
                       <span className="text-xs font-bold text-stone-900 shrink-0">{formatRevenue(c.totalRevenue)}</span>
                     </button>
                   ))}
-                  {intelligence.topCustomers.length === 0 && <p className="text-xs text-stone-500 italic">Ingen kunder ennå</p>}
+                  {intelligence.topCustomers.length === 0 && <p className="text-xs text-stone-500 italic">{t("customers.tab.noCustomers")}</p>}
                 </div>
               </div>
 
@@ -608,10 +625,12 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                 {intelligence.atRiskCustomers.length > 0 && (
                   <div className="border border-stone-200 bg-stone-50/30 p-4">
                     <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1">
-                      <AlertTriangle size={10} /> Kunder i faresonen ({intelligence.atRiskCustomers.length})
+                      <AlertTriangle size={10} /> {t("customers.tab.atRiskTitle", { count: intelligence.atRiskCustomers.length })}
                     </p>
                     <div className="space-y-1">
-                      {intelligence.atRiskCustomers.slice(0, 3).map(c => (
+                      {intelligence.atRiskCustomers.slice(0, 3).map(c => {
+                        const days = daysSince(c.lastOrderAt);
+                        return (
                         <button
                           key={c.id}
                           className="w-full flex items-center justify-between p-2 bg-white border border-stone-100 hover:bg-stone-50 transition-colors text-left"
@@ -619,17 +638,18 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                         >
                           <div className="min-w-0">
                             <p className="text-sm text-stone-800 truncate">{c.firstName || c.phone}</p>
-                            <p className="text-[10px] text-stone-500">{daysSince(c.lastOrderAt) ?? "?"} dager siden siste ordre</p>
+                            <p className="text-[10px] text-stone-500">{days != null ? t("customers.tab.daysSince", { count: days }) : t("customers.tab.unknownDaysSince")}</p>
                           </div>
                           <span className="text-xs font-medium text-stone-600 shrink-0">{formatRevenue(c.totalRevenue)}</span>
                         </button>
-                      ))}
+                        );
+                      })}
                       {intelligence.atRiskCustomers.length > 3 && (
                         <button
                           onClick={() => { setRfmFilter("at_risk"); setShowActionCenter(false); }}
                           className="text-xs text-stone-500 hover:text-stone-700 font-medium flex items-center gap-1 mt-1"
                         >
-                          Vis alle {intelligence.atRiskCustomers.length} <ArrowRight size={10} />
+                          {t("customers.tab.showAll", { count: intelligence.atRiskCustomers.length })} <ArrowRight size={10} />
                         </button>
                       )}
                     </div>
@@ -638,7 +658,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
 
                 <div className="border border-stone-200 p-4">
                   <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1">
-                    <Target size={10} /> Attribusjonsdekning
+                    <Target size={10} /> {t("customers.tab.attribution")}
                   </p>
                   <div className="flex items-center gap-3">
                     <div className="flex-1">
@@ -651,11 +671,11 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                     </span>
                   </div>
                   <p className="text-[10px] text-stone-500 mt-1">
-                    {intelligence.withAttribution.length} av {customers.length} kunder har UTM-attribusjon
+                    {t("customers.tab.attributionDesc", { with: intelligence.withAttribution.length, total: customers.length })}
                   </p>
                   {intelligence.withoutAttribution.length > 0 && (
                     <p className="text-[10px] text-stone-500 mt-1">
-                      {intelligence.withoutAttribution.length} betalende kunder uten attribusjon
+                      {t("customers.tab.withoutAttribution", { count: intelligence.withoutAttribution.length })}
                     </p>
                   )}
                 </div>
@@ -663,9 +683,9 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                 {intelligence.highFraud.length > 0 && (
                   <div className="border border-stone-200 bg-stone-50/30 p-4">
                     <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1 flex items-center gap-1">
-                      <Shield size={10} /> Høy svindelscore ({intelligence.highFraud.length})
+                      <Shield size={10} /> {t("customers.tab.highFraud", { count: intelligence.highFraud.length })}
                     </p>
-                    <p className="text-xs text-stone-500">{intelligence.highFraud.length} aktive kunder med svindelscore &gt;30</p>
+                    <p className="text-xs text-stone-500">{t("customers.tab.highFraudDesc", { count: intelligence.highFraud.length })}</p>
                   </div>
                 )}
               </div>
@@ -679,7 +699,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
           <div className="relative flex-1 w-full">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
             <Input
-              placeholder="Søk på telefon, e-post eller navn..."
+              placeholder={t("customers.tab.searchPlaceholder")}
               value={search}
               onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
               className="pl-9 rounded-none border-stone-200"
@@ -687,9 +707,9 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
             />
           </div>
           <Select value={rfmFilter} onValueChange={(v) => { setRfmFilter(v); setCurrentPage(1); }}>
-            <SelectTrigger className="w-[180px] rounded-none border-stone-200" data-testid="select-rfm-filter"><SelectValue placeholder="RFM-segment" /></SelectTrigger>
+            <SelectTrigger className="w-[180px] rounded-none border-stone-200" data-testid="select-rfm-filter"><SelectValue placeholder={t("customers.tab.rfmFilterPlaceholder")} /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Alle segmenter</SelectItem>
+              <SelectItem value="all">{t("customers.tab.allSegments")}</SelectItem>
               {rfmSegments.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
             </SelectContent>
           </Select>
@@ -699,16 +719,16 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50">
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kunde</th>
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Telefon</th>
-                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordrer</th>
-                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Omsetning</th>
-                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">CLV</th>
-                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Abo</th>
-                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Svindel</th>
-                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">RFM</th>
-                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Attribusjon</th>
-                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Detaljer</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.customer")}</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.phone")}</th>
+                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.orders")}</th>
+                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.revenue")}</th>
+                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.clv")}</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.subscription")}</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.fraud")}</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.rfm")}</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.attribution")}</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.tab.col.details")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -724,14 +744,14 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                   <td className="py-2.5 px-4 text-right text-stone-700 tabular-nums font-medium">{formatRevenue(c.totalRevenue)}</td>
                   <td className="py-2.5 px-4 text-right text-stone-700 tabular-nums">{formatRevenue(c.clv)}</td>
                   <td className="py-2.5 px-4 text-center" data-testid={`cell-sub-status-${c.id}`}>
-                    {getSubscriptionBadge(c.subscriptionStatus)}
+                    <SubscriptionBadge status={c.subscriptionStatus} />
                   </td>
                   <td className="py-2.5 px-4 text-center">
                     <span className={`inline-flex items-center px-2 py-0.5 text-xs font-semibold tabular-nums ${c.fraudScore > 60 ? "bg-stone-100 text-stone-500" : c.fraudScore >= 30 ? "bg-stone-100 text-stone-500" : "bg-stone-100 text-[#D4AF37]"}`}>
                       {c.fraudScore}
                     </span>
                   </td>
-                  <td className="py-2.5 px-4 text-center">{getRfmBadge(c.rfmSegment)}</td>
+                  <td className="py-2.5 px-4 text-center"><RfmBadge segment={c.rfmSegment} /></td>
                   <td className="py-2.5 px-4 text-center">
                     {c.firstUtmSource ? (
                       <span className="text-[10px] px-1.5 py-0.5 bg-stone-50 text-stone-700 font-medium">{c.firstUtmSource}</span>
@@ -752,7 +772,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
               ))}
               {customers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).length === 0 && (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-stone-500">Ingen kunder funnet</td>
+                  <td colSpan={10} className="py-12 text-center text-stone-500">{t("customers.tab.noResults")}</td>
                 </tr>
               )}
             </tbody>

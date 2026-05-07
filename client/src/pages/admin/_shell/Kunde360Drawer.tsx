@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useEscClose } from "./_shell";
 import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
@@ -181,18 +182,18 @@ const typeLabel: Record<AktivitetType, string> = {
 // Reise-fane: ekte adferdsdata for én kunde
 // =================================================================
 
-function relTid(d: string | null | undefined): string {
+function relTid(d: string | null | undefined, tr: (k: string, opts?: Record<string, unknown>) => string): string {
   if (!d) return "—";
   const t = new Date(d).getTime();
   if (!Number.isFinite(t)) return String(d);
   const diff = Date.now() - t;
   const min = Math.round(diff / 60_000);
-  if (min < 1) return "akkurat nå";
-  if (min < 60) return `${min} min siden`;
+  if (min < 1) return tr("customers.drawer.journey.justNow");
+  if (min < 60) return tr("customers.drawer.journey.minAgo", { count: min });
   const h = Math.round(min / 60);
-  if (h < 24) return `${h} t siden`;
+  if (h < 24) return tr("customers.drawer.journey.hoursAgo", { count: h });
   const dager = Math.round(h / 24);
-  if (dager < 30) return `${dager} d siden`;
+  if (dager < 30) return tr("customers.drawer.journey.daysAgo", { count: dager });
   return new Date(t).toLocaleDateString("nb-NO");
 }
 
@@ -205,12 +206,12 @@ function durMs(ms: number | null | undefined): string {
   return `${m} min`;
 }
 
-function fraudTone(score: number | null | undefined): { bg: string; text: string; label: string } {
+function fraudTone(score: number | null | undefined, tr: (k: string) => string): { bg: string; text: string; label: string } {
   const s = score ?? 0;
-  if (s >= 70) return { bg: "bg-rose-50",   text: "text-rose-700",    label: "Høy risiko" };
-  if (s >= 40) return { bg: "bg-amber-50",  text: "text-amber-700",   label: "Mellom risiko" };
-  if (s > 0)   return { bg: "bg-emerald-50", text: "text-emerald-700", label: "Lav risiko" };
-  return        { bg: "bg-slate-50",   text: "text-slate-600",   label: "Ingen score" };
+  if (s >= 70) return { bg: "bg-rose-50",   text: "text-rose-700",    label: tr("customers.drawer.journey.highRisk") };
+  if (s >= 40) return { bg: "bg-amber-50",  text: "text-amber-700",   label: tr("customers.drawer.journey.mediumRisk") };
+  if (s > 0)   return { bg: "bg-emerald-50", text: "text-emerald-700", label: tr("customers.drawer.journey.lowRisk") };
+  return        { bg: "bg-slate-50",   text: "text-slate-600",   label: tr("customers.drawer.journey.noScore") };
 }
 
 function ReisePanelKpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -224,13 +225,14 @@ function ReisePanelKpi({ label, value, sub }: { label: string; value: string; su
 }
 
 function ReiseSesjon({ s }: { s: JourneySession }) {
+  const { t: tr } = useTranslation();
   const [open, setOpen] = useState(false);
   const b = s.behavioral;
   const flags: string[] = [];
   if (b?.honeypotFilled) flags.push("honeypot");
   if (b?.webdriverDetected) flags.push("webdriver");
   for (const h of b?.headlessSignals ?? []) flags.push(h);
-  const utmLabel = s.utmSource ? `${s.utmSource}${s.utmMedium ? `/${s.utmMedium}` : ""}` : (s.trafficType ?? "direkte");
+  const utmLabel = s.utmSource ? `${s.utmSource}${s.utmMedium ? `/${s.utmMedium}` : ""}` : (s.trafficType ?? tr("customers.drawer.journey.direct"));
   return (
     <li className="border border-slate-200 rounded-md bg-white" data-testid={`row-sesjon-${s.id.slice(0, 8)}`}>
       <button
@@ -238,7 +240,7 @@ function ReiseSesjon({ s }: { s: JourneySession }) {
         className="w-full text-left px-3 py-2 flex items-start gap-3 hover:bg-slate-50"
         data-testid={`btn-toggle-sesjon-${s.id.slice(0, 8)}`}
       >
-        <div className="text-[10px] tabular-nums w-16 text-slate-500 mt-0.5">{relTid(s.firstSeen)}</div>
+        <div className="text-[10px] tabular-nums w-16 text-slate-500 mt-0.5">{relTid(s.firstSeen, tr)}</div>
         <div className="flex-1 min-w-0">
           <div className="text-sm text-slate-800 truncate">
             {s.landingPage ?? "—"}
@@ -247,7 +249,7 @@ function ReiseSesjon({ s }: { s: JourneySession }) {
             <span>{utmLabel}</span>
             <span>·</span>
             <span>{s.device ?? "?"} {s.browser ? `· ${s.browser}` : ""}</span>
-            {b && <><span>·</span><span>{b.pageViewCount} sider</span></>}
+            {b && <><span>·</span><span>{tr("customers.drawer.journey.pages", { count: b.pageViewCount })}</span></>}
             {b && <><span>·</span><span>{durMs(b.totalDurationMs)}</span></>}
             {flags.length > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px]">{flags.join(", ")}</span>
@@ -260,27 +262,27 @@ function ReiseSesjon({ s }: { s: JourneySession }) {
         <div className="px-3 pb-3 pt-0 border-t border-slate-100 bg-slate-50/40">
           {b && (
             <div className="grid grid-cols-4 gap-2 text-[11px] my-2">
-              <div><span className="text-slate-500">Scroll-dybde:</span> <span className="tabular-nums">{b.scrollDepthMaxPct ?? "—"}%</span></div>
-              <div><span className="text-slate-500">Til checkout:</span> <span className="tabular-nums">{durMs(b.timeToCheckoutMs)}</span></div>
-              <div><span className="text-slate-500">Paste:</span> <span className="tabular-nums">{b.pasteEventCount}</span></div>
-              <div><span className="text-slate-500">Korr.:</span> <span className="tabular-nums">{b.fieldCorrectionCount}</span></div>
-              <div><span className="text-slate-500">Lin. mus:</span> <span className="tabular-nums">{b.mouseLinearityScore ?? "—"}</span></div>
-              <div><span className="text-slate-500">Hendelser:</span> <span className="tabular-nums">{b.eventCount}</span></div>
-              <div className="col-span-2"><span className="text-slate-500">Resulterte i ordre:</span> <span className="font-mono">{b.resultedInOrderId ? b.resultedInOrderId.slice(0, 8) : "nei"}</span></div>
+              <div><span className="text-slate-500">{tr("customers.drawer.journey.scrollDepth")}:</span> <span className="tabular-nums">{b.scrollDepthMaxPct ?? "—"}%</span></div>
+              <div><span className="text-slate-500">{tr("customers.drawer.journey.toCheckout")}:</span> <span className="tabular-nums">{durMs(b.timeToCheckoutMs)}</span></div>
+              <div><span className="text-slate-500">{tr("customers.drawer.journey.paste")}:</span> <span className="tabular-nums">{b.pasteEventCount}</span></div>
+              <div><span className="text-slate-500">{tr("customers.drawer.journey.corrections")}:</span> <span className="tabular-nums">{b.fieldCorrectionCount}</span></div>
+              <div><span className="text-slate-500">{tr("customers.drawer.journey.mouseLinearity")}:</span> <span className="tabular-nums">{b.mouseLinearityScore ?? "—"}</span></div>
+              <div><span className="text-slate-500">{tr("customers.drawer.journey.events")}:</span> <span className="tabular-nums">{b.eventCount}</span></div>
+              <div className="col-span-2"><span className="text-slate-500">{tr("customers.drawer.journey.resultedInOrder")}:</span> <span className="font-mono">{b.resultedInOrderId ? b.resultedInOrderId.slice(0, 8) : tr("customers.drawer.journey.no")}</span></div>
             </div>
           )}
           {s.pageViews.length > 0 ? (
             <ol className="space-y-1 mt-2">
               {s.pageViews.map((pv) => (
                 <li key={pv.id} className="text-[11px] text-slate-700 flex items-baseline gap-2">
-                  <span className="text-slate-400 tabular-nums w-12 shrink-0">{relTid(pv.createdAt)}</span>
+                  <span className="text-slate-400 tabular-nums w-12 shrink-0">{relTid(pv.createdAt, tr)}</span>
                   <span className="truncate flex-1" title={pv.url}>{pv.title || pv.url}</span>
                   <span className="text-slate-400 tabular-nums shrink-0">{durMs(pv.durationMs)}</span>
                 </li>
               ))}
             </ol>
           ) : (
-            <div className="text-[11px] text-slate-500 italic">Ingen sider registrert.</div>
+            <div className="text-[11px] text-slate-500 italic">{tr("customers.drawer.journey.noPages")}</div>
           )}
         </div>
       )}
@@ -289,23 +291,25 @@ function ReiseSesjon({ s }: { s: JourneySession }) {
 }
 
 function ReiseSignal({ s }: { s: JourneySignal }) {
+  const { t: tr } = useTranslation();
   return (
     <li className="border border-slate-100 rounded px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2" data-testid={`row-signal-${s.id.slice(0, 8)}`}>
       <span className="font-mono text-slate-700">{s.eventKind}</span>
-      <span className="text-slate-500 tabular-nums">{relTid(s.occurredAt)}</span>
+      <span className="text-slate-500 tabular-nums">{relTid(s.occurredAt, tr)}</span>
     </li>
   );
 }
 
 function ReisePanel({ customerId }: { customerId: string }) {
+  const { t: tr } = useTranslation();
   const q = useCustomerJourney(customerId);
   const data = q.data;
   return (
     <div className="flex-1 overflow-auto px-6 py-5 space-y-5" data-testid="panel-reise">
-      {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-reise-laster">Henter kundereise…</div>}
+      {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-reise-laster">{tr("customers.drawer.journey.loading")}</div>}
       {q.isError && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700" data-testid="state-reise-feil">
-          Kunne ikke hente reise: {(q.error as Error).message}
+          {tr("customers.drawer.journey.errorPrefix")}: {(q.error as Error).message}
         </div>
       )}
       {data && (
@@ -313,15 +317,15 @@ function ReisePanel({ customerId }: { customerId: string }) {
           {/* KPI-strip — gir et raskt overblikk over kundens digitale fotavtrykk */}
           <section>
             <div className="grid grid-cols-4 gap-2">
-              <ReisePanelKpi label="ORDRE" value={String(data.summary.totalOrders)} sub={`kr ${formatNok(data.summary.totalRevenue)}`} />
-              <ReisePanelKpi label="SESJONER" value={String(data.sessions.length)} sub={`${data.summary.visitorIdCount} besøker-id`} />
-              <ReisePanelKpi label="TOUCHPOINTS" value={String(data.touchpoints.length)} sub={`siste 100`} />
+              <ReisePanelKpi label={tr("customers.drawer.journey.kpiOrders")} value={String(data.summary.totalOrders)} sub={`kr ${formatNok(data.summary.totalRevenue)}`} />
+              <ReisePanelKpi label={tr("customers.drawer.journey.kpiSessions")} value={String(data.sessions.length)} sub={tr("customers.drawer.journey.visitorIds", { count: data.summary.visitorIdCount })} />
+              <ReisePanelKpi label={tr("customers.drawer.journey.kpiTouchpoints")} value={String(data.touchpoints.length)} sub={tr("customers.drawer.journey.last100")} />
               <ReisePanelKpi
-                label="FRAUD-SCORE"
+                label={tr("customers.drawer.journey.kpiFraudScore")}
                 value={data.fraud.profiles[0]?.lastCompositeScore !== undefined && data.fraud.profiles[0]?.lastCompositeScore !== null
                   ? String(Math.round(data.fraud.profiles[0]!.lastCompositeScore!))
                   : "—"}
-                sub={fraudTone(data.fraud.profiles[0]?.lastCompositeScore).label}
+                sub={fraudTone(data.fraud.profiles[0]?.lastCompositeScore, tr).label}
               />
             </div>
           </section>
@@ -329,22 +333,22 @@ function ReisePanel({ customerId }: { customerId: string }) {
           {/* Fraud-signaler inline — viktig at kundeansvarlig ser dette uten å bytte fane */}
           {(data.fraud.profiles.length > 0 || data.fraud.recentSignals.length > 0) && (
             <section data-testid="section-reise-fraud">
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Fraud-signaler</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{tr("customers.drawer.journey.fraudSignals")}</div>
               {data.fraud.profiles.map((p) => {
-                const tone = fraudTone(p.lastCompositeScore);
+                const tone = fraudTone(p.lastCompositeScore, tr);
                 return (
                   <div key={p.id} className={`rounded-md border border-slate-200 p-3 mb-2 ${tone.bg}`} data-testid={`card-fraud-${p.id.slice(0, 8)}`}>
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className={`text-sm font-semibold ${tone.text}`}>
-                          {tone.label}{p.lastCompositeScore !== null ? ` — score ${Math.round(p.lastCompositeScore)}` : ""}
+                          {tone.label}{p.lastCompositeScore !== null ? ` — ${tr("customers.drawer.journey.score")} ${Math.round(p.lastCompositeScore)}` : ""}
                         </div>
                         <div className="text-[11px] text-slate-600 mt-0.5">
-                          {p.sessionCount} sesjoner · {p.orderCount} ordre · sist sett {relTid(p.lastSeenAt)}
+                          {tr("customers.drawer.journey.sessionsCount", { count: p.sessionCount })} · {tr("customers.drawer.journey.ordersCount", { count: p.orderCount })} · {tr("customers.drawer.journey.lastSeen")} {relTid(p.lastSeenAt, tr)}
                         </div>
                         {p.manualLabel && (
                           <div className="text-[11px] text-slate-700 mt-1">
-                            Manuell: <span className="font-medium">{p.manualLabel}</span>
+                            {tr("customers.drawer.journey.manual")}: <span className="font-medium">{p.manualLabel}</span>
                             {p.labelReason && <span className="text-slate-500"> — {p.labelReason}</span>}
                           </div>
                         )}
@@ -353,12 +357,12 @@ function ReisePanel({ customerId }: { customerId: string }) {
                     </div>
                     {p.preferredFingerprintIds.length > 0 && (
                       <div className="text-[10px] text-slate-500 mt-2">
-                        Fingerprints: <span className="font-mono">{p.preferredFingerprintIds.slice(0, 3).map((f) => f.slice(0, 8)).join(", ")}{p.preferredFingerprintIds.length > 3 ? "…" : ""}</span>
+                        {tr("customers.drawer.journey.fingerprints")}: <span className="font-mono">{p.preferredFingerprintIds.slice(0, 3).map((f) => f.slice(0, 8)).join(", ")}{p.preferredFingerprintIds.length > 3 ? "…" : ""}</span>
                       </div>
                     )}
                     {p.preferredIps.length > 0 && (
                       <div className="text-[10px] text-slate-500 mt-0.5">
-                        IP: <span className="font-mono">{p.preferredIps.slice(0, 3).join(", ")}{p.preferredIps.length > 3 ? "…" : ""}</span>
+                        {tr("customers.drawer.journey.ip")}: <span className="font-mono">{p.preferredIps.slice(0, 3).join(", ")}{p.preferredIps.length > 3 ? "…" : ""}</span>
                       </div>
                     )}
                   </div>
@@ -366,7 +370,7 @@ function ReisePanel({ customerId }: { customerId: string }) {
               })}
               {data.fraud.recentSignals.length > 0 && (
                 <details className="mt-2">
-                  <summary className="text-[11px] text-slate-600 cursor-pointer hover:underline">Vis siste {data.fraud.recentSignals.length} signaler</summary>
+                  <summary className="text-[11px] text-slate-600 cursor-pointer hover:underline">{tr("customers.drawer.journey.showRecentSignals", { count: data.fraud.recentSignals.length })}</summary>
                   <ul className="space-y-1 mt-2">
                     {data.fraud.recentSignals.map((s) => <ReiseSignal key={s.id} s={s} />)}
                   </ul>
@@ -377,10 +381,10 @@ function ReisePanel({ customerId }: { customerId: string }) {
 
           {/* Sesjon-tidslinje */}
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Sesjoner ({data.sessions.length})</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{tr("customers.drawer.journey.sessionsTitle", { count: data.sessions.length })}</div>
             {data.sessions.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-reise-sesjoner-tom">
-                Ingen sporede sesjoner for denne kunden.
+                {tr("customers.drawer.journey.noSessions")}
               </div>
             ) : (
               <ul className="space-y-2" data-testid="list-reise-sesjoner">
@@ -392,12 +396,12 @@ function ReisePanel({ customerId }: { customerId: string }) {
           {/* Identitets-graf — viser knytninger mellom telefon, e-post, fingerprint, IP */}
           {data.identity.nodes.length > 0 && (
             <section data-testid="section-reise-identitet">
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Identitets-graf ({data.identity.nodes.length} noder, {data.identity.edges.length} kanter)</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{tr("customers.drawer.journey.identityGraph", { nodes: data.identity.nodes.length, edges: data.identity.edges.length })}</div>
               <ul className="border border-slate-200 rounded-md divide-y divide-slate-100">
                 {data.identity.nodes.map((n) => (
                   <li key={n.id} className={`px-3 py-1.5 flex items-center justify-between text-[12px] ${n.isFlagged ? "bg-rose-50" : ""}`} data-testid={`row-identity-${n.id.slice(0, 8)}`}>
                     <span><span className="text-[10px] text-slate-500 uppercase mr-2">{n.kind}</span><span className="font-mono">{n.normalizedValue}</span></span>
-                    {n.isFlagged && <span className="text-[10px] text-rose-700">⚑ flagget</span>}
+                    {n.isFlagged && <span className="text-[10px] text-rose-700">⚑ {tr("customers.drawer.journey.flagged")}</span>}
                   </li>
                 ))}
               </ul>
@@ -411,6 +415,12 @@ function ReisePanel({ customerId }: { customerId: string }) {
 
 export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void; record?: KundeRecord }) {
   useEscClose(onClose);
+  const { t } = useTranslation();
+  const typeLabelI18n: Record<AktivitetType, string> = {
+    notat: t("customers.drawer.activity.types.notat"),
+    kommentar: t("customers.drawer.activity.types.kommentar"),
+    endring: t("customers.drawer.activity.types.endring"),
+  };
   const r = record ?? standardRecord;
   const state = useMockApiResource<RawKundeDetalj>("customers", r.id, {
     refetchIntervalMs: 3000,
@@ -662,11 +672,11 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
               <div>
                 <div className="text-base font-semibold text-slate-900" data-testid="text-kunde-navn">{r.navn}</div>
                 <div className="text-[12px] text-slate-500 mt-0.5">
-                  Kunde-id: <span className="font-mono">{r.id}</span>{r.segment ? ` — ${r.segment}` : ""}
+                  {t("customers.drawer.customerId")}: <span className="font-mono">{r.id}</span>{r.segment ? ` — ${r.segment}` : ""}
                 </div>
               </div>
             </div>
-            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">{t("common.close")}</button>
           </div>
 
           {detalj ? (
@@ -700,14 +710,14 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         <div className="px-6 pt-3 border-b border-slate-200 bg-white">
           <div className="flex gap-1">
             {([
-              { id: "detaljer",    label: "Detaljer" },
-              { id: "reise",       label: "Reise" },
-              { id: "aktivitet",   label: `Aktivitet${aktivitet.length ? ` (${aktivitet.length})` : ""}` },
-              { id: "dokumenter",  label: "Dokumenter" },
-              { id: "vilkar",      label: "Vilkår" },
-              { id: "fingerprint", label: "Fingerprint" },
-              { id: "sporing",     label: "Sporing" },
-              { id: "reskontro",   label: "Reskontro" },
+              { id: "detaljer",    label: t("customers.drawer.tabs.detaljer") },
+              { id: "reise",       label: t("customers.drawer.tabs.reise") },
+              { id: "aktivitet",   label: `${t("customers.drawer.tabs.aktivitet")}${aktivitet.length ? ` (${aktivitet.length})` : ""}` },
+              { id: "dokumenter",  label: t("customers.drawer.tabs.dokumenter") },
+              { id: "vilkar",      label: t("customers.drawer.tabs.vilkar") },
+              { id: "fingerprint", label: t("customers.drawer.tabs.fingerprint") },
+              { id: "sporing",     label: t("customers.drawer.tabs.sporing") },
+              { id: "reskontro",   label: t("customers.drawer.tabs.reskontro") },
             ] as const).map((f) => (
               <button
                 key={f.id}
@@ -734,15 +744,14 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
 
           {state.status === "error" && (
             <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700" data-testid="state-feil">
-              <div className="font-medium">Kunne ikke hente kunde-data</div>
+              <div className="font-medium">{t("customers.drawer.fetchError")}</div>
               <div className="text-[12px] mt-1 opacity-90">{state.message}</div>
             </div>
           )}
 
           {state.status === "empty" && (
             <div className="rounded-md border border-dashed border-slate-200 p-4 text-[13px] text-slate-500" data-testid="state-tom">
-              Vi har ikke historikk for kunde-id <span className="font-mono">{r.id}</span> ennå.
-              KPI-er, ordrer og interaksjoner dukker opp her så snart kunden har aktivitet i systemet.
+              {t("customers.drawer.emptyHistoryPrefix")} <span className="font-mono">{r.id}</span> {t("customers.drawer.emptyHistorySuffix")}
             </div>
           )}
 
@@ -750,14 +759,14 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
             <>
               <section>
                 <div className="flex items-center justify-between mb-2">
-                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">Siste {visteOrdrer.length} ordrer</div>
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.lastOrders", { count: visteOrdrer.length })}</div>
                   {detalj.totalAntallOrdrer > visteOrdrer.length && (
-                    <button className="text-[11px] text-slate-600 hover:underline" data-testid="link-alle-ordrer">Se alle ({detalj.totalAntallOrdrer}) →</button>
+                    <button className="text-[11px] text-slate-600 hover:underline" data-testid="link-alle-ordrer">{t("customers.drawer.seeAll", { count: detalj.totalAntallOrdrer })} →</button>
                   )}
                 </div>
                 {visteOrdrer.length === 0 ? (
                   <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-ordrer-tom">
-                    Ingen ordrer å vise for denne kunden ennå.
+                    {t("customers.drawer.noOrders")}
                   </div>
                 ) : (
                   <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
@@ -776,7 +785,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
 
               <section>
                 <div className="flex items-center justify-between mb-2">
-                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">Siste interaksjoner</div>
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.lastInteractions")}</div>
                   {notatBekreft && (
                     <div className="text-[11px] text-emerald-700 flex items-center gap-1" data-testid="text-notat-lagret">
                       <span>✓</span> {notatBekreft}
@@ -785,12 +794,12 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                 </div>
 
                 <div className="mb-3 rounded-md border border-slate-200 p-3 bg-slate-50/60" data-testid="form-legg-til-notat">
-                  <label className="text-[11px] text-slate-500 block mb-1">Legg til internt notat</label>
+                  <label className="text-[11px] text-slate-500 block mb-1">{t("customers.drawer.addInternalNote")}</label>
                   <textarea
                     rows={2}
                     value={notatTekst}
                     onChange={(e) => setNotatTekst(e.target.value)}
-                    placeholder="F.eks. «Ringt kunde — bekreftet ny adresse»."
+                    placeholder={t("customers.drawer.notePlaceholder")}
                     className={`w-full text-sm border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none ${notatFeil ? "border-rose-300 bg-rose-50/40" : "border-slate-200 bg-white"}`}
                     data-testid="textarea-notat"
                   />
@@ -807,14 +816,14 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                       className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
                       data-testid="btn-legg-til-notat"
                     >
-                      {notatState.status === "saving" ? "Lagrer…" : "Legg til notat"}
+                      {notatState.status === "saving" ? t("common.saving") : t("customers.drawer.addNote")}
                     </button>
                   </div>
                 </div>
 
                 {detalj.interaksjoner.length === 0 ? (
                   <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-interaksjoner-tom">
-                    Ingen interaksjoner registrert.
+                    {t("customers.drawer.noInteractions")}
                   </div>
                 ) : (
                   <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
@@ -830,9 +839,9 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
               </section>
 
               <section>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Adresser</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("customers.drawer.addresses")}</div>
                 <div className="rounded-md border border-slate-200 p-3 text-sm leading-snug text-slate-700" data-testid="text-adresse">
-                  <div className="font-medium text-slate-900">Levering</div>
+                  <div className="font-medium text-slate-900">{t("customers.drawer.shipping")}</div>
                   <div>{detalj.adresse.gate}{detalj.adresse.postnr ? `, ${detalj.adresse.postnr} ${detalj.adresse.by}` : ""}</div>
                   <div className="text-[11px] text-slate-500 mt-1">{detalj.adresse.type}</div>
                 </div>
@@ -849,12 +858,12 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         {aktivFane === "aktivitet" && (
         <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-aktivitet">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] tracking-wider text-slate-500 uppercase mr-1">Filter</span>
+            <span className="text-[11px] tracking-wider text-slate-500 uppercase mr-1">{t("common.filter")}</span>
             {([
-              { id: "alle",      label: `Alle (${aktivitet.length})`,            tone: "bg-slate-900 text-white" },
-              { id: "notat",     label: `Notater (${tellPerType.notat})`,        tone: typePillTone.notat },
-              { id: "kommentar", label: `Kommentarer (${tellPerType.kommentar})`, tone: typePillTone.kommentar },
-              { id: "endring",   label: `Endringer (${tellPerType.endring})`,    tone: typePillTone.endring },
+              { id: "alle",      label: `${t("customers.drawer.activity.filterAll")} (${aktivitet.length})`,            tone: "bg-slate-900 text-white" },
+              { id: "notat",     label: `${t("customers.drawer.activity.filterNotes")} (${tellPerType.notat})`,        tone: typePillTone.notat },
+              { id: "kommentar", label: `${t("customers.drawer.activity.filterComments")} (${tellPerType.kommentar})`, tone: typePillTone.kommentar },
+              { id: "endring",   label: `${t("customers.drawer.activity.filterChanges")} (${tellPerType.endring})`,    tone: typePillTone.endring },
             ] as const).map((f) => (
               <button
                 key={f.id}
@@ -871,7 +880,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
               className="ml-auto text-[11px] border border-slate-200 rounded-md px-2 py-1 bg-white text-slate-700"
               data-testid="filter-avsender"
             >
-              <option value="alle">Alle avsendere</option>
+              <option value="alle">{t("customers.drawer.activity.allSenders")}</option>
               {avsendere.map((a) => (
                 <option key={a} value={a}>{a}</option>
               ))}
@@ -881,8 +890,8 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           {filtrert.length === 0 ? (
             <div className="rounded-md border border-dashed border-slate-200 p-4 text-[12px] text-slate-500" data-testid="text-aktivitet-tom">
               {aktivitet.length === 0
-                ? "Ingen registrert aktivitet for denne kunden ennå."
-                : "Ingen hendelser matcher valgte filtre."}
+                ? t("customers.drawer.activity.noActivity")
+                : t("customers.drawer.activity.noMatchingFilter")}
             </div>
           ) : (
             <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
@@ -892,7 +901,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${typePillTone[e.type]}`}>{typeLabel[e.type]}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${typePillTone[e.type]}`}>{typeLabelI18n[e.type]}</span>
                         <span className="text-[11px] text-slate-500">{e.kontekst}</span>
                       </div>
                       <div className="text-sm text-slate-800 break-words">{e.tittel}</div>
@@ -910,13 +919,13 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         {aktivFane === "dokumenter" && (
           <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-dokumenter">
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">
-              Lagrede ID-bilder, kvitteringer og avtaler (oppbevares 10 år, jf. Bokføringsloven §13).
+              {t("customers.drawer.documents.intro")}
             </div>
             {dokumenter === null ? (
-              <div className="text-[12px] text-slate-500" data-testid="state-dokumenter-laster">Laster dokumenter…</div>
+              <div className="text-[12px] text-slate-500" data-testid="state-dokumenter-laster">{t("customers.drawer.documents.loading")}</div>
             ) : dokumenter.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-dokumenter-tom">
-                Ingen lagrede dokumenter for denne kunden.
+                {t("customers.drawer.documents.empty")}
               </div>
             ) : (
               <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
@@ -925,12 +934,12 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                     <div className="min-w-0">
                       <div className="text-sm text-slate-800 font-medium">{d.fileName ?? d.kind}</div>
                       <div className="text-[11px] text-slate-500">
-                        {d.kind} · lastet opp {fmtTid(d.uploadedAt)}
+                        {d.kind} · {t("customers.drawer.documents.uploaded")} {fmtTid(d.uploadedAt)}
                       </div>
                       {d.notes && <div className="text-[11px] text-slate-500 mt-0.5 italic">{d.notes}</div>}
                     </div>
                     <a href={d.fileUrl} target="_blank" rel="noopener noreferrer" className="text-[12px] text-blue-600 hover:underline shrink-0" data-testid={`link-dokument-${d.id}`}>
-                      Åpne
+                      {t("common.open")}
                     </a>
                   </li>
                 ))}
@@ -942,13 +951,13 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         {aktivFane === "vilkar" && (
           <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-vilkar">
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">
-              Aksepterte vilkår-versjoner (snapshot lagret ved aksept).
+              {t("customers.drawer.terms.intro")}
             </div>
             {samtykker === null ? (
-              <div className="text-[12px] text-slate-500" data-testid="state-vilkar-laster">Laster samtykker…</div>
+              <div className="text-[12px] text-slate-500" data-testid="state-vilkar-laster">{t("customers.drawer.terms.loading")}</div>
             ) : samtykker.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-vilkar-tom">
-                Ingen samtykker registrert for denne kunden.
+                {t("customers.drawer.terms.empty")}
               </div>
             ) : (
               <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
@@ -956,13 +965,13 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                   <li key={s.id} className="px-3 py-2.5" data-testid={`row-vilkar-${s.id}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-sm text-slate-800 font-medium">Versjon {s.version ?? s.termsVersionId.slice(0, 8)}</div>
-                        <div className="text-[11px] text-slate-500">Akseptert {fmtTid(s.acceptedAt)} · IP {s.ip ?? "—"}</div>
+                        <div className="text-sm text-slate-800 font-medium">{t("customers.drawer.terms.version")} {s.version ?? s.termsVersionId.slice(0, 8)}</div>
+                        <div className="text-[11px] text-slate-500">{t("customers.drawer.terms.accepted")} {fmtTid(s.acceptedAt)} · IP {s.ip ?? "—"}</div>
                       </div>
                     </div>
                     {s.text && (
                       <details className="mt-1.5">
-                        <summary className="text-[11px] text-slate-600 cursor-pointer hover:underline">Vis tekst</summary>
+                        <summary className="text-[11px] text-slate-600 cursor-pointer hover:underline">{t("customers.drawer.terms.showText")}</summary>
                         <pre className="text-[11px] text-slate-700 whitespace-pre-wrap bg-slate-50 p-2 rounded mt-1 max-h-40 overflow-auto">{s.text}</pre>
                       </details>
                     )}
@@ -976,13 +985,13 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         {aktivFane === "fingerprint" && (
           <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-fingerprint">
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">
-              Ordre-fingerprints (hash av leveringsadresse + e-post + telefon).
+              {t("customers.drawer.fingerprint.intro")}
             </div>
             {fingerprints === null ? (
-              <div className="text-[12px] text-slate-500" data-testid="state-fingerprint-laster">Laster fingerprints…</div>
+              <div className="text-[12px] text-slate-500" data-testid="state-fingerprint-laster">{t("customers.drawer.fingerprint.loading")}</div>
             ) : fingerprints.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-fingerprint-tom">
-                Ingen fingerprints registrert.
+                {t("customers.drawer.fingerprint.empty")}
               </div>
             ) : (
               <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
@@ -990,7 +999,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                   <li key={fp.hash} className="px-3 py-2 flex items-center justify-between" data-testid={`row-fingerprint-${fp.hash.slice(0, 8)}`}>
                     <div className="min-w-0">
                       <div className="text-[12px] font-mono text-slate-800 truncate">{fp.hash.slice(0, 24)}…</div>
-                      <div className="text-[11px] text-slate-500">Sett sist {fmtTid(fp.lastSeen)}</div>
+                      <div className="text-[11px] text-slate-500">{t("customers.drawer.fingerprint.lastSeen")} {fmtTid(fp.lastSeen)}</div>
                     </div>
                     <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 ${fp.count > 1 ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>
                       ×{fp.count}
@@ -1005,16 +1014,16 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         {aktivFane === "sporing" && (
           <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-sporing">
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Identitets-graf</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("customers.drawer.tracking.identityGraph")}</div>
               <IdentitetsGraf kundeId={r.id} />
             </section>
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Forsendelser</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("customers.drawer.tracking.shipments")}</div>
               {shipments === null ? (
-                <div className="text-[12px] text-slate-500" data-testid="state-sporing-laster">Laster forsendelser…</div>
+                <div className="text-[12px] text-slate-500" data-testid="state-sporing-laster">{t("customers.drawer.tracking.loading")}</div>
               ) : shipments.length === 0 ? (
                 <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-sporing-tom">
-                  Ingen forsendelser registrert.
+                  {t("customers.drawer.tracking.empty")}
                 </div>
               ) : (
                 <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
@@ -1022,9 +1031,9 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                     <li key={sh.id} className="px-3 py-2" data-testid={`row-shipment-${sh.id}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-sm text-slate-800">{sh.carrier ?? "—"} · <span className="font-mono">{sh.trackingNumber ?? "ingen tracking"}</span></div>
+                          <div className="text-sm text-slate-800">{sh.carrier ?? "—"} · <span className="font-mono">{sh.trackingNumber ?? t("customers.drawer.tracking.noTracking")}</span></div>
                           <div className="text-[11px] text-slate-500">
-                            Sendt {fmtTid(sh.createdAt)}{sh.deliveredAt ? ` · levert ${fmtTid(sh.deliveredAt)}` : ""}
+                            {t("customers.drawer.tracking.sent")} {fmtTid(sh.createdAt)}{sh.deliveredAt ? ` · ${t("customers.drawer.tracking.delivered")} ${fmtTid(sh.deliveredAt)}` : ""}
                           </div>
                         </div>
                         <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">{sh.status ?? "—"}</span>
@@ -1040,28 +1049,28 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         {aktivFane === "reskontro" && (
           <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-reskontro">
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">
-              Åpne og lukkede fakturaer for denne kunden.
+              {t("customers.drawer.ledger.intro")}
             </div>
             {reskontro === null ? (
-              <div className="text-[12px] text-slate-500" data-testid="state-reskontro-laster">Laster reskontro…</div>
+              <div className="text-[12px] text-slate-500" data-testid="state-reskontro-laster">{t("customers.drawer.ledger.loading")}</div>
             ) : reskontro.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-reskontro-tom">
-                Ingen fakturaer registrert.
+                {t("customers.drawer.ledger.empty")}
               </div>
             ) : (
               <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
                 {reskontro.map((row) => (
                   <li key={row.invoiceId} className="px-3 py-2 flex items-start justify-between gap-2" data-testid={`row-reskontro-${row.invoiceId}`}>
                     <div className="min-w-0">
-                      <div className="text-sm text-slate-800 font-medium">Faktura #{row.invoiceNumber ?? "?"}</div>
+                      <div className="text-sm text-slate-800 font-medium">{t("customers.drawer.ledger.invoice")} #{row.invoiceNumber ?? "?"}</div>
                       <div className="text-[11px] text-slate-500">
-                        Forfall {fmtTid(row.dueAt)} · status {row.status}
-                        {row.paidAt ? ` · betalt ${fmtTid(row.paidAt)}` : ""}
+                        {t("customers.drawer.ledger.due")} {fmtTid(row.dueAt)} · {t("customers.drawer.ledger.status")} {row.status}
+                        {row.paidAt ? ` · ${t("customers.drawer.ledger.paid")} ${fmtTid(row.paidAt)}` : ""}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-sm font-semibold tabular-nums">{formatNok((row.outstanding ?? 0) / 100)}</div>
-                      <div className="text-[10px] text-slate-500">av {formatNok((row.amount ?? 0) / 100)}</div>
+                      <div className="text-[10px] text-slate-500">{t("customers.drawer.ledger.of")} {formatNok((row.amount ?? 0) / 100)}</div>
                     </div>
                   </li>
                 ))}
@@ -1080,11 +1089,11 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
             data-testid="btn-eksport-saksmappe"
           >
-            {eksportLaster ? "Eksporterer…" : "Eksporter saksmappe ⇩"}
+            {eksportLaster ? t("customers.drawer.footer.exporting") : t("customers.drawer.footer.exportCase")}
           </button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-epost">Send e-post ✉</button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-merge-duplikater">Slå sammen duplikater</button>
-          <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-epost">{t("customers.drawer.footer.sendEmail")}</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-merge-duplikater">{t("customers.drawer.footer.mergeDuplicates")}</button>
+          <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">{t("common.close")}</button>
         </div>
       </div>
     </div>

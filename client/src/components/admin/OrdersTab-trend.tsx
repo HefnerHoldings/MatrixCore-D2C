@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from "recharts";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/admin-utils";
 import { type PeriodSelection } from "@/components/admin/shared/PeriodSelector";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
@@ -42,6 +43,7 @@ function SalesTrendTooltip({ active, payload, label }: any) {
 }
 
 export function DailySalesTrend({ period }: { period: PeriodSelection }) {
+  const { t } = useTranslation();
   const { data: dashboardData } = useQuery<SalesDashboardData>({
     queryKey: [
       "sales-dashboard",
@@ -95,9 +97,9 @@ export function DailySalesTrend({ period }: { period: PeriodSelection }) {
 
   if (!dashboardData || chartData.length === 0) {
     return (
-      <DashboardSection title="Daglig salgstrend" icon={<TrendingUp size={18} className="text-[#D4AF37]" />}>
+      <DashboardSection title={t("orders.trend.title")} icon={<TrendingUp size={18} className="text-[#D4AF37]" />}>
         <p className="text-stone-500 text-sm text-center py-8" data-testid="text-sales-trend-empty">
-          Ingen salgsdata for valgt periode
+          {t("orders.trend.noData")}
         </p>
       </DashboardSection>
     );
@@ -110,7 +112,7 @@ export function DailySalesTrend({ period }: { period: PeriodSelection }) {
   };
 
   return (
-    <DashboardSection title="Daglig salgstrend" icon={<TrendingUp size={18} className="text-[#D4AF37]" />}>
+    <DashboardSection title={t("orders.trend.title")} icon={<TrendingUp size={18} className="text-[#D4AF37]" />}>
       <div className="h-[320px] w-full" data-testid="chart-daily-sales-trend">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
@@ -151,7 +153,7 @@ export function DailySalesTrend({ period }: { period: PeriodSelection }) {
               yAxisId="left"
               type="monotone"
               dataKey="orders"
-              name="Ordrer"
+              name={t("orders.trend.ordersLine")}
               stroke="#D4AF37"
               strokeWidth={2}
               dot={{ r: 3, fill: "#D4AF37" }}
@@ -161,7 +163,7 @@ export function DailySalesTrend({ period }: { period: PeriodSelection }) {
               yAxisId="right"
               type="monotone"
               dataKey="revenue"
-              name="Omsetning (kr)"
+              name={t("orders.trend.revenueLine")}
               stroke="#1C1C1C"
               strokeWidth={2}
               dot={{ r: 3, fill: "#1C1C1C" }}
@@ -171,7 +173,7 @@ export function DailySalesTrend({ period }: { period: PeriodSelection }) {
               yAxisId="left"
               type="monotone"
               dataKey="prevOrders"
-              name="Ordrer (forrige)"
+              name={t("orders.trend.ordersPrevLine")}
               stroke="#D4AF37"
               strokeWidth={1.5}
               strokeDasharray="5 5"
@@ -183,7 +185,7 @@ export function DailySalesTrend({ period }: { period: PeriodSelection }) {
               yAxisId="right"
               type="monotone"
               dataKey="prevRevenue"
-              name="Omsetning (forrige)"
+              name={t("orders.trend.revenuePrevLine")}
               stroke="#1C1C1C"
               strokeWidth={1.5}
               strokeDasharray="5 5"

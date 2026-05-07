@@ -10,6 +10,7 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import {
   type SalesDashboardData,
@@ -52,6 +53,7 @@ function formatDurationShort(seconds: number) {
 }
 
 export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) {
+  const { t } = useTranslation();
   const [sortKey, setSortKey] = useState<ChannelSortKey>("qualityScore");
   const [sortDir, setSortDir] = useState<ChannelSortDir>("desc");
   const [expandedSource, setExpandedSource] = useState<string | null>(null);
@@ -117,14 +119,14 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
   return (
     <div className="space-y-6">
       <DashboardSection
-        title="Kanalkvalitet"
+        title={t("orders.channels.title")}
         icon={<Signal size={18} />}
-        description="Kvalitetsscore per trafikkilde basert på konvertering, engasjement og kanselleringsrate"
+        description={t("orders.channels.description")}
         testId="section-channel-quality"
       >
         {data.channelQuality.length > 0 && (
           <div className="mb-6" data-testid="panel-channel-distribution">
-            <p className="text-[11px] text-stone-500 mb-2 font-medium">Ordrefordeling per kilde</p>
+            <p className="text-[11px] text-stone-500 mb-2 font-medium">{t("orders.channels.orderDistribution")}</p>
             <div className="flex h-6 overflow-hidden border border-stone-200">
               {sortedChannels.filter(c => c.orders > 0).map((ch) => {
                 const pct = totalOrders > 0 ? (ch.orders / totalOrders) * 100 : 0;
@@ -138,7 +140,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                   >
                     {pct > 8 && <span>{ch.source}</span>}
                     <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:block bg-stone-800 text-white text-[10px] px-2 py-1 whitespace-nowrap z-10 rounded">
-                      {ch.source}: {ch.orders} ordrer ({pct.toFixed(1)}%)
+                      {t("orders.channels.ordersTooltip", { source: ch.source, orders: ch.orders, pct: pct.toFixed(1) })}
                     </div>
                   </div>
                 );
@@ -160,16 +162,16 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50">
                 {([
-                  ["source", "Kilde"],
-                  ["totalSessions", "Besøk"],
-                  ["orders", "Ordrer"],
-                  ["conversionRate", "Konv.%"],
-                  ["cancellationRate", "Kansellert%"],
-                  ["avgPagesPerSession", "Sider/besøk"],
-                  ["avgSessionDuration", "Tid"],
-                  ["bounceRate", "Bounce%"],
-                  ["qualityScore", "Kvalitetsscore"],
-                  ["revenue", "Omsetning"],
+                  ["source", t("orders.channels.columns.source")],
+                  ["totalSessions", t("orders.channels.columns.sessions")],
+                  ["orders", t("orders.channels.columns.orders")],
+                  ["conversionRate", t("orders.channels.columns.conversionRate")],
+                  ["cancellationRate", t("orders.channels.columns.cancellationRate")],
+                  ["avgPagesPerSession", t("orders.channels.columns.pagesPerSession")],
+                  ["avgSessionDuration", t("orders.channels.columns.time")],
+                  ["bounceRate", t("orders.channels.columns.bounce")],
+                  ["qualityScore", t("orders.channels.columns.qualityScore")],
+                  ["revenue", t("orders.channels.columns.revenue")],
                 ] as [ChannelSortKey, string][]).map(([key, label]) => (
                   <th
                     key={key}
@@ -235,12 +237,12 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                                   {data.salesByMedium.filter(m => m.medium !== "none").map((m, i) => (
                                     <div key={i} className="flex justify-between text-[11px] text-stone-600 py-0.5 border-b border-stone-100 last:border-0">
                                       <span>{m.medium}</span>
-                                      <span className="font-medium">{m.orders} ordrer · {formatKr(m.revenue)}</span>
+                                      <span className="font-medium">{m.orders} {t("orders.channels.columns.orders").toLowerCase()} · {formatKr(m.revenue)}</span>
                                     </div>
                                   ))}
                                 </div>
                               ) : (
-                                <p className="text-[11px] text-stone-400 italic">Ingen medium-data</p>
+                                <p className="text-[11px] text-stone-400 italic">{t("orders.channels.noMedium")}</p>
                               )}
                             </div>
                             <div>
@@ -250,12 +252,12 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                                   {data.salesByContent.filter(c => c.content !== "none").map((c, i) => (
                                     <div key={i} className="flex justify-between text-[11px] text-stone-600 py-0.5 border-b border-stone-100 last:border-0">
                                       <span className="truncate max-w-[120px]">{c.content}</span>
-                                      <span className="font-medium">{c.orders} ordrer · {formatKr(c.revenue)}</span>
+                                      <span className="font-medium">{c.orders} {t("orders.channels.columns.orders").toLowerCase()} · {formatKr(c.revenue)}</span>
                                     </div>
                                   ))}
                                 </div>
                               ) : (
-                                <p className="text-[11px] text-stone-400 italic">Ingen content-data</p>
+                                <p className="text-[11px] text-stone-400 italic">{t("orders.channels.noContent")}</p>
                               )}
                             </div>
                           </div>
@@ -268,7 +270,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
               {sortedChannels.length === 0 && (
                 <tr>
                   <td colSpan={10} className="px-3 py-8 text-center text-stone-500 text-sm">
-                    Ingen kanalkvalitetsdata tilgjengelig
+                    {t("orders.channels.noData")}
                   </td>
                 </tr>
               )}
@@ -282,7 +284,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
               <div className="flex items-start gap-2 p-3 bg-stone-50 border border-stone-100 text-[12px] text-stone-800">
                 <Lightbulb size={14} className="text-[#D4AF37] mt-0.5 flex-shrink-0" />
                 <span data-testid="text-insight-best-channel">
-                  Beste kanal: <strong>{bestChannel.source}</strong> med {bestChannel.conversionRate}% konvertering og {bestChannel.cancellationRate}% kanselleringsrate (score: {bestChannel.qualityScore})
+                  {t("orders.channels.bestChannel", { source: bestChannel.source, conv: bestChannel.conversionRate, cancel: bestChannel.cancellationRate, score: bestChannel.qualityScore })}
                 </span>
               </div>
             )}
@@ -290,7 +292,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
               <div key={ch.source} className="flex items-start gap-2 p-3 bg-stone-50 border border-stone-100 text-[12px] text-stone-700">
                 <AlertTriangle size={14} className="text-stone-500 mt-0.5 flex-shrink-0" />
                 <span data-testid={`text-insight-bounce-${ch.source}`}>
-                  Advarsel: <strong>{ch.source}</strong> har høy bounce rate ({ch.bounceRate}%) — vurder å forbedre landingssiden for denne kilden
+                  {t("orders.channels.bounceWarning", { source: ch.source, bounce: ch.bounceRate })}
                 </span>
               </div>
             ))}
@@ -300,9 +302,9 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
 
       {data.salesByCampaign.length > 0 && (
         <DashboardSection
-          title="Kampanjeoversikt"
+          title={t("orders.channels.campaignsTitle")}
           icon={<Megaphone size={18} />}
-          description="Ytelse per UTM-kampanje"
+          description={t("orders.channels.campaignsDescription")}
           badge={data.salesByCampaign.length}
           testId="section-campaign-overview"
         >
@@ -311,11 +313,11 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
               <thead>
                 <tr className="border-b border-stone-200 bg-stone-50">
                   {([
-                    ["campaign", "Kampanje"],
-                    ["orders", "Ordrer"],
-                    ["revenue", "Omsetning"],
-                    ["conversionRate", "Konv.%"],
-                    ["cancellationRate", "Kansellert%"],
+                    ["campaign", t("orders.channels.campaignColumns.campaign")],
+                    ["orders", t("orders.channels.campaignColumns.orders")],
+                    ["revenue", t("orders.channels.campaignColumns.revenue")],
+                    ["conversionRate", t("orders.channels.campaignColumns.conversionRate")],
+                    ["cancellationRate", t("orders.channels.campaignColumns.cancellationRate")],
                   ] as [CampaignSortKey, string][]).map(([key, label]) => (
                     <th
                       key={key}
@@ -338,7 +340,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                     <td className="px-3 py-2.5 text-xs text-stone-600">
                       {camp.orders}
                       {camp.cancelledOrders > 0 && (
-                        <span className="text-stone-500 ml-1">(+{camp.cancelledOrders} kansellert)</span>
+                        <span className="text-stone-500 ml-1">{t("orders.channels.cancelledSuffix", { count: camp.cancelledOrders })}</span>
                       )}
                     </td>
                     <td className="px-3 py-2.5 text-xs text-stone-800 font-medium">{formatKr(camp.revenue)}</td>

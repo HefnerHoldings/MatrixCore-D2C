@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
 import { useTranslation } from "react-i18next";
@@ -115,11 +116,12 @@ export default function Fakturaer() {
       });
       const j = await r.json();
       if (r.ok) {
-        setFeedback({ kind: "ok", msg: `Faktura ${j.invoiceNumber} utstedt${j.voided ? " (void — PDF feilet)" : ""}` });
+        const suffix = j.voided ? t("invoices.list.voidedSuffix") : "";
+        setFeedback({ kind: "ok", msg: `${t("invoices.list.issuedToast", { number: j.invoiceNumber })}${suffix}` });
         setIssueOrderId("");
         await load();
       } else {
-        setFeedback({ kind: "err", msg: j.error ?? "Feil" });
+        setFeedback({ kind: "err", msg: j.error ?? t("invoices.list.errorGeneric") });
       }
     } finally { setIssuing(false); }
   };
@@ -140,16 +142,16 @@ export default function Fakturaer() {
     });
     const j = await r.json();
     if (r.ok) {
-      setFeedback({ kind: "ok", msg: `${action} ok` });
+      setFeedback({ kind: "ok", msg: t("invoices.list.actionToast", { action }) });
       await load();
       if (selected === id) await openDetail(id);
     } else {
-      setFeedback({ kind: "err", msg: j.error ?? "Feil" });
+      setFeedback({ kind: "err", msg: j.error ?? t("invoices.list.errorGeneric") });
     }
   };
 
   return (
-    <NerveShell activeHub="nettbutikk" sidebar={nav} title="Fakturaer" subtitle="Salgsfakturaer · KID · arkiv">
+    <NerveShell activeHub="nettbutikk" sidebar={nav} title={t("invoices.list.title")} subtitle={t("invoices.list.subtitle")}>
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label={t("adminPages.fakturaer.kpiIssued")} value={String(stats.totalIssued)} accent={accent} testId="kpi-issued" />
         <KpiCard label={t("adminPages.fakturaer.kpiOpen")} value={`kr ${formatNok(stats.totalOpen)}`} accent={accent} testId="kpi-open" />
@@ -283,7 +285,7 @@ export default function Fakturaer() {
                   <td className="py-2 px-2 font-mono text-xs">{r.invoiceNumber ?? "—"}</td>
                   <td className="px-2 text-xs">{fmtDate(r.dueAt)}</td>
                   <td className="px-2 text-right font-mono text-xs">kr {formatNok(r.outstanding)}</td>
-                  <td className="px-2 text-xs">{r.ageDays} d</td>
+                  <td className="px-2 text-xs">{t("invoices.rest.ageDays", { days: r.ageDays })}</td>
                   <td className="px-2"><StatusPill tone={r.bucket === ">90" ? "crit" : r.bucket.startsWith("60") ? "warn" : "info"}>{r.bucket}</StatusPill></td>
                 </tr>
               ))}
@@ -315,6 +317,7 @@ function FakturaDetalj({
   onClose: () => void;
   onAction: (a: "pay" | "credit" | "writeoff", id: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const d = data as null | {
     invoice: { id: string; invoiceNumber: string | null; status: string; amount: number; vatAmount: number; issuedAt: string | null; dueAt: string | null };
     extra: { kid: string | null; deliveryMethod: string | null; freeTextNote: string | null; vatBreakdown: Array<{ rate: number; base: number; vat: number }> | null } | null;
@@ -327,28 +330,28 @@ function FakturaDetalj({
       <div className="flex-1 bg-black/30" onClick={onClose} />
       <div className="w-[520px] bg-white shadow-xl overflow-y-auto p-5">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Faktura {d?.invoice?.invoiceNumber ?? "…"}</h2>
-          <button data-testid="button-close-drawer" onClick={onClose} className="text-slate-500">✕</button>
+          <h2 className="text-lg font-semibold">{t("invoices.detail.title", { number: d?.invoice?.invoiceNumber ?? "…" })}</h2>
+          <button data-testid="button-close-drawer" onClick={onClose} className="text-slate-500" aria-label={t("invoices.drawer.close")}>✕</button>
         </div>
         {!d ? (
-          <div className="text-sm text-slate-500">Laster…</div>
+          <div className="text-sm text-slate-500">{t("invoices.detail.loading")}</div>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 text-xs mb-4">
-              <div><div className="text-slate-500">Status</div><div className="font-semibold" data-testid="text-detail-status">{d.invoice.status}</div></div>
-              <div><div className="text-slate-500">KID</div><div className="font-mono">{d.extra?.kid ?? "—"}</div></div>
-              <div><div className="text-slate-500">Beløp inkl. mva</div><div className="font-mono">kr {formatNok(d.invoice.amount)}</div></div>
-              <div><div className="text-slate-500">MVA</div><div className="font-mono">kr {formatNok(d.invoice.vatAmount)}</div></div>
-              <div><div className="text-slate-500">Utstedt</div><div>{fmtDate(d.invoice.issuedAt)}</div></div>
-              <div><div className="text-slate-500">Forfall</div><div>{fmtDate(d.invoice.dueAt)}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.status")}</div><div className="font-semibold" data-testid="text-detail-status">{d.invoice.status}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.kid")}</div><div className="font-mono">{d.extra?.kid ?? "—"}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.amountIncVat")}</div><div className="font-mono">kr {formatNok(d.invoice.amount)}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.vat")}</div><div className="font-mono">kr {formatNok(d.invoice.vatAmount)}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.issued")}</div><div>{fmtDate(d.invoice.issuedAt)}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.due")}</div><div>{fmtDate(d.invoice.dueAt)}</div></div>
             </div>
 
             <div className="mb-4">
-              <div className="text-xs text-slate-500 mb-1">MVA-spesifikasjon</div>
+              <div className="text-xs text-slate-500 mb-1">{t("invoices.detail.vatBreakdown")}</div>
               <table className="w-full text-xs">
                 <tbody>
                   {(d.extra?.vatBreakdown ?? []).map((v, i) => (
-                    <tr key={i}><td>{v.rate}%</td><td className="text-right">grunnlag {formatNok(v.base)}</td><td className="text-right">mva {formatNok(v.vat)}</td></tr>
+                    <tr key={i}><td>{v.rate}%</td><td className="text-right">{t("invoices.detail.vatBase", { value: formatNok(v.base) })}</td><td className="text-right">{t("invoices.detail.vatTax", { value: formatNok(v.vat) })}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -356,17 +359,17 @@ function FakturaDetalj({
 
             {d.archive && (
               <div className="mb-4 p-3 bg-slate-50 rounded text-xs">
-                <div className="text-slate-500 mb-1">Arkiv</div>
+                <div className="text-slate-500 mb-1">{t("invoices.detail.archive")}</div>
                 <div className="font-mono break-all">{d.archive.pdfPath}</div>
                 <div className="font-mono break-all text-slate-400 mt-1">SHA-256: {d.archive.pdfHash.slice(0, 32)}…</div>
                 {d.pdfDownloadUrl && (
-                  <a data-testid="link-pdf" href={d.pdfDownloadUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline mt-2 inline-block">Åpne PDF</a>
+                  <a data-testid="link-pdf" href={d.pdfDownloadUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline mt-2 inline-block">{t("invoices.detail.openPdf")}</a>
                 )}
               </div>
             )}
 
             <div className="mb-4">
-              <div className="text-xs text-slate-500 mb-1">Hendelseslogg (ledger)</div>
+              <div className="text-xs text-slate-500 mb-1">{t("invoices.detail.ledger")}</div>
               <table className="w-full text-xs">
                 <tbody>
                   {d.ledger.map((l) => (
@@ -382,9 +385,9 @@ function FakturaDetalj({
             </div>
 
             <div className="flex gap-2">
-              <button data-testid="button-mark-paid" onClick={() => void onAction("pay", invoiceId)} className="px-3 py-2 bg-green-600 text-white rounded text-xs">Marker betalt</button>
-              <button data-testid="button-credit" onClick={() => void onAction("credit", invoiceId)} className="px-3 py-2 bg-amber-600 text-white rounded text-xs">Kreditnota</button>
-              <button data-testid="button-writeoff" onClick={() => void onAction("writeoff", invoiceId)} className="px-3 py-2 bg-red-600 text-white rounded text-xs">Avskriv</button>
+              <button data-testid="button-mark-paid" onClick={() => void onAction("pay", invoiceId)} className="px-3 py-2 bg-green-600 text-white rounded text-xs">{t("invoices.detail.markPaid")}</button>
+              <button data-testid="button-credit" onClick={() => void onAction("credit", invoiceId)} className="px-3 py-2 bg-amber-600 text-white rounded text-xs">{t("invoices.detail.creditNote")}</button>
+              <button data-testid="button-writeoff" onClick={() => void onAction("writeoff", invoiceId)} className="px-3 py-2 bg-red-600 text-white rounded text-xs">{t("invoices.detail.writeOff")}</button>
             </div>
           </>
         )}

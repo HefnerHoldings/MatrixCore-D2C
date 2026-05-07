@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, ACCENTS } from "./_shell";
 
 const accent = ACCENTS.blue;
@@ -17,14 +18,15 @@ const radBredder: string[][] = [
 ];
 
 export default function KunderLastingSkeleton() {
+  const { t } = useTranslation();
   return (
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Kunder"]}
-      pageTitle="Kunder"
-      pageSubtitle="Henter 12 480 kunder fra databasen"
+      pageCrumbs={[t("customers.skeleton.crumb"), t("customers.skeleton.crumbKunder")]}
+      pageTitle={t("customers.skeleton.pageTitle")}
+      pageSubtitle={t("customers.skeleton.pageSubtitle")}
       nav={nav}
       accent={accent}
     >

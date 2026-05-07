@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, Donut, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { RefusjonsWizardOverlay, RefusjonRecord } from "./RefusjonsWizard";
@@ -20,25 +21,6 @@ const statusTone: Record<RefundStatus, "info" | "warn" | "ok" | "neutral" | "cri
   rejected: "crit",
   received: "info",
   done:     "ok",
-};
-
-const statusLabel: Record<RefundStatus, string> = {
-  open:     "Åpen",
-  approved: "Godkjent",
-  rejected: "Avslått",
-  received: "Mottatt",
-  done:     "Ferdig",
-};
-
-const reasonLabel: Record<RefundReason, string> = {
-  damaged:               "Skadet",
-  wrong_item:            "Feil vare",
-  not_as_described:      "Ikke som beskrevet",
-  late_delivery:         "Sen levering",
-  duplicate:             "Duplikat",
-  fraudulent:            "Svindel",
-  requested_by_customer: "Kunde-forespørsel",
-  other:                 "Annet",
 };
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -113,6 +95,7 @@ const METHOD_CHIPS: MethodChip[] = [
 ];
 
 export default function Refusjoner() {
+  const { t } = useTranslation();
   const [statusFilter, setStatusFilter] = useState<RefundStatus[]>([]);
   const [reasonFilter, setReasonFilter] = useState<RefundReason[]>([]);
   const [frontFilter, setFrontFilter] = useState<string>("");
@@ -168,8 +151,15 @@ export default function Refusjoner() {
   const doneCount = items.filter((it) => it.refund.status === "done").length;
   const restockedCount = items.filter((it) => it.refund.restocked).length;
 
+  const manualPlaceholder: RefusjonRecord = {
+    id: "Ny",
+    ordre: t("refunds.manualPlaceholder.order"),
+    kunde: t("refunds.manualPlaceholder.customer"),
+    belop: t("refunds.manualPlaceholder.amount"),
+  };
+
   const resolveRefusjon = useCallback((id: string): RefusjonRecord | null => {
-    if (id === "Ny") return { id: "Ny", ordre: "—", kunde: "Ikke valgt", belop: "kr 0" };
+    if (id === "Ny") return manualPlaceholder;
     const it = items.find((x) => x.refund.id === id);
     if (!it) return null;
     return {
@@ -178,6 +168,7 @@ export default function Refusjoner() {
       kunde: customerLabel(it),
       belop: `kr ${formatNok(Number(it.refund.amountOre || 0) / 100)}`,
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
   const [valgtRefusjon, setValgtRefusjon] = useOverlayParam<RefusjonRecord>("refusjon", resolveRefusjon);
@@ -208,62 +199,62 @@ export default function Refusjoner() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Ordre", "Refusjoner & returer"]}
-      pageTitle="Refusjoner & returer"
-      pageSubtitle="Behandle refusjons-saker og hold oversikt over returrater per produkt"
+      pageCrumbs={[t("refunds.crumbStore"), t("refunds.crumbOrders"), t("refunds.crumbRefundsReturns")]}
+      pageTitle={t("refunds.pageTitle")}
+      pageSubtitle={t("refunds.pageSubtitle")}
       nav={nav}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-csv">↧ Eksporter CSV</button>
-          <button onClick={() => setValgtRefusjon({ id: "Ny", ordre: "—", kunde: "Ikke valgt", belop: "kr 0" }, "Ny")} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-manual-refund">+ Manuell refusjon</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-csv">{t("refunds.exportCsv")}</button>
+          <button onClick={() => setValgtRefusjon(manualPlaceholder, "Ny")} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-manual-refund">{t("refunds.manualRefund")}</button>
         </>
       }
     >
       <HubTabs activeId="ref" tabs={ORDRE_HUB_TABS} />
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Refusjons-saker</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("refunds.sectionTitle")}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-results-summary">
           {refundsQ.isSuccess
-            ? `${items.length} saker i utvalget · totalt ${formatNok(totalRefundedOre / 100)} kr.`
-            : "Henter refusjoner…"}
+            ? t("refunds.summary", { count: items.length, amount: formatNok(totalRefundedOre / 100) })
+            : t("refunds.summaryLoading")}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard
           accent={accent}
-          label="ÅPNE"
+          label={t("refunds.kpi.open")}
           value={String(openCount)}
-          sub="venter behandling"
-          delta={`${doneCount} ferdig`}
+          sub={t("refunds.kpi.openSub")}
+          delta={t("refunds.kpi.openDelta", { count: doneCount })}
           deltaTone="up"
           icon="↶"
         />
         <KpiCard
           accent={accent}
-          label="UTVALG TOTALT"
+          label={t("refunds.kpi.totalSelection")}
           value={String(items.length)}
-          sub={stats ? `${stats.totalCount} totalt` : "—"}
-          delta={frontFilter ? "filtrert" : "alle fronter"}
+          sub={stats ? t("refunds.kpi.totalSelectionSub", { count: stats.totalCount }) : t("refunds.kpi.dash")}
+          delta={frontFilter ? t("refunds.kpi.totalSelectionDeltaFiltered") : t("refunds.kpi.totalSelectionDeltaAll")}
           deltaTone="neutral"
           icon="✓"
         />
         <KpiCard
           accent={accent}
-          label="REFUNDERT-BELØP"
+          label={t("refunds.kpi.amount")}
           value={`${Math.round(totalRefundedOre / 100 / 1000)}k`}
-          sub="NOK · sum utvalg"
-          delta={stats ? `${formatNok(stats.totalOre / 100)} totalt` : "—"}
+          sub={t("refunds.kpi.amountSub")}
+          delta={stats ? t("refunds.kpi.amountDelta", { amount: formatNok(stats.totalOre / 100) }) : t("refunds.kpi.dash")}
           deltaTone="down"
           icon="$"
         />
         <KpiCard
           accent={accent}
-          label="RESTOCK"
+          label={t("refunds.kpi.restock")}
           value={String(restockedCount)}
-          sub="varer lagt tilbake"
-          delta={`${items.length - restockedCount} ikke`}
+          sub={t("refunds.kpi.restockSub")}
+          delta={t("refunds.kpi.restockDelta", { count: items.length - restockedCount })}
           deltaTone="neutral"
           icon="◔"
         />
@@ -271,21 +262,21 @@ export default function Refusjoner() {
 
       <AiInsightRow
         items={[
-          { tone: openCount > 0 ? "advarsel" : "ok", label: "ÅPNE",
-            text: `${openCount} refusjons-saker venter`,
-            sub: openCount > 0 ? "Godkjenn eller avslå for å holde flyten i gang." : "Ingen åpne saker akkurat nå.",
+          { tone: openCount > 0 ? "advarsel" : "ok", label: t("refunds.insight.openLabel"),
+            text: t("refunds.insight.openText", { count: openCount }),
+            sub: openCount > 0 ? t("refunds.insight.openSubAction") : t("refunds.insight.openSubOk"),
             onClick: goto("rapport"), testId: "ai-ref-0" },
-          { tone: stats && stats.byReason.fraudulent?.count ? "kritisk" : "advarsel", label: "SVINDEL",
-            text: stats?.byReason.fraudulent?.count ? `${stats.byReason.fraudulent.count} svindel-saker totalt` : "Ingen svindel-saker",
-            sub: "Sjekk fraud-score og PSP-webhook-logs.",
+          { tone: stats && stats.byReason.fraudulent?.count ? "kritisk" : "advarsel", label: t("refunds.insight.fraudLabel"),
+            text: stats?.byReason.fraudulent?.count ? t("refunds.insight.fraudText", { count: stats.byReason.fraudulent.count }) : t("refunds.insight.fraudNone"),
+            sub: t("refunds.insight.fraudSub"),
             onClick: goto("svindel"), testId: "ai-ref-1" },
         ]}
       />
 
-      <Card title="Filtre" subtitle="Status, årsak, metode, front" className="">
+      <Card title={t("refunds.filters.title")} subtitle={t("refunds.filters.subtitle")} className="">
         <div className="space-y-3">
           <div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Status</div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">{t("refunds.filters.status")}</div>
             <div className="flex flex-wrap gap-1.5">
               {ALL_STATUSES.map((s) => {
                 const on = statusFilter.includes(s);
@@ -296,14 +287,14 @@ export default function Refusjoner() {
                     className={`text-[11px] px-2 py-1 rounded border ${on ? `${accent.bg} text-white border-transparent` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
                     data-testid={`filter-status-${s}`}
                   >
-                    {statusLabel[s]}
+                    {t(`refunds.status.${s}`)}
                   </button>
                 );
               })}
             </div>
           </div>
           <div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Årsak</div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">{t("refunds.filters.reason")}</div>
             <div className="flex flex-wrap gap-1.5">
               {ALL_REASONS.map((r) => {
                 const on = reasonFilter.includes(r);
@@ -314,14 +305,14 @@ export default function Refusjoner() {
                     className={`text-[11px] px-2 py-1 rounded border ${on ? `${accent.bg} text-white border-transparent` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
                     data-testid={`filter-reason-${r}`}
                   >
-                    {reasonLabel[r]}
+                    {t(`refunds.reason.${r}`)}
                   </button>
                 );
               })}
             </div>
           </div>
           <div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Metode</div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">{t("refunds.filters.method")}</div>
             <div className="flex flex-wrap gap-1.5">
               {METHOD_CHIPS.map((chip) => {
                 const on = methodFilter.includes(chip.key);
@@ -340,14 +331,14 @@ export default function Refusjoner() {
           </div>
           {frontsQ.data && frontsQ.data.length > 1 && (
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Front</div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">{t("refunds.filters.front")}</div>
               <select
                 value={frontFilter}
                 onChange={(e) => setFrontFilter(e.target.value)}
                 className="text-[12px] border border-slate-200 rounded px-2 py-1"
                 data-testid="filter-front"
               >
-                <option value="">Alle fronter</option>
+                <option value="">{t("refunds.filters.allFronts")}</option>
                 {frontsQ.data.map((f) => (
                   <option key={f.id} value={f.id}>{f.name}</option>
                 ))}
@@ -358,23 +349,23 @@ export default function Refusjoner() {
       </Card>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Refusjons-saker" subtitle={`${items.length} i utvalg`} className="col-span-12">
-          {refundsQ.isLoading && <StateNote testId="state-ref-loading">Henter refusjoner…</StateNote>}
-          {refundsQ.isError && <StateNote testId="state-ref-error" tone="warn">Feil: {(refundsQ.error as Error).message}</StateNote>}
+        <Card title={t("refunds.list.title")} subtitle={t("refunds.list.subtitle", { count: items.length })} className="col-span-12">
+          {refundsQ.isLoading && <StateNote testId="state-ref-loading">{t("refunds.list.loading")}</StateNote>}
+          {refundsQ.isError && <StateNote testId="state-ref-error" tone="warn">{t("refunds.list.error", { message: (refundsQ.error as Error).message })}</StateNote>}
           {refundsQ.isSuccess && items.length === 0 && <AdminEmptyState />}
           {items.length > 0 && (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
-                  <th className="text-left py-2">Ordre</th>
-                  <th className="text-left">Kunde</th>
-                  <th className="text-left">Front</th>
-                  <th className="text-left">Metode</th>
-                  <th className="text-left">Årsak</th>
-                  <th className="text-left">Type</th>
-                  <th className="text-right">Beløp</th>
-                  <th className="text-left pl-4">Status</th>
-                  <th className="text-right">Handling</th>
+                  <th className="text-left py-2">{t("refunds.list.col.order")}</th>
+                  <th className="text-left">{t("refunds.list.col.customer")}</th>
+                  <th className="text-left">{t("refunds.list.col.front")}</th>
+                  <th className="text-left">{t("refunds.list.col.method")}</th>
+                  <th className="text-left">{t("refunds.list.col.reason")}</th>
+                  <th className="text-left">{t("refunds.list.col.type")}</th>
+                  <th className="text-right">{t("refunds.list.col.amount")}</th>
+                  <th className="text-left pl-4">{t("refunds.list.col.status")}</th>
+                  <th className="text-right">{t("refunds.list.col.action")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -394,13 +385,13 @@ export default function Refusjoner() {
                           {m.label}
                         </span>
                       </td>
-                      <td className="text-slate-600 text-[12px]" data-testid={`cell-reason-${r.id}`}>{reasonLabel[r.reason]}</td>
-                      <td className="text-slate-500 text-[12px]">{r.type === "full" ? "Full" : "Delvis"}</td>
+                      <td className="text-slate-600 text-[12px]" data-testid={`cell-reason-${r.id}`}>{t(`refunds.reason.${r.reason}`)}</td>
+                      <td className="text-slate-500 text-[12px]">{r.type === "full" ? t("refunds.type.full") : t("refunds.type.partial")}</td>
                       <td className="text-right font-semibold tabular-nums" data-testid={`cell-amount-${r.id}`}>
                         {formatNok(Number(r.amountOre || 0) / 100)}
                       </td>
                       <td className="pl-4" data-testid={`cell-status-${r.id}`}>
-                        <StatusPill tone={statusTone[r.status]}>{statusLabel[r.status]}</StatusPill>
+                        <StatusPill tone={statusTone[r.status]}>{t(`refunds.status.${r.status}`)}</StatusPill>
                       </td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
@@ -412,7 +403,7 @@ export default function Refusjoner() {
                                 className="text-[11px] text-emerald-700 hover:underline disabled:opacity-50"
                                 data-testid={`btn-approve-${r.id}`}
                               >
-                                Godkjenn
+                                {t("refunds.actions.approve")}
                               </button>
                               <button
                                 onClick={() => quickAction(r.id, "reject")}
@@ -420,7 +411,7 @@ export default function Refusjoner() {
                                 className="text-[11px] text-rose-700 hover:underline disabled:opacity-50"
                                 data-testid={`btn-reject-${r.id}`}
                               >
-                                Avslå
+                                {t("refunds.actions.reject")}
                               </button>
                             </>
                           )}
@@ -431,7 +422,7 @@ export default function Refusjoner() {
                               className="text-[11px] text-indigo-700 hover:underline disabled:opacity-50"
                               data-testid={`btn-receive-${r.id}`}
                             >
-                              Mottatt + restock
+                              {t("refunds.actions.receiveRestock")}
                             </button>
                           )}
                           {r.status === "received" && (
@@ -441,7 +432,7 @@ export default function Refusjoner() {
                               className="text-[11px] text-emerald-700 hover:underline disabled:opacity-50"
                               data-testid={`btn-done-${r.id}`}
                             >
-                              Marker ferdig
+                              {t("refunds.actions.markDone")}
                             </button>
                           )}
                           <button
@@ -454,7 +445,7 @@ export default function Refusjoner() {
                             className={`text-[11px] ${accent.text} font-medium hover:underline`}
                             data-testid={`btn-vis-${r.id}`}
                           >
-                            Vis →
+                            {t("refunds.actions.show")}
                           </button>
                         </div>
                       </td>
@@ -468,21 +459,21 @@ export default function Refusjoner() {
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Status-fordeling" subtitle={`${items.length} saker`} className="col-span-6">
+        <Card title={t("refunds.charts.statusTitle")} subtitle={t("refunds.charts.statusSubtitle", { count: items.length })} className="col-span-6">
           {statusBreakdown.length === 0 ? (
-            <StateNote testId="state-status-empty">Ingen data.</StateNote>
+            <StateNote testId="state-status-empty">{t("refunds.empty")}</StateNote>
           ) : (
             <div className="flex items-center gap-6">
               <Donut
                 value={items.length > 0 ? Math.round(((statusBreakdown.find((x) => x[0] === "done")?.[1] || 0) / items.length) * 100) : 0}
                 label={String(items.length)}
-                sub="SAKER"
+                sub={t("refunds.charts.statusDonutSub")}
                 color={accent.hex}
               />
               <ul className="flex-1 text-[12px] space-y-2">
                 {statusBreakdown.map(([s, n], i) => (
                   <li key={s} className="flex items-center justify-between" data-testid={`legend-status-${i}`}>
-                    <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />{statusLabel[s]}</span>
+                    <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />{t(`refunds.status.${s}`)}</span>
                     <span className="text-slate-500 tabular-nums">{n}</span>
                   </li>
                 ))}
@@ -491,20 +482,20 @@ export default function Refusjoner() {
           )}
         </Card>
 
-        <Card title="Refusjoner per årsak" subtitle="Fordeling i utvalget" className="col-span-6">
+        <Card title={t("refunds.charts.reasonTitle")} subtitle={t("refunds.charts.reasonSubtitle")} className="col-span-6">
           {reasonBars.length === 0 ? (
-            <StateNote testId="state-reason-empty">Ingen data.</StateNote>
+            <StateNote testId="state-reason-empty">{t("refunds.empty")}</StateNote>
           ) : (
             <>
               <Bars
                 data={reasonBars.map(([, n]) => n)}
                 color={accent.hex}
-                labels={reasonBars.map(([k]) => reasonLabel[k])}
+                labels={reasonBars.map(([k]) => t(`refunds.reason.${k}`))}
                 height={160}
                 highlight={0}
               />
               <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-                Topp-årsak: <span className="font-semibold text-slate-800">{reasonLabel[reasonBars[0][0]]} — {reasonBars[0][1]} saker</span>
+                {t("refunds.charts.topReasonLabel")}<span className="font-semibold text-slate-800">{t("refunds.charts.topReasonValue", { label: t(`refunds.reason.${reasonBars[0][0]}`), count: reasonBars[0][1] })}</span>
               </div>
             </>
           )}

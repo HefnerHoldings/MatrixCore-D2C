@@ -25,6 +25,8 @@ import {
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   Dialog,
   DialogContent,
@@ -58,11 +60,11 @@ function compositeScoreClass(score: number): string {
   return "text-emerald-700 bg-emerald-50 border-emerald-200";
 }
 
-function compositeScoreLabel(score: number): string {
-  if (score >= 85) return "Høy risiko";
-  if (score >= 60) return "Til vurdering";
-  if (score >= 30) return "Lett mistanke";
-  return "Trygg";
+function compositeScoreLabel(score: number, t: TFunction): string {
+  if (score >= 85) return t("orders.detailDialog.behavior.scoreHigh");
+  if (score >= 60) return t("orders.detailDialog.behavior.scoreMedium");
+  if (score >= 30) return t("orders.detailDialog.behavior.scoreLow");
+  return t("orders.detailDialog.behavior.scoreSafe");
 }
 
 interface LabelHistoryEntry {
@@ -90,10 +92,10 @@ function labelChipClass(label: string): string {
   return "bg-stone-100 text-stone-700 border-stone-200";
 }
 
-function labelChipText(label: string): string {
-  if (label === "confirmed_fraud") return "Svindel";
-  if (label === "confirmed_safe") return "Trygg";
-  if (label === "retire") return "Etikett fjernet";
+function labelChipText(label: string, t: TFunction): string {
+  if (label === "confirmed_fraud") return t("orders.detailDialog.behavior.chips.fraud");
+  if (label === "confirmed_safe") return t("orders.detailDialog.behavior.chips.safe");
+  if (label === "retire") return t("orders.detailDialog.behavior.chips.retire");
   return label;
 }
 
@@ -126,6 +128,7 @@ function ReasonForm({
   pending: boolean;
   valid: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="space-y-2" data-testid="form-reason">
       <div>
@@ -148,7 +151,7 @@ function ReasonForm({
           className={`text-[10px] tabular-nums ${valid ? "text-stone-400" : "text-amber-600"}`}
           data-testid="text-reason-count"
         >
-          {valid ? `${value.length}/500` : "Begrunnelse er påkrevd"}
+          {valid ? t("orders.detailDialog.reasonForm.countOk", { n: value.length }) : t("orders.detailDialog.reasonForm.required")}
         </span>
         <div className="flex items-center gap-2">
           <button
@@ -158,7 +161,7 @@ function ReasonForm({
             className="px-2.5 py-1 text-[12px] border bg-white text-stone-700 border-stone-200 hover:bg-stone-50 disabled:opacity-50"
             data-testid="button-cancel-reason"
           >
-            Avbryt
+            {t("orders.detailDialog.reasonForm.cancel")}
           </button>
           <button
             type="button"
@@ -179,6 +182,7 @@ function ReasonForm({
 export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
   // Task #327 — saksbehandlere må nå skrive en kort begrunnelse i en
   // popover før etiketten sendes. Vi holder hvilken etikett popoveren
   // gjelder og selve teksten i lokal state slik at fraud- og safe-knappene
@@ -288,18 +292,18 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       // Task #630 — refetch så varslings-pillen oppdateres umiddelbart.
       queryClient.invalidateQueries({ queryKey: shipmentQueryKey });
       const parts: string[] = [];
-      if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
-      if (data.attachmentIncluded === false) parts.push("uten PDF-vedlegg (PDF kunne ikke hentes)");
+      if (data.recipient) parts.push(t("orders.detailDialog.shipping.toast.sentTo", { email: data.recipient }));
+      if (data.attachmentIncluded === false) parts.push(t("orders.detailDialog.shipping.toast.noPdf"));
       toast({
-        title: "Fraktlapp-e-post sendt på nytt",
+        title: t("orders.detailDialog.shipping.toast.resentTitle"),
         description: parts.join(" · ") || undefined,
       });
       setResendDialogOpen(false);
     },
     onError: (err) => {
       toast({
-        title: "Kunne ikke sende på nytt",
-        description: err instanceof Error ? err.message : "Ukjent feil",
+        title: t("orders.detailDialog.shipping.toast.resendFailed"),
+        description: err instanceof Error ? err.message : t("orders.detailDialog.behavior.toast.unknownError"),
         variant: "destructive",
       });
     },
@@ -319,7 +323,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
   const submitResend = () => {
     const trimmed = resendRecipient.trim();
     if (!trimmed || !emailRegex.test(trimmed)) {
-      setResendError("Skriv inn en gyldig e-postadresse.");
+      setResendError(t("orders.detailDialog.shipping.resendDialog.invalidEmail"));
       return;
     }
     setResendError(null);
@@ -343,18 +347,18 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: shipmentQueryKey });
       const parts: string[] = [];
-      if (data.shipment.trackingNumber) parts.push(`Sporing: ${data.shipment.trackingNumber}`);
-      if (data.isStub) parts.push("Stub-modus aktiv (ingen carrier-nøkler satt).");
-      if (data.labelUrl && !data.isStub) parts.push("Fraktlapp er klar — bruk lenken i Frakt-panelet for å laste ned.");
+      if (data.shipment.trackingNumber) parts.push(t("orders.detailDialog.shipping.toast.tracking", { number: data.shipment.trackingNumber }));
+      if (data.isStub) parts.push(t("orders.detailDialog.shipping.toast.stubMode"));
+      if (data.labelUrl && !data.isStub) parts.push(t("orders.detailDialog.shipping.toast.labelReady"));
       toast({
-        title: data.created ? "Fraktlapp generert" : "Fraktlapp finnes allerede",
+        title: data.created ? t("orders.detailDialog.shipping.toast.labelCreated") : t("orders.detailDialog.shipping.toast.labelExists"),
         description: parts.join(" · ") || undefined,
       });
     },
     onError: (err) => {
       toast({
-        title: "Kunne ikke generere fraktlapp",
-        description: err instanceof Error ? err.message : "Ukjent feil",
+        title: t("orders.detailDialog.shipping.toast.labelGenerateFailed"),
+        description: err instanceof Error ? err.message : t("orders.detailDialog.behavior.toast.unknownError"),
         variant: "destructive",
       });
     },
@@ -365,13 +369,13 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       label: "confirmed_fraud" | "confirmed_safe" | "retire";
       reason?: string;
     }) => {
-      if (!behavioralProfile?.id) throw new Error("Mangler adferds-profil for denne ordren");
+      if (!behavioralProfile?.id) throw new Error(t("orders.detailDialog.behavior.toast.missingProfile"));
       // Task #327 — for fraud/safe håndhever UI-en at brukeren skrev en
       // ikke-tom begrunnelse; "retire" sender ingen reason. Vi trimmer for
       // å unngå at "   " sniker seg inn som gyldig tekst.
       const trimmed = vars.reason?.trim();
       if (vars.label !== "retire" && !trimmed) {
-        throw new Error("Begrunnelse er påkrevd");
+        throw new Error(t("orders.detailDialog.behavior.toast.reasonRequired"));
       }
       await apiRequest(`/api/admin/behavioral/profiles/${behavioralProfile.id}/label`, {
         method: "POST",
@@ -406,17 +410,17 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       toast({
         title:
           label === "confirmed_fraud"
-            ? "Markert som svindel"
+            ? t("orders.detailDialog.behavior.toast.markedFraud")
             : label === "confirmed_safe"
-              ? "Markert som trygg"
-              : "Etikett fjernet",
-        description: "Etiketten er sendt til adferds-motoren.",
+              ? t("orders.detailDialog.behavior.toast.markedSafe")
+              : t("orders.detailDialog.behavior.toast.labelCleared"),
+        description: t("orders.detailDialog.behavior.toast.labelDesc"),
       });
     },
     onError: (err) => {
       toast({
-        title: "Kunne ikke oppdatere etikett",
-        description: err instanceof Error ? err.message : "Ukjent feil",
+        title: t("orders.detailDialog.behavior.toast.labelFailed"),
+        description: err instanceof Error ? err.message : t("orders.detailDialog.behavior.toast.unknownError"),
         variant: "destructive",
       });
     },
@@ -449,14 +453,14 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2" data-testid="text-order-dialog-title">
             <ShoppingCart size={20} className="text-[#D4AF37]" />
-            Ordre #{order.wooOrderId || order.id.slice(0, 8)}
+            {t("orders.detailDialog.titleWithWoo", { id: order.wooOrderId || order.id.slice(0, 8) })}
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <div className="bg-stone-50 p-4" data-testid="panel-customer-info">
-              <h4 className="font-medium text-stone-800 mb-3 text-sm">Kundeinformasjon</h4>
+              <h4 className="font-medium text-stone-800 mb-3 text-sm">{t("orders.detailDialog.customerInfo")}</h4>
               <div className="space-y-2 text-sm">
                 <div className="flex items-center gap-2">
                   <span className="text-stone-600" data-testid="text-customer-name">
@@ -488,7 +492,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-700 hover:text-[#D4AF37]"
                       data-testid="link-customer-hub"
                     >
-                      <ExternalLink size={12} /> Se kundeprofil
+                      <ExternalLink size={12} /> {t("orders.detailDialog.viewCustomerProfile")}
                     </Link>
                   </div>
                 )}
@@ -496,35 +500,35 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
             </div>
 
             <div className="bg-stone-50 p-4" data-testid="panel-attribution-info">
-              <h4 className="font-medium text-stone-800 mb-3 text-sm">Attribusjon</h4>
+              <h4 className="font-medium text-stone-800 mb-3 text-sm">{t("orders.detailDialog.attribution")}</h4>
               <div className="space-y-1.5 text-sm">
                 {order.utmSource && (
                   <div className="flex justify-between">
-                    <span className="text-stone-500">Kilde:</span>
+                    <span className="text-stone-500">{t("orders.detailDialog.attr.source")}</span>
                     <span className="text-stone-700 font-medium" data-testid="text-utm-source">{order.utmSource}</span>
                   </div>
                 )}
                 {order.utmMedium && (
                   <div className="flex justify-between">
-                    <span className="text-stone-500">Medium:</span>
+                    <span className="text-stone-500">{t("orders.detailDialog.attr.medium")}</span>
                     <span className="text-stone-700 font-medium" data-testid="text-utm-medium">{order.utmMedium}</span>
                   </div>
                 )}
                 {order.utmCampaign && (
                   <div className="flex justify-between">
-                    <span className="text-stone-500">Kampanje:</span>
+                    <span className="text-stone-500">{t("orders.detailDialog.attr.campaign")}</span>
                     <span className="text-stone-700 font-medium" data-testid="text-utm-campaign">{order.utmCampaign}</span>
                   </div>
                 )}
                 {order.utmContent && (
                   <div className="flex justify-between">
-                    <span className="text-stone-500">Innhold:</span>
+                    <span className="text-stone-500">{t("orders.detailDialog.attr.content")}</span>
                     <span className="text-stone-700 font-medium" data-testid="text-utm-content">{order.utmContent}</span>
                   </div>
                 )}
                 {order.landingPage && (
                   <div className="flex justify-between">
-                    <span className="text-stone-500">Landingsside:</span>
+                    <span className="text-stone-500">{t("orders.detailDialog.attr.landingPage")}</span>
                     <span className="text-stone-700 font-medium truncate max-w-[150px]" title={order.landingPage} data-testid="text-landing-page">
                       {shortenUrl(order.landingPage)}
                     </span>
@@ -532,18 +536,18 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                 )}
                 {order.gclid && (
                   <div className="flex justify-between">
-                    <span className="text-stone-500">GCLID:</span>
+                    <span className="text-stone-500">{t("orders.detailDialog.attr.gclid")}</span>
                     <span className="text-stone-700 font-medium truncate max-w-[120px]" data-testid="text-gclid">{order.gclid}</span>
                   </div>
                 )}
                 {order.fbclid && (
                   <div className="flex justify-between">
-                    <span className="text-stone-500">FBCLID:</span>
+                    <span className="text-stone-500">{t("orders.detailDialog.attr.fbclid")}</span>
                     <span className="text-stone-700 font-medium truncate max-w-[120px]" data-testid="text-fbclid">{order.fbclid}</span>
                   </div>
                 )}
                 {!order.utmSource && !order.utmMedium && !order.utmCampaign && !order.gclid && !order.fbclid && (
-                  <p className="text-stone-500 italic">Ingen attribusjonsdata</p>
+                  <p className="text-stone-500 italic">{t("orders.detailDialog.attr.none")}</p>
                 )}
               </div>
             </div>
@@ -555,7 +559,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
             <div className="bg-stone-50 p-4" data-testid="panel-behavioral-fraud">
               <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">
                 <ShieldAlert size={16} className="text-[#D4AF37]" />
-                Adferds-analyse
+                {t("orders.detailDialog.behavior.title")}
               </h4>
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 {order.compositeFraudScore !== null && order.compositeFraudScore !== undefined && (
@@ -570,14 +574,14 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       <button
                         type="button"
                         className={`inline-flex items-center gap-2 px-3 py-1.5 border text-[12px] font-medium cursor-help hover:brightness-95 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 ${compositeScoreClass(order.compositeFraudScore)}`}
-                        title="Klikk for å se hvilke signaler som dro scoren opp"
+                        title={t("orders.detailDialog.behavior.whyTooltip")}
                         data-testid="text-composite-fraud-score"
                       >
                         <span className="tabular-nums">{order.compositeFraudScore}</span>
                         <span className="text-[11px] uppercase tracking-wider opacity-80">
-                          {compositeScoreLabel(order.compositeFraudScore)}
+                          {compositeScoreLabel(order.compositeFraudScore, t)}
                         </span>
-                        <span className="text-[10px] opacity-70">Hvorfor?</span>
+                        <span className="text-[10px] opacity-70">{t("orders.detailDialog.behavior.whyShort")}</span>
                       </button>
                     </BehaviorScoreWhyPopover>
                   ) : (
@@ -587,7 +591,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     >
                       <span className="tabular-nums">{order.compositeFraudScore}</span>
                       <span className="text-[11px] uppercase tracking-wider opacity-80">
-                        {compositeScoreLabel(order.compositeFraudScore)}
+                        {compositeScoreLabel(order.compositeFraudScore, t)}
                       </span>
                     </div>
                   )
@@ -597,7 +601,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-medium bg-rose-50 text-rose-700 border-rose-200"
                     data-testid="chip-manual-label"
                   >
-                    <ShieldAlert size={12} /> Bekreftet svindel
+                    <ShieldAlert size={12} /> {t("orders.detailDialog.behavior.confirmedFraud")}
                   </span>
                 )}
                 {behavioralProfile?.manual_label === "confirmed_safe" && (
@@ -605,7 +609,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-200"
                     data-testid="chip-manual-label"
                   >
-                    <ShieldCheck size={12} /> Bekreftet trygg
+                    <ShieldCheck size={12} /> {t("orders.detailDialog.behavior.confirmedSafe")}
                   </span>
                 )}
                 {order.visitorId && (
@@ -614,7 +618,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-700 hover:text-[#D4AF37]"
                     data-testid="link-behavioral-profile"
                   >
-                    <Fingerprint size={12} /> Åpne adferds-profil
+                    <Fingerprint size={12} /> {t("orders.detailDialog.behavior.openProfile")}
                   </Link>
                 )}
               </div>
@@ -644,15 +648,15 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-rose-600 text-white border-rose-600 hover:bg-rose-700 disabled:opacity-50"
                         data-testid="button-mark-fraud"
                       >
-                        <ShieldAlert size={12} /> Marker som svindel
+                        <ShieldAlert size={12} /> {t("orders.detailDialog.behavior.markFraud")}
                       </button>
                     </PopoverTrigger>
                     <PopoverContent align="start" className="w-80 p-3" data-testid="popover-reason-fraud">
                       <ReasonForm
-                        title="Marker som svindel"
-                        description="Skriv kort hvorfor — hjelper trening og senere review."
-                        placeholder="F.eks. samme IP som tidligere kjent svindler"
-                        confirmLabel="Bekreft svindel"
+                        title={t("orders.detailDialog.behavior.popoverFraud.title")}
+                        description={t("orders.detailDialog.behavior.popoverFraud.desc")}
+                        placeholder={t("orders.detailDialog.behavior.popoverFraud.placeholder")}
+                        confirmLabel={t("orders.detailDialog.behavior.popoverFraud.confirm")}
                         confirmClass="bg-rose-600 hover:bg-rose-700 text-white border-rose-600"
                         value={reasonText}
                         onChange={setReasonText}
@@ -683,15 +687,15 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
                         data-testid="button-mark-safe"
                       >
-                        <ShieldCheck size={12} /> Marker som trygg
+                        <ShieldCheck size={12} /> {t("orders.detailDialog.behavior.markSafe")}
                       </button>
                     </PopoverTrigger>
                     <PopoverContent align="start" className="w-80 p-3" data-testid="popover-reason-safe">
                       <ReasonForm
-                        title="Marker som trygg"
-                        description="Skriv kort hvorfor — f.eks. bekreftet med kunde."
-                        placeholder="F.eks. kunde bekreftet via telefon"
-                        confirmLabel="Bekreft trygg"
+                        title={t("orders.detailDialog.behavior.popoverSafe.title")}
+                        description={t("orders.detailDialog.behavior.popoverSafe.desc")}
+                        placeholder={t("orders.detailDialog.behavior.popoverSafe.placeholder")}
+                        confirmLabel={t("orders.detailDialog.behavior.popoverSafe.confirm")}
                         confirmClass="bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
                         value={reasonText}
                         onChange={setReasonText}
@@ -711,12 +715,12 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-white text-stone-700 border-stone-200 hover:bg-stone-50 disabled:opacity-50"
                       data-testid="button-clear-label"
                     >
-                      Fjern etikett
+                      {t("orders.detailDialog.behavior.clearLabel")}
                     </button>
                   )}
                   {labelMutation.isPending && (
                     <span className="inline-flex items-center gap-1.5 text-[11px] text-stone-500" data-testid="text-label-saving">
-                      <Loader2 size={12} className="animate-spin" /> Lagrer…
+                      <Loader2 size={12} className="animate-spin" /> {t("orders.detailDialog.behavior.saving")}
                     </span>
                   )}
                 </div>
@@ -729,10 +733,10 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   className="mt-2 text-[11px] text-stone-500"
                   data-testid="text-label-meta"
                 >
-                  Sist markert
+                  {t("orders.detailDialog.behavior.lastMarked")}
                   {behavioralProfile.labeled_by ? (
                     <>
-                      {" av "}
+                      {t("orders.detailDialog.behavior.by")}
                       <span className="font-medium text-stone-700" data-testid="text-label-meta-by">
                         {behavioralProfile.labeled_by}
                       </span>
@@ -740,7 +744,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   ) : null}
                   {behavioralProfile.labeled_at ? (
                     <>
-                      {" — "}
+                      {t("orders.detailDialog.behavior.atSep")}
                       <span data-testid="text-label-meta-at">{formatDateTime(behavioralProfile.labeled_at)}</span>
                     </>
                   ) : null}
@@ -774,7 +778,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   >
                     {historyOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                     <History size={12} />
-                    {historyOpen ? "Skjul historikk" : "Vis historikk"}
+                    {historyOpen ? t("orders.detailDialog.behavior.labelHistoryHide") : t("orders.detailDialog.behavior.labelHistoryShow")}
                     <span className="text-stone-400">({behavioralProfile.labelHistory.length})</span>
                   </button>
                   {historyOpen && (
@@ -791,7 +795,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                           >
                             {entry.label === "confirmed_fraud" && <ShieldAlert size={10} />}
                             {entry.label === "confirmed_safe" && <ShieldCheck size={10} />}
-                            {labelChipText(entry.label)}
+                            {labelChipText(entry.label, t)}
                           </span>
                           {entry.labeled_at && (
                             <span className="text-stone-500" data-testid={`text-label-history-at-${entry.id}`}>
@@ -800,7 +804,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                           )}
                           {entry.labeled_by && (
                             <span data-testid={`text-label-history-by-${entry.id}`}>
-                              av <span className="font-medium text-stone-700">{entry.labeled_by}</span>
+                              {t("orders.detailDialog.behavior.labelHistoryBy")} <span className="font-medium text-stone-700">{entry.labeled_by}</span>
                             </span>
                           )}
                           {entry.reason && (
@@ -821,7 +825,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
               {order.signatureMatchIds && order.signatureMatchIds.length > 0 && (
                 <div className="mt-3">
                   <div className="text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">
-                    Signatur-treff ({order.signatureMatchIds.length})
+                    {t("orders.detailDialog.behavior.signatureMatches", { count: order.signatureMatchIds.length })}
                   </div>
                   <div className="flex flex-wrap gap-1.5" data-testid="list-signature-matches">
                     {order.signatureMatchIds.map((sigId) => (
@@ -841,14 +845,14 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                 order.compositeFraudScore !== null &&
                 order.compositeFraudScore !== undefined && (
                   <div className="mt-2 text-[12px] text-stone-500" data-testid="text-no-signature-matches">
-                    Ingen signaturer slo til på denne ordren.
+                    {t("orders.detailDialog.behavior.noSignatures")}
                   </div>
                 )}
               {(order.compositeFraudScore === null || order.compositeFraudScore === undefined) &&
                 (!order.signatureMatchIds || order.signatureMatchIds.length === 0) &&
                 order.visitorId && (
                   <div className="mt-2 text-[12px] text-stone-500" data-testid="text-no-behavior-score">
-                    Ingen adferds-score er beregnet for denne ordren ennå.
+                    {t("orders.detailDialog.behavior.noScore")}
                   </div>
                 )}
             </div>
@@ -859,12 +863,12 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
           <div className="bg-stone-50 p-4" data-testid="panel-shipping">
             <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">
               <Truck size={16} className="text-[#D4AF37]" />
-              Frakt
+              {t("orders.detailDialog.shipping.title")}
             </h4>
             {shipmentInfo?.shipment && shipmentInfo.shipment.trackingNumber ? (
               <div className="space-y-2 text-sm" data-testid="panel-shipping-existing">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-stone-500 text-xs uppercase tracking-wider">{shipmentInfo.shipment.carrier ?? "ukjent"}</span>
+                  <span className="text-stone-500 text-xs uppercase tracking-wider">{shipmentInfo.shipment.carrier ?? t("orders.detailDialog.shipping.unknown")}</span>
                   <span className="font-mono text-stone-800" data-testid="text-tracking-number">{shipmentInfo.shipment.trackingNumber}</span>
                   <span className="text-[11px] px-1.5 py-0.5 bg-stone-100 border border-stone-200 text-stone-600">{shipmentInfo.shipment.status}</span>
                   {/* Task #630 — varslingsstatus for fraktlapp-e-posten. */}
@@ -882,7 +886,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       className="inline-flex items-center gap-1.5 text-[12px] text-[#D4AF37] hover:underline"
                       data-testid="link-tracking"
                     >
-                      <ExternalLink size={12} /> Spor sending
+                      <ExternalLink size={12} /> {t("orders.detailDialog.shipping.trackOrder")}
                     </a>
                   )}
                   {shipmentInfo.shipment.labelUrl && (
@@ -893,7 +897,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       className="inline-flex items-center gap-1.5 text-[12px] text-[#D4AF37] hover:underline"
                       data-testid="link-shipping-label"
                     >
-                      <Download size={12} /> Last ned fraktlapp (PDF)
+                      <Download size={12} /> {t("orders.detailDialog.shipping.downloadLabel")}
                     </a>
                   )}
                   {/* Task #628 — «Send på nytt» når kunden har mistet e-posten. */}
@@ -909,12 +913,12 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     ) : (
                       <Send size={12} />
                     )}
-                    Send på nytt
+                    {t("orders.detailDialog.shipping.resend")}
                   </button>
                 </div>
                 {shipmentInfo.shipment.weightGrams !== null && (
                   <div className="text-[11px] text-stone-500" data-testid="text-shipment-weight">
-                    Vekt: {shipmentInfo.shipment.weightGrams} g
+                    {t("orders.detailDialog.shipping.weight", { grams: shipmentInfo.shipment.weightGrams })}
                     {shipmentInfo.shipment.serviceCode ? ` · ${shipmentInfo.shipment.serviceCode}` : ""}
                   </div>
                 )}
@@ -934,9 +938,12 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       return (
                         <>
                           <div className="text-[11px] text-stone-600" data-testid="text-resend-summary">
-                            Sendt på nytt {list.length} gang{list.length === 1 ? "" : "er"} — sist av{" "}
-                            <span className="font-medium text-stone-800">{last.adminLabel || "ukjent"}</span> {lastAtStr}
-                            {last.recipient ? ` til ${last.recipient}` : ""}
+                            {t("orders.detailDialog.shipping.resendHistory.summary", {
+                              count: list.length,
+                              admin: last.adminLabel || t("orders.detailDialog.shipping.unknown"),
+                              at: lastAtStr,
+                              recipient: last.recipient ? t("orders.detailDialog.shipping.resendHistory.to", { email: last.recipient }) : "",
+                            })}
                           </div>
                           {list.length > 1 && (
                             <ul className="mt-1 space-y-0.5">
@@ -951,7 +958,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                                     className="text-[11px] text-stone-500"
                                     data-testid={`text-resend-entry-${r.id}`}
                                   >
-                                    {at} · {r.adminLabel || "ukjent"}
+                                    {at} · {r.adminLabel || t("orders.detailDialog.shipping.unknown")}
                                     {r.recipient ? ` → ${r.recipient}` : ""}
                                     {r.dispatchStatus && r.dispatchStatus !== "sent" ? ` (${r.dispatchStatus})` : ""}
                                   </li>
@@ -966,7 +973,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                 )}
                 {/* Task #615 — visuell sporings-tidslinje. */}
                 <div className="mt-3 pt-3 border-t border-stone-200">
-                  <h5 className="text-xs font-medium text-stone-700 mb-2 uppercase tracking-wider">Sporings­logg</h5>
+                  <h5 className="text-xs font-medium text-stone-700 mb-2 uppercase tracking-wider">{t("orders.detailDialog.shipping.trackingLog")}</h5>
                   <TrackingTimeline
                     events={shipmentInfo.events ?? []}
                     testIdPrefix="shipment-tracking-timeline"
@@ -975,7 +982,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
               </div>
             ) : (
               <div className="space-y-2" data-testid="panel-shipping-empty">
-                <p className="text-stone-500 text-sm">Ingen fraktlapp er bestilt for denne ordren ennå.</p>
+                <p className="text-stone-500 text-sm">{t("orders.detailDialog.shipping.noLabelYet")}</p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -989,7 +996,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     ) : (
                       <Download size={12} />
                     )}
-                    Generer fraktlapp (PostNord)
+                    {t("orders.detailDialog.shipping.generatePostnord")}
                   </button>
                   <button
                     type="button"
@@ -1003,12 +1010,15 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     ) : (
                       <Truck size={12} />
                     )}
-                    Bring
+                    {t("orders.detailDialog.shipping.carrierBring")}
                   </button>
                 </div>
                 {shipmentInfo?.carriers && (
                   <div className="text-[10px] text-stone-400" data-testid="text-carrier-status">
-                    PostNord: {shipmentInfo.carriers.postnord?.configured ? "konfigurert" : "stub-modus"} · Bring: {shipmentInfo.carriers.bring?.configured ? "konfigurert" : "stub-modus"}
+                    {t("orders.detailDialog.shipping.carrierStatusFmt", {
+                      postnord: shipmentInfo.carriers.postnord?.configured ? t("orders.detailDialog.shipping.configured") : t("orders.detailDialog.shipping.stub"),
+                      bring: shipmentInfo.carriers.bring?.configured ? t("orders.detailDialog.shipping.configured") : t("orders.detailDialog.shipping.stub"),
+                    })}
                   </div>
                 )}
               </div>
@@ -1018,7 +1028,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
           <div className="bg-stone-50 p-4" data-testid="panel-customer-journey">
             <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">
               <Navigation size={16} className="text-[#D4AF37]" />
-              Kundereise
+              {t("orders.detailDialog.journey.title")}
             </h4>
 
             {journeyLoading ? (
@@ -1040,7 +1050,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       </span>
                     )}
                     <span className="flex items-center gap-1" data-testid="text-session-first-seen">
-                      <Clock size={12} /> Først sett: {formatDateTime(journey.session.firstSeen)}
+                      <Clock size={12} /> {t("orders.detailDialog.journey.firstSeen", { time: formatDateTime(journey.session.firstSeen) })}
                     </span>
                   </div>
                 )}
@@ -1048,7 +1058,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                 {journey.timeToConvert !== null && (
                   <div className="bg-stone-50 border border-stone-200 p-3 text-sm text-stone-800 flex items-center gap-2" data-testid="panel-time-to-convert">
                     <Clock size={16} className="text-[#D4AF37]" />
-                    Tid til konvertering: <strong>{formatDuration(journey.timeToConvert)}</strong>
+                    {t("orders.detailDialog.journey.timeToConvert")} <strong>{formatDuration(journey.timeToConvert)}</strong>
                   </div>
                 )}
 
@@ -1088,11 +1098,11 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     ))}
                   </div>
                 ) : (
-                  <p className="text-stone-500 text-sm italic">Ingen kundereisedata tilgjengelig</p>
+                  <p className="text-stone-500 text-sm italic">{t("orders.detailDialog.journey.noJourneyData")}</p>
                 )}
               </div>
             ) : (
-              <p className="text-stone-500 text-sm italic">Kunne ikke hente kundereise</p>
+              <p className="text-stone-500 text-sm italic">{t("orders.detailDialog.journey.loadFailed")}</p>
             )}
           </div>
         </div>
@@ -1100,14 +1110,14 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       <Dialog open={resendDialogOpen} onOpenChange={(o) => { if (!resendLabelMutation.isPending) setResendDialogOpen(o); }}>
         <DialogContent className="max-w-md" data-testid="dialog-resend-shipping-label">
           <DialogHeader>
-            <DialogTitle>Send fraktlapp på nytt</DialogTitle>
+            <DialogTitle>{t("orders.detailDialog.shipping.resendDialog.title")}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <p className="text-sm text-stone-600">
-              Bekreft mottaker. Endrer du adressen sendes fraktlappen til den nye adressen i stedet, men kundens lagrede e-post oppdateres ikke.
+              {t("orders.detailDialog.shipping.resendDialog.intro")}
             </p>
             <label className="block text-xs font-medium text-stone-700">
-              Mottaker-e-post
+              {t("orders.detailDialog.shipping.resendDialog.recipientLabel")}
               <input
                 type="email"
                 value={resendRecipient}
@@ -1122,7 +1132,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
               <p className="text-xs text-red-600" data-testid="text-resend-error">{resendError}</p>
             )}
             <div className="text-[11px] text-stone-500">
-              Audit-loggføres. Standard er ordrens e-post ({order.email || "ingen"}).
+              {t("orders.detailDialog.shipping.resendDialog.footnote", { email: order.email || t("orders.detailDialog.shipping.resendDialog.footnoteNoEmail") })}
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -1133,7 +1143,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
               className="px-3 py-1.5 text-sm border border-stone-300 text-stone-700 hover:bg-stone-100 disabled:opacity-50"
               data-testid="button-resend-cancel"
             >
-              Avbryt
+              {t("orders.detailDialog.shipping.resendDialog.cancel")}
             </button>
             <button
               type="button"
@@ -1143,7 +1153,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
               data-testid="button-resend-confirm"
             >
               {resendLabelMutation.isPending && <Loader2 size={12} className="animate-spin" />}
-              Send på nytt
+              {t("orders.detailDialog.shipping.resendDialog.send")}
             </button>
           </div>
         </DialogContent>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "./_shell";
 import { loadRefundComment, saveRefundComment, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
@@ -73,6 +74,16 @@ function FadedParent() {
 }
 
 const arsaker = ["Velg årsak", "Defekt produkt", "Feilbestilling", "Ombestemt", "Allergi", "Feil farge", "Feil størrelse", "Annet"];
+const ARSAK_I18N_KEYS: Record<string, string> = {
+  "Velg årsak":      "refunds.wizard.reasons.choose",
+  "Defekt produkt":  "refunds.wizard.reasons.defective",
+  "Feilbestilling":  "refunds.wizard.reasons.wrongOrder",
+  "Ombestemt":       "refunds.wizard.reasons.changedMind",
+  "Allergi":         "refunds.wizard.reasons.allergy",
+  "Feil farge":      "refunds.wizard.reasons.wrongColor",
+  "Feil størrelse":  "refunds.wizard.reasons.wrongSize",
+  "Annet":           "refunds.wizard.reasons.other",
+};
 
 type Linje = { id: string; navn: string; maxAnt: number; antall: string; belop: string; valgt: boolean };
 type MetodeId = "vipps" | "kort" | "kreditt";
@@ -229,24 +240,26 @@ function fallbackDetalj(r: RefusjonRecord): RefusjonDetalj {
   };
 }
 
-const metodeMeta: Record<MetodeId, { navn: string; sub: string }> = {
-  vipps:   { navn: "Vipps tilbakebetaling",       sub: "Automatisk — 1–2 virkedager" },
-  kort:    { navn: "Tilbakebetaling til kort",    sub: "Manuell behandling"           },
-  kreditt: { navn: "Kreditnota",                  sub: "Brukes på neste ordre"        },
-};
+const METODE_IDS: MetodeId[] = ["vipps", "kort", "kreditt"];
 
 type KommentarHistorikk = { id: string; tekst: string; av: string; tid: string; endret?: string; ts?: number };
 
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const r = record ?? standardRecord;
+  const metodeMeta: Record<MetodeId, { navn: string; sub: string }> = {
+    vipps:   { navn: t("refunds.wizard.methodMeta.vipps.name"),   sub: t("refunds.wizard.methodMeta.vipps.sub") },
+    kort:    { navn: t("refunds.wizard.methodMeta.kort.name"),    sub: t("refunds.wizard.methodMeta.kort.sub") },
+    kreditt: { navn: t("refunds.wizard.methodMeta.kreditt.name"), sub: t("refunds.wizard.methodMeta.kreditt.sub") },
+  };
   // Initial-data hentes fra prop-en som åpner wizarden (RefusjonRecord) og
   // suppleres av en lokal seed-tabell for legacy demo-IDer. Selve refusjonen
   // utføres mot ekte PSP via POST /api/admin/orders/:id/refund (se
   // refundMutation under).
   const detalj: RefusjonDetalj =
     detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
-  const stegTekst = `Steg ${detalj.steg} av 3`;
+  const stegTekst = t("refunds.wizard.stepLabel", { step: detalj.steg });
   const erEkteOrdre = r.id !== "Ny" && !r.id.startsWith("RET-");
 
   // Persistert per refusjon-id på serveren: aktivt utkast + lagret historikk.
@@ -330,23 +343,23 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   useEffect(() => {
     if (!klarLastet) return;
     let avbrutt = false;
-    const t = setTimeout(async () => {
+    const timer = setTimeout(async () => {
       const ok = await saveRefundComment(r.id, { utkast: kommentar, historikk });
       if (avbrutt) return;
       if (!ok) {
-        setLagringsFeil("Kunne ikke lagre utkast på server — endringer beholdes kun i minnet.");
+        setLagringsFeil(t("refunds.wizard.commentSaveError"));
       }
     }, 500);
     return () => {
       avbrutt = true;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [r.id, kommentar, historikk, klarLastet]);
 
   const persisterHistorikk = async (oppdatert: KommentarHistorikk[]): Promise<boolean> => {
     const ok = await saveRefundComment(r.id, { utkast: kommentar, historikk: oppdatert });
     if (!ok) {
-      setLagringsFeil("Kunne ikke lagre kommentar på server — prøv igjen.");
+      setLagringsFeil(t("refunds.wizard.commentPersistError"));
       return false;
     }
     setLagringsFeil(null);
@@ -362,7 +375,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   const apiArsakFeil: string | null = null;
   const apiGenerellFeil =
     refundMutation.isError && refundError
-      ? refundError.message || refundError.code || "Refusjonen kunne ikke fullføres."
+      ? refundError.message || refundError.code || t("refunds.wizard.fallbackError")
       : null;
 
   const sendTilApi = async () => {
@@ -374,7 +387,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     if (reason) body.reason = reason;
     try {
       await refundMutation.mutateAsync(body);
-      setBekreftet(`Refusjon bekreftet ${nowHM()}.`);
+      setBekreftet(t("refunds.wizard.confirmedAt", { time: nowHM() }));
     } catch {
       // Feilen vises via apiGenerellFeil — refundMutation.error inneholder
       // PSP-koden og meldingen returnert fra serveren.
@@ -433,25 +446,25 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900" data-testid="text-refusjon-tittel">
-                Refunder <span className="font-mono">{r.id}</span> — {stegTekst}
+                {t("refunds.wizard.title")} <span className="font-mono">{r.id}</span> — {stegTekst}
               </div>
               <div className="text-[12px] text-slate-500 mt-0.5">
                 <span className="font-mono">{r.ordre}</span> — {r.kunde} — totalsum {r.belop}
               </div>
             </div>
-            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">{t("refunds.wizard.close")}</button>
           </div>
 
           <div className="px-6 py-5 space-y-5">
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Velg linjer å refundere</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("refunds.wizard.lines")}</div>
               <ul className={`border rounded-md divide-y divide-slate-100 ${apiLinjerFeil ? "border-rose-300" : "border-slate-200"}`}>
                 {detalj.linjer.map((l) => (
                   <li key={l.id} className="flex items-center gap-3 px-3 py-2.5" data-testid={`row-linje-${l.id}`}>
                     <input type="checkbox" defaultChecked={l.valgt} className="w-4 h-4 rounded border-slate-300" data-testid={`checkbox-${l.id}`} />
                     <div className="flex-1">
                       <div className="text-sm text-slate-800">{l.navn}</div>
-                      <div className="text-[11px] text-slate-500">Maks {l.maxAnt} stk</div>
+                      <div className="text-[11px] text-slate-500">{t("refunds.wizard.maxQty", { count: l.maxAnt })}</div>
                     </div>
                     <input type="text" defaultValue={l.antall} className="w-12 text-center text-sm border border-slate-200 rounded px-1 py-0.5 tabular-nums" data-testid={`input-antall-${l.id}`} />
                     <div className="w-20 text-right text-sm font-semibold tabular-nums">{l.belop}</div>
@@ -462,15 +475,15 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                 <div className="mt-1 text-[12px] text-rose-700" data-testid="text-linjer-feil">{apiLinjerFeil}</div>
               )}
               <div className="flex items-center justify-between mt-3 px-3 py-2 rounded-md bg-slate-50 border border-slate-200">
-                <span className="text-sm text-slate-700">Beregnet refusjon</span>
+                <span className="text-sm text-slate-700">{t("refunds.wizard.calculatedRefund")}</span>
                 <span className="text-base font-semibold text-slate-900 tabular-nums" data-testid="text-refusjon-sum">{detalj.refusjonSum}</span>
               </div>
             </section>
 
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Refusjons-årsak</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("refunds.wizard.reasonLabel")}</div>
               <select key={r.id} defaultValue={detalj.arsakValgt} className={`w-full text-sm border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 ${apiArsakFeil ? "border-rose-300 bg-rose-50/40" : "border-slate-200"}`} data-testid="select-arsak">
-                {arsaker.map((a) => <option key={a}>{a}</option>)}
+                {arsaker.map((a) => <option key={a} value={a}>{t(ARSAK_I18N_KEYS[a] ?? a)}</option>)}
               </select>
               {apiArsakFeil && (
                 <div className="mt-1 text-[12px] text-rose-700" data-testid="text-arsak-feil">{apiArsakFeil}</div>
@@ -478,7 +491,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
             </section>
 
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Refusjons-metode</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("refunds.wizard.method")}</div>
               <div className="space-y-2">
                 {(Object.keys(metodeMeta) as MetodeId[]).map((id) => {
                   const m = metodeMeta[id];
@@ -500,10 +513,10 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
 
             <section>
               <div className="flex items-center justify-between mb-2">
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase">Kommentar (synlig for kunde)</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("refunds.wizard.commentLabel")}</div>
                 {sistLagret && (
                   <div className="text-[11px] text-emerald-700 flex items-center gap-1" data-testid="text-kommentar-lagret">
-                    <span>✓</span> Lagret {sistLagret}
+                    <span>✓</span> {t("refunds.wizard.savedAt", { time: sistLagret })}
                   </div>
                 )}
               </div>
@@ -511,7 +524,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                 rows={2}
                 value={kommentar}
                 onChange={(e) => setKommentar(e.target.value)}
-                placeholder="Eksempel: Vi beklager at produktet kom skadet — full refusjon utbetales i dag."
+                placeholder={t("refunds.wizard.commentPlaceholder")}
                 className={`w-full text-sm border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none ${apiKommentarFeil ? "border-rose-300 bg-rose-50/40" : "border-slate-200"}`}
                 data-testid="textarea-kommentar"
               />
@@ -528,13 +541,13 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                   className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
                   data-testid="btn-lagre-kommentar"
                 >
-                  Lagre kommentar i historikk
+                  {t("refunds.wizard.saveComment")}
                 </button>
               </div>
 
               {historikk.length > 0 && (
                 <div className="mt-3">
-                  <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kommentar-historikk</div>
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("refunds.wizard.history")}</div>
                   <div className="space-y-2">
                     {historikk.map((h, i) => {
                       const erRediger = redigerer === h.id;
@@ -558,7 +571,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                   className="text-[12px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
                                   data-testid={`btn-avbryt-rediger-kommentar-${i}`}
                                 >
-                                  Avbryt
+                                  {t("refunds.wizard.cancel")}
                                 </button>
                                 <button
                                   type="button"
@@ -567,7 +580,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                   className="text-[12px] bg-slate-900 text-white rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
                                   data-testid={`btn-lagre-rediger-kommentar-${i}`}
                                 >
-                                  Lagre endring
+                                  {t("refunds.wizard.saveEdit")}
                                 </button>
                               </div>
                             </>
@@ -579,7 +592,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                   {h.av} — {h.tid}
                                   {h.endret && (
                                     <span className="ml-1 text-slate-400" data-testid={`text-kommentar-redigert-${i}`}>
-                                      · Redigert {h.endret}
+                                      {t("refunds.wizard.editedAt", { time: h.endret })}
                                     </span>
                                   )}
                                 </div>
@@ -591,7 +604,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                       className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline"
                                       data-testid={`btn-rediger-kommentar-${i}`}
                                     >
-                                      Rediger
+                                      {t("refunds.wizard.edit")}
                                     </button>
                                     <span className="text-slate-300">·</span>
                                     <button
@@ -600,7 +613,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                       className="text-[11px] text-rose-600 hover:text-rose-800 hover:underline"
                                       data-testid={`btn-slett-kommentar-${i}`}
                                     >
-                                      Slett
+                                      {t("refunds.wizard.delete")}
                                     </button>
                                   </div>
                                 )}
@@ -610,7 +623,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                               </div>
                               {erBekreft && (
                                 <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={`bekreft-slett-kommentar-${i}`}>
-                                  <span>Slett denne kommentaren permanent?</span>
+                                  <span>{t("refunds.wizard.confirmDeletePrompt")}</span>
                                   <div className="flex items-center gap-2">
                                     <button
                                       type="button"
@@ -618,7 +631,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                       className="text-[12px] border border-rose-200 rounded px-2 py-1 hover:bg-rose-100"
                                       data-testid={`btn-avbryt-slett-kommentar-${i}`}
                                     >
-                                      Avbryt
+                                      {t("refunds.wizard.cancel")}
                                     </button>
                                     <button
                                       type="button"
@@ -626,7 +639,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                       className="text-[12px] bg-rose-600 text-white rounded px-2 py-1 hover:bg-rose-700"
                                       data-testid={`btn-bekreft-slett-kommentar-${i}`}
                                     >
-                                      Slett
+                                      {t("refunds.wizard.confirmDelete")}
                                     </button>
                                   </div>
                                 </div>
@@ -665,16 +678,16 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
               <span className="text-[11px] text-slate-500 ml-2">{stegTekst}</span>
             </div>
             <div className="flex gap-2">
-              <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-tilbake">Tilbake</button>
+              <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-tilbake">{t("refunds.wizard.back")}</button>
               <button
                 type="button"
                 onClick={detalj.steg === 3 ? sendTilApi : undefined}
                 disabled={refundMutation.isPending || (detalj.steg === 3 && !erEkteOrdre)}
                 className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
                 data-testid="btn-neste"
-                title={detalj.steg === 3 && !erEkteOrdre ? "Manuell refusjon krever en eksisterende ordre" : undefined}
+                title={detalj.steg === 3 && !erEkteOrdre ? t("refunds.wizard.manualRequiresOrder") : undefined}
               >
-                {refundMutation.isPending ? "Sender…" : detalj.steg === 3 ? "Bekreft refusjon" : "Neste →"}
+                {refundMutation.isPending ? t("refunds.wizard.sending") : detalj.steg === 3 ? t("refunds.wizard.confirmRefund") : t("refunds.wizard.next")}
               </button>
             </div>
           </div>
