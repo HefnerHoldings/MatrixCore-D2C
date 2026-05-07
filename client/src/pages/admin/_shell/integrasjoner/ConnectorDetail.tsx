@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "./ui";
 import {
   api,
   type AvailableConnector,
   type InboxItem,
+  type InboxPage,
   type InboxStatusFilter,
   type InstalledConnector,
   type MappingHealthRow,
@@ -25,11 +26,16 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
   // databasen.
   const [expandedInboxId, setExpandedInboxId] = useState<string | null>(null);
   const [inboxCopyState, setInboxCopyState] = useState<Record<string, "copied" | "error">>({});
-  // Task #969 — filtre på status og event-type i per-connector inbox-listen.
-  // Vi filtrerer klient-side på de siste 100 radene siden API-et allerede
-  // returnerer dem, og slipper ekstra rundtur til serveren.
+  // Task #969 / #1630 — filtre på status og event-type i per-connector inbox-listen.
+  // Filtrene sendes som query-parametre til serveren slik at vi finner
+  // historiske rader, ikke bare de 100 nyeste. "Last flere" blar bakover
+  // i tid via createdAt-cursor.
   const [inboxStatusFilter, setInboxStatusFilter] = useState<InboxStatusFilter>("all");
   const [inboxEventTypeFilter, setInboxEventTypeFilter] = useState<string>("");
+  // Debounce event-type-filteret slik at vi ikke trigger en ny kall pr.
+  // tastetrykk. Vi venter 300ms på inaktivitet før vi sender det til
+  // serveren — statusfilteret går rett gjennom siden det er en select.
+  const debouncedEventType = useDebouncedValue(inboxEventTypeFilter.trim(), 300);
 
   async function copyInboxPayload(item: InboxItem) {
     const text = formatJson(item.rawPayload);
@@ -73,10 +79,27 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
     // Drift-tall — refresh hvert 30s slik at admin ser nye webhooks "live".
     refetchInterval: 30_000,
   });
-  const inboxQ = useQuery<{ inbox: InboxItem[] }>({
-    queryKey: [`/api/admin/connectors/${connector.id}/inbox`],
-    queryFn: () => api(`/api/admin/connectors/${connector.id}/inbox`),
+  const inboxPageSize = 100;
+  const inboxQ = useInfiniteQuery<InboxPage>({
+    queryKey: [
+      `/api/admin/connectors/${connector.id}/inbox`,
+      { status: inboxStatusFilter, eventType: debouncedEventType },
+    ],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      params.set("limit", String(inboxPageSize));
+      if (inboxStatusFilter !== "all") params.set("status", inboxStatusFilter);
+      if (debouncedEventType) params.set("eventType", debouncedEventType);
+      if (pageParam) params.set("before", pageParam as string);
+      return api<InboxPage>(`/api/admin/connectors/${connector.id}/inbox?${params.toString()}`);
+    },
+    getNextPageParam: (last) => last.nextCursor,
   });
+  const inboxRows = useMemo<InboxItem[]>(
+    () => inboxQ.data?.pages.flatMap((p) => p.inbox) ?? [],
+    [inboxQ.data],
+  );
 
   const saveConfigM = useMutation({
     mutationFn: () => api(`/api/admin/connectors/${connector.id}`, {
@@ -188,14 +211,14 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
             mappings={mappingsQ.data?.mappings ?? []}
             health={mappingHealthQ.data?.health ?? []}
             totalInbox={mappingHealthQ.data?.totalInbox ?? 0}
-            inbox={inboxQ.data?.inbox ?? []}
+            inbox={inboxRows}
           />
         ) : null}
 
         {/* Inbox */}
         {schema.supportsWebhooks ? (
           <ConnectorInboxSection
-            inbox={inboxQ.data?.inbox ?? []}
+            inbox={inboxRows}
             statusFilter={inboxStatusFilter}
             setStatusFilter={setInboxStatusFilter}
             eventTypeFilter={inboxEventTypeFilter}
@@ -204,11 +227,25 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
             setExpandedInboxId={setExpandedInboxId}
             inboxCopyState={inboxCopyState}
             copyInboxPayload={copyInboxPayload}
+            isLoading={inboxQ.isLoading}
+            isFetching={inboxQ.isFetching}
+            hasNextPage={!!inboxQ.hasNextPage}
+            fetchNextPage={() => inboxQ.fetchNextPage()}
+            isFetchingNextPage={inboxQ.isFetchingNextPage}
           />
         ) : null}
       </div>
     </Card>
   );
+}
+
+function useDebouncedValue<T>(value: T, delay: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(id);
+  }, [value, delay]);
+  return debounced;
 }
 
 function ConnectorInboxSection({
@@ -221,6 +258,11 @@ function ConnectorInboxSection({
   setExpandedInboxId,
   inboxCopyState,
   copyInboxPayload,
+  isLoading,
+  isFetching,
+  hasNextPage,
+  fetchNextPage,
+  isFetchingNextPage,
 }: {
   inbox: InboxItem[];
   statusFilter: InboxStatusFilter;
@@ -231,7 +273,16 @@ function ConnectorInboxSection({
   setExpandedInboxId: (id: string | null) => void;
   inboxCopyState: Record<string, "copied" | "error">;
   copyInboxPayload: (item: InboxItem) => void;
+  isLoading: boolean;
+  isFetching: boolean;
+  hasNextPage: boolean;
+  fetchNextPage: () => void;
+  isFetchingNextPage: boolean;
 }) {
+  // Task #1630 — server-side filtrering: vi viser radene serveren
+  // returnerer (allerede status/event-type-filtrert) uten å re-filtrere
+  // klient-side. Det betyr at "Last flere" kan dra historiske rader for
+  // valgt filter, ikke bare innenfor de 100 nyeste.
   const eventTypeOptions = useMemo(() => {
     const set = new Set<string>();
     for (const it of inbox) {
@@ -240,29 +291,17 @@ function ConnectorInboxSection({
     return Array.from(set).sort();
   }, [inbox]);
 
-  const filtered = useMemo(() => {
-    const eventQuery = eventTypeFilter.trim().toLowerCase();
-    return inbox.filter((it) => {
-      if (statusFilter !== "all" && it.status !== statusFilter) return false;
-      if (eventQuery) {
-        const ev = (it.eventType ?? "").toLowerCase();
-        if (!ev.includes(eventQuery)) return false;
-      }
-      return true;
-    });
-  }, [inbox, statusFilter, eventTypeFilter]);
-
   const counts = useMemo(() => {
     const byStatus: Record<string, number> = {};
-    for (const r of filtered) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+    for (const r of inbox) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
     return byStatus;
-  }, [filtered]);
+  }, [inbox]);
 
   const hasActiveFilter = statusFilter !== "all" || eventTypeFilter.trim() !== "";
 
   return (
     <div>
-      <h4 style={{ margin: "0 0 8px" }}>Webhook-innboks (siste 100)</h4>
+      <h4 style={{ margin: "0 0 8px" }}>Webhook-innboks</h4>
       <div
         data-testid="filters-connector-inbox"
         style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}
@@ -315,14 +354,15 @@ function ConnectorInboxSection({
           data-testid="text-connector-inbox-summary"
           style={{ marginLeft: "auto", fontSize: 12, opacity: 0.75 }}
         >
-          {filtered.length} rader
+          {inbox.length} rader{hasNextPage ? "+" : ""}
           {Object.keys(counts).length > 0 ? (
             <> · {Object.entries(counts).map(([s, n]) => `${s}: ${n}`).join(" · ")}</>
           ) : null}
+          {isFetching && !isFetchingNextPage ? <> · oppdaterer…</> : null}
         </span>
       </div>
       <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
-        {filtered.map((it) => {
+        {inbox.map((it) => {
                 const isExpanded = expandedInboxId === it.id;
                 const copyState = inboxCopyState[it.id];
                 const hasHeaders = it.rawHeaders && Object.keys(it.rawHeaders).length > 0;
@@ -414,10 +454,35 @@ function ConnectorInboxSection({
                   </div>
                 );
         })}
-        {inbox.length === 0 ? (
-          <span data-testid="text-connector-inbox-empty" style={{ opacity: 0.6 }}>Ingen mottatte events ennå.</span>
-        ) : filtered.length === 0 ? (
-          <span data-testid="text-connector-inbox-no-match" style={{ opacity: 0.6 }}>Ingen rader matcher valgte filter.</span>
+        {isLoading ? (
+          <span data-testid="text-connector-inbox-loading" style={{ opacity: 0.6 }}>Laster…</span>
+        ) : inbox.length === 0 ? (
+          hasActiveFilter ? (
+            <span data-testid="text-connector-inbox-no-match" style={{ opacity: 0.6 }}>Ingen rader matcher valgte filter.</span>
+          ) : (
+            <span data-testid="text-connector-inbox-empty" style={{ opacity: 0.6 }}>Ingen mottatte events ennå.</span>
+          )
+        ) : null}
+        {hasNextPage ? (
+          <button
+            type="button"
+            data-testid="button-connector-inbox-load-more"
+            onClick={() => fetchNextPage()}
+            disabled={isFetchingNextPage}
+            style={{
+              marginTop: 6,
+              padding: "6px 12px",
+              borderRadius: 4,
+              border: "1px solid #2d4a5e",
+              background: "#143047",
+              color: "#cde3ee",
+              fontSize: 12,
+              cursor: isFetchingNextPage ? "default" : "pointer",
+              alignSelf: "start",
+            }}
+          >
+            {isFetchingNextPage ? "Laster flere…" : "Last flere"}
+          </button>
         ) : null}
       </div>
     </div>

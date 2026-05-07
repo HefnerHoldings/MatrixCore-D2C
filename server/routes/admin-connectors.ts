@@ -616,15 +616,67 @@ export function registerAdminConnectorRoutes(app: Express): void {
   });
 
   // -------- Inbox / replay --------
+  const ALLOWED_INBOX_STATUS = new Set(["pending", "processing", "processed", "failed", "dead"]);
+  // Task #1630 — server-side filtrering + cursor-paginering. Klienten kan
+  // sende ?status, ?eventType (delvis match, ilike), ?before (cursor) og
+  // ?limit. Cursor-formatet er `<ISO-createdAt>|<id>` slik at vi får en
+  // stabil tie-break når flere rader har samme createdAt (ellers ville
+  // rader med identisk timestamp falt ut mellom sidene). Vi returnerer
+  // `nextCursor` når sida er full slik at "Last flere" kan grave bakover
+  // i tid forbi de 100 nyeste.
+  const inboxQuerySchema = z.object({
+    status: z.string().optional(),
+    eventType: z.string().optional(),
+    before: z.string().optional(),
+    limit: z.string().optional(),
+  });
   app.get("/api/admin/connectors/:id/inbox", requireAdmin, async (req, res: Response) => {
-    const rows = await db.select().from(webhookInbox).where(eq(webhookInbox.connectorId, req.params.id))
-      .orderBy(desc(webhookInbox.createdAt)).limit(100);
-    res.json({ inbox: rows });
+    const parsed = inboxQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+    const { status, eventType, before } = parsed.data;
+    const limit = Math.min(Math.max(Number(parsed.data.limit) || 100, 1), 500);
+
+    const conds = [eq(webhookInbox.connectorId, req.params.id)];
+    if (status && ALLOWED_INBOX_STATUS.has(status)) {
+      conds.push(eq(webhookInbox.status, status));
+    }
+    const trimmedEventType = eventType?.trim();
+    if (trimmedEventType) {
+      conds.push(ilike(webhookInbox.eventType, `%${trimmedEventType}%`));
+    }
+    if (before) {
+      const [tsPart, idPart] = before.split("|");
+      const beforeDate = new Date(tsPart ?? "");
+      if (!Number.isNaN(beforeDate.getTime())) {
+        if (idPart) {
+          // Tuple-sammenligning: (createdAt, id) < (cursorTs, cursorId)
+          conds.push(sql`(${webhookInbox.createdAt}, ${webhookInbox.id}) < (${beforeDate}, ${idPart})`);
+        } else {
+          conds.push(sql`${webhookInbox.createdAt} < ${beforeDate}`);
+        }
+      }
+    }
+
+    const rows = await db
+      .select()
+      .from(webhookInbox)
+      .where(and(...conds))
+      .orderBy(desc(webhookInbox.createdAt), desc(webhookInbox.id))
+      .limit(limit);
+
+    let nextCursor: string | null = null;
+    if (rows.length === limit) {
+      const last = rows[rows.length - 1]!;
+      const ts = last.createdAt instanceof Date
+        ? last.createdAt.toISOString()
+        : String(last.createdAt);
+      nextCursor = `${ts}|${last.id}`;
+    }
+    res.json({ inbox: rows, nextCursor });
   });
 
   // Task #490 — global inbox-liste på tvers av connectors med valgfri filter
   // på connectorId og status. Brukes av admin-fanen "Webhook-innboks".
-  const ALLOWED_INBOX_STATUS = new Set(["pending", "processing", "processed", "failed", "dead"]);
   app.get("/api/admin/connectors/inbox", requireAdmin, async (req, res: Response) => {
     const connectorId = typeof req.query.connectorId === "string" && req.query.connectorId
       ? req.query.connectorId
