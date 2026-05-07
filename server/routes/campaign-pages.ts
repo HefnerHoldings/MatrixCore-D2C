@@ -8,6 +8,7 @@ import {
   resolveMinViews,
   updateLandingPageSignificance,
   landingPageSignificanceInputSchema,
+  getFrontViewStats,
 } from "../services/landing-page-significance";
 import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
@@ -841,7 +842,14 @@ export function registerCampaignPageRoutes(app: Express) {
       const cfg = await getLandingPageSignificance();
       const frontId = currentSessionFrontId(req);
       const resolved = resolveMinViews(cfg, frontId);
-      res.json({ ...cfg, resolved, sessionFrontId: frontId });
+      // Task #1556 — Inkluder p50/p90 visninger pr (front, segment) siste
+      // 30 dager slik at superadmin kan sette terskelen faktabasert i
+      // stedet for med magefølelse. `?includeStats=0` slår av for
+      // klienter som ikke trenger det (kun signifikans-terskler-flaten
+      // bruker det i dag).
+      const includeStats = req.query.includeStats !== "0";
+      const stats = includeStats ? await getFrontViewStats(30) : null;
+      res.json({ ...cfg, resolved, sessionFrontId: frontId, frontStats: stats });
     } catch (error) {
       logger.error("CampaignPages", "Hente landing-page-significance feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente konfig" });
@@ -865,7 +873,10 @@ export function registerCampaignPageRoutes(app: Express) {
       await logAudit(req, "landing_page_significance_update", "system_settings", "landing_page_significance", { next });
       const frontId = currentSessionFrontId(req);
       const resolved = resolveMinViews(next, frontId);
-      res.json({ ...next, resolved, sessionFrontId: frontId });
+      // Task #1556 — Returner frontStats også fra PATCH slik at klienten
+      // ikke mister stats-kolonnene mens den venter på re-fetch.
+      const stats = await getFrontViewStats(30);
+      res.json({ ...next, resolved, sessionFrontId: frontId, frontStats: stats });
     } catch (error) {
       logger.error("CampaignPages", "Oppdatere landing-page-significance feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere konfig" });

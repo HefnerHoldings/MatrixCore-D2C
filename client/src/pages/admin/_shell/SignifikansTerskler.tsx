@@ -24,6 +24,23 @@ const MIN_VIEWS_LO = 10;
 const MIN_VIEWS_HI = 100_000;
 const MIN_VIEWS_DEFAULT = 100;
 
+type FrontSegmentStats = {
+  p50: number;
+  p90: number;
+  pages: number;
+  totalViews: number;
+};
+type FrontStatsEntry = {
+  perSegment: {
+    anonymous: FrontSegmentStats;
+    returning: FrontSegmentStats;
+    subscriber: FrontSegmentStats;
+  };
+  totalPages: number;
+  totalViews: number;
+};
+type FrontStats = { days: number; perFront: Record<string, FrontStatsEntry> } | null;
+
 type LandingPageSignificanceConfig = {
   globalMinViews: number;
   perFront: Record<string, number>;
@@ -31,7 +48,18 @@ type LandingPageSignificanceConfig = {
   sessionFrontId: string | null;
   updatedAt?: string;
   updatedBy?: string | null;
+  frontStats?: FrontStats;
 };
+
+const SEGMENT_LABEL: Record<"anonymous" | "returning" | "subscriber", string> = {
+  anonymous: "Anon",
+  returning: "Ret",
+  subscriber: "Sub",
+};
+
+function fmtNum(n: number): string {
+  return n.toLocaleString("nb-NO");
+}
 
 interface FrontLite {
   id: string;
@@ -98,21 +126,23 @@ function ThresholdsCard() {
 
   const cfg = cfgQ.data ?? null;
   const fronts = frontsQ.data ?? [];
+  const frontStats = cfg?.frontStats ?? null;
 
   const overrideRows = useMemo(() => {
-    if (!cfg) return [] as { frontId: string; minViews: number; front: FrontLite | null }[];
+    if (!cfg) return [] as { frontId: string; minViews: number; front: FrontLite | null; stats: FrontStatsEntry | null }[];
     return Object.entries(cfg.perFront)
       .map(([frontId, minViews]) => ({
         frontId,
         minViews,
         front: fronts.find((f) => f.id === frontId) ?? null,
+        stats: frontStats?.perFront?.[frontId] ?? null,
       }))
       .sort((a, b) => {
         const an = a.front?.name ?? a.frontId;
         const bn = b.front?.name ?? b.frontId;
         return an.localeCompare(bn, "nb");
       });
-  }, [cfg, fronts]);
+  }, [cfg, fronts, frontStats]);
 
   const frontsWithoutOverride = useMemo(() => {
     if (!cfg) return [] as FrontLite[];
@@ -177,7 +207,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Per-front overstyringer"
-          subtitle="Fronter som har egen terskel. Klikk «Bruk globalt» for å fjerne overstyringen og falle tilbake til den globale verdien."
+          subtitle={`Fronter som har egen terskel. Tallene «Visn p50 / p90 pr segment» viser hvor mange visninger en typisk side på fronten faktisk fikk pr kunde-segment siste ${frontStats?.days ?? 30} dager — bruk dem som faktagrunnlag for å sette terskelen. Klikk «Bruk globalt» for å fjerne overstyringen.`}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-overrides">
@@ -191,6 +221,7 @@ function ThresholdsCard() {
                     <th className="px-3 py-2 text-left font-medium">Front</th>
                     <th className="px-3 py-2 text-left font-medium">Slug / id</th>
                     <th className="px-3 py-2 text-left font-medium">Min N</th>
+                    <th className="px-3 py-2 text-left font-medium" title="Median (p50) og p90 av visninger pr segment de siste 30 dagene, beregnet pr landings-side på denne fronten.">Visn p50 / p90 pr segment (30d)</th>
                     <th className="px-3 py-2 text-right font-medium">Handlinger</th>
                   </tr>
                 </thead>
@@ -198,7 +229,7 @@ function ThresholdsCard() {
                   {overrideRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={4}
+                        colSpan={5}
                         className="px-3 py-4 text-center text-slate-500"
                         data-testid="text-no-overrides"
                       >
@@ -232,6 +263,13 @@ function ThresholdsCard() {
                             inline
                           />
                         </td>
+                        <td className="px-3 py-2">
+                          <SegmentStatsCells
+                            stats={row.stats}
+                            minViews={row.minViews}
+                            testIdPrefix={`override-${row.frontId}`}
+                          />
+                        </td>
                         <td className="px-3 py-2 text-right">
                           {isSuperadmin ? (
                             <button
@@ -251,6 +289,73 @@ function ThresholdsCard() {
                       </tr>
                     ))
                   )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <div className="mt-4">
+        <Card
+          title="Fronter uten overstyring (bruker global-terskel)"
+          subtitle={`Aktive fronter som faller tilbake til ${cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT}. Sammenlign p50/p90 (siste ${frontStats?.days ?? 30} dager) med terskelen for å se om global-verdien gir mening for fronten.`}
+        >
+          {isLoading ? (
+            <div className="text-[12px] text-slate-500" data-testid="text-loading-without-overrides">
+              Laster…
+            </div>
+          ) : frontsWithoutOverride.length === 0 ? (
+            <div className="text-[12px] text-slate-500" data-testid="text-all-fronts-have-override">
+              Alle aktive fronter har egen overstyring.
+            </div>
+          ) : (
+            <div className="border border-slate-200 rounded overflow-hidden">
+              <table className="w-full text-[12px]" data-testid="table-without-overrides">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">Front</th>
+                    <th className="px-3 py-2 text-left font-medium">Slug / id</th>
+                    <th className="px-3 py-2 text-left font-medium">Visn p50 / p90 pr segment (30d)</th>
+                    {isSuperadmin && (
+                      <th className="px-3 py-2 text-right font-medium">Handlinger</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {frontsWithoutOverride.map((f) => {
+                    const stats = frontStats?.perFront?.[f.id] ?? null;
+                    return (
+                      <tr
+                        key={f.id}
+                        className="border-t border-slate-100"
+                        data-testid={`row-no-override-${f.id}`}
+                      >
+                        <td className="px-3 py-2 text-slate-700">{f.name}</td>
+                        <td className="px-3 py-2 text-slate-500 font-mono text-[11px]">{f.slug}</td>
+                        <td className="px-3 py-2">
+                          <SegmentStatsCells
+                            stats={stats}
+                            minViews={cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT}
+                            testIdPrefix={`no-override-${f.id}`}
+                          />
+                        </td>
+                        {isSuperadmin && (
+                          <td className="px-3 py-2 text-right">
+                            <SuggestThresholdButton
+                              stats={stats}
+                              currentGlobal={cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT}
+                              isSaving={mutation.isPending}
+                              onApply={(minViews) =>
+                                mutation.mutate({ setFront: { frontId: f.id, minViews } })
+                              }
+                              testIdPrefix={`no-override-${f.id}`}
+                            />
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -354,6 +459,109 @@ function ThresholdEditor({
         </span>
       )}
     </div>
+  );
+}
+
+function SegmentStatsCells({
+  stats,
+  minViews,
+  testIdPrefix,
+}: {
+  stats: FrontStatsEntry | null;
+  minViews: number;
+  testIdPrefix: string;
+}) {
+  if (!stats || stats.totalPages === 0) {
+    return (
+      <span
+        className="text-[11px] text-slate-400"
+        data-testid={`stats-empty-${testIdPrefix}`}
+      >
+        Ingen visninger siste 30d
+      </span>
+    );
+  }
+  const segs: ("anonymous" | "returning" | "subscriber")[] = ["anonymous", "returning", "subscriber"];
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] tabular-nums">
+      {segs.map((s) => {
+        const seg = stats.perSegment[s];
+        if (seg.pages === 0) {
+          return (
+            <span
+              key={s}
+              className="text-slate-400"
+              data-testid={`stats-${s}-${testIdPrefix}`}
+            >
+              {SEGMENT_LABEL[s]}: —
+            </span>
+          );
+        }
+        const p50Below = seg.p50 < minViews;
+        const p90Below = seg.p90 < minViews;
+        return (
+          <span
+            key={s}
+            className="text-slate-700"
+            data-testid={`stats-${s}-${testIdPrefix}`}
+            title={`${seg.pages} side(r), ${fmtNum(seg.totalViews)} visn. totalt`}
+          >
+            <span className="text-slate-500">{SEGMENT_LABEL[s]}:</span>{" "}
+            <span className={p50Below ? "text-amber-700" : ""}>{fmtNum(seg.p50)}</span>
+            <span className="text-slate-400"> / </span>
+            <span className={p90Below ? "text-amber-700" : ""}>{fmtNum(seg.p90)}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+// Foreslå en faktabasert terskel: median p50 av segmentene som faktisk
+// har trafikk. Lar superadmin sette overstyring med ett klikk i stedet
+// for å gjette tall manuelt.
+function suggestThreshold(stats: FrontStatsEntry | null): number | null {
+  if (!stats) return null;
+  const vals = (["anonymous", "returning", "subscriber"] as const)
+    .map((s) => stats.perSegment[s])
+    .filter((seg) => seg.pages > 0)
+    .map((seg) => seg.p50);
+  if (vals.length === 0) return null;
+  vals.sort((a, b) => a - b);
+  const mid = Math.floor(vals.length / 2);
+  const median = vals.length % 2 === 0 ? (vals[mid - 1] + vals[mid]) / 2 : vals[mid];
+  const rounded = Math.max(MIN_VIEWS_LO, Math.min(MIN_VIEWS_HI, Math.round(median)));
+  return rounded;
+}
+
+function SuggestThresholdButton({
+  stats,
+  currentGlobal,
+  isSaving,
+  onApply,
+  testIdPrefix,
+}: {
+  stats: FrontStatsEntry | null;
+  currentGlobal: number;
+  isSaving: boolean;
+  onApply: (minViews: number) => void;
+  testIdPrefix: string;
+}) {
+  const suggested = suggestThreshold(stats);
+  if (suggested === null || suggested === currentGlobal) {
+    return <span className="text-[11px] text-slate-400">—</span>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onApply(suggested)}
+      disabled={isSaving}
+      className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40"
+      title={`Sett overstyring til ${fmtNum(suggested)} (median p50 av segmentene med trafikk).`}
+      data-testid={`btn-suggest-${testIdPrefix}`}
+    >
+      Sett {fmtNum(suggested)}
+    </button>
   );
 }
 
