@@ -1924,7 +1924,11 @@
       "logIn": "Sign in",
       "backToFront": "Back to front page",
       "errorDefault": "Sign-in failed",
-      "errorGeneric": "Something went wrong. Try again."
+      "errorGeneric": "Something went wrong. Try again.",
+      "terminalNode": "MATRIXCORE // NODE 01",
+      "terminalStatus": "SECURE TERMINAL",
+      "terminalReady": "READY",
+      "sessionEncrypted": "Session encrypted end-to-end"
     }
   },
   "notFound404": {
@@ -9338,7 +9342,22 @@
     "rediger": "Rediger",
     "slett": "Slett",
     "queueLengthForslagFraSisteAnalyse": "{{count}} forslag fra siste analyse",
-    "henter": "Henter…"
+    "henter": "Henter…",
+    "autopilotConfirmTrigger": "Run Autopilot manually now? This starts a full production run (texts, images, video, LP).",
+    "autopilotTitle": "Autopilot control",
+    "autopilotSubtitle": "Weekly production of marketing assets — toggle, manual trigger and run history",
+    "autopilotStarting": "Starting…",
+    "autopilotTriggerNow": "Trigger run now",
+    "autopilotTurnOff": "Turn off",
+    "autopilotTurnOn": "Turn on",
+    "autopilotPerRun": "Per run",
+    "autopilotLastRun": "Last run",
+    "autopilotRecentRuns": "Recent Autopilot runs",
+    "autopilotLoadingRuns": "Loading runs…",
+    "autopilotNoRuns": "No Autopilot runs registered yet. Click «Trigger run now» to start the first.",
+    "autopilotScheduleRuns": "Recent article pipeline runs (content_schedules)",
+    "autopilotNoScheduleRuns": "No article pipeline runs yet.",
+    "dayShortLabels": "Sun,Mon,Tue,Wed,Thu,Fri,Sat"
   },
   "innholdsStudio": {
     "autoPublishJobbenHarIkke": "Auto-publish-jobben har ikke kjørt ennå i denne prosessen.",

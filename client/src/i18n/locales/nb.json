@@ -1923,7 +1923,11 @@
       "logIn": "Logg inn",
       "backToFront": "Tilbake til forsiden",
       "errorDefault": "Innlogging feilet",
-      "errorGeneric": "Noe gikk galt. Prøv igjen."
+      "errorGeneric": "Noe gikk galt. Prøv igjen.",
+      "terminalNode": "MATRIXCORE // NODE 01",
+      "terminalStatus": "SIKKER TERMINAL",
+      "terminalReady": "KLAR",
+      "sessionEncrypted": "Sesjon kryptert ende-til-ende"
     }
   },
   "notFound404": {
@@ -9337,7 +9341,22 @@
     "rediger": "Rediger",
     "slett": "Slett",
     "queueLengthForslagFraSisteAnalyse": "{{count}} forslag fra siste analyse",
-    "henter": "Henter…"
+    "henter": "Henter…",
+    "autopilotConfirmTrigger": "Kjør Autopilot manuelt nå? Dette starter en full produksjonskjøring (tekster, bilder, video, LP).",
+    "autopilotTitle": "Autopilot-styring",
+    "autopilotSubtitle": "Ukentlig produksjon av marketing-assets — toggle, manuell trigger og kjørings-historikk",
+    "autopilotStarting": "Starter…",
+    "autopilotTriggerNow": "Trigg kjøring nå",
+    "autopilotTurnOff": "Skru av",
+    "autopilotTurnOn": "Skru på",
+    "autopilotPerRun": "Per kjøring",
+    "autopilotLastRun": "Sist kjørt",
+    "autopilotRecentRuns": "Siste Autopilot-kjøringer",
+    "autopilotLoadingRuns": "Henter kjøringer…",
+    "autopilotNoRuns": "Ingen Autopilot-kjøringer registrert ennå. Trykk «Trigg kjøring nå» for å starte den første.",
+    "autopilotScheduleRuns": "Siste artikkel-pipeline-kjøringer (content_schedules)",
+    "autopilotNoScheduleRuns": "Ingen artikkel-pipeline-kjøringer ennå.",
+    "dayShortLabels": "Søn,Man,Tir,Ons,Tor,Fre,Lør"
   },
   "innholdsStudio": {
     "autoPublishJobbenHarIkke": "Auto-publish-jobben har ikke kjørt ennå i denne prosessen.",
