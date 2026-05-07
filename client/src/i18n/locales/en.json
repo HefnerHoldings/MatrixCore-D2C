@@ -815,6 +815,13 @@
       "editor": "Editor",
       "analyst": "Analyst",
       "viewer": "Viewer"
+    },
+    "myPreferences": {
+      "title": "My preferences",
+      "subtitle": "Personal choices that follow you across devices",
+      "savedToProfile": "Saved to your profile",
+      "localOnly": "Only saved in this browser",
+      "notSignedIn": "Not signed in — choice is saved locally"
     }
   }
 }

@@ -26,6 +26,15 @@ import {
 } from "@/hooks/useAdminApi";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SiteSettings } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
+import { useToast } from "@/hooks/use-toast";
+import { useAdminMe } from "@/hooks/useAdminMe";
+import {
+  setAdminLocale,
+  getCurrentAdminLocale,
+  SUPPORTED_ADMIN_LOCALES,
+  type AdminLocale,
+} from "@/i18n";
 
 const accent = ACCENTS.cyan;
 
@@ -52,6 +61,111 @@ const colorFor = (s: string) => {
 };
 
 const PLATFORM_MODE_VALUES: Array<"woo_only" | "hybrid" | "standalone"> = ["woo_only", "hybrid", "standalone"];
+
+// Task #1671 — Personlig språkvalg synlig i bruker-innstillinger.
+// Speiler logikken i topbar-LanguageSwitcher: bytter i18n-locale
+// instant via setAdminLocale (lokal lagring) og persisterer til
+// admin-profilen via PATCH /api/admin/me/preferred-locale så valget
+// følger brukeren på nye enheter.
+function MinePreferanserCard() {
+  const { t, i18n } = useTranslation();
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { user } = useAdminMe();
+  // i18n.language inngår i komponentens render-trigger så knappene
+  // re-rendres når språket endres uten full reload.
+  void i18n.language;
+  const current = getCurrentAdminLocale();
+  const [savingLocale, setSavingLocale] = useState<AdminLocale | null>(null);
+
+  const profileLocale = (user?.preferredLocale ?? null) as AdminLocale | null;
+  const inSync = profileLocale === current;
+
+  const labelFor = (l: AdminLocale) =>
+    l === "nb" ? t("topbar.languageMenu.norwegian") : t("topbar.languageMenu.english");
+
+  const pick = async (locale: AdminLocale) => {
+    if (locale === current && inSync) return;
+    setAdminLocale(locale);
+    if (!user?.id) {
+      toast({ title: t("topbar.languageMenu.savedLocal"), duration: 1800 });
+      return;
+    }
+    setSavingLocale(locale);
+    try {
+      const res = await apiRequest("PATCH", "/api/admin/me/preferred-locale", {
+        preferredLocale: locale,
+      });
+      await res.json().catch(() => null);
+      void qc.invalidateQueries({ queryKey: ["/api/admin/me"] });
+      toast({ title: t("topbar.languageMenu.savedToProfile"), duration: 1800 });
+    } catch {
+      toast({ title: t("topbar.languageMenu.savedLocal"), duration: 1800 });
+    } finally {
+      setSavingLocale(null);
+    }
+  };
+
+  return (
+    <Card
+      title={t("settings.myPreferences.title")}
+      subtitle={t("settings.myPreferences.subtitle")}
+      className="col-span-12"
+    >
+      <div className="grid grid-cols-12 gap-3 items-start">
+        <div className="col-span-4">
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase">
+            {t("topbar.languageMenu.label")}
+          </div>
+          <div className="text-sm text-slate-800 mt-1" data-testid="text-current-locale">
+            {labelFor(current)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {user?.id
+              ? inSync
+                ? t("settings.myPreferences.savedToProfile")
+                : t("settings.myPreferences.localOnly")
+              : t("settings.myPreferences.notSignedIn")}
+          </div>
+        </div>
+        <div className="col-span-8">
+          <div
+            className="inline-flex items-center rounded-md border border-slate-200 overflow-hidden bg-white"
+            role="group"
+            aria-label={t("topbar.languageMenu.label")}
+            data-testid="group-locale-preference"
+          >
+            {(SUPPORTED_ADMIN_LOCALES as readonly AdminLocale[]).map((loc, idx) => {
+              const active = current === loc;
+              return (
+                <button
+                  key={loc}
+                  type="button"
+                  onClick={() => pick(loc)}
+                  aria-pressed={active}
+                  disabled={savingLocale !== null}
+                  data-testid={`btn-pref-locale-${loc}`}
+                  className={`px-3 py-1.5 text-sm transition disabled:opacity-60 ${
+                    idx > 0 ? "border-l border-slate-200" : ""
+                  } ${
+                    active
+                      ? "bg-slate-800 text-white"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  }`}
+                >
+                  {labelFor(loc)}
+                </button>
+              );
+            })}
+          </div>
+          {savingLocale && (
+            <div className="text-[11px] text-slate-500 mt-2">{t("common.saving")}</div>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 function PlatformModeBryter() {
   const { t } = useTranslation();
@@ -753,6 +867,10 @@ export default function Innstillinger() {
       </div>
 
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
+
+      <div className="grid grid-cols-12 gap-4">
+        <MinePreferanserCard />
+      </div>
 
       <div className="grid grid-cols-12 gap-4">
         <PlatformModeBryter />

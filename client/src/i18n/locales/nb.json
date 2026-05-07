@@ -815,6 +815,13 @@
       "editor": "Redaktør",
       "analyst": "Analytiker",
       "viewer": "Lese"
+    },
+    "myPreferences": {
+      "title": "Mine preferanser",
+      "subtitle": "Personlige valg som følger deg på tvers av enheter",
+      "savedToProfile": "Lagret i profilen din",
+      "localOnly": "Bare lagret i denne nettleseren",
+      "notSignedIn": "Ikke innlogget — valget lagres lokalt"
     }
   }
 }
