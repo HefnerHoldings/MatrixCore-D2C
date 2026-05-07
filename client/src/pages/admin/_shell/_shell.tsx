@@ -1079,10 +1079,15 @@ export function NerveShell({
   // site-switcheren og fra Fronts-siden via en custom event.
   const [frontWizardOpen, setFrontWizardOpen] = useState(false);
   const [frontWizardResumeId, setFrontWizardResumeId] = useState<string | null>(null);
+  // Task #1496 — `focusStep` lar callers (f.eks. DNS-badge i front-listen) be
+  // wizarden om å åpne et bestemt steg direkte (typisk "domain" som inneholder
+  // DNS-re-trigger-panelet) i stedet for default første steg.
+  const [frontWizardFocusStep, setFrontWizardFocusStep] = useState<string | null>(null);
   useEffect(() => {
     function onOpen(e: Event) {
-      const detail = (e as CustomEvent<{ frontId?: string | null }>).detail ?? {};
+      const detail = (e as CustomEvent<{ frontId?: string | null; focusStep?: string | null }>).detail ?? {};
       setFrontWizardResumeId(detail.frontId ?? null);
+      setFrontWizardFocusStep(detail.focusStep ?? null);
       setFrontWizardOpen(true);
     }
     if (typeof window !== "undefined") {
@@ -2965,7 +2970,8 @@ export function NerveShell({
       {frontWizardOpen && (
         <FrontProvisioningWizard
           initialFrontId={frontWizardResumeId}
-          onClose={() => { setFrontWizardOpen(false); setFrontWizardResumeId(null); }}
+          focusStep={frontWizardFocusStep}
+          onClose={() => { setFrontWizardOpen(false); setFrontWizardResumeId(null); setFrontWizardFocusStep(null); }}
         />
       )}
     </div>
