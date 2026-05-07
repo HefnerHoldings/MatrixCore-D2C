@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "./_shell";
 import { adminModulesApi, SourceHealthTestResult } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 // Felles overlay-bakgrunn brukt av begge dialogene. Klikk utenfor lukker.
 // Fokus-håndtering: når dialogen åpnes flyttes tastatur-fokus inn i panelet,
@@ -241,10 +242,10 @@ const KATALOG: KoblingsType[] = [
   },
 ];
 
-function statusBadge(status: SetupStatus): { label: string; bg: string; color: string } {
-  if (status === "klar") return { label: "KLAR Å SETTE OPP", bg: "rgba(16,185,129,0.12)", color: "#10B981" };
-  if (status === "manuell") return { label: "KREVER KONFIG", bg: "rgba(245,158,11,0.12)", color: "#F59E0B" };
-  return { label: "IKKE AKTIVERT", bg: "rgba(148,163,184,0.10)", color: "#94A3B8" };
+function statusBadge(status: SetupStatus, t: (k: string) => string): { label: string; bg: string; color: string } {
+  if (status === "klar") return { label: t("adminPages.koblingerActions.badgeReady"), bg: "rgba(16,185,129,0.12)", color: "#10B981" };
+  if (status === "manuell") return { label: t("adminPages.koblingerActions.badgeManual"), bg: "rgba(245,158,11,0.12)", color: "#F59E0B" };
+  return { label: t("adminPages.koblingerActions.badgeNotEnabled"), bg: "rgba(148,163,184,0.10)", color: "#94A3B8" };
 }
 
 export function NyKoblingDialog({
@@ -256,6 +257,7 @@ export function NyKoblingDialog({
   onOpenFrontWizard: () => void;
   onOpenWooPanel: () => void;
 }) {
+  const { t } = useTranslation();
   const [, navigate] = useLocation();
   const [filter, setFilter] = useState<"alle" | "Nettbutikk" | "Markedsføring" | "Infrastruktur" | "E-post & SMS">("alle");
 
@@ -291,10 +293,10 @@ export function NyKoblingDialog({
   ];
 
   return (
-    <Overlay onClose={onClose} label="Ny kobling">
+    <Overlay onClose={onClose} label={t("adminPages.koblingerActions.newConnTitle")}>
       <DialogHeader
-        title="Ny kobling"
-        subtitle="Velg hva slags kilde eller plattform du vil koble til matrixCORE."
+        title={t("adminPages.koblingerActions.newConnTitle")}
+        subtitle={t("adminPages.koblingerActions.newConnSubtitle")}
         onClose={onClose}
       />
 
@@ -320,7 +322,7 @@ export function NyKoblingDialog({
       <div className="max-h-[55vh] overflow-y-auto p-3" data-testid="list-koblings-katalog">
         <div className="grid grid-cols-2 gap-2">
           {items.map((item) => {
-            const badge = statusBadge(item.status);
+            const badge = statusBadge(item.status, t);
             const aktiv = item.status !== "kommer";
             return (
               <button
@@ -360,13 +362,13 @@ export function NyKoblingDialog({
           })}
         </div>
         {items.length === 0 && (
-          <div className="text-center py-8 text-[12px] text-zinc-500">Ingen treff i kategorien.</div>
+          <div className="text-center py-8 text-[12px] text-zinc-500">{t("adminPages.koblingerActions.noResults")}</div>
         )}
       </div>
 
       <div className="border-t border-white/5 px-5 py-2.5 flex items-center justify-between text-[10px] font-mono text-zinc-500 tracking-wider">
-        <span>{items.length} alternativ{items.length === 1 ? "" : "er"}</span>
-        <span>Klikk for å starte oppsett</span>
+        <span>{items.length} {items.length === 1 ? t("adminPages.koblingerActions.options") : t("adminPages.koblingerActions.optionsPlural")}</span>
+        <span>{t("adminPages.koblingerActions.clickToStart")}</span>
       </div>
     </Overlay>
   );
@@ -390,6 +392,7 @@ export function TestAlleDialog({
   onClose: () => void;
   kilder: TestbarKilde[];
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [state, setState] = useState<TestState>({ fase: "venter" });
   const cancelRef = useRef(false);
@@ -451,13 +454,15 @@ export function TestAlleDialog({
   }, [state]);
 
   return (
-    <Overlay onClose={onClose} label="Test alle syncer">
+    <Overlay onClose={onClose} label={t("adminPages.koblingerActions.testAllTitle")}>
       <DialogHeader
-        title="Test alle syncer"
+        title={t("adminPages.koblingerActions.testAllTitle")}
         subtitle={
           kilder.length === 0
-            ? "Ingen kilder å teste — legg til en butikk eller markedsføringskobling først."
-            : `Vil sjekke ${kilder.length} kilde${kilder.length === 1 ? "" : "r"} én etter én.`
+            ? t("adminPages.koblingerActions.testAllNoSources")
+            : (kilder.length === 1
+                ? t("adminPages.koblingerActions.testAllSubtitle", { count: kilder.length })
+                : t("adminPages.koblingerActions.testAllSubtitlePlural", { count: kilder.length }))
         }
         onClose={onClose}
       />
@@ -466,11 +471,11 @@ export function TestAlleDialog({
         {state.fase === "venter" && (
           <>
             <div className="text-[12px] text-zinc-400">
-              Vi kontakter hver kilde og sjekker at den svarer som den skal. Resultatet lagres i hendelsesloggen.
+              {t("adminPages.koblingerActions.testAllIntro")}
             </div>
             {kilder.length > 0 && (
               <div className="border border-white/5 rounded-md p-3 max-h-[28vh] overflow-y-auto">
-                <div className="text-[10px] font-mono tracking-wider text-zinc-500 uppercase mb-2">Vil teste:</div>
+                <div className="text-[10px] font-mono tracking-wider text-zinc-500 uppercase mb-2">{t("adminPages.koblingerActions.willTest")}</div>
                 <ul className="space-y-1">
                   {kilder.map((k) => (
                     <li key={k.id} className="text-[12px] text-zinc-300 font-mono" data-testid={`text-kilde-${k.id}`}>
@@ -487,7 +492,7 @@ export function TestAlleDialog({
                 className="text-[11px] font-mono tracking-wider px-3 py-1.5 rounded-md text-zinc-400 hover:text-zinc-200"
                 data-testid="btn-avbryt-test"
               >
-                AVBRYT
+                {t("adminPages.koblingerActions.cancel")}
               </button>
               <button
                 type="button"
@@ -497,7 +502,7 @@ export function TestAlleDialog({
                 style={{ background: "#10B981" }}
                 data-testid="btn-start-test"
               >
-                ⟳ START TEST
+                {t("adminPages.koblingerActions.startTest")}
               </button>
             </div>
           </>
@@ -506,7 +511,7 @@ export function TestAlleDialog({
         {state.fase === "kjører" && (
           <div className="space-y-3" data-testid="status-test-running">
             <div className="text-[12px] text-zinc-300">
-              Sjekker kilde {state.nummer} av {state.total}: <span className="font-mono text-emerald-400">{state.nåværende}</span> …
+              {t("adminPages.koblingerActions.checkingSource", { n: state.nummer, total: state.total })} <span className="font-mono text-emerald-400">{state.nåværende}</span> …
             </div>
             <div className="w-full h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
               <div
@@ -518,7 +523,7 @@ export function TestAlleDialog({
               />
             </div>
             <div className="text-[10px] font-mono tracking-wider text-zinc-500 text-center">
-              {state.fullført} AV {state.total} FERDIG
+              {t("adminPages.koblingerActions.doneOf", { done: state.fullført, total: state.total })}
             </div>
           </div>
         )}
@@ -527,15 +532,15 @@ export function TestAlleDialog({
           <div className="space-y-3" data-testid="status-test-done">
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-md p-3 text-center" style={{ background: "rgba(16,185,129,0.10)" }}>
-                <div className="text-[9px] font-mono tracking-wider text-emerald-400 uppercase">OK</div>
+                <div className="text-[9px] font-mono tracking-wider text-emerald-400 uppercase">{t("adminPages.koblingerActions.ok")}</div>
                 <div className="text-2xl font-semibold text-emerald-400 mt-1" data-testid="text-resultat-ok">{sammendrag.ok}</div>
               </div>
               <div className="rounded-md p-3 text-center" style={{ background: "rgba(245,158,11,0.10)" }}>
-                <div className="text-[9px] font-mono tracking-wider text-amber-400 uppercase">Tregt</div>
+                <div className="text-[9px] font-mono tracking-wider text-amber-400 uppercase">{t("adminPages.koblingerActions.slow")}</div>
                 <div className="text-2xl font-semibold text-amber-400 mt-1" data-testid="text-resultat-warn">{sammendrag.warn}</div>
               </div>
               <div className="rounded-md p-3 text-center" style={{ background: "rgba(244,63,94,0.10)" }}>
-                <div className="text-[9px] font-mono tracking-wider text-rose-400 uppercase">Feilet</div>
+                <div className="text-[9px] font-mono tracking-wider text-rose-400 uppercase">{t("adminPages.koblingerActions.failed")}</div>
                 <div className="text-2xl font-semibold text-rose-400 mt-1" data-testid="text-resultat-crit">{sammendrag.crit}</div>
               </div>
             </div>
@@ -565,7 +570,7 @@ export function TestAlleDialog({
                 style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.10)" }}
                 data-testid="btn-test-igjen"
               >
-                ⟳ TEST IGJEN
+                {t("adminPages.koblingerActions.testAgain")}
               </button>
               <button
                 type="button"
@@ -574,7 +579,7 @@ export function TestAlleDialog({
                 style={{ background: "#10B981" }}
                 data-testid="btn-lukk-resultater"
               >
-                LUKK
+                {t("adminPages.koblingerActions.close")}
               </button>
             </div>
           </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { HubTabs, AVSTEMMING_HUB_TABS } from "./HubTabs";
 import { formatNok } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("avstemming");
@@ -43,6 +44,7 @@ function fmtDate(d: string | null): string {
 }
 
 export default function BankImportMatching() {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<UnmatchedRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
@@ -136,8 +138,8 @@ export default function BankImportMatching() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Avstemming", "Bank-matching"]}
-      pageTitle="Bank-import & matching"
-      pageSubtitle="Manuell matching av innbetalinger som ikke ble auto-matchet (KID + ±1 NOK toleranse)."
+      pageTitle={t("accounting.bankImport.title")}
+      pageSubtitle={t("accounting.bankImport.subtitle")}
       nav={nav}
       accent={accent}
     >

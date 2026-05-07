@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { AdminEmptyState } from "./_states";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.amber;
 
@@ -35,6 +36,7 @@ interface DraftRow {
 const EMPTY_DRAFT: DraftRow = { key: "", frontId: "", segment: "", rolloutPercent: 100, enabled: true, description: "" };
 
 export default function FeatureFlags() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const flagsQ = useQuery({
     queryKey: ["/api/admin/feature-flags"],
@@ -113,8 +115,8 @@ export default function FeatureFlags() {
       brand="matrixCORE"
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Feature flags"]}
-      pageTitle="Feature flags"
-      pageSubtitle="Skru funksjoner av/på per front og segment, rull ut i prosent uten kode-deploy."
+      pageTitle={t("security.featureFlags.title")}
+      pageSubtitle={t("security.featureFlags.subtitle")}
       nav={matrixcoreNav("feature-flags")}
       accent={accent}
       activeHub="matrixcore"

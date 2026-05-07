@@ -8,6 +8,7 @@ import { Fragment, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { AdminEmptyState } from "./_states";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("bundles");
@@ -207,6 +208,7 @@ function KomponentKlikkPanel({ bundle }: { bundle: Bundle }) {
 }
 
 export default function Bundles() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Bundle | null>(null);
   const [showNew, setShowNew] = useState(false);
@@ -241,8 +243,8 @@ export default function Bundles() {
         brand="Royal Tan"
         productName="MATRIX"
         pageCrumbs={["Nettbutikk", "Bundles & kit"]}
-        pageTitle="Bundles & kit"
-        pageSubtitle="Bundle-SKU-er som trekker fra komponenter ved bestilling"
+        pageTitle={t("inventory.bundles.title")}
+        pageSubtitle={t("inventory.bundles.subtitle")}
         nav={nav}
         accent={accent}
         headerActions={

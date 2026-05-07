@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("regnskap");
@@ -39,6 +40,7 @@ interface BankImport {
 interface Account { code: string; name: string; kind: string; vatRate: number | null }
 
 export default function Regnskap() {
+  const { t } = useTranslation();
   const [periods, setPeriods] = useState<Period[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [imports, setImports] = useState<BankImport[]>([]);
@@ -118,10 +120,10 @@ export default function Regnskap() {
   return (
     <NerveShell activeHub="nettbutikk" sidebar={nav} title="Regnskap" subtitle="NS 4102 · perioder · bank-import">
       <div className="grid grid-cols-4 gap-3 mb-4">
-        <KpiCard label="Kontoplan" value={String(accounts.length)} accent={accent} testId="kpi-accounts" />
-        <KpiCard label="Perioder" value={String(periods.length)} accent={accent} testId="kpi-periods" />
-        <KpiCard label="Lukket" value={String(periods.filter((p) => p.status === "closed").length)} accent={ACCENTS.green ?? accent} testId="kpi-closed" />
-        <KpiCard label="Bank-importer" value={String(imports.length)} accent={accent} testId="kpi-imports" />
+        <KpiCard label={t("adminPages.regnskap.kpiAccounts")} value={String(accounts.length)} accent={accent} testId="kpi-accounts" />
+        <KpiCard label={t("adminPages.regnskap.kpiPeriods")} value={String(periods.length)} accent={accent} testId="kpi-periods" />
+        <KpiCard label={t("adminPages.regnskap.kpiClosed")} value={String(periods.filter((p) => p.status === "closed").length)} accent={ACCENTS.green ?? accent} testId="kpi-closed" />
+        <KpiCard label={t("adminPages.regnskap.kpiImports")} value={String(imports.length)} accent={accent} testId="kpi-imports" />
       </div>
 
       {feedback && (
@@ -130,25 +132,25 @@ export default function Regnskap() {
         </div>
       )}
 
-      <Card title="Oppsett" className="mb-4">
+      <Card title={t("adminPages.regnskap.setupTitle")} className="mb-4">
         <div className="flex gap-2">
           {accounts.length === 0 && (
-            <button data-testid="button-seed-accounts" onClick={seedAccounts} className="px-3 py-2 bg-blue-600 text-white rounded text-xs">Seed NS 4102-kontoplan</button>
+            <button data-testid="button-seed-accounts" onClick={seedAccounts} className="px-3 py-2 bg-blue-600 text-white rounded text-xs">{t("adminPages.regnskap.seedAccountsBtn")}</button>
           )}
-          <button data-testid="button-ensure-period" onClick={ensureCurrentPeriod} className="px-3 py-2 bg-slate-100 rounded text-xs">Opprett inneværende periode</button>
+          <button data-testid="button-ensure-period" onClick={ensureCurrentPeriod} className="px-3 py-2 bg-slate-100 rounded text-xs">{t("adminPages.regnskap.ensurePeriodBtn")}</button>
         </div>
       </Card>
 
-      <Card title="Perioder" className="mb-4">
+      <Card title={t("adminPages.regnskap.periodsTitle")} className="mb-4">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-xs text-slate-500 border-b border-slate-100">
               <tr>
-                <th className="text-left py-2 px-2">Periode</th>
-                <th className="text-left px-2">Status</th>
-                <th className="text-left px-2">Lukket</th>
-                <th className="text-right px-2">Kontroll-sum</th>
-                <th className="text-left px-2">Eksport</th>
+                <th className="text-left py-2 px-2">{t("adminPages.regnskap.colPeriod")}</th>
+                <th className="text-left px-2">{t("adminPages.regnskap.colStatus")}</th>
+                <th className="text-left px-2">{t("adminPages.regnskap.colClosed")}</th>
+                <th className="text-right px-2">{t("adminPages.regnskap.colControlSum")}</th>
+                <th className="text-left px-2">{t("adminPages.regnskap.colExport")}</th>
                 <th className="text-left px-2"></th>
               </tr>
             </thead>
@@ -156,7 +158,7 @@ export default function Regnskap() {
               {periods.map((p) => (
                 <tr key={p.id} className="border-b border-slate-50" data-testid={`row-period-${p.id}`}>
                   <td className="py-2 px-2 font-mono text-xs">{p.year}-{String(p.month).padStart(2, "0")} {months[p.month - 1]}</td>
-                  <td className="px-2"><StatusPill tone={p.status === "closed" ? "neutral" : "info"}>{p.status === "closed" ? "Lukket" : "Åpen"}</StatusPill></td>
+                  <td className="px-2"><StatusPill tone={p.status === "closed" ? "neutral" : "info"}>{p.status === "closed" ? t("adminPages.regnskap.statusClosed") : t("adminPages.regnskap.statusOpen")}</StatusPill></td>
                   <td className="px-2 text-xs">{p.closedAt ? new Date(p.closedAt).toLocaleDateString("nb-NO") : "—"}{p.closedBy ? ` (${p.closedBy})` : ""}</td>
                   <td className="px-2 text-right font-mono text-xs">{p.controlSum != null ? `kr ${formatNok(p.controlSum)}` : "—"}</td>
                   <td className="px-2 text-xs space-x-1">
@@ -165,15 +167,15 @@ export default function Regnskap() {
                     {p.safTPath && <span className="font-mono text-[10px]">SAF-T</span>}
                   </td>
                   <td className="px-2 space-x-2">
-                    <button data-testid={`button-journal-${p.id}`} onClick={() => void loadJournal(p.id)} className="text-xs text-blue-600 hover:underline">Journal</button>
+                    <button data-testid={`button-journal-${p.id}`} onClick={() => void loadJournal(p.id)} className="text-xs text-blue-600 hover:underline">{t("adminPages.regnskap.journalBtn")}</button>
                     {p.status === "open" && (
-                      <button data-testid={`button-close-${p.id}`} onClick={() => void closePeriod(p.id, p.year, p.month)} className="text-xs text-red-600 hover:underline">Lukk</button>
+                      <button data-testid={`button-close-${p.id}`} onClick={() => void closePeriod(p.id, p.year, p.month)} className="text-xs text-red-600 hover:underline">{t("adminPages.regnskap.closeBtn")}</button>
                     )}
                   </td>
                 </tr>
               ))}
               {periods.length === 0 && (
-                <tr><td colSpan={6} className="text-center py-6 text-slate-400 text-xs">Ingen perioder enda</td></tr>
+                <tr><td colSpan={6} className="text-center py-6 text-slate-400 text-xs">{t("adminPages.regnskap.noPeriods")}</td></tr>
               )}
             </tbody>
           </table>
@@ -181,15 +183,15 @@ export default function Regnskap() {
       </Card>
 
       {selectedPeriod && (
-        <Card title="Aggregert journal" subtitle={`Periode ${selectedPeriod.slice(0, 8)}…`} className="mb-4">
+        <Card title={t("adminPages.regnskap.journalTitle")} subtitle={`Periode ${selectedPeriod.slice(0, 8)}…`} className="mb-4">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-xs text-slate-500 border-b border-slate-100">
                 <tr>
-                  <th className="text-left py-2 px-2">Konto</th>
-                  <th className="text-left px-2">Front</th>
-                  <th className="text-right px-2">Debet</th>
-                  <th className="text-right px-2">Kredit</th>
+                  <th className="text-left py-2 px-2">{t("adminPages.regnskap.colAccount")}</th>
+                  <th className="text-left px-2">{t("adminPages.regnskap.colFront")}</th>
+                  <th className="text-right px-2">{t("adminPages.regnskap.colDebit")}</th>
+                  <th className="text-right px-2">{t("adminPages.regnskap.colCredit")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -202,7 +204,7 @@ export default function Regnskap() {
                   </tr>
                 ))}
                 {journal.length === 0 && (
-                  <tr><td colSpan={4} className="text-center py-6 text-slate-400 text-xs">Ingen entries i perioden</td></tr>
+                  <tr><td colSpan={4} className="text-center py-6 text-slate-400 text-xs">{t("adminPages.regnskap.noJournal")}</td></tr>
                 )}
               </tbody>
             </table>
@@ -210,7 +212,7 @@ export default function Regnskap() {
         </Card>
       )}
 
-      <Card title="Bank-import" subtitle="OCR (BBS) eller CAMT.054 XML — rå-fil arkiveres" className="mb-4">
+      <Card title={t("adminPages.regnskap.bankImportTitle")} subtitle={t("adminPages.regnskap.bankImportSubtitle")} className="mb-4">
         <input
           ref={fileInputRef}
           data-testid="input-bank-file"
@@ -223,12 +225,12 @@ export default function Regnskap() {
           <table className="w-full text-sm">
             <thead className="text-xs text-slate-500 border-b border-slate-100">
               <tr>
-                <th className="text-left py-2 px-2">Fil</th>
-                <th className="text-left px-2">Format</th>
-                <th className="text-left px-2">Lastet opp</th>
-                <th className="text-right px-2">Linjer</th>
-                <th className="text-right px-2">Sum</th>
-                <th className="text-left px-2">Status</th>
+                <th className="text-left py-2 px-2">{t("adminPages.regnskap.colFile")}</th>
+                <th className="text-left px-2">{t("adminPages.regnskap.colFormat")}</th>
+                <th className="text-left px-2">{t("adminPages.regnskap.colUploaded")}</th>
+                <th className="text-right px-2">{t("adminPages.regnskap.colLines")}</th>
+                <th className="text-right px-2">{t("adminPages.regnskap.colSum")}</th>
+                <th className="text-left px-2">{t("adminPages.regnskap.colStatus")}</th>
               </tr>
             </thead>
             <tbody>
@@ -243,7 +245,7 @@ export default function Regnskap() {
                 </tr>
               ))}
               {imports.length === 0 && (
-                <tr><td colSpan={6} className="text-center py-6 text-slate-400 text-xs">Ingen bank-importer</td></tr>
+                <tr><td colSpan={6} className="text-center py-6 text-slate-400 text-xs">{t("adminPages.regnskap.noImports")}</td></tr>
               )}
             </tbody>
           </table>

@@ -6,6 +6,7 @@ import { AdminEmptyState } from "./_states";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.amber;
 
@@ -56,6 +57,7 @@ function formatTime(iso: string | null): string {
 }
 
 export default function Backup() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const summaryQ = useQuery({
     queryKey: ["/api/admin/backups"],
@@ -79,8 +81,8 @@ export default function Backup() {
       brand="matrixCORE"
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Backup"]}
-      pageTitle="Backup"
-      pageSubtitle="Last ned siste eksport av ordre, kunder og regnskap. Trigg manuell backup når som helst."
+      pageTitle={t("backup.page.title")}
+      pageSubtitle={t("backup.page.subtitle")}
       nav={matrixcoreNav("backup")}
       accent={accent}
       activeHub="matrixcore"

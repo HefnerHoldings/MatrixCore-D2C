@@ -4,6 +4,7 @@ import { AnmeldelseDetaljDrawerOverlay, AnmeldelseRecord } from "./AnmeldelseDet
 import { useOverlayParam } from "./useOverlayParam";
 import { useAdminReviews, useAdminReviewStats, formatRelative, type ReviewRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 
@@ -45,6 +46,7 @@ function reviewToRecord(r: ReviewRow): AnmeldelseRecord {
 }
 
 export default function Anmeldelser() {
+  const { t } = useTranslation();
   const reviewsQ = useAdminReviews({ limit: 50 });
   const statsQ = useAdminReviewStats();
 
@@ -86,8 +88,8 @@ export default function Anmeldelser() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Anmeldelser"]}
-      pageTitle="Anmeldelser"
-      pageSubtitle="Modereringskø, AI-flagg og innstillinger for kunde-anmeldelser"
+      pageTitle={t("reviews.page.title")}
+      pageSubtitle={t("reviews.page.subtitle")}
       nav={nav}
       accent={accent}
       headerActions={

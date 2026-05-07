@@ -8,6 +8,7 @@ import { useOrgSettings, useUpdateInvoiceRecipientsMutation, type InvoiceRecipie
 import { MockDataDisclaimer } from "./_states";
 import { usePlatformBilling, usePlatformUsage, useUpdatePlatformUsageLimitsMutation, type PlatformUsageLimits } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.cyan;
 
@@ -368,6 +369,7 @@ function MottakerModal({
 }
 
 export default function FakturaAbo() {
+  const { t } = useTranslation();
   const resolveFaktura = useCallback((id: string): FakturaRecord | null => {
     return fakturaerByNr[id] ?? null;
   }, []);
@@ -502,8 +504,8 @@ export default function FakturaAbo() {
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Faktura & abo"]}
-      pageTitle="Faktura & abo"
-      pageSubtitle="Plan, forbruk, fakturahistorikk og betalingsmetoder"
+      pageTitle={t("accounting.subscription.title")}
+      pageSubtitle={t("accounting.subscription.subtitle")}
       nav={matrixcoreNav("fakt-abo")}
       accent={accent}
       headerActions={

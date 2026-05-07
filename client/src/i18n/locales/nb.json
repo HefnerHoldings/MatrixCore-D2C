@@ -860,9 +860,18 @@
     "didYouMean": "Mente du:",
     "buildInfo": "matrixCORE 4.2.1 — Build a8f3c012",
     "suggestions": {
-      "sentralpanel": { "label": "Sentralpanel", "sub": "MatrixCore start" },
-      "ordreRt10847": { "label": "Ordre #RT-10847", "sub": "Sist åpnet for 12 min" },
-      "hjelpsenter": { "label": "Hjelpsenter", "sub": "Søk i 247 artikler" }
+      "sentralpanel": {
+        "label": "Sentralpanel",
+        "sub": "MatrixCore start"
+      },
+      "ordreRt10847": {
+        "label": "Ordre #RT-10847",
+        "sub": "Sist åpnet for 12 min"
+      },
+      "hjelpsenter": {
+        "label": "Hjelpsenter",
+        "sub": "Søk i 247 artikler"
+      }
     }
   },
   "hotkeys": {
@@ -961,13 +970,442 @@
       "mediaLibrary": "Mediebibliotek"
     },
     "steps": {
-      "1": { "spot": "Sentralpanel", "title": "Velkommen til MatrixCore", "text": "Sentralpanelet samler de viktigste tallene fra hele virksomheten — fra salg til marked og innhold." },
-      "2": { "spot": "Rapporter", "title": "Bygg dine egne rapporter", "text": "Rapport-byggeren lar deg sette sammen dashboards med dra-og-slipp og dele dem med teamet." },
-      "3": { "spot": "Ordre", "title": "Salg samlet på ett sted", "text": "Alle ordre fra alle butikker kommer inn her — sorter, filtrer og åpne hver ordre i detalj." },
-      "4": { "spot": "Markedsplassen", "title": "Sjekk dine kampanjer her", "text": "Markedsplassen samler alle annonser, kampanjer og rabatter på ett sted." },
-      "5": { "spot": "Annonser", "title": "Annonser på tvers av kanaler", "text": "Følg ytelsen til hver annonse på Meta, Google og TikTok i én tabell." },
-      "6": { "spot": "Innholds-studio", "title": "Innholds-studio", "text": "Generer artikler, produktbeskrivelser og landingssider med AI — eller skriv selv." },
-      "7": { "spot": "Mediebibliotek", "title": "Bilder og video samlet", "text": "Bulk-opplasting, organisering og automatisk metadata for alt visuelt innhold." }
+      "1": {
+        "spot": "Sentralpanel",
+        "title": "Velkommen til MatrixCore",
+        "text": "Sentralpanelet samler de viktigste tallene fra hele virksomheten — fra salg til marked og innhold."
+      },
+      "2": {
+        "spot": "Rapporter",
+        "title": "Bygg dine egne rapporter",
+        "text": "Rapport-byggeren lar deg sette sammen dashboards med dra-og-slipp og dele dem med teamet."
+      },
+      "3": {
+        "spot": "Ordre",
+        "title": "Salg samlet på ett sted",
+        "text": "Alle ordre fra alle butikker kommer inn her — sorter, filtrer og åpne hver ordre i detalj."
+      },
+      "4": {
+        "spot": "Markedsplassen",
+        "title": "Sjekk dine kampanjer her",
+        "text": "Markedsplassen samler alle annonser, kampanjer og rabatter på ett sted."
+      },
+      "5": {
+        "spot": "Annonser",
+        "title": "Annonser på tvers av kanaler",
+        "text": "Følg ytelsen til hver annonse på Meta, Google og TikTok i én tabell."
+      },
+      "6": {
+        "spot": "Innholds-studio",
+        "title": "Innholds-studio",
+        "text": "Generer artikler, produktbeskrivelser og landingssider med AI — eller skriv selv."
+      },
+      "7": {
+        "spot": "Mediebibliotek",
+        "title": "Bilder og video samlet",
+        "text": "Bulk-opplasting, organisering og automatisk metadata for alt visuelt innhold."
+      }
+    }
+  },
+  "integrations": {
+    "page": {
+      "title": "Integrasjoner",
+      "subtitle": "Connectors, secrets, webhook-mappinger og innboks"
+    }
+  },
+  "accounting": {
+    "reports": {
+      "title": "Regnskaps-rapporter",
+      "subtitle": "Standard rapporter for regnskapsfører/revisor — restkontroll, aldersfordeling, MVA-grunnlag, SAF-T."
+    },
+    "bankImport": {
+      "title": "Bank-import & matching",
+      "subtitle": "Manuell matching av innbetalinger som ikke ble auto-matchet (KID + ±1 NOK toleranse)."
+    },
+    "connectors": {
+      "title": "Regnskaps-system-konnektorer",
+      "subtitle": "Pushing av samle-bilag og kundespesifikasjoner ut til Tripletex, Fiken, PowerOffice m.fl. — eller eksport til CSV/SIE/SAF-T."
+    },
+    "reconciliation": {
+      "title": "PSP-avstemming",
+      "subtitle": "Daglig avstemming av Stripe/Klarna/Vipps utbetalinger mot bank-konto, med drill-down til ordre/refusjon."
+    },
+    "subscription": {
+      "title": "Faktura & abo",
+      "subtitle": "Plan, forbruk, fakturahistorikk og betalingsmetoder"
+    }
+  },
+  "inventory": {
+    "bundles": {
+      "title": "Bundles & kit",
+      "subtitle": "Bundle-SKU-er som trekker fra komponenter ved bestilling"
+    },
+    "priceImport": {
+      "title": "Bulk pris-import",
+      "subtitle": "Last ned Excel, rediger priser, last opp og bekreft diffen"
+    },
+    "page": {
+      "title": "Lager",
+      "subtitle": "Beholdning og leverandører — kobling til WooCommerce-lager pågår"
+    },
+    "purchaseOrders": {
+      "title": "Innkjøps-ordrer",
+      "subtitle": "Innkjøp mot leverandører — opprett, send og motta varer som oppdaterer lager"
+    }
+  },
+  "reviews": {
+    "page": {
+      "title": "Anmeldelser",
+      "subtitle": "Modereringskø, AI-flagg og innstillinger for kunde-anmeldelser"
+    },
+    "queue": {
+      "title": "Review-kø",
+      "subtitle": "Manuell sjekk for ordre med svindel-score 60-90 — godkjenn eller avvis innen 24 t."
+    }
+  },
+  "gdpr": {
+    "cases": {
+      "title": "GDPR-saker",
+      "subtitle": "Data Subject Access Requests — eksport og sletting med 30-dagers SLA"
+    }
+  },
+  "security": {
+    "accessLog": {
+      "title": "Tilgangs-logg",
+      "subtitle": "Avviste tilgangsforsøk og sensitive operasjoner — siste 200 hendelser"
+    },
+    "sso": {
+      "title": "SSO og pålogging",
+      "subtitle": "Konfigurer Single Sign-On for ditt team"
+    },
+    "auditLog": {
+      "title": "Audit-logg",
+      "subtitle": "Komplett spor av hendelser — bruker- og system-handlinger"
+    },
+    "featureFlags": {
+      "title": "Feature flags",
+      "subtitle": "Skru funksjoner av/på per front og segment, rull ut i prosent uten kode-deploy."
+    },
+    "twoFactor": {
+      "title": "Tofaktorautentisering",
+      "codeSent": "Vi har sendt en engangskode til mobilnummer"
+    }
+  },
+  "aiPolicies": {
+    "page": {
+      "title": "AI-policies",
+      "subtitle": "Hvilke modeller, hvilke begrensninger, status på leverandører"
+    }
+  },
+  "backup": {
+    "page": {
+      "title": "Backup",
+      "subtitle": "Last ned siste eksport av ordre, kunder og regnskap. Trigg manuell backup når som helst."
+    }
+  },
+  "reports": {
+    "satisfaction": {
+      "title": "Tilfredshet — Oppsett",
+      "subtitle": "NPS, snitt-rating per kategori, fritekst-feed og konvertering på 300 / 500 / 5000 kr-tilbudene."
+    }
+  },
+  "teams": {
+    "page": {
+      "title": "Team & roller",
+      "subtitle": "Medlemmer, roller og tilganger på tvers av alle 4 hubs"
+    }
+  },
+  "adminPages": {
+    "toFaktor": {
+      "resendIn": "Sender på nytt om",
+      "secondsAbbr": "sek",
+      "or": "eller",
+      "useBackupCode": "Bruk backup-kode i stedet",
+      "confirmAndLogin": "Bekreft og logg inn",
+      "logOut": "Logg ut",
+      "help": "Hjelp"
+    },
+    "vedlikehold": {
+      "brand": "Royal Tan — MatrixCORE",
+      "heading": "Vi vedlikeholder systemet",
+      "body": "Royal Tan Admin er midlertidig utilgjengelig mens vi oppgraderer ordre-prosesseringen. Nettbutikken og kundereisen er ikke påvirket.",
+      "etaLabel": "Forventet ferdig",
+      "elapsedLabel": "Pågått",
+      "remainingLabel": "Igjen",
+      "progress": "Fremdrift",
+      "statusLabel": "Status",
+      "statusPageLink": "Status-side →",
+      "subscribeBtn": "Abonner på varsler",
+      "questions": "Spørsmål?",
+      "follow": "Følg",
+      "statusDialogTitle": "Status-side",
+      "statusDialogDesc": "Live oversikt over systemkomponentene.",
+      "compWebshop": "Nettbutikk",
+      "compJourney": "Kundereise",
+      "compAdmin": "MatrixCORE Admin",
+      "compOrders": "Ordre-prosessering",
+      "operational": "Operativ",
+      "maintenance": "Vedlikehold",
+      "upgrading": "Oppgraderes",
+      "subscribeDialogTitle": "Abonner på varsler",
+      "subscribeDialogDesc": "Vi gir deg beskjed på e-post når systemet er tilbake i drift.",
+      "emailLabel": "E-postadresse",
+      "submitting": "Melder på…",
+      "submit": "Meld på",
+      "invalidEmail": "Ugyldig e-post",
+      "invalidEmailDesc": "Skriv inn en gyldig e-postadresse for å motta varsler.",
+      "subscribed": "Du er påmeldt",
+      "subscribedDesc": "Vi sender oppdateringer til {{email}} når systemet er tilbake."
+    },
+    "anmeldelseDetalj": {
+      "openFullPage": "Åpne full side ↗",
+      "verified": "✓ VERIFISERT",
+      "analyzedWith": "analysert med Sonnet",
+      "sectionReview": "Anmeldelse",
+      "sectionCustomer": "Kunde",
+      "colStatus": "Status",
+      "colOrders": "Ordre",
+      "colAvgRating": "Snitt rating",
+      "sectionLastOrders": "Siste ordre",
+      "sectionPreviousReviews": "Tidligere anmeldelser",
+      "aiDraft": "AI-utkast svar",
+      "aiTone": "Sonnet · varm tone",
+      "slaResponse": "SLA-svar",
+      "slaWithin": "Innen 18 t",
+      "regenerate": "↻ Regenerer",
+      "reject": "! Avvis",
+      "approve": "✓ Godkjenn",
+      "sendAnswer": "Send svar"
+    },
+    "fakturaDetalj": {
+      "sectionAmount": "Beløp",
+      "sectionPeriod": "Periode",
+      "sectionDueDate": "Forfall",
+      "sectionLines": "Linjer",
+      "sectionEvents": "Hendelser",
+      "entries": "oppføring",
+      "entriesPlural": "oppføringer",
+      "noEvents": "Ingen hendelser registrert ennå.",
+      "payNow": "Betal nå"
+    },
+    "fakturaer": {
+      "kpiIssued": "Utstedte (synlig)",
+      "kpiOpen": "Åpent fordring",
+      "kpiOverdue": "Forfalte",
+      "kpiCollected": "Innbetalt (synlig)",
+      "issueManualTitle": "Utsted manuelt for ordre",
+      "orderIdPlaceholder": "Ordre-ID",
+      "issuing": "Utsteder…",
+      "issueBtn": "Utsted faktura",
+      "listTitle": "Fakturaer",
+      "rowsCount": "{{count}} rader",
+      "allStatuses": "Alle statuser",
+      "allTypes": "Alle typer",
+      "typeStandard": "Standard (online)",
+      "typeManual": "Manuell",
+      "typeRenewal": "Fornyelse",
+      "searchPlaceholder": "Søk i fakturanummer",
+      "searchBtn": "Søk",
+      "colNr": "Nr",
+      "colKid": "KID",
+      "colDelivery": "Lev.",
+      "colIssued": "Utstedt",
+      "colDue": "Forfall",
+      "colAmount": "Beløp",
+      "colStatus": "Status",
+      "detailsBtn": "Detaljer",
+      "noInvoices": "Ingen fakturaer",
+      "restTitle": "Restkontroll (åpne fordringer)",
+      "restOpenSubtitle": "{{count}} åpne",
+      "restColOpen": "Åpent",
+      "restColAge": "Aldring",
+      "restColBucket": "Bucket",
+      "noRest": "Ingen åpne fordringer",
+      "drawerTitle": "Faktura {{nr}}",
+      "detailVatBreakdown": "MVA-spesifikasjon",
+      "detailArchive": "Arkiv",
+      "detailLedger": "Hendelseslogg (ledger)",
+      "openPdf": "Åpne PDF",
+      "markPaid": "Marker betalt",
+      "creditNote": "Kreditnota",
+      "writeOff": "Avskriv",
+      "statusPaid": "Betalt",
+      "statusOverdue": "Forfalt",
+      "statusIssued": "Utstedt",
+      "statusReminder": "Purring",
+      "statusInkasso": "Inkasso",
+      "statusCredited": "Kreditert",
+      "statusCancelled": "Voided",
+      "statusDraft": "Utkast"
+    },
+    "prislister": {
+      "kpiCount": "Antall prislister",
+      "kpiItems": "Totalt linjer",
+      "kpiAssignments": "Tildelinger",
+      "listTitle": "Prislister",
+      "subtitlePcs": "{{count}} stk",
+      "newListPlaceholder": "Navn (f.eks. Salong-pris 2026)",
+      "newBtn": "+ Ny",
+      "noLists": "Ingen prislister ennå.",
+      "detailsTitle": "Detaljer",
+      "linesAssignSubtitle": "Linjer + tildelinger",
+      "selectListSubtitle": "Velg en prisliste",
+      "selectHint": "Velg en prisliste til venstre for å redigere.",
+      "productLines": "Produktlinjer",
+      "productNamePlaceholder": "Produktnavn (krav)",
+      "addItemBtn": "+ Legg til",
+      "colProduct": "Produkt",
+      "colSlug": "Slug",
+      "colSku": "SKU",
+      "colPriceExVat": "Pris (eks. mva)",
+      "delete": "Slett",
+      "noItems": "Ingen linjer.",
+      "assignments": "Tildelinger (kunder + org.nr)",
+      "customerIdPlaceholder": "Kunde-ID (UUID)",
+      "orgNrPlaceholder": "Org.nr (9 siffer)",
+      "assignBtn": "+ Knytt",
+      "colCustomer": "Kunde",
+      "colOrgNr": "Org.nr",
+      "removeBtn": "Fjern",
+      "noAssignments": "Ingen tildelinger."
+    },
+    "regnskap": {
+      "kpiAccounts": "Kontoplan",
+      "kpiPeriods": "Perioder",
+      "kpiClosed": "Lukket",
+      "kpiImports": "Bank-importer",
+      "setupTitle": "Oppsett",
+      "seedAccountsBtn": "Seed NS 4102-kontoplan",
+      "ensurePeriodBtn": "Opprett inneværende periode",
+      "periodsTitle": "Perioder",
+      "colPeriod": "Periode",
+      "colStatus": "Status",
+      "colClosed": "Lukket",
+      "colControlSum": "Kontroll-sum",
+      "colExport": "Eksport",
+      "statusClosed": "Lukket",
+      "statusOpen": "Åpen",
+      "journalBtn": "Journal",
+      "closeBtn": "Lukk",
+      "noPeriods": "Ingen perioder enda",
+      "journalTitle": "Aggregert journal",
+      "colAccount": "Konto",
+      "colFront": "Front",
+      "colDebit": "Debet",
+      "colCredit": "Kredit",
+      "noJournal": "Ingen entries i perioden",
+      "bankImportTitle": "Bank-import",
+      "bankImportSubtitle": "OCR (BBS) eller CAMT.054 XML — rå-fil arkiveres",
+      "colFile": "Fil",
+      "colFormat": "Format",
+      "colUploaded": "Lastet opp",
+      "colLines": "Linjer",
+      "colSum": "Sum",
+      "noImports": "Ingen bank-importer"
+    },
+    "koblingerActions": {
+      "newConnTitle": "Ny kobling",
+      "newConnSubtitle": "Velg hva slags kilde eller plattform du vil koble til matrixCORE.",
+      "noResults": "Ingen treff i kategorien.",
+      "options": "alternativ",
+      "optionsPlural": "alternativer",
+      "clickToStart": "Klikk for å starte oppsett",
+      "badgeReady": "KLAR Å SETTE OPP",
+      "badgeManual": "KREVER KONFIG",
+      "badgeNotEnabled": "IKKE AKTIVERT",
+      "testAllTitle": "Test alle syncer",
+      "testAllNoSources": "Ingen kilder å teste — legg til en butikk eller markedsføringskobling først.",
+      "testAllSubtitle": "Vil sjekke {{count}} kilde",
+      "testAllSubtitlePlural": "Vil sjekke {{count}} kilder",
+      "testAllIntro": "Vi kontakter hver kilde og sjekker at den svarer som den skal. Resultatet lagres i hendelsesloggen.",
+      "willTest": "Vil teste:",
+      "cancel": "AVBRYT",
+      "startTest": "⟳ START TEST",
+      "checkingSource": "Sjekker kilde {{n}} av {{total}}:",
+      "doneOf": "{{done}} AV {{total}} FERDIG",
+      "ok": "OK",
+      "slow": "Tregt",
+      "failed": "Feilet",
+      "testAgain": "⟳ TEST IGJEN",
+      "close": "LUKK"
+    },
+    "undersokelseBygger": {
+      "newSurveyTitle": "Ny undersøkelse",
+      "slugLabel": "Slug (a-z, 0-9, -)",
+      "titleLabel": "Tittel",
+      "createBtn": "Opprett",
+      "loadingSurveys": "Laster undersøkelser…",
+      "colTitle": "Tittel",
+      "colSlug": "Slug",
+      "colStatus": "Status",
+      "colUpdated": "Oppdatert",
+      "noSurveys": "Ingen undersøkelser ennå",
+      "aiSuggestQuestions": "✨ Foreslå spørsmål",
+      "aiSuggestFlow": "✨ Foreslå flyt",
+      "aiImproveFlow": "✨ Forbedre flyt",
+      "savingDraft": "Lagrer…",
+      "saveDraft": "Lagre kladd",
+      "publishing": "Publiserer…",
+      "publishNew": "Publiser ny versjon",
+      "nodeLibrary": "Node-bibliotek",
+      "selectNodeHint": "Velg en node for å redigere",
+      "checklistTitle": "Pre-publish-sjekkliste",
+      "checkConsent": "Samtykke-tekst er på plass",
+      "checkRewardLimit": "Eventuell premie ≤ 1000 kr",
+      "checkAgeGate": "18+-filter aktivert",
+      "checkTerms": "Vilkår-side lenket",
+      "sendInvitations": "Send invitasjoner",
+      "recipientsPlaceholder": "En per linje. E-post eller telefonnr.",
+      "sending": "Sender…",
+      "createInvitations": "Opprett invitasjoner",
+      "publishFirst": "Publiser først."
+    },
+    "aiPrompts": {
+      "templates": "Templates",
+      "noPrompts": "Ingen prompts seedet.",
+      "selectTemplate": "Velg en template fra listen.",
+      "loading": "Laster…",
+      "loadingVersions": "Laster versjoner…",
+      "activeVersion": "Aktiv versjon: v{{version}} · {{model}}",
+      "noActive": "Ingen aktiv versjon — lagre utkast for å aktivere.",
+      "name": "Navn",
+      "model": "Modell",
+      "description": "Beskrivelse",
+      "systemPrompt": "System-prompt",
+      "userPromptHint": "User-prompt-mal (bruk {{tokens}} for substitusjon)",
+      "temperature": "Temperatur ({{value}})",
+      "saving": "Lagrer…",
+      "saveNewVersion": "Lagre som ny versjon (auto-aktiver)",
+      "saved": "Lagret.",
+      "testOpenAI": "Test mot OpenAI",
+      "variables": "Variabler (JSON)",
+      "running": "Kjører…",
+      "runTest": "Kjør test",
+      "latencyCost": "Latens {{ms}} ms · est. kost {{cost}}",
+      "stats": "Statistikk",
+      "last7": "Siste 7 dager",
+      "last30": "Siste 30 dager",
+      "last90": "Siste 90 dager",
+      "statCalls": "Kall",
+      "statSuccessFail": "Suksess / feil",
+      "statTotalCost": "Total kost",
+      "statInputTokens": "Snitt input-tokens",
+      "statOutputTokens": "Snitt output-tokens",
+      "statLatency": "Snitt latens",
+      "versionHistory": "Versjons-historikk",
+      "colVersion": "Versjon",
+      "colModel": "Modell",
+      "colTemp": "Temp",
+      "colActive": "Aktiv",
+      "colCreated": "Opprettet",
+      "active": "aktiv",
+      "rollback": "Rull tilbake hit"
+    },
+    "koblingerHub": {
+      "testAllBtn": "⟳ TEST ALLE SYNCER",
+      "newConnBtn": "+ NY KOBLING",
+      "testConnection": "⟳ TEST KOBLING",
+      "configure": "⚙ KONFIGURER"
     }
   }
 }

@@ -4,6 +4,7 @@ import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from ".
 import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
 import { formatNok } from "@/hooks/useAdminApi";
 import { BehaviorScoreWhyPopover } from "@/components/admin/BehaviorScoreWhyPopover";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("svindel");
@@ -82,6 +83,7 @@ type FilterKey = "highScore" | "hasSignature";
 const HIGH_SCORE_THRESHOLD = 60;
 
 export default function ReviewKo() {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<ReviewOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
@@ -222,8 +224,8 @@ export default function ReviewKo() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel & risiko", "Review-kø"]}
-      pageTitle="Review-kø"
-      pageSubtitle="Manuell sjekk for ordre med svindel-score 60-90 — godkjenn eller avvis innen 24 t."
+      pageTitle={t("reviews.queue.title")}
+      pageSubtitle={t("reviews.queue.subtitle")}
       nav={nav}
       accent={accent}
     >

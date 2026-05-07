@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { NerveShell, Card, StatusPill, ACCENTS } from "./_shell";
 import { useKoblingerNav } from "./useKoblingerNav";
 import { AdminEmptyState } from "./_states";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.violet;
 
@@ -72,6 +73,7 @@ function formatDate(iso: string | null): string {
 }
 
 export default function RegnskapsKonnektor() {
+  const { t } = useTranslation();
   const [available, setAvailable] = useState<AvailableConnector[]>([]);
   const [installed, setInstalled] = useState<InstalledConnector[]>([]);
   const [exports, setExports] = useState<ExportRow[]>([]);
@@ -196,8 +198,8 @@ export default function RegnskapsKonnektor() {
       brand="Royal Tan"
       productName="KOBLINGER"
       pageCrumbs={["Koblinger", "Infrastruktur", "Regnskaps-system"]}
-      pageTitle="Regnskaps-system-konnektorer"
-      pageSubtitle="Pushing av samle-bilag og kundespesifikasjoner ut til Tripletex, Fiken, PowerOffice m.fl. — eller eksport til CSV/SIE/SAF-T."
+      pageTitle={t("accounting.connectors.title")}
+      pageSubtitle={t("accounting.connectors.subtitle")}
       nav={useKoblingerNav("regnskap")}
       accent={accent}
     >

@@ -7,6 +7,7 @@ import { useOverlayParam } from "./useOverlayParam";
 import { InviterMedlemModal } from "./InviterMedlemModal";
 import { useAdminTeam, useUserInvites, type AdminTeamMember, type UserInviteRow } from "@/hooks/useAdminApi";
 import { LoadingPanel, ErrorBanner, AdminEmptyState, describeError } from "./_states";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.cyan;
 
@@ -89,6 +90,7 @@ function CellGlyph({ c }: { c: Cell }) {
 }
 
 export default function TeamRoller() {
+  const { t } = useTranslation();
   const teamQuery = useAdminTeam();
   const members: Member[] = useMemo(
     () => (teamQuery.data ?? []).map(teamMedlemTilMember),
@@ -127,8 +129,8 @@ export default function TeamRoller() {
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Team & roller"]}
-      pageTitle="Team & roller"
-      pageSubtitle="Medlemmer, roller og tilganger på tvers av alle 4 hubs"
+      pageTitle={t("teams.page.title")}
+      pageSubtitle={t("teams.page.subtitle")}
       nav={matrixcoreNav("team")}
       accent={accent}
       headerActions={

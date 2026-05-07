@@ -860,9 +860,18 @@
     "didYouMean": "Did you mean:",
     "buildInfo": "matrixCORE 4.2.1 — Build a8f3c012",
     "suggestions": {
-      "sentralpanel": { "label": "Dashboard", "sub": "MatrixCore start" },
-      "ordreRt10847": { "label": "Order #RT-10847", "sub": "Last opened 12 min ago" },
-      "hjelpsenter": { "label": "Help center", "sub": "Search 247 articles" }
+      "sentralpanel": {
+        "label": "Dashboard",
+        "sub": "MatrixCore start"
+      },
+      "ordreRt10847": {
+        "label": "Order #RT-10847",
+        "sub": "Last opened 12 min ago"
+      },
+      "hjelpsenter": {
+        "label": "Help center",
+        "sub": "Search 247 articles"
+      }
     }
   },
   "hotkeys": {
@@ -961,13 +970,442 @@
       "mediaLibrary": "Media library"
     },
     "steps": {
-      "1": { "spot": "Dashboard", "title": "Welcome to MatrixCore", "text": "The dashboard collects the most important numbers from the whole business — from sales to marketing and content." },
-      "2": { "spot": "Reports", "title": "Build your own reports", "text": "The report builder lets you assemble dashboards with drag-and-drop and share them with your team." },
-      "3": { "spot": "Orders", "title": "Sales in one place", "text": "All orders from all stores arrive here — sort, filter and open each order in detail." },
-      "4": { "spot": "Marketplace", "title": "Check your campaigns here", "text": "The marketplace gathers all ads, campaigns and discounts in one place." },
-      "5": { "spot": "Ads", "title": "Ads across channels", "text": "Track the performance of each ad on Meta, Google and TikTok in one table." },
-      "6": { "spot": "Content Studio", "title": "Content Studio", "text": "Generate articles, product descriptions and landing pages with AI — or write your own." },
-      "7": { "spot": "Media library", "title": "Images and video together", "text": "Bulk upload, organisation and automatic metadata for all visual content." }
+      "1": {
+        "spot": "Dashboard",
+        "title": "Welcome to MatrixCore",
+        "text": "The dashboard collects the most important numbers from the whole business — from sales to marketing and content."
+      },
+      "2": {
+        "spot": "Reports",
+        "title": "Build your own reports",
+        "text": "The report builder lets you assemble dashboards with drag-and-drop and share them with your team."
+      },
+      "3": {
+        "spot": "Orders",
+        "title": "Sales in one place",
+        "text": "All orders from all stores arrive here — sort, filter and open each order in detail."
+      },
+      "4": {
+        "spot": "Marketplace",
+        "title": "Check your campaigns here",
+        "text": "The marketplace gathers all ads, campaigns and discounts in one place."
+      },
+      "5": {
+        "spot": "Ads",
+        "title": "Ads across channels",
+        "text": "Track the performance of each ad on Meta, Google and TikTok in one table."
+      },
+      "6": {
+        "spot": "Content Studio",
+        "title": "Content Studio",
+        "text": "Generate articles, product descriptions and landing pages with AI — or write your own."
+      },
+      "7": {
+        "spot": "Media library",
+        "title": "Images and video together",
+        "text": "Bulk upload, organisation and automatic metadata for all visual content."
+      }
+    }
+  },
+  "integrations": {
+    "page": {
+      "title": "Integrations",
+      "subtitle": "Connectors, secrets, webhook mappings and inbox"
+    }
+  },
+  "accounting": {
+    "reports": {
+      "title": "Accounting reports",
+      "subtitle": "Standard reports for accountants/auditors — outstanding, ageing, VAT basis, SAF-T."
+    },
+    "bankImport": {
+      "title": "Bank import & matching",
+      "subtitle": "Manual matching of payments that were not auto-matched (KID + ±1 NOK tolerance)."
+    },
+    "connectors": {
+      "title": "Accounting system connectors",
+      "subtitle": "Push aggregate vouchers and customer specifications to Tripletex, Fiken, PowerOffice, etc. — or export to CSV/SIE/SAF-T."
+    },
+    "reconciliation": {
+      "title": "PSP reconciliation",
+      "subtitle": "Daily reconciliation of Stripe/Klarna/Vipps payouts against bank account, with drill-down to order/refund."
+    },
+    "subscription": {
+      "title": "Invoices & subscription",
+      "subtitle": "Plan, usage, invoice history and payment methods"
+    }
+  },
+  "inventory": {
+    "bundles": {
+      "title": "Bundles & kits",
+      "subtitle": "Bundle SKUs that draw from components on order"
+    },
+    "priceImport": {
+      "title": "Bulk price import",
+      "subtitle": "Download Excel, edit prices, upload and confirm the diff"
+    },
+    "page": {
+      "title": "Inventory",
+      "subtitle": "Stock and suppliers — WooCommerce inventory sync in progress"
+    },
+    "purchaseOrders": {
+      "title": "Purchase orders",
+      "subtitle": "Purchasing from suppliers — create, send and receive goods that update inventory"
+    }
+  },
+  "reviews": {
+    "page": {
+      "title": "Reviews",
+      "subtitle": "Moderation queue, AI flags and settings for customer reviews"
+    },
+    "queue": {
+      "title": "Review queue",
+      "subtitle": "Manual review for orders with fraud score 60-90 — approve or reject within 24h."
+    }
+  },
+  "gdpr": {
+    "cases": {
+      "title": "GDPR cases",
+      "subtitle": "Data Subject Access Requests — export and deletion with 30-day SLA"
+    }
+  },
+  "security": {
+    "accessLog": {
+      "title": "Access log",
+      "subtitle": "Denied access attempts and sensitive operations — last 200 events"
+    },
+    "sso": {
+      "title": "SSO and sign-in",
+      "subtitle": "Configure Single Sign-On for your team"
+    },
+    "auditLog": {
+      "title": "Audit log",
+      "subtitle": "Complete trail of events — user and system actions"
+    },
+    "featureFlags": {
+      "title": "Feature flags",
+      "subtitle": "Toggle features on/off per front and segment, roll out by percent without a code deploy."
+    },
+    "twoFactor": {
+      "title": "Two-factor authentication",
+      "codeSent": "We've sent a one-time code to mobile number"
+    }
+  },
+  "aiPolicies": {
+    "page": {
+      "title": "AI policies",
+      "subtitle": "Which models, which constraints, vendor status"
+    }
+  },
+  "backup": {
+    "page": {
+      "title": "Backup",
+      "subtitle": "Download the latest export of orders, customers and accounting. Trigger a manual backup at any time."
+    }
+  },
+  "reports": {
+    "satisfaction": {
+      "title": "Satisfaction — Setup",
+      "subtitle": "NPS, average rating per category, free-text feed and conversion on the 300 / 500 / 5000 NOK offers."
+    }
+  },
+  "teams": {
+    "page": {
+      "title": "Team & roles",
+      "subtitle": "Members, roles and access across all 4 hubs"
+    }
+  },
+  "adminPages": {
+    "toFaktor": {
+      "resendIn": "Resending in",
+      "secondsAbbr": "sec",
+      "or": "or",
+      "useBackupCode": "Use a backup code instead",
+      "confirmAndLogin": "Confirm and sign in",
+      "logOut": "Sign out",
+      "help": "Help"
+    },
+    "vedlikehold": {
+      "brand": "Royal Tan — MatrixCORE",
+      "heading": "We're maintaining the system",
+      "body": "Royal Tan Admin is temporarily unavailable while we upgrade order processing. The webshop and customer journey are not affected.",
+      "etaLabel": "Expected ready",
+      "elapsedLabel": "Elapsed",
+      "remainingLabel": "Remaining",
+      "progress": "Progress",
+      "statusLabel": "Status",
+      "statusPageLink": "Status page →",
+      "subscribeBtn": "Subscribe to alerts",
+      "questions": "Questions?",
+      "follow": "Follow",
+      "statusDialogTitle": "Status page",
+      "statusDialogDesc": "Live overview of system components.",
+      "compWebshop": "Webshop",
+      "compJourney": "Customer journey",
+      "compAdmin": "MatrixCORE Admin",
+      "compOrders": "Order processing",
+      "operational": "Operational",
+      "maintenance": "Maintenance",
+      "upgrading": "Upgrading",
+      "subscribeDialogTitle": "Subscribe to alerts",
+      "subscribeDialogDesc": "We'll email you when the system is back online.",
+      "emailLabel": "Email address",
+      "submitting": "Subscribing…",
+      "submit": "Subscribe",
+      "invalidEmail": "Invalid email",
+      "invalidEmailDesc": "Enter a valid email address to receive alerts.",
+      "subscribed": "You're subscribed",
+      "subscribedDesc": "We'll send updates to {{email}} when the system is back."
+    },
+    "anmeldelseDetalj": {
+      "openFullPage": "Open full page ↗",
+      "verified": "✓ VERIFIED",
+      "analyzedWith": "analyzed with Sonnet",
+      "sectionReview": "Review",
+      "sectionCustomer": "Customer",
+      "colStatus": "Status",
+      "colOrders": "Orders",
+      "colAvgRating": "Avg. rating",
+      "sectionLastOrders": "Last orders",
+      "sectionPreviousReviews": "Previous reviews",
+      "aiDraft": "AI draft response",
+      "aiTone": "Sonnet · warm tone",
+      "slaResponse": "Response SLA",
+      "slaWithin": "Within 18 h",
+      "regenerate": "↻ Regenerate",
+      "reject": "! Reject",
+      "approve": "✓ Approve",
+      "sendAnswer": "Send response"
+    },
+    "fakturaDetalj": {
+      "sectionAmount": "Amount",
+      "sectionPeriod": "Period",
+      "sectionDueDate": "Due date",
+      "sectionLines": "Lines",
+      "sectionEvents": "Events",
+      "entries": "entry",
+      "entriesPlural": "entries",
+      "noEvents": "No events recorded yet.",
+      "payNow": "Pay now"
+    },
+    "fakturaer": {
+      "kpiIssued": "Issued (visible)",
+      "kpiOpen": "Open receivable",
+      "kpiOverdue": "Overdue",
+      "kpiCollected": "Collected (visible)",
+      "issueManualTitle": "Issue manually for order",
+      "orderIdPlaceholder": "Order ID",
+      "issuing": "Issuing…",
+      "issueBtn": "Issue invoice",
+      "listTitle": "Invoices",
+      "rowsCount": "{{count}} rows",
+      "allStatuses": "All statuses",
+      "allTypes": "All types",
+      "typeStandard": "Standard (online)",
+      "typeManual": "Manual",
+      "typeRenewal": "Renewal",
+      "searchPlaceholder": "Search invoice number",
+      "searchBtn": "Search",
+      "colNr": "No.",
+      "colKid": "KID",
+      "colDelivery": "Delivery",
+      "colIssued": "Issued",
+      "colDue": "Due",
+      "colAmount": "Amount",
+      "colStatus": "Status",
+      "detailsBtn": "Details",
+      "noInvoices": "No invoices",
+      "restTitle": "Outstanding (open receivables)",
+      "restOpenSubtitle": "{{count}} open",
+      "restColOpen": "Open",
+      "restColAge": "Age",
+      "restColBucket": "Bucket",
+      "noRest": "No open receivables",
+      "drawerTitle": "Invoice {{nr}}",
+      "detailVatBreakdown": "VAT breakdown",
+      "detailArchive": "Archive",
+      "detailLedger": "Event log (ledger)",
+      "openPdf": "Open PDF",
+      "markPaid": "Mark paid",
+      "creditNote": "Credit note",
+      "writeOff": "Write off",
+      "statusPaid": "Paid",
+      "statusOverdue": "Overdue",
+      "statusIssued": "Issued",
+      "statusReminder": "Reminder",
+      "statusInkasso": "Collections",
+      "statusCredited": "Credited",
+      "statusCancelled": "Voided",
+      "statusDraft": "Draft"
+    },
+    "prislister": {
+      "kpiCount": "Number of price lists",
+      "kpiItems": "Total lines",
+      "kpiAssignments": "Assignments",
+      "listTitle": "Price lists",
+      "subtitlePcs": "{{count}} pcs",
+      "newListPlaceholder": "Name (e.g. Salon price 2026)",
+      "newBtn": "+ New",
+      "noLists": "No price lists yet.",
+      "detailsTitle": "Details",
+      "linesAssignSubtitle": "Lines + assignments",
+      "selectListSubtitle": "Select a price list",
+      "selectHint": "Select a price list on the left to edit.",
+      "productLines": "Product lines",
+      "productNamePlaceholder": "Product name (required)",
+      "addItemBtn": "+ Add",
+      "colProduct": "Product",
+      "colSlug": "Slug",
+      "colSku": "SKU",
+      "colPriceExVat": "Price (excl. VAT)",
+      "delete": "Delete",
+      "noItems": "No lines.",
+      "assignments": "Assignments (customers + org. no.)",
+      "customerIdPlaceholder": "Customer ID (UUID)",
+      "orgNrPlaceholder": "Org. no. (9 digits)",
+      "assignBtn": "+ Link",
+      "colCustomer": "Customer",
+      "colOrgNr": "Org. no.",
+      "removeBtn": "Remove",
+      "noAssignments": "No assignments."
+    },
+    "regnskap": {
+      "kpiAccounts": "Chart of accounts",
+      "kpiPeriods": "Periods",
+      "kpiClosed": "Closed",
+      "kpiImports": "Bank imports",
+      "setupTitle": "Setup",
+      "seedAccountsBtn": "Seed NS 4102 chart of accounts",
+      "ensurePeriodBtn": "Create current period",
+      "periodsTitle": "Periods",
+      "colPeriod": "Period",
+      "colStatus": "Status",
+      "colClosed": "Closed",
+      "colControlSum": "Control sum",
+      "colExport": "Export",
+      "statusClosed": "Closed",
+      "statusOpen": "Open",
+      "journalBtn": "Journal",
+      "closeBtn": "Close",
+      "noPeriods": "No periods yet",
+      "journalTitle": "Aggregated journal",
+      "colAccount": "Account",
+      "colFront": "Front",
+      "colDebit": "Debit",
+      "colCredit": "Credit",
+      "noJournal": "No entries in the period",
+      "bankImportTitle": "Bank import",
+      "bankImportSubtitle": "OCR (BBS) or CAMT.054 XML — raw file is archived",
+      "colFile": "File",
+      "colFormat": "Format",
+      "colUploaded": "Uploaded",
+      "colLines": "Lines",
+      "colSum": "Sum",
+      "noImports": "No bank imports"
+    },
+    "koblingerActions": {
+      "newConnTitle": "New connection",
+      "newConnSubtitle": "Choose what kind of source or platform you want to connect to matrixCORE.",
+      "noResults": "No matches in the category.",
+      "options": "option",
+      "optionsPlural": "options",
+      "clickToStart": "Click to start setup",
+      "badgeReady": "READY TO SET UP",
+      "badgeManual": "REQUIRES CONFIG",
+      "badgeNotEnabled": "NOT ENABLED",
+      "testAllTitle": "Test all syncs",
+      "testAllNoSources": "No sources to test — add a store or marketing connection first.",
+      "testAllSubtitle": "Will check {{count}} source",
+      "testAllSubtitlePlural": "Will check {{count}} sources",
+      "testAllIntro": "We contact each source and verify it responds correctly. The result is stored in the event log.",
+      "willTest": "Will test:",
+      "cancel": "CANCEL",
+      "startTest": "⟳ START TEST",
+      "checkingSource": "Checking source {{n}} of {{total}}:",
+      "doneOf": "{{done}} OF {{total}} DONE",
+      "ok": "OK",
+      "slow": "Slow",
+      "failed": "Failed",
+      "testAgain": "⟳ TEST AGAIN",
+      "close": "CLOSE"
+    },
+    "undersokelseBygger": {
+      "newSurveyTitle": "New survey",
+      "slugLabel": "Slug (a-z, 0-9, -)",
+      "titleLabel": "Title",
+      "createBtn": "Create",
+      "loadingSurveys": "Loading surveys…",
+      "colTitle": "Title",
+      "colSlug": "Slug",
+      "colStatus": "Status",
+      "colUpdated": "Updated",
+      "noSurveys": "No surveys yet",
+      "aiSuggestQuestions": "✨ Suggest questions",
+      "aiSuggestFlow": "✨ Suggest flow",
+      "aiImproveFlow": "✨ Improve flow",
+      "savingDraft": "Saving…",
+      "saveDraft": "Save draft",
+      "publishing": "Publishing…",
+      "publishNew": "Publish new version",
+      "nodeLibrary": "Node library",
+      "selectNodeHint": "Select a node to edit",
+      "checklistTitle": "Pre-publish checklist",
+      "checkConsent": "Consent text in place",
+      "checkRewardLimit": "Any reward ≤ 1000 NOK",
+      "checkAgeGate": "18+ filter enabled",
+      "checkTerms": "Terms page linked",
+      "sendInvitations": "Send invitations",
+      "recipientsPlaceholder": "One per line. Email or phone number.",
+      "sending": "Sending…",
+      "createInvitations": "Create invitations",
+      "publishFirst": "Publish first."
+    },
+    "aiPrompts": {
+      "templates": "Templates",
+      "noPrompts": "No prompts seeded.",
+      "selectTemplate": "Select a template from the list.",
+      "loading": "Loading…",
+      "loadingVersions": "Loading versions…",
+      "activeVersion": "Active version: v{{version}} · {{model}}",
+      "noActive": "No active version — save a draft to activate.",
+      "name": "Name",
+      "model": "Model",
+      "description": "Description",
+      "systemPrompt": "System prompt",
+      "userPromptHint": "User prompt template (use {{tokens}} for substitution)",
+      "temperature": "Temperature ({{value}})",
+      "saving": "Saving…",
+      "saveNewVersion": "Save as new version (auto-activate)",
+      "saved": "Saved.",
+      "testOpenAI": "Test against OpenAI",
+      "variables": "Variables (JSON)",
+      "running": "Running…",
+      "runTest": "Run test",
+      "latencyCost": "Latency {{ms}} ms · est. cost {{cost}}",
+      "stats": "Statistics",
+      "last7": "Last 7 days",
+      "last30": "Last 30 days",
+      "last90": "Last 90 days",
+      "statCalls": "Calls",
+      "statSuccessFail": "Success / fail",
+      "statTotalCost": "Total cost",
+      "statInputTokens": "Avg input tokens",
+      "statOutputTokens": "Avg output tokens",
+      "statLatency": "Avg latency",
+      "versionHistory": "Version history",
+      "colVersion": "Version",
+      "colModel": "Model",
+      "colTemp": "Temp",
+      "colActive": "Active",
+      "colCreated": "Created",
+      "active": "active",
+      "rollback": "Roll back here"
+    },
+    "koblingerHub": {
+      "testAllBtn": "⟳ TEST ALL SYNCS",
+      "newConnBtn": "+ NEW CONNECTION",
+      "testConnection": "⟳ TEST CONNECTION",
+      "configure": "⚙ CONFIGURE"
     }
   }
 }

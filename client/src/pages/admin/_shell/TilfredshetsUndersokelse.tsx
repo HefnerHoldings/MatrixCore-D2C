@@ -14,6 +14,7 @@ import {
   StatusPill,
   markedNav,
 } from "./_shell";
+import { useTranslation } from "react-i18next";
 import { HubTabs, TILFREDSHET_HUB_TABS } from "./HubTabs";
 
 const accent = ACCENTS.pink ?? Object.values(ACCENTS)[0];
@@ -145,6 +146,7 @@ const SENTIMENT_TONE: Record<string, "ok" | "warn" | "crit" | "info" | "neutral"
 };
 
 export default function TilfredshetsUndersokelse(): JSX.Element {
+  const { t } = useTranslation();
   const [surveys, setSurveys] = useState<SurveyListRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [insights, setInsights] = useState<Insights | null>(null);
@@ -235,8 +237,8 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Innsikt", "Tilfredshet", "Oppsett"]}
-      pageTitle="Tilfredshet — Oppsett"
-      pageSubtitle="NPS, snitt-rating per kategori, fritekst-feed og konvertering på 300 / 500 / 5000 kr-tilbudene."
+      pageTitle={t("reports.satisfaction.title")}
+      pageSubtitle={t("reports.satisfaction.subtitle")}
       nav={markedNav("tilfredshet")}
       accent={accent}
       headerActions={

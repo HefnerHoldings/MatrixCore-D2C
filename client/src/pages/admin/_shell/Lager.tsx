@@ -7,6 +7,7 @@ import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 import { ProductThumb } from "./_thumb";
+import { useTranslation } from "react-i18next";
 
 // Task #450 — multi-warehouse matrise + transfer-wizard.
 // Task #727 — `frontId` (kobling til en partner-front; null = arves til default).
@@ -130,6 +131,7 @@ function formatRelativeFromNow(iso: string | null | undefined): string {
 }
 
 export default function Lager() {
+  const { t } = useTranslation();
   const productsQ = useProducts({ limit: 100 });
   const statsQ = useProductStats();
   const syncQ = useWooSyncStatus();
@@ -266,8 +268,8 @@ export default function Lager() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lager"]}
-      pageTitle="Lager"
-      pageSubtitle="Beholdning og leverandører — kobling til WooCommerce-lager pågår"
+      pageTitle={t("inventory.page.title")}
+      pageSubtitle={t("inventory.page.subtitle")}
       nav={nav}
       accent={accent}
       headerActions={

@@ -10,6 +10,7 @@ import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from ".
 import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { AdminEmptyState } from "./_states";
 import { ProductThumb } from "./_thumb";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("lager");
@@ -271,6 +272,7 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
 }
 
 export default function Innkjopsordrer() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [showNew, setShowNew] = useState(false);
   const [receivePO, setReceivePO] = useState<PurchaseOrder | null>(null);
@@ -361,8 +363,8 @@ export default function Innkjopsordrer() {
         brand="Royal Tan"
         productName="MATRIX"
         pageCrumbs={["Nettbutikk", "Lager", "Innkjøps-ordrer"]}
-        pageTitle="Innkjøps-ordrer"
-        pageSubtitle="Innkjøp mot leverandører — opprett, send og motta varer som oppdaterer lager"
+        pageTitle={t("inventory.purchaseOrders.title")}
+        pageSubtitle={t("inventory.purchaseOrders.subtitle")}
         nav={nav}
         accent={accent}
         headerActions={

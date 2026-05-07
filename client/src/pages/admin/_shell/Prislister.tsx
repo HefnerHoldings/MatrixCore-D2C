@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("prislister");
@@ -37,6 +38,7 @@ interface Assignment {
 }
 
 export default function Prislister() {
+  const { t } = useTranslation();
   const [lists, setLists] = useState<PriceList[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -169,17 +171,17 @@ export default function Prislister() {
   return (
     <NerveShell activeHub="nettbutikk" sidebar={nav} title="Prislister (B2B)" subtitle="Egne priser per kunde eller org.nr (Task #451)">
       <div className="grid grid-cols-3 gap-3 mb-4">
-        <KpiCard label="Antall prislister" value={String(lists.length)} accent={accent} testId="kpi-list-count" />
-        <KpiCard label="Totalt linjer" value={String(lists.reduce((s, l) => s + l.itemCount, 0))} accent={accent} testId="kpi-item-count" />
-        <KpiCard label="Tildelinger" value={String(lists.reduce((s, l) => s + l.assignmentCount, 0))} accent={accent} testId="kpi-assignment-count" />
+        <KpiCard label={t("adminPages.prislister.kpiCount")} value={String(lists.length)} accent={accent} testId="kpi-list-count" />
+        <KpiCard label={t("adminPages.prislister.kpiItems")} value={String(lists.reduce((s, l) => s + l.itemCount, 0))} accent={accent} testId="kpi-item-count" />
+        <KpiCard label={t("adminPages.prislister.kpiAssignments")} value={String(lists.reduce((s, l) => s + l.assignmentCount, 0))} accent={accent} testId="kpi-assignment-count" />
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Prislister" subtitle={loading ? "Laster…" : `${lists.length} stk`} className="col-span-5">
+        <Card title={t("adminPages.prislister.listTitle")} subtitle={loading ? t("common.loading") : t("adminPages.prislister.subtitlePcs", { count: lists.length })} className="col-span-5">
           <div className="flex gap-2 mb-3">
             <input
               data-testid="input-new-list-name"
-              placeholder="Navn (f.eks. Salong-pris 2026)"
+              placeholder={t("adminPages.prislister.newListPlaceholder")}
               value={newListName}
               onChange={(e) => setNewListName(e.target.value)}
               className="px-3 py-1.5 border border-slate-200 rounded text-sm flex-1"
@@ -193,7 +195,7 @@ export default function Prislister() {
               <option value="b2b">B2B</option>
               <option value="b2c">B2C</option>
             </select>
-            <button data-testid="button-create-list" onClick={onCreate} className="text-sm bg-blue-600 text-white rounded px-3 py-1.5">+ Ny</button>
+            <button data-testid="button-create-list" onClick={onCreate} className="text-sm bg-blue-600 text-white rounded px-3 py-1.5">{t("adminPages.prislister.newBtn")}</button>
           </div>
           <div className="space-y-1">
             {lists.map((l) => (
@@ -209,27 +211,27 @@ export default function Prislister() {
                 </div>
               </button>
             ))}
-            {lists.length === 0 && !loading && <div className="text-xs text-slate-400 text-center py-4">Ingen prislister ennå.</div>}
+            {lists.length === 0 && !loading && <div className="text-xs text-slate-400 text-center py-4">{t("adminPages.prislister.noLists")}</div>}
           </div>
         </Card>
 
-        <Card title="Detaljer" subtitle={selectedId ? `Linjer + tildelinger` : "Velg en prisliste"} className="col-span-7">
+        <Card title={t("adminPages.prislister.detailsTitle")} subtitle={selectedId ? t("adminPages.prislister.linesAssignSubtitle") : t("adminPages.prislister.selectListSubtitle")} className="col-span-7">
           {!selectedId ? (
-            <div className="text-sm text-slate-400 text-center py-8">Velg en prisliste til venstre for å redigere.</div>
+            <div className="text-sm text-slate-400 text-center py-8">{t("adminPages.prislister.selectHint")}</div>
           ) : (
             <>
               <div className="mb-4">
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Produktlinjer</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.prislister.productLines")}</div>
                 <div className="grid grid-cols-12 gap-2 mb-2">
-                  <input data-testid="input-item-name" placeholder="Produktnavn (krav)" value={newItemName} onChange={(e) => setNewItemName(e.target.value)} className="col-span-4 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <input data-testid="input-item-name" placeholder={t("adminPages.prislister.productNamePlaceholder")} value={newItemName} onChange={(e) => setNewItemName(e.target.value)} className="col-span-4 px-2 py-1 border border-slate-200 rounded text-xs" />
                   <input data-testid="input-item-slug" placeholder="slug" value={newItemSlug} onChange={(e) => setNewItemSlug(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
                   <input data-testid="input-item-sku" placeholder="SKU" value={newItemSku} onChange={(e) => setNewItemSku(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <input data-testid="input-item-price" placeholder="Pris kr (eks. mva)" value={newItemPrice} onChange={(e) => setNewItemPrice(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <button data-testid="button-add-item" onClick={onAddItem} className="col-span-2 text-xs bg-blue-600 text-white rounded">+ Legg til</button>
+                  <input data-testid="input-item-price" placeholder={t("adminPages.prislister.colPriceExVat")} value={newItemPrice} onChange={(e) => setNewItemPrice(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <button data-testid="button-add-item" onClick={onAddItem} className="col-span-2 text-xs bg-blue-600 text-white rounded">{t("adminPages.prislister.addItemBtn")}</button>
                 </div>
                 <table className="w-full text-xs">
                   <thead className="text-[10px] text-slate-500 border-b border-slate-100">
-                    <tr><th className="text-left py-1">Produkt</th><th className="text-left">Slug</th><th className="text-left">SKU</th><th className="text-right">Pris (eks. mva)</th><th></th></tr>
+                    <tr><th className="text-left py-1">{t("adminPages.prislister.colProduct")}</th><th className="text-left">{t("adminPages.prislister.colSlug")}</th><th className="text-left">{t("adminPages.prislister.colSku")}</th><th className="text-right">{t("adminPages.prislister.colPriceExVat")}</th><th></th></tr>
                   </thead>
                   <tbody>
                     {items.map((it) => (
@@ -238,34 +240,34 @@ export default function Prislister() {
                         <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
                         <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
                         <td className="text-right font-mono">kr {formatNok(it.unitPriceExVat)}</td>
-                        <td className="text-right"><button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px]">Slett</button></td>
+                        <td className="text-right"><button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px]">{t("adminPages.prislister.delete")}</button></td>
                       </tr>
                     ))}
-                    {items.length === 0 && <tr><td colSpan={5} className="text-center py-3 text-slate-400">Ingen linjer.</td></tr>}
+                    {items.length === 0 && <tr><td colSpan={5} className="text-center py-3 text-slate-400">{t("adminPages.prislister.noItems")}</td></tr>}
                   </tbody>
                 </table>
               </div>
 
               <div>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tildelinger (kunder + org.nr)</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.prislister.assignments")}</div>
                 <div className="grid grid-cols-12 gap-2 mb-2">
-                  <input data-testid="input-assign-customer" placeholder="Kunde-ID (UUID)" value={newAssignCustomer} onChange={(e) => setNewAssignCustomer(e.target.value)} className="col-span-5 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <input data-testid="input-assign-org" placeholder="Org.nr (9 siffer)" value={newAssignOrg} onChange={(e) => setNewAssignOrg(e.target.value)} className="col-span-5 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <button data-testid="button-add-assignment" onClick={onAddAssignment} className="col-span-2 text-xs bg-blue-600 text-white rounded">+ Knytt</button>
+                  <input data-testid="input-assign-customer" placeholder={t("adminPages.prislister.customerIdPlaceholder")} value={newAssignCustomer} onChange={(e) => setNewAssignCustomer(e.target.value)} className="col-span-5 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <input data-testid="input-assign-org" placeholder={t("adminPages.prislister.orgNrPlaceholder")} value={newAssignOrg} onChange={(e) => setNewAssignOrg(e.target.value)} className="col-span-5 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <button data-testid="button-add-assignment" onClick={onAddAssignment} className="col-span-2 text-xs bg-blue-600 text-white rounded">{t("adminPages.prislister.assignBtn")}</button>
                 </div>
                 <table className="w-full text-xs">
                   <thead className="text-[10px] text-slate-500 border-b border-slate-100">
-                    <tr><th className="text-left py-1">Kunde</th><th className="text-left">Org.nr</th><th></th></tr>
+                    <tr><th className="text-left py-1">{t("adminPages.prislister.colCustomer")}</th><th className="text-left">{t("adminPages.prislister.colOrgNr")}</th><th></th></tr>
                   </thead>
                   <tbody>
                     {assignments.map((a) => (
                       <tr key={a.id} className="border-b border-slate-50" data-testid={`row-assign-${a.id}`}>
                         <td className="py-1">{a.companyName ?? a.customerName ?? a.customerId ?? "—"}</td>
                         <td className="font-mono">{a.orgNumber ?? "—"}</td>
-                        <td className="text-right"><button data-testid={`button-delete-assign-${a.id}`} onClick={() => void onDeleteAssignment(a.id)} className="text-red-600 text-[11px]">Fjern</button></td>
+                        <td className="text-right"><button data-testid={`button-delete-assign-${a.id}`} onClick={() => void onDeleteAssignment(a.id)} className="text-red-600 text-[11px]">{t("adminPages.prislister.removeBtn")}</button></td>
                       </tr>
                     ))}
-                    {assignments.length === 0 && <tr><td colSpan={3} className="text-center py-3 text-slate-400">Ingen tildelinger.</td></tr>}
+                    {assignments.length === 0 && <tr><td colSpan={3} className="text-center py-3 text-slate-400">{t("adminPages.prislister.noAssignments")}</td></tr>}
                   </tbody>
                 </table>
               </div>
