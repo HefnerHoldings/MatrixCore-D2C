@@ -221,6 +221,128 @@ export async function handleVippsEvent(
   }
 }
 
+/**
+ * Task #1369 — normaliserer et norsk telefonnummer fra Vipps userInfo til
+ * vårt interne `+47XXXXXXXX`-format. Vipps' `phone_number` claim kommer
+ * uten "+"-prefix (`"4791234567"`), så vi normaliserer her i stedet for
+ * å spre formattering rundt i kall-stack-en.
+ */
+function normalizeVippsPhone(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const digits = String(raw).replace(/[^\d]/g, "");
+  if (!digits) return null;
+  if (digits.startsWith("47") && digits.length === 10) return `+${digits}`;
+  if (digits.length === 8) return `+47${digits}`;
+  return digits.startsWith("47") ? `+${digits}` : `+${digits}`;
+}
+
+/**
+ * Task #1369 — Hydrér en express-ordre med ekte kundedata fra Vipps
+ * userInfo. Express-start lager ordren med stub-felter; vi henter
+ * `profile.sub` fra ePayment GET, slår opp userInfo, og overskriver
+ * navn/e-post/telefon/adresse. Til slutt løftes status fra
+ * `pending_express` til `pending` slik at downstream-flyten (3PL,
+ * fakturering, e-post/SMS-bekreftelse) plukker den opp som en vanlig
+ * ordre. Sender deretter bekreftelses-e-post + SMS til den ekte
+ * mottakeren — aldri til express-pending@matrixcore.no.
+ */
+async function hydrateExpressOrderFromVippsUserInfo(
+  orderId: string,
+  reference: string,
+  frontId: string | null,
+): Promise<void> {
+  const { resolveProvider } = await import("./registry");
+  const { VippsAdapter } = await import("./vipps-adapter");
+  const provider = await resolveProvider(frontId, getVippsProviderOverride("vipps"));
+  if (!(provider instanceof VippsAdapter)) {
+    logger.warn(TAG, `express hydrate: resolved provider er ikke VippsAdapter`, { orderId, frontId });
+    return;
+  }
+  const sub = await provider.getEpaymentProfileSub(reference);
+  if (!sub) {
+    logger.warn(TAG, `express hydrate: Vipps returnerte ingen profile.sub`, { orderId, reference });
+    return;
+  }
+  const userInfo = await provider.getUserInfo(sub);
+  if (!userInfo) {
+    logger.warn(TAG, `express hydrate: Vipps userInfo tom`, { orderId, sub });
+    return;
+  }
+
+  const givenName = (userInfo.given_name ?? "").trim();
+  const familyName = (userInfo.family_name ?? "").trim();
+  const fullName = (userInfo.name ?? "").trim();
+  const splitName = !givenName && fullName ? fullName.split(/\s+/) : [];
+  const firstName = givenName || splitName[0] || "";
+  const lastName = familyName || (splitName.length > 1 ? splitName.slice(1).join(" ") : "");
+  const email = (userInfo.email ?? "").trim().toLowerCase();
+  const phone = normalizeVippsPhone(userInfo.phone_number);
+  // Foretrekk `address` (Vipps' default leveringsadresse). Faller tilbake
+  // til første `other_addresses[]`-oppføring om vi mangler.
+  const addr = userInfo.address ?? userInfo.other_addresses?.[0] ?? null;
+  const street = (addr?.street_address ?? "").trim();
+  const zip = (addr?.postal_code ?? "").trim();
+  const city = (addr?.region ?? "").trim();
+
+  const updateValues: Record<string, unknown> = {};
+  if (firstName) updateValues.firstName = firstName;
+  if (lastName) updateValues.lastName = lastName;
+  if (email) updateValues.email = email;
+  if (phone) updateValues.phone = phone;
+  if (street) updateValues.address = street;
+  if (zip) updateValues.zipCode = zip;
+  if (city) updateValues.city = city;
+  // Løft fra "pending_express" til "pending" slik at downstream-flyten
+  // (woo-sync, fakturering, 3PL) behandler ordren som en vanlig ordre.
+  // Hvis status allerede har gått videre (f.eks. til "paid" via capture-
+  // grenen under) lar vi den stå — CASE WHEN i SQL.
+  updateValues.status = sql`CASE WHEN ${orders.status} = 'pending_express' THEN 'pending' ELSE ${orders.status} END`;
+
+  await db.update(orders).set(updateValues).where(eq(orders.id, orderId));
+  logger.info(TAG, `express hydrate OK`, { orderId, hasEmail: Boolean(email), hasPhone: Boolean(phone), hasAddress: Boolean(street) });
+
+  // Send bekreftelses-e-post + SMS til den ekte mottakeren. Importeres
+  // dynamisk for å unngå sirkulære avhengigheter med email/sms-modulene.
+  if (email || phone) {
+    try {
+      const [orderRow] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+      if (orderRow) {
+        const orderNumber = orderRow.wooOrderId ? `RT-${orderRow.wooOrderId}` : `RT-${orderRow.id.slice(0, 8)}`;
+        const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+        const minSideUrl = orderRow.phone
+          ? `${baseUrl}/min-side?phone=${encodeURIComponent(orderRow.phone)}`
+          : `${baseUrl}/min-side`;
+        if (orderRow.email && orderRow.email !== "express-pending@matrixcore.no") {
+          const { sendOrderConfirmationEmail } = await import("../../email");
+          await sendOrderConfirmationEmail({
+            customerEmail: orderRow.email,
+            firstName: orderRow.firstName,
+            orderNumber,
+            productName: "Royal Tan",
+            productDescription: "Express-kjøp",
+            productPrice: orderRow.orderValue ?? 0,
+            shippingPrice: 0,
+            totalPrice: orderRow.orderValue ?? 0,
+            customerPhone: orderRow.phone,
+            displayCurrency: orderRow.displayCurrency,
+            displayLocale: orderRow.displayLocale,
+          }).catch((err) => {
+            logger.error(TAG, `express bekreftelses-e-post feilet`, { orderId, error: String(err) });
+          });
+        }
+        if (orderRow.phone && !orderRow.phone.startsWith("+47-EXPRESS-")) {
+          const { sendOrderConfirmationSMS } = await import("../../sms");
+          await sendOrderConfirmationSMS(orderRow.phone, orderRow.firstName, orderNumber, minSideUrl).catch((err) => {
+            logger.error(TAG, `express bekreftelses-SMS feilet`, { orderId, error: String(err) });
+          });
+        }
+      }
+    } catch (err: unknown) {
+      logger.error(TAG, `express bekreftelse-bygging feilet`, { orderId, error: String(err) });
+    }
+  }
+}
+
 async function findPayment(reference: string): Promise<Payment | null> {
   // Task #835 — Vipps Senere gjenbruker dispatcheren via
   // `setVippsProviderOverride("vipps_senere")`, så `payments`-lookup må
@@ -267,6 +389,25 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
     status: "succeeded",
     updatedAt: new Date(),
   }).where(eq(payments.id, payment.id));
+
+  // Task #1369 — Express-start lager en placeholder-ordre med stub-navn
+  // ("Express (Vipps)"), stub-e-post (express-pending@matrixcore.no) og
+  // stub-telefon. Når Vipps-betalingen lykkes må vi hente ekte kundedata
+  // fra `/vipps-userinfo-api/userinfo/{sub}` og overskrive feltene før
+  // bekreftelses-e-post/SMS sendes til kunden. Vi gjør det FØR resten av
+  // capture-flyten (issueInvoice, sendConfirmation, …) slik at videre
+  // logikk plukker opp ekte data. Best-effort: ved feil logger vi men
+  // bryter ikke capture-suksessen — admin kan reparere ordren manuelt.
+  const expressFlag = (payment.metadata as Record<string, unknown> | null)?.express;
+  if (payment.orderId && (expressFlag === "true" || expressFlag === true)) {
+    try {
+      await hydrateExpressOrderFromVippsUserInfo(payment.orderId, reference, payment.frontId ?? null);
+    } catch (err: unknown) {
+      logger.error(TAG, `express userInfo-hydrering feilet`, {
+        orderId: payment.orderId, reference, error: String(err),
+      });
+    }
+  }
 
   // Task #753: marker checkout-suksess for ikke-recurring Vipps-betalinger.
   if (!payment.providerSubscriptionId) {
