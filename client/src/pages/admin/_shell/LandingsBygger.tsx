@@ -244,11 +244,65 @@ export default function LandingsBygger() {
     return m;
   }, [bibliotek]);
   const all = useMemo(() => pagesQ.data ?? [], [pagesQ.data]);
-  const drafts = useMemo(() => {
+
+  // Task #1542 — CVR pr segment direkte i landings-side-listen.
+  // Vi henter segment-rapport for de 30 sist endrede sidene (kapper for å
+  // unngå N+1 mot mange arkiverte sider) og lar admin sortere på "best
+  // CVR for X" eller "sist endret". Topp 12 etter valgt sortering ender
+  // opp i "Pågående utkast"-tabellen og i Segment-rapport-kortet (som
+  // gjenbruker samme rapportdata, ingen dobbel-fetch).
+  const REPORT_CANDIDATE_LIMIT = 30;
+  const DRAFTS_LIMIT = 12;
+  type DraftSort = "updated" | "cvr-anonymous" | "cvr-returning" | "cvr-subscriber";
+  const [draftSort, setDraftSort] = useState<DraftSort>("updated");
+
+  const reportCandidates = useMemo(() => {
     return [...all]
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .slice(0, 12);
+      .slice(0, REPORT_CANDIDATE_LIMIT);
   }, [all]);
+
+  const segmentReportQueries = useQueries({
+    queries: reportCandidates.map((p) => ({
+      queryKey: ["admin", "campaign-page-segment-report", p.id] as const,
+      queryFn: () => apiRequest<SegmentReport>(`/api/campaign-pages/${p.id}/segment-report`),
+      staleTime: 30_000,
+    })),
+  });
+  const segmentReportsById = useMemo(() => {
+    const m = new Map<string, SegmentReport>();
+    reportCandidates.forEach((p, i) => {
+      const r = segmentReportQueries[i]?.data;
+      if (r) m.set(p.id, r);
+    });
+    return m;
+  }, [reportCandidates, segmentReportQueries]);
+  const segmentReportsLoading = segmentReportQueries.some((r) => r.isLoading);
+  const segmentReportsError = segmentReportQueries.some((r) => r.isError);
+
+  const drafts = useMemo(() => {
+    if (draftSort === "updated") {
+      return reportCandidates.slice(0, DRAFTS_LIMIT);
+    }
+    const segKey = draftSort === "cvr-anonymous"
+      ? "anonymous"
+      : draftSort === "cvr-returning"
+        ? "returning"
+        : "subscriber";
+    return [...reportCandidates]
+      .sort((a, b) => {
+        const ra = segmentReportsById.get(a.id)?.perSegment[segKey].cvr;
+        const rb = segmentReportsById.get(b.id)?.perSegment[segKey].cvr;
+        // null CVR (ingen visn.) sorteres sist; ellers desc CVR.
+        const av = ra == null ? -1 : ra;
+        const bv = rb == null ? -1 : rb;
+        if (av === bv) {
+          return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        }
+        return bv - av;
+      })
+      .slice(0, DRAFTS_LIMIT);
+  }, [reportCandidates, draftSort, segmentReportsById]);
   const draftsCount = useMemo(() => all.filter((p) => p.status !== "published" && p.status !== "archived").length, [all]);
   const liveCount = useMemo(() => all.filter((p) => p.status === "published").length, [all]);
   const abPagesCount = useMemo(() => all.filter((p) => p.abVariantOf !== null).length, [all]);
@@ -411,7 +465,26 @@ export default function LandingsBygger() {
         title="Pågående utkast"
         subtitle={pagesQ.isSuccess ? `${draftsCount} sider under arbeid` : "Henter sider…"}
         action={
-          <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-new-draft">+ NY SIDE</button>
+          <div className="flex items-center gap-2">
+            {/* Task #1542 — Sortering på beste CVR pr segment, slik at admin
+                raskt kan finne hvilke sider som faktisk konverterer best for
+                f.eks. abonnenter uten å åpne hver enkelt side. */}
+            <label className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500" data-testid="field-drafts-sort">
+              <span>Sorter</span>
+              <select
+                value={draftSort}
+                onChange={(e) => setDraftSort(e.target.value as DraftSort)}
+                className="text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 normal-case tracking-normal font-sans text-slate-700"
+                data-testid="select-drafts-sort"
+              >
+                <option value="updated">Sist endret</option>
+                <option value="cvr-anonymous">Beste CVR · Anonyme</option>
+                <option value="cvr-returning">Beste CVR · Returnerende</option>
+                <option value="cvr-subscriber">Beste CVR · Abonnenter</option>
+              </select>
+            </label>
+            <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-new-draft">+ NY SIDE</button>
+          </div>
         }
       >
         {pagesQ.isLoading && <StateNote testId="state-lp-loading">Henter landingssider…</StateNote>}
@@ -428,12 +501,41 @@ export default function LandingsBygger() {
                 <th className="text-left py-2 font-medium">Status</th>
                 <th className="text-left py-2 font-medium">A/B-variant</th>
                 <th className="text-right py-2 font-medium">Visn / Konv.</th>
+                {/* Task #1542 — Kompakt CVR pr segment direkte i listen. */}
+                <th className="text-right py-2 font-medium">CVR Anon<br/><span className="text-[9px] text-slate-300">visn</span></th>
+                <th className="text-right py-2 font-medium">CVR Ret.<br/><span className="text-[9px] text-slate-300">visn</span></th>
+                <th className="text-right py-2 font-medium">CVR Abo.<br/><span className="text-[9px] text-slate-300">visn</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {drafts.map((p: CampaignPage) => {
                 const s = statusInfo(p.status);
                 const isAb = p.abVariantOf !== null;
+                const report = segmentReportsById.get(p.id);
+                // Task #1542 — Tomme segmenter (0 visn.) vises som "—",
+                // ikke "0 %", for å unngå falske inntrykk om at varianten
+                // har blitt testet og bommet. CVR vises alltid med 1
+                // desimal (samme presisjon som segment-rapport-kortet).
+                const cvrCell = (seg: "anonymous" | "returning" | "subscriber") => {
+                  if (!report) {
+                    return <span className="text-slate-300 italic text-[10px]">…</span>;
+                  }
+                  const { views, cvr } = report.perSegment[seg];
+                  if (views === 0 || cvr == null) {
+                    return (
+                      <>
+                        <div className="text-slate-300">—</div>
+                        <div className="text-[9px] text-slate-300 tabular-nums">0</div>
+                      </>
+                    );
+                  }
+                  return (
+                    <>
+                      <div className="text-slate-700">{(cvr * 100).toFixed(1)} %</div>
+                      <div className="text-[9px] text-slate-400 tabular-nums">{views.toLocaleString("nb-NO")}</div>
+                    </>
+                  );
+                };
                 return (
                   <tr key={p.id} className="hover:bg-slate-50 transition" data-testid={`row-draft-${p.id}`}>
                     <td className="py-2.5 font-medium text-slate-800">
@@ -454,11 +556,26 @@ export default function LandingsBygger() {
                     <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700">
                       {(p.views ?? 0).toLocaleString("nb-NO")} / {(p.conversions ?? 0).toLocaleString("nb-NO")}
                     </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-draft-cvr-${p.id}-anonymous`}>
+                      {cvrCell("anonymous")}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-draft-cvr-${p.id}-returning`}>
+                      {cvrCell("returning")}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-draft-cvr-${p.id}-subscriber`}>
+                      {cvrCell("subscriber")}
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+        )}
+        {pagesQ.isSuccess && drafts.length > 0 && segmentReportsLoading && (
+          <div className="text-[10px] text-slate-400 italic mt-2" data-testid="text-drafts-cvr-loading">Henter CVR pr segment…</div>
+        )}
+        {pagesQ.isSuccess && drafts.length > 0 && segmentReportsError && !segmentReportsLoading && (
+          <div className="text-[10px] text-amber-600 mt-2" data-testid="text-drafts-cvr-error">CVR pr segment kunne ikke hentes for én eller flere sider.</div>
         )}
       </Card>
 
@@ -469,7 +586,12 @@ export default function LandingsBygger() {
         ]}
       />
 
-      <SegmentReportCard pages={drafts} />
+      <SegmentReportCard
+        pages={drafts}
+        reportsById={segmentReportsById}
+        isLoading={segmentReportsLoading}
+        isError={segmentReportsError}
+      />
 
 
       <div className="grid grid-cols-12 gap-4">
@@ -1087,23 +1209,31 @@ function MessageMatchSection() {
 // som faktisk har varianter konfigurert. Slik kan admin se hvor mye
 // trafikk hvert segment får og om det er verdt å vedlikeholde
 // variantene.
-function SegmentReportCard({ pages }: { pages: CampaignPage[] }) {
-  const reports = useQueries({
-    queries: pages.map((p) => ({
-      queryKey: ["admin", "campaign-page-segment-report", p.id] as const,
-      queryFn: () => apiRequest<SegmentReport>(`/api/campaign-pages/${p.id}/segment-report`),
-      staleTime: 30_000,
-    })),
-  });
-  const isLoading = reports.some((r) => r.isLoading);
-  const isError = reports.some((r) => r.isError);
+function SegmentReportCard({
+  pages,
+  reportsById,
+  isLoading,
+  isError,
+}: {
+  pages: CampaignPage[];
+  reportsById: Map<string, SegmentReport>;
+  isLoading: boolean;
+  isError: boolean;
+}) {
+  // Task #1542 — Bygger en stabil rapport-array i samme rekkefølge som
+  // `pages`, så hjelpe-radene under (totaler/tabell) kan slå opp uten å
+  // måtte gjøre Map-lookups på hver render.
+  const reports = useMemo(
+    () => pages.map((p) => reportsById.get(p.id) ?? null),
+    [pages, reportsById],
+  );
   const totalsBySegment = useMemo(() => {
     const acc = { anonymous: 0, returning: 0, subscriber: 0 };
     for (const r of reports) {
-      if (!r.data) continue;
-      acc.anonymous  += r.data.perSegment.anonymous.views;
-      acc.returning  += r.data.perSegment.returning.views;
-      acc.subscriber += r.data.perSegment.subscriber.views;
+      if (!r) continue;
+      acc.anonymous  += r.perSegment.anonymous.views;
+      acc.returning  += r.perSegment.returning.views;
+      acc.subscriber += r.perSegment.subscriber.views;
     }
     return acc;
   }, [reports]);
@@ -1148,7 +1278,7 @@ function SegmentReportCard({ pages }: { pages: CampaignPage[] }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {pages.map((p, idx) => {
-                const r = reports[idx]?.data;
+                const r = reports[idx];
                 if (!r) {
                   return (
                     <tr key={p.id} data-testid={`row-segment-report-${p.id}`}>
