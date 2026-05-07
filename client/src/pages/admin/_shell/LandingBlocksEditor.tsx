@@ -48,13 +48,34 @@ export interface LandingBlock {
   position?: number;
   props?: Props | null;
   styling?: Props | null;
+  // Task #1523 — Per-segment overstyring (returning/subscriber). Tomme
+  // segment-objekter lagres som fravær av override (null) av backend.
+  propsBySegment?: {
+    returning?: Props | null;
+    subscriber?: Props | null;
+  } | null;
 }
+
+// Task #1523 — Tre faner: Standard (anonymous) er base-`props`,
+// Returnerende/Abonnent er overlays i `propsBySegment` som faller
+// tilbake til Standard hvis tomme.
+type SegmentKey = "anonymous" | "returning" | "subscriber";
+
+const SEGMENT_TABS: Array<{ key: SegmentKey; label: string; helper: string }> = [
+  { key: "anonymous", label: "Standard", helper: "Vises til alle nye / utlogga besøkende. Påkrevd." },
+  { key: "returning", label: "Returnerende", helper: "Vises til kunder som har handlet før. Tom = bruk Standard." },
+  { key: "subscriber", label: "Abonnent", helper: "Vises til aktive abonnenter. Tom = bruk Standard." },
+];
 
 interface DraftBlock extends LandingBlock {
   // Stabil lokal id slik at dnd-kit kan tracke rader uavhengig av
   // server-id (nye blokker har ingen DB-id enda).
   _key: string;
   props: Props;
+  propsBySegment: {
+    returning: Props;
+    subscriber: Props;
+  };
 }
 
 // ---------------- Block-skjema definisjoner -----------------
@@ -216,7 +237,29 @@ function withKeys(blocks: LandingBlock[]): DraftBlock[] {
     position: b.position,
     styling: b.styling ?? null,
     props: (b.props ?? {}) as Props,
+    propsBySegment: {
+      returning: (b.propsBySegment?.returning ?? {}) as Props,
+      subscriber: (b.propsBySegment?.subscriber ?? {}) as Props,
+    },
   }));
+}
+
+// Task #1523 — Et overlay regnes som "ikke satt" hvis ingen av nøklene
+// har en ikke-tom verdi. Da skal vi ikke sende det til backend (samme
+// regel som sections-editoren i LandingsBygger).
+function isOverlayEmpty(props: Props): boolean {
+  for (const v of Object.values(props)) {
+    if (typeof v === "string") {
+      if (v.trim().length > 0) return false;
+    } else if (Array.isArray(v)) {
+      if (v.length > 0) return false;
+    } else if (v != null && typeof v === "object") {
+      if (Object.keys(v as Record<string, unknown>).length > 0) return false;
+    } else if (v != null) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function emptyPropsFor(kind: string): Props {
@@ -230,12 +273,18 @@ function emptyPropsFor(kind: string): Props {
 }
 
 function stripDraft(blocks: DraftBlock[]): LandingBlock[] {
-  return blocks.map((b, i) => ({
-    kind: b.kind,
-    position: i,
-    props: b.props,
-    styling: b.styling ?? null,
-  }));
+  return blocks.map((b, i) => {
+    const returning = isOverlayEmpty(b.propsBySegment.returning) ? null : b.propsBySegment.returning;
+    const subscriber = isOverlayEmpty(b.propsBySegment.subscriber) ? null : b.propsBySegment.subscriber;
+    const propsBySegment = returning || subscriber ? { returning, subscriber } : null;
+    return {
+      kind: b.kind,
+      position: i,
+      props: b.props,
+      styling: b.styling ?? null,
+      propsBySegment,
+    };
+  });
 }
 
 // Strenger som rendres trygt — ingen rå-HTML.
@@ -260,6 +309,9 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // Task #1523 — Forhåndsvisning kan veksle mellom Standard / Returnerende /
+  // Abonnent for å se hvordan hver variant rendres på siden.
+  const [previewSegment, setPreviewSegment] = useState<SegmentKey>("anonymous");
 
   // Synk fra server første gang og når vi reload-er listen.
   useEffect(() => {
@@ -313,6 +365,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
       kind,
       props: emptyPropsFor(kind),
       styling: null,
+      propsBySegment: { returning: {}, subscriber: {} },
     };
     setDraft((cur) => [...cur, fresh]);
     setOpenKey(fresh._key);
@@ -415,7 +468,29 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
           {/* Forhåndsvisning */}
           <div className="col-span-5">
             <div className="sticky top-2">
-              <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">Forhåndsvisning</div>
+              <div className="flex items-center justify-between mb-1">
+                <div className="text-[11px] uppercase tracking-wide text-slate-500">Forhåndsvisning</div>
+                <div className="flex gap-1 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid="tabs-preview-segment">
+                  {SEGMENT_TABS.map((t) => {
+                    const isActive = previewSegment === t.key;
+                    return (
+                      <button
+                        key={t.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setPreviewSegment(t.key)}
+                        className={`text-[10px] font-medium rounded px-2 py-0.5 transition ${
+                          isActive ? "bg-white text-violet-700 shadow-sm" : "text-slate-600 hover:text-slate-800"
+                        }`}
+                        data-testid={`tab-preview-segment-${t.key}`}
+                      >
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div
                 className="border border-slate-200 rounded-md bg-white p-3 max-h-[600px] overflow-y-auto"
                 data-testid="preview-landing"
@@ -423,7 +498,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
                 {draft.length === 0 ? (
                   <div className="text-xs text-slate-400 text-center py-8">Tom side</div>
                 ) : (
-                  draft.map((b, i) => <PreviewBlock key={b._key} block={b} index={i} />)
+                  draft.map((b, i) => <PreviewBlock key={b._key} block={b} index={i} segment={previewSegment} />)
                 )}
               </div>
             </div>
@@ -456,6 +531,44 @@ function BlockRow({
     opacity: sortable.isDragging ? 0.6 : 1,
   };
   const spec = SPEC_BY_KIND[block.kind];
+  // Task #1523 — Per-blokk segment-tab. Default Standard (anonymous).
+  const [segment, setSegment] = useState<SegmentKey>("anonymous");
+
+  const segmentTab = SEGMENT_TABS.find((t) => t.key === segment)!;
+  const overlay: Props | null = segment === "anonymous" ? null : block.propsBySegment[segment];
+  const overlayEmpty = overlay ? isOverlayEmpty(overlay) : true;
+
+  function readValue(key: string): unknown {
+    if (segment === "anonymous") return block.props[key];
+    const overlayVal = block.propsBySegment[segment][key];
+    // For overlays viser vi bare den faktiske override-verdien — base
+    // (Standard) brukes som placeholder så admin ser fall-back.
+    return overlayVal;
+  }
+
+  function writeValue(key: string, v: unknown) {
+    if (segment === "anonymous") {
+      onChange((b) => ({ ...b, props: { ...b.props, [key]: v } }));
+    } else {
+      const seg = segment;
+      onChange((b) => ({
+        ...b,
+        propsBySegment: {
+          ...b.propsBySegment,
+          [seg]: { ...b.propsBySegment[seg], [key]: v },
+        },
+      }));
+    }
+  }
+
+  function clearOverlay() {
+    if (segment === "anonymous") return;
+    const seg = segment;
+    onChange((b) => ({
+      ...b,
+      propsBySegment: { ...b.propsBySegment, [seg]: {} },
+    }));
+  }
 
   return (
     <li
@@ -483,6 +596,14 @@ function BlockRow({
         >
           <span className="text-[11px] uppercase tracking-wide text-slate-500 mr-2">{spec?.label ?? block.kind}</span>
           <span className="text-slate-700">{summarizeBlock(block)}</span>
+          {(!isOverlayEmpty(block.propsBySegment.returning) || !isOverlayEmpty(block.propsBySegment.subscriber)) && (
+            <span
+              className="ml-2 text-[10px] uppercase tracking-wide text-violet-700 bg-violet-50 border border-violet-200 rounded px-1.5 py-0.5"
+              data-testid={`badge-block-has-segments-${block._key}`}
+            >
+              Segment-varianter
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -495,14 +616,60 @@ function BlockRow({
       </div>
       {open && spec && (
         <div className="border-t border-slate-100 px-3 py-3 space-y-2">
-          {spec.fields.map((f) => (
-            <FieldEditor
-              key={f.key}
-              field={f}
-              value={block.props[f.key]}
-              onChange={(v) => onChange((b) => ({ ...b, props: { ...b.props, [f.key]: v } }))}
-            />
-          ))}
+          <div className="flex gap-1 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid={`tabs-block-segment-${block._key}`}>
+            {SEGMENT_TABS.map((t) => {
+              const isActive = segment === t.key;
+              const overlayHasData = t.key !== "anonymous" && !isOverlayEmpty(block.propsBySegment[t.key]);
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setSegment(t.key)}
+                  className={`flex-1 text-[11px] font-medium rounded px-2 py-1 transition ${
+                    isActive ? "bg-white text-violet-700 shadow-sm" : "text-slate-600 hover:text-slate-800"
+                  }`}
+                  data-testid={`tab-block-segment-${block._key}-${t.key}`}
+                >
+                  {t.label}
+                  {overlayHasData && <span className="ml-1 text-violet-500">●</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span data-testid={`text-segment-helper-${block._key}`}>{segmentTab.helper}</span>
+            {segment !== "anonymous" && !overlayEmpty && (
+              <button
+                type="button"
+                className="text-[11px] text-rose-600 hover:bg-rose-50 px-2 py-0.5 rounded"
+                onClick={clearOverlay}
+                data-testid={`button-clear-segment-${block._key}-${segment}`}
+              >
+                Tøm overstyring
+              </button>
+            )}
+          </div>
+          {segment !== "anonymous" && overlayEmpty && (
+            <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded px-2 py-1" data-testid={`text-segment-fallback-${block._key}-${segment}`}>
+              Ingen overstyring satt — denne segmentet ser Standard-varianten.
+            </div>
+          )}
+          {spec.fields.map((f) => {
+            const basePlaceholder =
+              segment !== "anonymous" && (f.kind === "text" || f.kind === "textarea")
+                ? asString(block.props[f.key]) || f.placeholder
+                : f.placeholder;
+            return (
+              <FieldEditor
+                key={f.key}
+                field={{ ...f, placeholder: basePlaceholder }}
+                value={readValue(f.key)}
+                onChange={(v) => writeValue(f.key, v)}
+              />
+            );
+          })}
         </div>
       )}
     </li>
@@ -726,8 +893,24 @@ function ImageFieldEditor({
 // artifact. Vi speiler en mini-versjon her som matcher samme felter
 // slik at forhåndsvisningen alltid stemmer med produksjons-renderen.
 
-function PreviewBlock({ block, index }: { block: DraftBlock; index: number }) {
-  const p = block.props;
+function PreviewBlock({ block, index, segment }: { block: DraftBlock; index: number; segment: SegmentKey }) {
+  // Task #1523 — Slå sammen base + segment-overlay (kun nøkler som har
+  // en ikke-tom verdi i overlay) slik at preview matcher render-tiden.
+  const overlay = segment === "anonymous" ? null : block.propsBySegment[segment];
+  const p: Props = (() => {
+    if (!overlay) return block.props;
+    const merged: Props = { ...block.props };
+    for (const [k, v] of Object.entries(overlay)) {
+      if (typeof v === "string") {
+        if (v.trim().length > 0) merged[k] = v;
+      } else if (Array.isArray(v)) {
+        if (v.length > 0) merged[k] = v;
+      } else if (v != null) {
+        merged[k] = v;
+      }
+    }
+    return merged;
+  })();
   switch (block.kind) {
     case "hero": {
       const title = asString(p.title);
