@@ -447,6 +447,11 @@ async function runDailyTasks(): Promise<void> {
     // Task #1142 — daglig varsel om flush-rader (subscription_winback +
     // inkasso_notice) som har gitt opp etter MAX_ATTEMPTS retries.
     const { processFlushFailureAlerts } = await import("./flush-failure-alerts");
+    // Task #1365 — nattlig reconcile av Vipps Senere-rader mot Vipps'
+    // ePayment v1. Vanlig Vipps har sin egen reconcile (CLI-only); denne
+    // jobben dekker tilsvarende drift for Senere-flyten slik at en
+    // tapt webhook ikke etterlater raden i `pending` på ubestemt tid.
+    const { reconcileVippsSenerePayments } = await import("../services/payments/vipps-senere-reconcile");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -482,6 +487,7 @@ async function runDailyTasks(): Promise<void> {
         },
       }),
       processFlushFailureAlerts(),
+      reconcileVippsSenerePayments(),
     ]);
 
     const tasks = [
@@ -510,6 +516,7 @@ async function runDailyTasks(): Promise<void> {
       "IncomeForecast",
       "ReplenishmentPredictions",
       "FlushFailureAlerts",
+      "VippsSenereReconcile",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
