@@ -40,10 +40,56 @@ function encodeId(id: string): string {
 }
 
 // Ordre-notater: liste med notater bundet til en ordre-id.
+// Foretrukket nøkkel er den ekte DB-UUID-en (`orders.id`). Tidligere ble
+// notater lagret under display-id (f.eks. "#4892"); for å unngå at gamle
+// notater forsvinner aksepterer load/save en valgfri `legacyId` som brukes
+// som fallback ved lesing og migreres én gang til UUID-nøkkelen.
 export type OrdreNotat = { tekst: string; av: string; tid: string };
 
-export function loadOrderNotes(orderId: string): Promise<OrdreNotat[]> {
-  return fetchJSON<OrdreNotat[]>(`/order-notes/${encodeId(orderId)}`, []);
+function notatNøkkel(n: OrdreNotat): string {
+  return `${n.tid}\u0000${n.av}\u0000${n.tekst}`;
+}
+
+function flettNotater(
+  primær: OrdreNotat[],
+  legacy: OrdreNotat[],
+): OrdreNotat[] {
+  if (legacy.length === 0) return primær;
+  if (primær.length === 0) return legacy;
+  const sett = new Set(primær.map(notatNøkkel));
+  const ekstra = legacy.filter((n) => !sett.has(notatNøkkel(n)));
+  return ekstra.length === 0 ? primær : [...primær, ...ekstra];
+}
+
+export async function loadOrderNotes(
+  orderId: string,
+  legacyId?: string,
+): Promise<OrdreNotat[]> {
+  const primær = await fetchJSON<OrdreNotat[]>(
+    `/order-notes/${encodeId(orderId)}`,
+    [],
+  );
+  const harLegacy = !!legacyId && legacyId !== orderId;
+  if (!harLegacy) return primær;
+  const legacy = await fetchJSON<OrdreNotat[]>(
+    `/order-notes/${encodeId(legacyId!)}`,
+    [],
+  );
+  if (legacy.length === 0) return primær;
+  // Slå sammen UUID- og legacy-notater for å unngå at gamle notater forblir
+  // usynlige når begge nøkler har data.
+  const flettet = flettNotater(primær, legacy);
+  // Migrer kun hvis vi faktisk klarer å skrive den fullstendige listen til
+  // UUID-nøkkelen. Først da er det trygt å tømme legacy-nøkkelen, slik at
+  // notater aldri går tapt ved en mislykket skriving.
+  const skrivOk = await putJSON(
+    `/order-notes/${encodeId(orderId)}`,
+    flettet,
+  );
+  if (skrivOk) {
+    await putJSON(`/order-notes/${encodeId(legacyId!)}`, []);
+  }
+  return flettet;
 }
 
 export function saveOrderNotes(

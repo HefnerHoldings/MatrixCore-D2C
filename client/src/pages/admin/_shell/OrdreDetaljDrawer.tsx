@@ -455,7 +455,10 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     setRedigerer(null);
     setRedigerUtkast("");
     setBekreftSlett(null);
-    loadOrderNotes(r.id).then((lagret) => {
+    // Foretrekk DB-UUID når den finnes; behold display-id som legacy-nøkkel
+    // slik at notater skrevet før task #956 fortsatt vises (og migreres).
+    const notatNøkkel = r.dbId ?? r.id;
+    loadOrderNotes(notatNøkkel, r.id).then((lagret) => {
       if (avbrutt) return;
       if (lagret && lagret.length > 0) {
         setNotater(lagret as Notat[]);
@@ -466,12 +469,12 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     return () => {
       avbrutt = true;
     };
-    // detalj.notater er stabil per r.id
+    // detalj.notater er stabil per r.id/r.dbId
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [r.id]);
+  }, [r.id, r.dbId]);
 
   const persisterNotater = async (oppdatert: Notat[]): Promise<boolean> => {
-    const ok = await saveOrderNotes(r.id, oppdatert);
+    const ok = await saveOrderNotes(r.dbId ?? r.id, oppdatert);
     if (!ok) {
       setLagringsFeil("Kunne ikke lagre notat på server — prøv igjen.");
       return false;
