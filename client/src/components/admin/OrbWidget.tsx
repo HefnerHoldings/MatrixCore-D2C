@@ -11,6 +11,7 @@ import {
 } from "./OrbWidget-types";
 import type { OrbState, OrbMode, ChatMessage, OrbWidgetProps, OrbApiConfirmAction } from "./OrbWidget-types";
 import { useDraggableOrb } from "./OrbWidget-draggable";
+import { useWebSocket } from "@/hooks/useWebSocket";
 import { useOrbRealtime } from "./OrbWidget-realtime";
 import { OrbStyles, OrbChatPanel, OrbMinimizedBar, OrbButton } from "./OrbWidget-panel";
 import {
@@ -40,7 +41,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
   const [transcript, setTranscript] = useState("");
   const [isHoldingSpace, setIsHoldingSpace] = useState(false);
   const [showNotificationDot, setShowNotificationDot] = useState(false);
-  const [notifications, setNotifications] = useState<Array<{ id: string; title: string; message: string; severity: string; metadata?: Record<string, unknown> | null }>>([]);
+  const [notifications, setNotifications] = useState<Array<{ id: string; title: string; message: string; severity: string; metadata?: Record<string, unknown> | null; acknowledged_at?: string | null; acknowledged_by?: string | null }>>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [orbMode, setOrbMode] = useState<OrbMode>("live");
   const [realtimeConnected, setRealtimeConnected] = useState(false);
@@ -134,25 +135,47 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
   const queryClient = useQueryClient();
 
+  const fetchNotifications = useCallback(async () => {
+    const dnd = readDndUntil();
+    if (dnd !== null && dnd > Date.now()) return;
+    try {
+      const res = await fetch("/api/orb/notifications", { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data?.notifications) ? data.notifications : [];
+        // Task #1640 — Sett alltid listen, slik at ack-oppdateringer fra
+        // andre admins (via `quality_alert:ack` ws-event) speiles i header-
+        // dropdownen som "Kvittert ut av X kl. Y" i stedet for å henge igjen
+        // som en aktiv rad.
+        setNotifications(list);
+        // Vis "uleste"-prikken kun hvis det finnes ukvitterte rader,
+        // og fjern den når alle er kvittert ut slik at vi ikke står
+        // igjen med en gammel prikk etter ack-oppdatering.
+        const hasUnacked = list.some(
+          (n: { acknowledged_at?: string | null }) => !n.acknowledged_at,
+        );
+        setShowNotificationDot(hasUnacked);
+      }
+    } catch {}
+  }, []);
+
   useEffect(() => {
-    const fetchNotifications = async () => {
-      const dnd = readDndUntil();
-      if (dnd !== null && dnd > Date.now()) return;
-      try {
-        const res = await fetch("/api/orb/notifications", { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.count > 0) {
-            setNotifications(data.notifications);
-            setShowNotificationDot(true);
-          }
-        }
-      } catch {}
-    };
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 5 * 60 * 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchNotifications]);
+
+  // Task #1640 — Når en annen admin kvitterer ut et kvalitets-varsel,
+  // re-fetcher vi orb-feeden umiddelbart slik at header-dropdownen viser
+  // "Kvittert ut av X kl. Y" i sanntid (samme mønster som
+  // QualityAlertsWidget i Article Hub).
+  const { on: onWsEvent } = useWebSocket();
+  useEffect(() => {
+    const off = onWsEvent("quality_alert:ack", () => {
+      fetchNotifications();
+    });
+    return off;
+  }, [onWsEvent, fetchNotifications]);
 
   useEffect(() => {
     if (!dndUntil) return;

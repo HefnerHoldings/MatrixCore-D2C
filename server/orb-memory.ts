@@ -98,15 +98,28 @@ export async function getOrbNotifications(
 ): Promise<Array<Record<string, unknown>>> {
   try {
     const userId = recipientUserId ?? null;
+    // Task #1640 — Inkluder `acknowledged_by` / `acknowledged_at` slik at
+    // orb-feeden i header-dropdownen kan vise "Kvittert ut av X kl. Y" i
+    // stedet for å bare skjule raden når en annen admin tar ansvar. For
+    // unread-feeden tar vi også med rader som nylig (siste 24t) er kvittert
+    // ut, slik at hele teamet får samme situasjonsforståelse.
     const rows = unreadOnly
       ? (await db.execute(sql`
-          SELECT id, type, title, message, severity, metadata, recipient_user_id, created_at FROM orb_notifications
-          WHERE read = false
-            AND (recipient_user_id IS NULL OR recipient_user_id = ${userId})
-          ORDER BY created_at DESC LIMIT 10
+          SELECT id, type, title, message, severity, metadata, recipient_user_id,
+                 created_at, acknowledged_at, acknowledged_by
+          FROM orb_notifications
+          WHERE (recipient_user_id IS NULL OR recipient_user_id = ${userId})
+            AND (
+              read = false
+              OR acknowledged_at > NOW() - INTERVAL '24 hours'
+            )
+          ORDER BY (acknowledged_at IS NULL) DESC, created_at DESC
+          LIMIT 10
         `)).rows
       : (await db.execute(sql`
-          SELECT id, type, title, message, severity, metadata, recipient_user_id, created_at FROM orb_notifications
+          SELECT id, type, title, message, severity, metadata, recipient_user_id,
+                 created_at, acknowledged_at, acknowledged_by
+          FROM orb_notifications
           WHERE (recipient_user_id IS NULL OR recipient_user_id = ${userId})
           ORDER BY created_at DESC LIMIT 20
         `)).rows;
