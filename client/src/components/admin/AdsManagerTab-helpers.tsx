@@ -7,6 +7,7 @@ import {
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { STATUS_COLORS } from "./AdsManagerTab-types";
 
+import { useTranslation } from "react-i18next";
 export function CopyButton({ text, label }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = useCallback(() => {

@@ -5,6 +5,7 @@ import { useCrossChannelSends } from "@/hooks/useAdminApi";
 import { CrossChannelWizard } from "./CrossChannelWizard";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 
 export default function CrossChannel() {
@@ -17,7 +18,7 @@ export default function CrossChannel() {
     <NerveShell
       hub="marked"
       title="Kryss-kanal-utsendelser"
-      subtitle="Send én melding på tvers av push, e-post og SMS"
+      subtitle={"Send én melding på tvers av push, e-post og SMS"}
       nav={markedNav("kryss")}
       accent={accent}
     >
@@ -26,7 +27,7 @@ export default function CrossChannel() {
           <div className="grid grid-cols-3 gap-3 flex-1 mr-4">
             <KpiCard label="Utsendelser" value={String(rows.length)} hint="Totalt logget" />
             <KpiCard label="Mottakere" value={totalReached.toLocaleString("nb-NO")} hint="Sum sendt" tone="positive" />
-            <KpiCard label="Aktive" value={String(rows.filter((r) => r.status === "sending").length)} hint="Pågår nå" />
+            <KpiCard label={"Aktive"} value={String(rows.filter((r) => r.status === "sending").length)} hint={"Pågår nå"} />
           </div>
           <button
             onClick={() => setShowWizard(true)}

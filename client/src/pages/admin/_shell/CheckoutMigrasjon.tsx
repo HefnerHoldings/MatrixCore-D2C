@@ -7,6 +7,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber;
 
 type CheckoutProvider = "vipps_checkout" | "kustom";
@@ -119,24 +120,24 @@ export default function CheckoutMigrasjon() {
           </h1>
           <p className="mt-1 text-[12px] text-stone-600 max-w-3xl">
             Vipps MobilePay solgte sitt Checkout-produkt til svenske Kustom i 2026. Eksisterende
-            Vipps Checkout-fronter må flyttes over før den gamle plattformen stenges. Bytt én front
-            av gangen, overvåk siste vellykkede transaksjon, og rull tilbake til Vipps via samme
+            {"Vipps Checkout-fronter må flyttes over før den gamle plattformen stenges. Bytt én front"}
+            {"av gangen, overvåk siste vellykkede transaksjon, og rull tilbake til Vipps via samme"}
             bryter hvis Kustom-flyten feiler. Vipps Recurring (abo-uttrekk) er <strong>ikke</strong>{" "}
-            berørt og fortsetter parallelt.
+            {"berørt og fortsetter parallelt."}
           </p>
         </header>
 
-        {health.isLoading && <LoadingPanel label="Laster checkout-status …" />}
+        {health.isLoading && <LoadingPanel label={"Laster checkout-status …"} />}
         {health.error && <ErrorBanner title="Kunne ikke hente status" detail={describeError(health.error)} />}
 
         {health.data && (
           <>
             <section className="grid grid-cols-2 gap-3 md:grid-cols-5">
               <SummaryTile label="Totalt fronter" value={health.data.summary.total} />
-              <SummaryTile label="På Kustom" value={health.data.summary.onKustom} tone="ok" testId="kpi-on-kustom" />
-              <SummaryTile label="På Vipps Checkout" value={health.data.summary.onVipps} tone="legacy" testId="kpi-on-vipps" />
+              <SummaryTile label={"På Kustom"} value={health.data.summary.onKustom} tone="ok" testId="kpi-on-kustom" />
+              <SummaryTile label={"På Vipps Checkout"} value={health.data.summary.onVipps} tone="legacy" testId="kpi-on-vipps" />
               <SummaryTile label="Treig (24-72t)" value={health.data.summary.warn} tone="warn" testId="kpi-warn" />
-              <SummaryTile label="Død (72t+)" value={health.data.summary.crit} tone="crit" testId="kpi-crit" />
+              <SummaryTile label={"Død (72t+)"} value={health.data.summary.crit} tone="crit" testId="kpi-crit" />
             </section>
 
             <KustomWebhookPanel stat={health.data.summary.kustomWebhook} />
@@ -152,11 +153,11 @@ export default function CheckoutMigrasjon() {
                   <thead className="border-b border-stone-300 bg-stone-50 text-left text-[10px] uppercase tracking-wider text-stone-600">
                     <tr>
                       <th className="px-3 py-2">Front</th>
-                      <th className="px-3 py-2">Leverandør</th>
+                      <th className="px-3 py-2">{"Leverandør"}</th>
                       <th className="px-3 py-2">Helse</th>
                       <th className="px-3 py-2">Siste suksess</th>
                       <th className="px-3 py-2">Ordre 24t</th>
-                      <th className="px-3 py-2 text-right">Bytt leverandør</th>
+                      <th className="px-3 py-2 text-right">{"Bytt leverandør"}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -209,7 +210,7 @@ export default function CheckoutMigrasjon() {
                                 if (
                                   target === "vipps_checkout" &&
                                   !window.confirm(
-                                    `Rull «${f.name}» tilbake til Vipps Checkout (legacy)?\n\nBruk denne kun ved feil i Kustom-flyten — Vipps Checkout stenges senere i 2026.`,
+  t("checkoutMigrasjon:rullFnameTilbakeTilVipps", { fname: f.name }),
                                   )
                                 ) return;
                                 setProvider.mutate({ frontId: f.id, provider: target });
@@ -235,11 +236,11 @@ export default function CheckoutMigrasjon() {
             <footer className="border border-stone-300 bg-stone-50 p-3 text-[11px] text-stone-600">
               <div className="font-semibold text-stone-700">Roll-back-strategi</div>
               <div className="mt-1">
-                Bryteren over endrer kun <code>fronts.checkout_provider</code>. Neste checkout-økt
+                {"Bryteren over endrer kun"} <code>fronts.checkout_provider</code>. {"Neste checkout-økt"}
                 plukker opp endringen via <code>resolveCheckoutProvider()</code> uten redeploy. Hvis
-                Kustom-flyten feiler under utrulling, klikk <em>«Tilbake til Vipps»</em> — fronten
-                går umiddelbart tilbake til legacy Vipps Checkout-adapteren. Migrasjonen bør
-                fullføres innen Q3 2026 for å ha 1 kvartal buffer før den gamle plattformen stenges.
+                Kustom-flyten feiler under utrulling, klikk <em>{"«Tilbake til Vipps»"}</em> — fronten
+                {"går umiddelbart tilbake til legacy Vipps Checkout-adapteren. Migrasjonen bør"}
+                {"fullføres innen Q3 2026 for å ha 1 kvartal buffer før den gamle plattformen stenges."}
               </div>
             </footer>
           </>

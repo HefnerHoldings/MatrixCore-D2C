@@ -4,6 +4,7 @@ import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill } from "./
 import { useKoblingerNav } from "./useKoblingerNav";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 interface PaymentProviderRow {
@@ -242,11 +243,11 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
   } else if (totals.live === 0) {
     aiItems.push({ tone: "advarsel", label: "KUN TEST", text: "Alle Stripe-konfigurasjoner er i testmodus.", sub: "Bytt til live-modus før lansering for å ta imot ekte betalinger." });
   } else {
-    aiItems.push({ tone: "mulighet", label: "AKTIV", text: `${totals.live} live-konto${totals.live === 1 ? "" : "er"} tar imot betaling.`, sub: "Webhook-leveranser overvåkes via koblinger > webhooks." });
+    aiItems.push({ tone: "mulighet", label: "AKTIV", text: t("stripeBetalinger:totalsLiveLiveKontoerTarImotBetaling", { count: totals.live }), sub: "Webhook-leveranser overvåkes via koblinger > webhooks." });
   }
   if (payments.some((p) => p.status === "failed" || p.status === "psp_failed")) {
     const n = payments.filter((p) => p.status === "failed" || p.status === "psp_failed").length;
-    aiItems.push({ tone: "kritisk", label: "MISLYKKEDE", text: `${n} mislykkede betaling${n === 1 ? "" : "er"} de siste 50.`, sub: "Sjekk feilkoder i tabellen under for mønster." });
+    aiItems.push({ tone: "kritisk", label: "MISLYKKEDE", text: t("stripeBetalinger:nMislykkededeBetalingerDeSiste50", { n }), sub: "Sjekk feilkoder i tabellen under for mønster." });
   }
 
   return (
@@ -280,7 +281,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE KONTOER" value={String(totals.aktive)} sub={`av ${totals.total} konfigurerte`} icon="◈" />
         <KpiCard accent={accent} label="LIVE-MODUS" value={String(totals.live)} sub={totals.live === 0 ? "kun test" : "tar imot ekte betaling"} icon="$" deltaTone={totals.live > 0 ? "up" : "down"} />
-        <KpiCard accent={accent} label="FULLFØRTE BETAL." value={String(totals.ok)} sub="siste 50 transaksjoner" icon="●" />
+        <KpiCard accent={accent} label={"FULLFØRTE BETAL."} value={String(totals.ok)} sub="siste 50 transaksjoner" icon="●" />
         <KpiCard accent={accent} label="OMSETNING (NOK)" value={formatNok(totals.totalNok)} sub="netto etter refusjon" icon="↗" />
       </div>
 
@@ -289,7 +290,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
       {showForm && (
         <Card title={form.id ? "Rediger Stripe-konto" : "Ny Stripe-konto"} className="col-span-12">
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Front (la stå tom for fallback)">
+            <Field label={"Front (la stå tom for fallback)"}>
               <select
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm"
                 value={form.frontId}
@@ -384,7 +385,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
               className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
               onClick={() => { setShowForm(false); setForm(EMPTY_FORM); }}
               data-testid="btn-cancel"
-            >AVBRYT</button>
+            >{"AVBRYT"}</button>
             <button
               type="button"
               className={`px-3 py-1.5 text-xs ${accent.bg} text-white rounded-md font-mono tracking-wider`}
@@ -399,7 +400,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Stripe-kontoer"
-          subtitle={providers.length === 0 ? "Ingen kontoer konfigurert ennå." : `${providers.length} konto${providers.length === 1 ? "" : "er"} — fronter med fallback`}
+          subtitle={providers.length === 0 ? "Ingen kontoer konfigurert ennå." : t("stripeBetalinger:providersLengthKontoerFronterMedFallback", { count: providers.length })}
           className="col-span-12"
         >
           {providersQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster …</div>}
@@ -465,7 +466,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
                               setShowForm(true);
                             }}
                             data-testid={`btn-edit-${p.id}`}
-                          >Rediger</button>
+                          >{"Rediger"}</button>
                           <button
                             className="text-[11px] text-rose-600 font-medium hover:underline"
                             onClick={() => {
@@ -474,7 +475,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
                               }
                             }}
                             data-testid={`btn-delete-${p.id}`}
-                          >Slett</button>
+                          >{"Slett"}</button>
                         </td>
                       </tr>
                     );
@@ -487,14 +488,14 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
 
         <Card
           title="Siste transaksjoner"
-          subtitle={paymentsQ.isLoading ? "Laster …" : `${payments.length} betaling${payments.length === 1 ? "" : "er"} — sortert nyest først`}
+          subtitle={paymentsQ.isLoading ? "Laster …" : t("stripeBetalinger:paymentslengthBetalingPaymentslength1ErSortert", { paymentslength: payments.length, paymentslength1__er: payments.length === 1 ? "" : "er" })}
           className="col-span-12"
         >
           {paymentsQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster transaksjoner …</div>}
           {!paymentsQ.isLoading && payments.length === 0 && (
             <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-payments">
-              <div className="text-[13px] font-semibold text-slate-700">Ingen Stripe-transaksjoner ennå</div>
-              <div className="text-[12px] text-slate-500 mt-1">Transaksjoner dukker opp her etter første vellykkede betaling.</div>
+              <div className="text-[13px] font-semibold text-slate-700">{"Ingen Stripe-transaksjoner ennå"}</div>
+              <div className="text-[12px] text-slate-500 mt-1">{"Transaksjoner dukker opp her etter første vellykkede betaling."}</div>
             </div>
           )}
           {payments.length > 0 && (
@@ -505,7 +506,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
                     <th className="text-left py-2 font-medium">Dato</th>
                     <th className="text-left py-2 font-medium">Intent</th>
                     <th className="text-left py-2 font-medium">Ordre</th>
-                    <th className="text-right py-2 font-medium">Beløp</th>
+                    <th className="text-right py-2 font-medium">{"Beløp"}</th>
                     <th className="text-right py-2 font-medium">Refundert</th>
                     <th className="text-left py-2 font-medium">Status</th>
                     <th className="text-left py-2 font-medium">Feil</th>

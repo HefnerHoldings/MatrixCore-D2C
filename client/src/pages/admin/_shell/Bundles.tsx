@@ -123,8 +123,8 @@ function NyBundleSkjema({ existing, onClose, onSaved }: { existing: Bundle | nul
           <button className="text-xs text-blue-600 mt-2" onClick={() => setComponents((arr) => [...arr, { componentSku: "", quantity: 1 }])} data-testid="btn-legg-til-comp">+ Legg til komponent</button>
         </div>
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-          <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-bundle">Avbryt</button>
-          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-lagre-bundle">Lagre bundle</button>
+          <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-bundle">{"Avbryt"}</button>
+          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-lagre-bundle">{"Lagre bundle"}</button>
         </div>
       </div>
     </div>
@@ -256,13 +256,13 @@ export default function Bundles() {
         }
       >
         <div className="grid grid-cols-4 gap-4">
-          <KpiCard accent={accent} label="TOTALT" value={String(counts.total)} sub="alle bundles" delta="" deltaTone="neutral" icon="◇" />
-          <KpiCard accent={accent} label="AKTIVE" value={String(counts.active)} sub="trekker komponenter" delta="" deltaTone="up" icon="✓" />
+          <KpiCard accent={accent} label="TOTALT" value={String(counts.total)} sub={"alle bundles"} delta="" deltaTone="neutral" icon="◇" />
+          <KpiCard accent={accent} label={"AKTIVE"} value={String(counts.active)} sub="trekker komponenter" delta="" deltaTone="up" icon="✓" />
           <KpiCard accent={accent} label="INAKTIVE" value={String(counts.inactive)} sub="midlertidig av" delta="" deltaTone="neutral" icon="◯" />
           <KpiCard accent={accent} label="KOMPONENTER" value={String(counts.components)} sub="totalt antall" delta="" deltaTone="neutral" icon="≡" />
         </div>
 
-        <Card title="Alle bundles" subtitle={bundles.length ? `${bundles.length} bundle-SKU-er` : "Ingen ennå"} className="col-span-12">
+        <Card title="Alle bundles" subtitle={bundles.length ? t("bundles:bundlesLengthBundleSkuer", { count: bundles.length }) : "Ingen ennå"} className="col-span-12">
           {bundlesQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-bundles-loading">Henter…</div>}
           {bundlesQ.error && <div className="text-sm text-rose-700 px-3 py-2" data-testid="state-bundles-error">Kunne ikke hente: {(bundlesQ.error as Error).message}</div>}
           {!bundlesQ.isLoading && bundles.length === 0 && (
@@ -307,7 +307,7 @@ export default function Bundles() {
                           >
                             {isOpen ? "Skjul klikk" : "Vis klikk"}
                           </button>
-                          <button className={`text-xs ${accent.text} hover:underline`} onClick={() => { setEditing(b); setShowNew(true); }} data-testid={`btn-rediger-${b.bundleSku}`}>Rediger</button>
+                          <button className={`text-xs ${accent.text} hover:underline`} onClick={() => { setEditing(b); setShowNew(true); }} data-testid={`btn-rediger-${b.bundleSku}`}>{"Rediger"}</button>
                         </td>
                       </tr>
                       {isOpen && (

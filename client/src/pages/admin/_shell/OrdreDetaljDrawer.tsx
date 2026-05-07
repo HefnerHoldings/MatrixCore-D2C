@@ -569,7 +569,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
         setTrackingMelding({
           tone: "feil",
           tekst: resp.error
-            ? `Kunne ikke nå transportør (${resp.error})`
+            ? t("ordreDetaljDrawer:kunneIkkeNaaTransportoerResperror", { resperror: resp.error })
             : "Kunne ikke nå transportør",
         });
         return;
@@ -943,7 +943,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                               type="button"
                               onClick={avbrytRediger}
                               className="text-[12px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
-                              data-testid={`btn-avbryt-rediger-notat-${i}`}
+                              data-testid={ t("ordreDetaljDrawer:btnAvbrytRedigerNotatI", { i: i })}
                             >
                               {t("orders.detail.notes.cancel")}
                             </button>
@@ -952,7 +952,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                               onClick={() => lagreRediger(id)}
                               disabled={redigerUtkast.trim().length === 0}
                               className="text-[12px] bg-slate-900 text-white rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
-                              data-testid={`btn-lagre-rediger-notat-${i}`}
+                              data-testid={ t("ordreDetaljDrawer:btnLagreRedigerNotatI", { i: i })}
                             >
                               {t("orders.detail.notes.saveEdit")}
                             </button>
@@ -985,7 +985,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   type="button"
                                   onClick={() => setBekreftSlett(id)}
                                   className="text-[11px] text-rose-600 hover:text-rose-800 hover:underline"
-                                  data-testid={`btn-slett-notat-${i}`}
+                                  data-testid={ t("ordreDetaljDrawer:btnSlettNotatI", { i: i })}
                                 >
                                   {t("orders.detail.notes.delete")}
                                 </button>
@@ -996,14 +996,14 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                             )}
                           </div>
                           {erBekreft && (
-                            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={`bekreft-slett-notat-${i}`}>
+                            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={ t("ordreDetaljDrawer:bekreftSlettNotatI", { i: i })}>
                               <span>{t("orders.detail.notes.confirmDelete")}</span>
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => setBekreftSlett(null)}
                                   className="text-[12px] border border-rose-200 rounded px-2 py-1 hover:bg-rose-100"
-                                  data-testid={`btn-avbryt-slett-notat-${i}`}
+                                  data-testid={ t("ordreDetaljDrawer:btnAvbrytSlettNotatI", { i: i })}
                                 >
                                   {t("orders.detail.notes.cancel")}
                                 </button>
@@ -1011,7 +1011,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   type="button"
                                   onClick={() => slettNotat(id)}
                                   className="text-[12px] bg-rose-600 text-white rounded px-2 py-1 hover:bg-rose-700"
-                                  data-testid={`btn-bekreft-slett-notat-${i}`}
+                                  data-testid={ t("ordreDetaljDrawer:btnBekreftSlettNotatI", { i: i })}
                                 >
                                   {t("orders.detail.notes.delete")}
                                 </button>
@@ -1284,7 +1284,7 @@ function RefusjonModal({
                           type="button"
                           onClick={() => settAntall(l.id, l.antall, String(l.antall))}
                           className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline ml-1"
-                          data-testid={`btn-alle-${l.id}`}
+                          data-testid={ t("ordreDetaljDrawer:btnAlleLid", { lid: l.id })}
                         >
                           {t("orders.refundModal.all")}
                         </button>

@@ -27,6 +27,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import { useTranslation } from "react-i18next";
 import {
   RecurringAlertsSection,
   buildRecurringCsv,
@@ -228,7 +229,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     }
   });
 
-  it("Task #1012: husker valgt connector-filter og vindu mellom besøk via localStorage", async () => {
+  it(t("integrasjoner.recurringAlerts.test:task1012HuskerValgtConnector"), async () => {
     const { fetchMock, calls } = makeFetchStub({
       withoutAcked: [friskmeldtItem],
       withAcked: [friskmeldtItem, kvittertItem],
@@ -283,7 +284,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     expect(selectAfter.value).toBe(CONNECTOR_ID);
   });
 
-  it("Task #1012: faller tilbake til 'Alle' + 7 dager når localStorage er tom eller korrupt", async () => {
+  it(t("integrasjoner.recurringAlerts.test:task1012FallerTilbakeTil"), async () => {
     window.localStorage.setItem(
       "admin:integrasjoner:recurring-filter:v1",
       "{ this is not json",
@@ -304,7 +305,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     expect(select.value).toBe("");
   });
 
-  it("sender includeAcked=1 til API-et først når toggle er PÅ (ikke i default-fetchen)", async () => {
+  it(t("integrasjoner.recurringAlerts.test:senderIncludeacked1TilApi"), async () => {
     const { fetchMock, calls } = makeFetchStub({
       withoutAcked: [friskmeldtItem],
       withAcked: [friskmeldtItem, kvittertItem],
@@ -339,7 +340,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     });
   });
 
-  it("viser status-badge Friskmeldt/Kvittert riktig pr. rad når toggle er PÅ", async () => {
+  it(t("integrasjoner.recurringAlerts.test:viserStatusBadgeFriskmeldtKvittert"), async () => {
     const { fetchMock } = makeFetchStub({
       withoutAcked: [friskmeldtItem],
       withAcked: [friskmeldtItem, kvittertItem],
@@ -372,7 +373,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     ).toHaveTextContent("Friskmeldt");
   });
 
-  it("endrer tomtilstand-tekst basert på toggle (kun friskmeldt vs. inkl. kvitterte)", async () => {
+  it(t("integrasjoner.recurringAlerts.test:endrerTomtilstandTekstBasertPaa"), async () => {
     const { fetchMock } = makeFetchStub({
       withoutAcked: [],
       withAcked: [],
@@ -401,7 +402,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     });
   });
 
-  it("CSV-eksport speiler toggle: friskmeldt-variant default, alle-variant når toggle er PÅ", async () => {
+  it(t("integrasjoner.recurringAlerts.test:cSVEksportSpeilerToggleFriskmeldt"), async () => {
     const { fetchMock } = makeFetchStub({
       withoutAcked: [friskmeldtItem],
       withAcked: [friskmeldtItem, kvittertItem],

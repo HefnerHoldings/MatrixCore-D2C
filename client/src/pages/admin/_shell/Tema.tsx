@@ -18,6 +18,7 @@ import {
 import { themeToCssVars } from "@/contexts/ThemeContext";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 function deepMerge<T>(base: T, ...patches: Array<Partial<T> | undefined>): T {
@@ -64,7 +65,7 @@ function ThemePreview({ def, label }: { def: ThemeDefinition; label?: string }) 
         {label ?? "Forhåndsvisning"}
       </div>
       <div style={{ color: "var(--theme-color-muted)", fontSize: "0.85rem", marginBottom: 12 }}>
-        Slik vil overskrifter, brødtekst og knapper se ut med dette temaet.
+        {"Slik vil overskrifter, brødtekst og knapper se ut med dette temaet."}
       </div>
       <div style={{ display: "flex", gap: 8 }}>
         <button
@@ -84,7 +85,7 @@ function ThemePreview({ def, label }: { def: ThemeDefinition; label?: string }) 
             cursor: "pointer",
           }}
         >
-          Primær handling
+          {"Primær handling"}
         </button>
         <button
           type="button"
@@ -101,7 +102,7 @@ function ThemePreview({ def, label }: { def: ThemeDefinition; label?: string }) 
             cursor: "pointer",
           }}
         >
-          Sekundær
+          {"Sekundær"}
         </button>
       </div>
     </div>
@@ -255,7 +256,7 @@ export default function Tema() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Tema"]}
       pageTitle="Tema"
-      pageSubtitle="Velg en mal, finjuster per front, og se endringen live"
+      pageSubtitle={"Velg en mal, finjuster per front, og se endringen live"}
       nav={innholdNav("tema")}
       accent={accent}
       headerActions={
@@ -289,7 +290,7 @@ export default function Tema() {
             disabled={!selectedFrontId || !activeThemeId || upsertOverride.isPending}
             data-testid="btn-save-theme"
           >
-            → Lagre
+            {"→ Lagre"}
           </button>
         </>
       }
@@ -301,7 +302,7 @@ export default function Tema() {
         </div>
       </div>
 
-      <Card title="Velg front" subtitle="Hver front kan ha sitt eget aktive tema og overstyringer">
+      <Card title={"Velg front"} subtitle="Hver front kan ha sitt eget aktive tema og overstyringer">
         <div className="flex flex-wrap gap-2">
           {fronts.map((f) => (
             <button
@@ -324,7 +325,7 @@ export default function Tema() {
         </div>
       </Card>
 
-      <Card title="Tema-galleri" subtitle="Klikk en mal for å aktivere den på valgt front">
+      <Card title="Tema-galleri" subtitle={"Klikk en mal for å aktivere den på valgt front"}>
         {themesQ.isLoading && <div className="text-[12px] text-slate-500">Henter temaer…</div>}
         {themesQ.isError && <div className="text-[12px] text-rose-600">Klarte ikke hente temaer.</div>}
         {themesQ.isSuccess && themes.length === 0 && (
@@ -363,7 +364,7 @@ export default function Tema() {
                         className="text-[11px] px-2 py-1.5 rounded text-rose-600 hover:bg-rose-50"
                         onClick={() => handleDeleteTheme(t)}
                         data-testid={`btn-delete-theme-${t.slug}`}
-                        aria-label={`Slett ${t.name}`}
+                        aria-label={ t("tema:slettTname", { tname: t.name })}
                       >
                         ✕
                       </button>
@@ -379,15 +380,15 @@ export default function Tema() {
       <div className="grid grid-cols-12 gap-4">
         <Card title="Finjuster" subtitle={activeTheme ? `${activeTheme.name} → ${fronts.find((f) => f.id === selectedFrontId)?.name ?? "?"}` : "Velg et tema først"} className="col-span-7">
           {!activeTheme && (
-            <div className="text-[12px] text-slate-500">Velg en tema-mal for å justere farger, fonter og knapper.</div>
+            <div className="text-[12px] text-slate-500">{"Velg en tema-mal for å justere farger, fonter og knapper."}</div>
           )}
           {activeTheme && merged && (
             <div className="space-y-5 text-sm">
               <div>
                 <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Farger</div>
                 <div className="grid grid-cols-2 gap-3">
-                  <ColorInput label="Primær" value={merged.colors.primary} onChange={(v) => patchColor("primary", v)} testId="color-primary" />
-                  <ColorInput label="Sekundær" value={merged.colors.secondary} onChange={(v) => patchColor("secondary", v)} testId="color-secondary" />
+                  <ColorInput label={"Primær"} value={merged.colors.primary} onChange={(v) => patchColor("primary", v)} testId="color-primary" />
+                  <ColorInput label={"Sekundær"} value={merged.colors.secondary} onChange={(v) => patchColor("secondary", v)} testId="color-secondary" />
                   <ColorInput label="Aksent" value={merged.colors.accent} onChange={(v) => patchColor("accent", v)} testId="color-accent" />
                   <ColorInput label="Bakgrunn" value={merged.colors.background} onChange={(v) => patchColor("background", v)} testId="color-background" />
                   <ColorInput label="Overflate" value={merged.colors.surface} onChange={(v) => patchColor("surface", v)} testId="color-surface" />
@@ -411,7 +412,7 @@ export default function Tema() {
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[11px] text-slate-600 block mb-1">Brødtekst-font</span>
+                    <span className="text-[11px] text-slate-600 block mb-1">{"Brødtekst-font"}</span>
                     <input
                       type="text"
                       value={merged.fonts.body}
@@ -437,7 +438,7 @@ export default function Tema() {
               </div>
 
               <div className="border-t border-slate-100 pt-4">
-                <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Hjørne-radius</div>
+                <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">{"Hjørne-radius"}</div>
                 <div className="grid grid-cols-3 gap-3">
                   {(["sm", "md", "lg"] as const).map((k) => (
                     <label key={k} className="block">
@@ -531,14 +532,14 @@ export default function Tema() {
                   Nullstill endringer
                 </button>
                 <span className="text-[11px] text-slate-500">
-                  Endringer lagres som per-front-overstyringer på «Lagre».
+                  {"Endringer lagres som per-front-overstyringer på «Lagre»."}
                 </span>
               </div>
             </div>
           )}
         </Card>
 
-        <Card title="Live forhåndsvisning" subtitle="Reflekterer endringene i sanntid" className="col-span-5">
+        <Card title={"Live forhåndsvisning"} subtitle="Reflekterer endringene i sanntid" className="col-span-5">
           {merged ? (
             <div className="space-y-4">
               <ThemePreview def={merged} label={activeTheme?.name} />
@@ -561,13 +562,13 @@ export default function Tema() {
                   <div style={{ fontFamily: merged.fonts.heading, fontWeight: 700, fontSize: `${1.05 * merged.fonts.scale}rem` }}>
                     Bronze Glow Drops
                   </div>
-                  <div style={{ color: merged.colors.muted, fontSize: "0.78rem", marginTop: 2 }}>20 ml · 2 100 dråper</div>
+                  <div style={{ color: merged.colors.muted, fontSize: "0.78rem", marginTop: 2 }}>{"20 ml · 2 100 dråper"}</div>
                   <div style={{ color: merged.colors.primary, fontWeight: 700, marginTop: 6 }}>kr 599</div>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="text-[12px] text-slate-500">Velg et tema for å se forhåndsvisning.</div>
+            <div className="text-[12px] text-slate-500">{"Velg et tema for å se forhåndsvisning."}</div>
           )}
         </Card>
       </div>

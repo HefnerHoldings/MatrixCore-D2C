@@ -4,6 +4,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 interface AiActionSuggestion {
   id: string;
   type: string;
@@ -243,7 +244,7 @@ export function AiCopilotWidget() {
       if (f.kind === "number") {
         const n = Number(raw);
         if (!Number.isFinite(n)) {
-          return { error: `'${f.name}' må være et tall.` };
+          return { error: t("aiCopilotWidget:fnameMaaVaereEtTall", { fname: f.name })};
         }
         overrides[f.name] = n;
       } else if (f.kind === "string-array") {
@@ -318,7 +319,7 @@ export function AiCopilotWidget() {
           AI-COPILOT — FEIL
         </div>
         <div className="text-sm text-slate-700 mt-2">
-          Kunne ikke hente forslag. Prøv å laste siden på nytt.
+          {"Kunne ikke hente forslag. Prøv å laste siden på nytt."}
         </div>
       </div>
     );
@@ -335,7 +336,7 @@ export function AiCopilotWidget() {
           AI-COPILOT — INGEN FORSLAG
         </div>
         <div className="text-sm text-slate-700 mt-1.5">
-          Alt ser bra ut akkurat nå. AI-en sjekker kontinuerlig og varsler så
+          {"Alt ser bra ut akkurat nå. AI-en sjekker kontinuerlig og varsler så"}
           snart noe trenger oppmerksomhet.
         </div>
       </div>
@@ -354,8 +355,7 @@ export function AiCopilotWidget() {
             ANBEFALTE HANDLINGER
           </div>
           <div className="text-base font-semibold text-slate-900 mt-0.5">
-            AI-copilot foreslår {suggestions.length}{" "}
-            {suggestions.length === 1 ? "handling" : "handlinger"}
+            {t("aiCopilotWidget:aiCopilotForeslaerHandlinger", { count: suggestions.length })}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             Hver handling er reversibel innen 24 timer og logges i audit-loggen.
@@ -492,7 +492,7 @@ export function AiCopilotWidget() {
                   className="text-[12px] bg-violet-600 hover:bg-violet-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
                   data-testid={`btn-execute-suggestion-${s.id}`}
                 >
-                  Utfør
+                  {"Utfør"}
                 </button>
                 <button
                   type="button"
@@ -528,13 +528,13 @@ export function AiCopilotWidget() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-violet-700">
-              ENDRE FØR UTFØRING
+              {"ENDRE FØR UTFØRING"}
             </div>
             <div className="text-sm font-semibold text-slate-900 mt-1 mb-2">
               {q.data?.suggestions.find((s) => s.id === editingId)?.title ?? "Forslag"}
             </div>
             <p className="text-[12px] text-slate-600 mb-3">
-              Du kan justere feltene under før utføring. Bare felter som er
+              {"Du kan justere feltene under før utføring. Bare felter som er"}
               eksplisitt markert som endringsbare for denne handlings-typen
               vises her — andre verdier kan ikke overstyres.
             </p>
@@ -543,8 +543,8 @@ export function AiCopilotWidget() {
                 className="text-[12px] text-slate-500 italic"
                 data-testid="text-edit-no-fields"
               >
-                Denne handlingen har ingen felter som kan justeres før
-                utføring.
+                {"Denne handlingen har ingen felter som kan justeres før"}
+                {"utføring."}
               </div>
             ) : (
               <div className="space-y-3">
@@ -593,13 +593,13 @@ export function AiCopilotWidget() {
                 data-testid="text-preview-result"
               >
                 {previewing && <span>Beregner …</span>}
-                {!previewing && previewError && <span>Forhåndsvisning feilet: {previewError}</span>}
+                {!previewing && previewError && <span>{"Forhåndsvisning feilet"}: {previewError}</span>}
                 {!previewing && preview && (
                   <div>
                     <div className="font-medium" data-testid="text-preview-count">
                       {preview.count === 0
                         ? "Vil ikke påvirke noen rader"
-                        : `Vil påvirke ${preview.count} ${preview.count === 1 ? "rad" : "rader"}`}
+                        : t("aiCopilotWidget:vilPaavirkePreviewCountPreviewcount1radrade", { previewcount1radrade: preview.count === 1 ? "rad" : "rader" })}
                     </div>
                     {preview.warning && (
                       <div className="mt-0.5">{preview.warning}</div>
@@ -620,7 +620,7 @@ export function AiCopilotWidget() {
                 className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-1.5"
                 data-testid="btn-edit-cancel"
               >
-                Avbryt
+                {"Avbryt"}
               </button>
               <button
                 type="button"
@@ -638,7 +638,7 @@ export function AiCopilotWidget() {
                 className="text-[12px] bg-violet-600 hover:bg-violet-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
                 data-testid="btn-edit-confirm"
               >
-                Utfør med endringer
+                {"Utfør med endringer"}
               </button>
             </div>
           </div>

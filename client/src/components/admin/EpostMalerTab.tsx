@@ -634,7 +634,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                         <p className="font-medium text-stone-600 mb-1">{t("emailFlow.htmlTips.title", "Tips for HTML-redigering")}</p>
                         <ul className="space-y-0.5">
                           <li>{t("emailFlow.htmlTips.inlineCss", "Bruk inline CSS — eksterne stilark fungerer ikke i e-postklienter")}</li>
-                          <li>{t("emailFlow.htmlTips.testBeforeSave", "Test alltid før du lagrer — bruk \"Send\" øverst")}</li>
+                          <li>{t("emailFlow.htmlTips.testBeforeSave", "Test alltid før du lagrer — bruk \\\"Send\\\" øverst")}</li>
                           <li>{t("emailFlow.htmlTips.variables", "Variabler som {{example}} fylles inn automatisk ved sending", { example: "{{firstName}}" })}</li>
                           <li>{t("emailFlow.htmlTips.switchToVisual", "Bytt til \"Visuell\" for drag-and-drop redigering")}</li>
                         </ul>

@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useSearch } from "wouter";
+import { useTranslation } from "react-i18next";
 import {
   MalgruppeSegmentDetaljDrawerOverlay,
   type MalgruppeSegmentRecord,

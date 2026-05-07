@@ -329,7 +329,7 @@ export function ArticleAIPanel({
 
       {!auditResult && !isAnalyzing && (
         <p className="text-xs text-stone-500 text-center py-6">
-          {t("articleHub.aiPanel.noResultHint", "Klikk \"Analyser artikkel\" for å få AI-drevne forbedringsforslag.")}
+          {t("articleHub.aiPanel.noResultHint", "Klikk \\\"Analyser artikkel\\\" for å få AI-drevne forbedringsforslag.")}
         </p>
       )}
 

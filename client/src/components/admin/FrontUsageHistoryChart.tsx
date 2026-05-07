@@ -16,6 +16,7 @@ import {
 import type { TenantUsageMetric } from "@shared/schema";
 import { useFrontSubscription, useFrontUsageHistory } from "@/hooks/useFrontUsageHistory";
 
+import { useTranslation } from "react-i18next";
 const METRIC_ORDER: TenantUsageMetric[] = [
   "orders",
   "emails",
@@ -308,7 +309,7 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
           disabled={periods.length === 0}
           className={`text-[11px] px-2.5 py-1 rounded border transition disabled:opacity-40 disabled:cursor-not-allowed ${t.metricBtnIdle}`}
           data-testid="btn-download-usage-csv"
-          title="Last ned 12-måneders forbruk som CSV"
+          title={"Last ned 12-måneders forbruk som CSV"}
         >
           ↓ Last ned CSV
         </button>
@@ -324,7 +325,7 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
           <div className={t.summaryValue} data-testid="text-usage-avg">{fmtNum(totals.avg)}</div>
         </div>
         <div className={overMonths > 0 ? t.summaryCardOver : t.summaryCard}>
-          <div className={t.summaryCardLabel}>Måneder over kvote</div>
+          <div className={t.summaryCardLabel}>{"Måneder over kvote"}</div>
           <div
             className={overMonths > 0 ? t.summaryValueOver : t.summaryValue}
             data-testid="text-usage-over-months"

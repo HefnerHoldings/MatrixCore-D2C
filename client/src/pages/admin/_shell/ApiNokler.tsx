@@ -10,6 +10,7 @@ import {
   useAdminApiKeys,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
 
 type KeyTone = "ok" | "warn" | "crit";
@@ -123,7 +124,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       ? "Klarte ikke hente API-nøkler fra serveren."
       : rows.length === 0
         ? "Ingen API-nøkler registrert i systemet."
-        : `${totals.aktive} aktive nøkler · ${totals.overAlder} over 90 dager gamle · ${totals.utlopende} utløper innen 30 dager.`;
+        : t("apiNokler:totalsAktiveAktiveNoeklerTotals", { totalsutlopende: totals.utlopende });
 
   const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
   if (error) {
@@ -145,7 +146,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       aiItems.push({
         tone: "kritisk",
         label: "UTLØPER SNART",
-        text: `${totals.utlopende} nøkkel${totals.utlopende === 1 ? "" : "ler"} utløper innen 30 dager.`,
+        text: t("apiNokler:totalsUtlopendeNoekkelTotalsutlopende1lerUtloeper", { totalsutlopende1ler: totals.utlopende === 1 ? "" : "ler" }),
         sub: "Roter eller forny nøklene før utløpsdato for å unngå avbrudd.",
       });
     }
@@ -153,7 +154,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       aiItems.push({
         tone: "advarsel",
         label: "ROTASJON",
-        text: `${totals.overAlder} nøkkel${totals.overAlder === 1 ? "" : "ler"} er over 90 dager gamle.`,
+        text: t("apiNokler:totalsOveralderNoekkelTotalsoveralder1lerEr", { totalsoverAlder1ler: totals.overAlder === 1 ? "" : "ler" }),
         sub: "Anbefalt rotasjon hver 90. dag. Rotér sekvensielt for å unngå nedetid.",
       });
     }
@@ -172,25 +173,25 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       {embedded ? (
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-[22px] font-semibold text-slate-900">API-nøkler</div>
+            <div className="text-[22px] font-semibold text-slate-900">{"API-nøkler"}</div>
             <div className="text-sm text-slate-500 mt-0.5" data-testid="text-apikeys-subtitle">{subtitle}</div>
           </div>
           <div className="flex items-center gap-2">
             <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rotate-all">↻ Roter alle</button>
-            <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-key">+ Generer ny nøkkel</button>
+            <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-key">{"+ Generer ny nøkkel"}</button>
           </div>
         </div>
       ) : (
         <div>
-          <div className="text-[22px] font-semibold text-slate-900">API-nøkler</div>
+          <div className="text-[22px] font-semibold text-slate-900">{"API-nøkler"}</div>
           <div className="text-sm text-slate-500 mt-0.5" data-testid="text-apikeys-subtitle">{subtitle}</div>
         </div>
       )}
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE NØKLER"     value={isLoading ? "…" : String(totals.aktive)} sub={`av ${totals.total} totalt`} icon="◈" />
-        <KpiCard accent={accent} label="OVER 90 DG"         value={isLoading ? "…" : String(totals.overAlder)} sub="bør roteres" deltaTone={totals.overAlder > 0 ? "down" : "up"} icon="↻" />
-        <KpiCard accent={accent} label="UTLØPER <30 DG"     value={isLoading ? "…" : String(totals.utlopende)} sub="krever oppmerksomhet" deltaTone={totals.utlopende > 0 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label={"AKTIVE NØKLER"} value={isLoading ? "…" : String(totals.aktive)} sub={t("apiNokler:avTotalsTotalt", { total: totals.total })} icon="◈" />
+        <KpiCard accent={accent} label="OVER 90 DG"         value={isLoading ? "…" : String(totals.overAlder)} sub={"bør roteres"} deltaTone={totals.overAlder > 0 ? "down" : "up"} icon="↻" />
+        <KpiCard accent={accent} label={"UTLØPER <30 DG"}     value={isLoading ? "…" : String(totals.utlopende)} sub="krever oppmerksomhet" deltaTone={totals.utlopende > 0 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label="DEAKTIVERTE"        value={isLoading ? "…" : String(totals.total - totals.aktive)} sub="ikke i bruk" icon="◌" />
       </div>
 
@@ -198,7 +199,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
 
       <div className="grid grid-cols-12 gap-4">
         <Card
-          title="Nøkler"
+          title={"Nøkler"}
           subtitle={
             isLoading
               ? "Henter nøkkel-liste …"
@@ -206,7 +207,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
                 ? "Kunne ikke laste data."
                 : rows.length === 0
                   ? "Ingen nøkler registrert."
-                  : `${rows.length} nøkler — sortert som mottatt`
+                  : t("apiNokler:rowslengthNoeklerSortertSomMottatt", { rowslength: rows.length })
           }
           className="col-span-12"
           action={
@@ -221,12 +222,12 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
         >
           {isLoading && (
             <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading-apikeys">
-              Laster API-nøkler …
+              {"Laster API-nøkler …"}
             </div>
           )}
           {!isLoading && error && (
             <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error-apikeys">
-              <div className="font-semibold">Klarte ikke hente API-nøkler</div>
+              <div className="font-semibold">{"Klarte ikke hente API-nøkler"}</div>
               <div className="font-mono text-[11px] mt-1">{String((error as Error).message ?? error)}</div>
             </div>
           )}
@@ -244,7 +245,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
                     <th className="text-left py-2 font-medium">Sist brukt</th>
                     <th className="text-right py-2 font-medium">Rate-limit</th>
                     <th className="text-left py-2 font-medium">Opprettet</th>
-                    <th className="text-left py-2 font-medium">Utløper</th>
+                    <th className="text-left py-2 font-medium">{"Utløper"}</th>
                     <th className="text-left py-2 font-medium">Status</th>
                     <th className="text-right py-2 font-medium">Handling</th>
                   </tr>

@@ -653,7 +653,7 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Widgets */}
-          <Section title="Widgets" icon={<BookOpen size={14} />} subtitle="Klikk for å legge til/fjerne">
+          <Section title="Widgets" icon={<BookOpen size={14} />} subtitle={"Klikk for å legge til/fjerne"}>
             <div className="flex flex-wrap gap-1.5">
               {ALL_WIDGETS.map(w => {
                 const isOn = widgets.includes(w);
@@ -677,7 +677,7 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Eksterne kilder */}
-          <Section title="Foreslåtte eksterne kilder" icon={<Link2 size={14} />} subtitle="Velg hvilke som skal brukes som referanser">
+          <Section title={"Foreslåtte eksterne kilder"} icon={<Link2 size={14} />} subtitle={"Velg hvilke som skal brukes som referanser"}>
             <div className="space-y-1.5">
               {sources.map((s, i) => (
                 <div key={i} className={`flex items-center gap-2 p-2 border ${s.approved ? "border-green-200 bg-green-50" : "border-stone-200 bg-white"}`} data-testid={`row-source-${i}`}>
@@ -703,9 +703,9 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Interne lenker */}
-          <Section title="Foreslåtte interne lenker" icon={<Link2 size={14} />} subtitle={`${links.filter(l => l.approved).length} av ${links.length} valgt`}>
+          <Section title={t("blueprintEditor:foreslaatteInterneLenker")} icon={<Link2 size={14} />} subtitle={t("blueprintEditor:avLenkerValgt", { approved: links.filter(l => l.approved).length, total: links.length })}>
             <div className="space-y-1.5">
-              {links.length === 0 && <div className="text-xs text-stone-500 italic">Ingen relevante interne lenker funnet ennå.</div>}
+              {links.length === 0 && <div className="text-xs text-stone-500 italic">{"Ingen relevante interne lenker funnet ennå."}</div>}
               {links.map((l, i) => (
                 <div key={i} className={`flex items-center gap-2 p-2 border ${l.approved ? "border-green-200 bg-green-50" : "border-stone-200 bg-white"}`} data-testid={`row-link-${i}`}>
                   <button
@@ -731,9 +731,9 @@ export default function BlueprintEditor() {
 
           {/* Foreslått disposisjon */}
           <Section
-            title="Foreslått disposisjon"
+            title={"Foreslått disposisjon"}
             icon={<ListTree size={14} />}
-            subtitle="H2/H3-skjelett basert på vinkel + funnel + cluster — sendes som hint til artikkelgenereringen"
+            subtitle={"H2/H3-skjelett basert på vinkel + funnel + cluster — sendes som hint til artikkelgenereringen"}
           >
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -846,7 +846,7 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Bilde-konsept */}
-          <Section title="Bilde-konsept" icon={<ImageIcon size={14} />} subtitle="Velg ett konsept for forsidebildet">
+          <Section title="Bilde-konsept" icon={<ImageIcon size={14} />} subtitle={"Velg ett konsept for forsidebildet"}>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
               {imageConcepts.map((c, i) => {
                 const isSelected =

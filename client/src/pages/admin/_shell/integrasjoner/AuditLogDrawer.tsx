@@ -10,6 +10,7 @@ import { ErrorBanner, LoadingPanel } from "../_states";
 import { api, AUDIT_ACTION_LABEL, type AuditLogEntry, type AuditLogPage } from "./types";
 import { formatJson } from "./formatters";
 
+import { useTranslation } from "react-i18next";
 // Task #962 — grupper audit-actions slik at sikkerhetsrevisor kan zoome inn
 // uten å bli oversvømt av f.eks. webhook_received-rader. Verdiene sendes som
 // pipe-separert ?action= til serveren.
@@ -121,7 +122,7 @@ export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
         </div>
 
         <div style={{ flex: 1, overflow: "auto", padding: "12px 18px" }}>
-          {auditQ.isLoading ? <LoadingPanel label="Laster historikk…" /> : null}
+          {auditQ.isLoading ? <LoadingPanel label={"Laster historikk…"} /> : null}
           {auditQ.isError ? <ErrorBanner detail="Kunne ikke laste audit-loggen." /> : null}
 
           {!auditQ.isLoading && items.length === 0 ? (

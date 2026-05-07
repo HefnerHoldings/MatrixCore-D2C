@@ -175,7 +175,7 @@ export default function RegnskapsRapport() {
       <div className="grid grid-cols-12 gap-4">
         {/* Rapport-katalog */}
         <div className="col-span-4 space-y-2">
-          <div className="text-[12px] font-semibold uppercase tracking-wider text-slate-500 mb-2">RAPPORT-KATALOG</div>
+          <div className="text-[12px] font-semibold uppercase tracking-wider text-slate-500 mb-2">{"RAPPORT-KATALOG"}</div>
           {REPORTS.map((r) => (
             <button
               key={r.slug}
@@ -243,7 +243,7 @@ export default function RegnskapsRapport() {
                       className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm"
                       data-testid="select-customer"
                     >
-                      <option value="">— velg kunde —</option>
+                      <option value="">{"— velg kunde —"}</option>
                       {customers.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}{c.email ? ` (${c.email})` : ""}</option>
                       ))}
@@ -268,7 +268,7 @@ export default function RegnskapsRapport() {
                     } disabled:opacity-50`}
                     data-testid={`btn-generate-${fmt}`}
                   >
-                    {busy === fmt ? "..." : fmt === "json" ? "Forhåndsvis (JSON)" : `Last ned ${fmt.toUpperCase()}`}
+                    {busy === fmt ? "..." : fmt === "json" ? "Forhåndsvis (JSON)" : t("regnskapsRapport:lastNed", { format: fmt.toUpperCase() })}
                   </button>
                 ))}
               </div>
@@ -282,7 +282,7 @@ export default function RegnskapsRapport() {
           </Card>
 
           {preview !== null && (
-            <Card title="JSON-forhåndsvisning" accent={accent}>
+            <Card title={"JSON-forhåndsvisning"} accent={accent}>
               <pre
                 className="text-[11px] bg-slate-50 border border-slate-200 rounded p-3 overflow-auto max-h-96 font-mono"
                 data-testid="text-preview"

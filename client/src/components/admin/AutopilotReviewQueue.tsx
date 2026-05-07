@@ -6,6 +6,7 @@ import {
   RefreshCw, BarChart3, Users, AlertTriangle,
 } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface ReviewItem {
   id: string;
   runId: string;
@@ -205,8 +206,8 @@ export function AutopilotReviewQueue() {
     <div className="space-y-6" data-testid="panel-autopilot-review">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-stone-800" data-testid="text-autopilot-title">Autopilot Review-kø</h2>
-          <p className="text-stone-500 mt-1">Gjennomgå og godkjenn autopilot-genererte kreative assets</p>
+          <h2 className="text-2xl font-bold text-stone-800" data-testid="text-autopilot-title">{"Autopilot Review-kø"}</h2>
+          <p className="text-stone-500 mt-1">{"Gjennomgå og godkjenn autopilot-genererte kreative assets"}</p>
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -215,7 +216,7 @@ export function AutopilotReviewQueue() {
             data-testid="button-toggle-config"
           >
             <Settings className="w-4 h-4" />
-            Innstillinger
+            {"Innstillinger"}
           </button>
           <button
             onClick={() => triggerMutation.mutate()}
@@ -284,7 +285,7 @@ export function AutopilotReviewQueue() {
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
-              <label className="text-xs text-stone-500 block mb-1">Tekster per kjøring</label>
+              <label className="text-xs text-stone-500 block mb-1">{"Tekster per kjøring"}</label>
               <input
                 type="number"
                 value={config.textsPerRun}
@@ -296,7 +297,7 @@ export function AutopilotReviewQueue() {
               />
             </div>
             <div>
-              <label className="text-xs text-stone-500 block mb-1">Bilder per kjøring</label>
+              <label className="text-xs text-stone-500 block mb-1">{"Bilder per kjøring"}</label>
               <input
                 type="number"
                 value={config.imagesPerRun}
@@ -308,7 +309,7 @@ export function AutopilotReviewQueue() {
               />
             </div>
             <div>
-              <label className="text-xs text-stone-500 block mb-1">Videoer per kjøring</label>
+              <label className="text-xs text-stone-500 block mb-1">{"Videoer per kjøring"}</label>
               <input
                 type="number"
                 value={config.videosPerRun}
@@ -320,7 +321,7 @@ export function AutopilotReviewQueue() {
               />
             </div>
             <div>
-              <label className="text-xs text-stone-500 block mb-1">Landingssider per kjøring</label>
+              <label className="text-xs text-stone-500 block mb-1">{"Landingssider per kjøring"}</label>
               <input
                 type="number"
                 value={config.landingPagesPerRun}
@@ -352,16 +353,16 @@ export function AutopilotReviewQueue() {
         <div className="bg-white rounded-none border border-stone-200 p-4" data-testid="card-pending-count">
           <div className="flex items-center gap-2 mb-2">
             <Clock className="w-5 h-5 text-stone-400" />
-            <span className="text-sm font-medium text-stone-600">Venter på review</span>
+            <span className="text-sm font-medium text-stone-600">{"Venter på review"}</span>
           </div>
           <div className="text-2xl font-bold text-stone-500">{dashboard?.pendingReviewCount || 0}</div>
-          <div className="text-xs text-stone-400 mt-1">assets i kø</div>
+          <div className="text-xs text-stone-400 mt-1">{"assets i kø"}</div>
         </div>
 
         <div className="bg-white rounded-none border border-stone-200 p-4" data-testid="card-last-run">
           <div className="flex items-center gap-2 mb-2">
             <BarChart3 className="w-5 h-5 text-stone-500" />
-            <span className="text-sm font-medium text-stone-600">Siste kjøring</span>
+            <span className="text-sm font-medium text-stone-600">{"Siste kjøring"}</span>
           </div>
           {lastRun ? (
             <>
@@ -373,17 +374,17 @@ export function AutopilotReviewQueue() {
               </div>
             </>
           ) : (
-            <div className="text-sm text-stone-400">Ingen kjøring ennå</div>
+            <div className="text-sm text-stone-400">{"Ingen kjøring ennå"}</div>
           )}
         </div>
 
         <div className="bg-white rounded-none border border-stone-200 p-4" data-testid="card-total-runs">
           <div className="flex items-center gap-2 mb-2">
             <RefreshCw className="w-5 h-5 text-stone-500" />
-            <span className="text-sm font-medium text-stone-600">Totalt kjøringer</span>
+            <span className="text-sm font-medium text-stone-600">{"Totalt kjøringer"}</span>
           </div>
           <div className="text-2xl font-bold text-stone-700">{dashboard?.totalRunsCount || 0}</div>
-          <div className="text-xs text-stone-400 mt-1">produksjonskjøringer</div>
+          <div className="text-xs text-stone-400 mt-1">{"produksjonskjøringer"}</div>
         </div>
       </div>
 
@@ -391,7 +392,7 @@ export function AutopilotReviewQueue() {
         <div className="bg-white rounded-none border border-stone-200 p-5" data-testid="panel-segment-insights">
           <h3 className="font-semibold text-stone-700 mb-3 flex items-center gap-2">
             <Users className="w-4 h-4" />
-            Segment-innsikt fra siste kjøring
+            {"Segment-innsikt fra siste kjøring"}
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {(lastRun.segmentInsights as any[]).slice(0, 6).map((ins: any, i: number) => (
@@ -410,7 +411,7 @@ export function AutopilotReviewQueue() {
       <div className="bg-white rounded-none border border-stone-200">
         <div className="p-4 border-b border-stone-200 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <h3 className="font-semibold text-stone-700">Review-kø</h3>
+            <h3 className="font-semibold text-stone-700">{"Review-kø"}</h3>
             <div className="flex items-center gap-1 bg-stone-100 rounded-none p-0.5">
               {["pending", "approved", "rejected"].map((s) => (
                 <button
@@ -454,7 +455,7 @@ export function AutopilotReviewQueue() {
           <div className="p-12 text-center" data-testid="empty-review-queue">
             <Zap className="w-10 h-10 text-stone-300 mx-auto mb-3" />
             <p className="text-stone-500">Ingen {statusFilter === "pending" ? "ventende" : statusFilter === "approved" ? "godkjente" : "avviste"} assets</p>
-            <p className="text-xs text-stone-400 mt-1">Kjør autopilot for å generere nye kreative assets</p>
+            <p className="text-xs text-stone-400 mt-1">{"Kjør autopilot for å generere nye kreative assets"}</p>
           </div>
         ) : (
           <div className="divide-y divide-stone-100">
@@ -467,7 +468,7 @@ export function AutopilotReviewQueue() {
                   className="rounded border-stone-300"
                   data-testid="checkbox-select-all"
                 />
-                <span className="text-xs text-stone-500">Velg alle</span>
+                <span className="text-xs text-stone-500">{"Velg alle"}</span>
               </div>
             )}
             {reviewItems.map((item) => {
@@ -544,7 +545,7 @@ export function AutopilotReviewQueue() {
                     <div className="px-4 pb-4 ml-11 space-y-4 border-t border-stone-100 pt-3" data-testid={`panel-expanded-${item.id}`}>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <h4 className="text-xs font-semibold text-stone-500 uppercase mb-2">Forhåndsvisning</h4>
+                          <h4 className="text-xs font-semibold text-stone-500 uppercase mb-2">{"Forhåndsvisning"}</h4>
                           <div className="bg-stone-50 rounded-none p-3 text-sm text-stone-700 whitespace-pre-wrap">
                             {item.previewContent || "Ingen forhåndsvisning tilgjengelig"}
                           </div>

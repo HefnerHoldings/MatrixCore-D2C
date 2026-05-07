@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -99,7 +100,7 @@ export function WebhookDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-test-webhook-drawer">◎ Test</button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-vis-logg-drawer">Vis logg</button>
-          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-rediger-webhook">Rediger</button>
+          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-rediger-webhook">{"Rediger"}</button>
         </div>
       </div>
     </div>

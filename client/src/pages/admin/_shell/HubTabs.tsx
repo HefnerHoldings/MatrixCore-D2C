@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 
+import { useTranslation } from "react-i18next";
 export interface HubTab {
   id: string;
   label: string;

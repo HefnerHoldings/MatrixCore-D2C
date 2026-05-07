@@ -242,13 +242,13 @@ export default function RegnskapsKonnektor() {
                           onClick={() => setEditing(c)}
                           className="text-[11px] px-2 py-1 rounded border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
                           data-testid={`btn-edit-${c.id}`}
-                        >Rediger</button>
+                        >{"Rediger"}</button>
                         <button
                           disabled={busy !== null}
                           onClick={() => void remove(c.id)}
                           className="text-[11px] px-2 py-1 rounded border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-50"
                           data-testid={`btn-remove-${c.id}`}
-                        >Slett</button>
+                        >{"Slett"}</button>
                       </div>
                     </div>
                     <div className="mt-2 text-[11px] text-slate-600 flex gap-3">
@@ -493,7 +493,7 @@ function ConnectorForm({
                     className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm"
                     data-testid={`input-config-${field.key}`}
                   >
-                    <option value="">— velg —</option>
+                    <option value="">{"— velg —"}</option>
                     {field.options.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                   </select>
                   {field.helpText && <div className="text-[11px] text-slate-500 mt-1">{field.helpText}</div>}
@@ -543,7 +543,7 @@ function ConnectorForm({
               onChange={(e) => setConfigField("autoAttachInvoicePdf", e.target.checked)}
               data-testid="input-auto-attach-pdf"
             />
-            <span>Last opp faktura-PDF automatisk som vedlegg</span>
+            <span>{"Last opp faktura-PDF automatisk som vedlegg"}</span>
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -552,11 +552,11 @@ function ConnectorForm({
               onChange={(e) => setConfigField("autoSync", e.target.checked)}
               data-testid="input-auto-sync"
             />
-            <span>Aktiver daglig auto-synk (betalinger + kunder)</span>
+            <span>{"Aktiver daglig auto-synk (betalinger + kunder)"}</span>
           </label>
         </div>
         <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
-          <button onClick={onClose} className="text-sm px-3 py-1.5 rounded border border-slate-300 hover:bg-slate-50" data-testid="btn-cancel">Avbryt</button>
+          <button onClick={onClose} className="text-sm px-3 py-1.5 rounded border border-slate-300 hover:bg-slate-50" data-testid="btn-cancel">{"Avbryt"}</button>
           <button
             disabled={busy || !values.displayName.trim()}
             onClick={() => onSubmit(values)}

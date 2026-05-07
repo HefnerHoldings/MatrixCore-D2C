@@ -3,7 +3,7 @@
 // `KommunikasjonsloggTab` fortsetter å bruke list/stats-endepunktene.
 
 import type { Express, Request } from "express";
-import { Resend } from "resend";
+import { makeResend } from "../lib/outbound-guard";
 import { z } from "zod";
 import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
@@ -109,7 +109,7 @@ async function resendFromLog(log: CommunicationLog): Promise<{ messageId: string
   }
   const creds = await getResendCreds();
   const fromAddress = log.senderAddress ?? creds.fromEmail;
-  const client = new Resend(creds.apiKey);
+  const client = makeResend(creds.apiKey);
   // Resend krever enten html, text eller react. Vi har validert over at
   // raden har minst én. `as never` brukes for å hoppe forbi en
   // discriminated-union-typing i Resend-SDK-et som ikke spiller pent med

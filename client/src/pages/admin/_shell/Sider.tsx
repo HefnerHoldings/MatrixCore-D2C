@@ -1,5 +1,6 @@
 import { NerveShell, AiInsightRow, Card, Sparkline, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 
@@ -76,7 +77,7 @@ export default function Sider() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Sider"]}
       pageTitle="Sider"
-      pageSubtitle="Alle landingssider, hovedsider og juridiske sider — én oversikt"
+      pageSubtitle={"Alle landingssider, hovedsider og juridiske sider — én oversikt"}
       nav={innholdNav("sider")}
       accent={accent}
       headerActions={
@@ -88,7 +89,7 @@ export default function Sider() {
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Sider — alle 28</div>
-        <div className="text-sm text-slate-500 mt-0.5">22 publisert, 4 utkast, 2 A/B-tester aktive på landingssider.</div>
+        <div className="text-sm text-slate-500 mt-0.5">{"22 publisert, 4 utkast, 2 A/B-tester aktive på landingssider."}</div>
       </div>
 
       <div className="flex gap-2 flex-wrap">
@@ -130,7 +131,7 @@ export default function Sider() {
             <div className="flex items-center gap-2">
               <input
                 type="text"
-                placeholder="Søk i tittel eller slug…"
+                placeholder={"Søk i tittel eller slug…"}
                 className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-56 focus:outline-none focus:ring-1 focus:ring-violet-500"
                 data-testid="input-search-pages"
               />
@@ -177,7 +178,7 @@ export default function Sider() {
                   <td className="text-right tabular-nums text-slate-600 text-[12px]">{s.konv}</td>
                   <td className="text-right text-[11px] text-slate-500">{s.endret}</td>
                   <td className="text-right pr-2">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-page-${i}`}>Rediger →</button>
+                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-page-${i}`}>{"Rediger →"}</button>
                   </td>
                 </tr>
               ))}
@@ -187,7 +188,7 @@ export default function Sider() {
 
         <Card
           title="A/B-tester aktive"
-          subtitle="3 pågående tester på landingssider"
+          subtitle={"3 pågående tester på landingssider"}
           className="col-span-7"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-ab-tests">Se alle →</button>}
         >

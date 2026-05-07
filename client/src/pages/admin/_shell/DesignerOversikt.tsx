@@ -11,6 +11,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 interface FrontSummary {
@@ -124,12 +125,12 @@ export default function DesignerOversiktPage() {
       brand="MatrixCORE"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Designer-Oversikt"]}
-      pageTitle="Designer-Oversikt"
+      pageTitle={"Designer-Oversikt"}
       pageSubtitle="Hvor langt har design-arbeidet kommet — per front, per blokk."
       accent={accent}
       nav={matrixcoreNav("designer-oversikt")}
     >
-      {overview.isLoading ? <LoadingPanel label="Laster fremdrift..." /> : null}
+      {overview.isLoading ? <LoadingPanel label={"Laster fremdrift..."} /> : null}
       {overview.isError ? <ErrorBanner detail={describeError(overview.error)} /> : null}
 
       {!overview.isLoading && !overview.isError ? (
@@ -160,9 +161,9 @@ export default function DesignerOversiktPage() {
 
           {isEmpty ? (
             <div className="border border-stone-200 bg-white p-6 text-center" data-testid="empty-fronts">
-              <div className="text-sm text-stone-700 font-medium">Ingen fronter å vise</div>
+              <div className="text-sm text-stone-700 font-medium">{"Ingen fronter å vise"}</div>
               <div className="text-[12px] text-stone-500 mt-1">
-                Når en front er provisjonert og skannet vises den her med ferdig-andel og
+                {"Når en front er provisjonert og skannet vises den her med ferdig-andel og"}
                 sjekkliste.
               </div>
             </div>
@@ -209,7 +210,7 @@ export default function DesignerOversiktPage() {
                           className="border border-stone-300 bg-white text-stone-800 text-[12px] px-3 py-1 hover:bg-stone-50"
                           data-testid={`button-open-detail-${f.slug}`}
                         >
-                          Åpne
+                          {"Åpne"}
                         </button>
                       </td>
                     </tr>
@@ -271,13 +272,13 @@ function DetailDrawer({
         </div>
 
         <div className="p-5 space-y-4">
-          {state.isLoading ? <LoadingPanel label="Laster sjekkliste..." /> : null}
+          {state.isLoading ? <LoadingPanel label={"Laster sjekkliste..."} /> : null}
           {state.isError ? <ErrorBanner detail={describeError(state.error)} /> : null}
 
           {state.data && state.data.surfaces.length === 0 ? (
             <div className="text-[12px] text-stone-500" data-testid="text-detail-empty">
-              Ingen design-slots registrert ennå. Trykk «Skann nå» eller åpne LandingsBygger
-              for å publisere første blokk.
+              {"Ingen design-slots registrert ennå. Trykk «Skann nå» eller åpne LandingsBygger"}
+              {"for å publisere første blokk."}
             </div>
           ) : null}
 
@@ -311,7 +312,7 @@ function DetailDrawer({
                           className="border border-stone-300 bg-white text-stone-800 text-[11px] px-2 py-1 hover:bg-stone-50"
                           data-testid={`link-designer-${group.surface}-${it.slotId}`}
                         >
-                          Åpne i designer →
+                          {"Åpne i designer →"}
                         </a>
                       ) : (
                         <span className="text-[10px] uppercase tracking-wider text-stone-500">

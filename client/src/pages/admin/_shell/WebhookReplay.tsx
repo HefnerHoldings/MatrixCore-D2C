@@ -4,6 +4,7 @@ import { ACCENTS, Card, NerveShell, StatusPill } from "./_shell";
 import { useKoblingerNav } from "./useKoblingerNav";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 type Provider = "vipps" | "klarna";
@@ -216,7 +217,7 @@ export function WebhookReplayPanel() {
     <div className="grid grid-cols-12 gap-4" data-testid="webhook-replay-panel">
       {/* Venstre kolonne — input */}
       <div className="col-span-12 lg:col-span-8 space-y-4">
-        <Card title="Replay-konfigurasjon" subtitle="Velg PSP, front og lim inn rå JSON-body fra et tidligere webhook-kall">
+        <Card title="Replay-konfigurasjon" subtitle={"Velg PSP, front og lim inn rå JSON-body fra et tidligere webhook-kall"}>
           <div className="grid grid-cols-2 gap-4">
             <label className="block text-xs">
               <span className="text-slate-600 font-medium">PSP</span>
@@ -249,7 +250,7 @@ export function WebhookReplayPanel() {
           </div>
 
           <label className="block mt-4 text-xs">
-            <span className="text-slate-600 font-medium">Rå webhook-body (JSON)</span>
+            <span className="text-slate-600 font-medium">{"Rå webhook-body (JSON)"}</span>
             <textarea
               className="mt-1 block w-full border border-slate-300 rounded-md px-3 py-2 text-[12px] font-mono bg-slate-50 min-h-[260px]"
               placeholder={
@@ -286,7 +287,7 @@ export function WebhookReplayPanel() {
               </div>
               <div className="text-[11px] text-slate-500 mb-3">
                 Klarna-handleren ringer normalt Klarna API for ordre-detaljer. I replay-modus kan vi i stedet
-                levere en simulert respons her — slik at handleren går gjennom uten å treffe playground.
+                {"levere en simulert respons her — slik at handleren går gjennom uten å treffe playground."}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <label className="block text-xs">
@@ -354,7 +355,7 @@ export function WebhookReplayPanel() {
               onClick={handleClear}
               data-testid="btn-clear-replay"
             >
-              ✕ TØM
+              {"✕ TØM"}
             </button>
             <span className="text-[11px] text-slate-500 ml-2">
               Hendelsen merkes <code className="bg-slate-100 px-1.5 py-0.5 rounded">replay:&lt;tag&gt;:</code> i payment_events
@@ -364,7 +365,7 @@ export function WebhookReplayPanel() {
 
         {/* Resultat-panel */}
         {(submitError || result) && (
-          <Card title="Resultat" subtitle="Output fra handler-pipeline + DB-rader skrevet i denne replay-kjøringen">
+          <Card title="Resultat" subtitle={"Output fra handler-pipeline + DB-rader skrevet i denne replay-kjøringen"}>
             {submitError && (
               <div
                 className="mb-3 px-3 py-2 rounded-md bg-rose-50 border border-rose-200 text-[12px] text-rose-800 font-mono"
@@ -432,7 +433,7 @@ export function WebhookReplayPanel() {
                       className="text-[12px] text-slate-500 italic px-3 py-2 bg-slate-50 rounded-md border border-slate-200"
                       data-testid="text-no-events-written"
                     >
-                      Ingen nye payment_events-rader. Dette er forventet ved dedupe-treff eller når handleren
+                      {"Ingen nye payment_events-rader. Dette er forventet ved dedupe-treff eller når handleren"}
                       tidlig-returnerer (ukjent event-type, missing reference, osv.).
                     </div>
                   ) : (
@@ -477,7 +478,7 @@ export function WebhookReplayPanel() {
           )}
           {fixturesQ.isError && (
             <div className="text-[12px] text-rose-700" data-testid="text-fixtures-error">
-              Klarte ikke å hente fixtures: {(fixturesQ.error as Error).message}
+              {"Klarte ikke å hente fixtures"}: {(fixturesQ.error as Error).message}
             </div>
           )}
           {!fixturesQ.isLoading && fixtures.length === 0 && (
@@ -512,7 +513,7 @@ export function WebhookReplayPanel() {
           <ul className="text-[12px] text-slate-700 space-y-1.5 list-disc list-inside">
             <li>Payload-parsing i handlerne</li>
             <li>Idempotens / dedupe via <code className="bg-slate-100 px-1 rounded">payment_events.providerEventId</code></li>
-            <li>DB-skriving til payment_events + tilhørende oppdateringer</li>
+            <li>{"DB-skriving til payment_events + tilhørende oppdateringer"}</li>
           </ul>
           <div className="text-[11px] uppercase tracking-wider text-slate-500 mt-3 mb-1">
             Dekkes IKKE av replay
@@ -524,7 +525,7 @@ export function WebhookReplayPanel() {
           </ul>
           <div className="text-[11px] text-slate-500 mt-3">
             Se <code className="bg-slate-100 px-1 rounded">docs/architecture/12-vipps-klarna-sandbox-runbook.md</code>{" "}
-            for hvordan ekte sandbox-kjøring gjennomføres.
+            {"for hvordan ekte sandbox-kjøring gjennomføres."}
           </div>
         </Card>
       </div>
@@ -540,7 +541,7 @@ export default function WebhookReplay() {
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Betalinger", "Webhook-replay"]}
       pageTitle="Webhook-replay"
-      pageSubtitle="Kjør lagrede Vipps/Klarna-payloads gjennom handler-pipeline uten å trekke fram telefonen"
+      pageSubtitle={"Kjør lagrede Vipps/Klarna-payloads gjennom handler-pipeline uten å trekke fram telefonen"}
       nav={useKoblingerNav("betalinger/replay")}
       accent={accent}
     >

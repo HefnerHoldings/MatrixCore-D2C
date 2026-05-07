@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, koblingerNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber;
 
 interface SkippedRow {
@@ -97,14 +98,14 @@ export default function CrossFrontAutoSkipped() {
       productName="Koblinger"
       pageCrumbs={["Koblinger", "Synk & feil", "Auto-sync hoppet over"]}
       pageTitle="Auto-sync hoppet over"
-      pageSubtitle="Kopier som har drevet bort fra kilden — auto-sync stoppet for å unngå datatap. Klikk en rad for å åpne kopien og re-pushe manuelt."
+      pageSubtitle={"Kopier som har drevet bort fra kilden — auto-sync stoppet for å unngå datatap. Klikk en rad for å åpne kopien og re-pushe manuelt."}
       nav={koblingerNav("auto-sync-hoppet-over")}
       accent={accent}
       activeHub="koblinger"
     >
       <Card
         title="Filter"
-        subtitle="Velg tidsrom og front for å snevre inn historikken."
+        subtitle={"Velg tidsrom og front for å snevre inn historikken."}
       >
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1" data-testid="filter-days">
@@ -173,7 +174,7 @@ export default function CrossFrontAutoSkipped() {
               className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1"
               data-testid="text-skipped-error"
             >
-              Klarte ikke å hente historikk.
+              {"Klarte ikke å hente historikk."}
             </div>
           ) : rows.length === 0 ? (
             <div
@@ -192,8 +193,8 @@ export default function CrossFrontAutoSkipped() {
                     <th className="px-3 py-2 text-left font-medium">Kopi</th>
                     <th className="px-3 py-2 text-left font-medium">Kilde</th>
                     <th className="px-3 py-2 text-left font-medium">Front</th>
-                    <th className="px-3 py-2 text-left font-medium">Årsak</th>
-                    <th className="px-3 py-2 text-right font-medium">Åpne</th>
+                    <th className="px-3 py-2 text-left font-medium">{"Årsak"}</th>
+                    <th className="px-3 py-2 text-right font-medium">{"Åpne"}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -242,7 +243,7 @@ export default function CrossFrontAutoSkipped() {
                             className="text-[12px] text-amber-700 hover:text-amber-900 underline"
                             data-testid={`link-skipped-open-${r.id}`}
                           >
-                            Åpne kopi →
+                            {"Åpne kopi →"}
                           </Link>
                         ) : (
                           <span className="text-slate-400 text-[11px]">—</span>

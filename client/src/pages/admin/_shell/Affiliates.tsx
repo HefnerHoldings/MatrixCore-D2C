@@ -11,6 +11,7 @@ import {
   type AffiliatePartnerConfigRow,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 const nav = markedNav("affiliates");
 
@@ -104,9 +105,9 @@ export default function Affiliates() {
       <div className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <KpiCard accent={accent} label="Partnere" value={String(partners.length)} testId="kpi-affiliate-partners" />
-          <KpiCard accent={accent} label="Åpen kommisjon (måned)" value={fromOreToNok(totalsAll.open)} testId="kpi-affiliate-open" />
+          <KpiCard accent={accent} label={"Åpen kommisjon (måned)"} value={fromOreToNok(totalsAll.open)} testId="kpi-affiliate-open" />
           <KpiCard accent={accent} label="Inkludert i utbetaling" value={fromOreToNok(totalsAll.included)} testId="kpi-affiliate-included" />
-          <KpiCard accent={accent} label="Utbetalt (måned)" value={fromOreToNok(totalsAll.paid)} testId="kpi-affiliate-paid" />
+          <KpiCard accent={accent} label={"Utbetalt (måned)"} value={fromOreToNok(totalsAll.paid)} testId="kpi-affiliate-paid" />
         </div>
 
         <Card title="Partnere">
@@ -270,9 +271,9 @@ function PartnerConfigCard({ partner, onSaved }: { partner: AffiliatePartnerWith
             className="mt-1 w-full text-sm border border-stone-200 rounded-md px-3 py-2"
             data-testid="select-payout-kind"
           >
-            <option value="company">Selskap (faktura mot org.nr)</option>
+            <option value="company">{"Selskap (faktura mot org.nr)"}</option>
             <option value="individual">Privat (personnr)</option>
-            <option value="external">Ekstern faktura (sender selv)</option>
+            <option value="external">{"Ekstern faktura (sender selv)"}</option>
           </select>
         </div>
         <div>
@@ -417,7 +418,7 @@ function CommissionsCard({
           className="text-sm bg-emerald-700 hover:bg-emerald-800 disabled:bg-stone-300 text-white px-4 py-2 rounded-md"
           data-testid="button-create-payout"
         >
-          {create.isPending ? "Lager…" : `Lag utbetaling for ${period} (${openCount} åpne)`}
+          {create.isPending ? "Lager…" : t("affiliates:lagUtbetalingForPeriodOpencount", { period: period, openCount: openCount })}
         </button>
       </div>
 
@@ -481,16 +482,16 @@ function PayoutsCard({ partnerId, rows, loading, onChanged }: { partnerId: strin
               <th className="text-left py-2 px-3">Periode</th>
               <th className="text-left py-2 px-3">Mottaker</th>
               <th className="text-left py-2 px-3">Type</th>
-              <th className="text-left py-2 px-3">Faktura</th>
+              <th className="text-left py-2 px-3">{"Faktura"}</th>
               <th className="text-right py-2 px-3">Antall</th>
-              <th className="text-right py-2 px-3">Beløp</th>
+              <th className="text-right py-2 px-3">{"Beløp"}</th>
               <th className="text-left py-2 px-3">Status</th>
               <th className="text-left py-2 px-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
             {loading && <tr><td colSpan={8} className="py-6 text-center text-xs text-stone-500" data-testid="text-payouts-loading">Laster…</td></tr>}
-            {!loading && rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-xs text-stone-500" data-testid="text-no-payouts">Ingen utbetalinger ennå.</td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-xs text-stone-500" data-testid="text-no-payouts">{"Ingen utbetalinger ennå."}</td></tr>}
             {rows.map((p) => (
               <tr key={p.id} data-testid={`row-payout-${p.id}`}>
                 <td className="py-2 px-3 text-xs">{p.periodYearMonth}</td>

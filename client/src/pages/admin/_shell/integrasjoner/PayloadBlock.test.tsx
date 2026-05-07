@@ -46,7 +46,7 @@ describe("<PayloadBlock />", () => {
     vi.restoreAllMocks();
   });
 
-  it("rendrer hele payloaden uten trunkering når den er liten", () => {
+  it("rendrer hele payloaden uten trunkering", () => {
     render(<PayloadBlock value={{ id: 1, name: "lite" }} testId="t1" label="Liten" />);
     const pre = screen.getByTestId("pre-t1");
     expect(pre.textContent).toContain('"name": "lite"');
@@ -69,7 +69,7 @@ describe("<PayloadBlock />", () => {
     expect(screen.getByTestId("payload-bytes-t2").textContent).toMatch(/kB|MB/);
   });
 
-  it("åpner full-payload-modal med hele innholdet ved klikk på 'Vis hele'", () => {
+  it(t("payloadBlock.test:aapnerFullPayloadModalMed"), () => {
     const big = makeBigPayload();
     render(<PayloadBlock value={big} testId="t3" label="Stor" />);
 

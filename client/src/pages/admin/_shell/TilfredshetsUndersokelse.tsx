@@ -255,7 +255,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
     >
       <HubTabs activeId="tilfredshet" tabs={TILFREDSHET_HUB_TABS} />
       <div className="bg-white border border-slate-200 rounded-lg p-4 mb-4 flex items-center gap-3">
-        <label className="text-[12px] text-slate-600">Velg undersøkelse</label>
+        <label className="text-[12px] text-slate-600">{"Velg undersøkelse"}</label>
         <select
           className="border border-slate-300 rounded px-2 py-1 text-sm flex-1"
           value={selectedId ?? ""}
@@ -263,7 +263,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
           data-testid="select-survey"
           disabled={loadingList}
         >
-          {surveys.length === 0 && <option value="">Ingen undersøkelser funnet</option>}
+          {surveys.length === 0 && <option value="">{"Ingen undersøkelser funnet"}</option>}
           {surveys.map((s) => (
             <option key={s.id} value={s.id}>
               {s.title} ({s.status})
@@ -308,9 +308,9 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
               testId="kpi-response-rate"
             />
             <KpiCard
-              label="Krever oppfølging"
+              label={"Krever oppfølging"}
               value={String(insights.totals.negativeFollowups)}
-              sub="Negative svar med rød flagg"
+              sub={"Negative svar med rød flagg"}
               accent={accent}
               testId="kpi-followups"
             />
@@ -447,8 +447,8 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
           </Card>
 
           <div className="grid grid-cols-2 gap-4 mb-4">
-            <Card title="Snitt per spørsmål / kategori">
-              {insights.perQuestion.length === 0 && <p className="text-sm text-slate-500">Ingen spørsmål funnet i grafen.</p>}
+            <Card title={"Snitt per spørsmål / kategori"}>
+              {insights.perQuestion.length === 0 && <p className="text-sm text-slate-500">{"Ingen spørsmål funnet i grafen."}</p>}
               <div className="flex flex-col gap-2">
                 {insights.perQuestion.map((q) => (
                   <div
@@ -483,12 +483,12 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
               </div>
             </Card>
 
-            <Card title="Konvertering på tilbud">
+            <Card title={"Konvertering på tilbud"}>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-[11px] text-slate-500 uppercase tracking-wider">
                     <th className="py-2">Tilbud</th>
-                    <th>Belønning</th>
+                    <th>{"Belønning"}</th>
                     <th>Utstedt</th>
                     <th>Innsendt</th>
                     <th>Godkjent</th>
@@ -509,7 +509,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
                 </tbody>
               </table>
               <p className="text-[11px] text-slate-500 mt-2">
-                Konvertering = innsendt / utstedt. Godkjent inkluderer både UGC-godkjenninger og fullførte intervjuer.
+                {"Konvertering = innsendt / utstedt. Godkjent inkluderer både UGC-godkjenninger og fullførte intervjuer."}
               </p>
             </Card>
           </div>
@@ -526,9 +526,9 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
                 <option value="alle">Alle stemninger</option>
                 <option value="veldig_positiv">Veldig positiv</option>
                 <option value="positiv">Positiv</option>
-                <option value="noytral">Nøytral</option>
+                <option value="noytral">{"Nøytral"}</option>
                 <option value="negativ">Negativ</option>
-                <option value="krever_oppfolging">Krever oppfølging</option>
+                <option value="krever_oppfolging">{"Krever oppfølging"}</option>
               </select>
             }
           >
@@ -553,7 +553,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
       )}
 
       {!loadingInsights && !insights && !error && (
-        <p className="text-sm text-slate-500">Velg en undersøkelse for å se resultater.</p>
+        <p className="text-sm text-slate-500">{"Velg en undersøkelse for å se resultater."}</p>
       )}
     </NerveShell>
   );

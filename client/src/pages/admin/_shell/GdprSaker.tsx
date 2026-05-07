@@ -128,13 +128,13 @@ export default function GdprSaker() {
     >
       <HubTabs activeId="gdpr" tabs={ORG_HUB_TABS} />
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="UBEHANDLEDE" value={String(pending.length)} sub="venter på behandling" delta={`${requests.length} totalt`} deltaTone="neutral" icon="⏳" />
+        <KpiCard accent={accent} label="UBEHANDLEDE" value={String(pending.length)} sub={"venter på behandling"} delta={t("gdprSaker:requestsLengthTotalt", { count: requests.length })} deltaTone="neutral" icon="⏳" />
         <KpiCard accent={accent} label="OVER SLA" value={String(overdue.length)} sub="30-dagers frist passert" delta={overdue.length > 0 ? "kritisk" : "ok"} deltaTone={overdue.length > 0 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label="EKSPORTER" value={String(exports.length)} sub="ned-lasting av data" delta={`${exports.filter((r) => r.dsar.status === "completed").length} ferdig`} deltaTone="neutral" icon="↓" />
         <KpiCard accent={accent} label="SLETTINGER" value={String(deletes.length)} sub="anonymisering" delta={`${deletes.filter((r) => r.dsar.status === "completed").length} ferdig`} deltaTone="neutral" icon="✕" />
       </div>
 
-      <Card title="Aktive saker" subtitle={`${pending.length} venter — sortert eldste først`}>
+      <Card title="Aktive saker" subtitle={t("gdprSaker:pendinglengthVenterSortertEldsteFoerst", { pendinglength: pending.length })}>
         {listQ.isLoading && <StateNote testId="state-dsar-loading">Henter saker…</StateNote>}
         {listQ.isError && <StateNote testId="state-dsar-error" tone="warn">Feil: {(listQ.error as Error).message}</StateNote>}
         {listQ.isSuccess && requests.length === 0 && <AdminEmptyState />}
@@ -170,7 +170,7 @@ export default function GdprSaker() {
                             : <span className="text-slate-600">{left} dager igjen</span>}
                     </td>
                     <td className="text-right">
-                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} onClick={() => { setSelectedId(d.id); setAdminNote(d.adminNote ?? ""); setRejectReason(d.rejectReason ?? ""); }} data-testid={`btn-open-dsar-${d.id}`}>Åpne →</button>
+                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} onClick={() => { setSelectedId(d.id); setAdminNote(d.adminNote ?? ""); setRejectReason(d.rejectReason ?? ""); }} data-testid={`btn-open-dsar-${d.id}`}>{"Åpne →"}</button>
                     </td>
                   </tr>
                 );
@@ -243,7 +243,7 @@ export default function GdprSaker() {
                 </>
               )}
               <Button variant="outline" onClick={() => actionMut.mutate({ id: selected.dsar.id, action: "note", adminNote })} disabled={actionMut.isPending} data-testid="btn-save-note">
-                Lagre notat
+                {"Lagre notat"}
               </Button>
               <Button variant="ghost" onClick={() => setSelectedId(null)} data-testid="btn-close-detail">
                 Lukk

@@ -10,6 +10,7 @@ import type {
 import { InstalledRow } from "./InstalledRow";
 import { ConnectorDetail } from "./ConnectorDetail";
 
+import { useTranslation } from "react-i18next";
 export function TabButton({ active, onClick, testId, children }: {
   active: boolean; onClick: () => void; testId: string; children: ReactNode;
 }) {
@@ -52,7 +53,7 @@ export function ConnectorsTab({
   return (
     <>
       {availableQ.isError ? <ErrorBanner detail="Kunne ikke laste connector-katalog." /> : null}
-      {availableQ.isLoading ? <LoadingPanel label="Laster connectors…" /> : null}
+      {availableQ.isLoading ? <LoadingPanel label={"Laster connectors…"} /> : null}
 
       {/* ---------- Installerte ---------- */}
       <Card title="Installerte">
@@ -68,7 +69,7 @@ export function ConnectorsTab({
             />
           ))}
           {(installedQ.data?.installed ?? []).length === 0 ? (
-            <span style={{ opacity: 0.6 }}>Ingen connectors installert ennå.</span>
+            <span style={{ opacity: 0.6 }}>{"Ingen connectors installert ennå."}</span>
           ) : null}
         </div>
       </Card>

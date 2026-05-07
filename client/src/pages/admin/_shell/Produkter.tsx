@@ -5,6 +5,7 @@ import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, formatRelative, type ProductRow } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 
 const nav = nettbutikkNav("prod");
@@ -123,7 +124,7 @@ export default function Produkter() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Produkter"]}
-      pageTitle="Produkter"
+      pageTitle={"Produkter"}
       pageSubtitle={stats ? `${stats.total} produkter i katalogen` : "Henter katalog…"}
       nav={nav}
       accent={accent}
@@ -135,17 +136,17 @@ export default function Produkter() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Produkter</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{"Produkter"}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {stats ? `${stats.total} produkter — ${stats.active} aktive, ${stats.draft} utkast, ${stats.archived} utgått` : "Henter statistikk…"}.
+          {stats ? t("produkter:statsSummary", { total: stats.total, active: stats.active, draft: stats.draft, archived: stats.archived }) : "Henter statistikk…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="PRODUKTER" value={stats ? String(stats.total) : "—"} sub="i katalogen" delta={stats ? `${stats.active} publisert` : "henter…"} deltaTone={stats ? "up" : "neutral"} icon="▣" />
+        <KpiCard accent={accent} label={"Produkter"} value={stats ? String(stats.total) : "—"} sub={"i katalogen"} delta={stats ? t("produkter:activePublisert", { count: stats.active }) : "henter…"} deltaTone={stats ? "up" : "neutral"} icon="▣" />
         <KpiCard accent={accent} label="AKTIVE" value={stats ? String(stats.active) : "—"} sub="publisert" delta={stats && stats.total ? `${Math.round((stats.active / stats.total) * 100)}% av katalog` : ""} deltaTone="up" icon="●" />
         <KpiCard accent={accent} label="UTKAST" value={stats ? String(stats.draft) : "—"} sub="venter publisering" delta={stats && stats.draft > 0 ? "krever oppfølging" : "ingen utkast"} deltaTone={stats && stats.draft > 0 ? "neutral" : "up"} icon="✎" />
-        <KpiCard accent={accent} label="UTGÅTT" value={stats ? String(stats.archived) : "—"} sub="ute av sortiment" delta={stats && stats.archived > 0 ? "arkivert" : "ingen arkiverte"} deltaTone="neutral" icon="◯" />
+        <KpiCard accent={accent} label={"UTGÅTT"} value={stats ? String(stats.archived) : "—"} sub="ute av sortiment" delta={stats && stats.archived > 0 ? "arkivert" : "ingen arkiverte"} deltaTone="neutral" icon="◯" />
       </div>
 
       <AiInsightRow
@@ -166,7 +167,7 @@ export default function Produkter() {
               <span className="mr-1.5">⌕</span>
               <input
                 className="outline-none w-40 placeholder:text-slate-400"
-                placeholder="Søk navn eller slug…"
+                placeholder={"Søk navn eller slug…"}
                 data-testid="input-sok-produkt"
               />
             </div>
@@ -261,7 +262,7 @@ export default function Produkter() {
       </Card>
 
       <Card title="Sist oppdatert" subtitle="5 nyeste endringer" className="col-span-12">
-        {recentlyUpdated.length === 0 && <StateNote testId="state-updated-empty">Ingen oppdateringer å vise.</StateNote>}
+        {recentlyUpdated.length === 0 && <StateNote testId="state-updated-empty">{"Ingen oppdateringer å vise."}</StateNote>}
         {recentlyUpdated.length > 0 && (
           <ul className="space-y-2.5">
             {recentlyUpdated.map((r, i) => (

@@ -153,8 +153,10 @@ function setupResendFetchMock() {
   } as CommunicationLog);
   originalEnv.REPLIT_CONNECTORS_HOSTNAME = process.env.REPLIT_CONNECTORS_HOSTNAME;
   originalEnv.REPL_IDENTITY = process.env.REPL_IDENTITY;
+  originalEnv.BLOCK_OUTBOUND_COMMS = process.env.BLOCK_OUTBOUND_COMMS;
   process.env.REPLIT_CONNECTORS_HOSTNAME = "connectors.test.invalid";
   process.env.REPL_IDENTITY = "test-token";
+  delete process.env.BLOCK_OUTBOUND_COMMS;
   originalFetch = globalThis.fetch;
   const mockFetch: typeof fetch = async (input, init) => {
     const url = typeof input === "string"
@@ -185,7 +187,7 @@ function setupResendFetchMock() {
 
 function restoreResendFetchMock() {
   if (originalFetch) globalThis.fetch = originalFetch;
-  for (const k of ["REPLIT_CONNECTORS_HOSTNAME", "REPL_IDENTITY"] as const) {
+  for (const k of ["REPLIT_CONNECTORS_HOSTNAME", "REPL_IDENTITY", "BLOCK_OUTBOUND_COMMS"] as const) {
     if (originalEnv[k] === undefined) delete process.env[k];
     else process.env[k] = originalEnv[k];
   }

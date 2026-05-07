@@ -14,6 +14,7 @@ import {
 import { ROLE_LABELS, type UserRole } from "@shared/permissions";
 import { useHomeConfirmTrashRemoval } from "./homeRemovePref";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 const ROLE_TABS: AdminRole[] = ["superadmin", "admin", "marketer", "editor", "viewer"];
@@ -273,7 +274,7 @@ export default function HjemskjermOppsett() {
           })}
           {!isPriv && (
             <span className="text-[11px] text-slate-500 ml-2" data-testid="hint-role-restricted">
-              Kun admin kan lagre på vegne av andre roller.
+              {"Kun admin kan lagre på vegne av andre roller."}
             </span>
           )}
         </div>
@@ -282,7 +283,7 @@ export default function HjemskjermOppsett() {
             for admin/superadmin; andre roller kan kun lagre personlig. */}
         {canSaveRoleScope && (
           <div className="flex items-center gap-2" data-testid="scope-row">
-            <span className="text-[11px] text-slate-500 font-mono">Lagre som:</span>
+            <span className="text-[11px] text-slate-500 font-mono">{"Lagre som:"}</span>
             <div
               className="flex items-center rounded border border-slate-300 bg-white text-[11px] font-mono overflow-hidden"
               role="group"
@@ -337,7 +338,7 @@ export default function HjemskjermOppsett() {
               className="h-3.5 w-3.5 accent-cyan-600"
               data-testid="checkbox-confirm-trash-removal"
             />
-            <span className="font-medium">Bekreft før fjerning via søppelkasse-dra</span>
+            <span className="font-medium">{"Bekreft før fjerning via søppelkasse-dra"}</span>
           </label>
           <span className="text-[11px] text-slate-500">
             {confirmTrashRemoval
@@ -388,7 +389,7 @@ export default function HjemskjermOppsett() {
           >
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="text-slate-700">
-                <strong>Forhåndsvisning av import</strong> — {importPreview.fileName}
+                <strong>{"Forhåndsvisning av import"}</strong> — {importPreview.fileName}
                 {importPreview.sourceRole && importPreview.sourceRole !== activeRole && (
                   <span className="ml-2 text-slate-500">
                     (eksportert fra rolle <code>{importPreview.sourceRole}</code>)
@@ -402,7 +403,7 @@ export default function HjemskjermOppsett() {
                   className="text-[11px] font-mono px-2 py-0.5 rounded border border-slate-200 text-slate-600 hover:bg-white"
                   data-testid="btn-import-cancel"
                 >
-                  Avbryt
+                  {"Avbryt"}
                 </button>
                 <button
                   type="button"
@@ -462,7 +463,7 @@ export default function HjemskjermOppsett() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card
             title={`Aktivert (${draft.length})`}
-            subtitle="Dra for å endre rekkefølgen — eller bruk pilene"
+            subtitle={"Dra for å endre rekkefølgen — eller bruk pilene"}
             action={
               <div className="flex items-center gap-2">
                 <button
@@ -489,7 +490,7 @@ export default function HjemskjermOppsett() {
           >
             {draft.length === 0 ? (
               <div className="text-[12px] text-slate-500" data-testid="state-active-empty">
-                Ingen widgets aktivert ennå — legg til fra panelet til høyre.
+                {"Ingen widgets aktivert ennå — legg til fra panelet til høyre."}
               </div>
             ) : (
               <ul className="space-y-1.5" data-testid="list-active-widgets">
@@ -526,7 +527,7 @@ export default function HjemskjermOppsett() {
 
           <Card
             title={`Tilgjengelig (${available.length})`}
-            subtitle="Klikk for å legge til på hjemskjermen"
+            subtitle={"Klikk for å legge til på hjemskjermen"}
           >
             {available.length === 0 ? (
               <div className="text-[12px] text-slate-500" data-testid="state-available-empty">

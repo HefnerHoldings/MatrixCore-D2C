@@ -5,6 +5,7 @@ import { HubTabs, RABATT_HUB_TABS } from "./HubTabs";
 import { useOrderStats, useGiftCardDesigns, adminModulesApi, type GiftCardDesignRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 // Task #966 — Gavekort er nå en fane i Rabatter & gavekort-hub-en. Sidebaren
 // highlighter "Rabatter & gavekort" når brukeren er her.
@@ -52,7 +53,7 @@ function DesignDrawer({ open, onClose, onSaved, editing }: { open: boolean; onCl
           </label>
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{"Avbryt"}</button>
             <button
               disabled={!name.trim() || saving}
               onClick={async () => {
@@ -105,7 +106,7 @@ export default function Gavekort() {
     <NerveShell
       activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Gavekort-design"]}
-      pageTitle="Gavekort-design" pageSubtitle="Design-katalog og innstillinger for digitale gavekort"
+      pageTitle="Gavekort-design" pageSubtitle={"Design-katalog og innstillinger for digitale gavekort"}
       nav={nav} accent={accent}
       headerActions={
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-utsted-gavekort">+ Nytt design</button>
@@ -113,17 +114,17 @@ export default function Gavekort() {
     >
       <HubTabs activeId="gavekort" tabs={RABATT_HUB_TABS} />
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Gavekort-oversikt</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{"Gavekort-oversikt"}</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {stats ? `Plattform har ${stats.totalOrders} ordre siste 30d.` : "Henter ordre-statistikk…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="DESIGNS"        value={designsQ.isSuccess ? String(total) : "—"} sub={`${activeCount} aktive`} icon="◈" />
+        <KpiCard accent={accent} label="DESIGNS"        value={designsQ.isSuccess ? String(total) : "—"} sub={t("gavekort:activeCountAktive", { activeCount: activeCount })} icon="◈" />
         <KpiCard accent={accent} label="STANDARD"       value={designs.find((d) => d.isDefault)?.name?.slice(0, 12) ?? "—"} sub="standard ved utstedelse" icon="★" />
-        <KpiCard accent={accent} label="AKTIVE DESIGNS" value={String(activeCount)} sub="i bruk" icon="✓" />
-        <KpiCard accent={accent} label="ORDRE 30d"      value={stats ? String(stats.totalOrders) : "—"} sub={stats ? `${stats.completedOrders} fullført` : "—"} icon="↗" />
+        <KpiCard accent={accent} label={"AKTIVE DESIGNS"} value={String(activeCount)} sub="i bruk" icon="✓" />
+        <KpiCard accent={accent} label="ORDRE 30d"      value={stats ? String(stats.totalOrders) : "—"} sub={stats ? t("gavekort:completedOrdersFullfoert", { count: stats.completedOrders }) : "—"} icon="↗" />
       </div>
 
       <AiInsightRow
@@ -141,7 +142,7 @@ export default function Gavekort() {
 
       <Card title="Gavekort-design" subtitle={designsQ.isSuccess ? `${total} ${total === 1 ? "design" : "designs"}` : "—"} className="col-span-12"
         action={
-          <input type="text" placeholder="Søk design…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          <input type="text" placeholder={"Søk design…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-blue-500" data-testid="input-search-design" />
         }
       >
@@ -172,8 +173,8 @@ export default function Gavekort() {
                       <span className={`text-[10px] px-2 py-0.5 rounded-full ${d.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{d.isActive ? "Aktivt" : "Pauset"}</span>
                     </div>
                     <div className="flex items-center justify-end gap-3 mt-2">
-                      <button onClick={() => { setEditing(d); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-edit-design-${d.id}`}>Rediger</button>
-                      <button onClick={() => onDelete(d)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-design-${d.id}`}>Slett</button>
+                      <button onClick={() => { setEditing(d); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-edit-design-${d.id}`}>{"Rediger"}</button>
+                      <button onClick={() => onDelete(d)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-design-${d.id}`}>{"Slett"}</button>
                     </div>
                   </div>
                 </div>

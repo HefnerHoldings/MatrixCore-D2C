@@ -12,6 +12,7 @@ import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import { LandingBlocksEditor } from "./LandingBlocksEditor";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 // Task #966 — Abo-kampanjer er nå en fane i Abonnement-hub-en. Sidebaren
 // highlighter "Abonnementer" når brukeren er her.
@@ -421,8 +422,8 @@ export default function Abokampanjer() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Abonnementer", "Abo-kampanjer"]}
-      pageTitle="Abo-kampanjer"
-      pageSubtitle="Salg av abonnement via skjema med egne kampanjer per abo-regel"
+      pageTitle={"Abo-kampanjer"}
+      pageSubtitle={"Salg av abonnement via skjema med egne kampanjer per abo-regel"}
       nav={nav}
       accent={accent}
       headerActions={
@@ -431,14 +432,14 @@ export default function Abokampanjer() {
           data-testid="button-new-subscription-campaign"
           onClick={() => { setCreating(true); setSelectedId(null); }}
         >
-          + Ny abo-kampanje
+          {"+ Ny abo-kampanje"}
         </button>
       }
     >
       <HubTabs activeId="abo-kampanjer" tabs={ABO_HUB_TABS} />
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard
-          label="Aktive abonnementer (alle abo-kampanjer)"
+          label={"Aktive abonnementer (alle abo-kampanjer)"}
           value={String(totalActive)}
           accent={accent}
           testId="kpi-total-active-subscriptions"
@@ -450,7 +451,7 @@ export default function Abokampanjer() {
           testId="kpi-total-mrr"
         />
         <KpiCard
-          label="Førstegangs-omsetning"
+          label={"Førstegangs-omsetning"}
           value={formatKr(totalFirstOrderRevenue)}
           accent={accent}
           testId="kpi-first-order-revenue"
@@ -465,12 +466,12 @@ export default function Abokampanjer() {
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-5">
-          <Card title="Kampanjer" subtitle="Velg en kampanje for å redigere">
+          <Card title={"Kampanjer"} subtitle={"Velg en kampanje for å redigere"}>
             {campaignsQ.isLoading ? (
               <div className="text-sm text-slate-500" data-testid="text-loading-campaigns">Laster…</div>
             ) : campaigns.length === 0 ? (
               <div className="text-sm text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded" data-testid="text-no-campaigns">
-                Ingen abo-kampanjer enda. Opprett den første ved å klikke «+ Ny abo-kampanje».
+                {"Ingen abo-kampanjer enda. Opprett den første ved å klikke «+ Ny abo-kampanje»."}
               </div>
             ) : (
               <ul className="divide-y divide-slate-100">
@@ -494,7 +495,7 @@ export default function Abokampanjer() {
                     {c.stats && (
                       <div className="mt-1 grid grid-cols-3 gap-2 text-[11px] text-slate-500">
                         <span data-testid={`stat-active-${c.id}`}>Aktive: <strong className="text-slate-700">{c.stats.activeSubscriptions}</strong></span>
-                        <span data-testid={`stat-first-order-${c.id}`}>Førstegangs: <strong className="text-slate-700">{formatKr(c.stats.firstOrderRevenue)}</strong></span>
+                        <span data-testid={`stat-first-order-${c.id}`}>{"Førstegangs"}: <strong className="text-slate-700">{formatKr(c.stats.firstOrderRevenue)}</strong></span>
                         <span data-testid={`stat-renewal-${c.id}`}>Fornyelse: <strong className="text-slate-700">{formatKr(c.stats.renewalRevenue)}</strong></span>
                       </div>
                     )}
@@ -507,7 +508,7 @@ export default function Abokampanjer() {
 
         <div className="col-span-7">
           {!creating && !selected ? (
-            <Card title="Detaljer" subtitle="Velg en kampanje fra listen, eller opprett en ny">
+            <Card title="Detaljer" subtitle={"Velg en kampanje fra listen, eller opprett en ny"}>
               <div className="text-sm text-slate-500" data-testid="text-empty-detail">Ingen valgt.</div>
             </Card>
           ) : (
@@ -590,16 +591,16 @@ function CampaignForm({
               onClick={() => {
                 if (confirm("Slette denne abo-kampanjen?")) remove.mutate();
               }}
-            >Slett</button>
+            >{"Slett"}</button>
           </div>
         ) : null
       }
     >
       {selected?.stats && !creating && (
         <div className="grid grid-cols-4 gap-2 mb-4 text-[12px]">
-          <Metric label="Aktive" value={String(selected.stats.activeSubscriptions)} testId="metric-active" />
+          <Metric label={"Aktive"} value={String(selected.stats.activeSubscriptions)} testId="metric-active" />
           <Metric label="MRR" value={formatKr(selected.stats.mrr)} testId="metric-mrr" />
-          <Metric label="Førstegangs-omsetning" value={formatKr(selected.stats.firstOrderRevenue)} testId="metric-first-order-revenue" />
+          <Metric label={"Førstegangs-omsetning"} value={formatKr(selected.stats.firstOrderRevenue)} testId="metric-first-order-revenue" />
           <Metric label="Fornyelses-omsetning" value={formatKr(selected.stats.renewalRevenue)} testId="metric-renewal-revenue" />
         </div>
       )}
@@ -630,7 +631,7 @@ function CampaignForm({
             <option value="ended">Avsluttet</option>
           </select>
         </Field>
-        <Field label="UTM-kampanje (valgfri)" hint="Brukes som fall-back når landingsside ikke matcher">
+        <Field label={"UTM-kampanje (valgfri)"} hint={"Brukes som fall-back når landingsside ikke matcher"}>
           <input value={form.utmCampaign} onChange={set("utmCampaign")} className="form-input" data-testid="input-utm-campaign" placeholder="vinter25_meta" />
         </Field>
         <Field label="Plan" required>
@@ -640,7 +641,7 @@ function CampaignForm({
             className="form-input"
             data-testid="select-plan"
           >
-            <option value="">— velg plan —</option>
+            <option value="">{"— velg plan —"}</option>
             {plans.map(p => (
               <option key={p.id} value={p.id}>{p.name} ({formatKr(p.basePrice)} / {p.cycleFrequencyValue} {p.cycleFrequencyUnit})</option>
             ))}
@@ -689,12 +690,12 @@ function CampaignForm({
           <input value={form.displayPriceText} onChange={set("displayPriceText")} className="form-input" data-testid="input-display-price" placeholder="299 kr" />
         </Field>
         <Field label="Vist syklus (overstyrer)">
-          <input value={form.displayCycleText} onChange={set("displayCycleText")} className="form-input" data-testid="input-display-cycle" placeholder="hver måned" />
+          <input value={form.displayCycleText} onChange={set("displayCycleText")} className="form-input" data-testid="input-display-cycle" placeholder={"hver måned"} />
         </Field>
         <Field label="CTA-tekst (valgfri)">
-          <input value={form.ctaLabel} onChange={set("ctaLabel")} className="form-input" data-testid="input-cta-label" placeholder="Bestill nå" />
+          <input value={form.ctaLabel} onChange={set("ctaLabel")} className="form-input" data-testid="input-cta-label" placeholder={"Bestill nå"} />
         </Field>
-        <Field label="Vilkår (valgfri)">
+        <Field label={"Vilkår (valgfri)"}>
           <textarea value={form.termsText} onChange={set("termsText")} className="form-input" rows={2} data-testid="textarea-terms" />
         </Field>
       </div>
@@ -706,7 +707,7 @@ function CampaignForm({
       </div>
 
       <div className="mt-4">
-        <Field label="Landingssider (en per linje)" hint="Eks. /bestill, /lp/vinter25 — paths matches på normalisert form">
+        <Field label="Landingssider (en per linje)" hint={"Eks. /bestill, /lp/vinter25 — paths matches på normalisert form"}>
           <textarea
             value={form.pagesText}
             onChange={set("pagesText")}
@@ -719,14 +720,14 @@ function CampaignForm({
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3">
-        <Field label="SEO meta-tittel (valgfri)" hint="Brukes i &lt;title&gt; og og:title på landings-siden">
+        <Field label="SEO meta-tittel (valgfri)" hint={"Brukes i &lt;title&gt; og og:title på landings-siden"}>
           <input value={form.metaTitle} onChange={set("metaTitle")} className="form-input" data-testid="input-meta-title" />
         </Field>
         <Field label="OG image-URL (valgfri)" hint="Absolutt URL til delings-bilde (1200×630 anbefalt)">
           <input value={form.ogImage} onChange={set("ogImage")} className="form-input" data-testid="input-og-image" placeholder="https://…" />
         </Field>
         <div className="col-span-2">
-          <Field label="SEO meta-beskrivelse (valgfri)" hint="Vises i søkeresultat og delings-preview">
+          <Field label="SEO meta-beskrivelse (valgfri)" hint={"Vises i søkeresultat og delings-preview"}>
             <textarea value={form.metaDescription} onChange={set("metaDescription")} className="form-input" rows={2} data-testid="textarea-meta-description" />
           </Field>
         </div>
@@ -748,7 +749,7 @@ function CampaignForm({
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="button-cancel-edit"
             onClick={onCancelEdit}
-          >Avbryt</button>
+          >{"Avbryt"}</button>
         )}
         <button
           className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}

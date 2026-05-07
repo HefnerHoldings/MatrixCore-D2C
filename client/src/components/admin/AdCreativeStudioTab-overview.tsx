@@ -329,12 +329,12 @@ export function StudioOverview() {
 
           <div className="mb-4">
             <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Lim inn varianter</label>
-            <p className="text-[10px] text-stone-400 mb-2">Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk.</p>
+            <p className="text-[10px] text-stone-400 mb-2">{"Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk."}</p>
             <textarea
               value={pasteText}
               onChange={e => handlePasteChange(e.target.value)}
               rows={6}
-              placeholder={`Start nå: Rask sommerfarge, sterkere hår og negler\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\n\nRaskt dyp farge med 20mg betakaroten + vitaminer\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg`}
+              placeholder={ "Start nå: Rask sommerfarge, sterkere hår og negler\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\\n\\nRaskt dyp farge med 20mg betakaroten + vitaminer\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg"}
               className="w-full text-xs font-mono border border-stone-200 px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300"
               data-testid="textarea-paste-variants"
             />
@@ -416,7 +416,7 @@ export function StudioOverview() {
               className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
               data-testid="button-cancel-new-campaign"
             >
-              Avbryt
+              {"Avbryt"}
             </button>
           </div>
         </div>
@@ -460,7 +460,7 @@ export function StudioOverview() {
             className="text-xs px-3 py-2 bg-[#D4AF37] text-[#1C1C1C] font-medium hover:bg-[#C4A030] transition-colors"
             data-testid="button-create-first-campaign-overview"
           >
-            <Plus size={12} className="inline mr-1" />Opprett første kampanje
+            <Plus size={12} className="inline mr-1" />{t("adCreativeStudioTabOverview:opprettFoersteKampanje")}
           </button>
         </div>
       ) : (

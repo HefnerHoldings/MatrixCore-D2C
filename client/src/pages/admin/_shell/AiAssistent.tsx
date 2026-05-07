@@ -4,6 +4,7 @@ import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 import { ErrorBanner, LoadingPanel, MockDataDisclaimer, describeError } from "./_states";
 import { useChatStats } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
   matrixcore: "cyan",
   nettbutikk: "blue",
@@ -91,12 +92,12 @@ export default function AiAssistent() {
       productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
       pageCrumbs={[HUB_CRUMB[hub], "AI-assistent"]}
       pageTitle="AI-assistent"
-      pageSubtitle="Spør om hva som helst — assistenten har tilgang til hubs-data"
+      pageSubtitle={"Spør om hva som helst — assistenten har tilgang til hubs-data"}
       nav={navForHub(hub, "ai")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-clear-conversation">↻ Tøm samtale</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-clear-conversation">{"↻ Tøm samtale"}</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-conversation">+ Ny samtale</button>
         </>
       }
@@ -121,7 +122,7 @@ export default function AiAssistent() {
         </div>
       </div>
 
-      {stats.isLoading && <LoadingPanel label="Laster AI-statistikk …" />}
+      {stats.isLoading && <LoadingPanel label={"Laster AI-statistikk …"} />}
 
       {!stats.isLoading && (
         <div className="grid grid-cols-4 gap-4">
@@ -135,13 +136,13 @@ export default function AiAssistent() {
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <MockDataDisclaimer accent={accent}>
-        Samtale-trådene under er eksempel-innhold. Statistikken over (samtaler, engasjement, konvertering) hentes fra ekte chat-data.
+        {"Samtale-trådene under er eksempel-innhold. Statistikken over (samtaler, engasjement, konvertering) hentes fra ekte chat-data."}
       </MockDataDisclaimer>
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-8 rounded-lg border border-slate-200 bg-gradient-to-br from-cyan-50 to-white p-6">
-          <div className="text-[20px] font-semibold text-slate-900">Hva vil du spørre om?</div>
-          <div className="text-[12px] text-slate-500 mt-0.5">Velg et forslag — eller skriv ditt eget under</div>
+          <div className="text-[20px] font-semibold text-slate-900">{"Hva vil du spørre om?"}</div>
+          <div className="text-[12px] text-slate-500 mt-0.5">{"Velg et forslag — eller skriv ditt eget under"}</div>
           <div className="grid grid-cols-3 gap-2 mt-4">
             {[
               "Hvorfor falt salget i går?",
@@ -163,17 +164,17 @@ export default function AiAssistent() {
           <div className="mt-5 bg-white border border-slate-200 rounded-lg p-2 flex items-center gap-2">
             <input
               type="text"
-              placeholder="Spør om hva som helst — Ctrl K"
+              placeholder={"Spør om hva som helst — Ctrl K"}
               className="flex-1 text-sm bg-transparent outline-none placeholder:text-slate-400 px-2"
               data-testid="input-ask"
-              aria-label="Spør AI-assistenten"
+              aria-label={"Spør AI-assistenten"}
             />
             <span className="text-[10px] font-mono text-slate-400 border border-slate-200 rounded px-1.5 py-0.5">Ctrl K</span>
             <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-send-prompt">Send →</button>
           </div>
         </div>
 
-        <Card title="Hurtig-spørsmål" subtitle="Klikk for å sende" className="col-span-4">
+        <Card title={"Hurtig-spørsmål"} subtitle={"Klikk for å sende"} className="col-span-4">
           <div className="space-y-1.5">
             {quickPrompts.map((p, i) => (
               <button
@@ -187,7 +188,7 @@ export default function AiAssistent() {
           </div>
         </Card>
 
-        <Card title="Verktøy AI har" subtitle="Tilgjengelige handlinger" className="col-span-12">
+        <Card title={"Verktøy AI har"} subtitle="Tilgjengelige handlinger" className="col-span-12">
           <ul className="grid grid-cols-2 gap-3">
             {tools.map((t, i) => (
               <li key={i} className="flex items-start gap-2.5 border border-slate-100 rounded-md p-3" data-testid={`tool-${i}`}>

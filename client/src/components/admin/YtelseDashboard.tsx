@@ -12,6 +12,7 @@ import {
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
 
+import { useTranslation } from "react-i18next";
 interface OverviewData {
   published: number;
   drafts: number;
@@ -97,7 +98,7 @@ export function YtelseDashboard({ onExpand }: YtelseDashboardProps) {
           <PieChart size={20} className="text-[#D4AF37]" />
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">Innholdsytelse</h2>
         </div>
-        <p className="text-xs text-stone-500 mb-4">SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen.</p>
+        <p className="text-xs text-stone-500 mb-4">{"SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen."}</p>
         <div className="flex items-center gap-1 flex-wrap">
           {[
             { label: "Ytelse & SEO", icon: <PieChart size={12} />, view: "ytelse" },

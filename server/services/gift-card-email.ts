@@ -3,6 +3,7 @@
 // via samme connector-API som communication-log/quiz-funnel.
 
 import { Resend } from "resend";
+import { makeResend } from "../lib/outbound-guard";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
@@ -89,7 +90,7 @@ export interface SendGiftCardIssuedEmailArgs {
 
 export async function sendGiftCardIssuedEmail(args: SendGiftCardIssuedEmailArgs): Promise<{ messageId: string | null }> {
   const creds = await getResendCreds();
-  const client = new Resend(creds.apiKey);
+  const client = makeResend(creds.apiKey);
   const recipient = escapeHtml(args.card.recipientName ?? "");
   const code = escapeHtml(args.card.code);
   const amount = formatKr(args.card.initialBalanceOre);
@@ -211,7 +212,7 @@ export async function sendGiftCardExpiryReminderEmail(
   args: SendGiftCardExpiryReminderArgs,
 ): Promise<{ messageId: string | null }> {
   const creds = await getResendCreds();
-  const client = new Resend(creds.apiKey);
+  const client = makeResend(creds.apiKey);
   const from = await resolveFromAddress(args.card.issuedFrontId ?? null);
   const settings = args.settings !== undefined
     ? args.settings

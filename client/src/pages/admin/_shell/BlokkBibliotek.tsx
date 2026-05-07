@@ -18,6 +18,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 function VariantDialog({
@@ -60,7 +61,7 @@ function VariantDialog({
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
             <div className="font-semibold text-slate-800 text-sm">Ny variant av «{base.label}»</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Endre standardverdier og lagre som ny variant. Base-blokken er uendret.</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">{"Endre standardverdier og lagre som ny variant. Base-blokken er uendret."}</div>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700" aria-label="Lukk" data-testid="btn-close-variant">✕</button>
         </div>
@@ -171,14 +172,14 @@ function VariantDialog({
           </div>
         </div>
         <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-end gap-2">
-          <button onClick={onClose} className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-cancel-variant">Avbryt</button>
+          <button onClick={onClose} className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-cancel-variant">{"Avbryt"}</button>
           <button
             onClick={handleCreate}
             disabled={!name || createM.isPending}
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-40`}
             data-testid="btn-save-variant"
           >
-            Lagre variant
+            {"Lagre variant"}
           </button>
         </div>
       </div>
@@ -243,12 +244,12 @@ export default function BlokkBibliotek() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-blokker-heading">Blokk-bibliotek</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-blokker-sub">
           {blocksQ.isSuccess
-            ? `${blocks.length} blokk-typer · ${variants.length} egendefinerte varianter · ${blocks.filter((b) => b.isActive).length} aktive`
+            ? t("blokkBibliotek:blockslengthBlokkTyperVariantslengthEgendefinerte", { blockslength: blocks.length, variantslength: variants.length, blocksfilterbbisActi: blocks.filter((b) => b.isActive).length })
             : "Henter blokk-typer…"}
         </div>
       </div>
 
-      <Card title="Alle blokk-typer" subtitle="Klikk «Lag variant» for å opprette en kopi med justerte standardverdier">
+      <Card title="Alle blokk-typer" subtitle={"Klikk «Lag variant» for å opprette en kopi med justerte standardverdier"}>
         {blocksQ.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-blocks-loading">Henter…</div>}
         {blocksQ.isError && <div className="text-[12px] text-rose-600">Klarte ikke hente blokk-typer.</div>}
         {blocksQ.isSuccess && blocks.length === 0 && (
@@ -328,7 +329,7 @@ export default function BlokkBibliotek() {
                             onClick={() => handleDeleteVariant(v)}
                             data-testid={`btn-delete-variant-${v.id}`}
                           >
-                            Slett
+                            {"Slett"}
                           </button>
                         </td>
                       </tr>

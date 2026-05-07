@@ -20,6 +20,7 @@ import { JsonTreeNode } from "./JsonTreeNode";
 import { MappingHealthBadge } from "./MappingHealthBadge";
 import { FailurePayloadModal } from "./FailurePayloadModal";
 
+import { useTranslation } from "react-i18next";
 export const TRANSFORM_OPTIONS = ["identity", "uppercase", "lowercase", "trim", "to_int", "to_bool", "iso_date"] as const;
 export type TransformName = typeof TRANSFORM_OPTIONS[number];
 
@@ -174,7 +175,7 @@ export function MappingEditor({
     if (draft.sourcePath === "$" || draft.sourcePath.length === 0) return "— velg felt i treet —";
     if (liveQ.isLoading) return "evaluerer…";
     if (!liveQ.data) return "";
-    if (!liveQ.data.ok) return `feil: ${liveQ.data.error ?? "ukjent"}`;
+    if (!liveQ.data.ok) return  t("mappingEditor:feilLiveqdataerrorUkje", { liveQdataerror__ukje: liveQ.data.error ?? "ukjent" });
     const v = liveQ.data.value;
     if (v === undefined) return "undefined";
     if (v === null) return "null";
@@ -195,12 +196,12 @@ export function MappingEditor({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
           <strong style={{ fontSize: 13 }}>Last fra innboks (siste 10 med payload)</strong>
           <span style={{ fontSize: 11, opacity: 0.6 }}>
-            Klikk en rad for å laste rå payload + event-type inn i test-feltet
+            {"Klikk en rad for å laste rå payload + event-type inn i test-feltet"}
           </span>
         </div>
         {recentInbox.length === 0 ? (
           <span style={{ fontSize: 12, opacity: 0.6 }} data-testid="text-inbox-empty">
-            Ingen mottatte webhooks ennå — bruk presetene under inntil ekte trafikk kommer inn.
+            {"Ingen mottatte webhooks ennå — bruk presetene under inntil ekte trafikk kommer inn."}
           </span>
         ) : (
           <div style={{ display: "grid", gap: 4 }}>
@@ -266,7 +267,7 @@ export function MappingEditor({
         {/* ------ Klikkbart tre ------ */}
         <div>
           <strong style={{ fontSize: 13, display: "block", marginBottom: 4 }}>
-            Klikk i treet for å bygge sti
+            {"Klikk i treet for å bygge sti"}
           </strong>
           <div
             data-testid="json-tree"
@@ -310,12 +311,12 @@ export function MappingEditor({
           Lagrede mappinger ({mappings.length})
         </strong>
         <span data-testid="text-mapping-health-summary" style={{ fontSize: 11, opacity: 0.7 }}>
-          Drift-helse basert på siste {totalInbox} webhook{totalInbox === 1 ? "" : "s"}
+          {t("mappingEditor:driftHelseBasertPaaSiste", { count: totalInbox })}
         </span>
       </div>
       <div style={{ display: "grid", gap: 4, marginBottom: 12 }}>
         {mappings.length === 0 ? (
-          <span style={{ opacity: 0.6, fontSize: 12 }}>Ingen mappinger lagret ennå.</span>
+          <span style={{ opacity: 0.6, fontSize: 12 }}>{"Ingen mappinger lagret ennå."}</span>
         ) : null}
         {mappings.map((m) => {
           const report = testReport?.perRule.find((r) => r.id === m.id);
@@ -334,7 +335,7 @@ export function MappingEditor({
               <span data-testid={`text-mapping-result-${m.id}`} style={{ fontFamily: "monospace", fontSize: 11, color: report?.error ? "#ef9c9c" : report?.skipped ? "#c0c0a0" : "#7be07b" }}>
                 {report?.error ? `feil: ${report.error}` : report?.skipped ? `skip: ${report.reason}` : report ? formatValue(report.value) : ""}
               </span>
-              <button data-testid={`button-delete-mapping-${m.id}`} onClick={() => deleteM.mutate(m.id)} style={{ padding: "2px 8px", border: "1px solid #5e2d2d", background: "#3a1414", color: "#eecdcd", borderRadius: 3 }}>Slett</button>
+              <button data-testid={`button-delete-mapping-${m.id}`} onClick={() => deleteM.mutate(m.id)} style={{ padding: "2px 8px", border: "1px solid #5e2d2d", background: "#3a1414", color: "#eecdcd", borderRadius: 3 }}>{"Slett"}</button>
             </div>
           );
         })}
@@ -362,21 +363,21 @@ export function MappingEditor({
           })}
           style={{ padding: "6px 12px", border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee", borderRadius: 4 }}
         >Test alle mappinger</button>
-        {testAllM.isPending ? <span style={{ opacity: 0.6, fontSize: 12 }}>kjører…</span> : null}
+        {testAllM.isPending ? <span style={{ opacity: 0.6, fontSize: 12 }}>{"kjører…"}</span> : null}
       </div>
 
       {/* ------ Resultat: sammenslått event-objekt ------ */}
       {testReport ? (
         <div data-testid="test-result-panel" style={{ padding: 8, background: "#0a1218", border: "1px solid #2d4a5e", borderRadius: 4 }}>
           <strong style={{ fontSize: 12, display: "block", marginBottom: 4 }}>
-            Sammenslått event-objekt (det dispatcher ville fått)
+            {"Sammenslått event-objekt (det dispatcher ville fått)"}
           </strong>
           <pre data-testid="text-test-result-json" style={{ margin: 0, fontSize: 11, color: "#cde3ee", maxHeight: 200, overflow: "auto" }}>
             {JSON.stringify(testReport.result, null, 2)}
           </pre>
           {testReport.perRule.some((r) => r.source === "draft") ? (
             <div style={{ marginTop: 6, fontSize: 11, opacity: 0.8 }}>
-              Inkluderer utkast-regelen ({testReport.perRule.filter((r) => r.source === "draft").length} stk) som ennå ikke er lagret.
+              {t("mappingEditor:inkludererUtkastRegelen", { count: testReport.perRule.filter((r) => r.source === "draft").length })}
             </div>
           ) : null}
         </div>

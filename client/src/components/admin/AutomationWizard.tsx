@@ -729,7 +729,7 @@ function Step1Mode({
               className="w-full px-3 py-1.5 border border-stone-300 text-sm bg-white"
               data-testid="select-wizard-plan-item"
             >
-              <option value="">{t("workflow.wizard.step1.single.planItemPlaceholder", "— Velg fra plan —")}</option>
+              <option value="">{"{t(\"workflow.wizard.step1.single.planItemPlaceholder\", \"— Velg fra plan —\")}"}</option>
               {planItems
                 .filter(p => p.status === "approved" || p.status === "planned")
                 .slice(0, 50)
@@ -760,7 +760,7 @@ function Step1Mode({
             className="w-full px-3 py-1.5 border border-stone-300 text-sm bg-white"
             data-testid="select-wizard-cluster"
           >
-            <option value="">{t("workflow.wizard.step1.campaign.clusterPlaceholder", "— Velg cluster —")}</option>
+            <option value="">{"{t(\"workflow.wizard.step1.campaign.clusterPlaceholder\", \"— Velg cluster —\")}"}</option>
             {clusters.map(c => <option key={c.id} value={c.id}>{c.name} ({c.primaryKeyword})</option>)}
           </select>
           <div className="text-[11px] text-stone-500 mt-2">{t("workflow.wizard.step1.campaign.note", "Vi løper gjennom cluster-medlemmene og genererer hver artikkel via eksisterende generer-endepunkt.")}</div>

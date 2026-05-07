@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 type AnalyticsSection = "demographics" | "matrix" | "fatigue" | "landing-pages" | "suggestions" | "reports";
 
 interface PerformanceAnalyticsProps {
@@ -59,7 +60,7 @@ function ErrorState({ message, onRetry }: { message: string; onRetry?: () => voi
       <p className="text-stone-600 text-sm mb-4">{message}</p>
       {onRetry && (
         <button onClick={onRetry} className="px-4 py-2 bg-stone-100 text-stone-700 rounded text-xs hover:bg-stone-200 transition-colors">
-          Prøv igjen
+          {"Prøv igjen"}
         </button>
       )}
     </div>
@@ -130,8 +131,8 @@ function DemographicsView() {
       ) : !data?.length ? (
         <div className="text-center py-20 text-stone-500">
           <Users size={32} className="mx-auto mb-3 opacity-40" />
-          <p>Ingen demografiske data ennå</p>
-          <p className="text-xs mt-1">Synkroniser data fra Google/Meta for å se breakdowns</p>
+          <p>{"Ingen demografiske data ennå"}</p>
+          <p className="text-xs mt-1">{"Synkroniser data fra Google/Meta for å se breakdowns"}</p>
         </div>
       ) : (
         <div className="bg-white border border-stone-200 rounded-none overflow-hidden">
@@ -194,8 +195,8 @@ function MatrixView() {
   if (!data?.length) return (
     <div className="text-center py-20 text-stone-500">
       <Grid3X3 size={32} className="mx-auto mb-3 opacity-40" />
-      <p>Ingen matrisedata ennå</p>
-      <p className="text-xs mt-1">Demografisk data fra kampanjer trengs for å bygge matrisen</p>
+      <p>{"Ingen matrisedata ennå"}</p>
+      <p className="text-xs mt-1">{"Demografisk data fra kampanjer trengs for å bygge matrisen"}</p>
     </div>
   );
 
@@ -205,7 +206,7 @@ function MatrixView() {
 
   return (
     <div className="space-y-4" data-testid="matrix-view">
-      <p className="text-xs text-stone-500">Kreativ × Målgruppe ytelsesmatrise. Fargekoding basert på ROAS.</p>
+      <p className="text-xs text-stone-500">{"Kreativ × Målgruppe ytelsesmatrise. Fargekoding basert på ROAS."}</p>
       <div className="bg-white border border-stone-200 rounded-none overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
@@ -292,7 +293,7 @@ function FatigueView() {
                 <div className="text-stone-500 font-bold">{alert.peakRoas}x</div>
               </div>
               <div>
-                <span className="text-stone-500">Nåværende</span>
+                <span className="text-stone-500">{"Nåværende"}</span>
                 <div className="text-stone-600 font-bold">{alert.currentRoas}x</div>
               </div>
               <div>
@@ -336,8 +337,8 @@ function LandingPagesView() {
   if (!data?.length) return (
     <div className="text-center py-20 text-stone-500">
       <ExternalLink size={32} className="mx-auto mb-3 opacity-40" />
-      <p>Ingen landingssidedata ennå</p>
-      <p className="text-xs mt-1">Klikkdata fra kampanjer vil vise LP-attribusjon</p>
+      <p>{"Ingen landingssidedata ennå"}</p>
+      <p className="text-xs mt-1">{"Klikkdata fra kampanjer vil vise LP-attribusjon"}</p>
     </div>
   );
 
@@ -398,7 +399,7 @@ function SuggestionsView() {
   if (!data?.length) return (
     <div className="text-center py-20 text-stone-500">
       <Target size={32} className="mx-auto mb-3 opacity-40" />
-      <p>Ingen targeting-forslag ennå</p>
+      <p>{"Ingen targeting-forslag ennå"}</p>
       <p className="text-xs mt-1">Tilstrekkelig demografisk data trengs for forslag</p>
     </div>
   );
@@ -465,7 +466,7 @@ function ReportsView() {
           data-testid="button-generate-report"
         >
           {generateMutation.isPending ? <Loader2 className="animate-spin" size={14} /> : <Sparkles size={14} />}
-          Generer rapport nå
+          {"Generer rapport nå"}
         </button>
       </div>
 
@@ -476,8 +477,8 @@ function ReportsView() {
       ) : !data?.length ? (
         <div className="text-center py-20 text-stone-500">
           <FileText size={32} className="mx-auto mb-3 opacity-40" />
-          <p>Ingen rapporter generert ennå</p>
-          <p className="text-xs mt-1">Generer din første ukentlige rapport eller vent til mandag</p>
+          <p>{"Ingen rapporter generert ennå"}</p>
+          <p className="text-xs mt-1">{"Generer din første ukentlige rapport eller vent til mandag"}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -574,7 +575,7 @@ export default function PerformanceAnalyticsTab({ initialSection }: PerformanceA
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-bold text-stone-900">Ytelsesanalyse</h2>
-          <p className="text-xs text-stone-500 mt-0.5">Kreativ × målgruppe-matrise, fatigue-deteksjon og AI-rapporter</p>
+          <p className="text-xs text-stone-500 mt-0.5">{"Kreativ × målgruppe-matrise, fatigue-deteksjon og AI-rapporter"}</p>
         </div>
         <button
           onClick={() => syncMutation.mutate()}

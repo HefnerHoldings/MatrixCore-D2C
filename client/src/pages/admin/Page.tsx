@@ -20,6 +20,7 @@ import { AdminPageNameContext } from "./_shell/_states";
 import { useFeatureMode } from "@/hooks/useFeatureToggle";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
 
+import { useTranslation } from "react-i18next";
 /**
  * Task #783 — Bygg reverse-mapping fra component-navn (slik
  * `_routes.ts` bruker) → catalog-key. F.eks. komponenten "McpKlienter"
@@ -182,7 +183,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
     return lazy(async () => {
       const mod = await loader();
       if (typeof mod.default !== "function") {
-        throw new Error(`«${componentName}» har ingen default-eksport.`);
+        throw new Error( t("page:componentNameHarIngenDefaultEksport", { componentName: componentName }));
       }
       return mod;
     });
@@ -199,15 +200,15 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
             ⊘ funksjon ikke aktivert
           </p>
           <p className="mt-3 text-sm">
-            «{featureKey}» er ikke skrudd på for din bruker.
-            Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet.
+            «{featureKey}» {t("page:erIkkeSkruddPaa")}
+            {"Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet."}
           </p>
           <Link
             href="/admin"
             className="mt-4 inline-block rounded border border-slate-700 px-3 py-1.5 text-[12px] text-slate-200 hover:bg-slate-800"
             data-testid="link-back-admin"
           >
-            ↶ tilbake til admin
+            {"↶ tilbake til admin"}
           </Link>
         </div>
       </div>
@@ -230,7 +231,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
             className="mt-4 inline-block rounded border border-slate-700 px-3 py-1.5 text-[12px] text-slate-200 hover:bg-slate-800"
             data-testid="link-back-admin"
           >
-            ↶ tilbake til admin
+            {"↶ tilbake til admin"}
           </Link>
         </div>
       </div>
@@ -273,10 +274,10 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
           href="/admin"
           className="fixed bottom-4 right-4 z-[60] flex items-center gap-2 rounded border border-slate-600 bg-[#0E1626]/95 px-3 py-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
           data-testid="link-back-admin"
-          title={`Tilbake til admin · ${componentName}`}
+          title={t("page:tilbakeTilAdminComponentname", { componentName: componentName })}
         >
           <span>↶</span>
-          <span>tilbake</span>
+          <span>{"tilbake"}</span>
         </Link>
       )}
     </div>

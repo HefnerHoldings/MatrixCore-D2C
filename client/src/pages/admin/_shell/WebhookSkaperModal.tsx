@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -112,8 +113,8 @@ export function WebhookSkaperModalOverlay({ onClose }: { onClose: () => void }) 
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
-            <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lagre-webhook">Lagre webhook</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">{"Avbryt"}</button>
+            <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lagre-webhook">{"Lagre webhook"}</button>
           </div>
         </div>
       </div>

@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { QuizConfigEditor } from "./QuizConfigEditor";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
 
 type ExitIntentDraft = {
@@ -172,7 +173,7 @@ export function ConversionConfigEditor() {
     <>
       <Card
         title="Exit-intent-overlay"
-        subtitle="Vises én gang per økt når musa forlater toppen av vinduet."
+        subtitle={"Vises én gang per økt når musa forlater toppen av vinduet."}
         accent={accent}
       >
         <div className="grid grid-cols-2 gap-4" data-testid="block-conversion-exit-intent">
@@ -183,7 +184,7 @@ export function ConversionConfigEditor() {
               checked={exitDraft.enabled}
               onChange={(e) => setExitDraft({ ...exitDraft, enabled: e.target.checked })}
             />
-            <span>Slå på exit-intent-overlay</span>
+            <span>{"Slå på exit-intent-overlay"}</span>
           </label>
 
           <div>
@@ -265,7 +266,7 @@ export function ConversionConfigEditor() {
 
       <Card
         title="Segment-hero (Standard / Returnerende / Abonnent)"
-        subtitle="Server klassifiserer besøker via mc_segment-cookie og aktivt abonnement, og velger riktig variant."
+        subtitle={"Server klassifiserer besøker via mc_segment-cookie og aktivt abonnement, og velger riktig variant."}
         accent={accent}
       >
         <label className="flex items-center gap-2 text-[12px] mb-3">
@@ -275,7 +276,7 @@ export function ConversionConfigEditor() {
             checked={segDraft.enabled}
             onChange={(e) => setSegDraft({ ...segDraft, enabled: e.target.checked })}
           />
-          <span>Slå på segment-personalisering</span>
+          <span>{"Slå på segment-personalisering"}</span>
         </label>
 
         <div className="grid grid-cols-3 gap-4">
@@ -337,7 +338,7 @@ export function ConversionConfigEditor() {
           </Button>
         </div>
         <p className="text-[11px] text-slate-500 mt-2">
-          Tomme varianter regnes som ikke konfigurert; fronten faller da tilbake til Standard.
+          {"Tomme varianter regnes som ikke konfigurert; fronten faller da tilbake til Standard."}
         </p>
       </Card>
 

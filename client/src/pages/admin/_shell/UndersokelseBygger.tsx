@@ -141,7 +141,7 @@ function SurveysList(): JSX.Element {
   const [title, setTitle] = useState("");
 
   return (
-    <NerveShell hub="marked" title="Undersøkelser — Bygger" subtitle="Visuell node-graf-bygger med signerte engangs-lenker." accent={accent} navSections={markedNav("undersokelser")} activePageId="undersokelser">
+    <NerveShell hub="marked" title={"Undersøkelser — Bygger"} subtitle="Visuell node-graf-bygger med signerte engangs-lenker." accent={accent} navSections={markedNav("undersokelser")} activePageId="undersokelser">
       <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
       <div className="border border-stone-200 bg-white p-4 mb-4">
         <div className="text-[13px] font-medium mb-2">{t("adminPages.undersokelseBygger.newSurveyTitle")}</div>
@@ -334,15 +334,15 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
 
   if (detail.isLoading) {
     return (
-      <NerveShell hub="marked" title="Undersøkelser — Bygger" accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger">
+      <NerveShell hub="marked" title={"Undersøkelser — Bygger"} accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger">
         <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
-        <LoadingPanel label="Laster…" />
+        <LoadingPanel label={"Laster…"} />
       </NerveShell>
     );
   }
   if (detail.error || !detail.data) {
     return (
-      <NerveShell hub="marked" title="Undersøkelser — Bygger" accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger">
+      <NerveShell hub="marked" title={"Undersøkelser — Bygger"} accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger">
         <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
         <ErrorBanner detail={describeError(detail.error)} onRetry={() => detail.refetch()} />
       </NerveShell>
@@ -355,7 +355,7 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
   return (
     <NerveShell
       hub="marked"
-      title={`Undersøkelse: ${survey.title}`}
+      title={t("undersokelseBygger:undersoekelse", { surveytitle: survey.title })}
       subtitle={`${survey.status} · slug ${survey.slug}`}
       accent={accent}
       navSections={markedNav("undersokelse-bygger")}
@@ -546,7 +546,7 @@ function NodeInspector({ node, onChange, onDelete }: { node: RFNode; onChange: (
     <div className="space-y-2 text-[12px]">
       <div className="flex items-center justify-between">
         <div className="font-medium uppercase text-[10px] text-stone-500 tracking-wide">{d.kind}</div>
-        <button type="button" onClick={onDelete} className="text-[11px] text-red-700 hover:underline" data-testid="btn-delete-node">Slett</button>
+        <button type="button" onClick={onDelete} className="text-[11px] text-red-700 hover:underline" data-testid="btn-delete-node">{"Slett"}</button>
       </div>
       <label className="block">
         <div className="text-stone-600 mb-1">Etikett</div>
@@ -556,7 +556,7 @@ function NodeInspector({ node, onChange, onDelete }: { node: RFNode; onChange: (
         <label className="block">
           <div className="text-stone-600 mb-1">Trigger-type</div>
           <select value={d.triggerKind ?? "post_purchase"} onChange={(e) => onChange({ triggerKind: e.target.value as TriggerKind })} className="w-full border border-stone-300 px-2 py-1">
-            <option value="post_purchase">Etter kjøp</option>
+            <option value="post_purchase">{"Etter kjøp"}</option>
             <option value="subscription_renewal">Etter abo-fornyelse</option>
             <option value="manual_segment">Manuelt segment</option>
           </select>
@@ -565,7 +565,7 @@ function NodeInspector({ node, onChange, onDelete }: { node: RFNode; onChange: (
       {d.kind === "filter" ? (
         <>
           <label className="block">
-            <div className="text-stone-600 mb-1">Filter-nøkkel</div>
+            <div className="text-stone-600 mb-1">{"Filter-nøkkel"}</div>
             <input value={d.filterKey ?? ""} onChange={(e) => onChange({ filterKey: e.target.value })} className="w-full border border-stone-300 px-2 py-1" />
           </label>
           <label className="block">
@@ -577,7 +577,7 @@ function NodeInspector({ node, onChange, onDelete }: { node: RFNode; onChange: (
       {d.kind === "question" ? (
         <>
           <label className="block">
-            <div className="text-stone-600 mb-1">Spørsmål-type</div>
+            <div className="text-stone-600 mb-1">{"Spørsmål-type"}</div>
             <select value={d.questionType ?? "star"} onChange={(e) => onChange({ questionType: e.target.value as QuestionType })} className="w-full border border-stone-300 px-2 py-1">
               <option value="star">Stjerne 1–5</option>
               <option value="single_choice">Enkeltvalg</option>
@@ -604,7 +604,7 @@ function NodeInspector({ node, onChange, onDelete }: { node: RFNode; onChange: (
       {d.kind === "logic" ? (
         <>
           <label className="block">
-            <div className="text-stone-600 mb-1">Spørsmål-id</div>
+            <div className="text-stone-600 mb-1">{"Spørsmål-id"}</div>
             <input value={d.logicQuestionId ?? ""} onChange={(e) => onChange({ logicQuestionId: e.target.value })} className="w-full border border-stone-300 px-2 py-1" />
           </label>
           <label className="block">
@@ -696,7 +696,7 @@ function AiSuggestQuestionsModal({
   });
 
   return (
-    <ModalShell onClose={onClose} title="AI: Foreslå spørsmål" testId="modal-ai-suggest-questions">
+    <ModalShell onClose={onClose} title={"AI: Foreslå spørsmål"} testId="modal-ai-suggest-questions">
       {!results ? (
         <div className="space-y-3">
           <label className="block text-[12px]">
@@ -715,13 +715,13 @@ function AiSuggestQuestionsModal({
               value={extraPrompt}
               onChange={(e) => setExtraPrompt(e.target.value)}
               className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px] h-20"
-              placeholder="Hva vil du forstå bedre?"
+              placeholder={"Hva vil du forstå bedre?"}
               data-testid="input-ai-extra-prompt"
             />
           </label>
           {run.error ? <div className="text-[12px] text-red-700" data-testid="text-ai-error">{describeError(run.error)}</div> : null}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Avbryt</button>
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">{"Avbryt"}</button>
             <button
               type="button"
               onClick={() => run.mutate()}
@@ -735,10 +735,10 @@ function AiSuggestQuestionsModal({
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="text-[12px] text-stone-600">Velg spørsmål du vil legge til som spørsmål-noder.</div>
+          <div className="text-[12px] text-stone-600">{"Velg spørsmål du vil legge til som spørsmål-noder."}</div>
           <div className="space-y-2 max-h-80 overflow-y-auto">
             {results.length === 0 ? (
-              <div className="text-[12px] italic text-stone-500" data-testid="text-ai-empty">AI returnerte ingen spørsmål.</div>
+              <div className="text-[12px] italic text-stone-500" data-testid="text-ai-empty">{"AI returnerte ingen spørsmål."}</div>
             ) : results.map((q, i) => (
               <label key={i} className="flex items-start gap-2 border border-stone-200 p-2" data-testid={`row-ai-question-${i}`}>
                 <input
@@ -806,22 +806,22 @@ function AiSuggestFlowModal({
   });
 
   return (
-    <ModalShell onClose={onClose} title="AI: Foreslå hel flyt" testId="modal-ai-suggest-flow">
+    <ModalShell onClose={onClose} title={"AI: Foreslå hel flyt"} testId="modal-ai-suggest-flow">
       {!result ? (
         <div className="space-y-3">
           <label className="block text-[12px]">
-            Mål for undersøkelsen
+            {"Mål for undersøkelsen"}
             <textarea
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
-              placeholder="f.eks. forstå hvorfor folk avslutter abonnement etter 2. levering"
+              placeholder={"f.eks. forstå hvorfor folk avslutter abonnement etter 2. levering"}
               className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px] h-24"
               data-testid="input-ai-goal"
             />
           </label>
           {run.error ? <div className="text-[12px] text-red-700">{describeError(run.error)}</div> : null}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Avbryt</button>
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">{"Avbryt"}</button>
             <button
               type="button"
               onClick={() => run.mutate()}
@@ -839,7 +839,7 @@ function AiSuggestFlowModal({
             <div className="text-[12px] bg-stone-50 border border-stone-200 p-2" data-testid="text-ai-rationale">{result.rationale}</div>
           ) : null}
           <div className="text-[12px]">
-            <div className="font-medium mb-1">Forhåndsvisning ({result.graph.nodes.length} noder, {result.graph.edges.length} kanter)</div>
+            <div className="font-medium mb-1">{t("undersokelseBygger:forhaandsvisning", { nodes: result.graph.nodes.length, edges: result.graph.edges.length })}</div>
             <ul className="list-disc pl-5 space-y-0.5 max-h-56 overflow-y-auto">
               {result.graph.nodes.map((n, i) => (
                 <li key={i} className="text-[11px]" data-testid={`text-ai-flow-node-${i}`}>
@@ -850,14 +850,14 @@ function AiSuggestFlowModal({
             </ul>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Avbryt</button>
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">{"Avbryt"}</button>
             <button
               type="button"
               onClick={() => onApply(result.graph, "merge")}
               className="text-[12px] border border-violet-400 text-violet-700 px-3 py-1.5"
               data-testid="btn-ai-merge-flow"
             >
-              Slå sammen med eksisterende
+              {"Slå sammen med eksisterende"}
             </button>
             <button
               type="button"
@@ -905,18 +905,18 @@ function AiImproveFlowModal({
       {!result ? (
         <div className="space-y-3">
           <label className="block text-[12px]">
-            Fokus-område (valgfritt)
+            {"Fokus-område (valgfritt)"}
             <input
               value={focusArea}
               onChange={(e) => setFocusArea(e.target.value)}
-              placeholder="f.eks. spørsmål-rekkefølge, takk-side"
+              placeholder={"f.eks. spørsmål-rekkefølge, takk-side"}
               className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px]"
               data-testid="input-ai-focus-area"
             />
           </label>
           {run.error ? <div className="text-[12px] text-red-700">{describeError(run.error)}</div> : null}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Avbryt</button>
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">{"Avbryt"}</button>
             <button
               type="button"
               onClick={() => run.mutate()}

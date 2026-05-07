@@ -35,6 +35,7 @@ import {
 import type { KBEntry } from "./types";
 import { KB_CATEGORIES, KB_SOURCES, HYPOTHESIS_STATUSES, getCategoryMeta } from "./utils";
 
+import { useTranslation } from "react-i18next";
 function hypothesisStatusBadge(status: string | null) {
   if (!status) return null;
   const map: Record<string, string> = {
@@ -195,7 +196,7 @@ export function KnowledgeBaseSection() {
           data-testid="button-kb-back"
         >
           <ArrowLeft size={12} />
-          Tilbake til kunnskapsbasen
+          {"Tilbake til kunnskapsbasen"}
         </button>
 
         <div className="bg-white border border-stone-200 overflow-hidden">
@@ -299,7 +300,7 @@ export function KnowledgeBaseSection() {
                   <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">Hypotese-status</label>
                   <Select value={editingEntry.hypothesisStatus || ""} onValueChange={(v) => setEditingEntry({ ...editingEntry, hypothesisStatus: v || null })}>
                     <SelectTrigger className="mt-1 h-8 text-xs" data-testid="select-kb-edit-hypothesis">
-                      <SelectValue placeholder="Velg status" />
+                      <SelectValue placeholder={"Velg status"} />
                     </SelectTrigger>
                     <SelectContent>
                       {HYPOTHESIS_STATUSES.map(s => (
@@ -311,7 +312,7 @@ export function KnowledgeBaseSection() {
               )}
               <div className="flex justify-end gap-2 pt-2">
                 <Button variant="outline" size="sm" onClick={() => setEditingEntry(null)} className="h-8 text-xs" data-testid="button-kb-edit-cancel">
-                  Avbryt
+                  {"Avbryt"}
                 </Button>
                 <Button
                   size="sm"
@@ -435,7 +436,7 @@ export function KnowledgeBaseSection() {
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Søk i kunnskapsbasen..."
+            placeholder={"Søk i kunnskapsbasen..."}
             className="pl-8 h-8 text-xs"
             data-testid="input-kb-search"
           />
@@ -513,7 +514,7 @@ export function KnowledgeBaseSection() {
           Eksporter JSON
         </Button>
         <span className="text-[10px] text-stone-400 ml-auto">
-          {filteredEntries.length} oppføring{filteredEntries.length !== 1 ? "er" : ""}
+          {t("knowledgeBaseSection:oppforinger", { count: filteredEntries.length })}
         </span>
       </div>
 
@@ -568,7 +569,7 @@ export function KnowledgeBaseSection() {
             <Textarea
               value={newEntry.content}
               onChange={(e) => setNewEntry({ ...newEntry, content: e.target.value })}
-              placeholder="Beskriv innsikten, læringen eller hypotesen..."
+              placeholder={"Beskriv innsikten, læringen eller hypotesen..."}
               rows={4}
               className="mt-1 text-xs"
               data-testid="input-kb-new-content"
@@ -614,7 +615,7 @@ export function KnowledgeBaseSection() {
               <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">Hypotese-status</label>
               <Select value={newEntry.hypothesisStatus} onValueChange={(v) => setNewEntry({ ...newEntry, hypothesisStatus: v })}>
                 <SelectTrigger className="mt-1 h-8 text-xs" data-testid="select-kb-new-hypothesis">
-                  <SelectValue placeholder="Velg status" />
+                  <SelectValue placeholder={"Velg status"} />
                 </SelectTrigger>
                 <SelectContent>
                   {HYPOTHESIS_STATUSES.map(s => (
@@ -626,7 +627,7 @@ export function KnowledgeBaseSection() {
           )}
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="outline" size="sm" onClick={() => setShowAddForm(false)} className="h-8 text-xs" data-testid="button-kb-add-cancel">
-              Avbryt
+              {"Avbryt"}
             </Button>
             <Button
               size="sm"
@@ -636,7 +637,7 @@ export function KnowledgeBaseSection() {
               data-testid="button-kb-add-save"
             >
               {createMutation.isPending ? <Loader2 size={12} className="animate-spin mr-1" /> : <Save size={12} className="mr-1" />}
-              Lagre
+              {"Lagre"}
             </Button>
           </div>
         </motion.div>

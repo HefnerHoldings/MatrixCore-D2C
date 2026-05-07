@@ -29,6 +29,7 @@ import {
 } from "./FraudTab-utils";
 import { DiffCell, WooCustomerHistoryCard } from "./FraudTab-intelligence";
 
+import { useTranslation } from "react-i18next";
 interface OrderExpandedDetailProps {
   order: HighRiskOrder;
   customerOrders: HighRiskOrder[];
@@ -103,7 +104,7 @@ export function OrderExpandedDetail({
                 className="text-xs text-stone-600 hover:text-stone-800 flex items-center gap-1 transition-colors"
                 data-testid={`link-visitors-${order.id}`}
               >
-                <Globe size={11} /> Vis besøkerprofil
+                <Globe size={11} /> {t("fraudTabDetail:visBesoekerprofil")}
               </button>
             </>
           )}
@@ -351,7 +352,7 @@ export function OrderExpandedDetail({
               <span className={`text-sm font-bold ${(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).color}`}>
                 {(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).label}
               </span>
-              <span className={`text-xs font-semibold px-2 py-0.5 ${(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).bg} ${(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).color}`}>
+              <span className={ t("fraudTabDetail:textXsFontSemiboldPx", { recConfigassessmentr: (recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).color })}>
                 {(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).label}
               </span>
             </div>
@@ -391,7 +392,7 @@ export function OrderExpandedDetail({
             <ul className="space-y-1 text-xs text-stone-600">
               <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> Ordre sendes til WooCommerce</li>
               <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> Ventende FB-konvertering opprettes</li>
-              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> FB Purchase fires når WooCommerce godkjenner</li>
+              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> {"FB Purchase fires når WooCommerce godkjenner"}</li>
             </ul>
           </div>
           <div className="border border-stone-200 bg-stone-50/50 p-3">

@@ -27,6 +27,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MappingEditor, SAMPLE_PAYLOADS } from "./MappingEditor";
 import type { InboxItem, MappingHealthRow, WebhookMapping } from "./types";
 
+import { useTranslation } from "react-i18next";
 // ----------------------------------------------------------------------
 // Test-fixtures
 // ----------------------------------------------------------------------
@@ -145,7 +146,7 @@ describe("<MappingEditor /> — preset-laster, lagre, slett", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("å velge Shopify-preset bytter ut payload-textareaen og holder JSON gyldig", () => {
+  it(t("mappingEditor.test:aaVelgeShopifyPresetBytter"), () => {
     const { fetchMock } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -171,7 +172,7 @@ describe("<MappingEditor /> — preset-laster, lagre, slett", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("viser parse-feil-banneret når admin limer inn ugyldig JSON", () => {
+  it(t("mappingEditor.test:viserParseFeilBanneretNaar"), () => {
     const { fetchMock } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -190,7 +191,7 @@ describe("<MappingEditor /> — preset-laster, lagre, slett", () => {
     ).toBeInTheDocument();
   });
 
-  it("POST-er ny mapping til /api/admin/connectors/{id}/mappings når 'Legg til' klikkes", async () => {
+  it(t("mappingEditor.test:pOSTErNyMappingTil"), async () => {
     const { fetchMock, calls } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -233,7 +234,7 @@ describe("<MappingEditor /> — preset-laster, lagre, slett", () => {
     });
   });
 
-  it("DELETE-er mapping på riktig endpoint når Slett klikkes", async () => {
+  it(t("mappingEditor.test:dELETEErMappingPaaRiktig"), async () => {
     const { fetchMock, calls } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 

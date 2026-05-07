@@ -147,11 +147,11 @@ function ArticleRow({
           {article.fixes.length === 0 ? (
             <p className="text-sm text-stone-500 flex items-center gap-2">
               <CheckCircle2 size={16} className="text-[#D4AF37]" />
-              Ingen fikser nødvendig — artikkelen er i god stand!
+              {"Ingen fikser nødvendig — artikkelen er i god stand!"}
             </p>
           ) : (
             <>
-              <p className="text-xs text-stone-500 mb-2">Velg fikser du vil AI skal utføre:</p>
+              <p className="text-xs text-stone-500 mb-2">{"Velg fikser du vil AI skal utføre:"}</p>
               {["SEO", "LLM"].map((cat) => {
                 const catFixes = article.fixes.filter((f) => f.category === cat);
                 if (catFixes.length === 0) return null;
@@ -192,7 +192,7 @@ function ArticleRow({
                               )}
                               {status === "running" && (
                                 <span className="text-xs text-stone-500 flex items-center gap-1">
-                                  <Loader2 size={11} className="animate-spin" /> Kjører…
+                                  <Loader2 size={11} className="animate-spin" /> {t("articleFixTab:kjoerer")}
                                 </span>
                               )}
                               {status === "done" && (

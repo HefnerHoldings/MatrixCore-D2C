@@ -26,6 +26,7 @@ import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
 import { JobsPanel } from "@/components/admin/JobsPanel";
 
+import { useTranslation } from "react-i18next";
 interface WooSyncLog {
   id: string;
   syncType: string | null;
@@ -379,7 +380,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
           data-testid="banner-drift-error"
         >
           <AlertTriangle size={14} className="text-stone-600" />
-          <span>En eller flere driftspørringer feilet. Tallene kan være ufullstendige.</span>
+          <span>{"En eller flere driftspørringer feilet. Tallene kan være ufullstendige."}</span>
         </div>
       )}
 
@@ -536,7 +537,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
                         if (name === "Feilrate") {
                           const p = item?.payload;
                           return [
-                            `${value}% (${p?.failed ?? 0}/${p?.total ?? 0} feil)`,
+  t("driftDashboard:valuePFailed0P", { value: value, p_failed__0: p?.failed ?? 0, p_total__0: p?.total ?? 0 }),
                             "Feilrate",
                           ];
                         }
@@ -640,7 +641,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
                 )}
               </div>
               <div>
-                <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Veldig høy risiko (≥60)</span>
+                <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">{"Veldig høy risiko (≥60)"}</span>
                 <span className={`font-semibold ${fraudStats.veryHighRisk > 0 ? "text-stone-500" : "text-stone-900"}`} data-testid="text-fraud-very-high-risk">
                   {fraudQuery.isLoading ? "…" : fraudStats.veryHighRisk}
                 </span>
@@ -652,14 +653,14 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
             <div className="border border-stone-100 bg-stone-50/50 px-3 py-2 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs">
                 <Eye size={12} className="text-stone-500" />
-                <span className="text-stone-600 font-medium">{fraudStats.held} ordrer venter på manuell gjennomgang</span>
+                <span className="text-stone-600 font-medium">{t("driftDashboard:ordrerVenterPaaGjennomgang", { count: fraudStats.held })}</span>
               </div>
               <button
                 onClick={() => onExpand("svindel")}
                 className="text-[11px] font-medium text-stone-500 hover:text-stone-700 transition-colors"
                 data-testid="btn-review-fraud"
               >
-                Gjennomgå →
+                {"Gjennomgå →"}
               </button>
             </div>
           )}

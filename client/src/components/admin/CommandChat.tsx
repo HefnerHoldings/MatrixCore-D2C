@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useTranslation } from "react-i18next";
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -191,7 +192,7 @@ export function CommandChat({
     onError: (error) => {
       setMessages((prev) => [...prev, {
         role: "assistant",
-        content: `Beklager, det oppsto en feil: ${error.message}. Prøv igjen.`,
+        content: t("commandChat:beklagerDetOppstoEnFeil", { errormessage: error.message }),
       }]);
     },
   });
@@ -434,7 +435,7 @@ function ChatHeader({
         <button
           onClick={() => { setShowTools(!showTools); setShowSessions(false); }}
           className={`p-1.5 transition-colors ${showTools ? "text-[#D4AF37]" : "text-stone-400 hover:text-stone-700"}`}
-          title="Verktøy"
+          title={"Verktøy"}
           data-testid="button-command-tools"
         >
           <Wrench size={14} />
@@ -546,7 +547,7 @@ function ChatBody({
     };
     return (
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1" style={{ scrollbarWidth: "thin" }}>
-        <p className="text-xs text-stone-500 font-medium mb-2">Tilgjengelige verktøy ({tools.length})</p>
+        <p className="text-xs text-stone-500 font-medium mb-2">{t("commandChat:tilgjengeligeVerktoy", { count: tools.length })}</p>
         {tools.map((t) => (
           <button
             key={t.name}
@@ -581,7 +582,7 @@ function ChatBody({
           <span className="text-3xl text-stone-300 block mb-3">◆</span>
           <p className="text-sm text-stone-500 mb-1">Kommandosentral</p>
           <p className="text-xs text-stone-400 max-w-[280px] mx-auto">
-            Din AI-partner for SEO, salg, branding og strategi. Jeg har tilgang til hele systemet og kan utføre handlinger for deg.
+            {"Din AI-partner for SEO, salg, branding og strategi. Jeg har tilgang til hele systemet og kan utføre handlinger for deg."}
           </p>
         </div>
       )}
@@ -686,7 +687,7 @@ function ChatBody({
                     data-testid={`btn-navigate-${nav.tab}`}
                   >
                     <ArrowRight size={12} />
-                    Gå til {nav.tab}{nav.expandedView ? ` → ${nav.expandedView}` : ""}
+                    {"Gå til"} {nav.tab}{nav.expandedView ? ` → ${nav.expandedView}` : ""}
                   </button>
                 ))}
               </div>
@@ -712,7 +713,7 @@ function ChatBody({
                           className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#D4AF37] text-black hover:bg-[#C4A030] transition-colors"
                           data-testid={`button-approve-${i}-${ai}`}
                         >
-                          <Check size={12} /> Utfør
+                          <Check size={12} /> {"Utfør"}
                         </button>
                         <button
                           onClick={() => onConfirmAction(i, ai, false)}
@@ -724,7 +725,7 @@ function ChatBody({
                       </div>
                     )}
                     {action.status === "approved" && (
-                      <p className="text-[11px] text-stone-500 font-medium flex items-center gap-1"><Check size={12} /> Utført</p>
+                      <p className="text-[11px] text-stone-500 font-medium flex items-center gap-1"><Check size={12} /> {"Utført"}</p>
                     )}
                     {action.status === "rejected" && (
                       <p className="text-[11px] text-stone-500">Avbrutt</p>

@@ -12,6 +12,7 @@ import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, markedNav } from "./_sh
 import { HubTabs, TILFREDSHET_HUB_TABS } from "./HubTabs";
 import { fetchJson } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 interface SurveyOption { id: string; title: string; slug: string; status: string; frontId: string }
 
 const ACCENT = ACCENTS.pink ?? Object.values(ACCENTS)[0];
@@ -179,15 +180,15 @@ export default function TilfredshetsRapport(): JSX.Element {
       brand="Marked"
       productName="Marked"
       pageCrumbs={["Marked", "Innsikt", "Tilfredshet", "Rapport"]}
-      pageTitle="Tilfredshet — Rapport"
-      pageSubtitle="KPI, sentiment, A/B-emnefelt og drill-down per undersøkelse"
+      pageTitle={"Tilfredshet — Rapport"}
+      pageSubtitle={"KPI, sentiment, A/B-emnefelt og drill-down per undersøkelse"}
       nav={markedNav("tilfredshets-rapport")}
       accent={ACCENT}
       activeHub="marked"
     >
       <HubTabs activeId="tilfredshets-rapport" tabs={TILFREDSHET_HUB_TABS} />
       <div className="px-6 py-6 space-y-6" data-testid="page-tilfredshets-rapport">
-        <Card title="Velg undersøkelse" subtitle="Filtrer på periode">
+        <Card title={"Velg undersøkelse"} subtitle={"Filtrer på periode"}>
           <div className="flex flex-wrap items-center gap-3">
             <select
               className="text-[12px] border rounded px-2 py-1.5 bg-white"
@@ -195,7 +196,7 @@ export default function TilfredshetsRapport(): JSX.Element {
               onChange={(e) => setSurveyId(e.target.value || null)}
               data-testid="select-survey"
             >
-              <option value="">— velg —</option>
+              <option value="">{"— velg —"}</option>
               {(listQ.data?.rows ?? []).map((r) => (
                 <option key={r.id} value={r.id}>{r.title} ({r.slug})</option>
               ))}
@@ -232,7 +233,7 @@ export default function TilfredshetsRapport(): JSX.Element {
                 }}
                 data-testid="toggle-compare"
               />
-              Sammenlign-modus (2-4 undersøkelser)
+              {"Sammenlign-modus (2-4 undersøkelser)"}
             </label>
           </div>
         </Card>
@@ -247,16 +248,16 @@ export default function TilfredshetsRapport(): JSX.Element {
         )}
 
         {!surveyId ? (
-          <Card title="Ingen undersøkelse valgt"><div className="text-[12px] text-slate-500">Velg en undersøkelse fra listen over.</div></Card>
+          <Card title={"Ingen undersøkelse valgt"}><div className="text-[12px] text-slate-500">{"Velg en undersøkelse fra listen over."}</div></Card>
         ) : reportQ.isLoading ? (
-          <Card title="Henter rapport …"><div className="text-[12px] text-slate-500">Et øyeblikk.</div></Card>
+          <Card title={"Henter rapport …"}><div className="text-[12px] text-slate-500">{"Et øyeblikk."}</div></Card>
         ) : !reportQ.data ? (
-          <Card title="Klarte ikke å laste rapport"><div className="text-[12px] text-rose-700">{String((reportQ.error as Error)?.message ?? "ukjent feil")}</div></Card>
+          <Card title={"Klarte ikke å laste rapport"}><div className="text-[12px] text-rose-700">{String((reportQ.error as Error)?.message ?? "ukjent feil")}</div></Card>
         ) : (
           <>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="grid-kpi">
-              <KpiCard label="Invitasjoner sendt" value={reportQ.data.totals.invitationsSent.toString()} accent={ACCENT} testId="kpi-sent" />
-              <KpiCard label="Åpne-rate" value={pct(reportQ.data.totals.openRate)} accent={ACCENT} testId="kpi-openrate" />
+              <KpiCard label={"Invitasjoner sendt"} value={reportQ.data.totals.invitationsSent.toString()} accent={ACCENT} testId="kpi-sent" />
+              <KpiCard label={"Åpne-rate"} value={pct(reportQ.data.totals.openRate)} accent={ACCENT} testId="kpi-openrate" />
               <KpiCard label="Svar-rate" value={pct(reportQ.data.totals.completionRate)} accent={ACCENT} testId="kpi-completion" />
               <KpiCard label="NPS" value={reportQ.data.totals.npsScore === null ? "—" : reportQ.data.totals.npsScore.toFixed(1)} accent={ACCENT} testId="kpi-nps" />
             </div>
@@ -279,7 +280,7 @@ export default function TilfredshetsRapport(): JSX.Element {
               </div>
             </Card>
 
-            <Card title="A/B-emnefelt-test" subtitle="Åpne-rate per subjectVariantKey (baseline = mest brukte variant)">
+            <Card title="A/B-emnefelt-test" subtitle={"Åpne-rate per subjectVariantKey (baseline = mest brukte variant)"}>
               {reportQ.data.subjectVariants.length === 0 ? (
                 <div className="text-[12px] text-slate-500">Ingen invitasjoner i perioden.</div>
               ) : (
@@ -289,8 +290,8 @@ export default function TilfredshetsRapport(): JSX.Element {
                       <th className="text-left py-1">Variant</th>
                       <th className="text-left py-1">Emnefelt</th>
                       <th className="text-right py-1">Invitasjoner</th>
-                      <th className="text-right py-1">Åpninger</th>
-                      <th className="text-right py-1">Åpne-rate</th>
+                      <th className="text-right py-1">{"Åpninger"}</th>
+                      <th className="text-right py-1">{"Åpne-rate"}</th>
                       <th className="text-right py-1">z</th>
                       <th className="text-right py-1">p</th>
                       <th className="text-right py-1">Signifikant?</th>
@@ -337,7 +338,7 @@ export default function TilfredshetsRapport(): JSX.Element {
             <SubjectVariantsEditor surveyId={surveyId!} />
 
 
-            <Card title="Per-spørsmål-fordeling" subtitle="Stjerner og valg-fordeling per spørsmål, med snitt der relevant">
+            <Card title={"Per-spørsmål-fordeling"} subtitle={"Stjerner og valg-fordeling per spørsmål, med snitt der relevant"}>
               {reportQ.data.questionDistribution.length === 0 ? (
                 <div className="text-[12px] text-slate-500">Ingen svar i perioden.</div>
               ) : (
@@ -367,9 +368,9 @@ export default function TilfredshetsRapport(): JSX.Element {
               )}
             </Card>
 
-            <Card title="Belønninger per type" subtitle="Antall og total verdi per offer-type, samt sum utbetalt">
+            <Card title={"Belønninger per type"} subtitle="Antall og total verdi per offer-type, samt sum utbetalt">
               {Object.keys(reportQ.data.totals.rewardsByType).length === 0 ? (
-                <div className="text-[12px] text-slate-500">Ingen belønninger utstedt.</div>
+                <div className="text-[12px] text-slate-500">{"Ingen belønninger utstedt."}</div>
               ) : (
                 <div className="space-y-2" data-testid="rewards-by-type">
                   <table className="w-full text-[12px]">
@@ -479,7 +480,7 @@ export default function TilfredshetsRapport(): JSX.Element {
               )}
             </Card>
 
-            <Card title="Drill-down: siste svar" subtitle="Klikk filter for å begrense til én bucket">
+            <Card title="Drill-down: siste svar" subtitle={"Klikk filter for å begrense til én bucket"}>
               <div className="flex gap-1 mb-2 text-[11px]" data-testid="filter-bar">
                 <button onClick={() => setFilter("")} className={`px-2 py-1 rounded ${filter === "" ? "bg-slate-800 text-white" : "border"}`} data-testid="filter-all">alle</button>
                 {Object.entries(BUCKET_LABEL).map(([k, label]) => (
@@ -625,7 +626,7 @@ function SubjectVariantsEditor({ surveyId }: { surveyId: string }): JSX.Element 
   return (
     <Card
       title="A/B-emnefelt: varianter"
-      subtitle="Opprett, rediger og deaktiver varianter. Vekt styrer hvor ofte hver variant sendes (f.eks. 50/50 eller 70/30)."
+      subtitle={"Opprett, rediger og deaktiver varianter. Vekt styrer hvor ofte hver variant sendes (f.eks. 50/50 eller 70/30)."}
       action={
         <button
           onClick={add}
@@ -649,7 +650,7 @@ function SubjectVariantsEditor({ surveyId }: { surveyId: string }): JSX.Element 
             <thead className="text-slate-500">
               <tr>
                 <th className="text-left py-1">Aktiv</th>
-                <th className="text-left py-1">Nøkkel</th>
+                <th className="text-left py-1">{"Nøkkel"}</th>
                 <th className="text-left py-1">Emnefelt</th>
                 <th className="text-right py-1">Vekt</th>
                 <th className="text-right py-1">Andel</th>
@@ -710,7 +711,7 @@ function SubjectVariantsEditor({ surveyId }: { surveyId: string }): JSX.Element 
                         className="text-[11px] text-rose-600 hover:underline"
                         data-testid={`btn-variant-remove-${idx}`}
                       >
-                        Slett
+                        {"Slett"}
                       </button>
                     </td>
                   </tr>
@@ -825,7 +826,7 @@ function VariantAuditTimeline({ surveyId }: { surveyId: string }): JSX.Element {
   return (
     <Card
       title="Variant-historikk"
-      subtitle="Siste endringer av A/B-emnefelt-konfigurasjonen — hvem, når og før/etter-snapshot."
+      subtitle={"Siste endringer av A/B-emnefelt-konfigurasjonen — hvem, når og før/etter-snapshot."}
       action={
         <button
           onClick={() => setOpen((v) => !v)}
@@ -840,7 +841,7 @@ function VariantAuditTimeline({ surveyId }: { surveyId: string }): JSX.Element {
         <div className="text-[12px] text-slate-500">Henter …</div>
       ) : events.length === 0 ? (
         <div className="text-[12px] text-slate-500" data-testid="text-audit-empty">
-          Ingen endringer registrert ennå.
+          {"Ingen endringer registrert ennå."}
         </div>
       ) : (
         <ol className="space-y-3" data-testid="list-variant-audit">
@@ -1023,12 +1024,12 @@ function SammenlignPanel({
 
   return (
     <Card
-      title="Sammenligning av undersøkelser"
-      subtitle={`Velg 2-4 undersøkelser. Den første er baseline. Signifikans er to-proporsjons-z-test (p<0.05) for åpne-rate, svar-rate og sentiment-andeler.`}
+      title={"Sammenligning av undersøkelser"}
+      subtitle={"Velg 2-4 undersøkelser. Den første er baseline. Signifikans er to-proporsjons-z-test (p<0.05) for åpne-rate, svar-rate og sentiment-andeler."}
     >
       <div className="space-y-3" data-testid="compare-panel">
         <div>
-          <div className="text-[11px] uppercase text-slate-400 mb-1">Velg undersøkelser ({selectedIds.length}/4)</div>
+          <div className="text-[11px] uppercase text-slate-400 mb-1">{t("tilfredshetsRapport:velgUndersoekelser", { count: selectedIds.length })}</div>
           <div className="flex flex-wrap gap-1.5" data-testid="compare-survey-checkboxes">
             {surveys.map((s) => {
               const isSel = selectedIds.includes(s.id);
@@ -1057,7 +1058,7 @@ function SammenlignPanel({
           </div>
           {selectedIds.length >= 2 && (
             <div className="text-[11px] text-slate-500 mt-1.5">
-              Klikk en valgt undersøkelse for å fjerne den. Bytt baseline:{" "}
+              {"Klikk en valgt undersøkelse for å fjerne den. Bytt baseline:"}{" "}
               {selectedIds.map((id) => (
                 <button
                   key={id}
@@ -1074,7 +1075,7 @@ function SammenlignPanel({
         </div>
 
         {!enabled ? (
-          <div className="text-[12px] text-slate-500" data-testid="compare-empty">Velg minst 2 undersøkelser for å se sammenligningen.</div>
+          <div className="text-[12px] text-slate-500" data-testid="compare-empty">{"Velg minst 2 undersøkelser for å se sammenligningen."}</div>
         ) : compareQ.isLoading ? (
           <div className="text-[12px] text-slate-500">Henter sammenligning …</div>
         ) : !compareQ.data ? (
@@ -1095,8 +1096,8 @@ function SammenlignPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  <CompareRowRender label="Invitasjoner sendt" rows={compareQ.data.rows} pick={(r) => r.invitationsSent} kind="num" rowKey="invSent" />
-                  <CompareRowRender label="Åpne-rate" rows={compareQ.data.rows} pick={(r) => r.openRate} kind="pct" rowKey="openRate" />
+                  <CompareRowRender label={"Invitasjoner sendt"} rows={compareQ.data.rows} pick={(r) => r.invitationsSent} kind="num" rowKey="invSent" />
+                  <CompareRowRender label={"Åpne-rate"} rows={compareQ.data.rows} pick={(r) => r.openRate} kind="pct" rowKey="openRate" />
                   <CompareRowRender label="Svar-rate" rows={compareQ.data.rows} pick={(r) => r.completionRate} kind="pct" rowKey="completionRate" />
                   <CompareRowRender label="NPS" rows={compareQ.data.rows} pick={(r) => r.npsScore} kind="raw" rowKey="nps" />
                   <CompareRowRender label="Andel positive (sentiment)" rows={compareQ.data.rows} pick={(r) => r.positiveShare} kind="pct" rowKey="positive" />
@@ -1117,7 +1118,7 @@ function SammenlignPanel({
               <a href={exportUrl("xlsx")} className="px-2 py-1 border rounded hover:bg-slate-50" data-testid="btn-compare-export-xlsx">Excel</a>
               <span className="text-[11px] text-slate-400 ml-auto">
                 Forklaring: <span className="px-1.5 rounded bg-emerald-50 text-emerald-800 mx-1">▲ bedre</span>
-                <span className="px-1.5 rounded bg-rose-50 text-rose-800 mx-1">▼ dårligere</span> = signifikant (p&lt;0.05) vs. baseline
+                <span className="px-1.5 rounded bg-rose-50 text-rose-800 mx-1">{"▼ dårligere"}</span> = signifikant (p&lt;0.05) vs. baseline
               </span>
             </div>
           </>

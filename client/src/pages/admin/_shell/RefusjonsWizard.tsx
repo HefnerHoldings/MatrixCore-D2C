@@ -569,7 +569,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                   type="button"
                                   onClick={avbrytRediger}
                                   className="text-[12px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
-                                  data-testid={`btn-avbryt-rediger-kommentar-${i}`}
+                                  data-testid={ t("refusjonsWizard:btnAvbrytRedigerKommentarI", { i: i })}
                                 >
                                   {t("refunds.wizard.cancel")}
                                 </button>
@@ -578,7 +578,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                   onClick={() => lagreRediger(h.id)}
                                   disabled={redigerUtkast.trim().length === 0}
                                   className="text-[12px] bg-slate-900 text-white rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
-                                  data-testid={`btn-lagre-rediger-kommentar-${i}`}
+                                  data-testid={ t("refusjonsWizard:btnLagreRedigerKommentarI", { i: i })}
                                 >
                                   {t("refunds.wizard.saveEdit")}
                                 </button>
@@ -611,7 +611,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                       type="button"
                                       onClick={() => setBekreftSlett(h.id)}
                                       className="text-[11px] text-rose-600 hover:text-rose-800 hover:underline"
-                                      data-testid={`btn-slett-kommentar-${i}`}
+                                      data-testid={ t("refusjonsWizard:btnSlettKommentarI", { i: i })}
                                     >
                                       {t("refunds.wizard.delete")}
                                     </button>
@@ -622,14 +622,14 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                 )}
                               </div>
                               {erBekreft && (
-                                <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={`bekreft-slett-kommentar-${i}`}>
+                                <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={ t("refusjonsWizard:bekreftSlettKommentarI", { i: i })}>
                                   <span>{t("refunds.wizard.confirmDeletePrompt")}</span>
                                   <div className="flex items-center gap-2">
                                     <button
                                       type="button"
                                       onClick={() => setBekreftSlett(null)}
                                       className="text-[12px] border border-rose-200 rounded px-2 py-1 hover:bg-rose-100"
-                                      data-testid={`btn-avbryt-slett-kommentar-${i}`}
+                                      data-testid={ t("refusjonsWizard:btnAvbrytSlettKommentarI", { i: i })}
                                     >
                                       {t("refunds.wizard.cancel")}
                                     </button>
@@ -637,7 +637,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                       type="button"
                                       onClick={() => slettKommentar(h.id)}
                                       className="text-[12px] bg-rose-600 text-white rounded px-2 py-1 hover:bg-rose-700"
-                                      data-testid={`btn-bekreft-slett-kommentar-${i}`}
+                                      data-testid={ t("refusjonsWizard:btnBekreftSlettKommentarI", { i: i })}
                                     >
                                       {t("refunds.wizard.confirmDelete")}
                                     </button>

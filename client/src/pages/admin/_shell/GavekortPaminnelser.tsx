@@ -12,6 +12,7 @@ import {
   useResetGiftCardReminderSettings,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rabatt");
 
@@ -119,8 +120,8 @@ export default function GavekortPaminnelser() {
       brand="Nettbutikk"
       productName="Nettbutikk"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Påminnelser"]}
-      pageTitle="Gavekort-påminnelser"
-      pageSubtitle="Eier-styrt tekst og terskler for utløps-varsler per front"
+      pageTitle={"Gavekort-påminnelser"}
+      pageSubtitle={"Eier-styrt tekst og terskler for utløps-varsler per front"}
       nav={nav}
       accent={accent}
       activeHub="nettbutikk"
@@ -156,7 +157,7 @@ export default function GavekortPaminnelser() {
 
         <Card
           title="Terskler"
-          subtitle="Antall dager før utløp som skal trigge en påminnelse. Skriv som kommaseparert liste, f.eks. «30, 7, 1»."
+          subtitle={"Antall dager før utløp som skal trigge en påminnelse. Skriv som kommaseparert liste, f.eks. «30, 7, 1»."}
         >
           <input
             type="text"
@@ -169,13 +170,13 @@ export default function GavekortPaminnelser() {
           <div className="mt-2 text-[11px] text-slate-500" data-testid="text-thresholds-parsed">
             {thresholds.length === 0
               ? "Ingen gyldige terskler — påminnelser vil ikke sendes for denne fronten."
-              : `Aktive: ${thresholds.sort((a, b) => b - a).join(", ")} dager før utløp`}
+              : t("gavekortPaminnelser:aktiveThresholdssortabbajoDagerFoerUtloep", { thresholdssortabbajo: thresholds.sort((a, b) => b - a).join(", ") })}
           </div>
         </Card>
 
         <Card
           title="Variabler du kan bruke"
-          subtitle="Plassholdere i emnefelt og brødtekst byttes ut ved utsending."
+          subtitle={"Plassholdere i emnefelt og brødtekst byttes ut ved utsending."}
         >
           <div className="flex flex-wrap gap-2 text-[11px]">
             {variables.map((v) => (
@@ -204,8 +205,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title="Brødtekst — HTML"
-          subtitle="Vises i e-poster med HTML-støtte. Bruk variabler i klammeparenteser."
+          title={"Brødtekst — HTML"}
+          subtitle={"Vises i e-poster med HTML-støtte. Bruk variabler i klammeparenteser."}
         >
           <textarea
             value={bodyHtml}
@@ -217,8 +218,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title="Brødtekst — ren tekst"
-          subtitle="Brukes som fallback i klienter uten HTML-støtte."
+          title={"Brødtekst — ren tekst"}
+          subtitle={"Brukes som fallback i klienter uten HTML-støtte."}
         >
           <textarea
             value={bodyText}
@@ -230,8 +231,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title="Forhåndsvisning"
-          subtitle="Live-rendering av template med eksempel-data. Endre dagerIgjen for å se ulike scenarier."
+          title={"Forhåndsvisning"}
+          subtitle={"Live-rendering av template med eksempel-data. Endre dagerIgjen for å se ulike scenarier."}
         >
           <label className="text-[11px] text-slate-600 flex items-center gap-2 mb-3">
             dagerIgjen:
@@ -253,7 +254,7 @@ export default function GavekortPaminnelser() {
                 event-handlere kjører i admin-konteksten. Variabel-verdier
                 escapes via renderPreviewHtml før de settes inn. */}
             <iframe
-              title="forhåndsvisning av e-post"
+              title={"forhåndsvisning av e-post"}
               sandbox=""
               srcDoc={`<!doctype html><meta charset="utf-8"><base target="_blank"><body style="margin:0;padding:12px;font:13px system-ui,sans-serif;background:#fff;color:#0f172a">${renderPreviewHtml(bodyHtml, previewVars)}</body>`}
               className="w-full h-72 bg-white"

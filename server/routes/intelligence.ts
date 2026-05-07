@@ -2760,7 +2760,8 @@ Siste ordrer: ${JSON.stringify(orderSummary)}`;
         return res.status(500).json({ error: "Resend ikke koblet til" });
       }
 
-      const client = new Resend(connData.settings.api_key);
+      const { makeResend } = await import("../lib/outbound-guard");
+      const client = makeResend(connData.settings.api_key);
       const fromEmail = connData.settings.from_email || "Royal Tan <noreply@betakaroten.plus>";
 
       const { data, error: sendError } = await client.emails.send({

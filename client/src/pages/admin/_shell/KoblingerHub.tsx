@@ -55,7 +55,7 @@ type KoblingerSlug =
 type KoblingerPane = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
 
 const SLUG_PANE: Record<KoblingerSlug, KoblingerPane> = {
-  oversikt: "oversikt",
+  oversikt: t("koblingerHub:oversikt"),
   butikker: "kilder",
   landings: "kilder",
   kanaler: "kilder",
@@ -79,7 +79,7 @@ const SLUG_ORDER: readonly KoblingerSlug[] = [
 ];
 
 const SLUG_LABEL: Record<KoblingerSlug, string> = {
-  oversikt: "Oversikt",
+  oversikt: t("koblingerHub:oversikt2"),
   butikker: "Butikker",
   landings: "Landingssider",
   kanaler: "Kanaler",
@@ -246,7 +246,7 @@ function slugFromPath(path: string): KoblingerSlug {
   const match = path.match(/^\/admin\/koblinger\/([^/?#]+)/);
   if (!match) return "oversikt";
   const slug = match[1];
-  return isKoblingerSlug(slug) ? slug : "oversikt";
+  return isKoblingerSlug(slug) ? slug : t("koblingerHub:oversikt");
 }
 
 function slugUrl(slug: KoblingerSlug): string {
@@ -524,7 +524,7 @@ function buildCombinedSources(
     const errs = c.consecutiveErrors ?? 0;
     const status: CombinedSource["status"] = errs >= 3 ? "crit" : errs > 0 ? "warn" : "ok";
     const statusLabel =
-      errs >= 3 ? `! ${errs} feil på rad` : errs > 0 ? "▲ tregt" : "● live";
+      errs >= 3 ? t("koblingerHub:feilPaaRad", { count: errs }) : errs > 0 ? "▲ tregt" : "● live";
     out.push({
       id: `conn-${c.id}`,
       name: `${c.platform}-kobling`,
@@ -641,7 +641,7 @@ function OversiktPane() {
       aiItems.push({
         tone: "kritisk",
         label: "OPPMERKSOM",
-        text: `${nede} kilde${nede === 1 ? "" : "r"} er nede eller har 3+ feil på rad.`,
+        text: t("koblingerHub:nedeKildeNede1REr", { nede: nede, nede1__r: nede === 1 ? "" : "r" }),
         sub: "Sjekk feilrapport for detaljer.",
       });
     }
@@ -657,7 +657,7 @@ function OversiktPane() {
       aiItems.push({
         tone: "advarsel",
         label: "SYNC-FEIL",
-        text: `${statsQ.data.syncErrors24h} sync-feil siste 24 timer.`,
+        text: t("koblingerHub:statsQdatasyncErrorsSyncFeilSiste24", { statsQdatasyncErrors: statsQ.data.syncErrors24h }),
         sub: "Se sync-loggen for å spille av eller markere som løst.",
       });
     }
@@ -677,7 +677,7 @@ function OversiktPane() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard
           accent={accent}
-          label="AKTIVE KOBLINGER"
+          label={"AKTIVE KOBLINGER"}
           value={isLoading ? "…" : String(counts.aktive)}
           sub={`av ${counts.totalt} registrerte`}
           icon="⊕"
@@ -691,7 +691,7 @@ function OversiktPane() {
         />
         <KpiCard
           accent={accent}
-          label="SYNC-FEIL 24T"
+          label={"SYNC-FEIL 24T"}
           value={statsQ.isLoading ? "…" : statsQ.data ? String(statsQ.data.syncErrors24h) : "—"}
           sub={statsQ.data?.lastSync?.startedAt ? `sist sync ${formatRelative(statsQ.data.lastSync.startedAt)}` : "ingen sync registrert"}
           deltaTone={statsQ.data && statsQ.data.syncErrors24h > 0 ? "down" : "up"}
@@ -716,7 +716,7 @@ function OversiktPane() {
               ? "Laster …"
               : sources.length === 0
                 ? "Ingen kilder registrert ennå"
-                : `${sources.length} kilder — sortert alfabetisk`
+                : t("koblingerHub:sourceslengthKilderSortertAlfabetisk", { sourceslength: sources.length })
           }
           className="col-span-2"
           action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-se-logg">SE LOGG →</button>}
@@ -735,7 +735,7 @@ function OversiktPane() {
           {!isLoading && !error && sources.length === 0 && (
             <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-koblinger">
               <div className="text-[13px] font-semibold text-slate-700">Ingen koblinger registrert</div>
-              <div className="text-[12px] text-slate-500 mt-1">Når du legger til butikker, landingssider eller markedsførings-kontoer dukker de opp her.</div>
+              <div className="text-[12px] text-slate-500 mt-1">{"Når du legger til butikker, landingssider eller markedsførings-kontoer dukker de opp her."}</div>
               <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
             </div>
           )}
@@ -835,14 +835,14 @@ function OversiktPane() {
               >
                 <div className="text-[10px] tracking-[0.2em] uppercase font-mono opacity-90">VEI B</div>
                 <div className="text-base font-semibold mt-0.5">+ Bygg ny landingsside</div>
-                <div className="text-[11px] opacity-90 mt-0.5">Velg mal · AI fyller innhold · publiser</div>
+                <div className="text-[11px] opacity-90 mt-0.5">{"Velg mal · AI fyller innhold · publiser"}</div>
               </button>
             </div>
           </Card>
         </div>
       </div>
 
-      <Card title="Støttede plattformer" subtitle="Klar-til-bruk integrasjoner — flere på vei">
+      <Card title={"Støttede plattformer"} subtitle={"Klar-til-bruk integrasjoner — flere på vei"}>
         <div className="grid grid-cols-8 gap-3">
           {platformLogos.map((p) => (
             <div key={p.name} className="flex flex-col items-center text-center p-3 rounded-md border border-slate-200 hover:border-slate-300 hover:shadow-sm transition cursor-pointer">
@@ -911,8 +911,8 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="BUTIKKER" value={isLoading ? "…" : String(counts.butikker)} sub="fra /api/admin/sites" icon="$" />
         <KpiCard accent={accent} label="LANDINGSSIDER" value={isLoading ? "…" : String(counts.landings)} sub="fra /api/campaign-pages" icon="▦" />
-        <KpiCard accent={accent} label="KANALER" value={isLoading ? "…" : String(counts.kanaler)} sub="markedsførings-koblinger" icon="≡" />
-        <KpiCard accent={accent} label="CSV-IMPORT" value="—" sub="ingen importør registrert" icon="→" />
+        <KpiCard accent={accent} label="KANALER" value={isLoading ? "…" : String(counts.kanaler)} sub={"markedsførings-koblinger"} icon="≡" />
+        <KpiCard accent={accent} label="CSV-IMPORT" value="—" sub={"ingen importør registrert"} icon="→" />
       </div>
 
       <div className="rounded-md border border-amber-200 bg-amber-50 p-3" data-testid="banner-csv-import">
@@ -921,7 +921,7 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
           <div className="flex-1">
             <div className="text-[12px] font-semibold text-amber-900">CSV-import er ikke aktivert</div>
             <div className="text-[11px] text-amber-800 mt-0.5">
-              Det finnes ingen CSV-importør i nåværende build. Når en planlegger eller manuell import legges til vil status og logg vises her.
+              {"Det finnes ingen CSV-importør i nåværende build. Når en planlegger eller manuell import legges til vil status og logg vises her."}
             </div>
             <div className="text-[10px] font-mono tracking-wider text-amber-700 mt-1">IKKE AKTIVERT</div>
           </div>
@@ -947,7 +947,7 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
               ? "CSV-importør er ikke aktivert i denne builden"
               : sources.length === 0
                 ? "Ingen kilder registrert"
-                : `${sources.length} kilder — én katalog, én ordre-kø`
+                : t("koblingerHub:sourceslengthKilderNKatalogN", { sourceslength: sources.length })
         }
       >
         {isLoading && (
@@ -963,8 +963,8 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
         )}
         {!isLoading && !error && sources.length === 0 && (
           <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-kilder">
-            <div className="text-[13px] font-semibold text-slate-700">Ingen kilder registrert ennå</div>
-            <div className="text-[12px] text-slate-500 mt-1">Legg til en butikk, landingsside eller markedsførings-konto.</div>
+            <div className="text-[13px] font-semibold text-slate-700">{"Ingen kilder registrert ennå"}</div>
+            <div className="text-[12px] text-slate-500 mt-1">{"Legg til en butikk, landingsside eller markedsførings-konto."}</div>
             <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
           </div>
         )}

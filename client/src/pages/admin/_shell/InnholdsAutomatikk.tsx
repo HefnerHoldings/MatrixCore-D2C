@@ -7,6 +7,7 @@ import {
   type ContentPipelineRow, type AutomationRunRow,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -88,7 +89,7 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
           </label>
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{"Avbryt"}</button>
             <button
               disabled={!name.trim() || !trigger.trim() || saving}
               onClick={async () => {
@@ -149,7 +150,7 @@ export default function InnholdsAutomatikk() {
       activeHub="innhold" brand="Royal Tan" productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Innholds-automatikk"]}
       pageTitle="Innholds-automatikk"
-      pageSubtitle="AI-pipelines fra trigger til publisert — kalender, kø og kvalitetsporten"
+      pageSubtitle={"AI-pipelines fra trigger til publisert — kalender, kø og kvalitetsporten"}
       nav={innholdNav("auto")} accent={accent}
       headerActions={
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-pipeline">+ Ny pipeline</button>
@@ -159,16 +160,16 @@ export default function InnholdsAutomatikk() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-auto-heading">Innholds-automatikk</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-auto-sub">
           {sugQ.isSuccess
-            ? `${queue.length} AI-forslag i køen · ${total} pipelines totalt.`
+            ? t("innholdsAutomatikk:queueLengthAiForslagI", { total: total })
             : "Henter automatikk-data…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AI-FORSLAG I KØ"    value={sugQ.isSuccess ? String(queue.length) : "—"} sub="basert på siste analyse" icon="↻" />
-        <KpiCard accent={accent} label="PLANLAGTE KJØRINGER" value={sugQ.isSuccess ? String(sugData?.scheduleRunIds.length ?? 0) : "—"} sub="påvirket av forslagene" icon="◎" />
+        <KpiCard accent={accent} label={"AI-FORSLAG I KØ"}    value={sugQ.isSuccess ? String(queue.length) : "—"} sub={"basert på siste analyse"} icon="↻" />
+        <KpiCard accent={accent} label={"PLANLAGTE KJØRINGER"} value={sugQ.isSuccess ? String(sugData?.scheduleRunIds.length ?? 0) : "—"} sub={"påvirket av forslagene"} icon="◎" />
         <KpiCard accent={accent} label="AKTIVE PIPELINES"   value={pipelinesQ.isSuccess ? String(activeCount) : "—"} sub={`av totalt ${total}`} icon="✓" />
-        <KpiCard accent={accent} label="GODKJENNINGS-KØ"    value={pipelinesQ.isSuccess ? String(pipelines.reduce((s, p) => s + p.runCount7d, 0)) : "—"} sub="kjøringer 7d" icon="!" />
+        <KpiCard accent={accent} label={"GODKJENNINGS-KØ"}    value={pipelinesQ.isSuccess ? String(pipelines.reduce((s, p) => s + p.runCount7d, 0)) : "—"} sub={"kjøringer 7d"} icon="!" />
       </div>
 
       {sugQ.isSuccess && queue.length > 0 && (
@@ -185,7 +186,7 @@ export default function InnholdsAutomatikk() {
       <Card title="Aktive pipelines" subtitle={pipelinesQ.isSuccess ? `${total} totalt` : "—"}
         action={
           <div className="flex items-center gap-2">
-            <input type="text" placeholder="Søk pipeline…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            <input type="text" placeholder={"Søk pipeline…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-violet-500" data-testid="input-search-pipelines" />
           </div>
         }
@@ -194,9 +195,9 @@ export default function InnholdsAutomatikk() {
         {pipelinesQ.isError && <StateNote testId="state-pipe-error" tone="warn">Feil: {(pipelinesQ.error as Error).message}</StateNote>}
         {pipelinesQ.isSuccess && pipelines.length === 0 && (
           <div className="py-10 text-center" data-testid="empty-pipelines">
-            <div className="text-sm text-slate-700 font-medium">Ingen pipelines ennå.</div>
-            <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett din første automatikk-pipeline for å starte AI-genereringen.</div>
-            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-pipeline">Opprett din første pipeline</button>
+            <div className="text-sm text-slate-700 font-medium">{"Ingen pipelines ennå."}</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">{"Opprett din første automatikk-pipeline for å starte AI-genereringen."}</div>
+            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-pipeline">{"Opprett din første pipeline"}</button>
           </div>
         )}
         {pipelines.length > 0 && (
@@ -205,7 +206,7 @@ export default function InnholdsAutomatikk() {
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
                   <th className="text-left py-2">Pipeline</th><th className="text-left">Trigger</th><th className="text-left">Modell</th>
-                  <th className="text-center">Auto-pub.</th><th className="text-right">Kjørt 7d</th><th className="text-right">Godkjent</th>
+                  <th className="text-center">Auto-pub.</th><th className="text-right">{"Kjørt 7d"}</th><th className="text-right">Godkjent</th>
                   <th className="text-left pl-2">Status</th><th className="text-right pr-2">Handling</th>
                 </tr>
               </thead>
@@ -239,8 +240,8 @@ export default function InnholdsAutomatikk() {
                       })()}
                     </td>
                     <td className="text-right pr-2 space-x-2">
-                      <button onClick={() => { setEditing(p); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-pipeline-${i}`}>Rediger</button>
-                      <button onClick={() => onDelete(p)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-pipeline-${i}`}>Slett</button>
+                      <button onClick={() => { setEditing(p); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-pipeline-${i}`}>{"Rediger"}</button>
+                      <button onClick={() => onDelete(p)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-pipeline-${i}`}>{"Slett"}</button>
                     </td>
                   </tr>
                 ))}
@@ -257,11 +258,11 @@ export default function InnholdsAutomatikk() {
         )}
       </Card>
 
-      <Card title="AI-forslag i køen" subtitle={sugQ.isSuccess ? `${queue.length} forslag fra siste analyse` : "Henter…"}
-        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-queue">Se hele køen →</button>}>
+      <Card title={"AI-forslag i køen"} subtitle={sugQ.isSuccess ? t("innholdsAutomatikk:queueLengthForslagFraSisteAnalyse", { count: queue.length }) : "Henter…"}
+        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-queue">{"Se hele køen →"}</button>}>
         {sugQ.isLoading && <StateNote testId="state-queue-loading">Henter AI-forslag…</StateNote>}
         {sugQ.isError && <StateNote testId="state-queue-error">Kunne ikke hente forslag: {String((sugQ.error as Error).message)}</StateNote>}
-        {sugQ.isSuccess && queue.length === 0 && <StateNote testId="state-queue-empty">Ingen AI-forslag for øyeblikket — alt er på skinner.</StateNote>}
+        {sugQ.isSuccess && queue.length === 0 && <StateNote testId="state-queue-empty">{"Ingen AI-forslag for øyeblikket — alt er på skinner."}</StateNote>}
         {sugQ.isSuccess && queue.length > 0 && (
           <ul className="divide-y divide-slate-100">
             {queue.map((k, i) => (

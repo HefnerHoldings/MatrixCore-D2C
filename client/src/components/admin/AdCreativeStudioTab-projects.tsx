@@ -165,7 +165,7 @@ export function ProjectOverview() {
             <p className="text-xl font-bold text-stone-800">{pd.assets.length}</p>
           </div>
           <div className="border border-stone-200 bg-white p-4">
-            <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wide mb-1">Koblede kampanjer</p>
+            <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wide mb-1">{"Koblede kampanjer"}</p>
             <p className="text-xl font-bold text-stone-800">{pd.linkedCampaigns.length}</p>
           </div>
           <div className="border border-stone-200 bg-white p-4">
@@ -176,7 +176,7 @@ export function ProjectOverview() {
 
         {pd.linkedCampaigns.length > 0 && (
           <div className="border border-stone-200 bg-white p-4 mb-4">
-            <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Koblede kampanjer</h4>
+            <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{"Koblede kampanjer"}</h4>
             <div className="space-y-2">
               {pd.linkedCampaigns.map((c: any) => (
                 <div key={c.id} className="flex items-center gap-3 p-2 bg-stone-50 border border-stone-100" data-testid={`linked-campaign-${c.id}`}>
@@ -191,17 +191,17 @@ export function ProjectOverview() {
         )}
 
         <div className="border border-stone-200 bg-white p-4 mb-4">
-          <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Lagre til kampanje</h4>
+          <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{"Lagre til kampanje"}</h4>
           <div className="flex items-end gap-3">
             <div className="flex-1">
-              <label className="block text-[11px] text-stone-500 mb-1">Velg kampanje</label>
+              <label className="block text-[11px] text-stone-500 mb-1">{"Velg kampanje"}</label>
               <select
                 value={selectedCampaignId}
                 onChange={(e) => setSelectedCampaignId(e.target.value)}
                 className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
                 data-testid="select-campaign-project"
               >
-                <option value="">Velg kampanje…</option>
+                <option value="">{"Velg kampanje…"}</option>
                 {campaigns.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}

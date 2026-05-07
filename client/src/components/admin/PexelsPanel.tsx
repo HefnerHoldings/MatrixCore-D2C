@@ -3,6 +3,7 @@ import { Search, Download, Camera, Film, Loader2, ImageOff, User } from "lucide-
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+import { useTranslation } from "react-i18next";
 interface PexelsPhoto {
   id: number;
   width: number;
@@ -76,7 +77,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
     const res = await fetch(`/api/admin/pexels/photos?${params}`, { credentials: "include" });
     if (!res.ok) {
       const data = await res.json().catch(() => ({ error: "Ukjent feil" }));
-      throw new Error(data.error || `Feil ${res.status}`);
+      throw new Error(data.error ||  t("pexelsPanel:feilResstatus", { resstatus: res.status }));
     }
     const data = await res.json();
     setPhotos(prev => append ? [...prev, ...data.photos] : data.photos);
@@ -94,7 +95,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
     const res = await fetch(`/api/admin/pexels/videos?${params}`, { credentials: "include" });
     if (!res.ok) {
       const data = await res.json().catch(() => ({ error: "Ukjent feil" }));
-      throw new Error(data.error || `Feil ${res.status}`);
+      throw new Error(data.error ||  t("pexelsPanel:feilResstatus", { resstatus: res.status }));
     }
     const data = await res.json();
     setVideos(prev => append ? [...prev, ...data.videos] : data.videos);
@@ -258,7 +259,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
             data-testid="select-pexels-orientation"
           >
             <option value="landscape">Liggende</option>
-            <option value="portrait">Stående</option>
+            <option value="portrait">{"Stående"}</option>
             <option value="square">Kvadratisk</option>
           </select>
         )}
@@ -284,7 +285,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           {isSearching ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 size={24} className="animate-spin text-stone-400" />
-              <span className="ml-2 text-sm text-stone-500">Søker etter bilder...</span>
+              <span className="ml-2 text-sm text-stone-500">{"Søker etter bilder..."}</span>
             </div>
           ) : photos.length > 0 ? (
             <>
@@ -347,7 +348,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           ) : (
             <div className="flex flex-col items-center py-12 text-stone-400">
               <Camera size={32} className="mb-2" />
-              <p className="text-sm">Søk etter gratis bilder fra Pexels</p>
+              <p className="text-sm">{"Søk etter gratis bilder fra Pexels"}</p>
             </div>
           )}
         </div>
@@ -358,7 +359,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           {isSearching ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 size={24} className="animate-spin text-stone-400" />
-              <span className="ml-2 text-sm text-stone-500">Søker etter videoer...</span>
+              <span className="ml-2 text-sm text-stone-500">{"Søker etter videoer..."}</span>
             </div>
           ) : videos.length > 0 ? (
             <>
@@ -427,7 +428,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           ) : (
             <div className="flex flex-col items-center py-12 text-stone-400">
               <Film size={32} className="mb-2" />
-              <p className="text-sm">Søk etter gratis videoer fra Pexels</p>
+              <p className="text-sm">{"Søk etter gratis videoer fra Pexels"}</p>
             </div>
           )}
         </div>

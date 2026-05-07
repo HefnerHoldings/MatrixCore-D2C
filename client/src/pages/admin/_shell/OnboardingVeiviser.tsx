@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 type StepState = "done" | "active" | "todo";
 
 type StepDef = {
@@ -248,7 +249,7 @@ export default function OnboardingVeiviser() {
                 {conn === "ok" && (
                   <div className="flex items-center gap-2 text-[12px] text-emerald-700" data-testid="status-tilkobling">
                     <span className="w-5 h-5 rounded-full bg-emerald-100 grid place-items-center text-[10px]">✓</span>
-                    <span>Tilkoblet — fant <span className="font-semibold tabular-nums">1 600</span> produkter, <span className="font-semibold tabular-nums">248</span> ordre</span>
+                    <span>{"Tilkoblet — fant 1 600 produkter, 248 ordre"}</span>
                   </div>
                 )}
                 {conn === "error" && (
@@ -270,7 +271,7 @@ export default function OnboardingVeiviser() {
           {current.id === 2 && (
             <div className="mt-8 space-y-3 text-sm text-slate-700" data-testid="panel-step-2">
               <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
-                <span>Aktive produkter</span>
+                <span>{"Aktive produkter"}</span>
                 <span className="font-mono tabular-nums font-semibold">1 600</span>
               </div>
               <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
@@ -282,7 +283,7 @@ export default function OnboardingVeiviser() {
                 <span className="font-mono tabular-nums font-semibold">5 980</span>
               </div>
               <p className="text-[12px] text-slate-500 pt-1">
-                Trykk "Neste" for å starte importen. Den fortsetter i bakgrunnen.
+                {"Trykk \"Neste\" for å starte importen. Den fortsetter i bakgrunnen."}
               </p>
             </div>
           )}
@@ -320,7 +321,7 @@ export default function OnboardingVeiviser() {
                 data-testid="input-team-epost"
               />
               <p className="text-[12px] text-slate-500">
-                Du kan invitere flere senere fra Innstillinger → Team.
+                {"Du kan invitere flere senere fra Innstillinger → Team."}
               </p>
             </div>
           )}
@@ -334,7 +335,7 @@ export default function OnboardingVeiviser() {
               className="text-[12px] text-slate-500 hover:text-slate-800 hover:underline"
               data-testid="link-hopp-over"
             >
-              Hopp over for nå
+              {"Hopp over for nå"}
             </button>
             <div className="flex items-center gap-2">
               <button
@@ -344,7 +345,7 @@ export default function OnboardingVeiviser() {
                 className="text-sm border border-slate-200 rounded-md px-3.5 py-2 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                 data-testid="btn-tilbake"
               >
-                Tilbake
+                {"Tilbake"}
               </button>
               <button
                 type="button"

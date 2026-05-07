@@ -12,6 +12,7 @@ import { useAdminMe } from "@/hooks/useAdminMe";
 import { AdminEmptyState } from "./_states";
 import { FrontUsageHistoryChart } from "@/components/admin/FrontUsageHistoryChart";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 type Metric = "orders" | "emails" | "sms" | "ai_tokens" | "storage_mb" | "webhook_events" | "workflow_runs" | "api_rate_per_min" | "max_fronts";
@@ -218,7 +219,7 @@ export default function PlattformFakturering() {
       return res.json();
     },
     onSuccess: (data) => {
-      setStatusMsg({ tone: "ok", text: `Faktura-kjøring fullført: ${data.result.generated} generert, ${data.result.skipped} hoppet over, ${data.result.failed} feilet.` });
+      setStatusMsg({ tone: "ok", text: t("plattformFakturering:fakturaKjoeringFullfoertDataResult", { dataresultfailed: data.result.failed }) });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/tenant-billing/invoices"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/tenant-billing/overview"] });
     },
@@ -236,7 +237,7 @@ export default function PlattformFakturering() {
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Kvote-sjekk feilet");
       return res.json();
     },
-    onSuccess: (data) => setStatusMsg({ tone: "ok", text: `Kvote-sjekk: ${data.result.alertsSent} varsler sendt (${data.result.checked} fronter).` }),
+    onSuccess: (data) => setStatusMsg({ tone: "ok", text: t("plattformFakturering:kvoteSjekkDataresultalertssentVarslerSendt", { dataresultalertsSent: data.result.alertsSent, dataresultchecked: data.result.checked })}),
     onError: (err) => setStatusMsg({ tone: "err", text: String(err.message || err) }),
   });
 
@@ -252,7 +253,7 @@ export default function PlattformFakturering() {
       return res.json();
     },
     onSuccess: (data, frontId) => {
-      setStatusMsg({ tone: "ok", text: `Faktura generert for front ${frontId.slice(0, 8)}… (${data.result.generated} fakturaer).` });
+      setStatusMsg({ tone: "ok", text: t("plattformFakturering:fakturaGenerertForFrontFrontidslice08", { frontIdslice08: frontId.slice(0, 8), dataresultgenerated: data.result.generated })});
       queryClient.invalidateQueries({ queryKey: ["/api/admin/tenant-billing/invoices"] });
     },
     onError: (err) => setStatusMsg({ tone: "err", text: String(err.message || err) }),
@@ -280,7 +281,7 @@ export default function PlattformFakturering() {
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Multi-front", "Plattform-fakturering"]}
       pageTitle="Plattform-fakturering"
-      pageSubtitle="Plan-katalog, ressursforbruk per front, månedlige plattform-fakturaer og rate-limit"
+      pageSubtitle={"Plan-katalog, ressursforbruk per front, månedlige plattform-fakturaer og rate-limit"}
       nav={matrixcoreNav("plattform-fakturering")}
       accent={accent}
     >
@@ -288,7 +289,7 @@ export default function PlattformFakturering() {
         <Card>
           <div className="px-4 py-6 text-center" data-testid="text-billing-no-access">
             <div className="text-[12px] text-zinc-300 font-medium mb-1">Kun for super-admin</div>
-            <div className="text-[11px] text-zinc-500">Du må ha super-admin-rolle for å administrere plattform-fakturering.</div>
+            <div className="text-[11px] text-zinc-500">{"Du må ha super-admin-rolle for å administrere plattform-fakturering."}</div>
           </div>
         </Card>
       )}
@@ -313,7 +314,7 @@ export default function PlattformFakturering() {
             <KpiCard label="Aktive abonnementer" value={String(totals.fronts)} sub={`Periode ${overviewQuery.data?.period ?? ""}`} accent={accent} />
             <KpiCard label="Plan-grunnpris (måned)" value={`${fmtNok(totals.totalBaseOre)} kr`} sub="Totalt over alle fronter" accent={accent} />
             <KpiCard label="Estimert overstigning" value={`${fmtNok(totals.totalOverageOre)} kr`} sub="Hittil i perioden" accent={accent} />
-            <KpiCard label="Fronter med kvote-risiko" value={String(totals.atRisk)} sub=">= 80% på minst én metric" accent={accent} />
+            <KpiCard label="Fronter med kvote-risiko" value={String(totals.atRisk)} sub={">= 80% på minst én metric"} accent={accent} />
           </div>
 
           {/* Handling-knapper */}
@@ -372,7 +373,7 @@ export default function PlattformFakturering() {
                       </div>
                       <div className="text-right">
                         <div className="text-[14px] text-zinc-100 font-bold" data-testid={`text-plan-price-${p.code}`}>{fmtNok(p.monthlyPriceOre)} kr</div>
-                        <div className="text-[10px] text-zinc-500">/måned</div>
+                        <div className="text-[10px] text-zinc-500">{"/måned"}</div>
                       </div>
                     </div>
                     {p.description && <p className="text-[11px] text-zinc-400 mb-2">{p.description}</p>}
@@ -414,7 +415,7 @@ export default function PlattformFakturering() {
             </div>
 
             {overviewQuery.isLoading && (
-              <div className="px-4 py-6 text-center text-[11px] text-zinc-500" data-testid="text-overview-loading">Laster oversikt…</div>
+              <div className="px-4 py-6 text-center text-[11px] text-zinc-500" data-testid="text-overview-loading">{"Laster oversikt…"}</div>
             )}
             {overviewQuery.error && (
               <div className="px-4 py-6 text-center text-[11px] text-red-400" data-testid="text-overview-error">
@@ -532,7 +533,7 @@ export default function PlattformFakturering() {
                               className="ml-1 px-2 py-1 rounded text-[10px] bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 hover:bg-cyan-500/25 disabled:opacity-40"
                               data-testid={`btn-save-sub-${f.slug}`}
                             >
-                              Lagre
+                              {"Lagre"}
                             </button>
                             <button
                               type="button"
@@ -541,7 +542,7 @@ export default function PlattformFakturering() {
                               className="ml-1 px-2 py-1 rounded text-[10px] bg-zinc-700 text-zinc-200 hover:bg-zinc-600 disabled:opacity-40"
                               data-testid={`btn-gen-invoice-${f.slug}`}
                             >
-                              Generer nå
+                              {"Generer nå"}
                             </button>
                           </td>
                         </tr>
@@ -572,13 +573,13 @@ export default function PlattformFakturering() {
           <Card>
             <div className="px-4 pt-4 pb-2 flex items-center justify-between">
               <div>
-                <div className="text-[10px] font-mono tracking-[0.2em] text-zinc-500 uppercase">Plattform-fakturaer</div>
+                <div className="text-[10px] font-mono tracking-[0.2em] text-zinc-500 uppercase">{"Plattform-fakturaer"}</div>
                 <div className="text-[13px] text-zinc-200 font-medium mt-0.5">Siste {invoicesQuery.data?.invoices.length ?? 0} fakturaer</div>
               </div>
             </div>
 
             {invoicesQuery.isLoading && (
-              <div className="px-4 py-6 text-center text-[11px] text-zinc-500" data-testid="text-invoices-loading">Laster fakturaer…</div>
+              <div className="px-4 py-6 text-center text-[11px] text-zinc-500" data-testid="text-invoices-loading">{"Laster fakturaer…"}</div>
             )}
             {invoicesQuery.error && (
               <div className="px-4 py-6 text-center text-[11px] text-red-400" data-testid="text-invoices-error">
@@ -597,7 +598,7 @@ export default function PlattformFakturering() {
                       <th className="text-left px-3 py-2">Periode</th>
                       <th className="text-left px-3 py-2">Front</th>
                       <th className="text-left px-3 py-2">Plan</th>
-                      <th className="text-right px-3 py-2">Beløp</th>
+                      <th className="text-right px-3 py-2">{"Beløp"}</th>
                       <th className="text-left px-3 py-2">Status</th>
                       <th className="text-left px-3 py-2">Sendt</th>
                       <th className="text-right px-3 py-2">Detaljer</th>
@@ -661,14 +662,14 @@ export default function PlattformFakturering() {
                           <tr className="border-b border-white/[0.04] bg-black/20" data-testid={`row-invoice-detail-${inv.id}`}>
                             <td colSpan={8} className="px-4 py-4">
                               <div className="text-[10px] font-mono tracking-[0.2em] text-zinc-500 uppercase mb-2">
-                                Plan på utstedingstidspunktet
+                                {"Plan på utstedingstidspunktet"}
                               </div>
                               {!snap && (
                                 <div
                                   className="px-3 py-2 rounded bg-amber-500/10 text-amber-200 border border-amber-500/30 text-[11px]"
                                   data-testid={`text-no-snapshot-${inv.id}`}
                                 >
-                                  Plan-snapshot ikke tilgjengelig for denne fakturaen (utstedt før Task #964).
+                                  {"Plan-snapshot ikke tilgjengelig for denne fakturaen (utstedt før Task #964)."}
                                   Viser kun gjeldende plan-kode: <span className="font-mono">{inv.planCode}</span>.
                                 </div>
                               )}
@@ -700,7 +701,7 @@ export default function PlattformFakturering() {
                                         <div className="text-[12px] text-zinc-100 font-mono" data-testid={`text-snapshot-monthly-${inv.id}`}>
                                           {fmtNok(snap.monthlyPriceOre)} kr
                                         </div>
-                                        <div className="text-[10px] text-zinc-500">/måned (grunnpris)</div>
+                                        <div className="text-[10px] text-zinc-500">{"/måned (grunnpris)"}</div>
                                         {currentPlan && currentPlan.monthlyPriceOre !== snap.monthlyPriceOre && (
                                           <DiffArrow
                                             from={snap.monthlyPriceOre}

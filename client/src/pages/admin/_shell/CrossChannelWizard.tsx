@@ -5,6 +5,7 @@ import { adminModulesApi, type CrossChannelPreview } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 type Channel = "push" | "email" | "sms";
 
 type Segment = { id: string; name: string; estimatedSize?: number | null };
@@ -111,7 +112,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
         {step === 1 && (
           <div className="space-y-4" data-testid="step-1">
             <div>
-              <label className="text-[10px] tracking-wider uppercase text-slate-500">Navn på utsendelse</label>
+              <label className="text-[10px] tracking-wider uppercase text-slate-500">{"Navn på utsendelse"}</label>
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -120,14 +121,14 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
               />
             </div>
             <div>
-              <label className="text-[10px] tracking-wider uppercase text-slate-500">Målgruppe</label>
+              <label className="text-[10px] tracking-wider uppercase text-slate-500">{"Målgruppe"}</label>
               <select
                 value={audienceSegmentId ?? ""}
                 onChange={(e) => setAudienceSegmentId(e.target.value || null)}
                 className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
                 data-testid="select-wizard-segment"
               >
-                <option value="">Alle kunder</option>
+                <option value="">{"Alle kunder"}</option>
                 {segments.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -183,7 +184,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
         {step === 3 && (
           <div className="space-y-3" data-testid="step-3">
             <div className="text-[12px] text-slate-600">
-              Bestem rekkefølgen — hver mottaker får meldingen via første tilgjengelige kanal.
+              {"Bestem rekkefølgen — hver mottaker får meldingen via første tilgjengelige kanal."}
             </div>
             <ul className="space-y-2">
               {priority.map((c, idx) => {
@@ -238,7 +239,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
             </button>
             {preview && (
               <div className="border border-slate-200 rounded-md p-3 space-y-2 text-[12px]" data-testid="preview-result">
-                <div className="flex justify-between"><span>Målgruppe</span><span className="tabular-nums font-semibold">{preview.audienceSize.toLocaleString("nb-NO")}</span></div>
+                <div className="flex justify-between"><span>{"Målgruppe"}</span><span className="tabular-nums font-semibold">{preview.audienceSize.toLocaleString("nb-NO")}</span></div>
                 <div className="border-t border-slate-100 pt-2 grid grid-cols-3 gap-2 text-center">
                   <div>
                     <div className="text-[10px] uppercase text-slate-400">Push</div>
@@ -255,7 +256,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
                 </div>
                 {preview.unreached > 0 && (
                   <div className="text-[11px] text-amber-600 border-t border-slate-100 pt-2">
-                    {preview.unreached} mottakere er ikke nådd via valgte kanaler.
+                    {t("crossChannelWizard:mottakereIkkeNaad", { count: preview.unreached })}
                   </div>
                 )}
               </div>
@@ -278,7 +279,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 disabled:opacity-30"
             data-testid="btn-wizard-back"
           >
-            Tilbake
+            {"Tilbake"}
           </button>
           <button
             onClick={() => setStep((s) => Math.min(4, s + 1) as 1 | 2 | 3 | 4)}

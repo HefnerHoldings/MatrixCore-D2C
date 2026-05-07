@@ -39,6 +39,7 @@ import { ObjectUploader } from "@/components/ObjectUploader";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 // ---------------- Types -----------------
 
 type Props = Record<string, unknown>;
@@ -391,7 +392,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
         <div>
           <div className="text-sm font-semibold text-slate-800">Landings-blokker</div>
           <div className="text-[11px] text-slate-500">
-            Bygg landingssiden visuelt. Dra blokker for å omrokere. Tom liste = auto-bygd hero fra kampanjen.
+            {"Bygg landingssiden visuelt. Dra blokker for å omrokere. Tom liste = auto-bygd hero fra kampanjen."}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -433,7 +434,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
 
             {draft.length === 0 && (
               <div className="text-xs text-slate-500 px-3 py-6 border border-dashed border-slate-200 rounded text-center" data-testid="text-no-blocks">
-                Ingen blokker enda. Legg til en for å bygge siden.
+                {"Ingen blokker enda. Legg til en for å bygge siden."}
               </div>
             )}
 
@@ -469,7 +470,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
           <div className="col-span-5">
             <div className="sticky top-2">
               <div className="flex items-center justify-between mb-1">
-                <div className="text-[11px] uppercase tracking-wide text-slate-500">Forhåndsvisning</div>
+                <div className="text-[11px] uppercase tracking-wide text-slate-500">{"Forhåndsvisning"}</div>
                 <div className="flex gap-1 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid="tabs-preview-segment">
                   {SEGMENT_TABS.map((t) => {
                     const isActive = previewSegment === t.key;
@@ -583,7 +584,7 @@ function BlockRow({
           {...sortable.attributes}
           {...sortable.listeners}
           className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 px-1"
-          aria-label="Dra for å flytte"
+          aria-label={"Dra for å flytte"}
           data-testid={`handle-block-${block._key}`}
         >
           ⋮⋮
@@ -611,7 +612,7 @@ function BlockRow({
           onClick={onRemove}
           data-testid={`button-remove-block-${block._key}`}
         >
-          Slett
+          {"Slett"}
         </button>
       </div>
       {open && spec && (
@@ -647,7 +648,7 @@ function BlockRow({
                 onClick={clearOverlay}
                 data-testid={`button-clear-segment-${block._key}-${segment}`}
               >
-                Tøm overstyring
+                {"Tøm overstyring"}
               </button>
             )}
           </div>
@@ -763,7 +764,7 @@ function ItemsEditor({
               <div className="flex items-center gap-1">
                 <button type="button" className="text-[11px] text-slate-500 hover:text-slate-800 px-1" onClick={() => move(idx, -1)} disabled={idx === 0} data-testid={`button-item-up-${field.key}-${idx}`}>↑</button>
                 <button type="button" className="text-[11px] text-slate-500 hover:text-slate-800 px-1" onClick={() => move(idx, 1)} disabled={idx === items.length - 1} data-testid={`button-item-down-${field.key}-${idx}`}>↓</button>
-                <button type="button" className="text-[11px] text-rose-600 hover:bg-rose-50 px-1.5 rounded" onClick={() => removeAt(idx)} data-testid={`button-item-remove-${field.key}-${idx}`}>Slett</button>
+                <button type="button" className="text-[11px] text-rose-600 hover:bg-rose-50 px-1.5 rounded" onClick={() => removeAt(idx)} data-testid={`button-item-remove-${field.key}-${idx}`}>{"Slett"}</button>
               </div>
             </div>
             <div className="space-y-1.5">

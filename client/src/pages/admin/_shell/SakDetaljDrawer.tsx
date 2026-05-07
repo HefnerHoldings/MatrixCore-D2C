@@ -5,6 +5,7 @@ import { getSakDrawerData } from "./drawerData";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 interface KbArticle {
   id: string;
   title: string;
@@ -126,7 +127,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"
               data-testid="link-apne-full-side"
             >
-              Åpne full side ↗
+              {"Åpne full side ↗"}
             </a>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
           </div>
@@ -197,16 +198,16 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                 så drift ser hvilke artikler som faktisk brukes. */}
             <div className="mt-3 pt-3 border-t border-blue-100">
               <div className="text-[10px] font-semibold tracking-wider text-blue-700 uppercase mb-1.5 flex items-center gap-1.5">
-                <span>📚</span> Foreslåtte artikler fra kunnskapsbasen
+                <span>📚</span> {"Foreslåtte artikler fra kunnskapsbasen"}
               </div>
               {kbQ.isLoading && (
-                <div className="text-[11px] text-slate-500" data-testid="state-kb-loading">Søker i kunnskapsbasen…</div>
+                <div className="text-[11px] text-slate-500" data-testid="state-kb-loading">{"Søker i kunnskapsbasen…"}</div>
               )}
               {kbQ.isError && (
                 <div className="text-[11px] text-rose-600" data-testid="state-kb-error">Feil: {(kbQ.error as Error).message}</div>
               )}
               {kbQ.isSuccess && (kbQ.data.rows.length === 0 ? (
-                <div className="text-[11px] text-slate-500" data-testid="state-kb-empty">Ingen matchende artikler — vurder å opprette en.</div>
+                <div className="text-[11px] text-slate-500" data-testid="state-kb-empty">{"Ingen matchende artikler — vurder å opprette en."}</div>
               ) : (
                 <ul className="space-y-1.5" data-testid="list-kb-suggestions">
                   {kbQ.data.rows.map((art) => (
@@ -226,7 +227,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
 
             <div className="flex items-center justify-end gap-1.5 mt-2">
               <button className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1" data-testid="btn-ai-avvis">Avvis</button>
-              <button className="text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1" data-testid="btn-ai-rediger">Rediger</button>
+              <button className="text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1" data-testid="btn-ai-rediger">{"Rediger"}</button>
               <button className="text-[11px] bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700" data-testid="btn-ai-bruk">Bruk svar →</button>
             </div>
           </section>

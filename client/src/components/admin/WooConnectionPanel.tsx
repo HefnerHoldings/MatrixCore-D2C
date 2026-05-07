@@ -31,6 +31,7 @@ import {
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 interface WooStatus {
   connected: boolean;
   source: "db" | "env" | null;
@@ -83,12 +84,12 @@ export function WooConnectionPanel() {
           "POST",
           `/api/admin/woo/sites/${status.siteId}/disconnect`,
         );
-        if (!res.ok) throw new Error(`Disconnect feilet (HTTP ${res.status})`);
+        if (!res.ok) throw new Error( t("wooConnectionPanel:disconnectFeiletHttpResstatus", { resstatus: res.status }));
         return;
       }
       if (status.source === "env") {
         const res = await apiRequest("POST", "/api/admin/woo/disconnect-env");
-        if (!res.ok) throw new Error(`Disconnect feilet (HTTP ${res.status})`);
+        if (!res.ok) throw new Error( t("wooConnectionPanel:disconnectFeiletHttpResstatus", { resstatus: res.status }));
         return;
       }
       throw new Error("Ingen aktiv tilkobling å koble fra");
@@ -154,7 +155,7 @@ export function WooConnectionPanel() {
                   <span data-testid="text-woo-baseurl">{status.baseUrl}</span>
                 ) : (
                   <span className="text-slate-500">
-                    Ingen butikk er koblet til. Bruk «Koble til ny butikk» for å starte.
+                    {"Ingen butikk er koblet til. Bruk «Koble til ny butikk» for å starte."}
                   </span>
                 )}
               </div>
@@ -194,13 +195,13 @@ export function WooConnectionPanel() {
             <AlertDialogTitle>Koble fra WooCommerce?</AlertDialogTitle>
             <AlertDialogDescription>
               Tilkoblingen deaktiveres umiddelbart. Du beholder all historisk
-              data — ordrer, produkter, sync-logger og webhooks. Du kan koble
-              til en ny butikk når som helst.
+              {"data — ordrer, produkter, sync-logger og webhooks. Du kan koble"}
+              {"til en ny butikk når som helst."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="btn-disconnect-cancel">
-              Avbryt
+              {"Avbryt"}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
@@ -348,20 +349,20 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
           <div className="space-y-3 text-sm text-slate-700">
             <ol className="list-decimal pl-5 space-y-2">
               <li>
-                Logg inn i WordPress-admin på butikken din.
+                {"Logg inn i WordPress-admin på butikken din."}
               </li>
               <li>
-                Gå til <span className="font-mono text-[12px] bg-slate-100 px-1 rounded">WooCommerce → Innstillinger → Avansert → REST API</span>.
+                {"Gå til"} <span className="font-mono text-[12px] bg-slate-100 px-1 rounded">{"WooCommerce → Innstillinger → Avansert → REST API"}</span>.
               </li>
               <li>
-                Klikk <span className="font-semibold">«Legg til nøkkel»</span>, gi den et beskrivende navn (f.eks. «MatrixCore»), velg bruker, og sett <span className="font-semibold">Tillatelser = Lese/Skrive</span>.
+                {"Klikk"} <span className="font-semibold">{"«Legg til nøkkel»"}</span>{", gi den et beskrivende navn (f.eks. «MatrixCore»), velg bruker, og sett"} <span className="font-semibold">{"Tillatelser = Lese/Skrive"}</span>.
               </li>
               <li>
-                Klikk <span className="font-semibold">«Generer API-nøkkel»</span>. WordPress viser nøklene <span className="italic">kun én gang</span> — kopier dem til neste steg.
+                Klikk <span className="font-semibold">{"«Generer API-nøkkel»"}</span>{". WordPress viser nøklene"} <span className="italic">kun én gang</span> — kopier dem til neste steg.
               </li>
             </ol>
             <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded p-2">
-              Tips: Vil du også motta sanntids-hendelser? Sett opp en webhook i WP under <span className="font-mono">WooCommerce → Innstillinger → Avansert → Webhooks</span> som peker til <span className="font-mono">/api/woo/webhook</span> på denne admin-en, og lim inn webhook-secret i neste steg.
+              Tips: Vil du også motta sanntids-hendelser? Sett opp en webhook i WP under <span className="font-mono">{"WooCommerce → Innstillinger → Avansert → Webhooks"}</span> som peker til <span className="font-mono">/api/woo/webhook</span> på denne admin-en, og lim inn webhook-secret i neste steg.
             </div>
           </div>
         )}
@@ -460,10 +461,10 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
           <div className="text-sm text-slate-700 space-y-2">
             <p>
               Tilkoblingen er aktiv. Lagersynk og webhook-mottak vil bruke
-              de nye nøklene fra og med neste sync-syklus.
+              {"de nye nøklene fra og med neste sync-syklus."}
             </p>
             <p className="text-[12px] text-slate-500">
-              Du kan administrere tilkoblingen fra denne hub-en når som helst.
+              {"Du kan administrere tilkoblingen fra denne hub-en når som helst."}
             </p>
           </div>
         )}
@@ -476,7 +477,7 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
                 data-testid="btn-wizard-cancel"
               >
-                AVBRYT
+                {"AVBRYT"}
               </button>
               <button
                 onClick={() => setStep("creds")}
@@ -494,7 +495,7 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
                 data-testid="btn-wizard-back"
               >
-                ← TILBAKE
+                {"← TILBAKE"}
               </button>
               <button
                 onClick={runTest}
@@ -513,7 +514,7 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
                 data-testid="btn-wizard-back-2"
               >
-                ← TILBAKE
+                {"← TILBAKE"}
               </button>
               <button
                 onClick={runConnect}

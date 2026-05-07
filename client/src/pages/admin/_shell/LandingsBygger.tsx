@@ -7,6 +7,7 @@ import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import type { CampaignPageSection, CampaignPageSeoMeta } from "@shared/schema";
 
+import { useTranslation } from "react-i18next";
 // Task #1520 — Segment-rapport. Hentes fra
 // `GET /api/campaign-pages/:id/segment-report` og viser views/konv. pr
 // segment + hvilke seksjoner som har segment-varianter konfigurert.
@@ -170,9 +171,9 @@ function renderSignificanceBadge(args: {
     const reasonText = sig.reason === "self"
       ? `Trenger ≥ ${minViews} visn. i dette segmentet (har ${views.toLocaleString("nb-NO")}).`
       : sig.reason === "baseline"
-        ? `${baselineLabel}-baseline har for få visn. (${baselineViews.toLocaleString("nb-NO")} < ${minViews}).`
-        : `Både segmentet og baseline har < ${minViews} visn.`;
-    title = `${title}\nFor lite data til å si om forskjellen er reell. ${reasonText}`;
+        ? t("landingsBygger:baselineLabelBaselineHarForFaa", { minViews: minViews })
+        : t("landingsBygger:baadeSegmentetOgBaselineHar", { minViews: minViews });
+    title = t("landingsBygger:titleNforLiteDataTil", { reasonText: reasonText });
     badge = (
       <span
         className="inline-block px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200"
@@ -656,7 +657,7 @@ export default function LandingsBygger() {
   const canvasTitle = activePage ? `Sidekanvas — ${activePage.title}` : "Sidekanvas";
   const canvasSubtitle = pageQ.isSuccess
     ? sections.length > 0
-      ? `${sections.length} blokker · klikk for å redigere`
+      ? t("landingsBygger:sectionslengthBlokkerKlikkForAa", { sectionslength: sections.length })
       : "Ingen blokker ennå"
     : "Velg en landingsside";
 
@@ -667,12 +668,12 @@ export default function LandingsBygger() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Landingsside-bygger"]}
       pageTitle="Landingsside-bygger"
-      pageSubtitle="Dra-og-slipp-bygger for kampanje-sider — med AI-utfylling og A/B-tester"
+      pageSubtitle={"Dra-og-slipp-bygger for kampanje-sider — med AI-utfylling og A/B-tester"}
       nav={innholdNav("lp")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-preview-lp">◎ Forhåndsvis</button>
+          <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-preview-lp">{"◎ Forhåndsvis"}</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-publish-lp">→ Publiser</button>
         </>
       }
@@ -711,7 +712,7 @@ export default function LandingsBygger() {
       </div>
 
       <Card
-        title="Pågående utkast"
+        title={"Pågående utkast"}
         subtitle={pagesQ.isSuccess ? `${draftsCount} sider under arbeid` : "Henter sider…"}
         action={
           <div className="flex items-center gap-2">
@@ -800,7 +801,7 @@ export default function LandingsBygger() {
         {pagesQ.isLoading && <StateNote testId="state-lp-loading">Henter landingssider…</StateNote>}
         {pagesQ.isError && <StateNote testId="state-lp-error">Kunne ikke hente landingssider: {String((pagesQ.error as Error).message)}</StateNote>}
         {pagesQ.isSuccess && drafts.length === 0 && (
-          <StateNote testId="state-lp-empty">Ingen landingssider i databasen ennå.</StateNote>
+          <StateNote testId="state-lp-empty">{"Ingen landingssider i databasen ennå."}</StateNote>
         )}
         {pagesQ.isSuccess && drafts.length > 0 && (
           <table className="w-full text-sm">
@@ -936,7 +937,7 @@ export default function LandingsBygger() {
 
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Blokk-bibliotek" subtitle="Klikk for å legge til på siden" className="col-span-3">
+        <Card title="Blokk-bibliotek" subtitle={"Klikk for å legge til på siden"} className="col-span-3">
           {blocksQ.isLoading && <StateNote testId="state-blocks-loading">Henter blokk-typer…</StateNote>}
           {blocksQ.isError && <StateNote testId="state-blocks-error">Kunne ikke hente blokk-typer.</StateNote>}
           {blocksQ.isSuccess && bibliotek.length === 0 && (
@@ -996,7 +997,7 @@ export default function LandingsBygger() {
               className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:opacity-60"
               data-testid="select-canvas-page"
             >
-              {all.length === 0 && <option>Ingen sider ennå</option>}
+              {all.length === 0 && <option>{"Ingen sider ennå"}</option>}
               {all.map((p) => (
                 <option key={p.id} value={p.id} data-testid={`option-canvas-page-${p.id}`}>
                   {p.title} · /{p.slug}{p.status !== "published" ? ` (${p.status})` : ""}
@@ -1015,7 +1016,7 @@ export default function LandingsBygger() {
 
           {showAddPicker && pageQ.isSuccess && (
             <div className="mb-3 p-2 border border-violet-200 bg-violet-50/40 rounded" data-testid="picker-add-block">
-              <div className="text-[10px] uppercase font-mono text-slate-500 mb-1.5">Velg blokk-type</div>
+              <div className="text-[10px] uppercase font-mono text-slate-500 mb-1.5">{"Velg blokk-type"}</div>
               <div className="flex flex-wrap gap-1.5">
                 {KNOWN_KINDS.map((k) => {
                   const def = libByKind.get(k);
@@ -1039,7 +1040,7 @@ export default function LandingsBygger() {
 
           {pageQ.isSuccess && sections.length === 0 && (
             <StateNote testId="state-canvas-empty">
-              Siden har ingen blokker ennå. Bruk «+ LEGG TIL BLOKK» eller klikk på blokk-biblioteket til venstre.
+              {"Siden har ingen blokker ennå. Bruk «+ LEGG TIL BLOKK» eller klikk på blokk-biblioteket til venstre."}
             </StateNote>
           )}
 
@@ -1102,7 +1103,7 @@ export default function LandingsBygger() {
                           className="w-7 h-7 rounded border border-rose-200 grid place-items-center text-rose-500 hover:bg-rose-50 disabled:opacity-50"
                           disabled={updateSections.isPending}
                           data-testid={`btn-section-delete-${i}`}
-                          aria-label="Slett blokk"
+                          aria-label={"Slett blokk"}
                         >
                           !
                         </button>
@@ -1115,7 +1116,7 @@ export default function LandingsBygger() {
           )}
         </Card>
 
-        <Card title="Innstillinger" subtitle={selectedSection ? "Side + valgt blokk" : "Velg en blokk"} className="col-span-3">
+        <Card title={"Innstillinger"} subtitle={selectedSection ? "Side + valgt blokk" : "Velg en blokk"} className="col-span-3">
           <div className="space-y-5 text-sm">
             <PageSettingsEditor
               pageId={pageId}
@@ -1135,7 +1136,7 @@ export default function LandingsBygger() {
             ) : (
               <div className="border-t border-slate-100 pt-4">
                 <StateNote testId="state-no-section-selected">
-                  Ingen blokk valgt. Legg til en blokk i kanvaset for å redigere segment-varianter.
+                  {"Ingen blokk valgt. Legg til en blokk i kanvaset for å redigere segment-varianter."}
                 </StateNote>
               </div>
             )}
@@ -1308,7 +1309,7 @@ function PageSettingsEditor({
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">Side-innstillinger</div>
+        <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">{"Side-innstillinger"}</div>
         {dirty && <span className="text-[10px] text-amber-600" data-testid="text-page-settings-dirty">Ulagrede endringer</span>}
       </div>
       <div className="space-y-2.5">
@@ -1323,7 +1324,7 @@ function PageSettingsEditor({
             data-testid="input-page-title"
           />
           {titleEmpty && (
-            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-title-empty">Tittel kan ikke være tom.</span>
+            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-title-empty">{"Tittel kan ikke være tom."}</span>
           )}
         </label>
         <label className="block" data-testid="field-slug">
@@ -1341,11 +1342,11 @@ function PageSettingsEditor({
           </div>
           {slugInvalid && (
             <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-slug-invalid">
-              Bruk kun små bokstaver (a–z), tall og bindestrek.
+              {"Bruk kun små bokstaver (a–z), tall og bindestrek."}
             </span>
           )}
           {slugEmpty && (
-            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-slug-empty">Slug kan ikke være tom.</span>
+            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-slug-empty">{"Slug kan ikke være tom."}</span>
           )}
         </label>
         <label className="block" data-testid="field-title-tag">
@@ -1519,7 +1520,7 @@ function BlockSegmentEditor({
           {section.type}-blokk
         </div>
         <StateNote testId={`note-block-unsupported-${section.id}`}>
-          Denne blokk-typen har ikke et redigerings-skjema her ennå.
+          {"Denne blokk-typen har ikke et redigerings-skjema her ennå."}
         </StateNote>
       </div>
     );
@@ -1555,7 +1556,7 @@ function BlockSegmentEditor({
 
       {isFallback && (
         <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid={`note-block-fallback-${section.id}`}>
-          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten. Lagres som fravær av overstyring.
+          {"Tom variant — besøkere i dette segmentet vil se «Standard»-varianten. Lagres som fravær av overstyring."}
         </div>
       )}
 
@@ -1669,7 +1670,7 @@ function MessageMatchSection() {
             Annonse-tilpasning
             {savedAt !== null && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid="text-match-saved">lagret</span>}
           </div>
-          <div className="text-[11px] text-slate-500">Match hero/CTA mot UTM fra kampanjen som sendte besøkeren hit.</div>
+          <div className="text-[11px] text-slate-500">{"Match hero/CTA mot UTM fra kampanjen som sendte besøkeren hit."}</div>
         </div>
         <button
           type="button"
@@ -1683,7 +1684,7 @@ function MessageMatchSection() {
       <div className="space-y-2">
         {rules.length === 0 && (
           <div className="text-[11px] text-slate-400 italic" data-testid="text-match-empty">
-            Ingen regler ennå — alle besøkende ser standard hero.
+            {"Ingen regler ennå — alle besøkende ser standard hero."}
           </div>
         )}
         {rules.map((rule, idx) => (
@@ -1700,7 +1701,7 @@ function MessageMatchSection() {
                 className="text-[10px] text-slate-400 hover:text-rose-600"
                 data-testid={`button-remove-match-${rule.id}`}
               >
-                Slett
+                {"Slett"}
               </button>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -1879,13 +1880,13 @@ function SegmentReportCard({
 
   return (
     <Card
-      title="Segment-rapport"
+      title={"Segment-rapport"}
       subtitle={pages.length === 0
         ? "Ingen landingssider ennå."
         : `Trafikk og varianter pr kunde-segment (${pages.length} sider)`}
     >
-      {isLoading && <StateNote testId="state-segment-report-loading">Henter segment-rapport…</StateNote>}
-      {isError && <StateNote testId="state-segment-report-error">Kunne ikke hente segment-rapport for en eller flere sider.</StateNote>}
+      {isLoading && <StateNote testId="state-segment-report-loading">{"Henter segment-rapport…"}</StateNote>}
+      {isError && <StateNote testId="state-segment-report-error">{"Kunne ikke hente segment-rapport for en eller flere sider."}</StateNote>}
 
       {pages.length > 0 && (
         <>
@@ -1912,7 +1913,7 @@ function SegmentReportCard({
               </div>
               <div className="text-[11px] text-slate-500">
                 {conversionAttribution.total > 0
-                  ? `${Math.round((conversionAttribution.direct / conversionAttribution.total) * 100)}% — utm/landings-side på checkout`
+                  ? t("landingsBygger:mathroundconversionAUtmLandingsSidePaa", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
                   : "utm/landings-side på checkout"}
               </div>
             </div>
@@ -2004,7 +2005,7 @@ function SegmentReportCard({
               {visibleRows.length === 0 && onlySignificant && (
                 <tr data-testid="row-segment-report-empty-significant">
                   <td colSpan={6} className="py-4 text-center text-[12px] text-slate-400 italic">
-                    Ingen sider har signifikante segment-utslag ennå.
+                    {"Ingen sider har signifikante segment-utslag ennå."}
                   </td>
                 </tr>
               )}
@@ -2018,7 +2019,7 @@ function SegmentReportCard({
                         <div>{p.title}</div>
                         <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
                       </td>
-                      <td colSpan={5} className="py-2.5 text-[11px] text-slate-400 italic text-right">venter på data…</td>
+                      <td colSpan={5} className="py-2.5 text-[11px] text-slate-400 italic text-right">{"venter på data…"}</td>
                     </tr>
                   );
                 }
@@ -2046,7 +2047,7 @@ function SegmentReportCard({
                   const indirectN = Number(indirect) || 0;
                   const hasAttrSplit = directN + indirectN > 0;
                   const attrTitle = hasAttrSplit
-                    ? `Direkte ${fmt(directN)} (utm/landings-side på checkout) · Indirekte ${fmt(indirectN)} (via produkt-side)`
+                    ? t("landingsBygger:direkteFmtDirectnUtmLandings", { fmtindirectN: fmt(indirectN) })
                     : undefined;
                   const attrLine = hasAttrSplit ? (
                     <div
@@ -2136,8 +2137,8 @@ function SegmentReportCard({
           </table>
 
           <div className="text-[11px] text-slate-500 mt-2" data-testid="text-segment-report-help">
-            <span className="text-emerald-600">Grønn</span> = minst én seksjon har en variant for segmentet.
-            <span className="text-amber-600 ml-2">Gul</span> = ingen variant konfigurert (besøkere får Standard).
+            <span className="text-emerald-600">{"Grønn"}</span> = minst én seksjon har en variant for segmentet.
+            <span className="text-amber-600 ml-2">{"Gul"}</span> = {"ingen variant konfigurert (besøkere får Standard)."}
             <span className="ml-2 text-slate-400">Trend = views (heltrukket) + CVR % (stiplet) pr dag siste 30 dager (anonyme · returnerende · abonnenter).</span>
           </div>
         </>
@@ -2202,7 +2203,7 @@ function ArchivedSegmentTrendCard({ pages }: { pages: CampaignPage[] }) {
       }
     >
       {archived.length === 0 ? (
-        <StateNote testId="state-archived-trend-empty">Ingen sider er arkivert. Når du arkiverer en variant vises trenden her.</StateNote>
+        <StateNote testId="state-archived-trend-empty">{"Ingen sider er arkivert. Når du arkiverer en variant vises trenden her."}</StateNote>
       ) : (
         <>
           {isLoading && <StateNote testId="state-archived-trend-loading">Henter arkiv-trend…</StateNote>}
@@ -2233,7 +2234,7 @@ function ArchivedSegmentTrendCard({ pages }: { pages: CampaignPage[] }) {
                       {r ? (
                         <SegmentTrendSparklines pageId={p.id} trend={r.trend} />
                       ) : (
-                        <span className="text-[11px] text-slate-300 italic">venter på data…</span>
+                        <span className="text-[11px] text-slate-300 italic">{"venter på data…"}</span>
                       )}
                     </td>
                   </tr>
@@ -2357,9 +2358,9 @@ function SignificanceThresholdField({
     && parsed <= MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_HI;
   const isDirty = validNumber && parsed !== resolved;
   const scopeLabel = sessionFrontId ? "denne fronten" : "globalt";
-  const titleText = `Min. visninger pr segment før vi rapporterer signifikans (${scopeLabel}). ${
+  const titleText = `${t("landingsBygger:minVisningerPrSegment", { scopeLabel })}. ${
     hasFrontOverride
-      ? `Overstyring satt for denne fronten — fall tilbake til globalt (${cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK}).`
+      ? t("landingsBygger:overstyringSattForDenneFronten", { cfg_globalMinViews__: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })
       : "Bruker plattform-globalt om ingen front-overstyring er satt."
   }`;
   return (
@@ -2389,7 +2390,7 @@ function SignificanceThresholdField({
           className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40 disabled:cursor-not-allowed"
           data-testid="btn-save-significance-threshold"
         >
-          Lagre
+          {"Lagre"}
         </button>
       )}
       {isSuperadmin && hasFrontOverride && (
@@ -2398,7 +2399,7 @@ function SignificanceThresholdField({
           onClick={onClearFrontOverride}
           disabled={isSaving}
           className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-40"
-          title={`Fall tilbake til globalt (${cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK}).`}
+          title={t("landingsBygger:fallTilbakeTilGlobaltCfgglobalminviewsmin", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })}
           data-testid="btn-clear-significance-front-override"
         >
           Bruk globalt

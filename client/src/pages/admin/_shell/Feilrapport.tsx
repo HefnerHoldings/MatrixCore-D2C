@@ -10,6 +10,7 @@ import {
 } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
 
 type ErrorSeverity = "kritisk" | "varsel" | "info";
@@ -121,8 +122,8 @@ export default function Feilrapport() {
         kildeMark: platform.mark,
         kildeColor: platform.color,
         kategori: cls.kategori,
-        melding: `${r.syncType} feilet`,
-        detalj: r.errors ?? `Sync med status ${r.status} — ingen feilmelding registrert.`,
+        melding: t("feilrapport:rsyncTypeFeilet", { rsyncType: r.syncType }),
+        detalj: r.errors ?? t("feilrapport:syncMedStatusRstatusIngen", { rstatus: r.status }),
         severity: cls.severity,
       });
     }
@@ -139,7 +140,7 @@ export default function Feilrapport() {
         kildeMark: platform.mark,
         kildeColor: platform.color,
         kategori: cls.kategori,
-        melding: r.errorMessage ? r.errorMessage.slice(0, 80) : `Webhook fra ${r.platform ?? "ukjent"} feilet`,
+        melding: r.errorMessage ? r.errorMessage.slice(0, 80) : t("feilrapport:webhookFraRplatformUkjentFeilet", { rplatform__ukjent: r.platform ?? "ukjent" }),
         detalj: r.errorMessage ?? `Status: ${r.status}`,
         severity: cls.severity,
       });
@@ -157,8 +158,8 @@ export default function Feilrapport() {
         kildeMark: platform.mark,
         kildeColor: platform.color,
         kategori: "kobling",
-        melding: c.errorMessage ? c.errorMessage.slice(0, 80) : `${errs} feilede forsøk på rad`,
-        detalj: c.errorMessage ?? `Status: ${c.status ?? "ukjent"} · ${errs} feilede forsøk siden siste suksess.`,
+        melding: c.errorMessage ? c.errorMessage.slice(0, 80) : t("feilrapport:errsFeiledeForsoekPaaRad", { errs: errs }),
+        detalj: c.errorMessage ?? t("feilrapport:statusCstatusUkjentErrsFeilede", { cstatus__ukjent: c.status ?? "ukjent", errs: errs }),
         severity: sev,
       });
     }
@@ -184,7 +185,7 @@ export default function Feilrapport() {
   const error = wooQ.error || wbQ.error || connQ.error;
 
   const sevFilters: { id: SeverityFilter; label: string }[] = [
-    { id: "alle", label: `Alle (${counts.total})` },
+    { id: "alle", label: t("feilrapport:alleCountstotal", { countstotal: counts.total })},
     { id: "kritisk", label: `Kritiske (${counts.kritisk})` },
     { id: "varsel", label: `Varsler (${counts.varsel})` },
     { id: "info", label: "Info" },
@@ -210,7 +211,7 @@ export default function Feilrapport() {
       aiItems.push({
         tone: "kritisk",
         label: "KRITISK",
-        text: `${counts.kritisk} kritiske feil krever oppmerksomhet.`,
+        text: t("feilrapport:countskritiskKritiskeFeilKreverOppmerksomhet", { countskritisk: counts.kritisk }),
         sub: "Auth-, webhook- og koblings-feil vises øverst.",
       });
     }
@@ -218,7 +219,7 @@ export default function Feilrapport() {
       aiItems.push({
         tone: "advarsel",
         label: "INTEGRASJONS-STATS",
-        text: `${statsQ.data.syncErrors24h} sync-feil siste 24 timer (fra integrasjons-stats).`,
+        text: t("feilrapport:statsQdatasyncErrorsSyncFeilSiste24", { statsQdatasyncErrors: statsQ.data.syncErrors24h }),
         sub: "Tallet kan inkludere mer enn det som vises i tabellen under.",
       });
     }
@@ -226,7 +227,7 @@ export default function Feilrapport() {
       aiItems.push({
         tone: "advarsel",
         label: "OPPSUMMERING",
-        text: `${counts.total} feil totalt — ingen kritiske.`,
+        text: t("feilrapport:countstotalFeilTotaltIngenKritiske", { countstotal: counts.total }),
         sub: "Behandle varsler i prioritert rekkefølge for å unngå at de eskalerer.",
       });
     }
@@ -244,9 +245,9 @@ export default function Feilrapport() {
       accent={accent}
     >
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">
-        <KpiCard accent={accent} label="FEIL TOTALT" value={isLoading ? "…" : String(counts.total)} sub="alle alvorlighetsgrader" icon="!" />
+        <KpiCard accent={accent} label={"FEIL TOTALT"} value={isLoading ? "…" : String(counts.total)} sub={"alle alvorlighetsgrader"} icon="!" />
         <KpiCard accent={accent} label="KRITISKE" value={isLoading ? "…" : String(counts.kritisk)} sub="krever umiddelbar handling" deltaTone={counts.kritisk > 0 ? "down" : "up"} icon="!" />
-        <KpiCard accent={accent} label="VARSLER" value={isLoading ? "…" : String(counts.varsel)} sub="bør sjekkes" icon="◔" />
+        <KpiCard accent={accent} label="VARSLER" value={isLoading ? "…" : String(counts.varsel)} sub={"bør sjekkes"} icon="◔" />
         <KpiCard accent={accent} label="INFO" value={isLoading ? "…" : String(counts.info)} sub="til orientering" icon="⊕" />
       </div>
 
@@ -272,7 +273,7 @@ export default function Feilrapport() {
       </Card>
 
       <Card
-        title={`Feil (${filtered.length})`}
+        title={t("feilrapport:feilFilteredlength", { filteredlength: filtered.length })}
         action={
           <div className="flex gap-2 items-center">
             <button
@@ -288,26 +289,26 @@ export default function Feilrapport() {
               data-testid="btn-marker-lost"
               disabled={errors.length === 0}
             >
-              ✓ MARKER VALGTE SOM LØST
+              {"✓ MARKER VALGTE SOM LØST"}
             </button>
           </div>
         }
       >
         {isLoading && (
           <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading">
-            Laster feil-rapport …
+            {"Laster feil-rapport …"}
           </div>
         )}
         {!isLoading && error && (
           <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error">
-            <div className="font-semibold">Klarte ikke hente feil-rapport</div>
+            <div className="font-semibold">{"Klarte ikke hente feil-rapport"}</div>
             <div className="font-mono text-[11px] mt-1">{String((error as Error).message ?? error)}</div>
           </div>
         )}
         {!isLoading && !error && errors.length === 0 && (
           <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-feilrapport">
             <div className="text-[13px] font-semibold text-slate-700">Ingen feil registrert</div>
-            <div className="text-[12px] text-slate-500 mt-1">Når en sync, webhook eller kobling feiler, vises detaljene her.</div>
+            <div className="text-[12px] text-slate-500 mt-1">{"Når en sync, webhook eller kobling feiler, vises detaljene her."}</div>
             <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
           </div>
         )}
@@ -351,17 +352,17 @@ export default function Feilrapport() {
                             className={`text-[11px] ${accent.bg} text-white rounded px-2.5 py-1`}
                             data-testid={`btn-fix-${e.id}`}
                           >
-                            ↻ Forsøk på nytt
+                            {"↻ Forsøk på nytt"}
                           </button>
                           <button
                             className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
                             data-testid={`btn-marker-lost-${e.id}`}
                           >
-                            ✓ Marker som løst
+                            {"✓ Marker som løst"}
                           </button>
                           <button
                             className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
-                            data-testid={`btn-vis-logg-${e.id}`}
+                            data-testid={ t("feilrapport:btnVisLoggEid", { eid: e.id })}
                           >
                             ▤ Vis full logg
                           </button>

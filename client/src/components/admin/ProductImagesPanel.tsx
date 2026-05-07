@@ -49,6 +49,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+import { useTranslation } from "react-i18next";
 export interface ImageUsage {
   entityType: "article" | "campaign_page" | "campaign_landing_block";
   entityId: string;
@@ -212,7 +213,7 @@ function SortableTile({
         {...attributes}
         {...listeners}
         className={`absolute inset-0 ${disabled || busy ? "cursor-wait" : "cursor-grab active:cursor-grabbing"}`}
-        aria-label="Dra for å endre rekkefølgen"
+        aria-label={"Dra for å endre rekkefølgen"}
       >
         <img
           src={image.url}
@@ -227,7 +228,7 @@ function SortableTile({
           className="absolute top-1 left-1 text-[9px] uppercase tracking-wider bg-amber-500 text-white rounded px-1.5 py-0.5 font-semibold pointer-events-none"
           data-testid={`badge-primary-${image.id}`}
         >
-          Primær
+          {"Primær"}
         </span>
       )}
       {/* Task #1617 — spinner mens AI lager auto-forslag for alt-tekst. */}
@@ -253,7 +254,7 @@ function SortableTile({
           }}
           disabled={busy}
           className={`absolute ${image.isPrimary ? "top-6" : "top-1"} left-1 text-[9px] uppercase tracking-wider bg-sky-600 hover:bg-sky-700 text-white rounded px-1.5 py-0.5 font-semibold shadow-sm disabled:opacity-60`}
-          title={`I bruk ${usageCount} sted${usageCount === 1 ? "" : "er"} — klikk for å se hvor`}
+          title={t("productImagesPanel:iBrukUsagecountStedUsagecount1er", { usageCount: usageCount, usageCount1er: usageCount === 1 ? "" : "er" })}
           data-testid={`badge-usage-${image.id}`}
         >
           {usageCount} bruk
@@ -290,7 +291,7 @@ function SortableTile({
             className="text-[10px] bg-white/95 hover:bg-amber-50 text-slate-800 border border-slate-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
             data-testid={`button-set-primary-${image.id}`}
           >
-            Sett primær
+            {"Sett primær"}
           </button>
         )}
         <button
@@ -305,7 +306,7 @@ function SortableTile({
           className="text-[10px] bg-white/95 hover:bg-sky-50 text-slate-800 border border-slate-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
           data-testid={`button-edit-alt-${image.id}`}
         >
-          Rediger alt
+          {"Rediger alt"}
         </button>
         {isSpin && (
           <button
@@ -335,7 +336,7 @@ function SortableTile({
           className="text-[10px] bg-white/95 hover:bg-rose-50 text-rose-700 border border-rose-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
           data-testid={`button-delete-image-${image.id}`}
         >
-          Slett
+          {"Slett"}
         </button>
       </div>
       {editingAlt && (
@@ -352,7 +353,7 @@ function SortableTile({
             value={draftAlt}
             onChange={(e) => setDraftAlt(e.target.value)}
             maxLength={500}
-            placeholder="Beskriv bildet for skjermlesere og søkemotorer …"
+            placeholder={"Beskriv bildet for skjermlesere og søkemotorer …"}
             disabled={savingAlt}
             className="flex-1 text-[11px] border border-slate-300 rounded p-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-60"
             data-testid={`input-alt-${image.id}`}
@@ -371,7 +372,7 @@ function SortableTile({
                 disabled={savingAlt || suggestMutation.isPending}
                 className="text-[10px] bg-white hover:bg-violet-50 text-violet-700 border border-violet-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
                 data-testid={`button-suggest-alt-${image.id}`}
-                title="Foreslå alt-tekst med AI"
+                title={"Foreslå alt-tekst med AI"}
               >
                 {suggestMutation.isPending ? "Tenker …" : "Foreslå"}
               </button>
@@ -385,7 +386,7 @@ function SortableTile({
                 className="text-[10px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
                 data-testid={`button-cancel-alt-${image.id}`}
               >
-                Avbryt
+                {"Avbryt"}
               </button>
               <button
                 type="button"
@@ -432,8 +433,7 @@ function SortableTile({
             data-testid={`input-frame-count-${image.id}`}
           />
           <p className="text-[9px] text-slate-500 leading-snug">
-            Tom = utled fra sprite-størrelsen (kvadratiske frames antas).
-            Sett et heltall mellom 1 og 360 for ikke-kvadratiske rigger.
+            {"Tom = utled fra sprite-størrelsen (kvadratiske frames antas). Sett et heltall mellom 1 og 360 for ikke-kvadratiske rigger."}
           </p>
           <div className="flex items-center justify-end gap-1">
             <button
@@ -446,7 +446,7 @@ function SortableTile({
               className="text-[10px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
               data-testid={`button-cancel-frame-count-${image.id}`}
             >
-              Avbryt
+              {"Avbryt"}
             </button>
             <button
               type="button"
@@ -560,7 +560,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     },
     onSuccess: (data) => {
       queryClient.setQueryData<ListResponse>(queryKey, { images: data.images });
-      toast({ title: "Rekkefølgen er lagret", description: `${data.updated} bilder oppdatert.` });
+      toast({ title: "Rekkefølgen er lagret", description: t("productImagesPanel:bilderOppdatert", { count: data.updated }) });
     },
     onError: (err) => {
       setLocalOrder(serverImages);
@@ -1132,7 +1132,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
               disabled={isBatchRunning || missingAltCount === 0}
               className="text-[11px] bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 rounded px-2 py-1 font-medium"
               data-testid="button-generate-missing-alts"
-              title="Bruk AI for å foreslå og lagre alt-tekst for alle bilder som mangler den"
+              title={"Bruk AI for å foreslå og lagre alt-tekst for alle bilder som mangler den"}
             >
               {isBatchRunning
                 ? `Genererer ${batchAlt!.done + batchAlt!.failed}/${batchAlt!.total}…`
@@ -1177,7 +1177,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
           className="text-[12px] text-slate-500 border border-dashed border-slate-200 rounded-md p-4 text-center"
           data-testid="text-product-images-empty"
         >
-          Ingen bilder lastet opp ennå. Klikk «Last opp bilde» for å legge til det første.
+          {"Ingen bilder lastet opp ennå. Klikk «Last opp bilde» for å legge til det første."}
         </div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -1251,7 +1251,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                             className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5"
                             data-testid="text-no-replacement-options"
                           >
-                            Det finnes ingen andre produktbilder å bytte referansene til.
+                            {"Det finnes ingen andre produktbilder å bytte referansene til."}
                           </div>
                         );
                       }
@@ -1274,7 +1274,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                             className="flex-1 text-[12px] border border-slate-300 rounded px-2 py-1 bg-white"
                             data-testid="select-replace-image"
                           >
-                            <option value="">— Ingen erstatning (la referansene bli døde) —</option>
+                            <option value="">{"— Ingen erstatning (la referansene bli døde) —"}</option>
                             {others.map((img, idx) => (
                               <option key={img.id} value={img.id}>
                                 Bilde #{idx + 1}
@@ -1312,7 +1312,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                               className="text-[11px] text-amber-700 hover:underline shrink-0"
                               data-testid={`link-usage-${u.entityType}-${u.entityId}`}
                             >
-                              Åpne →
+                              {"Åpne →"}
                             </a>
                           )}
                         </li>

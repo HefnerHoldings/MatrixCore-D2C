@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { ProductionStats } from "./ContentPlanTab-types";
 
+import { useTranslation } from "react-i18next";
 export function ProductionHealthDashboard() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -82,10 +83,10 @@ export function ProductionHealthDashboard() {
             {stats.weeklyTarget ? <span className="text-base font-normal text-stone-400"> / {stats.weeklyTarget}</span> : null}
           </p>
           <p className="text-xs text-stone-500 mt-0.5">
-            {stats.weeklyTarget ? `av ukemål ${stats.weeklyTarget}` : "artikler generert"}
+            {stats.weeklyTarget ? t("contentPlanTabHealth:avUkemaalStatsweeklytarget", { statsweeklyTarget: stats.weeklyTarget }) : "artikler generert"}
           </p>
           {stats.weeklyTarget && (stats.weeklyProgress ?? stats.generatedThisWeek) >= stats.weeklyTarget && (
-            <span className="inline-block mt-1 text-[10px] font-medium text-[#D4AF37] bg-stone-50 px-1.5 py-0.5">Mål nådd</span>
+            <span className="inline-block mt-1 text-[10px] font-medium text-[#D4AF37] bg-stone-50 px-1.5 py-0.5">{"Mål nådd"}</span>
           )}
         </div>
         <div className="bg-white border border-stone-200 p-4" data-testid="stat-image-rate">
@@ -222,7 +223,7 @@ export function ProductionHealthDashboard() {
                   ) : (
                     <RotateCcw size={12} />
                   )}
-                  Prøv igjen
+                  {"Prøv igjen"}
                 </button>
               </div>
             ))}
@@ -234,7 +235,7 @@ export function ProductionHealthDashboard() {
         <div className="bg-white border border-stone-200 p-5" data-testid="panel-generating-items">
           <h4 className="text-sm font-semibold text-stone-700 mb-4 flex items-center gap-2">
             <RefreshCw size={14} className="text-stone-400 animate-spin" />
-            Pågående genereringer ({stats.generatingItems.length})
+            {t("contentPlanTabHealth:paagaaendeGenereringer")} ({stats.generatingItems.length})
           </h4>
           <div className="space-y-2">
             {stats.generatingItems.map((item) => (
@@ -257,7 +258,7 @@ export function ProductionHealthDashboard() {
       <div className="bg-white border border-stone-200 p-4 flex items-center justify-between" data-testid="panel-scheduler-info">
         <div className="flex items-center gap-2">
           <Clock size={16} className="text-stone-400" />
-          <span className="text-sm text-stone-600">Neste planlagte pipeline-kjøring</span>
+          <span className="text-sm text-stone-600">{"Neste planlagte pipeline-kjøring"}</span>
         </div>
         <span className="text-sm font-medium text-stone-800" data-testid="text-next-scheduled-run">
           {stats.nextScheduledRun ? new Date(stats.nextScheduledRun).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }) : "–"}
@@ -268,7 +269,7 @@ export function ProductionHealthDashboard() {
         <div className="bg-white border border-stone-200 p-4 flex items-center gap-3" data-testid="panel-pipeline-healthy">
           <CheckCircle2 size={18} className="text-[#D4AF37] flex-shrink-0" />
           <div>
-            <p className="text-sm font-medium text-stone-800">Pipen kjører normalt</p>
+            <p className="text-sm font-medium text-stone-800">{"Pipen kjører normalt"}</p>
             <p className="text-xs text-[#D4AF37]">Ingen feil eller aktive genereringer</p>
           </div>
         </div>

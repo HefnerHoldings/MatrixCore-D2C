@@ -14,6 +14,7 @@ import {
 } from "./types";
 import { PayloadBlock } from "./PayloadBlock";
 
+import { useTranslation } from "react-i18next";
 export function WebhookInboxPanel({ installed, installedById }: {
   installed: InstalledConnector[];
   installedById: Map<string, InstalledConnector>;
@@ -59,7 +60,7 @@ export function WebhookInboxPanel({ installed, installedById }: {
   }, [rows]);
 
   return (
-    <Card title="Webhook-innboks (på tvers av connectors)">
+    <Card title={"Webhook-innboks (på tvers av connectors)"}>
       <div style={{ display: "grid", gap: 12 }} data-testid="panel-webhook-inbox">
         {/* Filter-rad */}
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
@@ -108,7 +109,7 @@ export function WebhookInboxPanel({ installed, installedById }: {
           </span>
         </div>
 
-        {inboxQ.isLoading ? <LoadingPanel label="Laster webhook-innboks…" /> : null}
+        {inboxQ.isLoading ? <LoadingPanel label={"Laster webhook-innboks…"} /> : null}
         {inboxQ.isError ? <ErrorBanner detail="Kunne ikke laste webhook-innboks." /> : null}
 
         {/* Rad-liste */}
@@ -172,7 +173,7 @@ export function WebhookInboxPanel({ installed, installedById }: {
                         onClick={() => replayM.mutate(it.id)}
                         disabled={replayM.isPending && replayM.variables === it.id}
                         style={{ padding: "4px 8px", border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee", borderRadius: 3, fontSize: 11, cursor: "pointer" }}
-                      >Prøv igjen</button>
+                      >{"Prøv igjen"}</button>
                     ) : null}
                   </div>
                 </div>

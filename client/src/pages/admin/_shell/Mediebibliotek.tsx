@@ -3,6 +3,7 @@ import { NerveShell, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect 
 import { BulkOpplasterModalOverlay } from "./_BulkOpplasterOverlay";
 import { useMedia, formatRelative, type MediaAsset } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
@@ -93,7 +94,7 @@ export default function Mediebibliotek() {
   }, [all, typeFilter]);
 
   const typeChips = [
-    { label: `Alle ${stats.total}`, slug: "alle" },
+    { label: t("mediebibliotek:alleStatstotal", { statstotal: stats.total }), slug: "alle" },
     { label: `Bilder ${stats.bilder}`, slug: "bilder" },
     { label: `Videoer ${stats.videoer}`, slug: "videoer" },
     { label: `Vektor ${stats.vektor}`, slug: "vektor" },
@@ -146,8 +147,8 @@ export default function Mediebibliotek() {
               className="border-2 border-dashed border-slate-300 rounded-lg p-8 text-center cursor-pointer hover:border-violet-400 transition"
               data-testid="dropzone-upload"
             >
-              <div className="text-sm font-medium text-slate-700">⊕ Slipp filer her — eller klikk for å bla</div>
-              <div className="text-[11px] text-slate-500 mt-2">Støtter PNG, JPG, MP4, SVG, AI-generert (PSD ved import). Maks 100 MB per fil.</div>
+              <div className="text-sm font-medium text-slate-700">{"⊕ Slipp filer her — eller klikk for å bla"}</div>
+              <div className="text-[11px] text-slate-500 mt-2">{"Støtter PNG, JPG, MP4, SVG, AI-generert (PSD ved import). Maks 100 MB per fil."}</div>
             </div>
           </div>
 
@@ -183,7 +184,7 @@ export default function Mediebibliotek() {
             <div className="relative">
               <input
                 type="text"
-                placeholder="Søk i filnavn, alt-tekst…"
+                placeholder={"Søk i filnavn, alt-tekst…"}
                 className="text-[12px] border border-slate-200 rounded-md pl-7 pr-3 py-1.5 w-56 focus:outline-none focus:ring-1 focus:ring-violet-500"
                 data-testid="input-search-media"
               />

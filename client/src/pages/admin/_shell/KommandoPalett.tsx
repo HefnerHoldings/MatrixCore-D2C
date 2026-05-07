@@ -36,6 +36,7 @@ import {
 } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
+import { useTranslation } from "react-i18next";
 type Role = "superadmin" | "admin" | "marketer" | "editor" | "viewer" | string;
 const QUICK_ACTION_ROLES: Record<string, ReadonlyArray<Role>> = {
   "act-ny-ordre":    ["superadmin", "admin", "marketer"],
@@ -125,7 +126,7 @@ function customerToItem(c: GlobalSearchCustomerHit): PaletteItem {
     id: `cust-${c.id}`,
     label: name,
     sub: `${c.totalOrders} ordre — ${nokFmt(c.totalRevenue || 0)}`,
-    href: `/admin/nettbutikk/kunder?focus=${encodeURIComponent(c.id)}`,
+    href: t("kommandoPalett:adminNettbutikkKunderFocusEncodeuricomponentci", { encodeURIComponentci: encodeURIComponent(c.id) }),
   };
 }
 
@@ -206,8 +207,8 @@ function SortableFavRow({ id, children }: { id: string; children: React.ReactNod
       <button
         type="button"
         className="text-white/30 hover:text-white/70 cursor-grab active:cursor-grabbing px-1.5 select-none touch-none"
-        aria-label="Dra for å endre rekkefølge"
-        title="Dra for å endre rekkefølge"
+        aria-label={"Dra for å endre rekkefølge"}
+        title={"Dra for å endre rekkefølge"}
         data-testid={`drag-handle-fav-${id}`}
         {...attributes}
         {...listeners}
@@ -486,12 +487,12 @@ export default function KommandoPalett() {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onKey}
               autoFocus
-              placeholder="Søk i kunder, ordrer, produkter, abonnement, smart-inbox…"
+              placeholder={"Søk i kunder, ordrer, produkter, abonnement, smart-inbox…"}
               className="flex-1 bg-transparent text-[14px] text-white placeholder-white/30 outline-none"
               data-testid="input-palette-query"
             />
             {isFetching && debounced.length >= 2 && (
-              <span className="text-[10px] text-white/40" data-testid="status-palette-loading">søker…</span>
+              <span className="text-[10px] text-white/40" data-testid="status-palette-loading">{"søker…"}</span>
             )}
             <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/15 text-white/60">esc</kbd>
           </div>
@@ -525,7 +526,7 @@ export default function KommandoPalett() {
                     <span>{g.label}</span>
                     {isFavGroup && favorites.length > 1 && (
                       <span className="text-[9px] text-white/30 font-normal normal-case tracking-normal" data-testid="hint-fav-reorder">
-                        Dra eller bruk Alt+↑/↓ for å sortere
+                        {"Dra eller bruk Alt+↑/↓ for å sortere"}
                       </span>
                     )}
                   </div>
@@ -548,7 +549,7 @@ export default function KommandoPalett() {
             )}
             {debounced.length === 0 && favorites.length === 0 && recentRoutes.length === 0 && (
               <div className="px-4 py-3 text-[10px] text-white/30" data-testid="hint-palette-empty">
-                Skriv minst 2 tegn for å søke. Stjernemerk sider for å samle dem under Favoritter.
+                {"Skriv minst 2 tegn for å søke. Stjernemerk sider for å samle dem under Favoritter."}
               </div>
             )}
           </div>
@@ -556,7 +557,7 @@ export default function KommandoPalett() {
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/10 text-[10px] text-white/40">
             <div className="flex items-center gap-3">
               <span><kbd className="font-mono">↑↓</kbd> naviger</span>
-              <span><kbd className="font-mono">↵</kbd> velg</span>
+              <span><kbd className="font-mono">↵</kbd> {t("kommandoPalett:velg")}</span>
               <span><kbd className="font-mono">esc</kbd> lukk</span>
             </div>
             <span className="font-mono tracking-wider text-white/50">matrixCORE</span>

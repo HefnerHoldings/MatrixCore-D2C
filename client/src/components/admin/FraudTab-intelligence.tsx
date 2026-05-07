@@ -20,6 +20,7 @@ import { PaginationControls } from "@/components/ui/pagination-controls";
 import { riskLevelConfig, type CustomerHistoryData, type CIStats } from "./FraudTab-types";
 import { formatDate, formatShortDate } from "./FraudTab-utils";
 
+import { useTranslation } from "react-i18next";
 export function DiffCell({ value, allValues, type = "text" }: { value: string | null; allValues: (string | null)[]; type?: "text" | "ip" }) {
   const v = value || "—";
   const normalized = type === "ip"
@@ -80,7 +81,7 @@ export function WooCustomerHistoryCard({ phone, orderId }: { phone: string; orde
           <p className="text-sm font-medium text-stone-800">{history.totalWooOrders}</p>
         </div>
         <div>
-          <p className="text-[10px] text-stone-400 uppercase">Fullførte</p>
+          <p className="text-[10px] text-stone-400 uppercase">{"Fullførte"}</p>
           <p className="text-sm font-medium text-stone-700">{history.completedOrders}</p>
         </div>
         <div>
@@ -214,7 +215,7 @@ export function CustomerIntelligencePanel() {
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <AlertTriangle size={10} /> Høyrisiko
+            <AlertTriangle size={10} /> {t("fraudTabIntelligence:hoeyrisiko")}
           </div>
           <p className={`text-xl font-bold mt-0.5 ${(stats?.highRisk || 0) > 0 ? "text-stone-500" : "text-stone-900"}`}>{stats?.highRisk || 0}</p>
         </div>
@@ -280,7 +281,7 @@ export function CustomerIntelligencePanel() {
             <tr className="border-b border-stone-200 bg-stone-50">
               <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kunde</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordrer</th>
-              <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Fullført</th>
+              <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{"Fullført"}</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kansellert</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Rate</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Refundert</th>
@@ -345,7 +346,7 @@ export function CustomerIntelligencePanel() {
                               <p className="text-xs font-medium text-stone-800">{formatKr(c.totalSpent)}</p>
                             </div>
                             <div>
-                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Første ordre</p>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">{"Første ordre"}</p>
                               <p className="text-xs text-stone-700 flex items-center gap-1"><Calendar size={10} /> {c.firstOrderDate ? formatShortDate(c.firstOrderDate) : "—"}</p>
                             </div>
                             <div>
@@ -420,8 +421,8 @@ export function CustomerIntelligencePanel() {
               <tr>
                 <td colSpan={9} className="py-12 text-center text-stone-500">
                   <Database size={32} className="mx-auto text-stone-300 mb-2" />
-                  <p>Ingen kundedata synkronisert ennå</p>
-                  <p className="text-xs mt-1">Klikk «Full synk» for å hente historikk fra royaltan.no</p>
+                  <p>{"Ingen kundedata synkronisert ennå"}</p>
+                  <p className="text-xs mt-1">{"Klikk «Full synk» for å hente historikk fra royaltan.no"}</p>
                 </td>
               </tr>
             )}

@@ -9,6 +9,7 @@ import {
   type LoyaltyLedgerRow,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -157,11 +158,11 @@ function AdjustForm({
           onClick={onClose}
           className="text-[11px] text-slate-500 hover:text-slate-800"
           data-testid="btn-cancel-adjust"
-        >Avbryt</button>
+        >{"Avbryt"}</button>
       </div>
       <div>
         <label htmlFor="adjust-points" className="text-[10px] tracking-wider uppercase text-slate-500">
-          Poeng (negativt for å trekke)
+          {"Poeng (negativt for å trekke)"}
         </label>
         <input
           id="adjust-points"
@@ -177,7 +178,7 @@ function AdjustForm({
       </div>
       <div>
         <label htmlFor="adjust-note" className="text-[10px] tracking-wider uppercase text-slate-500">
-          Notat (påkrevd)
+          {"Notat (påkrevd)"}
         </label>
         <textarea
           id="adjust-note"
@@ -239,7 +240,7 @@ function ConfirmReverseModal({
         <div>
           <div className="text-base font-semibold text-slate-900">Reverser justering?</div>
           <div className="text-[12px] text-slate-500 mt-1">
-            Dette oppretter en ny manuell justering på{" "}
+            {"Dette oppretter en ny manuell justering på"}{" "}
             <span className="font-semibold tabular-nums">
               {reversedPoints > 0 ? "+" : ""}{reversedPoints.toLocaleString("nb-NO")} poeng
             </span>{" "}
@@ -266,7 +267,7 @@ function ConfirmReverseModal({
             disabled={pending}
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
             data-testid="btn-cancel-reverse"
-          >Avbryt</button>
+          >{"Avbryt"}</button>
           <button
             type="button"
             onClick={onConfirm}
@@ -327,7 +328,7 @@ function LedgerList({
   if (rows.length === 0) {
     return (
       <div className="text-[12px] text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded-md text-center" data-testid="state-ledger-empty">
-        Ingen ledger-aktivitet ennå.
+        {"Ingen ledger-aktivitet ennå."}
       </div>
     );
   }
@@ -468,7 +469,7 @@ export function MedlemDetaljDrawerOverlay({ onClose, record }: { onClose: () => 
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Til neste nivå</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{"Til neste nivå"}</div>
             <div className="flex items-center gap-3">
               <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
                 <div className="h-full bg-blue-600" style={{ width: `${r.progress}%` }} />

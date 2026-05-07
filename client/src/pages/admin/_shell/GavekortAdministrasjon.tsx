@@ -16,6 +16,7 @@ import {
   type GiftCardRow,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 // Task #966 — Gavekort-saldo er nå en fane i Rabatter & gavekort-hub-en.
 const nav = nettbutikkNav("rabatt");
@@ -71,7 +72,7 @@ export default function GavekortAdministrasjon() {
             : lastAutoExpiryRun.trigger === "liability_report"
               ? "manuell (rapport-åpning)"
               : "manuell";
-        return `Sist auto-utløp: ${when}, ${lastAutoExpiryRun.expiredCount} kort (${triggerLabel})`;
+        return  t("gavekortAdministrasjon:sistAutoUtloepWhenLastautoexpiryrun", { triggerLabel: triggerLabel });
       })()
     : "Sist auto-utløp: ingen kjøring registrert";
 
@@ -81,7 +82,7 @@ export default function GavekortAdministrasjon() {
       productName="Nettbutikk"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Gavekort-saldo"]}
       pageTitle="Gavekort-saldo"
-      pageSubtitle="Multi-front gavekort: utstedelse, saldo, sperring og liability-rapport"
+      pageSubtitle={"Multi-front gavekort: utstedelse, saldo, sperring og liability-rapport"}
       nav={nav}
       accent={accent}
       activeHub="nettbutikk"
@@ -96,12 +97,12 @@ export default function GavekortAdministrasjon() {
       <HubTabs activeId="gavekort-saldo" tabs={RABATT_HUB_TABS} />
       <div className="px-6 py-6 space-y-6" data-testid="page-gavekort-saldo">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card title="Utestående saldo" subtitle="Sum aktive + sperrede kort">
+          <Card title={"Utestående saldo"} subtitle="Sum aktive + sperrede kort">
             <div className="text-2xl font-semibold" data-testid="text-outstanding-total">
               {formatKr(totalOutstanding)}
             </div>
           </Card>
-          <Card title="Antall kort i porteføljen">
+          <Card title={"Antall kort i porteføljen"}>
             <div className="text-2xl font-semibold" data-testid="text-card-total">
               {cardsQ.data?.total ?? 0}
             </div>
@@ -138,7 +139,7 @@ export default function GavekortAdministrasjon() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Søk på kode (GC-XXXX-...)"
+              placeholder={"Søk på kode (GC-XXXX-...)"}
               className="text-[12px] border border-slate-300 rounded px-2 py-1 flex-1"
               data-testid="input-search-cards"
             />
@@ -213,7 +214,7 @@ export default function GavekortAdministrasjon() {
                     {c.status !== "voided" && (
                       <button
                         onClick={() => {
-                          const v = prompt(`Refundere på kort ${c.code} (kr, f.eks 50.00):`);
+                          const v = prompt( t("gavekortAdministrasjon:refunderePaaKortCcodeKr", { ccode: c.code }));
                           if (!v) return;
                           const ore = Math.round(parseFloat(v) * 100);
                           if (!Number.isFinite(ore) || ore <= 0) return alert("Ugyldig beløp");
@@ -247,7 +248,7 @@ export default function GavekortAdministrasjon() {
                 <tr>
                   <th className="py-1">Tid</th>
                   <th>Type</th>
-                  <th>Beløp</th>
+                  <th>{"Beløp"}</th>
                   <th>Saldo etter</th>
                   <th>Notat</th>
                 </tr>
@@ -344,7 +345,7 @@ function ReminderReport({
 
   return (
     <Card
-      title="Påminnelses-rapport"
+      title={"Påminnelses-rapport"}
       subtitle="Konvertering pr terskel: ble kortet faktisk brukt etter at vi sendte varselet?"
     >
       <div className="flex items-center gap-2 mb-3 text-[12px]">
@@ -370,7 +371,7 @@ function ReminderReport({
       {data?.economics && (
         <div className="text-[11px] text-slate-500 mb-2" data-testid="text-reminder-econ-config">
           Estimert e-post-kostnad: {fmtKr(data.economics.costPerEmailOre)} pr utsending
-          (Resend Pro ≈ $0.0004 ≈ 0,44 øre). Justeres via system-innstillingen{" "}
+          {"(Resend Pro ≈ bash.0004 ≈ 0,44 øre). Justeres via system-innstillingen"}{" "}
           <code>gift_card_reminder_economics</code>.
         </div>
       )}
@@ -379,7 +380,7 @@ function ReminderReport({
         <div className="text-slate-500 text-[12px]" data-testid="text-reminder-loading">Laster…</div>
       ) : !data || data.byThreshold.length === 0 ? (
         <div className="text-slate-500 text-[12px]" data-testid="text-reminder-empty">
-          Ingen utsendte påminnelser ennå. Tallene fylles ut etter hvert som scheduleren kjører.
+          {"Ingen utsendte påminnelser ennå. Tallene fylles ut etter hvert som scheduleren kjører."}
         </div>
       ) : (
         <>
@@ -390,9 +391,9 @@ function ReminderReport({
                   <th className="py-1">Terskel</th>
                   <th className="text-right">Sendt</th>
                   <th className="text-right">Levert</th>
-                  <th className="text-right">Åpnet</th>
-                  <th className="text-right">Åpne-rate</th>
-                  <th className="text-right">Brukt før utløp</th>
+                  <th className="text-right">{"Åpnet"}</th>
+                  <th className="text-right">{"Åpne-rate"}</th>
+                  <th className="text-right">{"Brukt før utløp"}</th>
                   <th className="text-right">Konvertering</th>
                   <th className="text-right">Bounced</th>
                   <th className="text-right">Kostnad</th>
@@ -412,7 +413,7 @@ function ReminderReport({
                     className="border-b border-slate-100"
                     data-testid={`row-reminder-summary-${t.thresholdDays}`}
                   >
-                    <td className="py-1 font-medium">{t.thresholdDays} dager før utløp</td>
+                    <td className="py-1 font-medium">{t.thresholdDays} {tFn("gavekortAdministrasjon:dagerFoerUtloep")}</td>
                     <td className="text-right" data-testid={`text-reminder-sent-${t.thresholdDays}`}>{t.sent}</td>
                     <td className="text-right">{t.delivered}</td>
                     <td className="text-right" data-testid={`text-reminder-opened-${t.thresholdDays}`}>{t.opened}</td>
@@ -460,7 +461,7 @@ function ReminderReport({
                     <th className="py-1">Front</th>
                     <th className="text-right">Terskel</th>
                     <th className="text-right">Sendt</th>
-                    <th className="text-right">Åpnet</th>
+                    <th className="text-right">{"Åpnet"}</th>
                     <th className="text-right">Brukt</th>
                     <th className="text-right">Konvertering</th>
                     <th className="text-right">Kostnad</th>
@@ -576,7 +577,7 @@ function IssueForm({
       className="space-y-2 text-[12px]"
     >
       <label className="block">
-        <span className="text-slate-600">Beløp (kr)</span>
+        <span className="text-slate-600">{"Beløp (kr)"}</span>
         <input
           value={amountKr}
           onChange={(e) => setAmountKr(e.target.value)}
@@ -607,7 +608,7 @@ function IssueForm({
         />
       </label>
       <label className="block">
-        <span className="text-slate-600">Utløpsdato (valgfritt — default 12 mnd)</span>
+        <span className="text-slate-600">{"Utløpsdato (valgfritt — default 12 mnd)"}</span>
         <input
           value={expiresAt}
           onChange={(e) => setExpiresAt(e.target.value)}
@@ -644,7 +645,7 @@ function IssueForm({
       </label>
       {scope === "fronts" && (
         <div data-testid="group-front-ids">
-          <span className="text-slate-600">Velg fronter</span>
+          <span className="text-slate-600">{"Velg fronter"}</span>
           <div className="border border-slate-300 rounded p-2 mt-1 max-h-32 overflow-y-auto space-y-1">
             {fronts.length === 0 ? (
               <div className="text-slate-500 text-[11px]">Ingen fronter tilgjengelige.</div>
@@ -676,7 +677,7 @@ function IssueForm({
         />
       </label>
       <div className="flex justify-end gap-2 pt-2">
-        <button type="button" onClick={onCancel} className="text-[12px] px-3 py-1 border border-slate-300 rounded" data-testid="button-cancel-issue">Avbryt</button>
+        <button type="button" onClick={onCancel} className="text-[12px] px-3 py-1 border border-slate-300 rounded" data-testid="button-cancel-issue">{"Avbryt"}</button>
         <button type="submit" disabled={pending} className="text-[12px] px-3 py-1 bg-blue-600 text-white rounded disabled:opacity-50" data-testid="button-submit-issue">
           {pending ? "Utsteder…" : "Utsted"}
         </button>

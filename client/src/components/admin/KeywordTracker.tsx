@@ -10,6 +10,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from "recharts";
 
+import { useTranslation } from "react-i18next";
 interface SerpItem {
   position: number;
   url: string;
@@ -140,7 +141,7 @@ function PositionHistoryChart({ data }: { data: { date: string; position: number
 
 function SerpList({ items, keyword }: { items: SerpItem[]; keyword: string }) {
   if (!items || items.length === 0) {
-    return <div className="text-sm text-stone-400 py-4 text-center">Ingen SERP-data tilgjengelig for dette søkeordet ennå.</div>;
+    return <div className="text-sm text-stone-400 py-4 text-center">{"Ingen SERP-data tilgjengelig for dette søkeordet ennå."}</div>;
   }
 
   return (
@@ -223,7 +224,7 @@ function KeywordAutocomplete({
             setShowDropdown(false);
           }
         }}
-        placeholder="Legg til søkeord..."
+        placeholder={"Legg til søkeord..."}
         className="h-8 text-sm w-56"
         data-testid="input-add-keyword"
       />
@@ -309,7 +310,7 @@ export function KeywordTracker() {
     <div className="space-y-4" data-testid="panel-keyword-tracker">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="font-medium text-stone-900">Søkeordssporing</h3>
+          <h3 className="font-medium text-stone-900">{"Søkeordssporing"}</h3>
           <p className="text-xs text-stone-500 mt-0.5">Sjekker topp 100 Google-resultater (NO) — DataForSEO / Google Search Console / AI-estimat</p>
         </div>
         <Button
@@ -319,7 +320,7 @@ export function KeywordTracker() {
           data-testid="button-sync-keywords"
         >
           {syncMutation.isPending ? <RefreshCw size={14} className="animate-spin mr-1" /> : <RefreshCw size={14} className="mr-1" />}
-          Synk nå
+          {"Synk nå"}
         </Button>
       </div>
 
@@ -352,7 +353,7 @@ export function KeywordTracker() {
           <Input
             value={searchFilter}
             onChange={e => setSearchFilter(e.target.value)}
-            placeholder="Filtrer søkeord..."
+            placeholder={"Filtrer søkeord..."}
             className="pl-8 h-8 text-sm"
             data-testid="input-filter-keywords"
           />
@@ -377,7 +378,7 @@ export function KeywordTracker() {
 
       {syncMutation.isSuccess && syncMutation.data && (
         <div className="bg-stone-50 border border-stone-200 p-3 text-sm text-stone-800" data-testid="sync-result">
-          Synk fullført: {syncMutation.data.collected} nye, {syncMutation.data.updated} oppdatert
+          {t("keywordTracker:synkFullfoert", { collected: syncMutation.data.collected, updated: syncMutation.data.updated })}
           {syncMutation.data.errors?.length > 0 && (
             <span className="text-stone-500 ml-2">({syncMutation.data.errors.length} feil)</span>
           )}
@@ -393,23 +394,23 @@ export function KeywordTracker() {
       <div className="border border-stone-200 bg-white overflow-hidden">
         {isError ? (
           <div className="p-8 text-center text-stone-400">
-            <p className="font-medium">Kunne ikke hente søkeord</p>
+            <p className="font-medium">{"Kunne ikke hente søkeord"}</p>
             <p className="text-xs mt-1">{(error as Error)?.message || "Ukjent feil"}</p>
           </div>
         ) : isLoading ? (
-          <div className="p-8 text-center text-stone-400">Laster søkeord...</div>
+          <div className="p-8 text-center text-stone-400">{"Laster søkeord..."}</div>
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-stone-400">
             <Search size={24} className="mx-auto mb-2 text-stone-300" />
-            <p>Ingen sporede søkeord ennå.</p>
-            <p className="text-xs mt-1">Legg til manuelt eller trykk «Synk nå» for å hente fra artikler og GSC.</p>
+            <p>{"Ingen sporede søkeord ennå."}</p>
+            <p className="text-xs mt-1">{"Legg til manuelt eller trykk «Synk nå» for å hente fra artikler og GSC."}</p>
           </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50">
                 <th className="text-left p-2.5 font-medium text-stone-600 w-6"></th>
-                <th className="text-left p-2.5 font-medium text-stone-600">Søkeord</th>
+                <th className="text-left p-2.5 font-medium text-stone-600">{"Søkeord"}</th>
                 <th className="text-left p-2.5 font-medium text-stone-600 w-32">Artikkel</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-16">Pos.</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-16">Endring</th>
@@ -504,7 +505,7 @@ export function KeywordTracker() {
                             </div>
                             <div>
                               <div className="flex items-center justify-between mb-2">
-                                <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide">SERP-oversikt (siste sjekk)</h4>
+                                <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide">{"SERP-oversikt (siste sjekk)"}</h4>
                                 <span className="text-[10px] text-stone-400">
                                   {serp.length > 0 ? `${serp.length} resultater` : "Ingen data"}
                                 </span>

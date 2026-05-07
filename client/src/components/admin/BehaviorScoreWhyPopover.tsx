@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Loader2, Fingerprint, ShieldAlert } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface RuleHit {
   rule: string;
   weight: number;
@@ -86,7 +87,7 @@ function buildSignals(breakdown: ScoreBreakdown): DisplaySignal[] {
   if (sigIds.length > 0) {
     signals.push({
       key: "signatures",
-      label: `Treff på ${sigIds.length} kjent svindel-signatur${sigIds.length === 1 ? "" : "er"}`,
+      label: t("behaviorScoreWhyPopover:treffPaaSigidsLengthKjent", { sigIdslength1er: sigIds.length === 1 ? "" : "er" }),
       weight: Math.round((breakdown.signatures ?? 0) * w.signatures),
       detail: sigIds.slice(0, 2).map((s) => s.slice(0, 10) + "…").join(", "),
       kind: "signature",
@@ -145,7 +146,7 @@ export function BehaviorScoreWhyPopover({
       const res = await fetch(`/api/admin/behavioral/profiles?${params.toString()}`, {
         credentials: "include",
       });
-      if (!res.ok) throw new Error(`Feil (${res.status})`);
+      if (!res.ok) throw new Error( t("behaviorScoreWhyPopover:feilResstatus", { resstatus: res.status }));
       const json = (await res.json()) as ProfilesResponse;
       const profile = json.profiles?.[0];
       if (!profile) {
@@ -225,7 +226,7 @@ export function BehaviorScoreWhyPopover({
 
           {!loading && !error && signals.length > 0 && (
             <div className="text-[11px] text-stone-500 -mt-1">
-              Tall til høyre = poeng-bidrag til composite-scoren.
+              {t("behaviorScoreWhyPopover:tallTilHoeyre")}
             </div>
           )}
 

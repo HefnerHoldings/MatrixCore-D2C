@@ -392,7 +392,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
         method: "POST",
         body: JSON.stringify({
           content: reviewData.article.content,
-          instructions: `Forbedre denne artikkelen basert på følgende forslag. Behold alle eksisterende HTML-tags, bilder, widgets og strukturen intakt. Kun gjør innholdsforbedringer:\n\n${instructions}`,
+          instructions: t("contentReviewPage:forbedreDenneArtikkelenBasertPaa", { instructions: instructions }),
         }),
       });
 
@@ -440,7 +440,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
         <p className="text-stone-500">Kunne ikke laste artikkeldata.</p>
         {onBack && (
           <button onClick={onBack} className="mt-4 text-sm text-[#D4AF37] hover:underline" data-testid="button-back-error">
-            Gå tilbake
+            {"Gå tilbake"}
           </button>
         )}
       </div>
@@ -459,7 +459,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
             data-testid="button-back"
           >
             <ArrowLeft size={16} />
-            Tilbake
+            {"Tilbake"}
           </button>
         )}
         <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-review-heading">
@@ -649,7 +649,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               {article.faqSchema && article.faqSchema.length > 0 && (
                 <section className="mt-16 pt-10 border-t border-stone-200" data-testid="section-faq">
                   <h2 className="text-2xl font-serif text-stone-900 mb-6 flex items-center gap-3">
-                    <MessageSquare size={20} className="text-[#B8965A]" /> Vanlige spørsmål
+                    <MessageSquare size={20} className="text-[#B8965A]" /> {"Vanlige spørsmål"}
                   </h2>
                   <div className="space-y-0">
                     {article.faqSchema.map((faq: { question: string; answer: string }, i: number) => (
@@ -793,7 +793,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <div className="bg-white border border-stone-200 p-6" data-testid="panel-score-suggestions">
                 <h3 className="text-sm font-semibold text-stone-900 mb-3 flex items-center gap-2">
                   <AlertTriangle size={14} className="text-stone-400" />
-                  Forbedringsområder ({issues.length})
+                  {t("contentReviewPage:forbedringsomraader", { count: issues.length })}
                 </h3>
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {issues
@@ -835,7 +835,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                 {isLoadingSuggestions ? (
                   <><RefreshCw size={14} className="animate-spin" /> Analyserer...</>
                 ) : (
-                  <><Sparkles size={14} /> {aiSuggestions?.length === 0 ? 'Prøv igjen' : 'Hent AI-analyse'}</>
+                  <><Sparkles size={14} /> {aiSuggestions?.length === 0 ? "Prøv igjen" : 'Hent AI-analyse'}</>
                 )}
               </button>
             )}
@@ -860,7 +860,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                           : 'bg-stone-50 text-stone-500'
                       }`}>{s.category}</span>
                       <span className={`text-[9px] px-1.5 py-0.5 font-medium ${
-                        s.priority === 'Høy' ? 'bg-stone-50 text-stone-500'
+                        s.priority === "Høy" ? 'bg-stone-50 text-stone-500'
                           : s.priority === 'Medium' ? 'bg-stone-50 text-stone-500'
                           : 'bg-stone-50 text-stone-500'
                       }`}>{s.priority}</span>
@@ -998,7 +998,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                 Bilder
                 <span className="text-[10px] font-normal text-stone-400 uppercase tracking-wider">Bilde-AI 2.0</span>
               </h3>
-              <p className="text-[11px] text-stone-500 mb-3">Ingen bildevarianter generert ennå.</p>
+              <p className="text-[11px] text-stone-500 mb-3">{"Ingen bildevarianter generert ennå."}</p>
               <button
                 onClick={() => regenerateImagesV2Mutation.mutate()}
                 disabled={regenerateImagesV2Mutation.isPending}
@@ -1023,7 +1023,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               </div>
               {article.searchPhrase && (
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-stone-500 flex items-center gap-1"><Search size={12} /> Søkefrase</span>
+                  <span className="text-stone-500 flex items-center gap-1"><Search size={12} /> {"Søkefrase"}</span>
                   <span className="text-stone-700 text-right text-xs" data-testid="text-search-phrase">{article.searchPhrase}</span>
                 </div>
               )}

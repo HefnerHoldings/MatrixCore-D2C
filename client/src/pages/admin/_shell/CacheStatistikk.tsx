@@ -17,6 +17,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber;
 
 interface CacheStats {
@@ -58,14 +59,14 @@ export default function CacheStatistikk() {
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Cache-statistikk"]}
       pageTitle="Cache-statistikk"
-      pageSubtitle="Live tall for in-memory-cachene som beskytter dyre databasespørringer. Polles automatisk hvert 5. sekund."
+      pageSubtitle={"Live tall for in-memory-cachene som beskytter dyre databasespørringer. Polles automatisk hvert 5. sekund."}
       nav={matrixcoreNav("cache-stats")}
       accent={accent}
       activeHub="matrixcore"
     >
       <CacheCard
         title="Storefront-produktliste"
-        subtitle="60 s TTL-cache for join + bilder bak /products. Treffes av storefronten ved listing av produkter."
+        subtitle={"60 s TTL-cache for join + bilder bak /products. Treffes av storefronten ved listing av produkter."}
         endpoint="/api/admin/cache-stats/storefront-products"
         clearEndpoint="/api/admin/cache-stats/storefront-products/clear"
         sizeUnit="oppføringer"
@@ -124,7 +125,7 @@ function CacheCard({
       qc.invalidateQueries({ queryKey: [endpoint] });
       toast({
         title: "Cache tømt",
-        description: `${data.cleared} oppføring(er) fjernet fra ${title.toLowerCase()}-cachen.`,
+        description: t("cacheStatistikk:dataClearedOppfoeringErFjernet", { titletoLowerCase: title.toLowerCase() }),
       });
     },
     onError: (err) => {
@@ -150,7 +151,7 @@ function CacheCard({
           className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1"
           data-testid={`text-cache-error-${testIdPrefix}`}
         >
-          Klarte ikke å hente cache-statistikk.
+          {"Klarte ikke å hente cache-statistikk."}
         </div>
       ) : data ? (
         <>
@@ -174,7 +175,7 @@ function CacheCard({
             />
             <Metric
               testId={`metric-size-${testIdPrefix}`}
-              label="Cache-størrelse"
+              label={"Cache-størrelse"}
               value={`${data.size.toLocaleString("nb-NO")} ${sizeUnit}`}
             />
           </div>

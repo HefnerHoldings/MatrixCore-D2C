@@ -2,6 +2,7 @@
 import { NerveShell, ACCENTS, matrixcoreNav } from "./_shell";
 import { SmsMalerTab } from "@/components/admin/SmsMalerTab";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 export default function SmsMalerSide() {
@@ -12,7 +13,7 @@ export default function SmsMalerSide() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "SMS-maler"]}
       pageTitle="SMS-maler"
-      pageSubtitle="Rediger transaksjons-SMS-er (frakt, retur, sporing) — endringer brukes ved neste utsending."
+      pageSubtitle={"Rediger transaksjons-SMS-er (frakt, retur, sporing) — endringer brukes ved neste utsending."}
       nav={matrixcoreNav("sms-maler")}
       accent={accent}
     >

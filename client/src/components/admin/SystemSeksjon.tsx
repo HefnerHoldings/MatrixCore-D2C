@@ -5,6 +5,7 @@ import { PortalUsersTab } from "@/components/admin/PortalUsersTab";
 import { BegreperTab } from "@/components/admin/BegreperTab";
 import { AdminUrlBuilder } from "@/components/admin/AdminUrlBuilder";
 
+import { useTranslation } from "react-i18next";
 const KommunikasjonsloggTab = lazy(() => import("@/components/admin/KommunikasjonsloggTab").then(m => ({ default: m.KommunikasjonsloggTab })));
 const EpostMalerTab = lazy(() => import("@/components/admin/EpostMalerTab").then(m => ({ default: m.EpostMalerTab })));
 

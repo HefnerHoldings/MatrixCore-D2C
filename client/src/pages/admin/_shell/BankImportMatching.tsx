@@ -115,7 +115,7 @@ export default function BankImportMatching() {
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j?.error ?? "Match feilet");
-      setFeedback({ kind: "ok", msg: `Innbetaling matchet mot faktura.` });
+      setFeedback({ kind: "ok", msg: "Innbetaling matchet mot faktura." });
       setSelected(null);
       setCandidates([]);
       await load();
@@ -146,7 +146,7 @@ export default function BankImportMatching() {
       <HubTabs activeId="regnskap-import" tabs={AVSTEMMING_HUB_TABS} />
       <div className="grid grid-cols-3 gap-4">
         <KpiCard label="Umatchede" value={String(stats.total)} sub="venter manuell match" accent={ACCENTS.violet} testId="kpi-unmatched" />
-        <KpiCard label="Sum" value={formatNok(stats.sumOre / 100)} sub="ukvittert beløp" accent={ACCENTS.blue} testId="kpi-sum" />
+        <KpiCard label="Sum" value={formatNok(stats.sumOre / 100)} sub={"ukvittert beløp"} accent={ACCENTS.blue} testId="kpi-sum" />
         <KpiCard label="Auto-match" value="kjør" sub="manuell trigger" accent={ACCENTS.emerald} testId="kpi-auto" />
       </div>
 
@@ -215,13 +215,13 @@ export default function BankImportMatching() {
         <Card title="Match-kandidater" subtitle={selected ? `for innbetaling ${formatNok((selected.amount ?? 0) / 100)}` : "velg en innbetaling til venstre"}>
           {!selected ? (
             <div className="text-[12px] text-slate-500 py-4" data-testId="state-vente">
-              Klikk en innbetaling for å se åpne fakturaer som kan matches.
+              {"Klikk en innbetaling for å se åpne fakturaer som kan matches."}
             </div>
           ) : candLoading ? (
             <div className="text-[12px] text-slate-500 py-4">Laster kandidater…</div>
           ) : candidates.length === 0 ? (
             <div className="text-[12px] text-slate-500 py-4" data-testId="state-ingen-kandidater">
-              Ingen åpne fakturaer fant samsvar. Sjekk om det er forskuddsbetaling eller bør reverseres.
+              {"Ingen åpne fakturaer fant samsvar. Sjekk om det er forskuddsbetaling eller bør reverseres."}
             </div>
           ) : (
             <ul className="divide-y divide-slate-100 max-h-[600px] overflow-auto">

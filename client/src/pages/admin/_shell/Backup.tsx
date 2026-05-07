@@ -31,7 +31,7 @@ interface BackupSummary {
 
 const KIND_LABEL: Record<string, string> = {
   orders: "Ordre",
-  customers: "Kunder",
+  customers: t("backup:kunder"),
   accounting: "Regnskap",
 };
 const KIND_DESCR: Record<string, string> = {
@@ -116,7 +116,7 @@ export default function Backup() {
                     {last.error && <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1">{last.error}</div>}
                   </>
                 ) : (
-                  <div className="text-[12px] text-slate-500" data-testid={`text-no-backup-${kind}`}>Ingen backup kjørt ennå.</div>
+                  <div className="text-[12px] text-slate-500" data-testid={`text-no-backup-${kind}`}>{"Ingen backup kjørt ennå."}</div>
                 )}
               </div>
               <div className="mt-3 flex gap-2">
@@ -125,7 +125,7 @@ export default function Backup() {
                   disabled={runMutation.isPending}
                   className="flex-1 text-[12px] bg-amber-600 text-white px-2 py-1.5 rounded hover:bg-amber-700 disabled:opacity-50"
                   data-testid={`btn-run-${kind}`}
-                >Kjør backup nå</button>
+                >{"Kjør backup nå"}</button>
                 <a
                   href={last && last.status === "ok" ? `/api/admin/backups/${last.id}/download` : undefined}
                   className={`text-[12px] px-2 py-1.5 rounded border ${last && last.status === "ok" ? "border-slate-300 text-slate-700 hover:bg-slate-50" : "border-slate-200 text-slate-400 cursor-not-allowed"}`}
@@ -139,7 +139,7 @@ export default function Backup() {
       </div>
 
       <div className="mt-5">
-        <Card title="Siste 50 backup-kjøringer">
+        <Card title={"Siste 50 backup-kjøringer"}>
           {(!data || data.recent.length === 0) ? (
             <AdminEmptyState pageKey="Backup" testIdPrefix="empty-state-backup-history" />
           ) : (
@@ -150,7 +150,7 @@ export default function Backup() {
                     <th className="text-left px-4 py-2">Type</th>
                     <th className="text-left px-4 py-2">Status</th>
                     <th className="text-right px-4 py-2">Rader</th>
-                    <th className="text-right px-4 py-2">Størrelse</th>
+                    <th className="text-right px-4 py-2">{"Størrelse"}</th>
                     <th className="text-left px-4 py-2">Trigget av</th>
                     <th className="text-right px-4 py-2">Startet</th>
                     <th className="text-right px-4 py-2">Last ned</th>

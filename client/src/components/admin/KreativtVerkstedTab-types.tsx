@@ -1,6 +1,7 @@
 import { FileText, Sparkles, Type, Camera, Eye } from "lucide-react";
 import { type PreviewPlatform } from "./AdPreviewMockup";
 
+import { useTranslation } from "react-i18next";
 export type Step = 1 | 2 | 3 | 4 | 5;
 
 export interface BriefData {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { useTranslation } from "react-i18next";
 const ALL_MODULES = ["kampanjer", "artikler", "salg", "svindel", "varsler"] as const;
 const MODULE_LABELS: Record<string, string> = {
   kampanjer: "Kampanjer",
@@ -133,7 +134,7 @@ function AlertManagementPanel({ userId, alertInfo, campaigns, onRefresh }: { use
           </div>
           {campaigns.length > 0 && (
             <select value={newAlert.campaignId} onChange={e => setNewAlert(p => ({ ...p, campaignId: e.target.value }))} className={`w-full ${inputClass}`} data-testid="select-alert-campaign">
-              <option value="">Alle kampanjer</option>
+              <option value="">{"Alle kampanjer"}</option>
               {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           )}
@@ -141,7 +142,7 @@ function AlertManagementPanel({ userId, alertInfo, campaigns, onRefresh }: { use
             <button onClick={handleCreate} disabled={saving || !newAlert.threshold} className="text-[11px] bg-[#D4AF37] text-[#1C1C1C] px-3 py-1.5 font-medium disabled:opacity-50" data-testid="button-save-alert">
               {saving ? "Lagrer..." : "Opprett varsel"}
             </button>
-            <button onClick={() => setShowAdd(false)} className="text-[11px] text-stone-400 px-3 py-1.5" data-testid="button-cancel-alert">Avbryt</button>
+            <button onClick={() => setShowAdd(false)} className="text-[11px] text-stone-400 px-3 py-1.5" data-testid="button-cancel-alert">{"Avbryt"}</button>
           </div>
         </div>
       )}
@@ -158,7 +159,7 @@ function AlertManagementPanel({ userId, alertInfo, campaigns, onRefresh }: { use
                 <button onClick={() => toggleActive(c.id, !c.active)} className={`text-[10px] ${c.active ? "text-stone-500" : "text-[#D4AF37]"}`} data-testid={`button-toggle-alert-${c.id}`}>
                   {c.active ? "Pause" : "Aktiver"}
                 </button>
-                <button onClick={() => deleteAlert(c.id)} className="text-[10px] text-stone-500" data-testid={`button-delete-alert-${c.id}`}>Slett</button>
+                <button onClick={() => deleteAlert(c.id)} className="text-[10px] text-stone-500" data-testid={`button-delete-alert-${c.id}`}>{"Slett"}</button>
               </div>
             </div>
           ))}
@@ -377,7 +378,7 @@ export function PortalUsersTab() {
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-sm font-bold text-stone-800">Portalbrukere</h3>
-          <p className="text-xs text-stone-400">Administrer tilgang til mobilportalen</p>
+          <p className="text-xs text-stone-400">{"Administrer tilgang til mobilportalen"}</p>
         </div>
         <button
           onClick={() => { resetForm(); setShowForm(true); }}
@@ -426,7 +427,7 @@ export function PortalUsersTab() {
               data-testid="input-night-report-subscribed"
             />
             <span className="text-[11px] text-stone-600">
-              Abonner på daglig natt-rapport (06:00 Oslo) — kun moduler brukeren har tilgang til
+              {"Abonner på daglig natt-rapport (06:00 Oslo) — kun moduler brukeren har tilgang til"}
             </span>
           </label>
           <div>
@@ -458,7 +459,7 @@ export function PortalUsersTab() {
                               className="accent-[#D4AF37]"
                               data-testid="radio-all-campaigns"
                             />
-                            Alle kampanjer
+                            {"Alle kampanjer"}
                           </label>
                           <label className="text-[10px] text-stone-500 flex items-center gap-1.5 cursor-pointer">
                             <input
@@ -468,7 +469,7 @@ export function PortalUsersTab() {
                               className="accent-[#D4AF37]"
                               data-testid="radio-specific-campaigns"
                             />
-                            Velg spesifikke
+                            {"Velg spesifikke"}
                           </label>
                         </div>
                         {!state.allCampaigns && (
@@ -488,7 +489,7 @@ export function PortalUsersTab() {
                               </button>
                             ))}
                             {campaigns.length === 0 && (
-                              <span className="text-[10px] text-stone-400">Ingen kampanjer funnet</span>
+                              <span className="text-[10px] text-stone-400">{"Ingen kampanjer funnet"}</span>
                             )}
                           </div>
                         )}
@@ -509,7 +510,7 @@ export function PortalUsersTab() {
               {(createMutation.isPending || updateMutation.isPending) ? "Lagrer..." : editingUser ? "Oppdater" : "Opprett"}
             </button>
             <button onClick={resetForm} className="px-3 py-1.5 text-[11px] text-stone-400 hover:text-stone-600" data-testid="button-cancel-portal-user">
-              Avbryt
+              {"Avbryt"}
             </button>
           </div>
           {moduleError && (
@@ -535,9 +536,9 @@ export function PortalUsersTab() {
                     <span
                       className="text-[10px] px-1.5 py-0.5 bg-[#D4AF37]/10 text-[#B8960C] border border-[#D4AF37]/30"
                       data-testid={`badge-night-report-${user.id}`}
-                      title="Abonnerer på daglig natt-rapport (06:00 Oslo)"
+                      title={"Abonnerer på daglig natt-rapport (06:00 Oslo)"}
                     >
-                      Natt-rapport
+                      {"Natt-rapport"}
                     </span>
                   )}
                 </div>
@@ -553,7 +554,7 @@ export function PortalUsersTab() {
               </div>
               <div className="flex items-center gap-2 ml-4 shrink-0">
                 <button onClick={() => startEdit(user)} className="text-[11px] text-[#D4AF37] hover:underline" data-testid={`button-edit-portal-user-${user.id}`}>
-                  Rediger
+                  {"Rediger"}
                 </button>
                 {(user.modules || []).some(m => m.module === "varsler") && (
                   <button
@@ -584,7 +585,7 @@ export function PortalUsersTab() {
                   className="text-[11px] text-stone-500"
                   data-testid={`button-delete-portal-user-${user.id}`}
                 >
-                  Slett
+                  {"Slett"}
                 </button>
               </div>
             </div>
@@ -604,7 +605,7 @@ export function PortalUsersTab() {
           </div>
         ))}
         {users.length === 0 && (
-          <p className="text-center text-stone-400 text-xs py-8">Ingen portalbrukere opprettet ennå</p>
+          <p className="text-center text-stone-400 text-xs py-8">{"Ingen portalbrukere opprettet ennå"}</p>
         )}
       </div>
     </div>

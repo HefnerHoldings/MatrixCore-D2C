@@ -38,7 +38,7 @@ export default function AiPolicies() {
           bruksomrade: "Tekst-generering (autopilot)",
           modell: primary,
           begrensninger: [
-            `Maks ${config.textsPerRun} tekster per kjøring`,
+  t("aiPolicies:maksConfigtextsperrunTeksterPerKjoering", { configtextsPerRun: config.textsPerRun }),
             `Kvalitets-terskel ${config.qualityGateThreshold}`,
           ],
         });
@@ -48,7 +48,7 @@ export default function AiPolicies() {
           id: "bilde-generering",
           bruksomrade: "Bilde-generering (autopilot)",
           modell: primary,
-          begrensninger: [`Maks ${config.imagesPerRun} bilder per kjøring`],
+          begrensninger: [ t("aiPolicies:maksConfigimagesperrunBilderPerKjoering", { configimagesPerRun: config.imagesPerRun })],
         });
       }
       if (config.videosPerRun > 0) {
@@ -56,7 +56,7 @@ export default function AiPolicies() {
           id: "video-generering",
           bruksomrade: "Video-generering (autopilot)",
           modell: primary,
-          begrensninger: [`Maks ${config.videosPerRun} videoer per kjøring`],
+          begrensninger: [ t("aiPolicies:maksConfigvideosperrunVideoerPerKjoering", { configvideosPerRun: config.videosPerRun })],
         });
       }
       if (config.landingPagesPerRun > 0) {
@@ -64,7 +64,7 @@ export default function AiPolicies() {
           id: "landingsside-generering",
           bruksomrade: "Landings-side (autopilot)",
           modell: primary,
-          begrensninger: [`Maks ${config.landingPagesPerRun} per kjøring`],
+          begrensninger: [ t("aiPolicies:maksConfiglandingpagespePerKjoering", { configlandingPagesPe: config.landingPagesPerRun })],
         });
       }
     }
@@ -144,7 +144,7 @@ export default function AiPolicies() {
             {provider.isLoading
               ? "Laster …"
               : status
-              ? `Aktiv leverandør: ${providerLabel(status.activeProvider)} · ${policies.length} policies avledet`
+              ? t("aiPolicies:aktivLeverandoerProviderlabelStatusActiveprovider", { policieslength: policies.length })
               : "Ingen AI-status"}
           </div>
         </div>
@@ -169,9 +169,9 @@ export default function AiPolicies() {
         <div className="grid grid-cols-4 gap-4">
           <KpiCard
             accent={accent}
-            label="AKTIV LEVERANDØR"
+            label={"AKTIV LEVERANDØR"}
             value={provider.isLoading ? "…" : status ? providerLabel(status.activeProvider) : "—"}
-            sub="primær AI-modell"
+            sub={"primær AI-modell"}
             icon="◇"
           />
           <KpiCard
@@ -191,7 +191,7 @@ export default function AiPolicies() {
           />
           <KpiCard
             accent={accent}
-            label="SISTE FEIL"
+            label={"SISTE FEIL"}
             value={status?.lastError ? "Feil" : "Ingen"}
             sub={status?.lastError ? "se detaljer under" : "alle kall OK"}
             deltaTone={status?.lastError ? "down" : "up"}
@@ -203,7 +203,7 @@ export default function AiPolicies() {
 
         <div className="grid grid-cols-12 gap-4">
           <Card title="Policies" subtitle={`${policies.length} avledet fra autopilot + AI-status`} className="col-span-12">
-            {provider.isLoading && <LoadingPanel label="Laster policies …" />}
+            {provider.isLoading && <LoadingPanel label={"Laster policies …"} />}
             {!provider.isLoading && policies.length === 0 && (
               <AdminEmptyState />
             )}
@@ -234,7 +234,7 @@ export default function AiPolicies() {
             )}
           </Card>
 
-          <Card title="Leverandør-status" subtitle="Helse for AI-providere" className="col-span-12">
+          <Card title={"Leverandør-status"} subtitle="Helse for AI-providere" className="col-span-12">
             {provider.isLoading && <LoadingPanel label="Sjekker status …" />}
             {status && (
               <ul className="divide-y divide-slate-100">
@@ -250,7 +250,7 @@ export default function AiPolicies() {
                 <li className="py-3 flex items-center justify-between" data-testid="status-active">
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-slate-800">Aktiv ruter</div>
-                    <div className="text-[11px] text-slate-500">Velger leverandør per forespørsel</div>
+                    <div className="text-[11px] text-slate-500">{"Velger leverandør per forespørsel"}</div>
                   </div>
                   <StatusPill tone="info">{providerLabel(status.activeProvider)}</StatusPill>
                 </li>
@@ -265,7 +265,7 @@ export default function AiPolicies() {
 
           <div className="col-span-12">
             <MockDataDisclaimer accent={accent}>
-              Sikkerhets-regler under (PII-redaksjon, prompt-injeksjon-deteksjon, audit, allowlist) er foreslåtte standard-policies og ikke koblet til en backend-tabell ennå.
+              {"Sikkerhets-regler under (PII-redaksjon, prompt-injeksjon-deteksjon, audit, allowlist) er foreslåtte standard-policies og ikke koblet til en backend-tabell ennå."}
             </MockDataDisclaimer>
           </div>
 

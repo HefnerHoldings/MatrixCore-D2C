@@ -12,6 +12,7 @@ import {
 } from "./AdsPartnersSeksjon-types";
 import { formatKr } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 interface PartnerData {
   id: string;
   name: string;
@@ -112,7 +113,7 @@ export function OversiktDashboard() {
     <div className="space-y-6" data-testid="panel-ads-partners-oversikt">
       <div className="flex items-center gap-2 mb-2">
         <Handshake size={18} className="text-[#D4AF37]" />
-        <h2 className="text-lg font-serif text-[#1C1C1C]">Ads Partners — Oversikt</h2>
+        <h2 className="text-lg font-serif text-[#1C1C1C]">{"Ads Partners — Oversikt"}</h2>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
@@ -120,8 +121,8 @@ export function OversiktDashboard() {
         <KPICard icon={ShoppingCart} label="Konverteringer" value={totalConversions.toLocaleString("nb-NO")} />
         <KPICard icon={DollarSign} label="Inntekt" value={formatKr(totalRevenue)} />
         <KPICard icon={Target} label="ROAS" value={`${roas}x`} />
-        <KPICard icon={Layers} label="Aktive kampanjer" value={String(activeCampaigns)} />
-        <KPICard icon={Users} label="Aktive partnere" value={String(partners.filter(p => p.isActive).length)} />
+        <KPICard icon={Layers} label={"Aktive kampanjer"} value={String(activeCampaigns)} />
+        <KPICard icon={Users} label={"Aktive partnere"} value={String(partners.filter(p => p.isActive).length)} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -156,7 +157,7 @@ export function OversiktDashboard() {
         <div className="bg-white border border-stone-200 p-5">
           <h3 className="text-sm font-bold text-stone-800 mb-4">Ytelse per plattform</h3>
           {platformEntries.length === 0 ? (
-            <p className="text-xs text-stone-400 py-4 text-center">Ingen kampanjer registrert</p>
+            <p className="text-xs text-stone-400 py-4 text-center">{"Ingen kampanjer registrert"}</p>
           ) : (
             <div className="space-y-4">
               {platformEntries.map(t => (
@@ -178,9 +179,9 @@ export function OversiktDashboard() {
           )}
 
           <div className="mt-6">
-            <h4 className="text-xs font-bold text-stone-800 mb-3">Aktive kampanjer</h4>
+            <h4 className="text-xs font-bold text-stone-800 mb-3">{"Aktive kampanjer"}</h4>
             {campaigns.filter(c => c.status === "active").length === 0 ? (
-              <p className="text-xs text-stone-400 text-center py-2">Ingen aktive kampanjer</p>
+              <p className="text-xs text-stone-400 text-center py-2">{"Ingen aktive kampanjer"}</p>
             ) : (
               <div className="space-y-2">
                 {campaigns.filter(c => c.status === "active").map(c => {
@@ -236,7 +237,7 @@ export function PartnereKampanjer() {
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <Users size={18} className="text-[#D4AF37]" />
-          <h2 className="text-lg font-serif text-[#1C1C1C]">Partnere & Kampanjer</h2>
+          <h2 className="text-lg font-serif text-[#1C1C1C]">{"Partnere & Kampanjer"}</h2>
         </div>
         <button
           onClick={() => { setShowPartnerForm(true); setEditingPartner(null); }}
@@ -397,7 +398,7 @@ function PartnerFormPanel({ partner, onClose, onSaved }: {
           {saveMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
           {partner ? "Oppdater" : "Opprett"}
         </button>
-        <button onClick={onClose} className="text-xs text-stone-500 hover:text-stone-700 px-3 py-1.5" data-testid="button-cancel-partner">Avbryt</button>
+        <button onClick={onClose} className="text-xs text-stone-500 hover:text-stone-700 px-3 py-1.5" data-testid="button-cancel-partner">{"Avbryt"}</button>
       </div>
     </div>
   );
@@ -625,13 +626,13 @@ export function VariantRequestsAdmin() {
 
   return (
     <div data-testid="panel-variant-requests">
-      <h2 className="text-lg font-bold text-stone-800 mb-1">Variant-forespørsler</h2>
-      <p className="text-xs text-stone-500 mb-4">Forespørsler fra partnere om nye kreative varianter</p>
+      <h2 className="text-lg font-bold text-stone-800 mb-1">{"Variant-forespørsler"}</h2>
+      <p className="text-xs text-stone-500 mb-4">{"Forespørsler fra partnere om nye kreative varianter"}</p>
 
       {requests.length === 0 ? (
         <div className="bg-stone-50 border border-stone-200 p-12 text-center">
           <MessageSquarePlus size={32} className="mx-auto text-stone-400 mb-2" />
-          <p className="text-sm text-stone-500">Ingen forespørsler ennå</p>
+          <p className="text-sm text-stone-500">{"Ingen forespørsler ennå"}</p>
         </div>
       ) : (
         <div className="space-y-3">

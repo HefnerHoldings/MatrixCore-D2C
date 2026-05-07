@@ -186,7 +186,7 @@ export function Step4Preview({
                   className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
                   data-testid="select-campaign"
                 >
-                  <option value="">{t("adCreative.preview.selectCampaignPlaceholder", "Velg kampanje…")}</option>
+                  <option value="">{"{t(\"adCreative.preview.selectCampaignPlaceholder\", \"Velg kampanje…\")}"}</option>
                   {campaigns.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, ShieldAlert, AlertTriangle, FileText, Target, XCircle, CheckCheck, ChevronRight, Cpu, Zap, Megaphone } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface AdminNotification {
   id: string;
   type: string;
@@ -196,7 +197,7 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
           <div className="overflow-y-auto flex-1" style={{ scrollbarWidth: "thin" }}>
             {(!notifications || notifications.length === 0) ? (
               <div className="p-8 text-center text-stone-500 text-xs">
-                Ingen varsler ennå
+                {"Ingen varsler ennå"}
               </div>
             ) : (
               notifications.map((notif) => {

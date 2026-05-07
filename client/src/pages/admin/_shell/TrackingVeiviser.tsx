@@ -11,6 +11,7 @@ import { ACCENTS, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
 import { useKoblingerNav } from "./useKoblingerNav";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 
+import { useTranslation } from "react-i18next";
 type TrackingStatus = "on" | "off" | "error";
 
 interface TrackingEnvVar {
@@ -192,8 +193,8 @@ export function TrackingVeiviser() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Tracking-veiviser"]}
-      pageTitle="Skru på tracking"
-      pageSubtitle="Fire ferdig-kodede moduler er stille til disse nøklene er satt — sjekk status og test live"
+      pageTitle={"Skru på tracking"}
+      pageSubtitle={"Fire ferdig-kodede moduler er stille til disse nøklene er satt — sjekk status og test live"}
       nav={useKoblingerNav("tracking-veiviser")}
       accent={accent}
       headerActions={
@@ -208,7 +209,7 @@ export function TrackingVeiviser() {
         </button>
       }
     >
-      {isLoading && <LoadingPanel label="Henter tracking-status …" />}
+      {isLoading && <LoadingPanel label={"Henter tracking-status …"} />}
       {error && (
         <ErrorBanner
           title="Kunne ikke hente tracking-status"
@@ -225,13 +226,13 @@ export function TrackingVeiviser() {
             <KpiCard accent={accent} label="TOTALT" value={String(summary.total)} sub="integrasjoner" icon="◉" testId="kpi-total" />
           </div>
           <div className="col-span-12 md:col-span-3">
-            <KpiCard accent={ACCENTS.emerald} label="PÅ" value={String(summary.on)} sub="aktive nå" icon="●" testId="kpi-on" />
+            <KpiCard accent={ACCENTS.emerald} label={"PÅ"} value={String(summary.on)} sub={"aktive nå"} icon="●" testId="kpi-on" />
           </div>
           <div className="col-span-12 md:col-span-3">
-            <KpiCard accent={ACCENTS.amber} label="AV" value={String(summary.off)} sub="venter på nøkkel" icon="○" testId="kpi-off" />
+            <KpiCard accent={ACCENTS.amber} label="AV" value={String(summary.off)} sub={"venter på nøkkel"} icon="○" testId="kpi-off" />
           </div>
           <div className="col-span-12 md:col-span-3">
-            <KpiCard accent={ACCENTS.pink} label="FEIL" value={String(summary.error)} sub="krever oppfølging" icon="!" testId="kpi-error" />
+            <KpiCard accent={ACCENTS.pink} label={"FEIL"} value={String(summary.error)} sub={"krever oppfølging"} icon="!" testId="kpi-error" />
           </div>
         </div>
       )}
@@ -273,7 +274,7 @@ export function TrackingVeiviser() {
                               const trend = it.recentTests.slice(0, 5).slice().reverse();
                               const oldest = trend[0];
                               const titleText =
-                                `Siste ${trend.length} testkjøringer (eldst → nyest). ` +
+                                t("trackingVeiviser:sisteTrendLengthTestkjoeringer", { trendLength: trend.length }) + " " +
                                 `Eldste: ${formatRelative(oldest.createdAt)}.`;
                               return (
                                 <span
@@ -304,7 +305,7 @@ export function TrackingVeiviser() {
                             {it.statusDetail}
                           </p>
                           <p className="text-xs text-slate-700 mt-2 bg-slate-50 border border-slate-200 px-2 py-1.5">
-                            <span className="font-medium">Hva skjer når den er på: </span>
+                            <span className="font-medium">{"Hva skjer når den er på:"} </span>
                             {it.effect}
                           </p>
                         </div>
@@ -338,7 +339,7 @@ export function TrackingVeiviser() {
                         >
                           <div className="flex items-center justify-between gap-2 mb-2">
                             <p className="text-xs font-medium text-amber-900">
-                              Mangler {missing.length === 1 ? "nøkkel" : `${missing.length} nøkler`} —
+                              {"Mangler"} {missing.length === 1 ? "nøkkel" : t("trackingVeiviser:missinglengthNoekler", { missinglength: missing.length })} —
                               legg til i Replit Secrets:
                             </p>
                             {missing.length > 1 && (
@@ -393,9 +394,9 @@ export function TrackingVeiviser() {
                           </ul>
                           <div className="text-[11px] text-amber-800 mt-2 space-y-1">
                             <p>
-                              <strong>Slik gjør du:</strong> Replit Secrets er et workspace-verktøy
-                              uten direkte URL — vi kan derfor ikke åpne panelet for deg fra
-                              produksjon. Åpne workspacet ditt på{" "}
+                              <strong>{"Slik gjør du:"}</strong> {"Replit Secrets er et workspace-verktøy for å lagre sensitive nøkler trygt."}
+                              {"uten direkte URL — vi kan derfor ikke åpne panelet for deg fra"}
+                              {"produksjon. Åpne workspacet ditt på"}{" "}
                               <a
                                 href="https://replit.com"
                                 target="_blank"
@@ -407,7 +408,7 @@ export function TrackingVeiviser() {
                               </a>
                               , velg dette repl-et, og klikk{" "}
                               <span className="font-mono">Tools → Secrets</span>. Lim inn navnet
-                              ovenfor som nøkkel og din verdi som verdi.
+                              {"ovenfor som nøkkel og din verdi som verdi."}
                             </p>
                             <p>
                               <a
@@ -426,7 +427,7 @@ export function TrackingVeiviser() {
 
                       {it.envVars.some((v) => !v.required && v.present) && (
                         <p className="text-[11px] text-slate-500 mt-2">
-                          Valgfrie nøkler satt:{" "}
+                          {"Valgfrie nøkler satt:"}{" "}
                           {it.envVars
                             .filter((v) => !v.required && v.present)
                             .map((v) => v.name)
@@ -463,7 +464,7 @@ export function TrackingVeiviser() {
                         >
                           <div className="flex items-center justify-between gap-2 mb-1.5">
                             <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                              Siste {it.recentTests.length} testkjøringer
+                              {t("trackingVeiviser:sisteItRecentTestsLengthTestkjoeringer", { count: it.recentTests.length })}
                             </p>
                             <button
                               type="button"
@@ -489,7 +490,7 @@ export function TrackingVeiviser() {
                               className="text-[11px] text-slate-500 italic"
                               data-testid={`test-history-empty-${it.slug}`}
                             >
-                              Ingen feil i de siste {it.recentTests.length} kjøringene
+                              {t("trackingVeiviser:ingenFeilIDeSiste", { count: it.recentTests.length })}
                             </p>
                           ) : (
                           <ul className="space-y-1">
@@ -540,7 +541,7 @@ export function TrackingVeiviser() {
 
           <Card
             title="Hvordan virker testene?"
-            subtitle="Hva «Test nå» faktisk gjør pr. integrasjon"
+            subtitle={"Hva «Test nå» faktisk gjør pr. integrasjon"}
             className="col-span-12"
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-700">
@@ -559,8 +560,8 @@ export function TrackingVeiviser() {
                   GA4
                 </div>
                 <p>
-                  Roterer refresh-token og kjører en mini-rapport (gårsdagens sesjoner og brukere)
-                  mot din valgte GA4-property. Bekrefter både OAuth og at property-ID er gyldig.
+                  {"Roterer refresh-token og kjører en mini-rapport (gårsdagens sesjoner og brukere)"}
+                  {"mot din valgte GA4-property. Bekrefter både OAuth og at property-ID er gyldig."}
                 </p>
               </div>
               <div className="border border-slate-200 p-3">
@@ -568,8 +569,8 @@ export function TrackingVeiviser() {
                   VAPID
                 </div>
                 <p>
-                  Genererer en signert push-header lokalt (uten å sende til en bruker). Bekrefter
-                  at base64url-formatet på nøklene er riktig — den vanligste feilkilden.
+                  {"Genererer en signert push-header lokalt (uten å sende til en bruker). Bekrefter"}
+                  {"at base64url-formatet på nøklene er riktig — den vanligste feilkilden."}
                 </p>
               </div>
               <div className="border border-slate-200 p-3">
@@ -577,8 +578,8 @@ export function TrackingVeiviser() {
                   PostNord / Bring
                 </div>
                 <p>
-                  Slår opp et test-tracking-nummer (TESTPACKAGE0000). 200-svar bekrefter at
-                  API-nøkkelen er gyldig — selv om sendingen ikke finnes returneres det riktig
+                  {"Slår opp et test-tracking-nummer (TESTPACKAGE0000). 200-svar bekrefter at"}
+                  {"API-nøkkelen er gyldig — selv om sendingen ikke finnes returneres det riktig"}
                   «ikke funnet»-status.
                 </p>
               </div>

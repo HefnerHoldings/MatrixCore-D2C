@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 interface Job {
   id: string;
   type: string;
@@ -187,7 +188,7 @@ export function JobsPanel() {
                       <button
                         onClick={() => cancelMutation.mutate(job.id)}
                         className="text-stone-400 hover:text-stone-500 transition-colors"
-                        title="Avbryt"
+                        title={"Avbryt"}
                         data-testid={`job-cancel-${job.id}`}
                       >
                         <XCircle size={14} />
@@ -221,7 +222,7 @@ export function JobsPanel() {
                     </span>
                     <span className="text-xs text-stone-400 tabular-nums shrink-0 flex items-center gap-1">
                       {job.retryCount > 0 && (
-                        <span>Forsøk {job.retryCount}/{job.maxRetries} ·</span>
+                        <span>{t("jobsPanel:forsok", { count: job.retryCount, max: job.maxRetries })} ·</span>
                       )}
                       <span>{formatDuration(job.startedAt, null)}</span>
                       {etaLabel && (
@@ -272,7 +273,7 @@ export function JobsPanel() {
                       <button
                         onClick={() => retryMutation.mutate(job.id)}
                         className="text-stone-400 hover:text-[#D4AF37] transition-colors"
-                        title="Prøv igjen"
+                        title={"Prøv igjen"}
                         data-testid={`job-retry-${job.id}`}
                       >
                         <RotateCcw size={14} />

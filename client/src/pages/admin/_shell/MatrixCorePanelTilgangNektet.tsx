@@ -1,6 +1,7 @@
 import { NerveShell, ACCENTS, matrixcoreNav } from "./_shell";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 
@@ -47,11 +48,11 @@ export default function MatrixCorePanelTilgangNektet() {
 
           <div className="flex justify-center gap-2 mt-6">
             <button className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-be-om-tilgang">Be om tilgang ✉</button>
-            <button className="text-sm border border-slate-200 text-slate-700 rounded-md px-4 py-2 hover:bg-slate-50" data-testid="btn-tilbake-sentralpanel">Tilbake til Sentralpanel →</button>
+            <button className="text-sm border border-slate-200 text-slate-700 rounded-md px-4 py-2 hover:bg-slate-50" data-testid="btn-tilbake-sentralpanel">{"Tilbake til Sentralpanel →"}</button>
           </div>
 
           <div className="mt-5 pt-5 border-t border-slate-200 text-[12px] text-slate-500" data-testid="text-kontakt-info">
-            Spør <span className="font-medium text-slate-700">administrator</span> hvis du trenger tilgang.
+            {"Spør administrator hvis du trenger tilgang."}
           </div>
         </div>
       </div>

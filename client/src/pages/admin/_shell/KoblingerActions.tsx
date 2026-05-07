@@ -342,7 +342,7 @@ export function NyKoblingDialog({
                 onMouseLeave={(e) => {
                   e.currentTarget.style.background = "rgba(255,255,255,0.02)";
                 }}
-                data-testid={`btn-velg-kobling-${item.id}`}
+                data-testid={ t("koblingerActions:btnVelgKoblingItemid", { itemid: item.id })}
               >
                 <div className="flex items-start justify-between gap-2 mb-1.5">
                   <div className="text-[13px] font-semibold text-zinc-100 leading-tight">{item.navn}</div>
@@ -382,7 +382,7 @@ type TestState =
   | { fase: "venter" }
   // `nummer` er 1-basert posisjon i køen (hvilken kilde testes nå),
   // `fullført` er antall faktisk ferdig (brukes til progress-bar bredde).
-  | { fase: "kjører"; nummer: number; fullført: number; total: number; nåværende: string }
+  | { fase: "kjoerer"; nummer: number; fullført: number; total: number; nåværende: string }
   | { fase: "ferdig"; resultater: SourceHealthTestResult[] };
 
 export function TestAlleDialog({
@@ -508,7 +508,7 @@ export function TestAlleDialog({
           </>
         )}
 
-        {state.fase === "kjører" && (
+        {state.fase === "kjoerer" && (
           <div className="space-y-3" data-testid="status-test-running">
             <div className="text-[12px] text-zinc-300">
               {t("adminPages.koblingerActions.checkingSource", { n: state.nummer, total: state.total })} <span className="font-mono text-emerald-400">{state.nåværende}</span> …

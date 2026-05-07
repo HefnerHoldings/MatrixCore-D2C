@@ -22,6 +22,7 @@ import {
   platformColor,
 } from "./MarketingTab-types";
 
+import { useTranslation } from "react-i18next";
 export function PlatformStatusSection({ connections }: { connections: PlatformConnection[] }) {
   const platforms = ["meta", "google", "tiktok", "snapchat"];
 
@@ -188,8 +189,8 @@ export function SetupGuideSection({
         <div>
           <p className="text-xs font-medium text-stone-800">Slik fungerer automatisk import</p>
           <p className="text-[11px] text-stone-700 mt-0.5">
-            Bruk Make.com (gratis, 1000 operasjoner/mnd) til å koble annonseplattformer.
-            Make.com håndterer innlogging og henter data automatisk — du trenger ingen utviklerkonto.
+            {"Bruk Make.com (gratis, 1000 operasjoner/mnd) til å koble annonseplattformer."}
+            {"Make.com håndterer innlogging og henter data automatisk — du trenger ingen utviklerkonto."}
             Data sendes til din webhook-URL og vises her i dashboardet.
           </p>
         </div>
@@ -273,7 +274,7 @@ export function SetupGuideSection({
 
       <div className="p-3 bg-stone-50 border border-stone-200">
         <p className="text-[11px] text-stone-500">
-          <strong>Batch-import:</strong> Du kan sende flere kampanjer samtidig ved å wrappe dem i et entries-array:
+          <strong>{"Batch-import"}:</strong> {"Du kan sende flere kampanjer samtidig ved å wrappe dem i et entries-array"}
         </p>
         <pre className="bg-stone-900 text-stone-100 p-2 mt-2 text-[10px] font-mono overflow-x-auto">
 {`{
@@ -293,8 +294,8 @@ export function SyncLogSection({ logs }: { logs: SyncLogEntry[] }) {
     return (
       <div className="text-center py-8">
         <Clock className="w-8 h-8 text-stone-500 mx-auto mb-2" />
-        <p className="text-xs text-stone-500">Ingen sync-hendelser ennå</p>
-        <p className="text-[10px] text-stone-500 mt-1">Data vises her når du begynner å importere fra Make.com</p>
+        <p className="text-xs text-stone-500">{"Ingen sync-hendelser ennå"}</p>
+        <p className="text-[10px] text-stone-500 mt-1">{"Data vises her når du begynner å importere fra Make.com"}</p>
       </div>
     );
   }

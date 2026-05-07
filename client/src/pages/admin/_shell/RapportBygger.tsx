@@ -14,6 +14,7 @@ import {
   useGa4ByChannel,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
   matrixcore: "cyan", nettbutikk: "blue", innhold: "violet", marked: "pink", koblinger: "emerald",
 };
@@ -611,8 +612,8 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
             <div>
               <label className="text-[11px] tracking-wider uppercase text-slate-500">Datakilde</label>
               <select value={dataSource} onChange={(e) => setDataSource(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-datasource">
-                <option value="orders">Ordre</option><option value="products">Produkter</option>
-                <option value="customers">Kunder</option><option value="campaigns">Kampanjer</option><option value="articles">Artikler</option>
+                <option value="orders">Ordre</option><option value="products">{"Produkter"}</option>
+                <option value="customers">{"Kunder"}</option><option value="campaigns">{"Kampanjer"}</option><option value="articles">Artikler</option>
                 <option value="seo">SEO</option><option value="ai_pulse">AI-pulse</option>
               </select>
             </div>
@@ -628,7 +629,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
               <label className="text-[11px] tracking-wider uppercase text-slate-500">Tidsplan</label>
               <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-schedule">
                 <option value="daily">Daglig</option><option value="weekly">Ukentlig</option>
-                <option value="monthly">Månedlig</option>
+                <option value="monthly">{"Månedlig"}</option>
               </select>
             </div>
             <div>
@@ -655,7 +656,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                     onClick={selectAllColumns}
                     className="text-slate-600 hover:underline"
                     data-testid="btn-columns-select-all"
-                  >Velg alle</button>
+                  >{"Velg alle"}</button>
                   <span className="text-slate-300">·</span>
                   <button
                     type="button"
@@ -716,7 +717,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500" data-testid="text-columns-summary">
                   {selectedColumns.length === 0
-                    ? `Ingen valg — bruker default (${manifestRow.defaultColumns.join(", ")})`
+                    ? t("rapportBygger:ingenValgBrukerDefaultManifestrowdefaultco", { manifestRowdefaultCo: manifestRow.defaultColumns.join(", ") })
                     : `${selectedColumns.length} kolonner valgt`}
                 </div>
                 {/* Task #675 — rekkefølge-liste. Drawer-en viser kolonnene i
@@ -727,7 +728,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                 {selectedColumns.length > 0 && (
                   <div className="mt-3" data-testid="section-column-order">
                     <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-1">
-                      Rekkefølge i rapporten
+                      {"Rekkefølge i rapporten"}
                     </div>
                     <ol className="border border-slate-200 rounded-md divide-y divide-slate-100" data-testid="list-column-order">
                       {selectedColumns.map((col, idx) => (
@@ -786,7 +787,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
             )}
             {filterFieldList.length > 0 && activeRows.length === 0 && (
               <div className="mt-1 text-[11px] text-slate-500" data-testid="text-filter-empty">
-                Ingen filtre — bruk «+ Legg til filter» for å begrense radene.
+                {"Ingen filtre — bruk «+ Legg til filter» for å begrense radene."}
               </div>
             )}
             <div className="mt-2 space-y-2" data-testid="list-filter-rows">
@@ -899,7 +900,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                     )}
                     {!def && (
                       <div className="text-[11px] text-amber-700" data-testid={`text-filter-unknown-${idx}`}>
-                        «{row.key}» er ikke et gyldig filter for denne datakilden — fjern eller bytt nøkkel.
+                        {t("rapportBygger:rowKeyErIkkeEtGyldigFilter", { key: row.key })}
                       </div>
                     )}
                     {errMsg && (
@@ -957,7 +958,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500" data-testid={`text-numeric-filter-summary-${nf.key}`}>
                   {!isSet
-                    ? `Ingen terskel — viser alle ${nf.label.toLowerCase()}-verdier`
+                    ? t("rapportBygger:ingenTerskelViserAlleNflabeltolowercase", { nflabeltoLowerCase: nf.label.toLowerCase() })
                     : `Filter: ${cur.min !== "" ? `≥ ${cur.min}` : "uten min"} ${cur.max !== "" ? `og ≤ ${cur.max}` : "og uten max"}`}
                 </div>
               </div>
@@ -966,7 +967,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
 
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{"Avbryt"}</button>
             {/* Task #655 — Forhåndsvis output før lagring/utsending. */}
             <button
               disabled={previewing || saving || hasAnyFilterError()}
@@ -1022,7 +1023,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
           </div>
           {(previewError || preview) && (
             <div className="border-t pt-4 mt-2">
-              <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">Forhåndsvisning (sample)</div>
+              <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">{"Forhåndsvisning (sample)"}</div>
               {previewError && (
                 <div className="text-[12px] text-rose-600 bg-rose-50 border border-rose-200 rounded px-3 py-2" data-testid="text-preview-error">
                   {previewError}
@@ -1069,7 +1070,7 @@ function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
           className="text-[12px] text-slate-500 bg-slate-50 border border-slate-200 rounded px-3 py-2"
           data-testid="text-preview-empty"
         >
-          Ingen rader matcher de valgte filtrene i forhåndsvisningens datospenn.
+          {"Ingen rader matcher de valgte filtrene i forhåndsvisningens datospenn."}
         </div>
       ) : (
         <div className="border border-slate-200 rounded overflow-x-auto max-h-72" data-testid="container-preview-table">
@@ -1120,7 +1121,7 @@ function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
       {preview.format === "pdf" && preview.pdfBase64 && (
         <div className="space-y-2">
           <div className="text-[12px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-3 py-2">
-            PDF-forhåndsvisning er generert ({preview.sampleSize} rader, {preview.columns.length} kolonner).
+            {t("rapportBygger:pdfForhaandsvisningErGenerert", { sampleSize: preview.sampleSize, columns: preview.columns.length })}
           </div>
           <div className="flex gap-2">
             <a
@@ -1129,7 +1130,7 @@ function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
               rel="noopener noreferrer"
               className="text-[12px] border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
               data-testid="link-preview-pdf-open"
-            >Åpne PDF</a>
+            >{"Åpne PDF"}</a>
             <a
               href={`data:application/pdf;base64,${preview.pdfBase64}`}
               download="rapport-forhåndsvisning.pdf"
@@ -1197,7 +1198,7 @@ export default function RapportBygger() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/report-definitions"] });
 
   const onDelete = async (r: ReportDefinitionRow) => {
-    if (!confirm(`Slette rapport «${r.name}»?`)) return;
+    if (!confirm( t("rapportBygger:sletteRapportRname", { rname: r.name }))) return;
     await adminModulesApi.deleteReportDefinition(r.id);
     refresh();
   };
@@ -1206,10 +1207,10 @@ export default function RapportBygger() {
     <NerveShell
       activeHub={hub} brand="Royal Tan" productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
       pageCrumbs={[HUB_CRUMB[hub], "Rapport-bygger"]}
-      pageTitle="Rapport-bygger" pageSubtitle="Bygg, lagre og planlegg rapporter på tvers av alle hubs"
+      pageTitle={"Rapport-bygger"} pageSubtitle={"Bygg, lagre og planlegg rapporter på tvers av alle hubs"}
       nav={navForHub(hub, "rapport")} accent={accent}
       headerActions={
-        <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-schedule">+ Ny planlagt rapport</button>
+        <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-schedule">+ {"Ny planlagt rapport"}</button>
       }
     >
       <HubTabs activeId="rapport" tabs={RAPPORTER_HUB_TABS} />
@@ -1220,13 +1221,13 @@ export default function RapportBygger() {
         </div>
       </div>
 
-      <Card title="Mine planlagte rapporter" subtitle={reportsQ.isSuccess ? `${total} rapport-definisjoner` : "Henter…"}
+      <Card title={"Mine planlagte rapporter"} subtitle={reportsQ.isSuccess ? t("rapportBygger:totalRapportDefinisjoner", { total }) : "Henter…"}
         action={
-          <input type="text" placeholder="Søk rapport…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          <input type="text" placeholder={"Søk rapport…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-report" />
         }
       >
-        {reportsQ.isLoading && <StateNote testId="state-rep-loading">Henter rapporter…</StateNote>}
+        {reportsQ.isLoading && <StateNote testId="state-rep-loading">{"Henter rapporter…"}</StateNote>}
         {reportsQ.isError && <StateNote testId="state-rep-error" tone="warn">Feil: {(reportsQ.error as Error).message}</StateNote>}
         {reportsQ.isSuccess && reports.length === 0 && (
           <AdminEmptyState
@@ -1292,8 +1293,8 @@ export default function RapportBygger() {
                     </td>
                     <td className="text-[11px] text-slate-500 font-mono">{r.lastSentAt ?? "—"}</td>
                     <td className="text-right space-x-2">
-                      <button onClick={() => { setEditing(r); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-schedule-${i}`}>Rediger</button>
-                      <button onClick={() => onDelete(r)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-schedule-${i}`}>Slett</button>
+                      <button onClick={() => { setEditing(r); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-schedule-${i}`}>{"Rediger"}</button>
+                      <button onClick={() => onDelete(r)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-schedule-${i}`}>{"Slett"}</button>
                     </td>
                   </tr>
                   );
@@ -1314,7 +1315,7 @@ export default function RapportBygger() {
       <AiInsightRow
         items={[
           { tone: "mulighet", label: "MULIGHET",
-            text: revenue ? `Omsetning siste 12 mnd: ${formatOreAsKr(revenue.current.reduce((s, n) => s + n, 0))} kr` : "Henter…",
+            text: revenue ? `Omsetning siste 12 mnd: ${formatNok(revenue.current.reduce((s, n) => s + n, 0))} kr` : "Henter…",
             sub: "Sett opp planlagt månedsrapport for omsetnings-trend." },
           { tone: "advarsel", label: "TIPS",
             text: channels.length > 0 ? `${channels.length} kanaler i datasettet — bruk linjegraf for trend, donut for fordeling` : "Ingen kanal-data ennå",
@@ -1331,7 +1332,7 @@ export default function RapportBygger() {
           }}
         />
 
-        <Card title="Rapport-kanvas" subtitle="Salg per kanal — siste 30 dager" className="col-span-9">
+        <Card title={"Rapport-kanvas"} subtitle="Salg per kanal — siste 30 dager" className="col-span-9">
           {/* Task #1021 — kanvas-en er drop-zone for felt-biblioteket. Når
               admin slipper et felt åpner vi drawer-en med riktig dataSource
               og legger kolonnen inn i `columnsByDs`. */}
@@ -1353,7 +1354,7 @@ export default function RapportBygger() {
             data-testid="dropzone-canvas"
           >
           <div className="border border-slate-200 rounded-md p-4 bg-slate-50/40">
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Linjegraf · omsetning per måned (siste 12)</div>
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">{"Linjegraf · omsetning per måned (siste 12)"}</div>
             {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
             {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
             {revenue && <LineChart series={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 3))} height={200} />}
@@ -1429,7 +1430,7 @@ function FeltBibliotekCard({ onPickField }: { onPickField: (dataSource: string, 
   const filteredCols = activeRow?.columns.filter((c) => !q || c.toLowerCase().includes(q)) ?? [];
 
   return (
-    <Card title="Felt-bibliotek" subtitle="Ekte kolonner fra rapport-runneren" className="col-span-3">
+    <Card title="Felt-bibliotek" subtitle={"Ekte kolonner fra rapport-runneren"} className="col-span-3">
       <div className="flex flex-wrap gap-1 mb-3" data-testid="list-felt-bibliotek-datasources">
         {dataSources.map((ds) => {
           const active = ds === effectiveDs;
@@ -1448,7 +1449,7 @@ function FeltBibliotekCard({ onPickField }: { onPickField: (dataSource: string, 
       </div>
       <input
         type="text"
-        placeholder="Søk i felt…"
+        placeholder={"Søk i felt…"}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 mb-3 focus:outline-none focus:ring-1 focus:ring-cyan-500"
@@ -1523,14 +1524,14 @@ function Ga4ChannelCard({ accent }: { accent: { hex: string; bg: string } }) {
     <Card title="GA4 · Kanal-fordeling" subtitle="Siste 7 dager · sessionDefaultChannelGroup" className="col-span-12">
       {ga4Q.isLoading && <StateNote testId="state-ga4ch-loading">Henter GA4-data…</StateNote>}
       {ga4Q.isError && <StateNote testId="state-ga4ch-error" tone="warn">Feil: {(ga4Q.error as Error).message}</StateNote>}
-      {ga4Q.isSuccess && rows.length === 0 && <StateNote testId="state-ga4ch-empty">Ingen GA4-data tilgjengelig ennå. Daglig synk fyller tabellen.</StateNote>}
+      {ga4Q.isSuccess && rows.length === 0 && <StateNote testId="state-ga4ch-empty">{"Ingen GA4-data tilgjengelig ennå. Daglig synk fyller tabellen."}</StateNote>}
       {rows.length > 0 && (
         <table className="w-full text-sm" data-testid="table-ga4-by-channel">
           <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
             <tr>
               <th className="text-left py-2">Kanal</th>
               <th className="text-right">Sesjoner</th>
-              <th className="text-right">Brukere</th>
+              <th className="text-right">{"Brukere"}</th>
               <th className="text-right">Sidevisn.</th>
               <th className="text-right">Konv.</th>
               <th className="text-right">Omsetning</th>

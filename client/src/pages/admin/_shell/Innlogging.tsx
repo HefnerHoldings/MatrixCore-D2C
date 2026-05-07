@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 export default function Innlogging() {
   return (
     <div
@@ -12,7 +13,7 @@ export default function Innlogging() {
           <div className="flex flex-col items-center text-center">
             <span className="w-10 h-10 rounded-md bg-slate-900 text-white grid place-items-center text-base" aria-hidden>◧</span>
             <div className="mt-3 text-[15px] font-semibold text-slate-900">Royal Tan</div>
-            <div className="text-[12px] text-slate-500 mt-0.5">Logg inn på MatrixCORE Admin</div>
+            <div className="text-[12px] text-slate-500 mt-0.5">{"Logg inn på MatrixCORE Admin"}</div>
           </div>
 
           <form className="mt-7 space-y-4">
@@ -79,7 +80,7 @@ export default function Innlogging() {
         <div className="mt-5 flex items-center justify-between text-[11px] text-slate-500">
           <div className="font-mono">Versjon 4.2.1 — matrixCORE</div>
           <div className="flex gap-4">
-            <button className="hover:text-slate-800 hover:underline" data-testid="link-vilkar">Vilkår</button>
+            <button className="hover:text-slate-800 hover:underline" data-testid="link-vilkar">{"Vilkår"}</button>
             <button className="hover:text-slate-800 hover:underline" data-testid="link-personvern">Personvern</button>
           </div>
         </div>

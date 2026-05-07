@@ -11,6 +11,7 @@ import {
   type FinalFailedSmsReminderRow,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 // Task #1661 — Inkasso er nå en fane under "Økonomi-detaljer" i sidebar.
 const nav = nettbutikkNav("okonomi-detaljer");
@@ -82,7 +83,7 @@ export default function InkassoOversikt() {
       if (!res.ok) throw new Error(j?.error ?? "Feil");
       setFeedback({
         kind: "ok",
-        msg: `Inkasso-tick: ${j.reminders ?? 0} påminnelser, ${j.notices ?? 0} inkasso-varsler, ${j.handoffs ?? 0} klar for Riverty.`,
+        msg: t("inkassoOversikt:inkassoTickJReminders0", { jhandoffs0: j.handoffs ?? 0 }),
       });
       await load();
     } catch (e) {
@@ -130,15 +131,15 @@ export default function InkassoOversikt() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Inkasso"]}
-      pageTitle="Inkasso-oversikt"
-      pageSubtitle="1 dag → påminnelse, 14 dager → inkasso-varsel (245 kr gebyr), 28 dager → handoff til Riverty."
+      pageTitle={"Inkasso-oversikt"}
+      pageSubtitle={"1 dag → påminnelse, 14 dager → inkasso-varsel (245 kr gebyr), 28 dager → handoff til Riverty."}
       nav={nav}
       accent={accent}
     >
       <HubTabs activeId="inkasso" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard label="Forfalt" value={String(stats.total)} sub="åpne fakturaer" accent={ACCENTS.violet} testId="kpi-total" />
-        <KpiCard label="1-13 d" value={String(stats.c1)} sub="påminnelse" accent={ACCENTS.blue} testId="kpi-1d" />
+        <KpiCard label="Forfalt" value={String(stats.total)} sub={"åpne fakturaer"} accent={ACCENTS.violet} testId="kpi-total" />
+        <KpiCard label="1-13 d" value={String(stats.c1)} sub={"påminnelse"} accent={ACCENTS.blue} testId="kpi-1d" />
         <KpiCard label="14-27 d" value={String(stats.c14)} sub="inkasso-varsel" accent={ACCENTS.violet} testId="kpi-14d" />
         <KpiCard label="≥ 28 d" value={String(stats.c28)} sub="klar for Riverty" accent={ACCENTS.pink} testId="kpi-28d" />
       </div>
@@ -189,12 +190,12 @@ export default function InkassoOversikt() {
 
       <FinalFailedSmsCard />
 
-      <Card title="Forfalte fakturaer" subtitle={`Sum utestående: ${formatNok(stats.sumOre / 100)}`} className="mt-4">
+      <Card title={"Forfalte fakturaer"} subtitle={t("inkassoOversikt:sumUtestaaendeFormatnokstatssumore", { formatNokstatssumOre: formatNok(stats.sumOre / 100) })} className="mt-4">
         {loading ? (
           <div className="text-[12px] text-slate-500 py-4">Laster…</div>
         ) : filtered.length === 0 ? (
           <div className="text-[12px] text-slate-500 py-4" data-testId="state-tom">
-            Ingen forfalte fakturaer i dette spennet. ✓
+            {"Ingen forfalte fakturaer i dette spennet. ✓"}
           </div>
         ) : (
           <ul className="divide-y divide-slate-100">
@@ -213,7 +214,7 @@ export default function InkassoOversikt() {
                         {r.customerName ?? "—"} · {r.customerPhone ?? "—"}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Forfall {fmtDate(r.dueAt)} · sist purring: {r.lastReminderKind ? `${r.lastReminderKind} (${fmtDate(r.lastReminderAt)})` : "ingen ennå"}
+                        {t("inkassoOversikt:forfallFmtDateRDueAt", { date: fmtDate(r.dueAt) })} · {"sist purring"}: {r.lastReminderKind ? `${r.lastReminderKind} (${fmtDate(r.lastReminderAt)})` : "ingen ennå"}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -254,7 +255,7 @@ function FinalFailedInkassoCard() {
       await requeue.mutateAsync({ id: row.id });
       setFeedback({
         kind: "ok",
-        msg: `Re-trigget inkasso-varsel for faktura #${row.invoiceNumber ?? row.invoiceId.slice(0, 8)}. Flush-jobben prøver på nytt ved neste kjøring.`,
+        msg: t("inkassoOversikt:reTriggetInkassoVarselFor", { rowinvoiceNumberrowi: row.invoiceNumber ?? row.invoiceId.slice(0, 8) }),
       });
     } catch (e) {
       setFeedback({
@@ -272,7 +273,7 @@ function FinalFailedInkassoCard() {
       subtitle={
         list.isLoading
           ? "Henter rader …"
-          : `${items.length} rader hvor flush-jobben har sluttet å prøve (retryCount ≥ 3, ingen e-post sendt)`
+          : t("inkassoOversikt:itemslengthRaderHvorFlushJobben", { itemslength: items.length })
       }
       className="mt-4"
     >
@@ -298,7 +299,7 @@ function FinalFailedInkassoCard() {
         </div>
       ) : items.length === 0 ? (
         <div className="text-[12px] text-slate-500 py-4" data-testid="state-final-failed-tom">
-          Ingen inkasso-varsel har gitt opp. ✓ Lovpålagt §9-flyt er sunn.
+          {"Ingen inkasso-varsel har gitt opp. ✓ Lovpålagt §9-flyt er sunn."}
         </div>
       ) : (
         <ul className="divide-y divide-slate-100" data-testid="list-final-failed">
@@ -321,10 +322,10 @@ function FinalFailedInkassoCard() {
                       </span>
                       <span
                         className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                        title={`Gitt opp etter ${row.retryCount} forsøk — flush-jobben har sluttet å prøve. Bruk "Prøv igjen" for å re-trigge.`}
+                        title={t("inkassoOversikt:gittOppEtterRowretrycountForsoek", { rowretryCount: row.retryCount })}
                         data-testid={`badge-final-failed-${row.id}`}
                       >
-                        ⛔ Gitt opp etter {row.retryCount} forsøk
+                        ⛔ {t("inkassoOversikt:gittOppEtterRetryCountForsok", { count: row.retryCount })}
                       </span>
                       <StatusPill tone="crit">Inkassoloven §9</StatusPill>
                     </div>
@@ -361,7 +362,7 @@ function FinalFailedInkassoCard() {
                       onClick={() => onRequeue(row)}
                       disabled={isThisRequeueing}
                       className="text-[11px] border border-rose-300 text-rose-700 bg-rose-50 rounded-md px-2 py-1 hover:bg-rose-100 disabled:opacity-50"
-                      title="Resett retryCount og legg raden tilbake i flush-køen"
+                      title={"Resett retryCount og legg raden tilbake i flush-køen"}
                       data-testid={`btn-requeue-${row.id}`}
                     >
                       {isThisRequeueing ? "Re-trigger …" : "↻ Prøv igjen"}
@@ -398,7 +399,7 @@ function FinalFailedSmsCard() {
       await requeue.mutateAsync({ id: row.id });
       setFeedback({
         kind: "ok",
-        msg: `Re-trigget SMS-purring for faktura #${row.invoiceNumber ?? row.invoiceId.slice(0, 8)}. Flush-jobben prøver på nytt ved neste kjøring.`,
+        msg: t("inkassoOversikt:reTriggetSmsPurringFor", { rowinvoiceNumberrowi: row.invoiceNumber ?? row.invoiceId.slice(0, 8) }),
       });
     } catch (e) {
       setFeedback({
@@ -416,7 +417,7 @@ function FinalFailedSmsCard() {
       subtitle={
         list.isLoading
           ? "Henter rader …"
-          : `${items.length} rader hvor flush-jobben har sluttet å prøve (retryCount ≥ 3, ingen SMS sendt)`
+          : t("inkassoOversikt:itemslengthRaderHvorFlushJobben2", { itemslength: items.length })
       }
       className="mt-4"
     >
@@ -465,10 +466,10 @@ function FinalFailedSmsCard() {
                       </span>
                       <span
                         className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                        title={`Gitt opp etter ${row.retryCount} forsøk — flush-jobben har sluttet å prøve. Bruk "Prøv igjen" for å re-trigge.`}
+                        title={t("inkassoOversikt:gittOppEtterRowretrycountForsoek", { rowretryCount: row.retryCount })}
                         data-testid={`badge-sms-final-failed-${row.id}`}
                       >
-                        ⛔ Gitt opp etter {row.retryCount} forsøk
+                        ⛔ {t("inkassoOversikt:gittOppEtterRetryCountForsok", { count: row.retryCount })}
                       </span>
                       <StatusPill tone="warn">SMS-purring</StatusPill>
                     </div>
@@ -505,7 +506,7 @@ function FinalFailedSmsCard() {
                       onClick={() => onRequeue(row)}
                       disabled={isThisRequeueing}
                       className="text-[11px] border border-rose-300 text-rose-700 bg-rose-50 rounded-md px-2 py-1 hover:bg-rose-100 disabled:opacity-50"
-                      title="Resett retryCount og legg raden tilbake i flush-køen"
+                      title={"Resett retryCount og legg raden tilbake i flush-køen"}
                       data-testid={`btn-sms-requeue-${row.id}`}
                     >
                       {isThisRequeueing ? "Re-trigger …" : "↻ Prøv igjen"}

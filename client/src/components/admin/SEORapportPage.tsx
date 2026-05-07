@@ -14,6 +14,7 @@ import { KeywordTracker } from "./KeywordTracker";
 import { CoreWebVitals } from "./CoreWebVitals";
 import { InternalLinksOverview } from "./InternalLinksOverview";
 
+import { useTranslation } from "react-i18next";
 interface AuditResult {
   overallScore: number;
   grade: string;
@@ -280,9 +281,9 @@ export function SEORapportPage() {
         <div>
           <h2 className="text-lg font-semibold text-stone-900 flex items-center gap-2">
             <Search size={20} className="text-stone-600" />
-            SEO Rapport
+            {"SEO Rapport"}
           </h2>
-          <p className="text-sm text-stone-500 mt-0.5">Komplett oversikt over søkemotorytelse, posisjonering og teknisk helse</p>
+          <p className="text-sm text-stone-500 mt-0.5">{"Komplett oversikt over søkemotorytelse, posisjonering og teknisk helse"}</p>
         </div>
         <div className="flex gap-2">
           {gscStatus?.connected && !needsReauth && (
@@ -416,7 +417,7 @@ export function SEORapportPage() {
             <div className="flex items-center gap-2">
               <BarChart3 size={18} className="text-stone-600" />
               <span className="font-medium text-stone-900">Posisjonsfordeling</span>
-              <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length} søkeord</Badge>
+              <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length} {"Søkeord"}</Badge>
             </div>
           </div>
           <div className="grid grid-cols-4 gap-px bg-stone-200">
@@ -451,7 +452,7 @@ export function SEORapportPage() {
           >
             <div className="flex items-center gap-2">
               <Search size={18} className="text-stone-600" />
-              <span className="font-medium text-stone-900">Topp søkeord fra GSC</span>
+              <span className="font-medium text-stone-900">{"Topp søkeord fra GSC"}</span>
               <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length}</Badge>
             </div>
             {showKeywords ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
@@ -462,7 +463,7 @@ export function SEORapportPage() {
                 <table className="w-full text-sm" data-testid="table-seo-keywords">
                   <thead>
                     <tr className="border-b border-stone-100 text-xs text-stone-500">
-                      <th className="text-left p-3 font-medium">Søkeord</th>
+                      <th className="text-left p-3 font-medium">{"Søkeord"}</th>
                       <th className="text-right p-3 font-medium">Klikk</th>
                       <th className="text-right p-3 font-medium">Visninger</th>
                       <th className="text-right p-3 font-medium">CTR</th>
@@ -524,13 +525,13 @@ export function SEORapportPage() {
           {showQuickWins && (
             <div className="border-t border-stone-100">
               <div className="p-3 text-xs text-stone-500 bg-stone-50 border-b border-stone-100">
-                Søkeord nær side 1 som kan forbedres med innholdsoptimalisering
+                {"Søkeord nær side 1 som kan forbedres med innholdsoptimalisering"}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm" data-testid="table-seo-quick-wins">
                   <thead>
                     <tr className="border-b border-stone-100 text-xs text-stone-500">
-                      <th className="text-left p-3 font-medium">Søkeord</th>
+                      <th className="text-left p-3 font-medium">{"Søkeord"}</th>
                       <th className="text-left p-3 font-medium">Type</th>
                       <th className="text-right p-3 font-medium">Klikk</th>
                       <th className="text-right p-3 font-medium">Visninger</th>
@@ -733,7 +734,7 @@ export function SEORapportPage() {
         <div className="bg-white border border-stone-200 p-6 text-center" data-testid="gsc-connect-prompt">
           <Database size={24} className="mx-auto text-stone-300 mb-3" />
           <p className="text-sm font-medium text-stone-700">Google Search Console ikke tilkoblet</p>
-          <p className="text-xs text-stone-500 mt-1">Koble til GSC for å se søkeord, klikk, visninger og posisjonsdata.</p>
+          <p className="text-xs text-stone-500 mt-1">{"Koble til GSC for å se søkeord, klikk, visninger og posisjonsdata."}</p>
           <Button onClick={handleReconnect} className="mt-3 bg-stone-700 text-white hover:bg-stone-800 text-sm px-4 py-2" data-testid="button-connect-gsc">
             <Link2 size={14} className="mr-2" /> Koble til GSC
           </Button>
@@ -746,7 +747,7 @@ export function SEORapportPage() {
             <AlertCircle size={16} className="text-stone-500 shrink-0" />
             <div className="flex-1">
               <p className="text-sm font-medium text-stone-700">GSC-tilkoblingen er ugyldig</p>
-              <p className="text-xs text-stone-500 mt-0.5">Refresh-tokenet er utløpt. Koble til på nytt for å gjenopprette data.</p>
+              <p className="text-xs text-stone-500 mt-0.5">{"Refresh-tokenet er utløpt. Koble til på nytt for å gjenopprette data."}</p>
             </div>
             <Button onClick={handleReconnect} className="bg-stone-600 text-white hover:bg-stone-700 text-sm px-3 py-2" data-testid="button-reauth-gsc">
               <Link2 size={14} className="mr-2" /> Re-koble

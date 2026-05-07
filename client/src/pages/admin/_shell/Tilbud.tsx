@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("tilbud");
 
@@ -77,7 +78,7 @@ export default function Tilbud() {
     const r = await fetch(`/api/admin/sales/offers/${id}/send`, { method: "POST", credentials: "include" });
     const j = await r.json().catch(() => ({}));
     if (r.ok) {
-      setFeedback({ kind: "ok", msg: `Sendt — link: ${j.publicUrl ?? "(genereres)"}` });
+      setFeedback({ kind: "ok", msg: t("tilbud:sendtLinkJpublicurlGenerere", { jpublicUrl__generere: j.publicUrl ?? "(genereres)" })});
       await load();
     } else {
       setFeedback({ kind: "err", msg: j.error ?? "Feil" });
@@ -112,9 +113,9 @@ export default function Tilbud() {
     <NerveShell activeHub="nettbutikk" sidebar={nav} title="Tilbud / Drafts" subtitle="Salgs-tilbud med betalingslenke (Task #451)">
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label="Utkast" value={String(stats.drafts)} accent={accent} testId="kpi-drafts" />
-        <KpiCard label="Sendt" value={String(stats.sent)} accent={accent} testId="kpi-sent" />
+        <KpiCard label={"Sendt"} value={String(stats.sent)} accent={accent} testId="kpi-sent" />
         <KpiCard label="Akseptert" value={String(stats.accepted)} accent={ACCENTS.green ?? accent} testId="kpi-accepted" />
-        <KpiCard label="Åpen verdi" value={`kr ${formatNok(stats.valueOpen)}`} accent={accent} testId="kpi-open-value" />
+        <KpiCard label={t("tilbud:aapenVerdi")} value={`kr ${formatNok(stats.valueOpen)}`} accent={accent} testId="kpi-open-value" />
       </div>
 
       <Card title="Tilbud" subtitle={loading ? "Laster…" : `${rows.length} rader`}>
@@ -129,7 +130,7 @@ export default function Tilbud() {
             <option value="draft">Utkast</option>
             <option value="sent">Sendt</option>
             <option value="accepted">Akseptert</option>
-            <option value="expired">Utløpt</option>
+            <option value="expired">{"Utløpt"}</option>
             <option value="cancelled">Kansellert</option>
           </select>
           {feedback && (
@@ -145,8 +146,8 @@ export default function Tilbud() {
                 <th className="text-left py-2 px-2">Tilbud</th>
                 <th className="text-left px-2">Kunde</th>
                 <th className="text-left px-2">Org.nr</th>
-                <th className="text-right px-2">Beløp inkl. mva</th>
-                <th className="text-left px-2">Utløper</th>
+                <th className="text-right px-2">{"Beløp inkl. mva"}</th>
+                <th className="text-left px-2">{"Utløper"}</th>
                 <th className="text-left px-2">Status</th>
                 <th className="text-left px-2">Handling</th>
               </tr>
@@ -177,7 +178,7 @@ export default function Tilbud() {
                 </tr>
               ))}
               {rows.length === 0 && !loading && (
-                <tr><td colSpan={7} className="text-center py-6 text-slate-400 text-xs">Ingen tilbud — opprett fra Ordre-siden via «Ny manuell ordre».</td></tr>
+                <tr><td colSpan={7} className="text-center py-6 text-slate-400 text-xs">{"Ingen tilbud — opprett fra Ordre-siden via «Ny manuell ordre»."}</td></tr>
               )}
             </tbody>
           </table>

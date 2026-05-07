@@ -14,6 +14,7 @@ import {
   Cell, XAxis, YAxis, Tooltip, CartesianGrid,
 } from "recharts";
 
+import { useTranslation } from "react-i18next";
 const CHART_COLORS = ["#D4AF37", "#78716c", "#1C1C1C", "#a8a29e", "#d6d3d1", "#57534e", "#b8941f", "#9a7b12"];
 
 interface ReportSummary {
@@ -231,7 +232,7 @@ function ActionBlock({ label, description }: { label: string; description?: stri
         {description && <p className="text-xs text-stone-500 mt-0.5">{description}</p>}
       </div>
       <button className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-xs font-semibold hover:bg-[#b8941f] transition-colors" data-testid="button-action-execute">
-        Utfør <ArrowRight size={12} />
+        {"Utfør"} <ArrowRight size={12} />
       </button>
     </div>
   );
@@ -327,7 +328,7 @@ function ToolFeed({ events }: { events: ToolEvent[] }) {
   return (
     <div className="bg-stone-50 border border-stone-200 p-3 mb-4" data-testid="panel-tool-feed">
       <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-        <Wrench size={11} /> Verktøy brukt
+        <Wrench size={11} /> {"Verktøy brukt"}
       </p>
       <div className="space-y-1">
         {events.map((e, i) => (
@@ -438,8 +439,8 @@ function ReportList({ reports: reportList, onSelect, onDelete }: { reports: Repo
         <div className="w-16 h-16 bg-stone-100 flex items-center justify-center mb-4">
           <FileText size={24} className="text-stone-400" />
         </div>
-        <p className="text-sm font-medium text-stone-600 mb-1">Ingen rapporter ennå</p>
-        <p className="text-xs text-stone-500 max-w-[280px]">Skriv en forespørsel ovenfor for å generere din første AI-rapport</p>
+        <p className="text-sm font-medium text-stone-600 mb-1">{"Ingen rapporter ennå"}</p>
+        <p className="text-xs text-stone-500 max-w-[280px]">{"Skriv en forespørsel ovenfor for å generere din første AI-rapport"}</p>
       </div>
     );
   }
@@ -639,14 +640,14 @@ export function ReportBuilder() {
             <Sparkles size={18} className="text-[#D4AF37]" />
             Rapportverkstedet
           </h2>
-          <p className="text-sm text-stone-500">AI-genererte tilpassede rapporter med ekte data</p>
+          <p className="text-sm text-stone-500">{"AI-genererte tilpassede rapporter med ekte data"}</p>
         </div>
       </div>
 
       {view === "list" && (
         <>
           <form onSubmit={handleSubmit} className="bg-white border border-stone-200 p-4" data-testid="form-new-report">
-            <label className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2 block">Ny rapport</label>
+            <label className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2 block">{"Ny rapport"}</label>
             <div className="flex gap-2">
               <textarea
                 ref={inputRef}
@@ -690,7 +691,7 @@ export function ReportBuilder() {
           {isLoading ? (
             <div className="py-12 text-center">
               <Loader2 size={20} className="animate-spin text-stone-400 mx-auto" />
-              <p className="text-xs text-stone-400 mt-2">Laster rapporter...</p>
+              <p className="text-xs text-stone-400 mt-2">{"Laster rapporter..."}</p>
             </div>
           ) : (
             <ReportList

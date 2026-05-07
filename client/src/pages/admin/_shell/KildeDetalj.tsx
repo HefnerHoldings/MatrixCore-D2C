@@ -5,6 +5,7 @@ import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill } from "./_shell";
 import { useKoblingerNav } from "./useKoblingerNav";
 import { useSourceHealth, adminModulesApi, type SourceHealthCheckRow, type SourceHealthTestResult } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -49,7 +50,7 @@ function HealthCheckDrawer({ open, onClose, onSaved, sourceId }: { open: boolean
           </div>
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{"Avbryt"}</button>
             <button
               disabled={!label.trim() || saving}
               onClick={async () => {
@@ -127,7 +128,7 @@ export default function KildeDetalj() {
       { tone: warnCount === 0 ? ("mulighet" as const) : ("advarsel" as const), label: warnCount === 0 ? "OK" : "ADVARSEL",
         text: warnCount === 0 ? "Alle sjekker er OK" : `${warnCount} sjekker krever oppmerksomhet`,
         sub: warnCount === 0 ? "Tilkoblingen er stabil." : "Vurder å re-syncher eller kontakte drift." },
-      { tone: "mulighet" as const, label: "OPPETID", text: `${okCount}/${checks.length} sjekker grønne`, sub: "Sjekkene oppdateres når du legger inn nye observasjoner." },
+      { tone: "mulighet" as const, label: "OPPETID", text: t("kildeDetalj:okCountCheckslengthSjekkerGroenne", { okCount: okCount, checkslength: checks.length }), sub: t("kildeDetalj:sjekkeneOppdateres") },
     ];
   }, [healthQ.isSuccess, checks.length, okCount, warnCount]);
 
@@ -188,9 +189,9 @@ export default function KildeDetalj() {
           {healthQ.isError && <StateNote testId="state-health-error" tone="warn">Feil: {(healthQ.error as Error).message}</StateNote>}
           {healthQ.isSuccess && checks.length === 0 && (
             <div className="py-10 text-center" data-testid="empty-health-checks">
-              <div className="text-sm text-slate-700 font-medium">Ingen helse-sjekker ennå.</div>
-              <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett din første helse-sjekk for denne kilden.</div>
-              <button onClick={() => setDrawerOpen(true)} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-health">Opprett din første helse-sjekk</button>
+              <div className="text-sm text-slate-700 font-medium">{"Ingen helse-sjekker ennå."}</div>
+              <div className="text-[12px] text-slate-500 mt-1 mb-3">{"Opprett din første helse-sjekk for denne kilden."}</div>
+              <button onClick={() => setDrawerOpen(true)} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-health">{"Opprett din første helse-sjekk for denne kilden."}</button>
             </div>
           )}
           {checks.length > 0 && (
@@ -205,7 +206,7 @@ export default function KildeDetalj() {
                   <StatusPill tone={h.status === "ok" ? "ok" : h.status === "crit" ? "crit" : "warn"}>
                     {h.status === "ok" ? "OK" : h.status === "crit" ? "Kritisk" : "Treg"}
                   </StatusPill>
-                  <button onClick={() => onDelete(h)} className="text-[11px] text-rose-600 hover:underline shrink-0" data-testid={`btn-delete-health-${h.id}`}>Slett</button>
+                  <button onClick={() => onDelete(h)} className="text-[11px] text-rose-600 hover:underline shrink-0" data-testid={`btn-delete-health-${h.id}`}>{"Slett"}</button>
                 </li>
               ))}
             </ul>

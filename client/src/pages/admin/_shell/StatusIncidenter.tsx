@@ -9,6 +9,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber;
 
 interface ComponentRow {
@@ -98,7 +99,7 @@ export default function StatusIncidenter() {
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Status & hendelser"]}
       pageTitle="Status & hendelser"
-      pageSubtitle="Hold den offentlige /status-siden oppdatert når noe bryr seg av drift."
+      pageSubtitle={"Hold den offentlige /status-siden oppdatert når noe bryr seg av drift."}
       nav={matrixcoreNav("status-incidenter")}
       accent={accent}
       activeHub="matrixcore"
@@ -106,12 +107,12 @@ export default function StatusIncidenter() {
         <div className="flex gap-2">
           <button onClick={() => setOpenComp(true)} className="text-sm bg-white border border-slate-200 px-3 py-1.5 rounded-md hover:bg-slate-50" data-testid="btn-ny-komponent">+ Komponent</button>
           <button onClick={() => setOpenInc(true)} className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded-md hover:bg-slate-700" data-testid="btn-ny-hendelse">+ Ny hendelse</button>
-          <a href="/status" target="_blank" rel="noreferrer" className="text-sm bg-amber-600 text-white px-3 py-1.5 rounded-md hover:bg-amber-700" data-testid="link-public-status">Åpne /status</a>
+          <a href="/status" target="_blank" rel="noreferrer" className="text-sm bg-amber-600 text-white px-3 py-1.5 rounded-md hover:bg-amber-700" data-testid="link-public-status">{"Åpne /status"}</a>
         </div>
       }
     >
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Komponent-status" className="col-span-7" subtitle="Siste status per system. Endringer her vises umiddelbart på den offentlige status-siden.">
+        <Card title="Komponent-status" className="col-span-7" subtitle={"Siste status per system. Endringer her vises umiddelbart på den offentlige status-siden."}>
           {componentsQ.isLoading && <div className="text-sm text-slate-500">Laster …</div>}
           {!componentsQ.isLoading && components.length === 0 && (
             <AdminEmptyState />
@@ -131,7 +132,7 @@ export default function StatusIncidenter() {
             ))}
           </div>
         </Card>
-        <Card title="Aktive hendelser" className="col-span-5" subtitle="Pågår nå. Klikk på en for å legge til oppdatering eller løse.">
+        <Card title="Aktive hendelser" className="col-span-5" subtitle={"Pågår nå. Klikk på en for å legge til oppdatering eller løse."}>
           {activeIncidents.length === 0 && (
             <AdminEmptyState />
           )}
@@ -155,19 +156,19 @@ export default function StatusIncidenter() {
       </div>
 
       <div className="mt-5">
-        <Card title="Siste 10 løste hendelser" subtitle="Vises i historikken på den offentlige status-siden.">
-          {recent.length === 0 && <div className="text-sm text-slate-500" data-testid="text-no-recent">Ingen historikk å vise.</div>}
+        <Card title={"Siste 10 løste hendelser"} subtitle={"Vises i historikken på den offentlige status-siden."}>
+          {recent.length === 0 && <div className="text-sm text-slate-500" data-testid="text-no-recent">{"Ingen historikk å vise."}</div>}
           <div className="divide-y divide-slate-100">
             {recent.map((i) => (
               <div key={i.id} className="py-2.5 flex items-center justify-between" data-testid={`row-recent-${i.id}`}>
                 <div>
                   <div className="text-sm font-medium text-slate-900">{i.title}</div>
                   <div className="text-[11px] text-slate-500">
-                    Løst {i.resolvedAt ? new Date(i.resolvedAt).toLocaleString("nb-NO") : "—"}
+                    {"Løst"} {i.resolvedAt ? new Date(i.resolvedAt).toLocaleString("nb-NO") : "—"}
                     {" · "}{i.componentKeys?.join(", ") ?? "—"}
                   </div>
                 </div>
-                <StatusPill tone="ok">Løst</StatusPill>
+                <StatusPill tone="ok">{"Løst"}</StatusPill>
               </div>
             ))}
           </div>
@@ -221,7 +222,7 @@ function ComponentModal({ onClose }: { onClose: () => void }) {
   });
   return (
     <ModalShell title="Ny komponent" onClose={onClose} testId="modal-comp">
-      <Field label="Nøkkel (kort, unik)"><input value={key} onChange={(e) => setKey(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2 font-mono" data-testid="input-comp-key" /></Field>
+      <Field label={"Nøkkel (kort, unik)"}><input value={key} onChange={(e) => setKey(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2 font-mono" data-testid="input-comp-key" /></Field>
       <Field label="Navn (vises offentlig)"><input value={name} onChange={(e) => setName(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-comp-name" /></Field>
       <Field label="Beskrivelse"><input value={description} onChange={(e) => setDescription(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-comp-desc" /></Field>
       <Field label="Sortering"><input type="number" value={sortOrder} onChange={(e) => setSortOrder(parseInt(e.target.value, 10) || 0)} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-comp-sort" /></Field>
@@ -248,7 +249,7 @@ function IncidentModal({ components, onClose }: { components: ComponentRow[]; on
         status,
         componentKeys: Array.from(selectedComps),
         affectedFronts: [],
-        firstMessage: firstMessage || `Hendelsen er åpnet (${status}).`,
+        firstMessage: firstMessage ||  t("statusIncidenter:hendelsenErAapnetStatus", { status: status }),
         componentStatus: severity === "critical" ? "major" : "degraded",
       };
       const res = await apiRequest("POST", "/api/admin/status/incidents", body0);
@@ -276,15 +277,15 @@ function IncidentModal({ components, onClose }: { components: ComponentRow[]; on
         </Field>
         <Field label="Status">
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="select-inc-status">
-            <option value="investigating">Undersøker</option>
+            <option value="investigating">{"Undersøker"}</option>
             <option value="identified">Identifisert</option>
             <option value="monitoring">Monitorerer</option>
           </select>
         </Field>
       </div>
-      <Field label="Påvirkede komponenter">
+      <Field label={"Påvirkede komponenter"}>
         <div className="flex flex-wrap gap-1.5">
-          {components.length === 0 && <div className="text-[12px] text-slate-500">Ingen komponenter definert ennå.</div>}
+          {components.length === 0 && <div className="text-[12px] text-slate-500">{"Ingen komponenter definert ennå."}</div>}
           {components.map((c) => (
             <button
               key={c.key}
@@ -296,8 +297,8 @@ function IncidentModal({ components, onClose }: { components: ComponentRow[]; on
           ))}
         </div>
       </Field>
-      <Field label="Detaljer (vises offentlig — kort, klar, ærlig)"><textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-inc-body" /></Field>
-      <Field label="Første oppdatering (vises i tråden — frivillig)"><input value={firstMessage} onChange={(e) => setFirstMessage(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-inc-first" /></Field>
+      <Field label={"Detaljer (vises offentlig — kort, klar, ærlig)"}><textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-inc-body" /></Field>
+      <Field label={"Første oppdatering (vises i tråden — frivillig)"}><input value={firstMessage} onChange={(e) => setFirstMessage(e.target.value)} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-inc-first" /></Field>
       {error && <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-3 py-2">{error}</div>}
       <ModalFooter onClose={onClose} onSave={() => mut.mutate()} isSaving={mut.isPending} disabled={!title} />
     </ModalShell>
@@ -332,7 +333,7 @@ function IncidentDetailModal({ incident, onClose }: { incident: IncidentRow; onC
       </div>
       {incident.body && <div className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded px-3 py-2">{incident.body}</div>}
       <div>
-        <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Tråd</div>
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{"Tråd"}</div>
         <div className="space-y-2 max-h-64 overflow-auto">
           {incident.updates.map((u) => (
             <div key={u.id} className="border border-slate-200 rounded px-3 py-2" data-testid={`update-${u.id}`}>
@@ -349,12 +350,12 @@ function IncidentDetailModal({ incident, onClose }: { incident: IncidentRow; onC
         <div className="text-[11px] tracking-wider text-slate-500 uppercase">Legg til oppdatering</div>
         <div className="grid grid-cols-3 gap-2">
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="text-sm border border-slate-200 rounded px-3 py-2" data-testid="select-update-status">
-            <option value="investigating">Undersøker</option>
+            <option value="investigating">{"Undersøker"}</option>
             <option value="identified">Identifisert</option>
             <option value="monitoring">Monitorerer</option>
-            <option value="resolved">Løst</option>
+            <option value="resolved">{"Løst"}</option>
           </select>
-          <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Hva skjer nå?" className="col-span-2 text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-update-message" />
+          <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder={"Hva skjer nå?"} className="col-span-2 text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-update-message" />
         </div>
         {error && <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-3 py-2">{error}</div>}
         <div className="flex justify-between">
@@ -383,7 +384,7 @@ function ModalShell({ title, onClose, testId, children, wide }: { title: string;
 function ModalFooter({ onClose, onSave, isSaving, disabled }: { onClose: () => void; onSave: () => void; isSaving: boolean; disabled: boolean }) {
   return (
     <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 -mx-5 px-5">
-      <button onClick={onClose} className="text-sm text-slate-600 px-3 py-1.5 rounded hover:bg-slate-100" data-testid="btn-cancel">Avbryt</button>
+      <button onClick={onClose} className="text-sm text-slate-600 px-3 py-1.5 rounded hover:bg-slate-100" data-testid="btn-cancel">{"Avbryt"}</button>
       <button onClick={onSave} disabled={disabled || isSaving} className="text-sm bg-amber-600 text-white px-3 py-1.5 rounded hover:bg-amber-700 disabled:opacity-50" data-testid="btn-save">{isSaving ? "Lagrer …" : "Lagre"}</button>
     </div>
   );

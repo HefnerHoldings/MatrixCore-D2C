@@ -12,6 +12,7 @@ import { ErrorBanner, LoadingPanel, AdminEmptyState, describeError } from "./_st
 import { apiRequest } from "@/lib/queryClient";
 import type { Workflow } from "@shared/schema";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet ?? ACCENTS.cyan;
 
 interface ListResponse { workflows: Workflow[] }
@@ -41,7 +42,7 @@ export default function Workflows() {
   const createEmpty = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/admin/workflows", {
-        name: `Ny workflow — ${new Date().toLocaleDateString("nb-NO")}`,
+        name: t("workflows:nyWorkflowNewdatetolocaledates", { newDatetoLocaleDateS: new Date().toLocaleDateString("nb-NO") }),
         description: null,
         graph: {
           nodes: [
@@ -77,7 +78,7 @@ export default function Workflows() {
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Workflows"]}
       pageTitle="Workflows"
-      pageSubtitle="Visuell workflow-builder (iPaaS-motor) — bygg automatiseringer på tvers av connectorer."
+      pageSubtitle={"Visuell workflow-builder (iPaaS-motor) — bygg automatiseringer på tvers av connectorer."}
       nav={matrixcoreNav("workflows")}
       accent={accent}
     >
@@ -98,7 +99,7 @@ export default function Workflows() {
               className="text-[12px] border border-stone-300 px-3 py-1.5 hover:bg-stone-50"
               data-testid="btn-open-runs"
             >
-              Kjøre-historikk
+              {"Kjøre-historikk"}
             </button>
             <button
               type="button"
@@ -114,7 +115,7 @@ export default function Workflows() {
 
         <Card title="Workflows">
           {list.isLoading ? (
-            <LoadingPanel label="Laster workflows…" />
+            <LoadingPanel label={"Laster workflows…"} />
           ) : list.error ? (
             <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} />
           ) : rows.length === 0 ? (
@@ -168,7 +169,7 @@ export default function Workflows() {
                             }}
                             data-testid={`btn-edit-${wf.id}`}
                           >
-                            Rediger
+                            {"Rediger"}
                           </button>
                         </td>
                       </tr>

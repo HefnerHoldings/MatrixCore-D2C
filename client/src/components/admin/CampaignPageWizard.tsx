@@ -450,7 +450,7 @@ export function CampaignPageWizard() {
               className="w-full border border-stone-300 rounded-sm px-3 py-2 text-sm"
               data-testid="select-campaign"
             >
-              <option value="">{t("pages.campaignWizard.wizard.noCampaign", "Ingen kampanje")}</option>
+              <option value="">{"{t(\"pages.campaignWizard.wizard.noCampaign\", \"Ingen kampanje\")}"}</option>
               {campaigns.map(c => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}

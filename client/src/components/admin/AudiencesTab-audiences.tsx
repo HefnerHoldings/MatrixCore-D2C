@@ -123,7 +123,7 @@ export function TriggerSection({ triggers }: TriggerSectionProps) {
           </div>
         </div>
       ) : (
-        <EmptyState icon={Zap} text="Ingen trigger-data" subtext="Triggere analyseres automatisk fra dropout-profiler" />
+        <EmptyState icon={Zap} text={"Ingen trigger-data"} subtext="Triggere analyseres automatisk fra dropout-profiler" />
       )}
     </div>
   );
@@ -182,7 +182,7 @@ export function AudienceSegmentsSection({
             data-testid="button-seed-segments"
           >
             {seedMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Sparkles size={12} className="mr-1" />}
-            Opprett standard
+            {"Opprett standard"}
           </Button>
           <Button size="sm" className="text-xs h-7" onClick={() => setCreateOpen(true)} data-testid="button-create-segment">
             <Plus size={12} className="mr-1" />
@@ -215,7 +215,7 @@ export function AudienceSegmentsSection({
       ) : segmentsError ? (
         <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-none">
           <XCircle size={32} className="mx-auto text-stone-400 mb-3" />
-          <p className="text-sm text-stone-500">Kunne ikke laste segmenter. Prøv igjen senere.</p>
+          <p className="text-sm text-stone-500">{"Kunne ikke laste segmenter. Prøv igjen senere."}</p>
         </div>
       ) : filteredSegments?.length === 0 ? (
         <EmptyState icon={UsersRound} text="Ingen segmenter opprettet ennå" subtext="Opprett et segment eller bruk standard-segmentene" />

@@ -409,7 +409,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
   const rfmSegments = useRfmSegments();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
-  const openCustomerHub = (id: string) => setLocation(`/admin/salg/kunder/${id}`);
+  const openCustomerHub = (id: string) => setLocation( t("customersTab:adminSalgKunderId", { id: id }));
   const [search, setSearch] = useState(initialSearch || "");
   const [rfmFilter, setRfmFilter] = useState("all");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);

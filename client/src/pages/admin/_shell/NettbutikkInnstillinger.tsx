@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, Card, KpiCard, ACCENTS } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber ?? ACCENTS.blue;
 const nav = nettbutikkNav("innst");
 
@@ -54,7 +55,7 @@ export default function NettbutikkInnstillinger() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Innstillinger"]}
-      pageTitle="Nettbutikk-innstillinger"
+      pageTitle={"Nettbutikk-innstillinger"}
       pageSubtitle="Kreditt-policy, SMS-verifisering og tracking-firewall"
       nav={nav}
       accent={accent}
@@ -98,7 +99,7 @@ function CreditPolicyTab() {
           <div className="text-sm text-slate-500">Laster…</div>
         ) : policies.length === 0 ? (
           <div className="text-sm text-slate-500" data-testid="text-no-policies">
-            Ingen kreditt-policyer satt opp ennå. Standard system-policy gjelder: hard-cap 5000 NOK, ingen ubetalte fakturaer eldre enn 30 dager → fallback til Stripe/Vipps.
+            {"Ingen kreditt-policyer satt opp ennå. Standard system-policy gjelder: hard-cap 5000 NOK, ingen ubetalte fakturaer eldre enn 30 dager → fallback til Stripe/Vipps."}
           </div>
         ) : (
           <table className="w-full text-sm">
@@ -129,9 +130,9 @@ function CreditPolicyTab() {
       </Card>
       <Card title="Hvordan kreditt-policy fungerer">
         <ul className="text-sm text-slate-600 list-disc pl-5 space-y-1">
-          <li>Vi sjekker kunde + ordre <strong>kun</strong> hvis betaling = faktura.</li>
-          <li>Eksisterende ubetalte fakturaer eldre enn <em>grace dager</em> → blokk + fallback.</li>
-          <li>Total åpen saldo + ny ordre over hard cap → blokk.</li>
+          <li>{"Vi sjekker kunde + ordre kun hvis betaling = faktura."}</li>
+          <li>{"Eksisterende ubetalte fakturaer eldre enn grace dager → blokk + fallback."}</li>
+          <li>{"Total åpen saldo + ny ordre over hard cap → blokk."}</li>
           <li>Over soft cap → tillat men flagg for review.</li>
           <li>Status og fallback skrives til <code>credit_check_log</code>.</li>
         </ul>
@@ -160,16 +161,16 @@ function SmsTab() {
       <Card title="Standard-policy">
         <ul className="text-sm text-slate-600 list-disc pl-5 space-y-1">
           <li>Kunde har 90 dagers <strong>verification_bypass</strong> etter siste vellykkede ordre.</li>
-          <li>Identitets-mutasjon (nytt navn/adr/email på samme telefon) → krever SMS uansett.</li>
+          <li>{"Identitets-mutasjon (nytt navn/adr/email på samme telefon) → krever SMS uansett."}</li>
           <li>Fraud-score ≥ 31 → krever SMS.</li>
           <li>Ordre &gt; 2000 NOK → krever SMS.</li>
-          <li>Faktura + ny kunde → krever SMS.</li>
-          <li>Rate-limit: 60s mellom kode-forespørsler, 3/30min per telefon, 5 telefoner/time per IP.</li>
+          <li>{"Faktura + ny kunde → krever SMS."}</li>
+          <li>{"Rate-limit: 60s mellom kode-forespørsler, 3/30min per telefon, 5 telefoner/time per IP."}</li>
         </ul>
       </Card>
-      <Card title="Siste forsøk">
+      <Card title={"Siste forsøk"}>
         {attempts.length === 0 ? (
-          <div className="text-sm text-slate-500">Ingen SMS-forsøk logget ennå.</div>
+          <div className="text-sm text-slate-500">{"Ingen SMS-forsøk logget ennå."}</div>
         ) : (
           <ul className="text-sm space-y-1">
             {attempts.slice(0, 20).map((a) => (
@@ -197,19 +198,19 @@ function TrackingFirewallTab() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-3">
-        <KpiCard label="I kø" value={queue.filter((q) => q.status === "queued").length.toString()} testId="kpi-tracking-queued" accent={accent} />
-        <KpiCard label="Sendt" value={queue.filter((q) => q.status === "sent").length.toString()} testId="kpi-tracking-sent" accent={accent} />
+        <KpiCard label={"I kø"} value={queue.filter((q) => q.status === "queued").length.toString()} testId="kpi-tracking-queued" accent={accent} />
+        <KpiCard label={"Sendt"} value={queue.filter((q) => q.status === "sent").length.toString()} testId="kpi-tracking-sent" accent={accent} />
         <KpiCard label="Forkastet" value={queue.filter((q) => q.status === "discarded").length.toString()} testId="kpi-tracking-discarded" accent={accent} />
       </div>
       <Card title="Hvordan tracking-firewall fungerer">
         <ul className="text-sm text-slate-600 list-disc pl-5 space-y-1">
           <li>Score 0–60 → <strong>approved</strong>: events sendes umiddelbart til Meta/Google.</li>
-          <li>Score 61–90 → <strong>pending_review</strong>: events kø-settes, fyrer hvis ordren godkjennes innen 24t.</li>
+          <li>Score 61–90 → <strong>pending_review</strong>{": events kø-settes, fyrer hvis ordren godkjennes innen 24t."}</li>
           <li>Score 91+ → <strong>discarded</strong>: events sendes aldri, logges til <code>discarded_tracking_log</code>.</li>
           <li>Manuell admin-override: <code>POST /api/admin/orders/:id/tracking/approve</code> eller <code>/reject</code>.</li>
         </ul>
       </Card>
-      <Card title="Køstatus">
+      <Card title={"Køstatus"}>
         {queue.length === 0 ? (
           <div className="text-sm text-slate-500">Ingen pending tracking-rader.</div>
         ) : (
@@ -219,7 +220,7 @@ function TrackingFirewallTab() {
                 <th className="py-2">Ordre</th>
                 <th className="py-2">Event</th>
                 <th className="py-2">Status</th>
-                <th className="py-2 text-right">Forsøk</th>
+                <th className="py-2 text-right">{"Forsøk"}</th>
                 <th className="py-2">Sist feilet</th>
               </tr>
             </thead>

@@ -443,7 +443,7 @@ export default function Refusjoner() {
                               belop: `kr ${formatNok(Number(r.amountOre || 0) / 100)}`,
                             }, r.id)}
                             className={`text-[11px] ${accent.text} font-medium hover:underline`}
-                            data-testid={`btn-vis-${r.id}`}
+                            data-testid={ t("refusjoner:btnVisRid", { rid: r.id })}
                           >
                             {t("refunds.actions.show")}
                           </button>

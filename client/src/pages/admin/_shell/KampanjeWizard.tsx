@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -42,7 +43,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-3xl border border-slate-200 pointer-events-auto" data-testid="modal-kampanje-wizard">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
-              <div className="text-base font-semibold text-slate-900">Ny kampanje — Steg 1 av 4</div>
+              <div className="text-base font-semibold text-slate-900">{"Ny kampanje — Steg 1 av 4"}</div>
               <div className="text-[12px] text-slate-500 mt-0.5">Royal Tan — Kanal velges i steg 2</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
@@ -50,7 +51,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
 
           <div className="px-6 py-5 space-y-5">
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-3">Velg kampanje-type</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-3">{"Velg kampanje-type"}</div>
               <div className="grid grid-cols-2 gap-3">
                 {kort.map((k) => (
                   <button
@@ -91,7 +92,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
               <span className="text-[11px] text-slate-500 ml-2">Steg 1 av 4</span>
             </div>
             <div className="flex gap-2">
-              <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
+              <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">{"Avbryt"}</button>
               <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-neste">Neste →</button>
             </div>
           </div>

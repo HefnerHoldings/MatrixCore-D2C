@@ -26,6 +26,7 @@ import type { ProductEconomicsData, CpaScalingData, BudgetRecommendationData, Hy
 import { fmt } from "./utils";
 import { formatKr } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
   // Task #361 — budsjett/CPA-data baseres på adSpend og orders, som
   // ikke påvirkes av admin-browsing. Vi godtar prop for konsistens.
@@ -167,7 +168,7 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
         <div className="text-center py-8 border border-dashed border-stone-300 rounded" data-testid="empty-product-economics">
           <Package size={24} className="text-stone-400 mx-auto mb-2" />
           <p className="text-sm text-stone-600 font-medium">Ingen produktregnskap konfigurert</p>
-          <p className="text-xs text-stone-500 mt-1">Legg til produktregnskap via admin for å se LTV og break-even CPA</p>
+          <p className="text-xs text-stone-500 mt-1">{"Legg til produktregnskap via admin for å se LTV og break-even CPA"}</p>
         </div>
       )}
 
@@ -296,13 +297,13 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <BookOpen size={16} className="text-[#D4AF37]" />
-            <h3 className="text-sm font-semibold text-stone-800">Læringsbank</h3>
+            <h3 className="text-sm font-semibold text-stone-800">{"Læringsbank"}</h3>
             <span className="text-[10px] text-stone-400">({filteredInsights.length} innsikter)</span>
           </div>
           <div className="relative w-64">
             <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400" />
             <Input
-              placeholder="Søk i innsikter..."
+              placeholder={"Søk i innsikter..."}
               value={insightSearch}
               onChange={(e) => setInsightSearch(e.target.value)}
               className="h-8 text-xs pl-8 border-stone-300"
@@ -317,7 +318,7 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
             <p className="text-sm text-stone-600 font-medium">
               {insightSearch ? "Ingen innsikter matcher søket" : "Ingen innsikter ennå"}
             </p>
-            <p className="text-xs text-stone-500 mt-1">Innsikter genereres automatisk fra fullførte eksperimenter</p>
+            <p className="text-xs text-stone-500 mt-1">{"Innsikter genereres automatisk fra fullførte eksperimenter"}</p>
           </div>
         )}
 
@@ -379,7 +380,7 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
           <div className="flex items-center gap-2 mb-4">
             <Beaker size={16} className="text-[#D4AF37]" />
             <h3 className="text-sm font-semibold text-stone-800">Hypoteser</h3>
-            <span className="text-[10px] text-stone-400">Auto-generert fra datamønstre</span>
+            <span className="text-[10px] text-stone-400">{"Auto-generert fra datamønstre"}</span>
           </div>
           <div className="space-y-2">
             {hypothesesData.hypotheses.map((hyp, i) => (
@@ -417,7 +418,7 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
         <div className="text-center py-8 border border-dashed border-stone-300 rounded" data-testid="empty-hypotheses">
           <Beaker size={24} className="text-stone-400 mx-auto mb-2" />
           <p className="text-sm text-stone-600 font-medium">Ingen hypoteser generert</p>
-          <p className="text-xs text-stone-500 mt-1">Hypoteser genereres automatisk basert på eksperiment-resultater og datamønstre</p>
+          <p className="text-xs text-stone-500 mt-1">{"Hypoteser genereres automatisk basert på eksperiment-resultater og datamønstre"}</p>
         </div>
       )}
     </div>

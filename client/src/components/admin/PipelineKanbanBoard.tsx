@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { AutomationWizard, type AutomationWizardInitial } from "./AutomationWizard";
 
+import { useTranslation } from "react-i18next";
 interface UnifiedItem {
   id: string;
   source: "proposal" | "planItem";

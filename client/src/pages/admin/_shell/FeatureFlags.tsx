@@ -107,7 +107,7 @@ export default function FeatureFlags() {
       return fetchJson<{ key: string; enabled: boolean }>(`/api/admin/feature-flags/eval?${params.toString()}`);
     },
     onSuccess: (r) => setEvalResult(r.enabled ? "PÅ for dette subjektet" : "AV for dette subjektet"),
-    onError: (e: Error) => setEvalResult(`Feil: ${e.message}`),
+    onError: (e: Error) => setEvalResult( t("featureFlags:feilEmessage", { emessage: e.message })),
   });
 
   return (
@@ -135,7 +135,7 @@ export default function FeatureFlags() {
           <div className="text-3xl font-semibold tabular-nums" data-testid="kpi-active">{totalEnabled}</div>
           <div className="text-[12px] text-slate-500 mt-1">av {rows.length} totalt</div>
         </Card>
-        <Card title="Distinkte nøkler" className="col-span-3">
+        <Card title={"Distinkte nøkler"} className="col-span-3">
           <div className="text-3xl font-semibold tabular-nums" data-testid="kpi-keys">{distinctKeys}</div>
           <div className="text-[12px] text-slate-500 mt-1">unike feature-keys i bruk</div>
         </Card>
@@ -173,19 +173,19 @@ export default function FeatureFlags() {
       <div className="mt-5">
         <Card
           title="Alle flagg-regler"
-          subtitle="Mest spesifikke regel vinner: front+segment > front > global. Innenfor en regel velger rollout-% deterministisk hvilke subjekter som får funksjonen."
+          subtitle={"Mest spesifikke regel vinner: front+segment > front > global. Innenfor en regel velger rollout-% deterministisk hvilke subjekter som får funksjonen."}
           action={
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Søk etter nøkkel eller beskrivelse"
+              placeholder={"Søk etter nøkkel eller beskrivelse"}
               className="text-sm border border-slate-200 rounded-md px-3 py-1.5 w-72"
               data-testid="input-search"
             />
           }
         >
           {flagsQ.isLoading && <div className="text-sm text-slate-500" data-testid="text-loading">Laster …</div>}
-          {flagsQ.isError && <div className="text-sm text-rose-700" data-testid="text-error">Klarte ikke å hente flagg.</div>}
+          {flagsQ.isError && <div className="text-sm text-rose-700" data-testid="text-error">{"Klarte ikke å hente flagg."}</div>}
           {!flagsQ.isLoading && grouped.length === 0 && (
             <AdminEmptyState />
           )}
@@ -236,7 +236,7 @@ export default function FeatureFlags() {
                             onClick={() => { if (confirm(`Slette regel for ${r.key}?`)) deleteMutation.mutate(r.id); }}
                             className="text-[12px] text-rose-600 hover:underline"
                             data-testid={`btn-delete-${r.id}`}
-                          >Slett</button>
+                          >{"Slett"}</button>
                         </td>
                       </tr>
                     ))}
@@ -278,7 +278,7 @@ function FlagDraftModal({ draft, onChange, onClose, onSave, isSaving, error }: {
           <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800" data-testid="btn-lukk-modal">Lukk</button>
         </div>
         <div className="p-5 space-y-3">
-          <Field label="Nøkkel">
+          <Field label={"Nøkkel"}>
             <input
               value={draft.key}
               onChange={(e) => onChange({ ...draft, key: e.target.value })}
@@ -296,7 +296,7 @@ function FlagDraftModal({ draft, onChange, onClose, onSave, isSaving, error }: {
                 data-testid="input-front-id"
               />
             </Field>
-            <Field label="Segment (tom = alle)">
+            <Field label={"Segment (tom = alle)"}>
               <input
                 value={draft.segment}
                 onChange={(e) => onChange({ ...draft, segment: e.target.value })}
@@ -338,7 +338,7 @@ function FlagDraftModal({ draft, onChange, onClose, onSave, isSaving, error }: {
           {error && <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-3 py-2" data-testid="text-modal-error">{error}</div>}
         </div>
         <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
-          <button onClick={onClose} className="text-sm text-slate-600 px-3 py-1.5 rounded hover:bg-slate-100" data-testid="btn-cancel">Avbryt</button>
+          <button onClick={onClose} className="text-sm text-slate-600 px-3 py-1.5 rounded hover:bg-slate-100" data-testid="btn-cancel">{"Avbryt"}</button>
           <button
             onClick={onSave}
             disabled={!draft.key.trim() || isSaving}

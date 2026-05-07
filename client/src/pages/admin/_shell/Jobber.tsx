@@ -10,6 +10,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber;
 
 interface JobRow {
@@ -133,12 +134,12 @@ export default function Jobber() {
       accent={accent}
       activeHub="matrixcore"
       headerActions={
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Søk jobber" className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="input-search" />
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={"Søk jobber"} className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="input-search" />
       }
     >
       <div className="grid grid-cols-12 gap-4">
-        <Card title="OK siste kjøring" className="col-span-3"><div className="text-3xl font-semibold tabular-nums text-emerald-700" data-testid="kpi-ok">{okCount}</div></Card>
-        <Card title="Kjører nå" className="col-span-3"><div className="text-3xl font-semibold tabular-nums text-blue-700" data-testid="kpi-running">{runningCount}</div></Card>
+        <Card title={"OK siste kjøring"} className="col-span-3"><div className="text-3xl font-semibold tabular-nums text-emerald-700" data-testid="kpi-ok">{okCount}</div></Card>
+        <Card title={"Kjører nå"} className="col-span-3"><div className="text-3xl font-semibold tabular-nums text-blue-700" data-testid="kpi-running">{runningCount}</div></Card>
         <Card title="Feilet" className="col-span-3"><div className="text-3xl font-semibold tabular-nums text-rose-700" data-testid="kpi-failed">{failedCount}</div></Card>
         <Card title="Totalt" className="col-span-3"><div className="text-3xl font-semibold tabular-nums" data-testid="kpi-total">{rows.length}</div></Card>
       </div>
@@ -155,7 +156,7 @@ export default function Jobber() {
                     <th className="text-left px-4 py-2">Plan</th>
                     <th className="text-left px-4 py-2">Status</th>
                     <th className="text-right px-4 py-2">Varighet</th>
-                    <th className="text-right px-4 py-2">Sist kjørt</th>
+                    <th className="text-right px-4 py-2">{"Sist kjørt"}</th>
                     <th className="text-right px-4 py-2">Handlinger</th>
                   </tr>
                 </thead>
@@ -167,7 +168,7 @@ export default function Jobber() {
                           <span>{r.label}</span>
                           {r.key === "store-import.process-pending" && failedImportCount > 0 && (
                             <span
-                              title={`${failedImportCount} feilet butikk-import siste 24t`}
+                              title={ t("jobber:failedImportCountFeiletButikkImportSiste", { failedImportCount: failedImportCount })}
                               className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-semibold rounded-full bg-rose-600 text-white"
                               data-testid={`badge-failed-imports-${r.key}`}
                             >{failedImportCount}</span>
@@ -185,7 +186,7 @@ export default function Jobber() {
                           disabled={!r.isEnabled || runMutation.isPending || r.lastStatus === "running"}
                           className="text-[12px] bg-amber-600 text-white px-2 py-1 rounded hover:bg-amber-700 disabled:opacity-50 mr-2"
                           data-testid={`btn-run-${r.key}`}
-                        >Kjør nå</button>
+                        >{"Kjør nå"}</button>
                         <button
                           onClick={() => setOpenKey(r.key)}
                           className="text-[12px] text-blue-600 hover:underline mr-2"
@@ -236,7 +237,7 @@ function JobDetailModal({ jobKey, onClose }: { jobKey: string; onClose: () => vo
           <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800" data-testid="btn-lukk-modal">Lukk</button>
         </div>
         <div className="p-5 max-h-[70vh] overflow-auto">
-          {runs.length === 0 && <div className="text-sm text-slate-500">Ingen kjøringer logget.</div>}
+          {runs.length === 0 && <div className="text-sm text-slate-500">{"Ingen kjøringer logget."}</div>}
           <div className="space-y-3">
             {runs.map((r) => (
               <div key={r.id} className="border border-slate-200 rounded-md p-3" data-testid={`run-${r.id}`}>

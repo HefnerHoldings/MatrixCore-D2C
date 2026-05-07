@@ -35,6 +35,7 @@ import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import { apiRequest } from "@/lib/queryClient";
 import type { Workflow, WorkflowNodeRun } from "@shared/schema";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet ?? ACCENTS.cyan;
 
 // ---- Typer ---------------------------------------------------------------
@@ -337,7 +338,7 @@ function WorkflowByggerInner() {
   if (detail.isLoading) {
     return (
       <NerveShell {...shellProps}>
-        <LoadingPanel label="Laster workflow…" />
+        <LoadingPanel label={"Laster workflow…"} />
       </NerveShell>
     );
   }
@@ -609,7 +610,7 @@ function NodeInspector({
           className="text-[11px] text-rose-700 border border-rose-200 px-2 py-0.5 hover:bg-rose-50"
           data-testid="btn-delete-node"
         >
-          Slett
+          {"Slett"}
         </button>
       </div>
 
@@ -667,7 +668,7 @@ function NodeInspector({
           <FieldRow label="Verdi" value={String(data.value ?? "")} onChange={(v) => onChange({ value: v })} placeholder="(tom for 'finnes')" testId="input-value" />
           {type === "condition" && (
             <div className="text-[11px] text-stone-500">
-              Bruk source-handle <code>true</code> / <code>false</code> i kantene for å rute resultatet.
+              {"Bruk source-handle true / false i kantene for å rute resultatet."}
             </div>
           )}
         </>
@@ -682,14 +683,14 @@ function NodeInspector({
             testId="input-split-percent"
           />
           <div className="text-[11px] text-stone-500">
-            Bruk source-handle <code>a</code> / <code>b</code> for å rute trafikken.
+            {"Bruk source-handle a / b for å rute trafikken."}
           </div>
         </>
       )}
 
       {type === "transform_map" && (
         <div>
-          <Label>Mapping (JSON: «mål-felt» → «kilde-sti»)</Label>
+          <Label>{"Mapping (JSON: «mål-felt» → «kilde-sti»)"}</Label>
           <textarea
             value={safeStringify(data.mapping ?? {})}
             onChange={(e) => {
@@ -721,11 +722,11 @@ function NodeInspector({
       )}
 
       {type === "action" && !action && (
-        <div className="text-[11px] text-rose-700">Ukjent action ({data.actionKey}). Connector kan være avinstallert.</div>
+        <div className="text-[11px] text-rose-700">{t("workflowBygger:ukjentAction", { key: data.actionKey })}</div>
       )}
 
       <div>
-        <Label>Sample-output (test-kjør)</Label>
+        <Label>{"Sample-output (test-kjør)"}</Label>
         <textarea
           value={safeStringify(data.sampleOutput ?? null)}
           onChange={(e) => {
@@ -738,7 +739,7 @@ function NodeInspector({
 
       {nodeRun && (
         <div className="border-t border-stone-200 pt-3 mt-3 space-y-2">
-          <div className="text-[10px] uppercase tracking-wide text-stone-500">Siste test-kjøring</div>
+          <div className="text-[10px] uppercase tracking-wide text-stone-500">{"Siste test-kjøring"}</div>
           <div className="text-[11px]">
             Status: <strong>{nodeRun.status}</strong> · Varighet: {nodeRun.durationMs ?? "—"} ms
           </div>
@@ -773,7 +774,7 @@ function TestRunPanel({
           className="w-full border border-stone-300 px-2 py-1 font-mono text-[11px] h-32"
           data-testid="textarea-test-payload"
         />
-        <div className="text-[10px] text-stone-500 mt-1">Trykk «Test-kjør» øverst for å kjøre dry-run.</div>
+        <div className="text-[10px] text-stone-500 mt-1">{"Trykk «Test-kjør» øverst for å kjøre dry-run."}</div>
       </div>
 
       {error && (

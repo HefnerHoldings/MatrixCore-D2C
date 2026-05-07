@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 interface FrontLite {
@@ -196,7 +197,7 @@ export function DesignSlotInnhold() {
 
             <div className="col-span-9 space-y-3">
               {!activeSurface && (
-                <div className="text-sm text-stone-500">Velg en side til venstre for å redigere.</div>
+                <div className="text-sm text-stone-500">{"Velg en side til venstre for å redigere."}</div>
               )}
               {activeSurface?.slots.map((slot) => (
                 <SlotEditorCard
@@ -210,7 +211,7 @@ export function DesignSlotInnhold() {
                   }}
                   onCleared={() => {
                     qc.invalidateQueries({ queryKey: ["/api/admin/design-slots", selectedFrontId] });
-                    toast({ title: "Fjernet", description: `${slot.label} bruker nå tom-skinnet.` });
+                    toast({ title: "Fjernet", description: t("designSlotInnhold:slotlabelBrukerNaaTomSkinnet", { slotlabel: slot.label }) });
                   }}
                 />
               ))}
@@ -328,7 +329,7 @@ function SlotEditorCard({ frontId, surface, slot, onSaved, onCleared }: EditorPr
         </div>
         <div>
           <Label htmlFor={`body-${slot.slotId}`} className="text-[11px] uppercase tracking-wider text-stone-500">
-            Brødtekst
+            {"Brødtekst"}
           </Label>
           <Textarea
             id={`body-${slot.slotId}`}

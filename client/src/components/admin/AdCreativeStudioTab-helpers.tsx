@@ -65,7 +65,7 @@ export function validateImageDimensions(
     const errors: string[] = [];
     const sizeKb = file.size / 1024;
     if (sizeKb > maxSizeKb) {
-      errors.push(`Filstørrelse er ${sizeKb.toFixed(0)} KB — maks er ${maxSizeKb} KB`);
+      errors.push( t("adCreativeStudioTabHelpers:filstoerrelseErSizekbTofixed0", { maxSizeKb: maxSizeKb }));
     }
     const url = URL.createObjectURL(file);
     const img = new window.Image();
@@ -76,7 +76,7 @@ export function validateImageDimensions(
       }
       if (!allowNonSquareRatio) {
         if (img.width !== img.height) {
-          errors.push(`Bildet må ha 1:1-ratio (kvadratisk) — er ${img.width}×${img.height}px`);
+          errors.push( t("adCreativeStudioTabHelpers:bildetMaaHa11", { imgheight: img.height }));
         }
       }
       resolve(errors.length === 0 ? { status: "valid" } : { status: "invalid", errors });
@@ -311,7 +311,7 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
           value={pasteText}
           onChange={e => handlePasteChange(e.target.value)}
           rows={6}
-          placeholder={`Start nå: Rask sommerfarge, sterkere hår og negler\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\n\nRaskt dyp farge med 20mg betakaroten + vitaminer\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg`}
+          placeholder={ "Start nå: Rask sommerfarge, sterkere hår og negler\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\\n\\nRaskt dyp farge med 20mg betakaroten + vitaminer\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg"}
           className="w-full text-xs font-mono border border-stone-200 px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300"
           data-testid="textarea-paste-variants"
         />

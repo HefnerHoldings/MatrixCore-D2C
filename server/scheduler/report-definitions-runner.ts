@@ -58,7 +58,7 @@ async function getResend(): Promise<{ client: Resend; fromEmail: string } | null
     const settings = data?.settings ?? {};
     if (!settings.api_key) return null;
     cachedResend = {
-      client: new Resend(settings.api_key),
+      client: (await import("../lib/outbound-guard")).makeResend(settings.api_key),
       fromEmail: settings.from_email || "Royal Tan <noreply@betakaroten.plus>",
     };
     return cachedResend;

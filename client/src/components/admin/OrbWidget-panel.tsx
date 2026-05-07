@@ -12,6 +12,7 @@ import {
   type PageSuggestion,
 } from "./OrbWidget-commands";
 
+import { useTranslation } from "react-i18next";
 export const OrbStyles = () => (
   <style>{`
     @keyframes orbPulse {
@@ -384,7 +385,7 @@ export function OrbChatPanel({
                   data-testid="orb-dnd-off"
                 >
                   <span className="orb-slash-cmd" style={{ minWidth: 60 }}>Av</span>
-                  <span className="orb-slash-desc">Slå av Ikke forstyrr</span>
+                  <span className="orb-slash-desc">{"Slå av Ikke forstyrr"}</span>
                 </button>
               )}
             </div>
@@ -530,7 +531,7 @@ export function OrbChatPanel({
                     </button>
                   </div>
                 )}
-                {action.status === "approved" && <span style={{ color: "#22c55e", fontSize: 12 }}>Utført</span>}
+                {action.status === "approved" && <span style={{ color: "#22c55e", fontSize: 12 }}>{"Utført"}</span>}
                 {action.status === "rejected" && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>Avbrutt</span>}
               </div>
             ))}
@@ -612,7 +613,7 @@ export function OrbChatPanel({
         )}
         {orbMode === "text" && voiceMode && !showSlashMenu && (
           <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(255,255,255,0.3)", fontSize: 11 }}>
-            Hold mellomrom for å snakke · ⌘K for å åpne · skriv «/» for kommandoer
+            {"Hold mellomrom for å snakke · ⌘K for å åpne · skriv «/» for kommandoer"}
           </div>
         )}
         <div style={{ display: "flex", gap: 8, alignItems: "flex-end", position: "relative" }}>
@@ -654,7 +655,7 @@ export function OrbChatPanel({
               onTouchStart={onVoiceStart}
               onTouchEnd={onVoiceStop}
               disabled={orbState === "thinking" || orbState === "speaking"}
-              title="Hold for å snakke"
+              title={"Hold for å snakke"}
               data-testid="orb-voice-btn"
             >
               {orbState === "listening" ? <MicOff size={16} /> : <Mic size={16} />}
@@ -811,7 +812,7 @@ export function OrbButton({
           pointerEvents: "none",
           opacity: 0.95,
         }}>
-          AI-assistent — trykk for å snakke
+          {"AI-assistent — trykk for å snakke"}
         </div>
       )}
       <div style={{ position: "relative", width: ORB_SIZE, height: ORB_SIZE }} className="orb-container">

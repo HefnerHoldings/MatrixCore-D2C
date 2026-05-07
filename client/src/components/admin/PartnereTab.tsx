@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Handshake, Plus, Edit2, Trash2, Check, X, ExternalLink, Copy } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface Partner {
   id: string;
   name: string;
@@ -303,7 +304,7 @@ export function PartnereTab() {
                 )}
               </select>
               <p className="text-[9px] text-stone-400 mt-1">
-                Brukes til å oppdage feil tenant-pålogging i partnerportalen.
+                {"Brukes til å oppdage feil tenant-pålogging i partnerportalen."}
               </p>
             </div>
           </div>
@@ -336,7 +337,7 @@ export function PartnereTab() {
               data-testid="button-cancel-partner"
             >
               <X size={12} />
-              Avbryt
+              {"Avbryt"}
             </button>
           </div>
         </form>
@@ -354,8 +355,8 @@ export function PartnereTab() {
       ) : partnerList.length === 0 ? (
         <div className="bg-white border border-stone-200 rounded-none p-8 text-center">
           <Handshake size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-600 font-medium">Ingen partnere ennå</p>
-          <p className="text-xs text-stone-400 mt-1">Opprett en partner for å gi dem tilgang til KPI-dashboardet.</p>
+          <p className="text-sm text-stone-600 font-medium">{"Ingen partnere ennå"}</p>
+          <p className="text-xs text-stone-400 mt-1">{"Opprett en partner for å gi dem tilgang til KPI-dashboardet."}</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -417,19 +418,19 @@ export function PartnereTab() {
                 <button
                   onClick={() => startEdit(p)}
                   className="p-1.5 text-stone-400 hover:text-stone-600 hover:bg-stone-50 rounded"
-                  title="Rediger"
+                  title={"Rediger"}
                   data-testid={`button-edit-${p.id}`}
                 >
                   <Edit2 size={12} />
                 </button>
                 <button
                   onClick={() => {
-                    if (confirm(`Slett partner "${p.name}"?`)) {
+                    if (confirm( t("partnereTab:slettPartnerPname", { pname: p.name }))) {
                       deleteMutation.mutate(p.id);
                     }
                   }}
                   className="p-1.5 text-stone-400 hover:text-stone-500 hover:bg-stone-50 rounded"
-                  title="Slett"
+                  title={"Slett"}
                   data-testid={`button-delete-${p.id}`}
                 >
                   <Trash2 size={12} />

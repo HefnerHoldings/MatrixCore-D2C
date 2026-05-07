@@ -27,6 +27,7 @@ import type {
   HealthMetric,
 } from "./ContentAnalyticsTab-types";
 
+import { useTranslation } from "react-i18next";
 export function KeywordRevenueSection() {
   const { data: keywords, isLoading } = useQuery<KeywordRevenue[]>({
     queryKey: ["keyword-revenue"],
@@ -44,17 +45,17 @@ export function KeywordRevenueSection() {
       <div className="px-6 py-4 border-b border-stone-100">
         <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
           <Trophy size={18} className="text-[#D4AF37]" />
-          Søkeord → Inntekt
+          {"Søkeord → Inntekt"}
         </h3>
       </div>
       <div className="px-6 py-5 space-y-4">
         <div className="flex gap-4 text-sm">
           <div className="bg-white border border-stone-200 px-4 py-2">
-            <p className="text-xs text-stone-500">Sporede søkeord</p>
+            <p className="text-xs text-stone-500">{"Sporede søkeord"}</p>
             <p className="text-lg font-bold text-[#1C1C1C]" data-testid="text-tracked-keywords">{keywords.length}</p>
           </div>
           <div className="bg-white border border-stone-200 px-4 py-2">
-            <p className="text-xs text-stone-500">Konverterende søkeord</p>
+            <p className="text-xs text-stone-500">{"Konverterende søkeord"}</p>
             <p className="text-lg font-bold text-[#1C1C1C]" data-testid="text-converting-keywords">{topConverting.length}</p>
           </div>
           <div className="bg-white border border-stone-200 px-4 py-2">
@@ -67,7 +68,7 @@ export function KeywordRevenueSection() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-stone-100 text-left">
-                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium">Søkeord</th>
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium">{"Søkeord"}</th>
                 <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-center">Posisjon</th>
                 <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Volum</th>
                 <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Trafikk</th>
@@ -126,7 +127,7 @@ export function KeywordRevenueSection() {
           </table>
         </div>
         {keywords.length > 20 && (
-          <p className="text-xs text-stone-400 text-center">Viser topp 20 av {keywords.length} søkeord</p>
+          <p className="text-xs text-stone-400 text-center">{t("contentAnalyticsTabSections:viserTopp20Av", { count: keywords.length })}</p>
         )}
       </div>
     </div>
@@ -235,7 +236,7 @@ export function ContentHealthSection() {
             <Bot size={18} className="text-[#D4AF37]" />
             <div className="text-sm">
               <span className="font-medium text-[#1C1C1C]">{aiPct.toFixed(1)}%</span>
-              <span className="text-stone-600"> av trafikken kommer fra AI-søkemotorer</span>
+              <span className="text-stone-600"> {"av trafikken kommer fra AI-søkemotorer"}</span>
               {aiConvRate > 0 && (
                 <span className="text-stone-600"> med {aiConvRate.toFixed(1)}% konverteringsrate</span>
               )}
@@ -356,9 +357,9 @@ export function ImprovementCandidatesSection() {
                     ) : (
                       <div className="text-center py-3">
                         {improveMutation.isError && improveMutation.variables === article.id && (
-                          <p className="text-xs text-stone-500 mb-2">Kunne ikke generere forslag. Prøv igjen.</p>
+                          <p className="text-xs text-stone-500 mb-2">{"Kunne ikke generere forslag. Prøv igjen."}</p>
                         )}
-                        <p className="text-xs text-stone-500 mb-2">Bruk AI til å generere forbedringsforslag</p>
+                        <p className="text-xs text-stone-500 mb-2">{"Bruk AI til å generere forbedringsforslag"}</p>
                         <button
                           onClick={() => improveMutation.mutate(article.id)}
                           className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-none px-4 py-2 text-sm font-medium inline-flex items-center"
@@ -421,7 +422,7 @@ export function MonthlyReportSection() {
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
             <Calendar size={16} className="text-[#D4AF37]" />
-            Månedlig rapport
+            {"Månedlig rapport"}
           </h3>
           <div className="flex items-center gap-2">
             <button onClick={prevMonth} className="h-7 w-7 p-0 flex items-center justify-center rounded-none hover:bg-stone-50 text-stone-500" data-testid="button-prev-month">
@@ -481,7 +482,7 @@ export function MonthlyReportSection() {
 
             {report.topArticles && report.topArticles.length > 0 && (
               <div>
-                <h4 className="text-xs font-medium text-stone-500 mb-2">Topp artikler denne måneden</h4>
+                <h4 className="text-xs font-medium text-stone-500 mb-2">{"Topp artikler denne måneden"}</h4>
                 <div className="space-y-1">
                   {report.topArticles.slice(0, 5).map((a, i) => (
                     <div key={a.slug} className="flex items-center justify-between text-xs py-1.5 px-2 rounded hover:bg-stone-50">
@@ -531,7 +532,7 @@ export function MonthlyReportSection() {
                   {summaryMutation.data.improvements?.length > 0 && (
                     <div>
                       <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
-                        <Wrench size={11} className="text-stone-400" /> Forbedringsområder
+                        <Wrench size={11} className="text-stone-400" /> {"Forbedringsområder"}
                       </h5>
                       <div className="space-y-1.5">
                         {summaryMutation.data.improvements.map((imp, i) => (
@@ -547,7 +548,7 @@ export function MonthlyReportSection() {
                   {summaryMutation.data.goals?.length > 0 && (
                     <div>
                       <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
-                        <Flag size={11} className="text-[#D4AF37]" /> Mål for neste måned
+                        <Flag size={11} className="text-[#D4AF37]" /> {"Mål for neste måned"}
                       </h5>
                       <div className="space-y-1">
                         {summaryMutation.data.goals.map((g: string, i: number) => (

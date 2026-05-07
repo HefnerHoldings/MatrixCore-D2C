@@ -7,6 +7,7 @@ import {
   type ContentIntelligence,
 } from "./ContentSettingsTab-types";
 
+import { useTranslation } from "react-i18next";
 interface OverviewSectionProps {
   onOpenWizard?: () => void;
   currentPhase: string;
@@ -26,14 +27,14 @@ export function OverviewSection({ onOpenWizard, currentPhase, intelligence, fixi
           <div className="flex items-center justify-between">
             <div>
               <h4 className="text-sm font-semibold text-stone-900">Produksjonsveiviser</h4>
-              <p className="text-xs text-stone-500 mt-0.5">Konfigurer alle innstillinger med AI-anbefalinger basert på dine data</p>
+              <p className="text-xs text-stone-500 mt-0.5">{"Konfigurer alle innstillinger med AI-anbefalinger basert på dine data"}</p>
             </div>
             <button
               onClick={onOpenWizard}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-white text-xs font-semibold hover:bg-[#C4A030] transition-colors"
               data-testid="button-strategy-wizard"
             >
-              Åpne veiviser
+              {"Åpne veiviser"}
             </button>
           </div>
         </div>
@@ -119,7 +120,7 @@ export function OverviewSection({ onOpenWizard, currentPhase, intelligence, fixi
                     className="shrink-0 px-3 py-1.5 text-xs font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors disabled:opacity-50"
                     data-testid={`button-fix-${w.type}`}
                   >
-                    {fixingType === w.type ? `Fikser ${w.affectedArticles} artikler...` : "Fiks nå"}
+                    {fixingType === w.type ? t("contentSettingsTabSections:fikserArtikler", { count: w.affectedArticles }) : t("contentSettingsTabSections:fiksNaa")}
                   </button>
                 </div>
               </div>
@@ -195,7 +196,7 @@ export function TemplatesSection() {
       <div>
         <h3 className="text-lg font-serif text-[#1C1C1C] mb-1">Intent-baserte artikkelmaler</h3>
         <p className="text-sm text-stone-500 mb-4">
-          Systemet velger automatisk mal basert på søkeintensjon og gjeldende fase. Malene sikrer konsistent kvalitet og optimal CTA-plassering.
+          {"Systemet velger automatisk mal basert på søkeintensjon og gjeldende fase. Malene sikrer konsistent kvalitet og optimal CTA-plassering."}
         </p>
       </div>
 
@@ -232,13 +233,13 @@ export function TemplatesSection() {
         <div className="grid md:grid-cols-3 gap-4 text-xs">
           <div>
             <p className="font-semibold text-stone-600 mb-1">MOFU (Fase 1)</p>
-            <p className="text-stone-600">Sammenligning: 40% · Problem→Løsning: 40%</p>
+            <p className="text-stone-600">{"Sammenligning: 40% · Problem→Løsning: 40%"}</p>
             <p className="text-stone-600">Dybdeguide: 10% · E-E-A-T: 10%</p>
           </div>
           <div>
             <p className="font-semibold text-stone-700 mb-1">TOFU (Fase 2)</p>
             <p className="text-stone-600">Dybdeguide: 40% · E-E-A-T: 25%</p>
-            <p className="text-stone-600">Problem→Løsning: 20% · Sammenligning: 15%</p>
+            <p className="text-stone-600">{"Problem→Løsning: 20% · Sammenligning: 15%"}</p>
           </div>
           <div>
             <p className="font-semibold text-stone-700 mb-1">Datadrevet (Fase 3)</p>
@@ -290,7 +291,7 @@ export function ScheduleSection({
         </div>
 
         <div>
-          <label className="text-sm font-medium text-stone-700 block mb-1.5">Dager før publisering for generering</label>
+          <label className="text-sm font-medium text-stone-700 block mb-1.5">{"Dager før publisering for generering"}</label>
           <input
             type="number"
             min={1}
@@ -344,7 +345,7 @@ export function ScheduleSection({
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm font-medium text-stone-700">Auto-godkjenn nye planforslag</p>
-            <p className="text-xs text-stone-500 mt-0.5">Nye plan-elementer opprettes direkte som godkjent og går rett til generering</p>
+            <p className="text-xs text-stone-500 mt-0.5">{"Nye plan-elementer opprettes direkte som godkjent og går rett til generering"}</p>
           </div>
           <button
             type="button"
@@ -363,7 +364,7 @@ export function ScheduleSection({
           <div className="mt-3 bg-stone-50 border border-stone-200 rounded-none p-3 flex gap-2" data-testid="warning-auto-approve">
             <span className="text-stone-400 text-sm">⚠</span>
             <p className="text-xs text-stone-700">
-              <strong>Advarsel:</strong> Når denne toggle er på, publiseres AI-generert innhold uten manuell gjennomgang. Pass på at fokus-nøkkelord og innholdsinnstillinger er korrekt konfigurert.
+              <strong>{t("contentSettingsTabSections:advarsel")}:</strong> {t("contentSettingsTabSections:autoApproveAdvarsel")}
             </p>
           </div>
         )}

@@ -8,6 +8,7 @@ import { UsersTab } from "@/components/admin/UsersTab";
 import { AuditLogTab } from "@/components/admin/AuditLogTab";
 import { SiteSettingsTab } from "@/components/admin/SiteSettingsTab";
 
+import { useTranslation } from "react-i18next";
 type Section = "nettsted" | "media" | "redirects" | "integrasjoner" | "brukere" | "aktivitetslogg";
 
 const SUB_NAV_ITEMS_BASE = [
@@ -42,8 +43,8 @@ function IntegrasjonerRedirectPanel() {
             Integrasjoner har flyttet
           </div>
           <p className="text-[13px] text-slate-600 mt-1">
-            Tjenester, API-nøkler og webhooks administreres nå sentralt under
-            Koblinger → Tjenester. Det gir én oversikt på tvers av butikk,
+            {"Tjenester, API-nøkler og webhooks administreres nå sentralt under"}
+            {"Koblinger → Tjenester. Det gir én oversikt på tvers av butikk,"}
             innhold og marked.
           </p>
           <Link
@@ -51,7 +52,7 @@ function IntegrasjonerRedirectPanel() {
             className="inline-flex items-center gap-1.5 mt-3 text-[13px] font-medium text-slate-900 hover:underline"
             data-testid="link-aapne-tjenester"
           >
-            Åpne Tjenester-oversikten
+            {"Åpne Tjenester-oversikten"}
             <ArrowRight size={14} />
           </Link>
         </div>

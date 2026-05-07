@@ -80,7 +80,7 @@ export function CampaignExpandedContent({
                           <button
                             onClick={() => setPreviewVariantId(isPreviewing ? null : v.id)}
                             className={`text-[9px] px-1.5 py-0.5 border transition-colors ${isPreviewing ? "border-stone-400 bg-stone-100 text-stone-700" : "border-stone-200 text-stone-400 hover:border-stone-400 hover:text-stone-600"}`}
-                            title="Vis VG native forhåndsvisning"
+                            title={"Vis VG native forhåndsvisning"}
                             data-testid={`button-preview-${v.id}`}
                           >
                             {isPreviewing ? <EyeOff size={8} className="inline" /> : <Eye size={8} className="inline" />}
@@ -105,7 +105,7 @@ export function CampaignExpandedContent({
                           <div className="flex items-start gap-6">
                             <VGNativePreview imageUrl={v.imageUrl} headline={v.headline} />
                             <div className="flex-1 min-w-0 pt-1">
-                              <p className="text-[10px] font-semibold text-stone-600 uppercase tracking-wide mb-2">VG Native — Forhåndsvisning</p>
+                              <p className="text-[10px] font-semibold text-stone-600 uppercase tracking-wide mb-2">{"VG Native — Forhåndsvisning"}</p>
                               <p className="text-[10px] text-stone-400 mb-3">Slik vil annonsen se ut i Schibsted sitt native-nettverk.</p>
                               {!v.imageUrl && (
                                 <p className="text-[10px] text-stone-500 bg-stone-50 px-2 py-1.5 border border-stone-200">

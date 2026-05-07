@@ -20,6 +20,7 @@ import { Loader2, MessageSquare, User, Bot, Play, AlertCircle, Sparkles, Pencil,
 import { apiRequest } from "@/lib/admin-utils";
 import { Button } from "@/components/ui/button";
 
+import { useTranslation } from "react-i18next";
 interface KapteinVoiceOverrideSnapshot {
   rolePersona?: string;
   brandVoice?: string;
@@ -158,9 +159,9 @@ export function KapteinSisteSvarPanel() {
         </h2>
       </div>
       <p className="text-xs text-stone-500 mb-4 max-w-2xl">
-        De fem siste assistant-meldingene fra Kaptein-chat. Klikk «Kjør på nytt»
-        for å sende samme bruker-prompt med dagens lagrede AI-stemme — så ser du
-        før og etter side ved side.
+        {"De fem siste assistant-meldingene fra Kaptein-chat. Klikk «Kjør på nytt»"}
+        {"for å sende samme bruker-prompt med dagens lagrede AI-stemme — så ser du"}
+        {"før og etter side ved side."}
       </p>
 
       {isLoading ? (
@@ -176,8 +177,8 @@ export function KapteinSisteSvarPanel() {
         </div>
       ) : responses.length === 0 ? (
         <div className="text-xs text-stone-500 py-8 text-center border border-dashed border-stone-200">
-          Ingen Kaptein-samtaler ennå. Åpne Kaptein-chatten og still et
-          spørsmål — svaret dukker opp her.
+          {"Ingen Kaptein-samtaler ennå. Åpne Kaptein-chatten og still et"}
+          {"spørsmål — svaret dukker opp her."}
         </div>
       ) : (
         <>
@@ -185,7 +186,7 @@ export function KapteinSisteSvarPanel() {
             <div
               className="text-[10px] text-stone-500 mb-2 font-mono"
               data-testid="text-current-voice-hash"
-              title="Hash av AI-stemme-overstyringen som er aktiv akkurat nå."
+              title={"Hash av AI-stemme-overstyringen som er aktiv akkurat nå."}
             >
               Dagens AI-stemme: <span className="text-stone-700">{formatHash(currentHash)}</span>
             </div>
@@ -300,7 +301,7 @@ export function KapteinSisteSvarPanel() {
                       ) : (
                         <Play size={12} className="mr-1.5" />
                       )}
-                      Kjør på nytt med gjeldende stemme
+                      {"Kjør på nytt med gjeldende stemme"}
                     </Button>
                   </div>
                 </div>
@@ -312,7 +313,7 @@ export function KapteinSisteSvarPanel() {
                   >
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-[10px] uppercase tracking-wide text-stone-500">
-                        Redigerbar prompt (kun for prøvekjøring — lagres ikke)
+                        {"Redigerbar prompt (kun for prøvekjøring — lagres ikke)"}
                       </span>
                       <button
                         type="button"
@@ -356,7 +357,7 @@ export function KapteinSisteSvarPanel() {
                   >
                     <AlertCircle size={12} className="mt-0.5 flex-shrink-0" />
                     <div>
-                      Kunne ikke kjøre på nytt: {rerun.error}
+                      {"Kunne ikke kjøre på nytt"}: {rerun.error}
                     </div>
                   </div>
                 )}

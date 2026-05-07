@@ -1,5 +1,6 @@
 import { WordmarkRule } from "./WordmarkRule";
 
+import { useTranslation } from "react-i18next";
 /**
  * Showcase: WordmarkRule on a dark background (transparent logo).
  * Used as a design-system reference for the canonical MatrixCORE wordmark.
@@ -11,7 +12,7 @@ export default function WordmarkRuleDark() {
         className="absolute left-6 top-1/2 -translate-y-1/2 text-[10px] uppercase font-mono text-white/30"
         style={{ letterSpacing: "0.3em" }}
       >
-        For mørk bakgrunn · Transparent
+        {"For mørk bakgrunn · Transparent"}
       </div>
 
       <WordmarkRule size={48} variant="dark" />
@@ -20,7 +21,7 @@ export default function WordmarkRuleDark() {
         className="absolute bottom-6 text-[9px] uppercase font-mono text-white/30"
         style={{ letterSpacing: "0.25em" }}
       >
-        WordmarkRule · Mørk
+        {"WordmarkRule · Mørk"}
       </div>
     </div>
   );

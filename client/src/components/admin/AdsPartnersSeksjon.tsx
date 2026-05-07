@@ -2,10 +2,11 @@ import { useState, useEffect } from "react";
 import { AdsPartnersSection, sectionMap, AdsPartnersSeksjonProps } from "./AdsPartnersSeksjon-types";
 import { OversiktDashboard, PartnereKampanjer, URLBuilder, Sporingsrapporter, AIAnalyse, VariantRequestsAdmin } from "./AdsPartnersSeksjon-sections";
 
+import { useTranslation } from "react-i18next";
 export function AdsPartnersSeksjon({ initialSection }: AdsPartnersSeksjonProps) {
   const resolveSection = (s?: string): AdsPartnersSection => {
     if (!s) return "oversikt";
-    return sectionMap[s] ?? "oversikt";
+    return sectionMap[s] ?? t("adsPartnersSeksjon:oversikt");
   };
 
   const [activeSection, setActiveSection] = useState<AdsPartnersSection>(resolveSection(initialSection));

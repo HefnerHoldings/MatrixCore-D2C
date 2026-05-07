@@ -8,6 +8,7 @@ import { apiRequest, formatDateTime } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import { ROLE_LABELS, type UserRole } from "@shared/permissions";
 
+import { useTranslation } from "react-i18next";
 export function UsersTab() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingUser, setEditingUser] = useState<any>(null);
@@ -96,7 +97,7 @@ export function UsersTab() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-users-title">Brukeradministrasjon</h2>
-          <p className="text-stone-500 mt-1">Administrer brukere og tilganger</p>
+          <p className="text-stone-500 mt-1">{"Administrer brukere og tilganger"}</p>
         </div>
         <Button
           onClick={() => setShowCreate(true)}
@@ -110,7 +111,7 @@ export function UsersTab() {
 
       {showCreate && (
         <div className="bg-white border border-stone-200 p-6 mb-6">
-          <h3 className="text-lg font-semibold text-[#1C1C1C] mb-4">Opprett ny bruker</h3>
+          <h3 className="text-lg font-semibold text-[#1C1C1C] mb-4">{"Opprett ny bruker"}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="text-sm text-stone-500 mb-1 block">E-post</label>
@@ -174,7 +175,7 @@ export function UsersTab() {
               className="border-stone-200 text-stone-600"
               data-testid="button-cancel-new-user"
             >
-              Avbryt
+              {"Avbryt"}
             </Button>
           </div>
           {createUser.isError && (
@@ -185,16 +186,16 @@ export function UsersTab() {
 
       <div className="bg-white border border-stone-200 overflow-hidden">
         {isLoading ? (
-          <div className="p-8 text-center text-stone-500">Laster brukere...</div>
+          <div className="p-8 text-center text-stone-500">{"Laster brukere..."}</div>
         ) : (
           <table className="w-full">
             <thead>
               <tr className="border-b border-stone-200">
-                <th className="text-left text-sm text-stone-500 font-medium px-4 py-3">Bruker</th>
-                <th className="text-left text-sm text-stone-500 font-medium px-4 py-3">Rolle</th>
-                <th className="text-left text-sm text-stone-500 font-medium px-4 py-3">Status</th>
-                <th className="text-left text-sm text-stone-500 font-medium px-4 py-3">Siste innlogging</th>
-                <th className="text-right text-sm text-stone-500 font-medium px-4 py-3">Handlinger</th>
+                <th className="text-left text-sm text-stone-500 font-medium px-4 py-3">{"Bruker"}</th>
+                <th className="text-left text-sm text-stone-500 font-medium px-4 py-3">{"Rolle"}</th>
+                <th className="text-left text-sm text-stone-500 font-medium px-4 py-3">{"Status"}</th>
+                <th className="text-left text-sm text-stone-500 font-medium px-4 py-3">{"Siste innlogging"}</th>
+                <th className="text-right text-sm text-stone-500 font-medium px-4 py-3">{"Handlinger"}</th>
               </tr>
             </thead>
             <tbody>
@@ -343,7 +344,7 @@ export function UsersTab() {
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    onClick={() => { if (confirm(`Er du sikker på at du vil slette ${u.displayName || u.email}?`)) deleteUser.mutate(u.id); }}
+                                    onClick={() => { if (confirm( t("usersTab:erDuSikkerPaaAt", { udisplayNameuemail: u.displayName || u.email }))) deleteUser.mutate(u.id); }}
                                     className="text-stone-500 hover:text-stone-500"
                                     data-testid={`button-delete-user-${u.id}`}
                                   >

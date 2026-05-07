@@ -7,6 +7,7 @@ import { SEORapportPage } from "@/components/admin/SEORapportPage";
 import { LLMRapportPage } from "@/components/admin/LLMRapportPage";
 import { Loader2 } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 const AiVisibilityDashboard = lazy(() => import("@/components/admin/AiVisibilityDashboard"));
 
 type AnalyseSection = "trafikk" | "innholdsytelse" | "seo-rapport" | "llm-rapport" | "ai-synlighet" | "besokere" | "sporing" | "anmeldelser" | "rapporter";
@@ -32,8 +33,8 @@ const sectionMap: Record<string, AnalyseSection> = {
   tracking: "sporing",
   anmeldelser: "anmeldelser",
   reviews: "anmeldelser",
-  rapporter: "rapporter",
-  reports: "rapporter",
+  rapporter: t("analyseSeksjon:rapporter"),
+  reports: t("analyseSeksjon:rapporter"),
 };
 
 interface AnalyseSeksjonProps {

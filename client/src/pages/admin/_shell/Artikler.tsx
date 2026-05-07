@@ -6,6 +6,7 @@ import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEdito
 import { useOverlayParam } from "./useOverlayParam";
 import { useArticles, useContentStats, useContentAutoFillRecent, formatRelative, type ArticleSummary } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 type ArtikkelFilter = "alle" | "produkt" | "ko" | "review";
@@ -122,7 +123,7 @@ export default function Artikler() {
     if (!stats) return ["Alle (—)", "Publisert (—)", "Utkast (—)", "Til review (—)", "AI-generert (—)"];
     const ai = allArticles.filter((a) => a.aiQualityScore !== null && a.aiQualityScore !== undefined).length;
     return [
-      `Alle (${stats.totalArticles})`,
+  t("artikler:alleStatstotalarticles", { statstotalArticles: stats.totalArticles }),
       `Publisert (${stats.published})`,
       `Utkast (${stats.drafts})`,
       `Til review (${stats.needsReview})`,
@@ -157,7 +158,7 @@ export default function Artikler() {
       items.push({
         tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
         label: "REVIEW-KØ",
-        text: `${stats.needsReview} artikler venter på review`,
+        text: t("artikler:statsneedsReviewArtiklerVenterPaaReview", { statsneedsReview: stats.needsReview }),
         sub: "Tildel for å unngå SLA-brudd.",
         onClick: goto("review"),
         testId: "ai-artikler-0",
@@ -167,7 +168,7 @@ export default function Artikler() {
       items.push({
         tone: "mulighet",
         label: "AI-KØ",
-        text: `${stats.queued} artikler genereres nå`,
+        text: t("artikler:statsqueuedArtiklerGenereresNaa", { statsqueued: stats.queued }),
         sub: "Sjekk Innholds-automatikk for status og estimater.",
         onClick: goto("auto"),
         testId: "ai-artikler-1",
@@ -190,7 +191,7 @@ export default function Artikler() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-articles">↧ Eksporter liste</button>
-          <button onClick={() => setValgtArtikkel({ id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" }, "ny-artikkel")} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-article">+ Ny artikkel</button>
+          <button onClick={() => setValgtArtikkel({ id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" }, "ny-artikkel")} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-article">+ {"Ny artikkel"}</button>
         </>
       }
     >
@@ -219,14 +220,14 @@ export default function Artikler() {
       <div className="grid grid-cols-12 gap-4">
       <Card
         title={meta.pageTitle}
-        subtitle={`Viser ${visibleRows.length} av ${allArticles.length} — sortert etter sist endret`}
+        subtitle={t("artikler:viserVisiblerowslengthAvAllarticleslengthSortert", { visibleRowslength: visibleRows.length, allArticleslength: allArticles.length })}
         className="col-span-12"
         action={
           <div className="flex items-center gap-2">
             <div className="relative">
               <input
                 type="text"
-                placeholder="Søk i tittel, forfatter…"
+                placeholder={"Søk i tittel, forfatter…"}
                 className="text-[12px] border border-slate-200 rounded-md pl-7 pr-3 py-1.5 w-56 focus:outline-none focus:ring-1 focus:ring-violet-500"
                 data-testid="input-search-articles"
               />
@@ -239,7 +240,7 @@ export default function Artikler() {
               <option>Sist endret</option>
               <option>Visninger</option>
               <option>Konvertering</option>
-              <option>Tittel A–Å</option>
+              <option>{"Tittel A–Å"}</option>
             </select>
           </div>
         }
@@ -259,7 +260,7 @@ export default function Artikler() {
         {articlesQ.isLoading && <StateNote testId="state-articles-loading">Henter artikler…</StateNote>}
         {articlesQ.isError && <StateNote testId="state-articles-error">Kunne ikke hente artikler: {String((articlesQ.error as Error).message)}</StateNote>}
         {articlesQ.isSuccess && allArticles.length === 0 && (
-          <StateNote testId="state-articles-empty">Ingen artikler i databasen ennå.</StateNote>
+          <StateNote testId="state-articles-empty">{"Ingen artikler i databasen ennå."}</StateNote>
         )}
         {articlesQ.isSuccess && allArticles.length > 0 && (
           <table className="w-full text-sm">

@@ -10,6 +10,7 @@ vi.mock("@/hooks/useAdminApi", () => ({
 
 import { useKoblingerNav } from "./useKoblingerNav";
 
+import { useTranslation } from "react-i18next";
 function wrapper({ children }: { children: ReactNode }) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -55,7 +56,7 @@ describe("useKoblingerNav — accounting connector active-state", () => {
     vi.restoreAllMocks();
   });
 
-  it("flagger Regnskaps-system som ikke konfigurert når ingen connectors er aktive", async () => {
+  it(t("useKoblingerNav.test:flaggerRegnskapsSystemSomIkke"), async () => {
     const { result, rerender } = renderHook(() => useKoblingerNav(), { wrapper });
     // Vent på at queriene resolver
     await new Promise((r) => setTimeout(r, 30));
@@ -65,7 +66,7 @@ describe("useKoblingerNav — accounting connector active-state", () => {
     expect(regnskap?.notConfigured).toBe(true);
   });
 
-  it("regner Regnskaps-system som konfigurert når minst én connector er aktiv", async () => {
+  it(t("useKoblingerNav.test:regnerRegnskapsSystemSomKonfigurert"), async () => {
     (global.fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       async (input: RequestInfo | URL) => {
         const url = String(input);

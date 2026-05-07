@@ -9,6 +9,7 @@ import PerformanceAnalyticsTab from "@/components/admin/PerformanceAnalyticsTab"
 import { KampanjeHub } from "@/components/admin/KampanjeHub";
 import { DriftsoversiktPage } from "@/components/admin/DriftsoversiktPage";
 
+import { useTranslation } from "react-i18next";
 type MarkedsforingSection =
   | "oversikt"
   | "kampanjer"
@@ -39,8 +40,8 @@ type MarkedsforingSection =
   | "pa-reports";
 
 const sectionMap: Record<string, MarkedsforingSection> = {
-  oversikt: "oversikt",
-  marketing: "oversikt",
+  oversikt: t("markedsforingSeksjon:oversikt"),
+  marketing: t("markedsforingSeksjon:oversikt"),
   markedsforing: "oversikt",
   kampanjer: "kampanjer",
   kampanjebygger: "kampanjer",
@@ -155,7 +156,7 @@ export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBri
     if (campaignHubId) return "kampanje-hub";
     if (showDrift) return "drift";
     if (!s) return "oversikt";
-    return sectionMap[s] ?? "oversikt";
+    return sectionMap[s] ?? t("markedsforingSeksjon:oversikt");
   };
 
   const [activeSection, setActiveSection] = useState<MarkedsforingSection>(resolveSection(initialSection));

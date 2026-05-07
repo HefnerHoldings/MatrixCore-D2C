@@ -6,6 +6,7 @@
 import type { ConnectorHealthSummary } from "./types";
 import { formatTriggeredAt } from "./formatters";
 
+import { useTranslation } from "react-i18next";
 export function healthTone(alertCount: number): "ok" | "warn" | "crit" {
   if (alertCount <= 0) return "ok";
   if (alertCount === 1) return "warn";
@@ -32,7 +33,7 @@ export function ConnectorHealthIcon({ connectorId, health, open, onToggle, error
       <span
         data-testid={`badge-mapping-health-${connectorId}`}
         data-health-tone="unknown"
-        title="Klarte ikke å hente helse-status. Prøver igjen automatisk."
+        title={"Klarte ikke å hente helse-status. Prøver igjen automatisk."}
         style={{
           fontSize: 11, padding: "2px 8px", borderRadius: 10,
           border: `1px solid ${style.border}`, background: style.bg, color: style.fg,
@@ -95,7 +96,7 @@ export function ConnectorHealthDetails({ connectorId, health }: {
       }}
     >
       <div style={{ fontSize: 11, opacity: 0.75 }}>
-        Disse mapping-reglene treffer under terskelen og må sees over:
+        {"Disse mapping-reglene treffer under terskelen og må sees over:"}
       </div>
       {health.alerts.map((a) => {
         const sourceLabel = a.sourcePath ?? "(slettet regel)";
@@ -124,7 +125,7 @@ export function ConnectorHealthDetails({ connectorId, health }: {
               {" "}({a.hits}/{a.evaluated} webhooks) · terskel {(a.threshold * 100).toFixed(0)}% · event-type: {eventLabel}
               {a.isActive === false ? " · regel deaktivert" : ""}
             </div>
-            <div style={{ fontSize: 10, opacity: 0.6 }}>Utløst {triggeredLabel}</div>
+            <div style={{ fontSize: 10, opacity: 0.6 }}>{"Utløst"} {triggeredLabel}</div>
           </div>
         );
       })}

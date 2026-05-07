@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { adminModulesApi, useMarketingFlow, type MarketingFlowRow } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 type BlockKind = "trigger" | "vent" | "betingelse" | "epost" | "sms" | "push" | "splitt" | "slutt";
 
 type FlowNode = {
@@ -185,7 +186,7 @@ function Sidebar({
           )}
           {node.kind === "betingelse" && (
             <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase">Vilkår</label>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase">{"Vilkår"}</label>
               <input
                 type="text"
                 value={String(node.config.expression ?? "")}
@@ -268,7 +269,7 @@ function Sidebar({
           )}
         </div>
       ) : (
-        <div className="pt-3 border-t border-slate-200 text-[12px] text-slate-500">Velg en blokk for å redigere.</div>
+        <div className="pt-3 border-t border-slate-200 text-[12px] text-slate-500">{"Velg en blokk for å redigere."}</div>
       )}
     </aside>
   );
@@ -393,7 +394,7 @@ export default function EpostFlowBygger() {
             className="text-sm text-slate-600 hover:text-slate-900"
             data-testid="btn-tilbake-flows"
           >
-            Tilbake
+            {"Tilbake"}
           </button>
           <input
             type="text"
@@ -414,7 +415,7 @@ export default function EpostFlowBygger() {
           >
             <option value="manual">Manuell trigger</option>
             <option value="subscriber.created">Ny abonnent</option>
-            <option value="order.completed">Ordre fullført</option>
+            <option value="order.completed">{"Ordre fullført"}</option>
             <option value="order.delivered">Ordre levert</option>
             <option value="cart.abandoned">Forlatt handlekurv</option>
             <option value="subscription.cancelled">Abonnement kansellert (win-back)</option>
@@ -475,7 +476,7 @@ export default function EpostFlowBygger() {
             ))}
             {definition.nodes.length === 0 && (
               <div className="text-sm text-slate-500 border border-dashed border-slate-300 rounded-md px-6 py-12">
-                Ingen blokker enda — legg til via panelet til høyre.
+                {"Ingen blokker enda — legg til via panelet til høyre."}
               </div>
             )}
           </div>

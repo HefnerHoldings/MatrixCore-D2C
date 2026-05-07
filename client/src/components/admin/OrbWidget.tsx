@@ -14,6 +14,7 @@ import { useDraggableOrb } from "./OrbWidget-draggable";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { useOrbRealtime } from "./OrbWidget-realtime";
 import { OrbStyles, OrbChatPanel, OrbMinimizedBar, OrbButton } from "./OrbWidget-panel";
+import { useTranslation } from "react-i18next";
 import {
   AI_PROMPT_FOR_COMMAND,
   HELP_TEXT,
@@ -671,7 +672,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
     if (def.category === "navigation" && def.navTab) {
       onNavigate?.(def.navTab);
-      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: `Navigerer til ${def.label.replace(/^Gå til /, "")}.` }]);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: t("orbWidget:navigererTil", { label: def.label.replace(/^Gå til /, "") }) }]);
       return true;
     }
 

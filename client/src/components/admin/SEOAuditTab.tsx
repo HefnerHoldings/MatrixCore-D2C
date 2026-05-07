@@ -14,6 +14,7 @@ import { KeywordTracker } from "./KeywordTracker";
 import { CoreWebVitals } from "./CoreWebVitals";
 import { InternalLinksOverview } from "./InternalLinksOverview";
 
+import { useTranslation } from "react-i18next";
 interface AuditCheck {
   id: string;
   category: "technical" | "content" | "llm-geo" | "performance" | "search-push";
@@ -156,7 +157,7 @@ function ScoreCircle({ score, grade }: { score: number; grade: string }) {
 }
 
 function StatusBadge({ status }: { status: "pass" | "warning" | "fail" }) {
-  if (status === "pass") return <Badge className="bg-stone-100 text-stone-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-pass">Bestått</Badge>;
+  if (status === "pass") return <Badge className="bg-stone-100 text-stone-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-pass">{"Bestått"}</Badge>;
   if (status === "warning") return <Badge className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 font-medium" data-testid="badge-warning">Advarsel</Badge>;
   return <Badge className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 font-medium" data-testid="badge-fail">Feil</Badge>;
 }
@@ -238,7 +239,7 @@ export function SEOAuditTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-stone-900">SEO-revisjon</h2>
-          <p className="text-sm text-stone-500 mt-0.5">Komplett sjekk av teknisk SEO, innhold, LLM-synlighet og søkemotor-push</p>
+          <p className="text-sm text-stone-500 mt-0.5">{"Komplett sjekk av teknisk SEO, innhold, LLM-synlighet og søkemotor-push"}</p>
         </div>
         <Button
           onClick={() => refetch()}
@@ -254,7 +255,7 @@ export function SEOAuditTab() {
       {isLoading && !audit && (
         <div className="flex items-center justify-center py-20 text-stone-400">
           <RefreshCw size={20} className="animate-spin mr-3" />
-          <span>Kjører SEO-revisjon...</span>
+          <span>{"Kjører SEO-revisjon..."}</span>
         </div>
       )}
 
@@ -271,7 +272,7 @@ export function SEOAuditTab() {
                   </div>
                   <div className="bg-white p-4 text-center">
                     <div className="text-2xl font-bold text-[#D4AF37]">{audit.passed}</div>
-                    <div className="text-xs text-stone-500 mt-1">Bestått</div>
+                    <div className="text-xs text-stone-500 mt-1">{"Bestått"}</div>
                   </div>
                   <div className="bg-white p-4 text-center">
                     <div className="text-2xl font-bold text-stone-400">{audit.warnings}</div>
@@ -283,7 +284,7 @@ export function SEOAuditTab() {
                   </div>
                 </div>
                 <div className="text-xs text-stone-400 mt-3">
-                  Sist kjørt: {new Date(audit.timestamp).toLocaleString('nb-NO')}
+                  {"Sist kjørt"}: {new Date(audit.timestamp).toLocaleString('nb-NO')}
                 </div>
               </div>
             </div>
@@ -348,7 +349,7 @@ export function SEOAuditTab() {
                                   data-testid={`button-fix-${check.id}`}
                                 >
                                   <Wrench size={12} className="mr-1" />
-                                  Fiks nå
+                                  {"Fiks nå"}
                                 </Button>
                               )}
                               {check.fixPrompt && (
@@ -379,7 +380,7 @@ export function SEOAuditTab() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Zap size={18} className="text-[#D4AF37]" />
-                  <span className="font-medium text-stone-900">IndexNow — Push til søkemotorer</span>
+                  <span className="font-medium text-stone-900">{"IndexNow — Push til søkemotorer"}</span>
                 </div>
                 <Button
                   onClick={() => pushAllMutation.mutate()}
@@ -392,7 +393,7 @@ export function SEOAuditTab() {
                 </Button>
               </div>
               <p className="text-xs text-stone-500 mt-1">
-                Støttet av Bing, Yandex, Naver, Seznam. Google pinges via sitemap-ping separat.
+                {"Støttet av Bing, Yandex, Naver, Seznam. Google pinges via sitemap-ping separat."}
               </p>
             </div>
 
@@ -419,7 +420,7 @@ export function SEOAuditTab() {
 
             {pushHistory.length === 0 && (
               <div className="p-6 text-center text-stone-400 text-sm">
-                Ingen push-historikk ennå. Publiser en artikkel eller trykk «Push alle URLer nå».
+                {"Ingen push-historikk ennå. Publiser en artikkel eller trykk «Push alle URLer nå»."}
               </div>
             )}
           </div>
@@ -477,7 +478,7 @@ export function SEOAuditTab() {
 
             {googleIndexingHistory.length === 0 && (
               <div className="p-6 text-center text-stone-400 text-sm">
-                Ingen Google Indexing-historikk ennå. Publiser en artikkel eller trykk «Push alle til Google».
+                {"Ingen Google Indexing-historikk ennå. Publiser en artikkel eller trykk «Push alle til Google»."}
               </div>
             )}
           </div>
@@ -790,7 +791,7 @@ function GSCDashboard() {
               <AlertCircle size={16} className="shrink-0 mt-0.5" />
               <div>
                 <p className="font-medium">Tilkoblingen til Google Search Console er ugyldig</p>
-                <p className="text-xs mt-1 text-stone-500">Refresh-tokenet er utløpt eller tilbakekalt. Klikk «Re-koble Google Search Console» for å koble til på nytt.</p>
+                <p className="text-xs mt-1 text-stone-500">{"Refresh-tokenet er utløpt eller tilbakekalt. Klikk «Re-koble Google Search Console» for å koble til på nytt."}</p>
               </div>
             </div>
           )}
@@ -814,7 +815,7 @@ function GSCDashboard() {
           {syncMutation.isSuccess && (
             <div className="mt-2 text-xs text-[#D4AF37] flex items-center gap-1" data-testid="gsc-sync-success">
               <CheckCircle2 size={12} />
-              Synk fullført: {syncMutation.data?.keywordsSaved || 0} søkeord lagret
+              {t("sEOAuditTab:synkFullfoert", { count: syncMutation.data?.keywordsSaved || 0 })}
             </div>
           )}
           {submitSitemapsMutation.isSuccess && submitSitemapsMutation.data && (
@@ -920,7 +921,7 @@ function GSCDashboard() {
               >
                 <div className="flex items-center gap-2">
                   <BarChart3 size={18} className="text-stone-600" />
-                  <span className="font-medium text-stone-900">Topp søkeord (siste 28 dager)</span>
+                  <span className="font-medium text-stone-900">{"Topp søkeord (siste 28 dager)"}</span>
                   <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length}</Badge>
                 </div>
                 {showPerformance ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
@@ -931,7 +932,7 @@ function GSCDashboard() {
                     <table className="w-full text-sm" data-testid="table-gsc-keywords">
                       <thead>
                         <tr className="border-b border-stone-100 text-xs text-stone-500">
-                          <th className="text-left p-3 font-medium">Søkeord</th>
+                          <th className="text-left p-3 font-medium">{"Søkeord"}</th>
                           <th className="text-right p-3 font-medium">Klikk</th>
                           <th className="text-right p-3 font-medium">Visninger</th>
                           <th className="text-right p-3 font-medium">CTR</th>
@@ -1011,12 +1012,12 @@ function GSCDashboard() {
               {showQuickWins && (
                 <div className="border-t border-stone-100 overflow-x-auto">
                   <div className="p-3 text-xs text-stone-500 bg-stone-50 border-b border-stone-100">
-                    Søkeord nær side 1 som kan forbedres med innholdsoptimalisering
+                    {"Søkeord nær side 1 som kan forbedres med innholdsoptimalisering"}
                   </div>
                   <table className="w-full text-sm" data-testid="table-quick-wins">
                     <thead>
                       <tr className="border-b border-stone-100 text-xs text-stone-500">
-                        <th className="text-left p-3 font-medium">Søkeord</th>
+                        <th className="text-left p-3 font-medium">{"Søkeord"}</th>
                         <th className="text-left p-3 font-medium">Type</th>
                         <th className="text-right p-3 font-medium">Klikk</th>
                         <th className="text-right p-3 font-medium">Visninger</th>
@@ -1091,7 +1092,7 @@ function GSCDashboard() {
             )}
             {!inspectResults && (
               <div className="p-6 text-center text-stone-400 text-sm">
-                Trykk «Sjekk nøkkelsider» for å se indekseringsstatus.
+                {"Trykk «Sjekk nøkkelsider» for å se indekseringsstatus."}
               </div>
             )}
           </div>

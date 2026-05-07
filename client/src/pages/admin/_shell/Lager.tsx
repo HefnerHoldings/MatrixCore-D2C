@@ -46,7 +46,7 @@ function NyTransferOverlay({ warehouses, onClose, onCreated }: { warehouses: War
     <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-start justify-center pt-12 overflow-auto" data-testid="overlay-ny-transfer">
       <div className="bg-white border border-slate-200 w-full max-w-2xl p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <div className="text-lg font-semibold">Ny lager-overføring</div>
+          <div className="text-lg font-semibold">{"Ny lager-overføring"}</div>
           <button className="text-slate-400 hover:text-slate-700" onClick={onClose} data-testid="btn-lukk-transfer">×</button>
         </div>
         {error && <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2">{error}</div>}
@@ -85,8 +85,8 @@ function NyTransferOverlay({ warehouses, onClose, onCreated }: { warehouses: War
           <textarea className="w-full border border-slate-200 px-2 py-1.5" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="textarea-tr-notes" />
         </label>
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-          <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-transfer">Avbryt</button>
-          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-opprett-transfer">Opprett overføring</button>
+          <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-transfer">{"Avbryt"}</button>
+          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-opprett-transfer">{"Opprett overføring"}</button>
         </div>
       </div>
     </div>
@@ -241,7 +241,7 @@ export default function Lager() {
   const lagerKoblingDelta = syncQ.isLoading
     ? "henter…"
     : sync && sync.failuresLast24h > 0
-    ? `${sync.failuresLast24h} feil siste 24t`
+    ? t("lager:syncfailuresLast24hFeilSiste24t", { syncfailuresLast24h: sync.failuresLast24h })
     : sync?.connected
     ? "OK"
     : "kobling pågår";
@@ -274,7 +274,7 @@ export default function Lager() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-importer-leverandor">↧ Importer fra leverandør</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-importer-leverandor">{"↧ Importer fra leverandør"}</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 opacity-50 cursor-not-allowed`} disabled data-testid="btn-bestill-alle">+ Bestill alle kritiske</button>
         </>
       }
@@ -283,13 +283,13 @@ export default function Lager() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Lager</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {stats ? `${stats.total} produkter i katalogen — lokal lagerdata ikke tilgjengelig ennå (kobling til WooCommerce ventes)` : "Henter katalog…"}.
+          {stats ? t("lager:statsTotalProdukterIKatalog", { count: stats.total }) : "Henter katalog…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="TOTALT SKUer" value={stats ? String(stats.total) : "—"} sub="aktive varenummer" delta={stats ? `${stats.active} publisert` : "henter…"} deltaTone="neutral" icon="▦" />
-        <KpiCard accent={accent} label="UTGÅTT" value={stats ? String(stats.archived) : "—"} sub="ute av sortiment" delta={stats && stats.archived > 0 ? "se nedenfor" : "ingen"} deltaTone="neutral" icon="◯" />
+        <KpiCard accent={accent} label={"UTGÅTT"} value={stats ? String(stats.archived) : "—"} sub="ute av sortiment" delta={stats && stats.archived > 0 ? "se nedenfor" : "ingen"} deltaTone="neutral" icon="◯" />
         <KpiCard accent={accent} label="UTKAST" value={stats ? String(stats.draft) : "—"} sub="venter publisering" delta={stats && stats.draft > 0 ? "krever oppfølging" : "ingen"} deltaTone="neutral" icon="✎" />
         <KpiCard accent={accent} label="LAGER-KOBLING" value={lagerKoblingValue} sub={lagerKoblingSub} delta={lagerKoblingDelta} deltaTone={lagerKoblingTone} icon="!" />
       </div>
@@ -308,7 +308,7 @@ export default function Lager() {
           {productsQ.isLoading && <StateNote testId="state-lager-loading">Henter produktkatalog…</StateNote>}
           {productsQ.error && <StateNote testId="state-lager-error">Kunne ikke hente produkter: {String((productsQ.error as Error).message)}</StateNote>}
           {!productsQ.isLoading && !productsQ.error && all.length === 0 && (
-            <StateNote testId="state-lager-empty">Ingen produkter i databasen ennå.</StateNote>
+            <StateNote testId="state-lager-empty">{"Ingen produkter i databasen ennå."}</StateNote>
           )}
           {all.length > 0 && (
             <table className="w-full text-sm">
@@ -330,7 +330,7 @@ export default function Lager() {
                     className={`border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100 ${r.status === "archived" ? "bg-rose-50/40" : ""}`}
                     onClick={activate}
                     {...rowKeyboardProps(activate)}
-                    aria-label={`Åpne SKU ${r.slug}`}
+                    aria-label={t("lager:aapneSku", { rslug: r.slug })}
                     data-testid={`row-lager-${r.slug}`}
                   >
                     <td className="py-2.5 font-medium text-slate-800">
@@ -347,7 +347,7 @@ export default function Lager() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); activate(); }}
                         className={`text-[11px] ${accent.text} font-medium hover:underline`}
-                        data-testid={`btn-vis-${r.slug}`}
+                        data-testid={ t("lager:btnVisRslug", { rslug: r.slug })}
                       >
                         Vis →
                       </button>
@@ -375,7 +375,7 @@ export default function Lager() {
                   <span className="text-slate-500 tabular-nums">{stats.draft}</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-sm"><span className="w-2 h-2 rounded-full bg-rose-500" />Utgått</span>
+                  <span className="flex items-center gap-2 text-sm"><span className="w-2 h-2 rounded-full bg-rose-500" />{"Utgått"}</span>
                   <span className="text-slate-500 tabular-nums">{stats.archived}</span>
                 </li>
               </ul>
@@ -385,7 +385,7 @@ export default function Lager() {
                 </div>
               )}
               {sliceActive.length + sliceDrafts.length + sliceArchived.length === 0 && stats.total === 0 && (
-                <div className="text-[11px] text-slate-400 mt-3">Ingen produkter ennå.</div>
+                <div className="text-[11px] text-slate-400 mt-3">{"Ingen produkter ennå."}</div>
               )}
             </>
           )}
@@ -412,7 +412,7 @@ export default function Lager() {
         <p className="text-[11px] text-slate-400 mt-3">
           Terskel-overstyring brukes som golv: jobben varsler ved
           <code className="bg-slate-100 px-1 rounded mx-1">≤ MAX(per-SKU-grense, overstyring)</code>
-          slik at en front med høyere overstyring varsles tidligere.
+          {"slik at en front med høyere overstyring varsles tidligere."}
           Standard er daglig 06:00 Oslo.
         </p>
       </Card>
@@ -433,7 +433,7 @@ export default function Lager() {
                 raskt kan finne lagre tilhørende en bestemt partner. */}
             <div className="flex items-center gap-3 mb-3 text-sm">
               <label className="flex items-center gap-2">
-                <span className="text-slate-500">Filtrer på front:</span>
+                <span className="text-slate-500">{"Filtrer på front:"}</span>
                 <select
                   className="border border-slate-200 px-2 py-1"
                   value={frontFilter}
@@ -541,7 +541,7 @@ export default function Lager() {
 
       <Card
         title="Lager pr. lokasjon"
-        subtitle={matrix ? `${matrix.rows.length} SKU-er fordelt på ${matrix.warehouses.length} lokasjon(er)` : "Henter…"}
+        subtitle={matrix ? t("lager:matrixRowsLengthSkuEr", { matrixwarehousesleng: matrix.warehouses.length }) : "Henter…"}
         className="col-span-12"
         action={
           <button
@@ -549,7 +549,7 @@ export default function Lager() {
             onClick={() => setShowTransfer(true)}
             disabled={!matrix || matrix.warehouses.length < 2}
             data-testid="btn-ny-transfer"
-          >+ Ny overføring</button>
+          >{"+ Ny overføring"}</button>
         }
       >
         {matrixQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-matrix-loading">Henter lager-matrise…</div>}
@@ -591,7 +591,7 @@ export default function Lager() {
         )}
       </Card>
 
-      <Card title="Lager-overføringer" subtitle={transfersQ.data ? `${transfersQ.data.transfers.length} overføringer` : "Henter…"} className="col-span-12">
+      <Card title={"Lager-overføringer"} subtitle={transfersQ.data ? t("lager:transfersLengthOverfoeringer", { count: transfersQ.data.transfers.length }) : "Henter…"} className="col-span-12">
         {transfersQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-transfers-loading">Henter…</div>}
         {transfersQ.data && transfersQ.data.transfers.length === 0 && (
           <AdminEmptyState />
@@ -628,8 +628,8 @@ export default function Lager() {
 
       <Card title="Datakilde" subtitle="Hvor henter vi lagerdata fra?" className="col-span-12">
         <div className="text-sm text-slate-600 leading-relaxed space-y-2">
-          <p>Denne siden viser kun katalog-metadata fra hovedappens products-tabell. Faktiske beholdninger (antall på lager, plassering, etterforsyning, leverandør-ledetid) hentes ikke ennå.</p>
-          <p>Lagerdata kommer fra WooCommerce. For å aktivere full lagervisning må vi koble en synkroniseringsjobb som henter <code className="bg-slate-100 px-1 rounded">stock_quantity</code> og <code className="bg-slate-100 px-1 rounded">manage_stock</code> per produkt fra Woo-API-et og lagrer dem lokalt.</p>
+          <p>{"Denne siden viser kun katalog-metadata fra hovedappens products-tabell. Faktiske beholdninger (antall på lager, plassering, etterforsyning, leverandør-ledetid) hentes ikke ennå."}</p>
+          <p>{"Lagerdata kommer fra WooCommerce. For å aktivere full lagervisning må vi koble en synkroniseringsjobb som henter"} <code className="bg-slate-100 px-1 rounded">stock_quantity</code> og <code className="bg-slate-100 px-1 rounded">manage_stock</code> per produkt fra Woo-API-et og lagrer dem lokalt.</p>
         </div>
       </Card>
     </NerveShell>
@@ -888,7 +888,7 @@ function ExcludedSkusPicker({
             <input
               type="text"
               className="flex-1 border border-slate-200 px-2 py-1 text-xs"
-              placeholder="Søk SKU eller produkt…"
+              placeholder={"Søk SKU eller produkt…"}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               data-testid={`input-search-skus-${front.slug}`}
@@ -923,7 +923,7 @@ function ExcludedSkusPicker({
                 className="text-[10px] text-slate-500 hover:text-rose-700 underline ml-1"
                 onClick={() => onChange([])}
                 data-testid={`btn-clear-excluded-${front.slug}`}
-              >Tøm</button>
+              >{"Tøm"}</button>
             </div>
           )}
           <div className="overflow-y-auto flex-1">

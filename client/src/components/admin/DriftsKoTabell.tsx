@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { useTranslation } from "react-i18next";
 // Task #429 — Felles tabell-skall for Driftskø-fanene (video / innhold / synk).
 // Tabellen er bevisst "dum": data + render-funksjoner sendes inn av kallstedet
 // så vi kan gjenbruke layout, tom-tilstand, hover-style og footer-ribbon på
@@ -130,7 +131,7 @@ export function DriftsKoTabell<T extends { id: string; status: DriftJobStatus }>
                   disabled={selectableFiltered.length === 0}
                   onChange={() => selection.onToggleAll(selectableFiltered)}
                   data-testid={`checkbox-select-all-${kind}`}
-                  aria-label="Velg alle"
+                  aria-label={"Velg alle"}
                 />
               </th>
             )}

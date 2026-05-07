@@ -3,6 +3,7 @@ import { apiRequest } from "@/lib/admin-utils";
 import { Bot, ArrowRight } from "lucide-react";
 import { useLocation } from "wouter";
 
+import { useTranslation } from "react-i18next";
 interface VisibilitySummary {
   currentScore: number | null;
   scoreTrend: number;
@@ -38,7 +39,7 @@ export function AiCitationPanel({ onNavigate }: { onNavigate?: (tab: string, fil
             <Bot size={16} className="text-stone-700" />
             <div>
               <p className="text-sm font-semibold text-[#1C1C1C]">AI-synlighet</p>
-              <p className="text-xs text-stone-500 mt-0.5">Multi-modell søkesynlighetsovervåkning</p>
+              <p className="text-xs text-stone-500 mt-0.5">{"Multi-modell søkesynlighetsovervåkning"}</p>
             </div>
           </div>
           <button
@@ -47,7 +48,7 @@ export function AiCitationPanel({ onNavigate }: { onNavigate?: (tab: string, fil
             data-testid="button-go-to-visibility"
           >
             <ArrowRight size={12} className="mr-1" />
-            Åpne dashboard
+            {"Åpne dashboard"}
           </button>
         </div>
 
@@ -93,8 +94,8 @@ export function AiCitationPanel({ onNavigate }: { onNavigate?: (tab: string, fil
         ) : (
           <div className="text-center py-6">
             <Bot size={24} className="mx-auto text-stone-300 mb-2" />
-            <p className="text-xs text-stone-500">Ingen AI-synlighetsdata ennå</p>
-            <p className="text-[10px] text-stone-400 mt-1">Gå til full dashboard for å kjøre første sjekk</p>
+            <p className="text-xs text-stone-500">{"Ingen AI-synlighetsdata ennå"}</p>
+            <p className="text-[10px] text-stone-400 mt-1">{"Gå til full dashboard for å kjøre første sjekk"}</p>
           </div>
         )}
       </div>

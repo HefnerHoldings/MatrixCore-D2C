@@ -542,8 +542,8 @@ function SetupBanner() {
     <div className="px-8 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-3 text-[13px] text-amber-900" data-testid="banner-setup">
       <span aria-hidden>⚠</span>
       <span className="font-medium">Setup ufullstendig</span>
-      <span className="text-amber-800">{health.requiredOutstanding} påkrevd(e) steg gjenstår ({health.totalDone}/{health.totalSteps} ferdig).</span>
-      <a href="/admin/matrixcore/setup" className="ml-auto underline font-medium" data-testid="link-banner-setup">Gå til setup-wizard →</a>
+      <span className="text-amber-800">{t("_shell:stegGjenstaar", { outstanding: health.requiredOutstanding, done: health.totalDone, total: health.totalSteps })}</span>
+      <a href="/admin/matrixcore/setup" className="ml-auto underline font-medium" data-testid="link-banner-setup">{"Gå til setup-wizard →"}</a>
       <button
         type="button"
         onClick={() => { sessionStorage.setItem("setup-banner-dismissed", "1"); setDismissed(true); }}
@@ -1667,7 +1667,7 @@ export function NerveShell({
             data-testid="btn-workspace"
             aria-haspopup="menu"
             aria-expanded={workspaceOpen}
-            aria-label={`Bytt side eller butikk — nå: ${workspace.name} (${workspace.domain})`}
+            aria-label={t("_shell:byttSideEllerButikkNaa", { workspacename: workspace.name })}
           >
             <div className="relative shrink-0 ml-0.5">
               <div
@@ -1730,7 +1730,7 @@ export function NerveShell({
                     type="text"
                     value={workspaceQuery}
                     onChange={(e) => setWorkspaceQuery(e.target.value)}
-                    placeholder="Søk på navn eller domene…"
+                    placeholder={"Søk på navn eller domene…"}
                     className="w-full pl-7 pr-2 py-1.5 text-[11px] rounded font-mono bg-white/[0.04] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:bg-white/[0.07]"
                     style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}
                     data-testid="input-workspace-search"
@@ -1950,7 +1950,7 @@ export function NerveShell({
                   className="px-2.5 py-1.5 rounded text-[10px] font-mono tracking-wider uppercase text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition"
                   data-testid="btn-workspace-manage"
                 >
-                  Administrer
+                  {"Administrer"}
                 </button>
               </div>
             </div>
@@ -2052,7 +2052,7 @@ export function NerveShell({
               data-testid="btn-env-switcher"
               aria-haspopup="menu"
               aria-expanded={envOpen}
-              aria-label={`Bytt miljø — nå: ${env.label}`}
+              aria-label={t("_shell:byttMiljoeNaa", { envlabel: env.label })}
             >
               <span className="relative flex w-1.5 h-1.5">
                 <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: env.color }} />
@@ -2076,8 +2076,8 @@ export function NerveShell({
                 data-testid="menu-env"
               >
                 <div className="px-4 py-3 border-b border-white/5">
-                  <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">Miljø</div>
-                  <div className="text-[12px] text-zinc-200 mt-0.5">Bytt aktivt miljø</div>
+                  <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">{"Miljø"}</div>
+                  <div className="text-[12px] text-zinc-200 mt-0.5">{"Bytt aktivt miljø"}</div>
                 </div>
                 <div className="py-1.5">
                   {mergedEnvs.map((e) => {
@@ -2141,7 +2141,7 @@ export function NerveShell({
               data-testid="btn-source-filter"
               aria-haspopup="menu"
               aria-expanded={sourcesOpen}
-              aria-label="Filtrer på kilde"
+              aria-label={"Filtrer på kilde"}
             >
               <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M3 4h10M5 8h6M7 12h2" />
@@ -2190,7 +2190,7 @@ export function NerveShell({
                       type="text"
                       value={sourceQuery}
                       onChange={(e) => setSourceQuery(e.target.value)}
-                      placeholder="Søk kilder…"
+                      placeholder={"Søk kilder…"}
                       className="w-full pl-7 pr-2 py-1.5 text-[11px] rounded font-mono bg-white/[0.04] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:bg-white/[0.07]"
                       style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}
                       data-testid="input-source-search"
@@ -2258,7 +2258,7 @@ export function NerveShell({
                       className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
                       data-testid="btn-sources-all"
                     >
-                      Velg alle
+                      {"Velg alle"}
                     </button>
                     <button
                       type="button"
@@ -2266,7 +2266,7 @@ export function NerveShell({
                       className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
                       data-testid="btn-sources-none"
                     >
-                      Tøm
+                      {"Tøm"}
                     </button>
                   </div>
                   <button
@@ -2414,7 +2414,7 @@ export function NerveShell({
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title={`${live.errorReason ?? "Klarte ikke hente live-teller"}. Tallet kan være utdatert — sjekk backend/DB.`}
+                              title={t("_shell:liveerrorReasonKlartTalletKanVaereUtdatert", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
                               role="img"
                               aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"
@@ -2762,12 +2762,12 @@ export function NerveShell({
                     setPaletteOpen(true);
                   }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-md transition"
-                  title="Åpne kommando-paletten filtrert på drift-verktøy"
-                  aria-label="Åpne drift-verktøy"
+                  title={"Åpne kommando-paletten filtrert på drift-verktøy"}
+                  aria-label={"Åpne drift-verktøy"}
                   data-testid="btn-open-drift-tools"
                 >
                   <span aria-hidden="true">⚙</span>
-                  <span>Drift-verktøy</span>
+                  <span>{"Drift-verktøy"}</span>
                 </button>
               )}
               {headerActions}
@@ -2809,12 +2809,12 @@ export function NerveShell({
                 type="text"
                 value={paletteQuery}
                 onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIdx(0); }}
-                placeholder="Søk i kunder, ordrer, artikler …"
+                placeholder={"Søk i kunder, ordrer, artikler …"}
                 className="flex-1 bg-transparent text-[14px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none font-mono"
                 data-testid="input-palette-query"
               />
               {paletteSearch.isFetching && paletteDebounced.length >= 2 && (
-                <span className="text-[9px] font-mono text-zinc-500" data-testid="status-palette-loading">søker…</span>
+                <span className="text-[9px] font-mono text-zinc-500" data-testid="status-palette-loading">{"søker…"}</span>
               )}
               <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.06] rounded px-1.5 py-0.5 leading-none" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)" }}>esc</kbd>
             </div>
@@ -2823,7 +2823,7 @@ export function NerveShell({
               {flatPalette.length === 0 && (
                 <div className="px-4 py-8 text-center" data-testid="empty-palette-no-results">
                   <div className="text-[12px] text-zinc-400">Ingen treff for «{paletteQuery}»</div>
-                  <div className="text-[10px] text-zinc-600 mt-1 font-mono">Prøv: «kampanje», «kunde», «ny ordre»</div>
+                  <div className="text-[10px] text-zinc-600 mt-1 font-mono">{"Prøv: «kampanje», «kunde», «ny ordre»"}</div>
                 </div>
               )}
               {(() => {
@@ -2957,8 +2957,8 @@ export function NerveShell({
                                     <button
                                       type="button"
                                       className="text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing px-2 select-none touch-none"
-                                      aria-label="Dra for å endre rekkefølge"
-                                      title="Dra for å endre rekkefølge"
+                                      aria-label={"Dra for å endre rekkefølge"}
+                                      title={"Dra for å endre rekkefølge"}
                                       data-testid={`drag-handle-shell-fav-${sortableId}`}
                                       {...handleProps.attributes}
                                       {...handleProps.listeners}
@@ -2981,7 +2981,7 @@ export function NerveShell({
             <div className="border-t border-white/5 px-4 py-2.5 flex items-center justify-between text-[10px] font-mono text-zinc-500 tracking-wider">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↑↓</kbd> naviger</span>
-                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↵</kbd> velg</span>
+                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↵</kbd> {t("_shell:velg")}</span>
                 <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>esc</kbd> lukk</span>
               </div>
               <span className="tracking-[0.2em] text-zinc-600">matrixCORE</span>

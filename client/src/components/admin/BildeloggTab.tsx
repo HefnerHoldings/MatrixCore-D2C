@@ -6,6 +6,7 @@ import { apiRequest } from "@/lib/admin-utils";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import type { Article } from "./InnholdTab-types";
 
+import { useTranslation } from "react-i18next";
 interface ImageLogEntry {
   id: string;
   articleId: string;
@@ -90,7 +91,7 @@ export function BildeloggTab({ articles, onArticleClick }: BildeloggTabProps) {
             Bildelogg
           </h2>
           <p className="text-sm text-stone-500 mt-1">
-            Oversikt over genererte artikkelbilder — metode, motivkategori og beskrivelse.
+            {"Oversikt over genererte artikkelbilder — metode, motivkategori og beskrivelse."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -164,7 +165,7 @@ export function BildeloggTab({ articles, onArticleClick }: BildeloggTabProps) {
               className="text-xs text-stone-600 bg-stone-50 border border-stone-200 px-3 py-2"
               data-testid="bildelogg-error"
             >
-              Kunne ikke hente bildeloggen. Prøv å oppdatere igjen.
+              {"Kunne ikke hente bildeloggen. Prøv å oppdatere igjen."}
             </div>
           )}
 

@@ -100,6 +100,7 @@ export interface PurchaseJourneys {
 }
 
 import { fmt, fmtTime, pageName } from "./shared/formatters";
+import { useTranslation } from "react-i18next";
 export { fmt, fmtTime, pageName };
 export { formatKr, formatKrCompact } from "@/lib/admin-utils";
 
@@ -242,7 +243,7 @@ export function TrendsChart({ data }: { data: DailyTrend[] }) {
     return (
       <EmptyState
         icon={BarChart3}
-        title="Ingen trafikkdata ennå"
+        title={"Ingen trafikkdata ennå"}
         description="Data vises her når besøkende kommer til nettstedet"
       />
     );
@@ -445,7 +446,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
     return (
       <EmptyState
         icon={Globe}
-        title="Ingen kildedata ennå"
+        title={"Ingen kildedata ennå"}
         description="Trafikkilder vises her når besøkende kommer fra ulike kanaler"
       />
     );
@@ -464,7 +465,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
           <tr className="border-b border-stone-300">
             <th className="text-left py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider">Kilde</th>
             <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Sesjoner</th>
-            <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Besøk</th>
+            <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">{"Besøk"}</th>
             <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Konv.</th>
             <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Konv.rate</th>
             <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Ordre</th>
@@ -609,7 +610,7 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
     return (
       <EmptyState
         icon={MapPin}
-        title="Ingen kjøpsbaner ennå"
+        title={"Ingen kjøpsbaner ennå"}
         description="Data vises her når kunder gjennomfører kjøp"
       />
     );
@@ -669,7 +670,7 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
       )}
 
       <div>
-        <h4 className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mb-3">Siste kjøpsbaner</h4>
+        <h4 className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mb-3">{"Siste kjøpsbaner"}</h4>
         <div className="space-y-0">
           {journeys.journeys.slice(0, 4).map((j, idx) => (
             <div key={idx} className={`py-3 ${idx < 3 ? "border-b border-stone-100" : ""}`} data-testid={`row-journey-${idx}`}>
@@ -724,7 +725,7 @@ export function PagePerformanceTable({ data }: { data: PagePerformance }) {
     return (
       <EmptyState
         icon={BarChart3}
-        title="Ingen sidedata ennå"
+        title={"Ingen sidedata ennå"}
         description="Sideytelse vises her etter at besøkende har brukt nettstedet"
       />
     );
@@ -774,7 +775,7 @@ export function PagePerformanceTable({ data }: { data: PagePerformance }) {
         <div className="mt-4 pt-3 border-t border-stone-200">
           <h4 className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
             <ArrowRight size={10} className="text-[#D4AF37]" />
-            Sider som sender til bestilling
+            {"Sider som sender til bestilling"}
           </h4>
           <div className="flex flex-wrap gap-1.5">
             {data.exitToCheckout.slice(0, 5).map((e, idx) => (

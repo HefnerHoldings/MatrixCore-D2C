@@ -5,6 +5,7 @@
 import type { CSSProperties } from "react";
 import type { MappingHealthRow } from "./types";
 
+import { useTranslation } from "react-i18next";
 export function MappingHealthBadge({
   mappingId,
   health,
@@ -42,7 +43,7 @@ export function MappingHealthBadge({
       <span
         data-testid={`text-mapping-health-${mappingId}`}
         style={{ ...baseStyle, color: "#9bb0c0", borderColor: "#2d3d4f", background: "#101820" }}
-        title="Ingen webhooks med matchende event-type i utvalget — ikke nok data til å vurdere drift-helse."
+        title={"Ingen webhooks med matchende event-type i utvalget — ikke nok data til å vurdere drift-helse."}
       >
         ingen data
       </span>
@@ -62,11 +63,11 @@ export function MappingHealthBadge({
   if (health.failureExample) {
     const fe = health.failureExample;
     tooltipParts.push("");
-    tooltipParts.push(`Eksempel på webhook som feilet (${fe.createdAt}):`);
+    tooltipParts.push( t("mappingHealthBadge:eksempelPaaWebhookSomFeilet", { fecreatedAt: fe.createdAt }));
     if (fe.eventType) tooltipParts.push(`  event-type: ${fe.eventType}`);
     tooltipParts.push(
       fe.reason === "error"
-        ? `  feil: ${fe.errorMessage ?? "ukjent"}`
+        ? t("mappingHealthBadge:feilFeerrormessageUkje", { feerrorMessage__ukje: fe.errorMessage ?? "ukjent" })
         : "  regelen returnerte undefined for denne payloaden",
     );
     tooltipParts.push(`  payload: ${fe.payloadPreview}`);

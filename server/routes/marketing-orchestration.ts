@@ -589,6 +589,10 @@ async function sendOnePush(
 ): Promise<{ ok: boolean; error?: string }> {
   const cfg = ensureWebPushConfigured();
   if (!cfg.ok) return { ok: false, error: cfg.reason };
+  if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
+    console.warn(`[OUTBOUND BLOCKED] Push-varsel ikke sendt (dev-modus) → ${endpoint}`);
+    return { ok: true };
+  }
   try {
     await webpush.sendNotification(
       { endpoint, keys: { p256dh, auth } },

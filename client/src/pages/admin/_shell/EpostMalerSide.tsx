@@ -3,6 +3,7 @@ import { useSearch } from "wouter";
 import { NerveShell, ACCENTS, matrixcoreNav } from "./_shell";
 import { EpostMalerTab } from "@/components/admin/EpostMalerTab";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 export default function EpostMalerSide() {
@@ -19,7 +20,7 @@ export default function EpostMalerSide() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "E-postmaler"]}
       pageTitle="E-postmaler"
-      pageSubtitle="Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning"
+      pageSubtitle={"Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning"}
       nav={matrixcoreNav("innst")}
       accent={accent}
     >

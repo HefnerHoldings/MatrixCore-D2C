@@ -198,7 +198,7 @@ export default function AuditLogg() {
     aiInsights.push({
       tone: "advarsel",
       label: "ADVARSEL",
-      text: `${counts.warn} endrings-/sletting-hendelser bør gjennomgås`,
+      text: t("auditLogg:countswarnEndringsSlettingHendelserBoer", { countswarn: counts.warn }),
       sub: "Filtrér «Advarsel» og bekreft at handlingene var planlagte.",
     });
   }
@@ -235,9 +235,9 @@ export default function AuditLogg() {
             className={`text-sm rounded-md px-3 py-1.5 border ${onlyAiSuggested ? "bg-violet-600 text-white border-violet-600 hover:bg-violet-700" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
             data-testid="btn-filter-ai-suggested"
             aria-pressed={onlyAiSuggested}
-            title="Vis kun handlinger som ble foreslått av AI-copilot"
+            title={"Vis kun handlinger som ble foreslått av AI-copilot"}
           >
-            ◇ Kun AI-foreslått{onlyAiSuggested ? " ✓" : ""}
+            ◇ {"Kun AI-foreslått"}{onlyAiSuggested ? " ✓" : ""}
           </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-audit">↧ Eksporter (CSV)</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-audit-rules">⚙ Regler & retensjon</button>
@@ -289,16 +289,16 @@ export default function AuditLogg() {
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Filter" subtitle="Begrens hendelses-strømmen" className="col-span-3">
+        <Card title="Filter" subtitle={"Begrens hendelses-strømmen"} className="col-span-3">
           <div className="space-y-4 text-sm">
             <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block" htmlFor="audit-search">Søk</label>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block" htmlFor="audit-search">{"Søk"}</label>
               <input
                 id="audit-search"
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Søk i handling, type, bruker…"
+                placeholder={"Søk i handling, type, bruker…"}
                 className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
                 data-testid="input-audit-search"
               />
@@ -306,7 +306,7 @@ export default function AuditLogg() {
             <div>
               <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Bruker</label>
               <div className="border border-slate-200 rounded-md max-h-32 overflow-y-auto p-2 space-y-1">
-                {allUsers.length === 0 && <div className="text-[11px] text-slate-400">Ingen brukere funnet.</div>}
+                {allUsers.length === 0 && <div className="text-[11px] text-slate-400">{"Ingen brukere funnet."}</div>}
                 {allUsers.map((u, i) => (
                   <label key={u} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-user-${i}`}>
                     <input
@@ -359,11 +359,11 @@ export default function AuditLogg() {
         </Card>
 
         <Card
-          title="Hendelses-strøm"
+          title={"Hendelses-strøm"}
           subtitle={audit.isLoading ? "Laster …" : `${filtered.length} av ${counts.total} viste`}
           className="col-span-9"
         >
-          {audit.isLoading && <LoadingPanel label="Laster audit-logg …" />}
+          {audit.isLoading && <LoadingPanel label={"Laster audit-logg …"} />}
           {!audit.isLoading && filtered.length === 0 && (
             <AdminEmptyState />
           )}
@@ -411,7 +411,7 @@ export default function AuditLogg() {
                             className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 font-medium"
                             data-testid={`badge-ai-suggested-${h.id}`}
                           >
-                            AI-foreslått
+                            {"AI-foreslått"}
                           </span>
                         )}
                         <StatusPill tone={h.sev}>{sevLabel[h.sev]}</StatusPill>
@@ -440,7 +440,7 @@ export default function AuditLogg() {
                         </button>
                       ) : isExecuteAction && !stillInWindow ? (
                         <span className="text-[10px] text-slate-400" data-testid={`text-revert-expired-${h.id}`}>
-                          Reverserings­vindu utløpt
+                          {"Reverserings­vindu utløpt"}
                         </span>
                       ) : isAlreadyReverted ? (
                         <span className="text-[10px] text-emerald-600" data-testid={`text-reverted-${h.id}`}>

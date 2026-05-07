@@ -92,7 +92,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
               className="text-xs border border-stone-200 px-2 py-1 focus:outline-none focus:border-[#D4AF37]"
               data-testid="select-filter-campaign"
             >
-              <option value="all">{t("adsManager.urlBuilder.filterAllCampaigns", "Alle kampanjer")}</option>
+              <option value="all">{"{t(\"adsManager.urlBuilder.filterAllCampaigns\", \"Alle kampanjer\")}"}</option>
               {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             <select

@@ -14,6 +14,7 @@ import {
   BarChart, Bar, Cell,
 } from "recharts";
 
+import { useTranslation } from "react-i18next";
 interface DashboardData {
   currentScore: number | null;
   scoreTrend: number;
@@ -201,7 +202,7 @@ export function LLMRapportPage() {
     return (
       <div className="flex items-center justify-center py-20 text-stone-400" data-testid="loading-llm-rapport">
         <Loader2 size={20} className="animate-spin mr-3" />
-        <span>Laster LLM-rapport...</span>
+        <span>{"Laster LLM-rapport..."}</span>
       </div>
     );
   }
@@ -214,9 +215,9 @@ export function LLMRapportPage() {
         <div>
           <h2 className="text-lg font-semibold text-stone-900 flex items-center gap-2">
             <Bot size={20} className="text-stone-600" />
-            LLM Rapport
+            {"LLM Rapport"}
           </h2>
-          <p className="text-sm text-stone-500 mt-0.5">AI-synlighet, siteringsrate og GEO-optimalisering på tvers av språkmodeller</p>
+          <p className="text-sm text-stone-500 mt-0.5">{"AI-synlighet, siteringsrate og GEO-optimalisering på tvers av språkmodeller"}</p>
         </div>
         <div className="flex items-center gap-2">
           {data?.lastCheckedAt && (
@@ -228,7 +229,7 @@ export function LLMRapportPage() {
             className="bg-stone-900 text-white hover:bg-stone-800 text-sm px-4 py-2"
             data-testid="button-run-llm-check"
           >
-            {runMutation.isPending ? <><Loader2 size={14} className="animate-spin mr-2" />Kjører...</> : <><RefreshCw size={14} className="mr-2" />Kjør full sjekk</>}
+            {runMutation.isPending ? <><Loader2 size={14} className="animate-spin mr-2" />{"Kjører..."}</> : <><RefreshCw size={14} className="mr-2" />{"Kjør full sjekk"}</>}
           </Button>
         </div>
       </div>
@@ -236,11 +237,11 @@ export function LLMRapportPage() {
       {!hasData ? (
         <div className="bg-white border border-stone-200 p-12 text-center" data-testid="llm-empty-state">
           <Bot size={40} className="mx-auto text-stone-300 mb-4" />
-          <p className="text-stone-600 font-medium">Ingen AI-synlighetsdata ennå</p>
-          <p className="text-sm text-stone-500 mt-2">Kjør en full sjekk for å måle synligheten på tvers av Claude, GPT-4o og Perplexity</p>
+          <p className="text-stone-600 font-medium">{"Ingen AI-synlighetsdata ennå"}</p>
+          <p className="text-sm text-stone-500 mt-2">{"Kjør en full sjekk for å måle synligheten på tvers av Claude, GPT-4o og Perplexity"}</p>
           <Button onClick={() => runMutation.mutate()} disabled={runMutation.isPending} className="mt-4 bg-stone-900 text-white hover:bg-stone-800 text-sm px-6 py-2.5" data-testid="button-first-llm-check">
             {runMutation.isPending ? <Loader2 size={14} className="animate-spin mr-2" /> : <Search size={14} className="mr-2" />}
-            Kjør første sjekk
+            {"Kjør første sjekk"}
           </Button>
         </div>
       ) : (
@@ -371,7 +372,7 @@ export function LLMRapportPage() {
                           <div className="w-full h-2 bg-stone-100 overflow-hidden">
                             <div className="h-full transition-all duration-700" style={{ width: `${mc.rate}%`, backgroundColor: mc.rate >= 60 ? "#D4AF37" : mc.rate >= 30 ? "#78716c" : "#57534e" }} />
                           </div>
-                          <p className="text-[10px] text-stone-400 mt-1.5">{mc.cited} av {mc.total} søkeord sitert</p>
+                          <p className="text-[10px] text-stone-400 mt-1.5">{t("lLMRapportPage:mcCitedAvMcTotalSoekeordSitert", { cited: mc.cited, total: mc.total })}</p>
                         </div>
                       );
                     })}
@@ -476,7 +477,7 @@ export function LLMRapportPage() {
                       <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">AI-nevnelser</th>
                       <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">Snitt AI-pos</th>
                       <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">Snitt SERP-pos</th>
-                      <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">Søkeord</th>
+                      <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">{"Søkeord"}</th>
                       <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">Trend</th>
                     </tr>
                   </thead>
@@ -548,7 +549,7 @@ export function LLMRapportPage() {
               <button onClick={() => toggle("images")} className="w-full flex items-center justify-between px-6 py-4 hover:bg-stone-50 transition-colors" data-testid="button-toggle-llm-images">
                 <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
                   <Image size={16} className="text-stone-500" />
-                  Bildesøk-synlighet ({data.imageSearchData.length})
+                  {t("lLMRapportPage:bildesokSynlighet", { count: data.imageSearchData.length })}
                 </h3>
                 {expandedSection.images ? <ChevronUp size={16} className="text-stone-400" /> : <ChevronDown size={16} className="text-stone-400" />}
               </button>
@@ -604,7 +605,7 @@ export function LLMRapportPage() {
                           {m.snippet && <p className="text-xs text-stone-500 mt-0.5 line-clamp-2">{m.snippet}</p>}
                           <div className="flex items-center gap-3 mt-1 text-[10px] text-stone-400">
                             {m.domain && <span>{m.domain}</span>}
-                            {m.brandVariant && <span>Søkeord: {m.brandVariant}</span>}
+                            {m.brandVariant && <span>{"Søkeord"}: {m.brandVariant}</span>}
                             <span>{new Date(m.checkedAt).toLocaleDateString("nb-NO")}</span>
                           </div>
                         </div>
@@ -631,7 +632,7 @@ export function LLMRapportPage() {
                 {data.aiSummary ? (
                   <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-line" data-testid="text-llm-summary">{data.aiSummary}</p>
                 ) : (
-                  <p className="text-sm text-stone-400">Ingen oppsummering generert ennå.</p>
+                  <p className="text-sm text-stone-400">{"Ingen oppsummering generert ennå."}</p>
                 )}
                 <Button
                   onClick={() => summaryMutation.mutate()}

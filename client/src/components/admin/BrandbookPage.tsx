@@ -148,7 +148,7 @@ function DistinctiveAssetsSection({ data }: { data: any }) {
               <div key={i} className="flex items-center gap-3 p-2 border border-stone-100">
                 <span className="text-xs text-stone-700 flex-1">{asset.asset}</span>
                 <div className="flex gap-4">
-                  <ScoreBar label="Berømmelse" score={asset.fame_score} />
+                  <ScoreBar label={"Berømmelse"} score={asset.fame_score} />
                   <ScoreBar label="Unikhet" score={asset.uniqueness_score} />
                 </div>
               </div>
@@ -164,7 +164,7 @@ function DistinctiveAssetsSection({ data }: { data: any }) {
       )}
       {data.patterns_textures && (
         <div className="bg-white border border-stone-200 p-4">
-          <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">Mønstre & Teksturer</div>
+          <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{"Mønstre & Teksturer"}</div>
           <p className="text-xs text-stone-700">{data.patterns_textures}</p>
         </div>
       )}
@@ -238,7 +238,7 @@ function TypographySection({ data }: { data: any }) {
         )}
         {data.body_font && (
           <div className="bg-white border border-stone-200 p-4">
-            <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-2">Brødtekst</div>
+            <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-2">{"Brødtekst"}</div>
             <p className="text-lg text-stone-800">{data.body_font.family}</p>
             <p className="text-[10px] text-stone-500 mt-1">Vekter: {data.body_font.weights?.join(", ")}</p>
             <p className="text-[10px] text-stone-400">{data.body_font.usage}</p>
@@ -346,7 +346,7 @@ function BrandVoiceSection({ data }: { data: any }) {
           <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-3">Tone-spekter</div>
           <div className="space-y-3">
             <ToneSpectrum label="Formalitet" value={data.tone_spectrum.formal_casual} leftLabel="Formelt" rightLabel="Avslappet" />
-            <ToneSpectrum label="Seriøsitet" value={data.tone_spectrum.serious_playful} leftLabel="Seriøst" rightLabel="Lekent" />
+            <ToneSpectrum label={"Seriøsitet"} value={data.tone_spectrum.serious_playful} leftLabel="Seriøst" rightLabel="Lekent" />
             <ToneSpectrum label="Respekt" value={data.tone_spectrum.respectful_irreverent} leftLabel="Respektfullt" rightLabel="Uærbødig" />
             <ToneSpectrum label="Entusiasme" value={data.tone_spectrum.matter_of_fact_enthusiastic} leftLabel="Saklig" rightLabel="Entusiastisk" />
           </div>
@@ -410,7 +410,7 @@ function ContentFrameworkSection({ data }: { data: any }) {
       </div>
       {data.key_messages && (
         <div className="bg-white border border-stone-200 p-4">
-          <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-2">Nøkkelbudskap</div>
+          <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-2">{"Nøkkelbudskap"}</div>
           <div className="space-y-2">
             {data.key_messages.map((msg: string, i: number) => (
               <div key={i} className="flex items-start gap-2 text-xs text-stone-700">
@@ -696,7 +696,7 @@ function AudienceSection({ data }: { data: any }) {
             )}
             {icp.purchase_triggers && (
               <div>
-                <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">Kjøpstriggere</div>
+                <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{"Kjøpstriggere"}</div>
                 <ul className="space-y-0.5">
                   {icp.purchase_triggers.map((t: string, j: number) => (
                     <li key={j} className="text-[10px] text-stone-600">• {t}</li>
@@ -706,7 +706,7 @@ function AudienceSection({ data }: { data: any }) {
             )}
           </div>
           <div className="mt-3 pt-2 border-t border-stone-100">
-            <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">Budskaps-tilnærming</div>
+            <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{"Budskaps-tilnærming"}</div>
             <p className="text-xs text-stone-700">{icp.messaging_approach}</p>
           </div>
           {icp.preferred_channels && (
@@ -723,7 +723,7 @@ function AudienceSection({ data }: { data: any }) {
 }
 
 function renderSection(key: string, data: any) {
-  if (!data?.value) return <p className="text-xs text-stone-400 italic">Ingen data ennå. Klikk «Generer Brandbook» for å auto-fylle.</p>;
+  if (!data?.value) return <p className="text-xs text-stone-400 italic">{"Ingen data ennå. Klikk «Generer Brandbook» for å auto-fylle."}</p>;
   const val = data.value;
   switch (key) {
     case "identity": return <IdentitySection data={val} />;

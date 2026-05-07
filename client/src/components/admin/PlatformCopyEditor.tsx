@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react";
 import { Copy, Check } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 export type Platform = "vg_native" | "facebook" | "google_display" | "tiktok" | "instagram";
 
 export interface PlatformCopyField {

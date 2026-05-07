@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 type Row = {
   id: string;
   kunde: string;
@@ -58,7 +59,7 @@ export default function BulkVelgVerktoyrad() {
                 <th className="text-left pl-4 py-2 w-8"></th>
                 <th className="text-left">#</th>
                 <th className="text-left">Kunde</th>
-                <th className="text-right">Beløp</th>
+                <th className="text-right">{"Beløp"}</th>
                 <th className="text-left pl-4">Status</th>
               </tr>
             </thead>
@@ -107,7 +108,7 @@ export default function BulkVelgVerktoyrad() {
                 Tilordne tag ★
               </button>
               <button className="text-[12px] text-rose-300 hover:bg-rose-500/15 rounded px-2 py-1 flex items-center gap-1.5" data-testid="btn-slett">
-                Slett ✎
+                {"Slett ✎"}
               </button>
             </div>
             <div className="text-[11px] text-white/50 tabular-nums" data-testid="text-bulk-total">Av 248 totalt</div>

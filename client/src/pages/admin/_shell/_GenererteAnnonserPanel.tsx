@@ -9,6 +9,7 @@ import { Link } from "wouter";
 import { Loader2, Sparkles, ExternalLink, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 interface UncoveredVariantsResponse {
   count: number;
   linkTarget: string;
@@ -82,8 +83,8 @@ export function GenererteAnnonserPanel() {
         </h2>
       </div>
       <p className="text-xs text-stone-500 mb-3 max-w-2xl">
-        Hver DNA-oppføring lagres når pipeline-en genererer en annonse-variant.
-        Klikk en rad for å åpne varianten i ad creative-studio.
+        {"Hver DNA-oppføring lagres når pipeline-en genererer en annonse-variant."}
+        {"Klikk en rad for å åpne varianten i ad creative-studio."}
       </p>
 
       {uncovered.data && uncovered.data.count > 0 && (
@@ -121,7 +122,7 @@ export function GenererteAnnonserPanel() {
         </div>
       ) : (data ?? []).length === 0 ? (
         <div className="text-xs text-stone-500 py-8 text-center border border-dashed border-stone-200">
-          Ingen DNA-oppføringer ennå. De opprettes automatisk når annonser
+          {"Ingen DNA-oppføringer ennå. De opprettes automatisk når annonser"}
           genereres via pipeline-en.
         </div>
       ) : (
@@ -132,7 +133,7 @@ export function GenererteAnnonserPanel() {
                 <thead>
                   <tr className="border-b border-stone-200 text-left text-stone-500">
                     <th className="py-2 pr-3 font-medium">Annonse</th>
-                    <th className="py-2 pr-3 font-medium">Kampanje</th>
+                    <th className="py-2 pr-3 font-medium">{"Kampanje"}</th>
                     <th className="py-2 pr-3 font-medium">Hook / Tone</th>
                     <th className="py-2 pr-3 font-medium">Plattform</th>
                     <th className="py-2 pr-3 font-medium">Status</th>
@@ -209,7 +210,7 @@ export function GenererteAnnonserPanel() {
                             className="inline-flex items-center gap-1 text-[#D4AF37] hover:underline"
                             data-testid={`link-open-variant-${v.id}`}
                           >
-                            Åpne <ExternalLink size={11} />
+                            {"Åpne"} <ExternalLink size={11} />
                           </Link>
                         </td>
                       </tr>
@@ -220,8 +221,8 @@ export function GenererteAnnonserPanel() {
             </div>
           ) : (
             <div className="text-xs text-stone-500 py-6 text-center border border-dashed border-stone-200">
-              DNA-oppføringer finnes, men ingen er ennå koblet til en konkret
-              annonse-variant. Når pipeline-en lagrer varianter med variantId
+              {"DNA-oppføringer finnes, men ingen er ennå koblet til en konkret"}
+              {"annonse-variant. Når pipeline-en lagrer varianter med variantId"}
               vil de dukke opp her.
             </div>
           )}
@@ -229,7 +230,7 @@ export function GenererteAnnonserPanel() {
           {withoutVariant.length > 0 && (
             <details className="mt-4 text-xs text-stone-500" data-testid="details-dna-uten-variant">
               <summary className="cursor-pointer select-none">
-                + {withoutVariant.length} DNA-oppføring(er) uten variant-kobling
+                + {withoutVariant.length} {"DNA-oppføring(er) uten variant-kobling"}
               </summary>
               <ul className="mt-2 space-y-1 pl-4 list-disc">
                 {withoutVariant.slice(0, 10).map((d) => (

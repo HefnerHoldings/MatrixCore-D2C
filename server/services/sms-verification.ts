@@ -174,7 +174,8 @@ export async function requestVerificationCode(input: RequestInput): Promise<Requ
       const { default: twilioMod } = await import("twilio");
       const twilioClient = twilioMod(process.env.TWILIO_ACCOUNT_SID ?? "", process.env.TWILIO_AUTH_TOKEN ?? "");
       const fromNumber = process.env.TWILIO_PHONE_NUMBER ?? "";
-      if (process.env.NODE_ENV === "production" && fromNumber) {
+      const { blockTwilioSend } = await import("../lib/outbound-guard");
+      if (process.env.NODE_ENV === "production" && fromNumber && !blockTwilioSend(phone)) {
         await twilioClient.messages.create({ body: text, from: fromNumber, to: phone });
         smsSent = true;
       } else {

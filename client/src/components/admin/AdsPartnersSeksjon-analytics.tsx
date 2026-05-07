@@ -10,6 +10,7 @@ import {
 } from "./AdsPartnersSeksjon-types";
 import { formatKr } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 interface PartnerData {
   id: string;
   name: string;
@@ -104,7 +105,7 @@ export function Sporingsrapporter() {
           {partners.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
         <select value={filterCampaign} onChange={(e) => setFilterCampaign(e.target.value)} className="text-xs border border-stone-200 px-2 py-1 focus:outline-none focus:border-[#D4AF37]" data-testid="select-filter-campaign">
-          <option value="all">Alle kampanjer</option>
+          <option value="all">{"Alle kampanjer"}</option>
           {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </div>
@@ -122,7 +123,7 @@ export function Sporingsrapporter() {
         <table className="w-full text-xs">
           <thead>
             <tr className="bg-stone-50 border-b border-stone-200">
-              <th className="text-left px-3 py-2 font-medium text-stone-500">Kampanje</th>
+              <th className="text-left px-3 py-2 font-medium text-stone-500">{"Kampanje"}</th>
               <th className="text-left px-3 py-2 font-medium text-stone-500">Partner</th>
               <th className="text-left px-3 py-2 font-medium text-stone-500">Plattform</th>
               <th className="text-right px-3 py-2 font-medium text-stone-500">Visninger</th>
@@ -135,7 +136,7 @@ export function Sporingsrapporter() {
           </thead>
           <tbody>
             {filteredCampaigns.length === 0 ? (
-              <tr><td colSpan={9} className="px-3 py-8 text-center text-stone-400">Ingen kampanjer å vise</td></tr>
+              <tr><td colSpan={9} className="px-3 py-8 text-center text-stone-400">{"Ingen kampanjer å vise"}</td></tr>
             ) : filteredCampaigns.map(c => {
               const cCtr = c.impressions > 0 ? ((c.clicks / c.impressions) * 100).toFixed(2) : "0";
               const cRoas = c.spent > 0 ? (c.revenue / c.spent).toFixed(1) : "—";
@@ -247,7 +248,7 @@ export function AIAnalyse() {
   if (topCampaigns.length > 0) {
     actionItems.push({
       type: "increase",
-      text: `"${topCampaigns[0].name}" har høyeste konverteringsrate — vurder økt budsjett`,
+      text: t("adsPartnersSeksjonAnalytics:topCampaigns0nameHarHoeyesteKonverteringsrateVurde", { topCampaigns0name: topCampaigns[0].name }),
       priority: "high",
     });
   }
@@ -265,7 +266,7 @@ export function AIAnalyse() {
   if (lowPerformers.length > 0) {
     actionItems.push({
       type: "pause",
-      text: `${lowPerformers.length} kampanje(r) har under 1% konverteringsrate — vurder å pause`,
+      text: t("adsPartnersSeksjonAnalytics:lowPerformerslengthKampanjeRHarUnder", { lowPerformerslength: lowPerformers.length }),
       priority: "high",
     });
   }
@@ -295,18 +296,17 @@ export function AIAnalyse() {
           <div>
             <h3 className="text-sm font-bold text-stone-800 mb-2">AI Innsikt — Sammendrag</h3>
             {campaigns.length === 0 ? (
-              <p className="text-xs text-stone-500">Ingen data tilgjengelig ennå. Opprett kampanjer og varianter for å få AI-baserte innsikter.</p>
+              <p className="text-xs text-stone-500">{"Ingen data tilgjengelig ennå. Opprett kampanjer og varianter for å få AI-baserte innsikter."}</p>
             ) : (
               <>
                 <p className="text-xs text-stone-600 leading-relaxed mb-3">
-                  Din partnerannonsering viser en samlet ROAS på <strong>{roas.toFixed(1)}x</strong> med en konverteringsrate på <strong>{convRate.toFixed(1)}%</strong>.
-                  Totalt har partnerne generert {formatKr(totalRevenue)} i inntekter fra {totalConversions} konverteringer
-                  på tvers av {campaigns.length} kampanjer.
+                  {"Din partnerannonsering viser en samlet ROAS på"} <strong>{roas.toFixed(1)}x</strong> {"med en konverteringsrate på"} <strong>{convRate.toFixed(1)}%</strong>.
+                  {t("adsPartnersSeksjonAnalytics:totaltHarPartnerne", { revenue: formatKr(totalRevenue), conversions: totalConversions, campaigns: campaigns.length })}
                 </p>
                 <div className="flex items-center gap-4 text-[10px] text-stone-500">
                   <span>{campaigns.reduce((s, c) => s + c.variantCount, 0)} annonse-varianter</span>
                   <span>{partners.filter(p => p.isActive).length} aktive partnere</span>
-                  <span>{campaigns.filter(c => c.status === "active").length} aktive kampanjer</span>
+                  <span>{campaigns.filter(c => c.status === "active").length} {"aktive kampanjer"}</span>
                 </div>
               </>
             )}
@@ -316,7 +316,7 @@ export function AIAnalyse() {
 
       {topCampaigns.length > 0 && (
         <div className="bg-white border border-stone-200 p-4" data-testid="panel-top-performers">
-          <h3 className="text-xs font-bold text-stone-700 mb-3">Topp kampanjer (etter konverteringsrate)</h3>
+          <h3 className="text-xs font-bold text-stone-700 mb-3">{"Topp kampanjer (etter konverteringsrate)"}</h3>
           <div className="space-y-2">
             {topCampaigns.map((c, i) => {
               const cr = c.clicks > 0 ? ((c.conversions / c.clicks) * 100).toFixed(1) : "0";

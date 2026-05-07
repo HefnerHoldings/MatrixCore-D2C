@@ -806,7 +806,7 @@ function WithdrawConsentDialog({
             className="rounded-none"
             data-testid="button-cancel-withdraw"
           >
-            Avbryt
+            {"Avbryt"}
           </Button>
           <Button
             type="button"

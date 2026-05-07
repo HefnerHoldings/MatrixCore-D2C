@@ -5,6 +5,7 @@ import { useMockApiResource, useMockApiMutation } from "@/lib/useMockApi";
 import { useArticle } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
+import { useTranslation } from "react-i18next";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const verktoy = [
@@ -466,7 +467,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       <header className="h-14 bg-white border-b border-slate-200 flex items-center px-4 gap-4">
         <button onClick={onClose} className="text-sm text-slate-600 hover:text-slate-900 flex items-center gap-2" data-testid="btn-tilbake">
           <span className="inline-block rotate-180 text-base">→</span>
-          <span>Tilbake til Artikler</span>
+          <span>{"Tilbake til Artikler"}</span>
         </button>
         <div className="flex-1 flex items-center gap-3 max-w-3xl">
           <input
@@ -504,7 +505,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
           data-testid="banner-demo-innhold"
         >
           <span aria-hidden className="text-base leading-none">⚠</span>
-          <span><span className="font-semibold">Demo-innhold</span> — ikke for publisering. Åpne en ekte artikkel for å redigere produksjonsdata.</span>
+          <span><span className="font-semibold">Demo-innhold</span> {"— ikke for publisering. Åpne en ekte artikkel for å redigere produksjonsdata."}</span>
         </div>
       )}
 
@@ -565,7 +566,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   {detalj.svakheter.length === 0
                     ? "Ingen svakheter funnet."
-                    : `${detalj.svakheter.length} ${detalj.svakheter.length === 1 ? "punkt" : "punkter"} funnet — gjennomgå før publisering.`}
+                    : t("artikkelEditorFullskjerm:detaljsvakheterlengtDetaljsvakheterlengtFunnetGjen", { detaljsvakheterlengt: detalj.svakheter.length, detaljsvakheterlengt: detalj.svakheter.length === 1 ? "punkt" : "punkter" })}
                 </div>
               </div>
             </div>
@@ -575,7 +576,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Svakheter</div>
             {detalj.svakheter.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-svakheter-tom">
-                Ingen svakheter funnet på denne artikkelen.
+                {"Ingen svakheter funnet på denne artikkelen."}
               </div>
             ) : (
               <ul className="space-y-2">
@@ -603,8 +604,8 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       <footer className="h-14 bg-white border-t border-slate-200 flex items-center justify-between px-4">
         <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? innloggetNavn}</div>
         <div className="flex items-center gap-2">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">Forhåndsvis</button>
-          <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">{"Forhåndsvis"}</button>
+          <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">{"Lagre utkast"}</button>
           <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-publiser">Publiser</button>
         </div>
       </footer>

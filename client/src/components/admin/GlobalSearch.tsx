@@ -46,6 +46,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface NavItem {
   id: string;
   label: string;
@@ -362,7 +363,7 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
       <CommandInput
-        placeholder="Søk i seksjoner, ordrer, artikler, kunder..."
+        placeholder={"Søk i seksjoner, ordrer, artikler, kunder..."}
         value={query}
         onValueChange={setQuery}
         data-testid="input-global-search"

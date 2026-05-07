@@ -20,6 +20,7 @@ import type { OverviewData } from "./types";
 import { fmt } from "./utils";
 import { formatKr, formatKrCompact } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 function TrendBadge({ value, invert = false }: { value: number; invert?: boolean }) {
   if (value === 0) return null;
   const positive = invert ? value < 0 : value > 0;
@@ -148,11 +149,11 @@ export function OverviewSection({ days, includeAdmin = false }: { days: number; 
             {adminTraffic.excludeAdmin ? "Kun reell trafikk:" : "Inkl. admin-trafikk:"}
           </span>
           <span data-testid="text-mc-real-visitors">
-            {fmt(adminTraffic.realVisitors)} reelle besøkende
+            {fmt(adminTraffic.realVisitors)} {"reelle besøkende"}
           </span>
           <span className="text-stone-400">·</span>
           <span data-testid="text-mc-admin-visitors">
-            {fmt(adminTraffic.adminVisitors)} admin-besøkende
+            {fmt(adminTraffic.adminVisitors)} {"admin-besøkende"}
           </span>
           <span className="text-stone-400">·</span>
           <span data-testid="text-mc-total-visitors-incl-admin">

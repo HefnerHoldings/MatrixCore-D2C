@@ -15,7 +15,7 @@ export function useAdminPageName(): string | null {
   return useContext(AdminPageNameContext);
 }
 
-export function LoadingPanel({ label = "Laster …" }: { label?: string }) {
+export function LoadingPanel({ label = "Laster…" }: { label?: string }) {
   return (
     <div
       className="rounded-lg border border-slate-200 bg-white p-6 text-center text-[12px] text-slate-500"
@@ -62,7 +62,7 @@ export function ErrorBanner({
             className="text-[11px] border border-rose-300 rounded-md px-2.5 py-1 hover:bg-rose-100"
             data-testid="btn-retry"
           >
-            ↻ Prøv på nytt
+            Prøv på nytt
           </button>
         )}
       </div>

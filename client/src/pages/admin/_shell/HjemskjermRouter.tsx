@@ -61,6 +61,7 @@ import {
 import { SmartInboxSection } from "./EcomKommandoSentral";
 import { useHomeConfirmTrashRemoval } from "./homeRemovePref";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 type LayoutResponse = {
@@ -180,7 +181,7 @@ function KpiKonverteringWidget() {
   });
   const rate = q.data?.conversionRate ?? q.data?.rate ?? q.data?.conversion ?? null;
   return (
-    <Card title="Konvertering 7d" subtitle="Andel besøk → ordre">
+    <Card title="Konvertering 7d" subtitle={"Andel besøk → ordre"}>
       <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-konvertering">
         {rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}
       </div>
@@ -212,7 +213,7 @@ function KpiAktiveAbonnementWidget() {
 function SmartInboxWidget() {
   const { user } = useAdminMe();
   return (
-    <Card title="Smart innboks" subtitle="AI-prioritert handlings-kø">
+    <Card title="Smart innboks" subtitle={"AI-prioritert handlings-kø"}>
       <SmartInboxSection frontId={user?.frontId ?? null} limit={5} />
     </Card>
   );
@@ -233,9 +234,9 @@ function IssuesInboxWidget() {
     rows.push({ id: "ordre-pend", label: "Ordre venter behandling", count: ordr.data.pendingOrders, tone: "info", navId: "ordre" });
   }
   return (
-    <Card title="Dagens gjøremål" subtitle="Saker som krever handling">
+    <Card title={"Dagens gjøremål"} subtitle="Saker som krever handling">
       {rows.length === 0 ? (
-        <div className="text-[12px] text-slate-500" data-testid="state-issues-empty">Ingen kritiske saker akkurat nå.</div>
+        <div className="text-[12px] text-slate-500" data-testid="state-issues-empty">{"Ingen kritiske saker akkurat nå."}</div>
       ) : (
         <ul className="divide-y divide-slate-100" data-testid="list-issues">
           {rows.map((row) => (
@@ -315,7 +316,7 @@ function LagerVarslerWidget() {
   const q = useInventoryAlerts();
   const alerts = q.data?.alerts ?? [];
   return (
-    <Card title="Lager-varsler" subtitle="Lave / utgåtte SKU-er">
+    <Card title="Lager-varsler" subtitle={"Lave / utgåtte SKU-er"}>
       {alerts.length === 0 ? (
         <div className="text-[12px] text-slate-500">Ingen lager-varsler</div>
       ) : (
@@ -336,7 +337,7 @@ function InnholdsStatusWidget() {
   const q = useContentStats();
   const stats = q.data;
   return (
-    <Card title="Innholds-status" subtitle="Artikler i kø, publisert">
+    <Card title="Innholds-status" subtitle={"Artikler i kø, publisert"}>
       <div className="grid grid-cols-3 gap-3 text-center" data-testid="grid-innholds-status">
         <div>
           <div className="text-2xl font-semibold tabular-nums">{stats?.drafts ?? "—"}</div>
@@ -344,7 +345,7 @@ function InnholdsStatusWidget() {
         </div>
         <div>
           <div className="text-2xl font-semibold tabular-nums">{stats?.queued ?? "—"}</div>
-          <div className="text-[10px] text-slate-500 uppercase tracking-wider">I kø</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">{"I kø"}</div>
         </div>
         <div>
           <div className="text-2xl font-semibold tabular-nums">{stats?.published ?? "—"}</div>
@@ -359,11 +360,11 @@ function MarketingPulsWidget() {
   const q = useMarketingStats();
   const stats = q.data;
   return (
-    <Card title="Marketing-puls" subtitle="Aktive kampanjer + spend">
+    <Card title="Marketing-puls" subtitle={"Aktive kampanjer + spend"}>
       <div className="grid grid-cols-2 gap-3" data-testid="grid-marketing-puls">
         <div>
           <div className="text-2xl font-semibold tabular-nums">{stats?.activeCampaigns ?? "—"}</div>
-          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Aktive kampanjer</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">{"Aktive kampanjer"}</div>
         </div>
         <div>
           <div className="text-2xl font-semibold tabular-nums">{stats?.totalSpend30d != null ? `kr ${formatNok(stats.totalSpend30d)}` : "—"}</div>
@@ -425,7 +426,7 @@ function HubSnarveierWidget() {
     { id: "koblinger", label: "Koblinger", sub: "Bygg landingssider", color: "#059669" },
   ];
   return (
-    <Card title="Hub-snarveier" subtitle="Hopp direkte til ditt arbeidsområde">
+    <Card title="Hub-snarveier" subtitle={"Hopp direkte til ditt arbeidsområde"}>
       <div className="grid grid-cols-2 gap-2" data-testid="grid-hub-snarveier">
         {tiles.map((t) => (
           <button
@@ -451,7 +452,7 @@ function FavoritterWidget() {
     <Card title="Favoritter" subtitle="Stjernemerkede sider">
       {favs.length === 0 ? (
         <div className="text-[12px] text-slate-500" data-testid="state-favoritter-empty">
-          Ingen favoritter ennå. Stjernemerk sider via Cmd+K-paletten.
+          {"Ingen favoritter ennå. Stjernemerk sider via Cmd+K-paletten."}
         </div>
       ) : (
         <ul className="space-y-1 text-[12px]" data-testid="list-favoritter">
@@ -472,9 +473,9 @@ function NyligBesoktWidget() {
   const q = useUserPrefs();
   const recent = q.data?.recentRoutes ?? [];
   return (
-    <Card title="Nylig besøkt" subtitle="Siste sider du har vært på">
+    <Card title={"Nylig besøkt"} subtitle={"Siste sider du har vært på"}>
       {recent.length === 0 ? (
-        <div className="text-[12px] text-slate-500">Ingen besøk registrert ennå.</div>
+        <div className="text-[12px] text-slate-500">{"Ingen besøk registrert ennå."}</div>
       ) : (
         <ul className="space-y-1 text-[12px]" data-testid="list-nylig">
           {recent.slice(0, 8).map((path) => (
@@ -524,7 +525,7 @@ function TilfredshetWidget() {
       subtitle="Snitt-sentiment siste 30d"
       action={
         <Link href="/admin/marked/tilfredshets-rapport" className="text-[11px] text-cyan-700 hover:underline" data-testid="link-tilfredshet-rapport">
-          Åpne rapport →
+          {"Åpne rapport →"}
         </Link>
       }
     >
@@ -559,7 +560,7 @@ function TilfredshetWidget() {
               className="text-amber-700 hover:underline"
               data-testid="link-tilfredshet-pending"
             >
-              {q.data?.pendingApprovals ?? 0} venter på godkjenning
+              {t("hjemskjermRouter:qDataPendingApprovalsVenterPaaGodkjenning", { count: q.data?.pendingApprovals ?? 0 })}
             </Link>
           </div>
         </div>
@@ -717,10 +718,10 @@ function TrashDropZone({ visible, label }: { visible: boolean; label: string }) 
           : "border-rose-300 bg-white text-rose-700"
       }`}
       data-testid="dropzone-trash"
-      aria-label="Slipp her for å fjerne widget"
+      aria-label={"Slipp her for å fjerne widget"}
     >
       <span className="mr-2" aria-hidden>🗑</span>
-      {isOver ? `Slipp for å fjerne «${label}»` : "Dra hit for å fjerne"}
+      {isOver ? t("hjemskjermRouter:slippForAaFjerneLabel", { label: label }) : "Dra hit for å fjerne"}
     </div>
   );
 }
@@ -1163,7 +1164,7 @@ export default function HjemskjermRouter() {
           className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
           data-testid="btn-edit-cancel"
         >
-          Avbryt
+          {"Avbryt"}
         </button>
         <button
           type="button"
@@ -1197,7 +1198,7 @@ export default function HjemskjermRouter() {
             disabled={resetPersonalMut.isPending}
             className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
             data-testid="btn-reset-personal"
-            title="Slett din personlige overstyring og bruk rolle-standarden"
+            title={"Slett din personlige overstyring og bruk rolle-standarden"}
           >
             ⟲ Bruk rolle-standard
           </button>
@@ -1208,7 +1209,7 @@ export default function HjemskjermRouter() {
           className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
           data-testid="btn-edit-enter"
         >
-          ✎ Rediger layout
+          {"✎ Rediger layout"}
         </button>
         <Link
           href="/admin/matrixcore/hjemskjerm-oppsett"
@@ -1244,7 +1245,7 @@ export default function HjemskjermRouter() {
             <div className="flex items-center justify-between gap-3">
               <span>
                 <span className="font-mono mr-2">⋮⋮</span>
-                Dra widgets for å endre rekkefølgen, slipp på 🗑-sonen (eller trykk ✕) for å fjerne, eller legg til nye fra knappen til høyre. Endringer vises live, og lagres {scope === "role" ? "som rolle-default for alle med samme rolle" : "som din personlige hjemskjerm"} når du trykker «Lagre».
+                {t("hjemskjermRouter:draWidgets", { saveContext: scope === "role" ? "som rolle-default for alle med samme rolle" : "som din personlige hjemskjerm" })}
               </span>
               <div className="flex items-center gap-2">
                 {dirty && (
@@ -1283,7 +1284,7 @@ export default function HjemskjermRouter() {
                               onClick={() => addWidget(meta.key)}
                               className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-start gap-2 cursor-grab active:cursor-grabbing"
                               data-testid={`btn-add-widget-${meta.key}`}
-                              title="Klikk for å legge til på slutten, eller dra inn på ønsket posisjon"
+                              title={"Klikk for å legge til på slutten, eller dra inn på ønsket posisjon"}
                             >
                               <span className="text-[11px] font-mono text-cyan-700 mt-0.5">⋮⋮</span>
                               <span className="flex-1 min-w-0">
@@ -1310,7 +1311,7 @@ export default function HjemskjermRouter() {
         {renderList.length === 0 ? (
           <Card title="Ingen widgets aktivert" subtitle="Rollen din har ingen aktive hjemskjerm-widgets">
             <div className="text-[12px] text-slate-500">
-              Be en admin om å konfigurere hjemskjermen for rollen{" "}
+              {"Be en admin om å konfigurere hjemskjermen for rollen"}{" "}
               <span className="font-mono">{role}</span> via <Link className="text-cyan-700 hover:underline" href="/admin/matrixcore/hjemskjerm-oppsett">Hjemskjerm-oppsett</Link>.
             </div>
           </Card>
@@ -1356,7 +1357,7 @@ export default function HjemskjermRouter() {
                     <div
                       className={`rounded border-2 border-dashed px-4 py-6 text-center text-[12px] font-mono ${endDropOver ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-slate-300 text-slate-500"}`}
                     >
-                      Slipp her for å legge til på slutten
+                      {"Slipp her for å legge til på slutten"}
                     </div>
                   </div>
                 )}
@@ -1490,7 +1491,7 @@ export default function HjemskjermRouter() {
                     className="text-[12px] font-mono px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
                     data-testid="btn-cancel-trash-removal"
                   >
-                    Avbryt
+                    {"Avbryt"}
                   </button>
                   <button
                     ref={trashConfirmButtonRef}

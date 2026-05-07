@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/admin-utils";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
+import { useTranslation } from "react-i18next";
 interface VisitorProfile {
   id: string;
   visitorId: string;
@@ -303,14 +304,14 @@ export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
     <div data-testid="panel-visitors-tab">
       {onBack && (
         <FullScreenHeader
-          title="Besøkerprofiler"
+          title={"Besøkerprofiler"}
           icon={<Fingerprint size={16} />}
           onBack={onBack}
         />
       )}
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-stone-900">Besøkerprofiler</h2>
-        <p className="text-stone-500 text-sm mt-1">38+ datapunkter per besøkende – fingeravtrykk, enhetsdata og nettverksinformasjon</p>
+        <h2 className="text-2xl font-bold text-stone-900">{"Besøkerprofiler"}</h2>
+        <p className="text-stone-500 text-sm mt-1">{"38+ datapunkter per besøkende – fingeravtrykk, enhetsdata og nettverksinformasjon"}</p>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px border border-stone-200 bg-stone-200 mb-6" data-testid="visitor-kpis">
@@ -342,7 +343,7 @@ export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
           <p className={`text-xl font-bold mt-0.5 ${(vpnStats?.vpnSuspected ?? 0) > 0 ? "text-stone-500" : "text-stone-900"}`} data-testid="text-visitors-vpn">
             {vpnStats?.vpnSuspected ?? 0}
           </p>
-          <p className="text-[10px] text-stone-400 mt-0.5">{vpnStats?.percentage ?? 0}% av besøkende</p>
+          <p className="text-[10px] text-stone-400 mt-0.5">{vpnStats?.percentage ?? 0}% {"av besøkende"}</p>
         </div>
       </div>
 
@@ -386,7 +387,7 @@ export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
           <div className="relative flex-1 max-w-xs">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
             <Input
-              placeholder="Søk på IP, by, nettleser..."
+              placeholder={"Søk på IP, by, nettleser..."}
               value={searchFilter}
               onChange={(e) => { setSearchFilter(e.target.value); setCurrentPage(1); }}
               className="pl-9 rounded-none border-stone-200"
@@ -404,14 +405,14 @@ export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-stone-200 bg-stone-50">
-                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Besøker-ID</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{"Besøker-ID"}</th>
                     <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Enhet</th>
                     <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">OS</th>
                     <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Nettleser</th>
                     <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Lokasjon</th>
                     <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Tilkobling</th>
                     <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Privatliv</th>
-                    <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Besøk</th>
+                    <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{"Besøk"}</th>
                     <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Sist sett</th>
                   </tr>
                 </thead>
@@ -480,7 +481,7 @@ export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
                   })}
                   {visitors.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-stone-500">Ingen besøkerprofiler funnet</td>
+                      <td colSpan={9} className="py-12 text-center text-stone-500">{"Ingen besøkerprofiler funnet"}</td>
                     </tr>
                   )}
                 </tbody>

@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 function mergeWithDefaults(saved: Record<string, string | null>): SiteSettings {
   const result = { ...defaultSiteSettings };
   for (const key of Object.keys(defaultSiteSettings) as (keyof SiteSettings)[]) {
@@ -88,7 +89,7 @@ export function SiteSettingsTab() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || `Feil ${res.status}`);
+        throw new Error(data.error ||  t("siteSettingsTab:feilResstatus", { resstatus: res.status }));
       }
       const { imageUrl } = await res.json();
       updateField("logoUrl", imageUrl);
@@ -121,7 +122,7 @@ export function SiteSettingsTab() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || `Feil ${res.status}`);
+        throw new Error(data.error ||  t("siteSettingsTab:feilResstatus", { resstatus: res.status }));
       }
       const { imageUrl } = await res.json();
       updateField("seoOgImage", imageUrl);
@@ -146,7 +147,7 @@ export function SiteSettingsTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-serif">Nettstedsinnstillinger</h2>
-          <p className="text-sm text-stone-500 mt-1">Administrer nettstedets identitet, kontaktinfo, sosiale medier og SEO-standarder.</p>
+          <p className="text-sm text-stone-500 mt-1">{"Administrer nettstedets identitet, kontaktinfo, sosiale medier og SEO-standarder."}</p>
         </div>
         <Button
           onClick={handleSave}
@@ -198,7 +199,7 @@ export function SiteSettingsTab() {
             id="tagline"
             value={form.tagline}
             onChange={e => updateField("tagline", e.target.value)}
-            placeholder="Solbrun sommerglød – innenfra"
+            placeholder={"Solbrun sommerglød – innenfra"}
             data-testid="input-tagline"
           />
         </div>
@@ -307,7 +308,7 @@ export function SiteSettingsTab() {
             id="contactAddress"
             value={form.contactAddress}
             onChange={e => updateField("contactAddress", e.target.value)}
-            placeholder="Bjørumsvegen 15"
+            placeholder={"Bjørumsvegen 15"}
             data-testid="input-contact-address"
           />
         </div>
@@ -413,7 +414,7 @@ export function SiteSettingsTab() {
           <p className="text-xs text-stone-400 mt-1">{form.seoDefaultDescription.length}/160 tegn</p>
         </div>
         <div>
-          <Label htmlFor="seoDefaultKeywords">Standard nøkkelord</Label>
+          <Label htmlFor="seoDefaultKeywords">{"Standard nøkkelord"}</Label>
           <Input
             id="seoDefaultKeywords"
             value={form.seoDefaultKeywords}
@@ -495,7 +496,7 @@ export function SiteSettingsTab() {
           <h3 className="font-medium text-stone-900">Kampanjeautomatisering</h3>
         </div>
         <p className="text-xs text-stone-500">
-          Når en artikkel publiseres, kan systemet automatisk foreslå et kampanjeutkast med annonservinklinger og kopitekst.
+          {"Når en artikkel publiseres, kan systemet automatisk foreslå et kampanjeutkast med annonservinklinger og kopitekst."}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -543,7 +544,7 @@ export function SiteSettingsTab() {
           <h3 className="font-semibold text-sm uppercase tracking-wide text-stone-700">Drift-terskler</h3>
         </div>
         <p className="text-xs text-stone-500">
-          Bestemmer når Drift-dashbordet markerer systemstatus som «Synk er forsinket» eller «Synkfeil». Endring slår igjennom umiddelbart uten ny utrulling.
+          {"Bestemmer når Drift-dashbordet markerer systemstatus som «Synk er forsinket» eller «Synkfeil». Endring slår igjennom umiddelbart uten ny utrulling."}
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -559,7 +560,7 @@ export function SiteSettingsTab() {
               data-testid="input-drift-stale-sync-hours"
             />
             <p className="text-[10px] text-stone-400 mt-1">
-              Status vises som «Synk er forsinket» når siste vellykkede synk er eldre enn dette antallet timer. Standard: 2 t.
+              {"Status vises som «Synk er forsinket» når siste vellykkede synk er eldre enn dette antallet timer. Standard: 2 t."}
             </p>
           </div>
           <div>
@@ -576,7 +577,7 @@ export function SiteSettingsTab() {
               data-testid="input-drift-failure-rate-threshold"
             />
             <p className="text-[10px] text-stone-400 mt-1">
-              Status vises som «Synkfeil» når andelen feilede synker i tidsvinduet er minst denne prosenten. Standard: 20 %.
+              {"Status vises som «Synkfeil» når andelen feilede synker i tidsvinduet er minst denne prosenten. Standard: 20 %."}
             </p>
           </div>
         </div>

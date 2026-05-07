@@ -15,6 +15,7 @@ import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_st
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 interface SetupStep {
@@ -237,7 +238,7 @@ function FrontStep(props: StepProps) {
         className={`text-[12px] px-3 py-1.5 rounded border ${accent.text} border-cyan-300 hover:bg-cyan-50`}
         data-testid="btn-go-fronts"
       >
-        Åpne front-administrasjon →
+        {"Åpne front-administrasjon →"}
       </button>
       <StepActions {...props} />
     </div>
@@ -251,7 +252,7 @@ function GenericStep(props: StepProps) {
     <div className="space-y-3">
       <div className="text-[13px] text-slate-600">{STEP_DESCRIPTIONS[props.step.id] ?? ""}</div>
       <div className="text-[12px] text-slate-500 bg-slate-50 border border-slate-100 rounded p-2">
-        Detaljert konfigurasjon av dette steget kommer i en senere utgivelse. Du kan markere det ferdig her når du har konfigurert det utenfor wizardet, eller hoppe over hvis det ikke er aktuelt.
+        {"Detaljert konfigurasjon av dette steget kommer i en senere utgivelse. Du kan markere det ferdig her når du har konfigurert det utenfor wizardet, eller hoppe over hvis det ikke er aktuelt."}
       </div>
       <StepActions {...props} />
     </div>
@@ -333,7 +334,7 @@ export default function Setup() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Setup", ...(activeStep ? [activeStep.label] : [])]}
       pageTitle="Setup-wizard"
-      pageSubtitle={activeStep ? `Steg ${health.data!.steps.findIndex((s) => s.id === activeStep.id) + 1} av ${health.data!.totalSteps}: ${activeStep.label}` : "Sjekkliste for å gjøre baksiden klar for nye fronter"}
+      pageSubtitle={activeStep ? t("setup:stegAvTotalt", { n: health.data!.steps.findIndex((s) => s.id === activeStep.id) + 1, total: health.data!.totalSteps, label: activeStep.label }) : t("setup:sjekklisteForFronter")}
       nav={matrixcoreNav("setup")}
       accent={accent}
       headerActions={
@@ -344,12 +345,12 @@ export default function Setup() {
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="btn-back-to-overview"
           >
-            ← Oversikt
+            {"← Oversikt"}
           </button>
         ) : null
       }
     >
-      {health.isLoading && <LoadingPanel label="Laster setup-status …" />}
+      {health.isLoading && <LoadingPanel label={"Laster setup-status …"} />}
       {health.error && <ErrorBanner title="Kunne ikke hente setup-status" detail={describeError(health.error)} onRetry={() => health.refetch()} />}
 
       {health.data && (
@@ -367,7 +368,7 @@ export default function Setup() {
                 <div className="text-sm text-slate-600">
                   {summary?.requiredOutstanding === 0
                     ? "Alle påkrevde steg er fullført. Du kan opprette nye fronter."
-                    : `${summary?.requiredOutstanding} påkrevd(e) steg gjenstår før plattformen er klar.`}
+                    : t("setup:summaryRequiredoutsPaakrevdESteg", { summary_requiredOuts: summary?.requiredOutstanding })}
                 </div>
                 {health.data.platformMode && (
                   <div className="text-[12px] text-slate-500">Plattform-modus: <span className="font-mono text-slate-700">{health.data.platformMode}</span></div>
@@ -386,7 +387,7 @@ export default function Setup() {
 
           <div className="grid grid-cols-12 gap-4">
             {/* Sidekol: liste over alle 10 steg som linker til hver enkelt URL. */}
-            <Card title="Steg" subtitle="Klikk for å åpne" className="col-span-4">
+            <Card title="Steg" subtitle={"Klikk for å åpne"} className="col-span-4">
               <ol className="space-y-1">
                 {health.data.steps.map((s, idx) => {
                   const active = activeStepId === s.id;
@@ -406,7 +407,7 @@ export default function Setup() {
                           {s.done ? "✓" : s.skipped ? "–" : idx + 1}
                         </span>
                         <span className="flex-1 truncate">{s.label}</span>
-                        {s.required && <span className="text-[9px] text-amber-600 uppercase tracking-wider">Påkrevd</span>}
+                        {s.required && <span className="text-[9px] text-amber-600 uppercase tracking-wider">{"Påkrevd"}</span>}
                       </button>
                     </li>
                   );
@@ -423,10 +424,10 @@ export default function Setup() {
                 subtitle={activeStep.required ? "Påkrevd" : "Valgfri"}
                 action={
                   activeStep.done
-                    ? <StatusPill tone="ok">Fullført</StatusPill>
+                    ? <StatusPill tone="ok">{"Fullført"}</StatusPill>
                     : activeStep.skipped
                       ? <StatusPill tone="neutral">Hoppet over</StatusPill>
-                      : <StatusPill tone="warn">Ikke fullført</StatusPill>
+                      : <StatusPill tone="warn">{"Ikke fullført"}</StatusPill>
                 }
               >
                 {renderStepBody(activeStep, {
@@ -445,9 +446,9 @@ export default function Setup() {
                 }, health.data.platformMode)}
               </Card>
             ) : (
-              <Card className="col-span-8" title="Velg et steg" subtitle="Eller fortsett der du slapp">
+              <Card className="col-span-8" title={"Velg et steg"} subtitle="Eller fortsett der du slapp">
                 <div className="text-[13px] text-slate-600 mb-3">
-                  Klikk på et steg i listen til venstre for å åpne det. Påkrevde steg er merket. Hver steg-side har sin egen URL — del med kollegaer eller bokmark for raskere navigasjon.
+                  {"Klikk på et steg i listen til venstre for å åpne det. Påkrevde steg er merket. Hver steg-side har sin egen URL — del med kollegaer eller bokmark for raskere navigasjon."}
                 </div>
                 <button
                   type="button"

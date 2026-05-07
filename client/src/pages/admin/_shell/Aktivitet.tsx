@@ -3,6 +3,7 @@ import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, matrixcor
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import { formatTimeNb, useActivityStream, useSystemStats, type ActivityEvent } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 type EventTone = "ok" | "info" | "warn";
@@ -110,7 +111,7 @@ export default function Aktivitet() {
     aiInsights.push({
       tone: "mulighet",
       label: "OPPSUMMERING",
-      text: `${counts.ok} fullførte, ${counts.info} informasjons-hendelser, ${counts.warn} varsler i strømmen`,
+      text: t("aktivitet:countsOkFullfoerteCountsInfo", { countswarn: counts.warn }),
       sub: `Viser ${enriched.length} siste hendelser fra Nettbutikk- og Innhold-hub.`,
     });
   }
@@ -121,22 +122,22 @@ export default function Aktivitet() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Aktivitets-strøm"]}
-      pageTitle="Aktivitets-strøm"
+      pageTitle={"Aktivitets-strøm"}
       pageSubtitle="Sanntids-hendelser fra Nettbutikk- og Innhold-hub"
       nav={matrixcoreNav("aktivitet")}
       accent={accent}
     >
       {stream.error && (
         <ErrorBanner
-          title="Kunne ikke hente aktivitets-strøm"
+          title={"Kunne ikke hente aktivitets-strøm"}
           detail={describeError(stream.error)}
           onRetry={() => stream.refetch()}
         />
       )}
 
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">
-        <KpiCard accent={accent} label="HENDELSER" value={stream.isLoading ? "…" : String(counts.total)} sub="siste hentet strøm" icon="≡" />
-        <KpiCard accent={accent} label="FULLFØRTE" value={stream.isLoading ? "…" : String(counts.ok)} sub="ordre, publiseringer" icon="✓" />
+        <KpiCard accent={accent} label="HENDELSER" value={stream.isLoading ? "…" : String(counts.total)} sub={"siste hentet strøm"} icon="≡" />
+        <KpiCard accent={accent} label={"FULLFØRTE"} value={stream.isLoading ? "…" : String(counts.ok)} sub="ordre, publiseringer" icon="✓" />
         <KpiCard accent={accent} label="VARSLER" value={stream.isLoading ? "…" : String(counts.warn)} sub="krever oppmerksomhet" deltaTone="down" icon="!" />
         <KpiCard accent={accent} label="ULESTE VARSLER" value={sysStats.isLoading ? "…" : String(aktivBrukere)} sub="totalt i systemet" icon="◐" />
       </div>
@@ -190,7 +191,7 @@ export default function Aktivitet() {
           </button>
         }
       >
-        {stream.isLoading && <LoadingPanel label="Laster aktivitets-strøm …" />}
+        {stream.isLoading && <LoadingPanel label={"Laster aktivitets-strøm …"} />}
         {!stream.isLoading && filtered.length === 0 && (
           <AdminEmptyState />
         )}

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEscClose, ACCENTS } from "./_shell";
 import { useFronts, type DiscountCodeRow } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 
 const typer: Array<{ id: "percentage" | "fixed_amount" | "free_shipping"; label: string }> = [
@@ -192,7 +193,7 @@ export function RabattSkaperOverlay({
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">{isEdit ? "Rediger rabattkode" : "Ny rabattkode"}</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Sett opp en kupong-kode med regler og forhåndsvisning</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">{"Sett opp en kupong-kode med regler og forhåndsvisning"}</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>
@@ -270,7 +271,7 @@ export function RabattSkaperOverlay({
                 />
               </div>
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Min kjøp (kr)</label>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{"Min kjøp (kr)"}</label>
                 <input
                   type="number"
                   min={0}
@@ -326,7 +327,7 @@ export function RabattSkaperOverlay({
                 />
               </div>
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Målgruppe</label>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{"Målgruppe"}</label>
                 <select
                   value={state.audience}
                   onChange={(e) => update("audience", e.target.value)}
@@ -357,7 +358,7 @@ export function RabattSkaperOverlay({
             <div className="flex items-center justify-between border border-slate-200 rounded-md px-3 py-2.5">
               <div>
                 <div className="text-[12px] font-medium text-slate-800">Aktiv ved opprettelse</div>
-                <div className="text-[11px] text-slate-500">Slå av for å lagre som utkast</div>
+                <div className="text-[11px] text-slate-500">{"Slå av for å lagre som utkast"}</div>
               </div>
               <button
                 type="button"
@@ -394,8 +395,8 @@ export function RabattSkaperOverlay({
                   className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
                   data-testid="select-scope"
                 >
-                  <option value="all">Alle produkter</option>
-                  <option value="products">Utvalgte produkter</option>
+                  <option value="all">{"Alle produkter"}</option>
+                  <option value="products">{"Utvalgte produkter"}</option>
                   <option value="categories">Utvalgte kategorier</option>
                 </select>
               </div>
@@ -439,9 +440,9 @@ export function RabattSkaperOverlay({
             </div>
 
             <div className="border border-amber-200 bg-amber-50/60 rounded-md p-3" data-testid="card-forhandsvisning">
-              <div className="text-[10px] tracking-wider text-amber-700 uppercase font-semibold mb-1">Forhåndsvisning</div>
+              <div className="text-[10px] tracking-wider text-amber-700 uppercase font-semibold mb-1">{"Forhåndsvisning"}</div>
               <div className="text-[13px] text-slate-800">
-                Anna får <span className="font-semibold tabular-nums text-emerald-700">-kr {previewDiscount()}</span> på en ordre på <span className="font-semibold tabular-nums">kr 690</span>
+                {t("rabattSkaper:annaFaar")} <span className="font-semibold tabular-nums text-emerald-700">-kr {previewDiscount()}</span> {"på en ordre på"} <span className="font-semibold tabular-nums">kr 690</span>
                 {state.minOrderValue && Number(state.minOrderValue) > 690 ? (
                   <span className="text-rose-600"> · krav om min. kr {state.minOrderValue} ikke oppfylt</span>
                 ) : null}
@@ -455,7 +456,7 @@ export function RabattSkaperOverlay({
               onClick={onClose}
               className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
               data-testid="btn-avbryt"
-            >Avbryt</button>
+            >{"Avbryt"}</button>
             <button
               type="button"
               onClick={handleSubmit}

@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface FullScreenHeaderProps {
   title: string;
   icon?: ReactNode;
@@ -18,7 +19,7 @@ export function FullScreenHeader({ title, icon, onBack, actions }: FullScreenHea
           data-testid="btn-back-to-overview"
         >
           <ArrowLeft size={14} />
-          Tilbake til oversikt
+          {"Tilbake til oversikt"}
         </button>
         <div className="w-px h-5 bg-stone-200" />
         <div className="flex items-center gap-2">

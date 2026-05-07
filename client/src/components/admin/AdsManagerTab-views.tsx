@@ -114,7 +114,7 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
   const roas = campaign.totalSpend > 0 ? (campaign.totalRevenue / campaign.totalSpend).toFixed(1) : "0";
 
   const copyAllForFacebook = (variant: Variant) => {
-    const text = `--- ${t("adsManager.builder.variantTitle", "Variant {{label}}", { label: variant.variantLabel })} ---\n\n${t("adsManager.views.detail.primaryText", "Primærtekst")}:\n${variant.primaryText}\n\n${t("adsManager.views.detail.headline", "Overskrift")}:\n${variant.headline}\n\n${t("adsManager.views.detail.description", "Beskrivelse")}:\n${variant.description}\n\n${t("adsManager.views.detail.cta", "CTA")}: ${CTA_OPTIONS.find(c => c.value === variant.callToAction)?.label || variant.callToAction}\n\n${t("adsManager.views.detail.trackingUrl", "Sporingslenke")}:\n${variant.trackingUrl}`;
+    const text = t("adsManagerTabViews:tAdsmanagerBuilderVarianttitleVariant", { varianttrackingUrl: variant.trackingUrl });
     navigator.clipboard.writeText(text);
   };
 

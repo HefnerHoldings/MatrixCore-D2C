@@ -4,6 +4,7 @@ import { useEscClose } from "./_shell";
 import type { DiscountCodeRow } from "@/hooks/useAdminApi";
 import { RabattSkaperOverlay } from "./RabattSkaper";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -116,7 +117,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
                 <span className={`text-[11px] font-medium px-2 py-0.5 rounded ${TYPE_CHIP[record.discountType]}`}>{TYPE_LABEL[record.discountType]}</span>
               </div>
               <div className={`text-[12px] mt-1 ${status.tone}`} data-testid="text-rabatt-status">
-                {status.label} · utløper {formatDate(record.expiresAt)}
+                {status.label} · {"utløper"} {formatDate(record.expiresAt)}
               </div>
               {record.description && (
                 <div className="text-[12px] text-slate-500 mt-1" data-testid="text-rabatt-beskrivelse">{record.description}</div>
@@ -160,7 +161,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
                 <div className="text-[14px] text-slate-700">{record.stackable ? "Ja" : "Nei"}</div>
               </div>
               <div>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Målgruppe</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{"Målgruppe"}</div>
                 <div className="text-[14px] text-slate-700">{record.audience ?? "—"}</div>
               </div>
             </section>
@@ -185,7 +186,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
             <button
               type="button"
               onClick={() => {
-                if (confirm(`Slett rabattkoden ${record.code}?`)) deleteMutation.mutate();
+                if (confirm( t("rabattKodeDetaljDrawer:slettRabattkodenRecordcode", { recordcode: record.code }))) deleteMutation.mutate();
               }}
               disabled={deleteMutation.isPending}
               className="text-sm border border-rose-200 text-rose-700 rounded-md px-3 py-1.5 hover:bg-rose-50 disabled:opacity-50"
@@ -209,7 +210,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
                 className="text-sm bg-blue-600 text-white rounded-md px-3 py-1.5 hover:bg-blue-700"
                 data-testid="btn-rediger-rabatt"
               >
-                Rediger kode
+                {"Rediger kode"}
               </button>
             </div>
           </div>

@@ -29,6 +29,7 @@ import {
   type FeatureToggleScope,
 } from "@shared/schema";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 interface ResolvedToggle {
@@ -98,7 +99,7 @@ export default function Funksjoner() {
       productName="Multi-front"
       pageCrumbs={["matrixCORE", "Multi-front", "Funksjoner"]}
       pageTitle="Funksjoner"
-      pageSubtitle="Storefront, admin-hubs og admin-sider — alle bryterne på ett sted, med rullende utrulling, test-modus og ferdige profiler."
+      pageSubtitle={"Storefront, admin-hubs og admin-sider — alle bryterne på ett sted, med rullende utrulling, test-modus og ferdige profiler."}
       nav={matrixcoreNav("funksjoner")}
       accent={accent}
       activeHub="matrixcore"
@@ -220,7 +221,7 @@ function AdminTab() {
   });
 
   const isLoading = catalogQ.isLoading || modulesQ.isLoading || pagesQ.isLoading;
-  if (isLoading) return <LoadingPanel label="Henter funksjoner …" />;
+  if (isLoading) return <LoadingPanel label={"Henter funksjoner …"} />;
   if (catalogQ.isError) return <ErrorBanner detail={describeError(catalogQ.error)} />;
 
   // Task #1074 — Bygg en oppslags-tabell over setup-status slik at hver
@@ -233,7 +234,7 @@ function AdminTab() {
 
   return (
     <div className="space-y-4">
-      <Card title="Admin-hubs" subtitle="Skru hele moduler av/på. Når en hub er av, skjules den fra venstremenyen.">
+      <Card title="Admin-hubs" subtitle={"Skru hele moduler av/på. Når en hub er av, skjules den fra venstremenyen."}>
         <ToggleTable
           rows={modulesQ.data?.rows ?? []}
           isSaving={saveMutation.isPending}
@@ -243,7 +244,7 @@ function AdminTab() {
           }
         />
       </Card>
-      <Card title="Admin-sider" subtitle="Tunge eller ikke-alle-trenger-sider. Default av — skru på for de brukerne som trenger dem.">
+      <Card title="Admin-sider" subtitle={"Tunge eller ikke-alle-trenger-sider. Default av — skru på for de brukerne som trenger dem."}>
         <ToggleTable
           rows={pagesQ.data?.rows ?? []}
           isSaving={saveMutation.isPending}
@@ -272,7 +273,7 @@ function ToggleTable({
   onSave: (key: string, mode: FeatureToggleMode, rolloutPercent: number) => void;
 }) {
   if (rows.length === 0) {
-    return <div className="text-[12px] text-slate-500">Ingen oppføringer i katalog.</div>;
+    return <div className="text-[12px] text-slate-500">{"Ingen oppføringer i katalog."}</div>;
   }
   return (
     <ul className="divide-y divide-slate-100" data-testid="list-toggle-rows">
@@ -382,7 +383,7 @@ function ToggleRow({
             ))}
             <span className="text-amber-700">
               {" "}
-              — fullfør oppsettet før du kan endre denne bryteren.
+              {"— fullfør oppsettet før du kan endre denne bryteren."}
             </span>
           </div>
         )}
@@ -441,7 +442,7 @@ function ToggleRow({
           className="text-[12px] px-2 py-1 rounded bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
           data-testid={`button-save-${row.key}`}
         >
-          Lagre
+          {"Lagre"}
         </button>
       </div>
       {auditOpen && (
@@ -501,7 +502,7 @@ function AuditDrawer({
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-3">
-          {auditQ.isLoading && <LoadingPanel label="Henter historikk …" />}
+          {auditQ.isLoading && <LoadingPanel label={"Henter historikk …"} />}
           {auditQ.isError && <ErrorBanner detail={describeError(auditQ.error)} />}
           {auditQ.isSuccess && events.length === 0 && (
             <div
@@ -616,7 +617,7 @@ function ProfilerTab() {
     },
   });
 
-  if (catalogQ.isLoading) return <LoadingPanel label="Henter profiler …" />;
+  if (catalogQ.isLoading) return <LoadingPanel label={"Henter profiler …"} />;
   if (catalogQ.isError) return <ErrorBanner detail={describeError(catalogQ.error)} />;
 
   const presets = catalogQ.data?.presets ?? [];
@@ -624,8 +625,8 @@ function ProfilerTab() {
   return (
     <div className="space-y-4">
       <Card
-        title="Velg front for storefront-toggles"
-        subtitle="Front-spesifikke toggles (storefront) anvendes på denne fronten. Admin-hubs/sider er globale."
+        title={"Velg front for storefront-toggles"}
+        subtitle={"Front-spesifikke toggles (storefront) anvendes på denne fronten. Admin-hubs/sider er globale."}
       >
         <select
           className="text-[13px] border border-slate-200 rounded px-2 py-1"
@@ -651,7 +652,7 @@ function ProfilerTab() {
             <div className="text-[12px] text-slate-600 mt-1">{p.description}</div>
             <div className="text-[11px] text-slate-500 mt-2">{p.summary}</div>
             <div className="text-[10px] text-slate-400 mt-2">
-              {p.toggles.length} toggles på tvers av {new Set(p.toggles.map((t) => t.scope)).size} scope(r).
+              {t("funksjoner:togglesOgScoper", { toggles: p.toggles.length, scopes: new Set(p.toggles.map((tog) => tog.scope)).size })}
             </div>
             <div className="mt-3 flex justify-end">
               <button
@@ -659,7 +660,7 @@ function ProfilerTab() {
                 onClick={() => {
                   if (
                     window.confirm(
-                      `Anvende profilen «${p.label}»? Dette skriver ${p.toggles.length} toggles atomisk og kan reverseres ved å bruke en annen profil eller endre individuelt.`,
+  t("funksjoner:anvendeProfilenPlabelDetteSkriver", { plabel: p.label, ptoggleslength: p.toggles.length }),
                     )
                   ) {
                     applyMutation.mutate(p.id);

@@ -599,7 +599,7 @@ export default function FakturaAbo() {
                   key={i}
                   className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
                   onClick={() => setValgtFaktura(f, f.nr)}
-                  data-testid={`row-faktura-${i}`}
+                  data-testid={ t("fakturaAbo:rowFakturaI", { i: i })}
                 >
                   <td className="py-2.5 font-mono text-[12px] text-slate-700">{f.nr}</td>
                   <td className="text-slate-600 text-[12px]">{f.periode}</td>

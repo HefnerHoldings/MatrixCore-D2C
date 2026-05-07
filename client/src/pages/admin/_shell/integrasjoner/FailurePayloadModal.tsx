@@ -9,6 +9,7 @@ import { ErrorBanner, LoadingPanel } from "../_states";
 import { api, type InboxItem, type WebhookMapping } from "./types";
 import { JsonTreeNode } from "./JsonTreeNode";
 
+import { useTranslation } from "react-i18next";
 export function FailurePayloadModal({
   connectorId,
   mapping,
@@ -75,7 +76,7 @@ export function FailurePayloadModal({
       qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings/health`] });
       onClose();
     },
-    onError: (err) => setActionError(`Kunne ikke lagre: ${(err as Error).message}`),
+    onError: (err) => setActionError( t("failurePayloadModal:kunneIkkeLagreErraserrormessage", { errasErrormessage: (err as Error).message })),
   });
 
   async function copyPath() {
@@ -105,7 +106,7 @@ export function FailurePayloadModal({
     if (pickedPath === "$" || pickedPath.length === 0) return "— velg felt i treet —";
     if (liveQ.isLoading) return "evaluerer…";
     if (!liveQ.data) return "";
-    if (!liveQ.data.ok) return `feil: ${liveQ.data.error ?? "ukjent"}`;
+    if (!liveQ.data.ok) return  t("failurePayloadModal:feilLiveqdataerrorUkje", { liveQdataerror__ukje: liveQ.data.error ?? "ukjent" });
     const v = liveQ.data.value;
     if (v === undefined) return "undefined";
     if (v === null) return "null";
@@ -164,13 +165,13 @@ export function FailurePayloadModal({
         </div>
 
         <div style={{ padding: 16, overflow: "auto", display: "grid", gap: 12 }}>
-          {inboxQ.isLoading ? <LoadingPanel label="Henter full payload…" /> : null}
+          {inboxQ.isLoading ? <LoadingPanel label={"Henter full payload…"} /> : null}
           {inboxQ.isError ? <ErrorBanner detail="Kunne ikke laste inbox-rad." /> : null}
 
           {payload !== null ? (
             <>
               <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 8, alignItems: "start" }}>
-                <div style={{ fontSize: 12, opacity: 0.7 }}>Nåværende sourcePath</div>
+                <div style={{ fontSize: 12, opacity: 0.7 }}>{"Nåværende sourcePath"}</div>
                 <code data-testid="text-current-source-path" style={{ fontSize: 12 }}>{mapping.sourcePath}</code>
 
                 <div style={{ fontSize: 12, opacity: 0.7 }}>Valgt ny sourcePath</div>
@@ -206,7 +207,7 @@ export function FailurePayloadModal({
 
               <div>
                 <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 4 }}>
-                  Full payload — klikk i treet for å bygge sti
+                  {"Full payload — klikk i treet for å bygge sti"}
                 </div>
                 <div
                   data-testid="failure-json-tree"

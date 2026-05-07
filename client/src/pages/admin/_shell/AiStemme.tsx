@@ -24,6 +24,7 @@ import {
   type KapteinVoiceOverride,
 } from "@shared/schema/fronts";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 interface VoiceConfigResponse {
@@ -126,9 +127,9 @@ function VoiceConfigEditor() {
               </h2>
             </div>
             <p className="text-xs text-stone-500 mt-1.5 max-w-2xl">
-              Disse feltene legges til på toppen av den hardkodede system-prompten
-              som sendes til OpenAI ved hver Kaptein-chat-melding. La feltene være
-              tomme for å bruke standard-oppførselen. Endringer er aktive umiddelbart.
+              {"Disse feltene legges til på toppen av den hardkodede system-prompten"}
+              {"som sendes til OpenAI ved hver Kaptein-chat-melding. La feltene være"}
+              {"tomme for å bruke standard-oppførselen. Endringer er aktive umiddelbart."}
             </p>
           </div>
           {meta?.updatedAt && (
@@ -183,7 +184,7 @@ function VoiceConfigEditor() {
             ) : (
               <Save size={14} className="mr-2" />
             )}
-            Lagre AI-stemme
+            {"Lagre AI-stemme"}
           </Button>
           <Button
             variant="outline"
@@ -201,7 +202,7 @@ function VoiceConfigEditor() {
             className="text-stone-500 ml-auto"
             data-testid="button-clear-voice"
           >
-            Tøm alle felter
+            {"Tøm alle felter"}
           </Button>
         </div>
       </div>
@@ -220,7 +221,7 @@ function VoiceConfigEditor() {
       {data?.composedPrompt && (
         <details className="bg-stone-50 border border-stone-200" open data-testid="details-composed-prompt">
           <summary className="px-4 py-3 cursor-pointer text-xs font-medium text-stone-700 uppercase tracking-wide select-none">
-            Forhåndsvisning: Sammensatt prompt som sendes til OpenAI
+            {"Forhåndsvisning: Sammensatt prompt som sendes til OpenAI"}
           </summary>
           <pre className="px-4 pb-4 text-[11px] text-stone-700 whitespace-pre-wrap font-mono leading-relaxed">
             {data.composedPrompt}
@@ -261,7 +262,7 @@ function Field({
         rows={rows}
         maxLength={2000}
         className="font-mono text-xs"
-        placeholder="Tom (bruk standard-oppførsel)"
+        placeholder={"Tom (bruk standard-oppførsel)"}
         data-testid={testId}
       />
       <div className="text-[10px] text-stone-400 mt-1 text-right">
@@ -352,7 +353,7 @@ function VoiceHistoryPanel() {
           </h2>
           <p className="text-xs text-stone-500 mt-1.5 max-w-2xl">
             De siste {entries.length === 0 ? "10" : entries.length} lagrede versjonene av
-            AI-stemme-konfigen. Klikk &laquo;Rull tilbake&raquo; for å gjenopprette en
+            {"AI-stemme-konfigen. Klikk &laquo;Rull tilbake&raquo; for å gjenopprette en"}
             tidligere fungerende versjon — gjeldende verdi blir lagret som et nytt
             historikk-punkt slik at handlingen er reversibel.
           </p>
@@ -364,7 +365,7 @@ function VoiceHistoryPanel() {
           className="text-xs text-stone-500 italic py-6 text-center border border-dashed border-stone-200"
           data-testid="empty-voice-history"
         >
-          Ingen tidligere versjoner registrert ennå. Endre og lagre AI-stemmen for å
+          {"Ingen tidligere versjoner registrert ennå. Endre og lagre AI-stemmen for å"}
           bygge opp en historikk.
         </div>
       ) : (
@@ -423,7 +424,7 @@ function HistoryRow({
           ) : (
             <Undo2 size={12} className="mr-1.5" />
           )}
-          Rull tilbake
+          {"Rull tilbake"}
         </Button>
       </div>
       <dl className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">

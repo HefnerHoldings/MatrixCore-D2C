@@ -13,6 +13,7 @@ import {
 } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 // Task #392 — Dedikert GA4-oppkoblingsflate. Status, OAuth-start,
 // property-velger, manuell sync, frakobling og sync-historikk samlet
 // på én side under Koblinger-hub.
@@ -155,7 +156,7 @@ export default function Ga4Konfig() {
         </>
       }
     >
-      {isLoading && <LoadingPanel label="Henter GA4-status …" />}
+      {isLoading && <LoadingPanel label={"Henter GA4-status …"} />}
       {error && (
         <ErrorBanner
           title="Kunne ikke hente GA4-status"
@@ -185,7 +186,7 @@ export default function Ga4Konfig() {
               role="status"
               data-testid="ga4-auth-notice"
             >
-              <div className="font-semibold">✓ Tilkobling fullført</div>
+              <div className="font-semibold">{"✓ Tilkobling fullført"}</div>
               <div className="text-[12px] mt-1">{authNotice}</div>
             </div>
           )}
@@ -345,7 +346,7 @@ function ConnectionCard({
                 </button>
               ) : (
                 <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-rose-800 text-[12px] space-y-2" data-testid="ga4-disconnect-confirm">
-                  <div className="font-semibold">Bekreft frakobling</div>
+                  <div className="font-semibold">{"Bekreft frakobling"}</div>
                   <div className="text-[11px]">Property og sync-konfig fjernes. Tokens for Google Search Console beholdes (samme OAuth-flyt).</div>
                   <div className="flex gap-2">
                     <button
@@ -363,7 +364,7 @@ function ConnectionCard({
                       className="flex-1 px-3 py-1.5 text-[11px] border border-rose-300 rounded font-mono tracking-wider"
                       data-testid="btn-ga4-disconnect-cancel"
                     >
-                      AVBRYT
+                      {"AVBRYT"}
                     </button>
                   </div>
                 </div>
@@ -406,10 +407,10 @@ function PropertyCard({
   const valueIsKnown = useMemo(() => properties.some((p) => p.propertyId === value), [properties, value]);
 
   return (
-    <Card title="GA4 property" subtitle="Velg hvilken property som skal levere data">
+    <Card title="GA4 property" subtitle={"Velg hvilken property som skal levere data"}>
       {!status.hasAnalyticsScope && (
         <div className="text-[12px] text-slate-500" data-testid="ga4-property-no-scope">
-          Koble til Google først for å hente properties.
+          {"Koble til Google først for å hente properties."}
         </div>
       )}
 
@@ -426,7 +427,7 @@ function PropertyCard({
                 className="mt-1 text-[11px] underline"
                 data-testid="btn-ga4-property-retry"
               >
-                Prøv igjen
+                {"Prøv igjen"}
               </button>
             </div>
           )}
@@ -446,7 +447,7 @@ function PropertyCard({
                 className="w-full text-[12px] border border-slate-300 rounded-md px-2 py-1.5 bg-white"
                 data-testid="select-ga4-property"
               >
-                <option value="">— Velg property —</option>
+                <option value="">{"— Velg property —"}</option>
                 {properties.map((p) => (
                   <option key={p.propertyId} value={p.propertyId}>
                     {p.displayName} ({p.propertyId})
@@ -504,11 +505,11 @@ function SyncCard({
 }) {
   const ready = status.connected && !!status.propertyId;
   return (
-    <Card title="Manuell sync" subtitle="Hent data for siste døgn nå">
+    <Card title="Manuell sync" subtitle={"Hent data for siste døgn nå"}>
       <div className="space-y-3 text-[12px]">
         <div className="text-slate-600">
-          Daglig sync kjører automatisk i scheduler. Bruk knappen for å hente
-          <strong className="ml-1">i går</strong> manuelt — for eksempel etter
+          {"Daglig sync kjører automatisk i scheduler. Bruk knappen for å hente"}
+          <strong className="ml-1">{"i går"}</strong> manuelt — for eksempel etter
           property-bytte.
         </div>
         <button
@@ -571,7 +572,7 @@ function SyncHistoryCard({
     >
       {!connected && (
         <div className="text-[12px] text-slate-500" data-testid="ga4-history-empty">
-          Ingen sync-historikk — koble til GA4 og velg en property først.
+          {"Ingen sync-historikk — koble til GA4 og velg en property først."}
         </div>
       )}
 
@@ -586,7 +587,7 @@ function SyncHistoryCard({
           <div className="font-semibold">Klarte ikke hente sync-historikk</div>
           <div className="font-mono">{error}</div>
           <button type="button" onClick={onRetry} className="mt-1 underline" data-testid="btn-ga4-history-retry">
-            Prøv igjen
+            {"Prøv igjen"}
           </button>
         </div>
       )}

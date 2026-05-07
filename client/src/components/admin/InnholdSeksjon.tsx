@@ -7,6 +7,7 @@ import { ReviewsTab } from "@/components/ReviewsTab";
 import { TopicClustersTab } from "@/components/admin/TopicClustersTab";
 import { BildeloggTab } from "@/components/admin/BildeloggTab";
 
+import { useTranslation } from "react-i18next";
 type InnholdSection =
   | "bibliotek"
   | "kalender"

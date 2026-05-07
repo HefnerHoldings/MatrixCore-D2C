@@ -43,8 +43,8 @@ async function sendReminderEmail(args: {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return false;
   try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
+    const { makeResend } = await import("../lib/outbound-guard");
+    const resend = makeResend(apiKey);
     const from = process.env.RESEND_FROM || "no-reply@matrixcore.no";
     const offerLabel =
       args.offerType === "image" ? "et bilde" : args.offerType === "video" ? "en video" : "intervju";

@@ -1,5 +1,6 @@
 import { useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/admin-utils";
 import { Check, Palette } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
@@ -25,6 +26,7 @@ const HOOK_CATEGORY_EMOJI: Record<string, string> = {
 };
 
 export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerkstedTabProps) {
+  const { t } = useTranslation();
   const [step, setStep] = useState<Step>(1);
 
   const [brief, setBrief] = useState<BriefData>(() => {
@@ -116,11 +118,11 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
       setAngles(mapped);
       setSelectedAngleIds(new Set());
     } catch (e) {
-      setAnglesError(e instanceof Error ? e.message : "Kunne ikke generere vinkler");
+      setAnglesError(e instanceof Error ? e.message : t("kreativtVerksted.errors.couldNotGenerateAngles", "Kunne ikke generere vinkler"));
     } finally {
       setAnglesLoading(false);
     }
-  }, [brief]);
+  }, [brief, t]);
 
   const generateContent = useCallback(async () => {
     setContentLoading(true);
@@ -427,7 +429,7 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
   return (
     <div data-testid="panel-kreativt-verksted">
       <FullScreenHeader
-        title="Kreativt Verksted"
+        title={t("kreativtVerksted.title", "Kreativt Verksted")}
         icon={<Palette size={16} />}
         onBack={onBack}
       />

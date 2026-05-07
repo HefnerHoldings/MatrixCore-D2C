@@ -6,6 +6,7 @@ import { useMarketingFlows, useMarketingPushStatus, adminModulesApi } from "@/ho
 import { useToast } from "@/hooks/use-toast";
 import { subscribePush, unsubscribePush, getActiveSubscription } from "@/lib/pushClient";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" | "ok" }) {
@@ -106,17 +107,17 @@ export default function PushFlows() {
           </StateNote>
         ) : (
           <StateNote tone="ok" testId="status-banner">
-            VAPID OK · {subscribers} aktive abonnenter · klar til å sende.
+            {t("pushFlows:vapidOkAktiveAbonnenter", { count: subscribers })}
           </StateNote>
         )}
 
         <div className="grid grid-cols-3 gap-3">
-          <KpiCard label="Aktive abonnenter" value={String(subscribers)} hint="Aktive nettlesere" tone="positive" />
+          <KpiCard label={"Aktive abonnenter"} value={String(subscribers)} hint="Aktive nettlesere" tone="positive" />
           <KpiCard label="Flows" value={String(flows.length)} hint="Med push-blokk" />
           <KpiCard label="Status" value={cfg?.configured ? "Klar" : "Mangler nøkkel"} tone={cfg?.configured ? "positive" : "warning"} />
         </div>
 
-        <Card title="Abonner denne nettleseren" subtitle="Bruk knappene for å teste fra din egen enhet">
+        <Card title="Abonner denne nettleseren" subtitle={"Bruk knappene for å teste fra din egen enhet"}>
           <div className="flex items-center gap-2">
             <button
               disabled={subBusy || !cfg?.configured}
@@ -196,7 +197,7 @@ export default function PushFlows() {
                       className="text-[12px] text-pink-600 hover:underline"
                       data-testid={`link-edit-flow-${f.id}`}
                     >
-                      Rediger
+                      {"Rediger"}
                     </a>
                   </div>
                 </li>

@@ -27,6 +27,7 @@ import {
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
+import { useTranslation } from "react-i18next";
 interface WooSyncLog {
   id: string;
   syncType: string | null;
@@ -209,8 +210,8 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
           <div className="flex items-center gap-2">
             <AlertTriangle size={14} className="text-stone-500" />
             <span className="text-xs text-stone-600">
-              <span className="font-semibold">{conversionStats.expired}</span> konverteringer utløpt uten WooCommerce-bekreftelse.
-              Re-prosessering henter ordrestatus direkte fra WooCommerce API.
+              <span className="font-semibold">{conversionStats.expired}</span> {"konverteringer utløpt uten WooCommerce-bekreftelse."}
+              {"Re-prosessering henter ordrestatus direkte fra WooCommerce API."}
             </span>
           </div>
           <button
@@ -236,12 +237,12 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Alle statuser</SelectItem>
-              <SelectItem value="pending">Ventende ({conversionStats.pending})</SelectItem>
-              <SelectItem value="fired">Sendt ({conversionStats.fired})</SelectItem>
-              <SelectItem value="expired">Utløpt ({conversionStats.expired})</SelectItem>
-              <SelectItem value="cancelled">Kansellert ({conversionStats.cancelled})</SelectItem>
-              <SelectItem value="fraud_blocked">Fraud-blokkert ({conversionStats.fraudBlocked})</SelectItem>
+              <SelectItem value="all">{"Alle statuser"}</SelectItem>
+              <SelectItem value="pending">{"Ventende"} ({conversionStats.pending})</SelectItem>
+              <SelectItem value="fired">{"Sendt"} ({conversionStats.fired})</SelectItem>
+              <SelectItem value="expired">{"Utløpt"} ({conversionStats.expired})</SelectItem>
+              <SelectItem value="cancelled">{"Kansellert"} ({conversionStats.cancelled})</SelectItem>
+              <SelectItem value="fraud_blocked">{"Fraud-blokkert"} ({conversionStats.fraudBlocked})</SelectItem>
             </SelectContent>
           </Select>
         </div>

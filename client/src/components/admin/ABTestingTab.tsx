@@ -21,6 +21,7 @@ import { Slider } from "@/components/ui/slider";
 import { apiRequest } from "@/lib/queryClient";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
+import { useTranslation } from "react-i18next";
 interface AbTest {
   id: string;
   name: string;
@@ -222,8 +223,8 @@ export function ABTestingTab({ onBack }: ABTestingTabProps = {}) {
           data-testid="text-no-tests"
         >
           <FlaskConical className="w-12 h-12 mx-auto text-stone-300 mb-4" />
-          <p className="text-stone-500 text-lg">Ingen A/B-tester ennå</p>
-          <p className="text-stone-500 mt-1">Opprett din første test for å komme i gang</p>
+          <p className="text-stone-500 text-lg">{"Ingen A/B-tester ennå"}</p>
+          <p className="text-stone-500 mt-1">{"Opprett din første test for å komme i gang"}</p>
         </motion.div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -245,7 +246,7 @@ export function ABTestingTab({ onBack }: ABTestingTabProps = {}) {
       <Dialog open={showNewDialog} onOpenChange={setShowNewDialog}>
         <DialogContent className="max-w-lg" data-testid="dialog-new-test">
           <DialogHeader>
-            <DialogTitle>Opprett ny A/B-test</DialogTitle>
+            <DialogTitle>{t("aBTestingTab:opprettNyAbTest")}</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -343,7 +344,7 @@ export function ABTestingTab({ onBack }: ABTestingTabProps = {}) {
                 onClick={() => setShowNewDialog(false)}
                 data-testid="button-cancel-test"
               >
-                Avbryt
+                {"Avbryt"}
               </Button>
               <Button
                 type="submit"
@@ -529,7 +530,7 @@ function TestDetailView({
         data-testid="button-back"
       >
         <ArrowLeft className="w-4 h-4" />
-        Tilbake til oversikt
+        {"Tilbake til oversikt"}
       </button>
 
       <div className="bg-white border border-stone-200 p-6">
@@ -586,7 +587,7 @@ function TestDetailView({
                 ) : (
                   <tr>
                     <td colSpan={4} className="py-4 text-center text-stone-500">
-                      Ingen data ennå
+                      {"Ingen data ennå"}
                     </td>
                   </tr>
                 )}
@@ -707,7 +708,7 @@ function TestDetailView({
             data-testid="button-detail-delete"
           >
             <Trash2 className="w-3 h-3 mr-1" />
-            Slett
+            {"Slett"}
           </Button>
         </div>
 

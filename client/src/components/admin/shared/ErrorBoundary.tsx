@@ -2,6 +2,7 @@ import { Component, type ReactNode, type ErrorInfo } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import i18n from "@/i18n";
 
+import { useTranslation } from "react-i18next";
 interface ErrorBoundaryProps {
   children: ReactNode;
   fallbackTitle?: string;

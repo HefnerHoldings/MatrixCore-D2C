@@ -63,6 +63,7 @@ import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_st
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 interface FrontLite {
@@ -605,9 +606,9 @@ export default function FunksjonerPerFront() {
   const handleBulkActivateLagging = () => {
     if (!selectedFrontId || laggingRows.length === 0) return;
     const ok = window.confirm(
-      `Aktivere ${laggingRows.length} ${laggingRows.length === 1 ? "feature" : "features"} på denne fronten? ` +
-        `Dette setter per-front-flagget til «På» for hver av dem og kan reverseres ved å sette ` +
-        `bryteren tilbake til «Default» eller «Av».`,
+      t("funksjonerPerFront:aktivereCountFeaturesAaDenneFronten", { count: laggingRows.length }) + " " +
+  "Dette setter per-front-flagget til «På» for hver av dem og kan reverseres ved å sette" +
+  "bryteren tilbake til «Default» eller «Av».",
     );
     if (!ok) return;
     bulkLaggingMutation.mutate({ frontId: selectedFrontId, laggingRows });
@@ -660,7 +661,7 @@ export default function FunksjonerPerFront() {
       productName="Multi-front"
       pageCrumbs={["matrixCORE", "Multi-front", "Funksjoner per front"]}
       pageTitle="Funksjoner per front"
-      pageSubtitle="Skru storefront-funksjoner av/på for hver front. AV gjør at /api/storefront/v1/* returnerer 404 i stedet for å eksponere funksjonen."
+      pageSubtitle={"Skru storefront-funksjoner av/på for hver front. AV gjør at /api/storefront/v1/* returnerer 404 i stedet for å eksponere funksjonen."}
       nav={matrixcoreNav("funksjoner-per-front")}
       accent={accent}
       activeHub="matrixcore"
@@ -671,7 +672,7 @@ export default function FunksjonerPerFront() {
           className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded-md hover:bg-slate-700 disabled:opacity-40"
           data-testid="button-save-features"
         >
-          {saveMutation.isPending ? "Lagrer …" : `Lagre endringer (${dirtyKeys.length})`}
+          {saveMutation.isPending ? "Lagrer …" : t("funksjonerPerFront:lagreEndringerDirtykeyslength", { dirtyKeyslength: dirtyKeys.length })}
         </button>
       }
     >
@@ -679,18 +680,18 @@ export default function FunksjonerPerFront() {
       {/* Task #702 — Veiviser-intro. Forklarer hva siden faktisk gjør så
           admin slipper å lese kommentarer i koden eller lete i wiki-en. */}
       <div className="mb-4">
-        <Card title="Aktiver-veiviser" subtitle="Slå på storefront-funksjoner for én front om gangen — uten API-kall.">
+        <Card title="Aktiver-veiviser" subtitle={"Slå på storefront-funksjoner for én front om gangen — uten API-kall."}>
           <div className="text-[13px] text-slate-700 leading-relaxed" data-testid="text-wizard-intro">
             Hver av de 12 funksjonene under er allerede kodet i fronten — de
-            ligger bare og venter på at noen skal skru dem på. Velg en front
-            øverst, les hva funksjonen gjør og hva den krever, og bruk
-            «På»-bryteren for å aktivere den. Du får testlenke til selve
-            butikken så du kan verifisere at den faktisk vises der den skal.
+            {"ligger bare og venter på at noen skal skru dem på. Velg en front"}
+            {"øverst, les hva funksjonen gjør og hva den krever, og bruk"}
+            {"«På»-bryteren for å aktivere den. Du får testlenke til selve"}
+            {"butikken så du kan verifisere at den faktisk vises der den skal."}
           </div>
           <ul className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2 text-[12px] text-slate-600">
-            <li className="flex gap-2"><span className="text-cyan-600">①</span><span>Velg fronten du vil endre.</span></li>
-            <li className="flex gap-2"><span className="text-cyan-600">②</span><span>Sjekk «Krever for å skru på»-teksten og åpne innstillingsflaten hvis noe mangler.</span></li>
-            <li className="flex gap-2"><span className="text-cyan-600">③</span><span>Sett bryteren på «På» og lagre. Bruk testlenken for å se effekten på fronten.</span></li>
+            <li className="flex gap-2"><span className="text-cyan-600">①</span><span>{"Velg fronten du vil endre."}</span></li>
+            <li className="flex gap-2"><span className="text-cyan-600">②</span><span>{"Sjekk «Krever for å skru på»-teksten og åpne innstillingsflaten hvis noe mangler."}</span></li>
+            <li className="flex gap-2"><span className="text-cyan-600">③</span><span>{"Sett bryteren på «På» og lagre. Bruk testlenken for å se effekten på fronten."}</span></li>
           </ul>
           {/* Task #708 — Utvidbart panel med de siste 5 toggle-endringene
               for valgt front, slik at admin kan svare på «hvem skrudde av
@@ -706,14 +707,14 @@ export default function FunksjonerPerFront() {
               <span aria-hidden>{historyOpen ? "▾" : "▸"}</span>
               Siste endringer{selectedFrontId ? ` (${events.length})` : ""}
               <span className="text-[11px] font-normal text-slate-500">
-                — hvem skrudde funksjoner av/på, og når
+                {"— hvem skrudde funksjoner av/på, og når"}
               </span>
             </button>
             {historyOpen && (
               <div className="mt-2" data-testid="panel-history">
                 {!selectedFrontId && (
                   <div className="text-[12px] text-slate-500" data-testid="text-history-no-selection">
-                    Velg en front for å se historikken.
+                    {"Velg en front for å se historikken."}
                   </div>
                 )}
                 {selectedFrontId && eventsQ.isLoading && (
@@ -726,8 +727,8 @@ export default function FunksjonerPerFront() {
                 )}
                 {selectedFrontId && !eventsQ.isLoading && events.length === 0 && (
                   <div className="text-[12px] text-slate-500" data-testid="text-history-empty">
-                    Ingen toggle-endringer er logget for denne fronten ennå.
-                    Endringer du gjør og lagrer her vises i listen.
+                    {"Ingen toggle-endringer er logget for denne fronten ennå."}
+                    {"Endringer du gjør og lagrer her vises i listen."}
                   </div>
                 )}
                 {selectedFrontId && (
@@ -800,8 +801,8 @@ export default function FunksjonerPerFront() {
         </Card>
       </div>
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Velg front" className="col-span-6">
-          {frontsQ.isLoading && <LoadingPanel label="Henter fronter …" />}
+        <Card title={"Velg front"} className="col-span-6">
+          {frontsQ.isLoading && <LoadingPanel label={"Henter fronter …"} />}
           {frontsQ.isError && <ErrorBanner message={describeError(frontsQ.error)} />}
           {fronts.length === 0 && !frontsQ.isLoading && (
             <AdminEmptyState />
@@ -859,7 +860,7 @@ export default function FunksjonerPerFront() {
                           setLaggingFilterActive(true);
                         }
                       }}
-                      title={`Klikk for å filtrere tabellen til de ${laggingN} ${laggingN === 1 ? "featuren" : "featurene"} denne fronten mangler`}
+                      title={t("funksjonerPerFront:klikkForAaFiltrereTabellen", { laggingN: laggingN })}
                       className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 text-amber-800 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-100 hover:border-amber-300 cursor-pointer"
                       data-testid={`tag-lagging-${f.slug}`}
                     >
@@ -873,7 +874,7 @@ export default function FunksjonerPerFront() {
                   {!coverageLoading && laggingN === 0 && fronts.length > 1 && (
                     <span
                       className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 px-2 py-0.5 text-[11px] font-medium"
-                      title="Denne fronten har alle features som andre fronter har på"
+                      title={"Denne fronten har alle features som andre fronter har på"}
                       data-testid={`tag-lagging-none-${f.slug}`}
                     >
                       ingen etterslep
@@ -897,12 +898,12 @@ export default function FunksjonerPerFront() {
       <div className="mt-5">
         <Card
           title="Funksjoner"
-          subtitle="«Default» betyr arve katalog-defaulten. «På» og «Av» er per-front overrides."
+          subtitle={"«Default» betyr arve katalog-defaulten. «På» og «Av» er per-front overrides."}
         >
-          {featuresQ.isLoading && <LoadingPanel label="Henter funksjoner …" />}
+          {featuresQ.isLoading && <LoadingPanel label={"Henter funksjoner …"} />}
           {featuresQ.isError && <ErrorBanner message={describeError(featuresQ.error)} />}
           {!selectedFrontId && (
-            <div className="text-sm text-slate-500" data-testid="text-no-selection">Velg en front for å se funksjonene.</div>
+            <div className="text-sm text-slate-500" data-testid="text-no-selection">{"Velg en front for å se funksjonene."}</div>
           )}
           {/* Task #723 — severity-filter-chips. Lar drift jobbe ned listen
               i prioritert rekkefølge: «kritiske» (cookie_banner,
@@ -966,7 +967,7 @@ export default function FunksjonerPerFront() {
                   className="text-[11px] text-slate-500 underline hover:text-slate-700 ml-1"
                   data-testid="button-clear-severity-filter"
                 >
-                  Tøm filter
+                  {"Tøm filter"}
                 </button>
               )}
             </div>
@@ -986,7 +987,7 @@ export default function FunksjonerPerFront() {
                   <span className="font-semibold tabular-nums" data-testid="text-lagging-filter-count">
                     {laggingRows.length}
                   </span>{" "}
-                  av {rows.length} funksjoner — der denne fronten er av men minst én annen front har på.
+                  {t("funksjonerPerFront:avRowsLengthFunksjoner", { count: rows.length })}
                 </span>
                 <div className="flex items-center gap-3">
                   {/* Task #725 — bulk-aktiver alle features denne fronten
@@ -1003,7 +1004,7 @@ export default function FunksjonerPerFront() {
                     >
                       {bulkLaggingMutation.isPending
                         ? "Aktiverer …"
-                        : `Aktiver alle ${laggingRows.length} halter-features på denne fronten`}
+                        : t("funksjonerPerFront:aktiverAlleLaggingrowslengthHalterFeatures", { laggingRowslength: laggingRows.length })}
                     </button>
                   )}
                   <button
@@ -1032,7 +1033,7 @@ export default function FunksjonerPerFront() {
                   data-testid="text-bulk-lagging-result"
                 >
                   <div className="font-semibold">
-                    Aktiverte {bulkLaggingMutation.data.okCount} {bulkLaggingMutation.data.okCount === 1 ? "feature" : "features"} på denne fronten.
+                    {t("funksjonerPerFront:aktiverteOkCountFeaturesAaDenneFronten", { okCount: bulkLaggingMutation.data.okCount })}
                   </div>
                   {bulkLaggingMutation.data.errors.length > 0 && (
                     <div className="mt-1">
@@ -1061,7 +1062,7 @@ export default function FunksjonerPerFront() {
               className="text-[13px] text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-md px-3 py-2"
               data-testid="text-lagging-filter-empty"
             >
-              Denne fronten halter ikke etter på noen features — alle features andre fronter har på er allerede aktivert her.
+              {"Denne fronten halter ikke etter på noen features — alle features andre fronter har på er allerede aktivert her."}
             </div>
           )}
           {/* Task #723 — eget tomstate når severity-filteret skjuler alt
@@ -1163,7 +1164,7 @@ export default function FunksjonerPerFront() {
                           title={
                             allOn
                               ? "Aktivert på alle fronter"
-                              : `Klikk for å se ${missingN} front${missingN === 1 ? "" : "er"} som mangler`
+                              : t("funksjonerPerFront:klikkForAaSeMissingn", { missingN1er: missingN === 1 ? "" : "er" })
                           }
                           className={[
                             "mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition",
@@ -1180,13 +1181,13 @@ export default function FunksjonerPerFront() {
                           >
                             {coverageLoading && enabledN === 0 && missingN === 0
                               ? "…"
-                              : `på ${enabledN} / ${totalN}`}
+                              : t("funksjonerPerFront:paaEnablednTotaln", { totalN: totalN })}
                           </span>
                           <span className="text-[10px] opacity-70">fronter</span>
                           {unknownN > 0 && (
                             <span
                               className="text-[10px] text-amber-700"
-                              title={`${unknownN} fronter laster fortsatt eller fikk feil ved henting`}
+                              title={t("funksjonerPerFront:unknownNFronterLasterFortsattEller", { unknownN: unknownN })}
                               data-testid={`text-rollout-unknown-${r.key}`}
                             >
                               · ukjent: {unknownN}
@@ -1202,7 +1203,7 @@ export default function FunksjonerPerFront() {
                             data-testid={`guide-${r.key}`}
                           >
                             <div className="flex gap-1">
-                              <span className="font-semibold text-slate-700 shrink-0">Krever for å skru på:</span>
+                              <span className="font-semibold text-slate-700 shrink-0">{"Krever for å skru på:"}</span>
                               <span data-testid={`guide-requires-${r.key}`}>{guide.requires}</span>
                             </div>
                             {guide.adminPath && guide.adminLabel && (
@@ -1250,8 +1251,8 @@ export default function FunksjonerPerFront() {
                                 className="mt-1 text-slate-500"
                                 data-testid={`text-no-front-url-${r.key}`}
                               >
-                                Fronten har ikke koblet et eget domene ennå —
-                                test på {guide.frontPath} når domenet er satt
+                                {"Fronten har ikke koblet et eget domene ennå —"}
+                                {t("funksjonerPerFront:testPaaFrontPath", { frontPath: guide.frontPath })}
                                 opp.
                               </div>
                             )}
@@ -1263,7 +1264,7 @@ export default function FunksjonerPerFront() {
                               htmlFor={`input-disabled-message-${r.key}`}
                               className="block text-[11px] text-slate-500 uppercase tracking-wider mb-1"
                             >
-                              Melding når funksjonen er av (valgfri)
+                              {"Melding når funksjonen er av (valgfri)"}
                             </label>
                             <input
                               id={`input-disabled-message-${r.key}`}
@@ -1273,7 +1274,7 @@ export default function FunksjonerPerFront() {
                               onChange={(e) =>
                                 setMessageDraft((m) => ({ ...m, [r.key]: e.target.value }))
                               }
-                              placeholder="F.eks. «Vi samler ikke anmeldelser ennå — kom snart!»"
+                              placeholder={"F.eks. «Vi samler ikke anmeldelser ennå — kom snart!»"}
                               className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-cyan-500"
                               data-testid={`input-disabled-message-${r.key}`}
                             />
@@ -1295,7 +1296,7 @@ export default function FunksjonerPerFront() {
                                 onChange={(e) =>
                                   setDescriptionDraft((m) => ({ ...m, [r.key]: e.target.value }))
                                 }
-                                placeholder="F.eks. «Vi vurderer å skru dette på senere i år.»"
+                                placeholder={"F.eks. «Vi vurderer å skru dette på senere i år.»"}
                                 className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-cyan-500"
                                 data-testid={`input-disabled-description-${r.key}`}
                               />
@@ -1446,9 +1447,9 @@ function RolloutDrawer({
   const handleActivateAll = () => {
     if (missing.length === 0) return;
     const ok = window.confirm(
-      `Aktivere «${featureLabel}» på ${missing.length} ${missing.length === 1 ? "front" : "fronter"}? ` +
-        `Dette overstyrer per-front-flagget umiddelbart og kan reverseres ved å sette ` +
-        `bryteren tilbake til «Default» eller «Av».`,
+  t("funksjonerPerFront:aktivereFeaturelabelPaaMissingLength", { missinglength1frontf: missing.length === 1 ? "front" : "fronter" }) +
+  "Dette overstyrer per-front-flagget umiddelbart og kan reverseres ved å sette" +
+  "bryteren tilbake til «Default» eller «Av».",
     );
     if (!ok) return;
     onActivateAll(missing);
@@ -1556,7 +1557,7 @@ function RolloutDrawer({
               >
                 {isPending
                   ? "Aktiverer …"
-                  : `Aktiver på alle gjenstående (${missing.length})`}
+                  : t("funksjonerPerFront:aktiverPaaAlleGjenstaaendeMissinglength", { missinglength: missing.length })}
               </button>
             </div>
             {missing.length === 0 ? (
@@ -1564,7 +1565,7 @@ function RolloutDrawer({
                 className="text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-md px-3 py-2"
                 data-testid="text-rollout-all-on"
               >
-                Featuren er aktivert på alle {totalKnown} fronter. Ingenting å rulle ut.
+                {t("funksjonerPerFront:featurenErAktivertPaaAlleTotalKnownFronter", { totalKnown })}
               </div>
             ) : (
               <ul
@@ -1656,7 +1657,7 @@ function RolloutDrawer({
               data-testid="text-rollout-result"
             >
               <div className="font-semibold">
-                Aktiverte featuren på {result.okCount} {result.okCount === 1 ? "front" : "fronter"}.
+                {t("funksjonerPerFront:aktiverteFeaturenPaaResultOkCount", { okCount: result.okCount })}
               </div>
               {result.errors.length > 0 && (
                 <ul className="mt-1 list-disc list-inside space-y-0.5">
@@ -1694,7 +1695,7 @@ function DisabledMessagePreview({ featureKey, featureLabel, message, description
   const trimmed = message.trim();
   const isUsingDefault = trimmed.length === 0;
   const title = isUsingDefault
-    ? `${featureLabel} er ikke tilgjengelig på denne butikken.`
+    ? t("funksjonerPerFront:featureLabelErIkkeTilgjengeligPaa", { featureLabel: featureLabel })
     : trimmed;
   // Task #574 — under-tekst-fallback må holdes synkronisert med
   // FeatureOffBanner sin default i artifacts/storefront-template.
@@ -1706,7 +1707,7 @@ function DisabledMessagePreview({ featureKey, featureLabel, message, description
   return (
     <div className="mt-2" data-testid={`preview-disabled-message-${featureKey}`}>
       <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-slate-400 mb-1">
-        <span>Forhåndsvisning på fronten</span>
+        <span>{"Forhåndsvisning på fronten"}</span>
         {isUsingDefault && isUsingDefaultDesc && (
           <span
             className="text-[10px] normal-case tracking-normal text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded"

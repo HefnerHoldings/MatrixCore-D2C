@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 type Toast = {
   tone: "success" | "info" | "warn" | "error";
   icon: string;

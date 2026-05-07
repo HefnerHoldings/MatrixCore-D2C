@@ -377,7 +377,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                   value={metaDescription}
                   onChange={(e) => setMetaDescription(e.target.value)}
                   className="text-xs min-h-[50px] mt-1"
-                  placeholder="Beskrivelse for søkemotorer..."
+                  placeholder={"Beskrivelse for søkemotorer..."}
                   data-testid="input-meta-description"
                 />
                 <p className="text-[10px] text-stone-500 mt-0.5">{metaDescription.length}/160</p>
@@ -386,7 +386,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                 <Label className="text-xs text-stone-500">Kategori</Label>
                 <Select value={categoryId} onValueChange={setCategoryId}>
                   <SelectTrigger className="h-8 text-xs mt-1" data-testid="select-category">
-                    <SelectValue placeholder="Velg kategori" />
+                    <SelectValue placeholder={"Velg kategori"} />
                   </SelectTrigger>
                   <SelectContent>
                     {categories.map((cat) => (
@@ -396,7 +396,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs text-stone-500">Nøkkelord</Label>
+                <Label className="text-xs text-stone-500">{"Nøkkelord"}</Label>
                 <Input 
                   value={keywords}
                   onChange={(e) => setKeywords(e.target.value)}
@@ -428,7 +428,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
               <Textarea
                 value={aiImagePrompt}
                 onChange={(e) => setAiImagePrompt(e.target.value)}
-                placeholder="Beskriv bildet du ønsker..."
+                placeholder={"Beskriv bildet du ønsker..."}
                 className="text-xs min-h-[40px]"
                 data-testid="input-ai-image-prompt"
               />
@@ -530,7 +530,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                 </div>
               </div>
 
-              <h4 className="text-xs font-medium text-stone-600 mb-2 mt-3">Forhåndsvisning</h4>
+              <h4 className="text-xs font-medium text-stone-600 mb-2 mt-3">{"Forhåndsvisning"}</h4>
               <div className="border rounded-none overflow-hidden">
                 {(ogImage || featuredImageUrl) && (
                   <img src={ogImage || featuredImageUrl || ""} alt="Preview" className="w-full h-28 object-cover" />
@@ -563,7 +563,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                     </div>
                   ))
                 ) : (
-                  <p className="text-xs text-stone-500">Ingen versjoner ennå</p>
+                  <p className="text-xs text-stone-500">{"Ingen versjoner ennå"}</p>
                 )}
               </div>
             )}

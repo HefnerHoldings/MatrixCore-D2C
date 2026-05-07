@@ -105,22 +105,22 @@ export default function Anmeldelser() {
             }`}
             data-testid="btn-filter-flagged"
           >
-            ◐ {filter === "flagged" ? `Viser flaggede (${flagged.length})` : "Filter på flagg"}
+            ◐ {filter === "flagged" ? t("anmeldelser:viserFlaggede", { count: flagged.length }) : "Filter på flagg"}
           </button>
           <button
             type="button"
             disabled
-            title="E-post-forespørsel er ikke koblet opp i denne admin-versjonen"
+            title={"E-post-forespørsel er ikke koblet opp i denne admin-versjonen"}
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 opacity-60 cursor-not-allowed`}
             data-testid="btn-send-email-request"
           >
-            ✉ Send e-post-forespørsel
+            {"✉ Send e-post-forespørsel"}
           </button>
         </>
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Modereringskø</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{"Modereringskø"}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
           {stats ? `${stats.pendingReviews} venter behandling · gjennomsnittlig rating ${stats.averageRating} av 5.` : "Henter anmeldelser…"}
         </div>
@@ -137,7 +137,7 @@ export default function Anmeldelser() {
         items={[
           {
             tone: stats && stats.averageRating >= 4 ? "mulighet" : "advarsel", label: "RATING",
-            text: stats ? `Snitt-rating ${stats.averageRating} på ${stats.approvedReviews} godkjente anmeldelser` : "Henter rating…",
+            text: stats ? t("anmeldelser:snittRatingStatsAverageratingPaa", { statsapprovedReviews: stats.approvedReviews }) : "Henter rating…",
             sub: statsQ.isError ? `Feil: ${(statsQ.error as Error).message}` : "Vurder å løfte topp-anmeldelser til produktsidene.",
             onClick: goto("prod"), testId: "ai-anm-0",
           },
@@ -157,7 +157,7 @@ export default function Anmeldelser() {
             filter === "flagged"
               ? `${flagged.length} flaggede anmeldelser`
               : pending.length > 0
-                ? `${pending.length} venter avgjørelse`
+                ? t("anmeldelser:pendinglengthVenterAvgjoerelse", { pendinglength: pending.length })
                 : "Alle behandlet"
           }
           className="col-span-8"
@@ -182,7 +182,7 @@ export default function Anmeldelser() {
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
-                    aria-label={`Åpne anmeldelse fra ${navn}`}
+                    aria-label={t("anmeldelser:aapneAnmeldelseFra", { navn: navn })}
                     data-testid={`review-card-${r.id}`}
                   >
                     <div className="flex items-start justify-between gap-3 mb-2">
@@ -229,7 +229,7 @@ export default function Anmeldelser() {
           {statsQ.isLoading && <StateNote testId="state-attr-loading">Henter…</StateNote>}
           {statsQ.isError && <StateNote testId="state-attr-error">Feil: {(statsQ.error as Error).message}</StateNote>}
           {stats && stats.approvedReviews === 0 && (
-            <StateNote testId="state-attr-empty">Ingen godkjente anmeldelser ennå.</StateNote>
+            <StateNote testId="state-attr-empty">{"Ingen godkjente anmeldelser ennå."}</StateNote>
           )}
           {stats && stats.approvedReviews > 0 && (
             <ul className="space-y-3 text-sm">
@@ -253,7 +253,7 @@ export default function Anmeldelser() {
           {reviewsQ.isLoading && <StateNote testId="state-prod-loading">Henter…</StateNote>}
           {reviewsQ.isError && <StateNote testId="state-prod-error">Feil: {(reviewsQ.error as Error).message}</StateNote>}
           {reviewsQ.isSuccess && perProdukt.length === 0 && (
-            <StateNote testId="state-prod-empty">Ingen anmeldelser å fordele.</StateNote>
+            <StateNote testId="state-prod-empty">{"Ingen anmeldelser å fordele."}</StateNote>
           )}
           {perProdukt.length > 0 && (
             <>

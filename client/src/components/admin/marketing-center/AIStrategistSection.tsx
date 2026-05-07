@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import type { AIProposal, ResearchLogEntry } from "./types";
 import { proposalStatusConfig, priorityConfig, proposalTypeLabels } from "./utils";
 
+import { useTranslation } from "react-i18next";
 export function AIStrategistSection() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"proposals" | "research">("proposals");
@@ -89,7 +90,7 @@ export function AIStrategistSection() {
             data-testid="button-analyze-now"
           >
             {analyzeMutation.isPending ? <Loader2 size={12} className="animate-spin mr-1" /> : <Zap size={12} className="mr-1" />}
-            Kjør analyse nå
+            {"Kjør analyse nå"}
           </Button>
           <Button
             size="sm"
@@ -100,7 +101,7 @@ export function AIStrategistSection() {
             data-testid="button-research-now"
           >
             {researchMutation.isPending ? <Loader2 size={12} className="animate-spin mr-1" /> : <Search size={12} className="mr-1" />}
-            Kjør research nå
+            {"Kjør research nå"}
           </Button>
         </div>
       </div>
@@ -152,8 +153,8 @@ export function AIStrategistSection() {
           ) : !proposals || proposals.length === 0 ? (
             <div className="text-center py-16" data-testid="empty-ai-proposals">
               <Sparkles size={24} className="text-stone-400 mx-auto mb-3" />
-              <p className="text-sm text-stone-600 font-medium">Ingen AI-forslag ennå</p>
-              <p className="text-xs text-stone-500 mt-1">Kjør en analyse for å generere forslag fra AI-strategen</p>
+              <p className="text-sm text-stone-600 font-medium">{"Ingen AI-forslag ennå"}</p>
+              <p className="text-xs text-stone-500 mt-1">{"Kjør en analyse for å generere forslag fra AI-strategen"}</p>
             </div>
           ) : (
             proposals.map((proposal, idx) => {
@@ -210,7 +211,7 @@ export function AIStrategistSection() {
 
                       {proposal.proposedAction && Object.keys(proposal.proposedAction).length > 0 && (
                         <div>
-                          <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wider mb-1">Foreslått handling</p>
+                          <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wider mb-1">{"Foreslått handling"}</p>
                           <pre className="text-[10px] text-stone-600 bg-white p-2 rounded border border-stone-200 overflow-x-auto" data-testid={`text-proposal-action-${idx}`}>
                             {JSON.stringify(proposal.proposedAction, null, 2)}
                           </pre>
@@ -270,8 +271,8 @@ export function AIStrategistSection() {
           ) : !researchLogs || researchLogs.length === 0 ? (
             <div className="text-center py-16" data-testid="empty-research-log">
               <Search size={24} className="text-stone-400 mx-auto mb-3" />
-              <p className="text-sm text-stone-600 font-medium">Ingen research-logg ennå</p>
-              <p className="text-xs text-stone-500 mt-1">Kjør research for å starte datainnsamling</p>
+              <p className="text-sm text-stone-600 font-medium">{"Ingen research-logg ennå"}</p>
+              <p className="text-xs text-stone-500 mt-1">{"Kjør research for å starte datainnsamling"}</p>
             </div>
           ) : (
             <div className="relative">
@@ -297,7 +298,7 @@ export function AIStrategistSection() {
                         })}
                       </p>
                       <span className="text-[10px] text-stone-400">
-                        {log.newKnowledgeEntries} nye oppføringer
+                        {t("aIStrategistSection:nyeOppforinger", { count: log.newKnowledgeEntries })}
                       </span>
                     </div>
 

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 export type AdminNotification = {
   id: string;
   type: string;
@@ -252,7 +253,7 @@ export function NotifPanel({
               className="mt-2 text-[11px] text-slate-500 underline hover:text-slate-800"
               onClick={() => list.refetch()}
             >
-              Prøv på nytt
+              {"Prøv på nytt"}
             </button>
           </div>
         )}
@@ -263,7 +264,7 @@ export function NotifPanel({
             </div>
             <div className="text-[12px] text-slate-700 font-medium">Alt er ajour</div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              Ingen ulest aktivitet akkurat nå.
+              {"Ingen ulest aktivitet akkurat nå."}
             </div>
           </div>
         )}
@@ -311,7 +312,7 @@ export function NotifPanel({
                         {n.link && (
                           <>
                             <span>·</span>
-                            <span className="text-slate-500">åpne →</span>
+                            <span className="text-slate-500">{"åpne →"}</span>
                           </>
                         )}
                       </span>

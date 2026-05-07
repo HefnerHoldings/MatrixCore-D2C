@@ -5,6 +5,8 @@
 // kjøre alle 8 abonnement-handlingene mot ekte endepunkter.
 
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useToast } from "@/hooks/use-toast";
 import { useEscClose } from "@/pages/admin/_shell/_shell";
 import {
@@ -58,26 +60,26 @@ function statusToneClass(status: string): string {
   }
 }
 
-function statusLabel(status: string): string {
+function statusLabel(status: string, t: TFunction): string {
   switch (status) {
-    case "active":         return "Aktiv";
-    case "paused":         return "Pauset";
-    case "on-hold":        return "Fakturahold";
-    case "pending-cancel": return "Avventer oppsigelse";
-    case "cancelled":      return "Kansellert";
-    case "expired":        return "Utløpt";
-    case "completed":      return "Fullført";
+    case "active":         return t("abonnement.statusLabels.active", "Aktiv");
+    case "paused":         return t("abonnement.statusLabels.paused", "Pauset");
+    case "on-hold":        return t("abonnement.statusLabels.onHold", "Fakturahold");
+    case "pending-cancel": return t("abonnement.statusLabels.pendingCancel", "Avventer oppsigelse");
+    case "cancelled":      return t("abonnement.statusLabels.cancelled", "Kansellert");
+    case "expired":        return t("abonnement.statusLabels.expired", "Utløpt");
+    case "completed":      return t("abonnement.statusLabels.completed", "Fullført");
     default:               return status;
   }
 }
 
-function periodLabel(unit: string | null | undefined, value: number | null | undefined): string {
+function periodLabel(unit: string | null | undefined, value: number | null | undefined, t: TFunction): string {
   if (!unit) return "—";
   const u =
-    unit === "day" ? "dag" :
-    unit === "week" ? "uke" :
-    unit === "month" ? "mnd" :
-    unit === "year" ? "år" : unit;
+    unit === "day" ? t("abonnement.periodLabels.day", "dag") :
+    unit === "week" ? t("abonnement.periodLabels.week", "uke") :
+    unit === "month" ? t("abonnement.periodLabels.month", "mnd") :
+    unit === "year" ? t("abonnement.periodLabels.year", "år") : unit;
   if (value && value > 1) return `${value} ${u}`;
   return u;
 }
@@ -197,20 +199,20 @@ function pickActiveTier(tiers: LoyaltyTierLite[] | undefined, totalRenewals: num
   return null;
 }
 
-function phaseLabel(p: SubscriptionPlanPhaseLite | null): string {
+function phaseLabel(p: SubscriptionPlanPhaseLite | null, t: TFunction): string {
   if (!p) return "—";
-  const base = p.label || (p.kind === "welcome" ? "Velkomst" : p.kind === "steady" ? "Steady state" : p.kind);
+  const base = p.label || (p.kind === "welcome" ? t("abonnement.phaseKindLabels.welcome", "Velkomst") : p.kind === "steady" ? t("abonnement.phaseKindLabels.steadyState", "Steady state") : p.kind);
   if (p.priceMode === "absolute") return `${base} · ${oreToKr(p.value)}`;
   if (p.priceMode === "discount_pct") return `${base} · ${p.value}% rabatt`;
   if (p.priceMode === "discount_amount") return `${base} · −${oreToKr(p.value)}`;
   return base;
 }
 
-function tierLabel(t: LoyaltyTierLite | null): string {
-  if (!t) return "Ingen lojalitetsnivå nådd";
-  const name = t.name || `Nivå ${t.sequence}`;
-  if (t.discountMode === "discount_pct") return `${name} · ${t.value}% rabatt`;
-  if (t.discountMode === "discount_amount") return `${name} · −${oreToKr(t.value)}`;
+function tierLabel(tier: LoyaltyTierLite | null, t: TFunction): string {
+  if (!tier) return t("abonnement.tierLabel.noTier", "Ingen lojalitetsnivå nådd");
+  const name = tier.name || `Nivå ${tier.sequence}`;
+  if (tier.discountMode === "discount_pct") return `${name} · ${tier.value}% rabatt`;
+  if (tier.discountMode === "discount_amount") return `${name} · −${oreToKr(tier.value)}`;
   return name;
 }
 
@@ -222,6 +224,7 @@ function PauseModal({
   const [mode, setMode] = useState<"indefinite" | "until">("indefinite");
   const [date, setDate] = useState<string>("");
 
+  const { t } = useTranslation();
   useEffect(() => { if (open) { setMode("indefinite"); setDate(""); } }, [open]);
 
   if (!open) return null;
@@ -229,19 +232,19 @@ function PauseModal({
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <AlertDialogContent data-testid="modal-pause">
         <AlertDialogHeader>
-          <AlertDialogTitle>Pause abonnement</AlertDialogTitle>
+          <AlertDialogTitle>{t("abonnement.modals.pause.title", "Pause abonnement")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Velg om abonnementet skal pauses ubestemt eller frem til en bestemt dato. Renewal-jobben vil hoppe over kunden i denne perioden.
+            {t("abonnement.modals.pause.description", "Velg om abonnementet skal pauses ubestemt eller frem til en bestemt dato. Renewal-jobben vil hoppe over kunden i denne perioden.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-3">
           <label className="flex items-center gap-2 text-sm">
             <input type="radio" checked={mode === "indefinite"} onChange={() => setMode("indefinite")} data-testid="radio-pause-indefinite" />
-            Ubestemt — manuell gjenopptaking kreves
+            {t("abonnement.modals.pause.optionIndefinite", "Ubestemt — manuell gjenopptaking kreves")}
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="radio" checked={mode === "until"} onChange={() => setMode("until")} data-testid="radio-pause-until" />
-            Frem til dato
+            {t("abonnement.modals.pause.optionUntil", "Frem til dato")}
           </label>
           {mode === "until" && (
             <input
@@ -254,13 +257,13 @@ function PauseModal({
           )}
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="btn-cancel-pause">Avbryt</AlertDialogCancel>
+          <AlertDialogCancel data-testid="btn-cancel-pause">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy || (mode === "until" && !date)}
             onClick={() => onConfirm(mode === "until" ? new Date(`${date}T00:00:00.000Z`).toISOString() : null)}
             data-testid="btn-confirm-pause"
           >
-            {busy ? "Pauser…" : "Pause abonnement"}
+            {busy ? t("common.saving", "Lagrer…") : t("abonnement.modals.pause.confirm", "Pause abonnement")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -271,6 +274,7 @@ function PauseModal({
 function CancelModal({
   open, onClose, onConfirm, busy,
 }: { open: boolean; onClose: () => void; onConfirm: (atPeriodEnd: boolean) => void; busy: boolean }) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<"period_end" | "immediate">("period_end");
   useEffect(() => { if (open) setMode("period_end"); }, [open]);
 
@@ -279,30 +283,30 @@ function CancelModal({
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <AlertDialogContent data-testid="modal-cancel">
         <AlertDialogHeader>
-          <AlertDialogTitle>Si opp abonnement</AlertDialogTitle>
+          <AlertDialogTitle>{t("abonnement.modals.cancel.title", "Si opp abonnement")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Velg om kunden skal miste tilgang umiddelbart, eller løpe ut perioden de allerede har betalt for.
+            {t("abonnement.modals.cancel.description", "Velg om kunden skal miste tilgang umiddelbart, eller løpe ut perioden de allerede har betalt for.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-3">
           <label className="flex items-center gap-2 text-sm">
             <input type="radio" checked={mode === "period_end"} onChange={() => setMode("period_end")} data-testid="radio-cancel-period-end" />
-            Ved periodeslutt — abonnementet løper ut neste fornying
+            {t("abonnement.modals.cancel.optionPeriodEnd", "Ved periodeslutt — abonnementet løper ut neste fornying")}
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="radio" checked={mode === "immediate"} onChange={() => setMode("immediate")} data-testid="radio-cancel-immediate" />
-            Umiddelbart — markeres som kansellert nå
+            {t("abonnement.modals.cancel.optionImmediate", "Umiddelbart — markeres som kansellert nå")}
           </label>
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="btn-cancel-cancel">Avbryt</AlertDialogCancel>
+          <AlertDialogCancel data-testid="btn-cancel-cancel">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy}
             className="bg-rose-600 hover:bg-rose-700 focus:ring-rose-500"
             onClick={() => onConfirm(mode === "period_end")}
             data-testid="btn-confirm-cancel"
           >
-            {busy ? "Sier opp…" : "Bekreft oppsigelse"}
+            {busy ? t("abonnement.modals.cancel.cancelling", "Sier opp…") : t("abonnement.modals.cancel.confirm", "Bekreft oppsigelse")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -313,20 +317,21 @@ function CancelModal({
 function SkipModal({
   open, onClose, onConfirm, busy, currentNext,
 }: { open: boolean; onClose: () => void; onConfirm: () => void; busy: boolean; currentNext: string | null }) {
+  const { t } = useTranslation();
   if (!open) return null;
   return (
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <AlertDialogContent data-testid="modal-skip">
         <AlertDialogHeader>
-          <AlertDialogTitle>Hopp over neste fornying</AlertDialogTitle>
+          <AlertDialogTitle>{t("abonnement.modals.skip.title", "Hopp over neste fornying")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Neste fornying ({formatDate(currentNext)}) blir hoppet over og ny fornyings-dato beregnes ut fra syklus-konfigurasjonen.
+            {t("abonnement.modals.skip.description", "Neste fornying ({{date}}) blir hoppet over og ny fornyings-dato beregnes ut fra syklus-konfigurasjonen.", { date: formatDate(currentNext) })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="btn-cancel-skip">Avbryt</AlertDialogCancel>
+          <AlertDialogCancel data-testid="btn-cancel-skip">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
           <AlertDialogAction disabled={busy} onClick={onConfirm} data-testid="btn-confirm-skip">
-            {busy ? "Hopper over…" : "Bekreft"}
+            {busy ? t("abonnement.modals.skip.skipping", "Hopper over…") : t("common.confirm", "Bekreft")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -351,6 +356,7 @@ function ChangePlanModal({
     () => plans.filter((p) => (p.status ?? "active") === "active" && p.id !== currentPlanId),
     [plans, currentPlanId],
   );
+  const { t } = useTranslation();
   const [selected, setSelected] = useState<string>("");
   useEffect(() => { if (open) setSelected(candidates[0]?.id ?? ""); }, [open, candidates]);
 
@@ -359,13 +365,13 @@ function ChangePlanModal({
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <AlertDialogContent data-testid="modal-change-plan">
         <AlertDialogHeader>
-          <AlertDialogTitle>Bytt abonnements-plan</AlertDialogTitle>
+          <AlertDialogTitle>{t("abonnement.modals.changePlan.title", "Bytt abonnements-plan")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Velg ny plan. Syklus, mengde per leveranse og pris oppdateres til den nye planen, og syklus-telleren nullstilles.
+            {t("abonnement.modals.changePlan.description", "Velg ny plan. Syklus, mengde per leveranse og pris oppdateres til den nye planen, og syklus-telleren nullstilles.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {candidates.length === 0 ? (
-          <div className="text-sm text-slate-500" data-testid="text-no-plans">Ingen andre aktive planer å bytte til.</div>
+          <div className="text-sm text-slate-500" data-testid="text-no-plans">{t("abonnement.modals.changePlan.noPlans", "Ingen andre aktive planer å bytte til.")}</div>
         ) : (
           <select
             value={selected}
@@ -375,19 +381,19 @@ function ChangePlanModal({
           >
             {candidates.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} — {oreToKr(p.basePrice)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue)}
+                {p.name} — {oreToKr(p.basePrice)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue, t)}
               </option>
             ))}
           </select>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="btn-cancel-change-plan">Avbryt</AlertDialogCancel>
+          <AlertDialogCancel data-testid="btn-cancel-change-plan">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy || !selected}
             onClick={() => onConfirm(selected)}
             data-testid="btn-confirm-change-plan"
           >
-            {busy ? "Bytter…" : "Bytt plan"}
+            {busy ? t("abonnement.modals.changePlan.switching", "Bytter…") : t("abonnement.modals.changePlan.confirm", "Bytt plan")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -438,22 +444,23 @@ function SwapPlanModal({
     return () => { cancelled = true; };
   }, [open, selected, subscriptionId]);
 
+  const { t } = useTranslation();
   if (!open) return null;
   return (
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <AlertDialogContent data-testid="modal-swap-plan">
         <AlertDialogHeader>
-          <AlertDialogTitle>Bytt plan med pro-rata</AlertDialogTitle>
+          <AlertDialogTitle>{t("abonnement.modals.swapPlan.title", "Bytt plan med pro-rata")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Velg ny plan og tidspunkt. Pro-rata-forhåndsvisningen viser ubrukt kreditt fra inneværende periode og hva kunden vil bli belastet ved neste fornying.
+            {t("abonnement.modals.swapPlan.description", "Velg ny plan og tidspunkt. Pro-rata-forhåndsvisningen viser ubrukt kreditt fra inneværende periode og hva kunden vil bli belastet ved neste fornying.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {candidates.length === 0 ? (
-          <div className="text-sm text-slate-500" data-testid="text-no-swap-plans">Ingen andre aktive planer å bytte til.</div>
+          <div className="text-sm text-slate-500" data-testid="text-no-swap-plans">{t("abonnement.modals.changePlan.noPlans", "Ingen andre aktive planer å bytte til.")}</div>
         ) : (
           <div className="space-y-3">
             <div>
-              <label className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">Ny plan</label>
+              <label className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">{t("abonnement.modals.swapPlan.newPlanLabel", "Ny plan")}</label>
               <select
                 value={selected}
                 onChange={(e) => setSelected(e.target.value)}
@@ -462,13 +469,13 @@ function SwapPlanModal({
               >
                 {candidates.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} — {oreToKr(p.basePrice)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue)}
+                    {p.name} — {oreToKr(p.basePrice)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue, t)}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">Tidspunkt</label>
+              <label className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">{t("abonnement.modals.swapPlan.timingLabel", "Tidspunkt")}</label>
               <div className="space-y-1.5">
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -477,7 +484,7 @@ function SwapPlanModal({
                     onChange={() => setTiming("at_next_renewal")}
                     data-testid="radio-swap-next-renewal"
                   />
-                  Fra neste fornying — beholder dato, oppdaterer plan/pris
+                  {t("abonnement.modals.swapPlan.optionNextRenewal", "Fra neste fornying — beholder dato, oppdaterer plan/pris")}
                 </label>
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -486,22 +493,22 @@ function SwapPlanModal({
                     onChange={() => setTiming("immediate")}
                     data-testid="radio-swap-immediate"
                   />
-                  Umiddelbart — bruker ubrukt kreditt og resetter neste fornying
+                  {t("abonnement.modals.swapPlan.optionImmediate", "Umiddelbart — bruker ubrukt kreditt og resetter neste fornying")}
                 </label>
               </div>
             </div>
             <div className="rounded-md border border-slate-200 bg-slate-50/60 p-3 text-[12px]" data-testid="text-swap-preview">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Pro-rata</div>
-              {previewing && <div className="text-slate-500">Beregner…</div>}
-              {previewError && <div className="text-rose-600">Kunne ikke hente forhåndsvisning: {previewError}</div>}
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">{t("abonnement.modals.swapPlan.proRataLabel", "Pro-rata")}</div>
+              {previewing && <div className="text-slate-500">{t("abonnement.modals.swapPlan.calculating", "Beregner…")}</div>}
+              {previewError && <div className="text-rose-600">{t("abonnement.modals.swapPlan.previewError", "Kunne ikke hente forhåndsvisning:")} {previewError}</div>}
               {preview && !previewing && (
                 <div className="space-y-1 tabular-nums">
-                  <div className="flex justify-between"><span className="text-slate-500">Dager igjen i syklus</span><span>{preview.proration.daysRemaining} / {preview.proration.cycleDays}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">Ubrukt kreditt</span><span data-testid="text-swap-credit">{oreToKr(preview.proration.unusedCreditOre)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">Ny plan</span><span>{oreToKr(preview.proration.newChargeOre)}</span></div>
-                  <div className="flex justify-between font-semibold border-t border-slate-200 pt-1 mt-1"><span className="text-slate-700">{timing === "immediate" ? "Belastes ved neste fornying" : "Belastes ved neste fornying (vanlig pris)"}</span><span data-testid="text-swap-net">{oreToKr(timing === "immediate" ? preview.proration.netChargeOre : preview.proration.newChargeOre)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">{t("abonnement.modals.swapPlan.daysRemaining", "Dager igjen i syklus")}</span><span>{preview.proration.daysRemaining} / {preview.proration.cycleDays}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">{t("abonnement.modals.swapPlan.unusedCredit", "Ubrukt kreditt")}</span><span data-testid="text-swap-credit">{oreToKr(preview.proration.unusedCreditOre)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">{t("abonnement.modals.swapPlan.newPlanCost", "Ny plan")}</span><span>{oreToKr(preview.proration.newChargeOre)}</span></div>
+                  <div className="flex justify-between font-semibold border-t border-slate-200 pt-1 mt-1"><span className="text-slate-700">{timing === "immediate" ? t("abonnement.modals.swapPlan.chargedNextImmediate", "Belastes ved neste fornying") : t("abonnement.modals.swapPlan.chargedNextNormal", "Belastes ved neste fornying (vanlig pris)")}</span><span data-testid="text-swap-net">{oreToKr(timing === "immediate" ? preview.proration.netChargeOre : preview.proration.newChargeOre)}</span></div>
                   {preview.proration.forfeitedCreditOre > 0 && timing === "immediate" && (
-                    <div className="text-[11px] text-amber-700 mt-1">Kreditten ({oreToKr(preview.proration.forfeitedCreditOre)}) overstiger ny plan-pris og bortfaller.</div>
+                    <div className="text-[11px] text-amber-700 mt-1">{t("abonnement.modals.swapPlan.forfeitedCredit", "Kreditten ({{amount}}) overstiger ny plan-pris og bortfaller.", { amount: oreToKr(preview.proration.forfeitedCreditOre) })}</div>
                   )}
                 </div>
               )}
@@ -509,13 +516,13 @@ function SwapPlanModal({
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="btn-cancel-swap-plan">Avbryt</AlertDialogCancel>
+          <AlertDialogCancel data-testid="btn-cancel-swap-plan">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy || !selected || candidates.length === 0}
             onClick={() => onConfirm(selected, timing)}
             data-testid="btn-confirm-swap-plan"
           >
-            {busy ? "Bytter…" : "Bekreft bytte"}
+            {busy ? t("abonnement.modals.changePlan.switching", "Bytter…") : t("abonnement.modals.swapPlan.confirm", "Bekreft bytte")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -526,6 +533,7 @@ function SwapPlanModal({
 function SetNextBillingModal({
   open, onClose, onConfirm, busy, current,
 }: { open: boolean; onClose: () => void; onConfirm: (iso: string) => void; busy: boolean; current: string | null }) {
+  const { t } = useTranslation();
   const [date, setDate] = useState<string>("");
   useEffect(() => { if (open) setDate(isoForInput(current)); }, [open, current]);
 
@@ -534,9 +542,9 @@ function SetNextBillingModal({
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <AlertDialogContent data-testid="modal-set-next-billing">
         <AlertDialogHeader>
-          <AlertDialogTitle>Endre neste fornyings-dato</AlertDialogTitle>
+          <AlertDialogTitle>{t("abonnement.modals.nextBilling.title", "Endre neste fornyings-dato")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Velg ny dato for neste fornying. Renewal-jobben kjører på den valgte datoen.
+            {t("abonnement.modals.nextBilling.description", "Velg ny dato for neste fornying. Renewal-jobben kjører på den valgte datoen.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <input
@@ -547,13 +555,13 @@ function SetNextBillingModal({
           data-testid="input-next-billing"
         />
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="btn-cancel-next-billing">Avbryt</AlertDialogCancel>
+          <AlertDialogCancel data-testid="btn-cancel-next-billing">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy || !date}
             onClick={() => onConfirm(new Date(`${date}T00:00:00.000Z`).toISOString())}
             data-testid="btn-confirm-next-billing"
           >
-            {busy ? "Lagrer…" : "Lagre dato"}
+            {busy ? t("common.saving", "Lagrer…") : t("abonnement.modals.nextBilling.confirm", "Lagre dato")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -572,18 +580,19 @@ function OverridePriceModal({
     return Math.round(n * 100);
   }, [kr]);
 
+  const { t } = useTranslation();
   if (!open) return null;
   return (
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <AlertDialogContent data-testid="modal-override-price">
         <AlertDialogHeader>
-          <AlertDialogTitle>Sett engangspris for neste fornying</AlertDialogTitle>
+          <AlertDialogTitle>{t("abonnement.modals.overridePrice.title", "Sett engangspris for neste fornying")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Beløpet i kroner brukes ved neste renewal og nullstilles automatisk etterpå. Lagres som øre i databasen.
+            {t("abonnement.modals.overridePrice.description", "Beløpet i kroner brukes ved neste renewal og nullstilles automatisk etterpå. Lagres som øre i databasen.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-2">
-          <label className="text-[11px] uppercase tracking-wider text-slate-500">Pris i kr</label>
+          <label className="text-[11px] uppercase tracking-wider text-slate-500">{t("abonnement.modals.overridePrice.priceLabel", "Pris i kr")}</label>
           <input
             type="number"
             min={0}
@@ -594,17 +603,17 @@ function OverridePriceModal({
             data-testid="input-override-price"
           />
           <div className="text-[11px] text-slate-500" data-testid="text-override-preview">
-            Lagres som <span className="font-mono">{ore != null ? `${ore} øre` : "—"}</span>
+            {t("abonnement.modals.overridePrice.storedAs", "Lagres som")} <span className="font-mono">{ore != null ? `${ore} øre` : "—"}</span>
           </div>
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="btn-cancel-override">Avbryt</AlertDialogCancel>
+          <AlertDialogCancel data-testid="btn-cancel-override">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy || ore == null}
             onClick={() => ore != null && onConfirm(ore)}
             data-testid="btn-confirm-override"
           >
-            {busy ? "Lagrer…" : "Sett pris"}
+            {busy ? t("common.saving", "Lagrer…") : t("abonnement.modals.overridePrice.confirm", "Sett pris")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -701,10 +710,12 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
     [plan, sub?.totalRenewals],
   );
 
+  const { t } = useTranslation();
+
   const mrrLabel = useMemo(() => {
     if (!sub?.recurringAmount) return "—";
-    return `${oreToKr(sub.recurringAmount)} / ${periodLabel(sub.cycleFrequencyUnit, sub.cycleFrequencyValue)}`;
-  }, [sub?.recurringAmount, sub?.cycleFrequencyUnit, sub?.cycleFrequencyValue]);
+    return `${oreToKr(sub.recurringAmount)} / ${periodLabel(sub.cycleFrequencyUnit, sub.cycleFrequencyValue, t)}`;
+  }, [sub?.recurringAmount, sub?.cycleFrequencyUnit, sub?.cycleFrequencyValue, t]);
 
   const isPaused = sub?.status === "paused";
   const isCancelled = sub?.status === "cancelled" || sub?.status === "expired";
@@ -717,8 +728,8 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
       await fn();
       toast({ title: label });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Ukjent feil";
-      toast({ title: "Handlingen feilet", description: message, variant: "destructive" });
+      const message = err instanceof Error ? err.message : t("common.unknownError", "Ukjent feil");
+      toast({ title: t("common.actionFailed", "Handlingen feilet"), description: message, variant: "destructive" });
     }
   };
 
@@ -746,7 +757,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                     className={`text-[11px] font-medium px-2 py-0.5 border rounded-full ${statusToneClass(sub.status)}`}
                     data-testid="badge-status"
                   >
-                    {statusLabel(sub.status)}
+                    {statusLabel(sub.status, t)}
                     {cancelAtPeriodEndAlready ? <span className="ml-1 text-[9px] opacity-70">· slutt v/period</span> : null}
                   </span>
                 )}
@@ -764,7 +775,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
               className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100"
               data-testid="btn-lukk-drawer"
             >
-              Lukk
+              {t("common.close", "Lukk")}
             </button>
           </div>
         </div>
@@ -773,12 +784,12 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           {detailQ.isLoading && (
             <div className="text-sm text-slate-500 py-10 text-center" data-testid="state-detail-loading">
-              Henter abonnement…
+              {t("abonnement.drawer.loading", "Henter abonnement…")}
             </div>
           )}
           {detailQ.isError && (
             <div className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="state-detail-error">
-              Kunne ikke hente abonnement: {(detailQ.error as Error).message}
+              {t("abonnement.drawer.errorPrefix", "Kunne ikke hente abonnement:")} {(detailQ.error as Error).message}
             </div>
           )}
 
@@ -786,16 +797,16 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
             <>
               {/* Handlings-knapper */}
               <section>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Handlinger</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("abonnement.drawer.actionsSection", "Handlinger")}</div>
                 <div className="flex flex-wrap gap-2" data-testid="actions-toolbar">
                   {isPaused ? (
                     <ActionButton
                       tone="primary"
-                      onClick={() => runMutation("Abonnement gjenopptatt", () => resumeM.mutateAsync({ id }))}
+                      onClick={() => runMutation(t("abonnement.drawer.toast.resumed", "Abonnement gjenopptatt"), () => resumeM.mutateAsync({ id }))}
                       disabled={resumeM.isPending}
                       testId="btn-action-resume"
                     >
-                      ▶ Gjenoppta
+                      ▶ {t("abonnement.drawer.actions.resume", "Gjenoppta")}
                     </ActionButton>
                   ) : (
                     <ActionButton
@@ -803,7 +814,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                       disabled={isCancelled}
                       testId="btn-action-pause"
                     >
-                      ⏸ Pause…
+                      ⏸ {t("abonnement.drawer.actions.pause", "Pause…")}
                     </ActionButton>
                   )}
                   <ActionButton
@@ -811,35 +822,35 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                     disabled={isCancelled || isPaused}
                     testId="btn-action-skip"
                   >
-                    ⤴ Hopp over neste fornying…
+                    ⤴ {t("abonnement.drawer.actions.skip", "Hopp over neste fornying…")}
                   </ActionButton>
                   <ActionButton
                     onClick={() => setChangeOpen(true)}
                     disabled={isCancelled}
                     testId="btn-action-change-plan"
                   >
-                    ↺ Bytt plan…
+                    ↺ {t("abonnement.drawer.actions.changePlan", "Bytt plan…")}
                   </ActionButton>
                   <ActionButton
                     onClick={() => setSwapOpen(true)}
                     disabled={isCancelled}
                     testId="btn-action-swap-plan"
                   >
-                    ⇄ Swap (pro-rata)…
+                    ⇄ {t("abonnement.drawer.actions.swapPlan", "Swap (pro-rata)…")}
                   </ActionButton>
                   <ActionButton
                     onClick={() => setNextBillingOpen(true)}
                     disabled={isCancelled}
                     testId="btn-action-next-billing"
                   >
-                    📅 Endre fornyings-dato…
+                    📅 {t("abonnement.drawer.actions.nextBilling", "Endre fornyings-dato…")}
                   </ActionButton>
                   <ActionButton
                     onClick={() => setOverrideOpen(true)}
                     disabled={isCancelled}
                     testId="btn-action-override-price"
                   >
-                    ₪ Sett engangspris…
+                    ₪ {t("abonnement.drawer.actions.overridePrice", "Sett engangspris…")}
                   </ActionButton>
                   <ActionButton
                     tone="danger"
@@ -847,55 +858,55 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                     disabled={isCancelled || cancelAtPeriodEndAlready}
                     testId="btn-action-cancel"
                   >
-                    ✖ Si opp…
+                    ✖ {t("abonnement.drawer.actions.cancel", "Si opp…")}
                   </ActionButton>
                 </div>
               </section>
 
               {/* Status-kort */}
               <section className="rounded-md border border-slate-200 p-4 bg-slate-50/40">
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Status</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("abonnement.drawer.statusSection", "Status")}</div>
                 <div className="grid grid-cols-2 gap-x-6">
-                  <StatRow label="Aktiv siden" value={formatDate(sub.startDate)} testId="text-stat-start" />
-                  <StatRow label="Neste fornying" value={formatDate(sub.nextBillingAt)} testId="text-stat-next-billing" />
-                  <StatRow label="Periode-slutt" value={formatDate(sub.endDate)} testId="text-stat-end" />
-                  <StatRow label="Pauset frem til" value={formatDate(sub.pausedUntil)} testId="text-stat-paused-until" />
+                  <StatRow label={t("abonnement.drawer.stats.activeSince", "Aktiv siden")} value={formatDate(sub.startDate)} testId="text-stat-start" />
+                  <StatRow label={t("abonnement.drawer.stats.nextBilling", "Neste fornying")} value={formatDate(sub.nextBillingAt)} testId="text-stat-next-billing" />
+                  <StatRow label={t("abonnement.drawer.stats.periodEnd", "Periode-slutt")} value={formatDate(sub.endDate)} testId="text-stat-end" />
+                  <StatRow label={t("abonnement.drawer.stats.pausedUntil", "Pauset frem til")} value={formatDate(sub.pausedUntil)} testId="text-stat-paused-until" />
                   <StatRow
-                    label="Sagt opp v/periodeslutt"
-                    value={cancelAtPeriodEndAlready ? "Ja" : "Nei"}
+                    label={t("abonnement.drawer.stats.cancelAtPeriodEnd", "Sagt opp v/periodeslutt")}
+                    value={cancelAtPeriodEndAlready ? t("common.yes", "Ja") : t("common.no", "Nei")}
                     testId="text-stat-cancel-at-period-end"
                   />
-                  <StatRow label="Antall fornyinger" value={String(sub.totalRenewals ?? 0)} testId="text-stat-total-renewals" />
+                  <StatRow label={t("abonnement.drawer.stats.totalRenewals", "Antall fornyinger")} value={String(sub.totalRenewals ?? 0)} testId="text-stat-total-renewals" />
                 </div>
               </section>
 
               {/* Plan-info */}
               <section className="rounded-md border border-slate-200 p-4">
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Plan</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("abonnement.drawer.planSection", "Plan")}</div>
                 <div className="grid grid-cols-2 gap-x-6">
-                  <StatRow label="Navn" value={plan?.name ?? "—"} testId="text-plan-display-name" />
+                  <StatRow label={t("abonnement.drawer.plan.name", "Navn")} value={plan?.name ?? "—"} testId="text-plan-display-name" />
                   <StatRow
-                    label="Frekvens"
-                    value={plan ? `Hver ${periodLabel(plan.cycleFrequencyUnit, plan.cycleFrequencyValue)}` : "—"}
+                    label={t("abonnement.drawer.plan.frequency", "Frekvens")}
+                    value={plan ? `${t("abonnement.drawer.plan.frequencyEvery", "Hver")} ${periodLabel(plan.cycleFrequencyUnit, plan.cycleFrequencyValue, t)}` : "—"}
                     testId="text-plan-frequency"
                   />
                   <StatRow
-                    label="Gjeldende fase"
-                    value={phaseLabel(activePhase)}
+                    label={t("abonnement.drawer.plan.activePhase", "Gjeldende fase")}
+                    value={phaseLabel(activePhase, t)}
                     testId="text-plan-active-phase"
                   />
                   <StatRow
-                    label="Lojalitetsnivå"
-                    value={tierLabel(activeTier)}
+                    label={t("abonnement.drawer.plan.loyaltyTier", "Lojalitetsnivå")}
+                    value={tierLabel(activeTier, t)}
                     testId="text-plan-active-tier"
                   />
                   <StatRow
-                    label="Syklus #"
+                    label={t("abonnement.drawer.plan.cycleNumber", "Syklus #")}
                     value={String((sub.currentCycleNumber ?? 0) + 1)}
                     testId="text-plan-cycle"
                   />
                   <StatRow
-                    label="Mengde / leveranse"
+                    label={t("abonnement.drawer.plan.quantityPerDelivery", "Mengde / leveranse")}
                     value={String(sub.quantityPerDelivery ?? plan?.quantityPerDelivery ?? 1)}
                     testId="text-plan-quantity"
                   />
@@ -905,7 +916,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
               {/* Pris-kort */}
               <section className="rounded-md border border-slate-200 p-4">
                 <div className="flex items-start justify-between mb-2">
-                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">Pris</div>
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("abonnement.drawer.priceSection", "Pris")}</div>
                   <button
                     type="button"
                     onClick={() => setOverrideOpen(true)}
@@ -913,17 +924,17 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                     className="text-[11px] text-blue-600 hover:underline disabled:opacity-40"
                     data-testid="btn-set-override-inline"
                   >
-                    Sett engangspris →
+                    {t("abonnement.drawer.actions.overridePrice", "Sett engangspris")} →
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-x-6">
                   <StatRow
-                    label="Grunnpris (plan)"
+                    label={t("abonnement.drawer.price.basePlan", "Grunnpris (plan)")}
                     value={oreToKr(plan?.basePrice ?? null)}
                     testId="text-price-base"
                   />
                   <StatRow
-                    label="Rabatt fra fase"
+                    label={t("abonnement.drawer.price.phaseDiscount", "Rabatt fra fase")}
                     value={
                       activePhase
                         ? activePhase.priceMode === "discount_pct"
@@ -931,14 +942,14 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                           : activePhase.priceMode === "discount_amount"
                             ? `−${oreToKr(activePhase.value)}`
                             : activePhase.priceMode === "absolute"
-                              ? `Fast pris ${oreToKr(activePhase.value)}`
+                              ? `${t("abonnement.drawer.price.fixedPrice", "Fast pris")} ${oreToKr(activePhase.value)}`
                               : "—"
                         : "—"
                     }
                     testId="text-price-phase-discount"
                   />
                   <StatRow
-                    label="Pris-overstyring (neste)"
+                    label={t("abonnement.drawer.price.override", "Pris-overstyring (neste)")}
                     value={
                       sub.nextPriceOverride != null
                         ? <span className="text-fuchsia-700 font-semibold">{oreToKr(sub.nextPriceOverride)}</span>
@@ -947,7 +958,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                     testId="text-price-override"
                   />
                   <StatRow
-                    label="Lagret MRR"
+                    label={t("abonnement.drawer.price.storedMrr", "Lagret MRR")}
                     value={oreToKr(sub.recurringAmount)}
                     testId="text-price-mrr"
                   />
@@ -956,11 +967,11 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
 
               {/* Hendelseslogg */}
               <section>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Hendelseslogg</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("abonnement.drawer.eventsSection", "Hendelseslogg")}</div>
                 <div className="border border-slate-200 rounded-md max-h-60 overflow-auto" data-testid="list-events">
                   {events.length === 0 ? (
                     <div className="text-[12px] text-slate-500 px-3 py-4 text-center" data-testid="state-events-empty">
-                      Ingen hendelser ennå.
+                      {t("abonnement.drawer.eventsEmpty", "Ingen hendelser ennå.")}
                     </div>
                   ) : (
                     <ul className="divide-y divide-slate-100">
@@ -987,21 +998,21 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
 
               {/* Ordrer */}
               <section>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Ordrer (siste 20)</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("abonnement.drawer.ordersSection", "Ordrer (siste 20)")}</div>
                 <div className="border border-slate-200 rounded-md overflow-hidden" data-testid="list-orders">
                   {orders.length === 0 ? (
                     <div className="text-[12px] text-slate-500 px-3 py-4 text-center" data-testid="state-orders-empty">
-                      Ingen ordrer ennå.
+                      {t("abonnement.drawer.ordersEmpty", "Ingen ordrer ennå.")}
                     </div>
                   ) : (
                     <table className="w-full text-sm">
                       <thead className="text-[10px] tracking-wider text-slate-500 uppercase bg-slate-50">
                         <tr>
-                          <th className="text-left px-3 py-2">Ordre</th>
-                          <th className="text-left">Type</th>
-                          <th className="text-left">Status</th>
-                          <th className="text-right pr-3">Beløp</th>
-                          <th className="text-right pr-3">Dato</th>
+                          <th className="text-left px-3 py-2">{t("abonnement.drawer.orders.colOrder", "Ordre")}</th>
+                          <th className="text-left">{t("abonnement.drawer.orders.colType", "Type")}</th>
+                          <th className="text-left">{t("abonnement.drawer.orders.colStatus", "Status")}</th>
+                          <th className="text-right pr-3">{t("abonnement.drawer.orders.colAmount", "Beløp")}</th>
+                          <th className="text-right pr-3">{t("abonnement.drawer.orders.colDate", "Dato")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1009,7 +1020,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                           <tr key={o.id} className="border-t border-slate-100" data-testid={`row-order-${o.id}`}>
                             <td className="px-3 py-1.5 font-mono text-[11px] text-slate-600">{o.id.slice(0, 8)}</td>
                             <td className="text-[11px] text-slate-500">
-                              {o.sourceKind === "renewal" ? "Fornying" : o.sourceKind || "Bestilling"}
+                              {o.sourceKind === "renewal" ? t("abonnement.drawer.orders.typeRenewal", "Fornying") : o.sourceKind || t("abonnement.drawer.orders.typeOrder", "Bestilling")}
                             </td>
                             <td>
                               <span className={`text-[10px] px-2 py-0.5 rounded-full ${orderStatusBadge(o.status)}`}>
