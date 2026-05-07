@@ -999,7 +999,17 @@ function GalleryStage({
 // til nærmeste frame i pikslerom — det fjerner kant-hopp og gir
 // jevn snap. Når komponenten kommer i view spilles det av en kort
 // auto-spin (én runde) inntil brukeren tar over.
-function Spin360({
+
+// Task #1652 — eksportert som ren funksjon slik at modulo-logikken kan
+// dekkes av enhetstester (negative og store positive verdier mappes
+// inn i [0, frameCount)).
+export function wrapFrame(n: number, frameCount: number): number {
+  if (!Number.isFinite(frameCount) || frameCount <= 1) return 0;
+  const c = Math.floor(frameCount);
+  return ((Math.round(n) % c) + c) % c;
+}
+
+export function Spin360({
   src,
   poster,
   alt,
@@ -1078,12 +1088,8 @@ function Spin360({
     return () => window.clearInterval(id);
   }, [inView, userInteracted, effectiveFrameCount]);
 
-  const wrapFrame = useCallback(
-    (n: number) => {
-      const c = effectiveFrameCount;
-      if (c <= 1) return 0;
-      return ((Math.round(n) % c) + c) % c;
-    },
+  const wrap = useCallback(
+    (n: number) => wrapFrame(n, effectiveFrameCount),
     [effectiveFrameCount],
   );
 
@@ -1106,7 +1112,7 @@ function Spin360({
     if (!dragRef.current.active || pixelsPerFrame <= 0) return;
     const dx = event.clientX - dragRef.current.startX;
     const delta = dx / pixelsPerFrame;
-    setFrameIndex(wrapFrame(dragRef.current.startFrame + delta));
+    setFrameIndex(wrap(dragRef.current.startFrame + delta));
   };
   const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
@@ -1124,7 +1130,7 @@ function Spin360({
   // Total bredde = containerWidth * effectiveFrameCount; translateX hopper
   // til nærmeste frame uten kant-hopp (modulo frame-count).
   const stripWidth = containerWidth * effectiveFrameCount;
-  const translateX = -wrapFrame(frameIndex) * containerWidth;
+  const translateX = -wrap(frameIndex) * containerWidth;
 
   return (
     <div
@@ -1149,7 +1155,7 @@ function Spin360({
       role="img"
       aria-label={alt}
       data-frame-count={effectiveFrameCount}
-      data-frame-index={wrapFrame(frameIndex)}
+      data-frame-index={wrap(frameIndex)}
     >
       <img
         src={src}
