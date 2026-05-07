@@ -298,6 +298,131 @@ export function registerCampaignPageRoutes(app: Express) {
     }
   });
 
+  // Task #1550 — Daglig views-trend pr (side × segment) som egen CSV.
+  // Den eksisterende `segment-report.csv` aggregerer kun totaler pr
+  // segment, mens segment-rapport-endepunktet allerede leverer en
+  // 30-dagers tidsserie pr segment (`trend.bySegment`). Analyseteamet
+  // bygger sparkline / uke-aggregater i Sheets manuelt i dag — vi
+  // eksponerer derfor en egen CSV med én rad pr (side × segment × dag)
+  // siste 30 dager. Vi leser direkte fra `campaign_page_segment_views_daily`
+  // i én SELECT (ingen N+1) og JOIN-er mot `campaign_pages` for tittel/slug.
+  // Eksporten er DENSE: vi emitterer én rad pr (side × segment × dag) i
+  // hele 30-dagers vinduet, med `views=0` for dager uten trafikk. Dette
+  // matcher row-granularity-kontrakten i tasken og lar Sheets-formler
+  // (sparkline, ukessummer) jobbe direkte uten å fylle inn null-rader.
+  // ALLE sider fra `campaign_pages` inkluderes — også de uten registrert
+  // aktivitet i vinduet — slik at det er trygt å pivotere/joine mot
+  // master-listen i Sheets.
+  // Registreres FØR `/api/campaign-pages/:id` slik at ".csv"-stien ikke
+  // matcher som side-id.
+  app.get("/api/campaign-pages/segment-trend.csv", requireAdmin, async (_req, res) => {
+    try {
+      const TREND_DAYS = 30;
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const startDate = new Date(today);
+      startDate.setUTCDate(today.getUTCDate() - (TREND_DAYS - 1));
+      const startIso = startDate.toISOString().slice(0, 10);
+
+      // Hent ALLE landingssider — også de uten daglig aktivitet i
+      // vinduet — slik at eksporten gir én rad pr (side × segment × dag)
+      // for HELE master-listen (gjør det trygt å pivot/joine i Sheets).
+      const allPages = await db
+        .select({
+          id: campaignPages.id,
+          slug: campaignPages.slug,
+          title: campaignPages.title,
+          status: campaignPages.status,
+        })
+        .from(campaignPages)
+        .orderBy(campaignPages.title);
+
+      const dailyRows = await db
+        .select({
+          pageId: campaignPageSegmentViewsDaily.pageId,
+          segment: campaignPageSegmentViewsDaily.segment,
+          day: campaignPageSegmentViewsDaily.day,
+          views: campaignPageSegmentViewsDaily.views,
+        })
+        .from(campaignPageSegmentViewsDaily)
+        .where(gte(campaignPageSegmentViewsDaily.day, startIso));
+
+      const segLabel: Record<string, string> = {
+        anonymous: "Anonyme",
+        returning: "Returnerende",
+        subscriber: "Abonnenter",
+      };
+
+      function csvCell(v: unknown): string {
+        if (v === null || v === undefined) return "";
+        const s = String(v);
+        if (s === "") return "";
+        if (/[";\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+        return s;
+      }
+
+      const headers = [
+        "Tittel",
+        "Slug",
+        "Status",
+        "Segment",
+        "Segment-etikett",
+        "Dag",
+        "Visninger",
+      ];
+      const lines: string[] = [];
+      lines.push(headers.map(csvCell).join(";"));
+
+      // Bygg dense dag-rekke for vinduet [startDate, today].
+      const days: string[] = [];
+      for (let i = 0; i < TREND_DAYS; i++) {
+        const d = new Date(startDate);
+        d.setUTCDate(startDate.getUTCDate() + i);
+        days.push(d.toISOString().slice(0, 10));
+      }
+      const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
+
+      // Indekser sparse DB-rader pr (pageId, segment, day) -> views.
+      const viewsByKey = new Map<string, number>();
+      for (const r of dailyRows) {
+        const dayStr = typeof r.day === "string"
+          ? r.day
+          : new Date(r.day as unknown as string).toISOString().slice(0, 10);
+        viewsByKey.set(`${r.pageId}|${r.segment}|${dayStr}`, Number(r.views) || 0);
+      }
+      // Emit én rad pr (side × segment × dag) for ALLE sider, også de
+      // uten registrert aktivitet i vinduet.
+      for (const page of allPages) {
+        for (const segment of segments) {
+          for (const day of days) {
+            const cells: (string | number)[] = [
+              page.title ?? "",
+              page.slug ?? "",
+              page.status ?? "",
+              segment,
+              segLabel[segment] ?? segment,
+              day,
+              viewsByKey.get(`${page.id}|${segment}|${day}`) ?? 0,
+            ];
+            lines.push(cells.map(csvCell).join(";"));
+          }
+        }
+      }
+
+      const csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="landingssider-segment-trend-${stamp}.csv"`,
+      );
+      res.send(csv);
+    } catch (e) {
+      logger.error("CampaignPages", "Failed to build segment-trend CSV", { err: String(e) });
+      res.status(500).json({ error: "Failed to build segment-trend CSV" });
+    }
+  });
+
   app.get("/api/campaign-pages/templates", requireAdmin, async (_req, res) => {
     try {
       res.json(getTemplateSpecs());

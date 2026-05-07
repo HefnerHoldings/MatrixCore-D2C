@@ -739,9 +739,14 @@ export default function LandingsBygger() {
                 landingssider (ikke bare topp-12 som vises i tabellen).
                 Bruker en ren <a download> mot bulk-endepunktet slik at
                 browseren håndterer nedlasting/filnavn — ingen fetch +
-                blob-juggling nødvendig her. */}
-            {/* Task #1549 — Velg omfang før nedlasting slik at marketing
-                slipper å rense ut feil status-rader i Excel etterpå. */}
+                blob-juggling nødvendig her.
+                Task #1549 — Velg omfang før nedlasting (status-filter)
+                slik at marketing slipper å rense ut feil status-rader i
+                Excel etterpå. Mappes til ?status= på CVR-endepunktet.
+                Task #1550 — Andre lenke gir én rad pr (side × segment ×
+                dag) siste 30 dager (daglig views-trend) for sparkline /
+                uke-aggregater i Sheets. `title`-attributtene
+                dokumenterer hvilken eksport som gir hva. */}
             <label className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500" data-testid="field-csv-scope">
               <span>Omfang</span>
               <select
@@ -759,9 +764,18 @@ export default function LandingsBygger() {
             <a
               href={csvHref}
               className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 text-slate-700 font-mono tracking-wider"
+              title="Aggregert CSV: én rad pr landingsside med totale visninger, konverteringer og CVR pr segment."
               data-testid="link-export-drafts-csv"
             >
-              ↓ CSV
+              ↓ CSV CVR
+            </a>
+            <a
+              href="/api/campaign-pages/segment-trend.csv"
+              className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 text-slate-700 font-mono tracking-wider"
+              title="Daglig trend-CSV: én rad pr (side × segment × dag) siste 30 dager. Bruk for sparkline / uke-aggregater i Sheets."
+              data-testid="link-export-segment-trend-csv"
+            >
+              ↓ CSV TREND 30D
             </a>
             <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-new-draft">+ NY SIDE</button>
           </div>
