@@ -1691,6 +1691,152 @@ export function registerCustomerPortalRoutes(app: Express) {
   app.get("/api/customer-portal/gift-cards", requireCustomerSession, giftCardsHandler);
   app.get("/api/account/gift-cards", requireCustomerSession, giftCardsHandler);
 
+  // Task #1444 — re-autentisert visning av full gavekort-kode.
+  // Vi maskerer koden på Min side (GC-XXXX-****-****). Kunden kan
+  // be om en frisk engangskode på SMS eller e-post for å vise hele
+  // koden. Avsløringen logges i `gift_cards.metadata.revealAudit`
+  // slik at admin har et audit-spor per kort.
+  const revealRequestSchema = z.object({
+    channel: z.enum(["sms", "email"]).optional(),
+  });
+  app.post(
+    "/api/customer-portal/gift-cards/:id/reveal/request",
+    requireCustomerSession,
+    async (req, res) => {
+      try {
+        const giftCardId = String(req.params.id);
+        const customerId = req.session.customerId!;
+        const [cust] = await db
+          .select({ email: customers.email, phone: customers.phone, firstName: customers.firstName })
+          .from(customers)
+          .where(eq(customers.id, customerId))
+          .limit(1);
+        if (!cust) return res.status(404).json({ error: "Bruker finnes ikke" });
+
+        const svc = await import("../services/gift-card-balance-service");
+        const card = await svc.getGiftCardOwnedByCustomer(giftCardId, customerId, cust.email ?? null);
+        if (!card) return res.status(404).json({ error: "Fant ikke gavekortet" });
+
+        const parsed = revealRequestSchema.safeParse(req.body ?? {});
+        if (!parsed.success) return res.status(400).json({ error: "Ugyldig forespørsel" });
+
+        const phone = cust.phone ? normalizePhoneInput(cust.phone) : null;
+        const email = cust.email ? normalizeEmailInput(cust.email) : null;
+
+        // Velg kanal: respektér eksplisitt ønske hvis vi har destinasjon,
+        // ellers velg SMS hvis vi har telefonnummer, fallback til e-post.
+        let channel: "sms" | "email" | null = parsed.data.channel ?? null;
+        if (channel === "sms" && !phone) channel = null;
+        if (channel === "email" && !email) channel = null;
+        if (!channel) channel = phone ? "sms" : email ? "email" : null;
+        if (!channel) {
+          return res.status(400).json({
+            error: "Vi mangler både telefonnummer og e-post på profilen — kontakt kundeservice.",
+          });
+        }
+        const destination = channel === "sms" ? phone! : email!;
+
+        const start = await svc.startGiftCardReveal({
+          giftCardId: card.id,
+          channel,
+          destination,
+        });
+
+        const firstName = cust.firstName || "kunde";
+        if (channel === "sms") {
+          const body = `Hei ${firstName}! Engangskode for å vise gavekortet ditt: ${start.rawCode}. Gyldig i 5 minutter. — Royal Tan`;
+          sendCustomerPortalActionSMS(destination, body, "gift_card_reveal_code").catch((err) =>
+            logger.error("CustomerPortal", "Gift card reveal SMS failed", {
+              cardId: card.id,
+              error: String(err),
+            }),
+          );
+        } else {
+          sendCustomerPortalEmail({
+            to: destination,
+            templateType: "portal_login_code",
+            variables: { firstName, code: start.rawCode },
+          }).catch((err) =>
+            logger.error("CustomerPortal", "Gift card reveal email failed", {
+              cardId: card.id,
+              error: String(err),
+            }),
+          );
+        }
+
+        return res.json({
+          ok: true,
+          channel: start.channel,
+          maskedDestination: start.maskedDestination,
+          expiresAt: start.expiresAt.toISOString(),
+        });
+      } catch (err) {
+        logger.error("CustomerPortal", `gift-card reveal request failed: ${(err as Error).message}`);
+        return res.status(500).json({ error: "Kunne ikke sende engangskode" });
+      }
+    },
+  );
+
+  const revealVerifySchema = z.object({
+    code: z.string().regex(/^\d{6}$/, "Ugyldig kode"),
+  });
+  app.post(
+    "/api/customer-portal/gift-cards/:id/reveal/verify",
+    requireCustomerSession,
+    async (req, res) => {
+      try {
+        const giftCardId = String(req.params.id);
+        const customerId = req.session.customerId!;
+        const [cust] = await db
+          .select({ email: customers.email })
+          .from(customers)
+          .where(eq(customers.id, customerId))
+          .limit(1);
+        if (!cust) return res.status(404).json({ error: "Bruker finnes ikke" });
+
+        const svc = await import("../services/gift-card-balance-service");
+        const card = await svc.getGiftCardOwnedByCustomer(giftCardId, customerId, cust.email ?? null);
+        if (!card) return res.status(404).json({ error: "Fant ikke gavekortet" });
+
+        const parsed = revealVerifySchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+          return res.status(400).json({ error: "Ugyldig kode" });
+        }
+
+        const result = await svc.verifyGiftCardReveal({
+          giftCardId: card.id,
+          rawCode: parsed.data.code,
+          ipAddress: clientIp(req),
+        });
+
+        if (!result.ok) {
+          const messages: Record<typeof result.reason, string> = {
+            no_active_code: "Ingen aktiv engangskode. Be om en ny.",
+            expired: "Engangskoden er utløpt. Be om en ny.",
+            too_many_attempts: "For mange forsøk. Be om en ny kode.",
+            code_mismatch: "Feil kode.",
+          };
+          return res.status(400).json({
+            error: messages[result.reason],
+            reason: result.reason,
+            attemptsRemaining: result.attemptsRemaining,
+          });
+        }
+
+        return res.json({
+          ok: true,
+          code: result.code,
+          channel: result.channel,
+          revealExpiresAt: result.revealExpiresAt.toISOString(),
+          revealWindowSec: svc.GIFT_CARD_REVEAL_WINDOW_SEC,
+        });
+      } catch (err) {
+        logger.error("CustomerPortal", `gift-card reveal verify failed: ${(err as Error).message}`);
+        return res.status(500).json({ error: "Kunne ikke verifisere koden" });
+      }
+    },
+  );
+
   // Mine tilbud (åpne survey-tilbud / UGC / intervju).
   const surveyOffersHandler = async (req: Request, res: Response) => {
     try {

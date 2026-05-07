@@ -1,6 +1,7 @@
 // Multi-front gavekort-saldo-engine.
 
 import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
 import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
@@ -656,6 +657,224 @@ export async function listCardsForCustomerOrEmail(
       ),
     )
     .orderBy(desc(giftCards.createdAt));
+}
+
+// ---------------------------------------------------------------------
+// Re-autentisert visning av full gavekort-kode (Task #1444).
+//
+// Min side viser bare en maskert kode (GC-XXXX-****-****). For å
+// hindre lekkasje hvis skjermen står åpen krever vi en frisk
+// engangskode (SMS eller e-post) før vi avslører hele koden.
+// Avsløringen logges i `gift_cards.metadata.revealAudit` slik at
+// admin kan se i audit-loggen at og når kunden hentet ut full kode.
+//
+// Engangskoden lagres bcrypt-hashet i `gift_cards.metadata.reveal`
+// med 5 minutters levetid og maks 5 forsøk. Etter vellykket
+// verifisering forventer klienten at full kode kun vises i 60
+// sekunder før den maskeres igjen — dette håndheves av UI-en.
+// ---------------------------------------------------------------------
+export const GIFT_CARD_REVEAL_CODE_TTL_MS = 5 * 60 * 1000;
+export const GIFT_CARD_REVEAL_MAX_ATTEMPTS = 5;
+export const GIFT_CARD_REVEAL_WINDOW_SEC = 60;
+
+export type GiftCardRevealChannel = "sms" | "email";
+
+interface RevealCodeRecord {
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  channel: GiftCardRevealChannel;
+  destination: string;
+  createdAt: string;
+}
+
+interface RevealAuditEntry {
+  at: string;
+  channel: GiftCardRevealChannel;
+  destination: string;
+  ipAddress: string | null;
+}
+
+interface GiftCardMetadataWithReveal {
+  reveal?: RevealCodeRecord;
+  revealAudit?: RevealAuditEntry[];
+  [k: string]: unknown;
+}
+
+function readRevealMetadata(card: GiftCard): GiftCardMetadataWithReveal {
+  const meta = (card.metadata ?? {}) as GiftCardMetadataWithReveal;
+  return { ...meta };
+}
+
+function maskDestination(channel: GiftCardRevealChannel, destination: string): string {
+  if (channel === "sms") {
+    const last = destination.slice(-2);
+    return `***${last}`;
+  }
+  const at = destination.indexOf("@");
+  if (at <= 1) return destination;
+  const local = destination.slice(0, at);
+  const domain = destination.slice(at);
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***${domain}`;
+}
+
+export async function getGiftCardOwnedByCustomer(
+  giftCardId: string,
+  customerId: string,
+  customerEmail: string | null,
+): Promise<GiftCard | null> {
+  await ensureTablesOnce();
+  const [card] = await db.select().from(giftCards).where(eq(giftCards.id, giftCardId)).limit(1);
+  if (!card) return null;
+  if (card.customerId === customerId) return card;
+  if (!card.customerId && customerEmail && card.recipientEmail) {
+    if (card.recipientEmail.trim().toLowerCase() === customerEmail.trim().toLowerCase()) return card;
+  }
+  return null;
+}
+
+export interface RequestRevealCodeResult {
+  channel: GiftCardRevealChannel;
+  destination: string;
+  maskedDestination: string;
+  rawCode: string;
+  expiresAt: Date;
+}
+
+export async function startGiftCardReveal(input: {
+  giftCardId: string;
+  channel: GiftCardRevealChannel;
+  destination: string;
+}): Promise<RequestRevealCodeResult> {
+  await ensureTablesOnce();
+  const dest = input.destination.trim();
+  if (!dest) throw new GiftCardError("invalid_amount", "Mangler destinasjon for engangskode");
+  const [card] = await db.select().from(giftCards).where(eq(giftCards.id, input.giftCardId)).limit(1);
+  if (!card) throw new GiftCardError("not_found", "Fant ikke gavekortet");
+
+  const rawCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+  const codeHash = await bcrypt.hash(rawCode, 10);
+  const expiresAt = new Date(Date.now() + GIFT_CARD_REVEAL_CODE_TTL_MS);
+
+  const meta = readRevealMetadata(card);
+  meta.reveal = {
+    codeHash,
+    expiresAt: expiresAt.toISOString(),
+    attempts: 0,
+    channel: input.channel,
+    destination: dest,
+    createdAt: new Date().toISOString(),
+  };
+
+  await db
+    .update(giftCards)
+    .set({ metadata: meta as unknown as Record<string, unknown>, updatedAt: new Date() })
+    .where(eq(giftCards.id, card.id));
+
+  return {
+    channel: input.channel,
+    destination: dest,
+    maskedDestination: maskDestination(input.channel, dest),
+    rawCode,
+    expiresAt,
+  };
+}
+
+export type RevealVerifyError =
+  | "no_active_code"
+  | "expired"
+  | "too_many_attempts"
+  | "code_mismatch";
+
+export interface RevealVerifyResult {
+  ok: true;
+  code: string;
+  revealExpiresAt: Date;
+  channel: GiftCardRevealChannel;
+}
+
+export interface RevealVerifyFailure {
+  ok: false;
+  reason: RevealVerifyError;
+  attemptsRemaining: number;
+}
+
+export async function verifyGiftCardReveal(input: {
+  giftCardId: string;
+  rawCode: string;
+  ipAddress: string | null;
+}): Promise<RevealVerifyResult | RevealVerifyFailure> {
+  await ensureTablesOnce();
+  const [card] = await db.select().from(giftCards).where(eq(giftCards.id, input.giftCardId)).limit(1);
+  if (!card) throw new GiftCardError("not_found", "Fant ikke gavekortet");
+
+  const meta = readRevealMetadata(card);
+  const reveal = meta.reveal;
+  if (!reveal) return { ok: false, reason: "no_active_code", attemptsRemaining: 0 };
+
+  const now = new Date();
+  const expiresAt = new Date(reveal.expiresAt);
+  if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= now.getTime()) {
+    delete meta.reveal;
+    await db
+      .update(giftCards)
+      .set({ metadata: meta as unknown as Record<string, unknown>, updatedAt: new Date() })
+      .where(eq(giftCards.id, card.id));
+    return { ok: false, reason: "expired", attemptsRemaining: 0 };
+  }
+
+  if (reveal.attempts >= GIFT_CARD_REVEAL_MAX_ATTEMPTS) {
+    delete meta.reveal;
+    await db
+      .update(giftCards)
+      .set({ metadata: meta as unknown as Record<string, unknown>, updatedAt: new Date() })
+      .where(eq(giftCards.id, card.id));
+    return { ok: false, reason: "too_many_attempts", attemptsRemaining: 0 };
+  }
+
+  const matches = await bcrypt.compare(input.rawCode, reveal.codeHash);
+  if (!matches) {
+    const nextAttempts = reveal.attempts + 1;
+    meta.reveal = { ...reveal, attempts: nextAttempts };
+    await db
+      .update(giftCards)
+      .set({ metadata: meta as unknown as Record<string, unknown>, updatedAt: new Date() })
+      .where(eq(giftCards.id, card.id));
+    return {
+      ok: false,
+      reason: "code_mismatch",
+      attemptsRemaining: Math.max(0, GIFT_CARD_REVEAL_MAX_ATTEMPTS - nextAttempts),
+    };
+  }
+
+  // Suksess: fjern engangskoden og logg avsløringen i audit-trailen.
+  const auditEntry: RevealAuditEntry = {
+    at: now.toISOString(),
+    channel: reveal.channel,
+    destination: maskDestination(reveal.channel, reveal.destination),
+    ipAddress: input.ipAddress,
+  };
+  const audit = Array.isArray(meta.revealAudit) ? meta.revealAudit.slice(-49) : [];
+  audit.push(auditEntry);
+  delete meta.reveal;
+  meta.revealAudit = audit;
+  await db
+    .update(giftCards)
+    .set({ metadata: meta as unknown as Record<string, unknown>, updatedAt: new Date() })
+    .where(eq(giftCards.id, card.id));
+
+  logger.info(TAG, `Gavekort ${maskCode(card.code)} avslørt for kunde via ${reveal.channel}`, {
+    cardId: card.id,
+    channel: reveal.channel,
+  });
+
+  return {
+    ok: true,
+    code: card.code,
+    revealExpiresAt: new Date(now.getTime() + GIFT_CARD_REVEAL_WINDOW_SEC * 1000),
+    channel: reveal.channel,
+  };
 }
 
 export async function listTransactionsForCard(giftCardId: string): Promise<GiftCardTransaction[]> {

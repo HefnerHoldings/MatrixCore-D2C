@@ -369,6 +369,150 @@ function daysUntil(iso: string | null): number | null {
   return Math.ceil(ms / DAY_MS);
 }
 
+// Task #1444 — Re-autentisert visning av full gavekort-kode.
+// Knappen «Vis full kode» ber backend sende en frisk engangskode på
+// SMS (eller e-post som fallback). Etter verifisering vises hele
+// koden i maks 60 sekunder før vi maskerer den igjen automatisk.
+type RevealState =
+  | { phase: "idle" }
+  | { phase: "requesting" }
+  | { phase: "awaiting-code"; channel: "sms" | "email"; maskedDestination: string; expiresAt: string; error?: string; busy?: boolean }
+  | { phase: "revealed"; code: string; revealExpiresAt: number };
+
+function GiftCardRevealControl({ card }: { card: PortalGiftCard }) {
+  const [state, setState] = useState<RevealState>({ phase: "idle" });
+  const [code, setCode] = useState("");
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
+
+  useEffect(() => {
+    if (state.phase !== "revealed") return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((state.revealExpiresAt - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left <= 0) setState({ phase: "idle" });
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [state]);
+
+  async function requestCode() {
+    setState({ phase: "requesting" });
+    setCode("");
+    try {
+      const r = await portalFetch<{ ok: true; channel: "sms" | "email"; maskedDestination: string; expiresAt: string }>(
+        `/api/customer-portal/gift-cards/${card.id}/reveal/request`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      if (!r) throw new Error("Du må logge inn på nytt.");
+      setState({ phase: "awaiting-code", channel: r.channel, maskedDestination: r.maskedDestination, expiresAt: r.expiresAt });
+    } catch (e) {
+      setState({ phase: "awaiting-code", channel: "sms", maskedDestination: "", expiresAt: "", error: String((e as Error).message || e) });
+    }
+  }
+
+  async function verifyCode() {
+    if (state.phase !== "awaiting-code") return;
+    setState({ ...state, busy: true, error: undefined });
+    try {
+      const res = await fetch(`/api/customer-portal/gift-cards/${card.id}/reveal/verify`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setState({ ...state, busy: false, error: body?.error || `HTTP ${res.status}` });
+        return;
+      }
+      const revealExpiresAt = body?.revealExpiresAt ? new Date(body.revealExpiresAt).getTime() : Date.now() + 60_000;
+      setState({ phase: "revealed", code: body.code as string, revealExpiresAt });
+      setCode("");
+    } catch (e) {
+      setState({ ...state, busy: false, error: String((e as Error).message || e) });
+    }
+  }
+
+  if (state.phase === "revealed") {
+    return (
+      <div style={{ marginTop: 6 }} data-testid={`reveal-state-revealed-${card.id}`}>
+        <div style={{ fontFamily: "monospace", fontSize: "1rem", letterSpacing: 1 }} data-testid={`text-gavekort-fullcode-${card.id}`}>
+          {state.code}
+        </div>
+        <div className="rt-muted" style={{ fontSize: "0.78rem", marginTop: 4 }}>
+          Maskeres automatisk om {secondsLeft} sek. <button
+            type="button"
+            onClick={() => setState({ phase: "idle" })}
+            data-testid={`button-skjul-kode-${card.id}`}
+            style={{ background: "none", border: "none", color: "#0f4f88", textDecoration: "underline", cursor: "pointer", padding: 0, font: "inherit" }}
+          >Skjul nå</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.phase === "awaiting-code") {
+    return (
+      <div style={{ marginTop: 8 }} data-testid={`reveal-state-awaiting-${card.id}`}>
+        {state.maskedDestination && (
+          <div className="rt-muted" style={{ fontSize: "0.78rem", marginBottom: 4 }}>
+            Vi sendte en engangskode på {state.channel === "sms" ? "SMS" : "e-post"} til {state.maskedDestination}.
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <input
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            placeholder="6-sifret kode"
+            data-testid={`input-reveal-code-${card.id}`}
+            style={{ padding: "4px 8px", fontFamily: "monospace", width: 110 }}
+          />
+          <button
+            type="button"
+            disabled={code.length !== 6 || state.busy}
+            onClick={verifyCode}
+            data-testid={`button-bekreft-kode-${card.id}`}
+          >Bekreft</button>
+          <button
+            type="button"
+            onClick={requestCode}
+            disabled={state.busy}
+            data-testid={`button-send-ny-kode-${card.id}`}
+            style={{ background: "none", border: "none", color: "#0f4f88", textDecoration: "underline", cursor: "pointer", padding: 0, font: "inherit" }}
+          >Send ny kode</button>
+          <button
+            type="button"
+            onClick={() => { setState({ phase: "idle" }); setCode(""); }}
+            data-testid={`button-avbryt-reveal-${card.id}`}
+            style={{ background: "none", border: "none", color: "#666", textDecoration: "underline", cursor: "pointer", padding: 0, font: "inherit" }}
+          >Avbryt</button>
+        </div>
+        {state.error && (
+          <div className="rt-error" style={{ fontSize: "0.78rem", marginTop: 4 }} data-testid={`text-reveal-error-${card.id}`}>
+            {state.error}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={requestCode}
+      disabled={state.phase === "requesting"}
+      data-testid={`button-vis-full-kode-${card.id}`}
+      style={{ marginTop: 6, background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: "pointer", borderRadius: 4, fontSize: "0.82rem" }}
+    >
+      {state.phase === "requesting" ? "Sender kode…" : "Vis full kode"}
+    </button>
+  );
+}
+
 function MineGavekort() {
   const [cards, setCards] = useState<PortalGiftCard[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -445,13 +589,14 @@ function MineGavekort() {
                 <div style={{ marginTop: 6, fontFamily: "monospace", fontSize: "0.9rem" }} data-testid={`text-gavekort-code-${c.id}`}>
                   {maskGiftCardCode(c.code)}
                 </div>
+                <GiftCardRevealControl card={c} />
                 <div className="rt-muted" style={{ fontSize: "0.8rem", marginTop: 4 }} data-testid={`text-gavekort-expiry-${c.id}`}>
                   {c.expiresAt
                     ? `Gyldig til ${formatNoDate(c.expiresAt)}${expiresSoon && dLeft !== null && dLeft >= 0 ? ` (${dLeft} ${dLeft === 1 ? "dag" : "dager"} igjen)` : ""}`
                     : "Ingen utløpsdato"}
                 </div>
                 <div className="rt-muted" style={{ fontSize: "0.78rem", marginTop: 6 }}>
-                  Oppgi koden i kassen for å bruke kortet. Vi viser bare en del av koden her — sjekk e-posten din for hele koden.
+                  Oppgi koden i kassen for å bruke kortet. Trykk «Vis full kode» for å få en engangskode på SMS eller e-post.
                 </div>
               </div>
             </li>
