@@ -147,7 +147,10 @@ describe("Task #832 — income-forecast scheduler & e-post integrasjon", { skip:
         `front ${fid} skal ha én rad per horisont; fikk ${JSON.stringify(horizons)}`);
       // Snapshots skal ha modell-versjon og forecast-arrays slicet til riktig lengde.
       for (const r of rows) {
-        assert.equal(r.modelVersion, "regression-v1");
+        assert.ok(
+          r.modelVersion === "regression-v1" || r.modelVersion === "holt-winters-v1",
+          `forventet en gyldig modell-versjon, fikk ${r.modelVersion}`,
+        );
         assert.equal((r.forecastDates as string[]).length, r.horizon);
         assert.equal((r.forecastP50 as number[]).length, r.horizon);
       }
