@@ -165,20 +165,25 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
   const t = THEMES[variant];
 
   const labels = history.data?.labels;
+  const currentQuota = sub.data?.usage?.[metric]?.quota ?? 0;
   const series = useMemo(() => {
     const points = history.data?.history?.[metric] ?? [];
     return points.map((p) => ({
       period: p.period,
       label: fmtPeriod(p.period),
       value: p.value,
+      // Per-måneds kvote fra plan-snapshot (Task #964). Faller tilbake til
+      // nåværende plan-grense hvis snapshot mangler (ny måned uten faktura).
+      quota: typeof p.quota === "number" && p.quota !== 0 ? p.quota : currentQuota,
     }));
-  }, [history.data, metric]);
+  }, [history.data, metric, currentQuota]);
 
-  const quota = sub.data?.usage?.[metric]?.quota ?? 0;
   const planName = sub.data?.planName;
+  // Markér måned som "over kvote" mot kvoten som faktisk gjaldt i den
+  // måneden — ikke nåværende plan. -1 = ubegrenset → aldri over.
   const overMonths = useMemo(
-    () => series.filter((s) => quota > 0 && s.value > quota).length,
-    [series, quota],
+    () => series.filter((s) => s.quota > 0 && s.value > s.quota).length,
+    [series],
   );
 
   const allHistory = history.data?.history;
@@ -310,9 +315,9 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
             <span className={t.chartHeadingDot}> · </span>
             <span>{labels?.[metric] ?? metric}</span>
           </div>
-          {quota > 0 && (
+          {currentQuota > 0 && (
             <div className={t.chartHeadingQuota} data-testid="text-usage-quota">
-              Kvote: {fmtNum(quota)}{planName ? ` (${planName})` : ""}
+              Kvote: {fmtNum(currentQuota)}{planName ? ` (${planName})` : ""}
             </div>
           )}
         </div>
@@ -328,21 +333,27 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
                 contentStyle={{ fontSize: 11, borderRadius: 6, border: `1px solid ${t.tooltipBorder}`, background: t.tooltipBg, color: t.tooltipText }}
                 labelStyle={{ color: t.tooltipText, fontWeight: 600 }}
                 itemStyle={{ color: t.tooltipText }}
-                formatter={(value: number) => [fmtNum(value), labels?.[metric] ?? metric]}
+                formatter={(value: number, _name, ctx: any) => {
+                  const q = ctx?.payload?.quota;
+                  if (typeof q === "number" && q > 0) {
+                    return [`${fmtNum(value)} (kvote ${fmtNum(q)})`, labels?.[metric] ?? metric];
+                  }
+                  return [fmtNum(value), labels?.[metric] ?? metric];
+                }}
               />
-              {quota > 0 && (
+              {currentQuota > 0 && (
                 <ReferenceLine
-                  y={quota}
+                  y={currentQuota}
                   stroke={t.referenceColor}
                   strokeDasharray="4 4"
-                  label={{ value: "Kvote", position: "right", fill: t.referenceColor, fontSize: 10 }}
+                  label={{ value: "Kvote (nå)", position: "right", fill: t.referenceColor, fontSize: 10 }}
                 />
               )}
               <Bar dataKey="value" radius={[3, 3, 0, 0]}>
                 {series.map((entry, idx) => (
                   <Cell
                     key={`cell-${idx}`}
-                    fill={quota > 0 && entry.value > quota ? t.barOverColor : t.barColor}
+                    fill={entry.quota > 0 && entry.value > entry.quota ? t.barOverColor : t.barColor}
                   />
                 ))}
               </Bar>

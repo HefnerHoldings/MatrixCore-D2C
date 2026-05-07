@@ -8,6 +8,10 @@ import type { TenantUsageMetric } from "@shared/schema";
 export interface UsageHistoryPoint {
   period: string;
   value: number;
+  /** Kvote som gjaldt i denne perioden (-1 = ubegrenset, 0 = ukjent).
+   * Lagres pr faktura som plan-snapshot (Task #964); for måneder uten
+   * faktura faller serveren tilbake til nåværende plan-grense. */
+  quota: number;
 }
 
 export interface UsageHistoryResponse {
@@ -37,8 +41,9 @@ export interface FrontUsageQuotas {
 }
 
 // Brukes til å vise kvote-linje i grafen og markere måneder over kvote.
-// Kvoten er nåværende plan-grense — historikken kan ha vært på en annen
-// plan, men dette er beste tilgjengelige tilnærming uten å lagre snapshot.
+// Per-måneds historisk kvote leveres via `usage-history` (plan-snapshot pr
+// faktura, Task #964). Denne hook-en gir kun frontens *nåværende* plan-grense
+// — brukes som referanse-linje og fallback for måneder uten snapshot.
 export function useFrontSubscription(frontId: string | null | undefined) {
   return useQuery<FrontUsageQuotas>({
     queryKey: ["/api/admin/tenant-billing/fronts", frontId, "subscription"],

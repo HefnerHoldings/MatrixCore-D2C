@@ -9,15 +9,17 @@
 // Metric-kodene er de samme som `TENANT_USAGE_METRICS` i shared/schema.
 
 import { db } from "../../db";
-import { sql, eq, and, gte, asc, desc } from "drizzle-orm";
+import { sql, eq, and, gte, asc, desc, inArray } from "drizzle-orm";
 import {
   usageMetrics,
+  tenantInvoices,
   TENANT_USAGE_METRICS,
   type TenantUsageMetric,
   type UsageMetric,
+  type TenantPlanLimits,
 } from "@shared/schema";
 import { logger } from "../../logger";
-import { currentPeriod } from "./plans";
+import { currentPeriod, getEffectiveLimits } from "./plans";
 
 const TAG = "TenantMeters";
 
@@ -98,18 +100,67 @@ export async function getUsageValue(frontId: string, metric: TenantUsageMetric, 
 
 /** Hent siste N måneders bruk per metric for en front (for graf). Returnerer
  * objekt der nøkkel = metric, verdi = ordnet liste fra eldst → nyest av
- * { period, value }. Manglende perioder fylles med 0 så grafen ikke får hull. */
-export async function getUsageHistory(frontId: string, months = 12): Promise<Record<TenantUsageMetric, Array<{ period: string; value: number }>>> {
+ * { period, value, quota }. Manglende perioder fylles med 0 så grafen ikke
+ * får hull.
+ *
+ * `quota` per periode hentes fra `tenant_invoices.planSnapshot` (Task #964)
+ * — slik at "over kvote"-markering i grafen reflekterer planen som faktisk
+ * gjaldt i hver måned, ikke nåværende plan etter en evt. oppgradering.
+ * For måneder uten faktura-snapshot (typisk inneværende måned eller eldre
+ * fakturaer fra før snapshot ble innført) faller vi tilbake til frontens
+ * gjeldende plan-grenser.
+ */
+export interface UsageHistoryPoint {
+  period: string;
+  value: number;
+  /** Kvote for denne metric-en i denne perioden (-1 = ubegrenset, 0 = ukjent). */
+  quota: number;
+}
+
+export async function getUsageHistory(
+  frontId: string,
+  months = 12,
+): Promise<Record<TenantUsageMetric, UsageHistoryPoint[]>> {
   const periods = lastNPeriods(months);
   const earliest = periods[0];
-  const rows = await db.select().from(usageMetrics)
-    .where(and(eq(usageMetrics.frontId, frontId), gte(usageMetrics.period, earliest)))
-    .orderBy(asc(usageMetrics.period));
-  const result = {} as Record<TenantUsageMetric, Array<{ period: string; value: number }>>;
-  for (const m of TENANT_USAGE_METRICS) {
-    result[m] = periods.map((p) => ({ period: p, value: 0 }));
+  const [usageRows, invoiceRows, currentLimits] = await Promise.all([
+    db.select().from(usageMetrics)
+      .where(and(eq(usageMetrics.frontId, frontId), gte(usageMetrics.period, earliest)))
+      .orderBy(asc(usageMetrics.period)),
+    db.select({
+      period: tenantInvoices.period,
+      planSnapshot: tenantInvoices.planSnapshot,
+    }).from(tenantInvoices)
+      .where(and(
+        eq(tenantInvoices.frontId, frontId),
+        inArray(tenantInvoices.period, periods),
+      )),
+    getEffectiveLimits(frontId).catch(() => null),
+  ]);
+
+  // Bygg per-periode kvote-map per metric. Snapshot fra fakturaen vinner;
+  // ellers fall tilbake til frontens gjeldende plan-grenser.
+  const fallbackLimits: TenantPlanLimits | null = currentLimits?.limits ?? null;
+  const periodLimits = new Map<string, TenantPlanLimits | null>();
+  for (const inv of invoiceRows) {
+    const snap = inv.planSnapshot;
+    if (snap && snap.limits) {
+      periodLimits.set(inv.period, snap.limits);
+    }
   }
-  for (const r of rows) {
+
+  function quotaFor(period: string, metric: TenantUsageMetric): number {
+    const limits = periodLimits.get(period) ?? fallbackLimits;
+    if (!limits) return 0;
+    const q = limits[metric];
+    return typeof q === "number" ? q : 0;
+  }
+
+  const result = {} as Record<TenantUsageMetric, UsageHistoryPoint[]>;
+  for (const m of TENANT_USAGE_METRICS) {
+    result[m] = periods.map((p) => ({ period: p, value: 0, quota: quotaFor(p, m) }));
+  }
+  for (const r of usageRows) {
     if (!isMetric(r.metric)) continue;
     const idx = periods.indexOf(r.period);
     if (idx >= 0) {

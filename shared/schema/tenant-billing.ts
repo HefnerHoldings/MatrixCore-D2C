@@ -184,6 +184,17 @@ export interface TenantInvoiceLineItem {
   amountOre: number;
 }
 
+// Snapshot av plan-grenser slik de gjaldt da fakturaen ble utstedt. Lagres
+// så historiske grafer kan vurdere "over kvote" mot den planen som faktisk
+// gjaldt i perioden, ikke nåværende plan etter en evt. oppgradering.
+export interface TenantPlanSnapshot {
+  planCode: string;
+  planName: string;
+  monthlyPriceOre: number;
+  limits: TenantPlanLimits;
+  overageRates: TenantPlanOverageRates;
+}
+
 export const tenantInvoices = pgTable("tenant_invoices", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   frontId: varchar("front_id").notNull(),
@@ -197,6 +208,11 @@ export const tenantInvoices = pgTable("tenant_invoices", {
   currency: text("currency").notNull().default("NOK"),
   status: text("status").notNull().default("draft"),
   lineItems: jsonb("line_items").$type<TenantInvoiceLineItem[]>().notNull().default(sql`'[]'::jsonb`),
+  // Snapshot av planen (kvoter + priser) på utstedingstidspunktet. Brukes
+  // til historisk korrekt "over kvote"-vurdering i forbruksgrafen selv om
+  // fronten senere bytter plan. Nullable for bakoverkompatibilitet med
+  // eksisterende fakturaer fra før Task #964.
+  planSnapshot: jsonb("plan_snapshot").$type<TenantPlanSnapshot | null>(),
   pdfUrl: text("pdf_url"),
   // Hvor fakturaen er sendt (e-postadresser), satt etter mail-utsendelse.
   sentToEmails: text("sent_to_emails").array().default(sql`'{}'::text[]`),
