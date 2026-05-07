@@ -79,6 +79,11 @@ export interface ProductImageRecord {
   alt: string | null;
   isPrimary: boolean;
   sortOrder: number;
+  // Task #930 / #1651 — `kind` styrer rendering-modus i fronten;
+  // `frameCount` er admin-overstyringen for spin360-sprite-frames.
+  // `null` på frameCount = "utled fra bildet" (klientens fall-back).
+  kind?: "image" | "video" | "spin360";
+  frameCount?: number | null;
   createdAt: string;
 }
 
@@ -99,6 +104,7 @@ function SortableTile({
   onSetPrimary,
   onDelete,
   onSaveAlt,
+  onSaveFrameCount,
   busy,
 }: {
   image: ProductImageRecord;
@@ -107,6 +113,9 @@ function SortableTile({
   onSetPrimary: (id: string) => void;
   onDelete: (id: string) => void;
   onSaveAlt: (id: string, alt: string) => Promise<void> | void;
+  // Task #1651 — lagre admin-overstyrt antall frames for spin360.
+  // `null` = "utled fra bildet" (klientens fall-back).
+  onSaveFrameCount: (id: string, frameCount: number | null) => Promise<void> | void;
   busy: boolean;
 }) {
   const { toast } = useToast();
@@ -137,6 +146,21 @@ function SortableTile({
   useEffect(() => {
     if (!editingAlt) setDraftAlt(image.alt ?? "");
   }, [image.alt, editingAlt]);
+  // Task #1651 — antall frames for spin360 kan overstyres direkte fra
+  // tile-en. Tom verdi = "utled fra bildet" (klientens fall-back, der
+  // kvadratiske frames antas). Vi bruker streng-state slik at admin kan
+  // tømme inputen uten å tvinges gjennom 0/NaN-state.
+  const isSpin = image.kind === "spin360";
+  const [editingFrames, setEditingFrames] = useState(false);
+  const [draftFrames, setDraftFrames] = useState<string>(
+    image.frameCount != null ? String(image.frameCount) : "",
+  );
+  const [savingFrames, setSavingFrames] = useState(false);
+  useEffect(() => {
+    if (!editingFrames) {
+      setDraftFrames(image.frameCount != null ? String(image.frameCount) : "");
+    }
+  }, [image.frameCount, editingFrames]);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: image.id,
     disabled: disabled || busy,
@@ -176,6 +200,16 @@ function SortableTile({
           Primær
         </span>
       )}
+      {/* Task #1651 — vis tydelig at dette er en spin360-rigg, og hvor
+          mange frames admin har overstyrt til (eller "auto" om uoppgitt). */}
+      {isSpin && (
+        <span
+          className="absolute top-1 right-1 text-[9px] uppercase tracking-wider bg-slate-900/80 text-white rounded px-1.5 py-0.5 font-semibold pointer-events-none"
+          data-testid={`badge-spin360-${image.id}`}
+        >
+          360° · {image.frameCount != null ? `${image.frameCount}f` : "auto"}
+        </span>
+      )}
       <div className="absolute bottom-1 right-1 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
         {!image.isPrimary && (
           <button
@@ -206,6 +240,23 @@ function SortableTile({
         >
           Rediger alt
         </button>
+        {isSpin && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setDraftFrames(image.frameCount != null ? String(image.frameCount) : "");
+              setEditingFrames(true);
+            }}
+            disabled={busy}
+            className="text-[10px] bg-white/95 hover:bg-indigo-50 text-slate-800 border border-slate-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
+            data-testid={`button-edit-frame-count-${image.id}`}
+            title="Antall frames i 360°-sprite"
+          >
+            Frames
+          </button>
+        )}
         <button
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
@@ -287,6 +338,80 @@ function SortableTile({
                 {savingAlt ? "Lagrer …" : "Lagre"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {editingFrames && isSpin && (
+        <div
+          className="absolute inset-0 bg-white/95 p-2 flex flex-col gap-1.5 z-10"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          data-testid={`editor-frame-count-${image.id}`}
+        >
+          <label className="text-[10px] uppercase tracking-wider text-slate-500">
+            Antall frames i 360°-sprite
+          </label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={360}
+            step={1}
+            value={draftFrames}
+            onChange={(e) => setDraftFrames(e.target.value)}
+            placeholder="auto (utled fra bildet)"
+            disabled={savingFrames}
+            className="text-[12px] border border-slate-300 rounded p-1.5 focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-60"
+            data-testid={`input-frame-count-${image.id}`}
+          />
+          <p className="text-[9px] text-slate-500 leading-snug">
+            Tom = utled fra sprite-størrelsen (kvadratiske frames antas).
+            Sett et heltall mellom 1 og 360 for ikke-kvadratiske rigger.
+          </p>
+          <div className="flex items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingFrames(false);
+                setDraftFrames(image.frameCount != null ? String(image.frameCount) : "");
+              }}
+              disabled={savingFrames}
+              className="text-[10px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+              data-testid={`button-cancel-frame-count-${image.id}`}
+            >
+              Avbryt
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const trimmed = draftFrames.trim();
+                let value: number | null = null;
+                if (trimmed.length > 0) {
+                  const n = Number(trimmed);
+                  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 360) {
+                    toast({
+                      title: "Ugyldig antall frames",
+                      description: "Skriv et heltall mellom 1 og 360, eller la feltet stå tomt for å utlede.",
+                      variant: "destructive",
+                    });
+                    return;
+                  }
+                  value = n;
+                }
+                setSavingFrames(true);
+                try {
+                  await onSaveFrameCount(image.id, value);
+                  setEditingFrames(false);
+                } finally {
+                  setSavingFrames(false);
+                }
+              }}
+              disabled={savingFrames}
+              className="text-[10px] bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+              data-testid={`button-save-frame-count-${image.id}`}
+            >
+              {savingFrames ? "Lagrer …" : "Lagre"}
+            </button>
           </div>
         </div>
       )}
@@ -549,6 +674,56 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     });
   }
 
+  // Task #1651 — lagre admin-overstyrt antall frames for spin360.
+  // `null` (tom verdi) tilbakestiller til klient-default ("utled fra
+  // bildet"). Vi gjenbruker PATCH-endepunktet som alt-tekst bruker.
+  const updateFrameCountMutation = useMutation<
+    ProductImageRecord,
+    Error,
+    { imageId: string; frameCount: number | null },
+    { previous?: ListResponse }
+  >({
+    mutationFn: async ({ imageId, frameCount }) => {
+      const res = await apiRequest(
+        "PATCH",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+        { frameCount },
+      );
+      return res.json() as Promise<ProductImageRecord>;
+    },
+    onMutate: async ({ imageId, frameCount }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<ListResponse>(queryKey);
+      const optimistic = (previous?.images ?? localOrder).map((img) =>
+        img.id === imageId ? { ...img, frameCount } : img,
+      );
+      queryClient.setQueryData<ListResponse>(queryKey, { images: optimistic });
+      setLocalOrder(optimistic);
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData<ListResponse>(queryKey, ctx.previous);
+        setLocalOrder(ctx.previous.images);
+      }
+      toast({
+        title: "Kunne ikke lagre antall frames",
+        description: err.message || "Ukjent feil — prøv igjen.",
+        variant: "destructive",
+      });
+    },
+    onSuccess: (_data, vars) => {
+      toast({
+        title: vars.frameCount == null ? "Frame-overstyring fjernet" : "Antall frames lagret",
+      });
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  async function handleSaveFrameCount(imageId: string, frameCount: number | null) {
+    await updateFrameCountMutation.mutateAsync({ imageId, frameCount });
+  }
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -570,7 +745,8 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     setPrimaryMutation.isPending ||
     deleteMutation.isPending ||
     addImageMutation.isPending ||
-    updateAltMutation.isPending;
+    updateAltMutation.isPending ||
+    updateFrameCountMutation.isPending;
   const isAddingImage = isUploading || addImageMutation.isPending;
 
   const uploadButton = (
@@ -644,6 +820,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                   onSetPrimary={handleSetPrimary}
                   onDelete={handleDelete}
                   onSaveAlt={handleSaveAlt}
+                  onSaveFrameCount={handleSaveFrameCount}
                 />
               ))}
             </div>

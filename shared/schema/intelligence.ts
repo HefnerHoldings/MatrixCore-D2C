@@ -52,6 +52,11 @@ export const productImages = pgTable("product_images", {
   sortOrder: integer("sort_order").default(0).notNull(),
   mediaKind: text("media_kind").default("image").notNull(),
   posterUrl: text("poster_url"),
+  // Task #1651 — `media_frame_count` lar admin overstyre antall frames i
+  // en spin360-sprite eksplisitt. NULL/0 = "utled fra bildet" (klientens
+  // gamle oppførsel der frames antas kvadratiske). Kun relevant for
+  // `media_kind = 'spin360'`; ignoreres for image/video.
+  mediaFrameCount: integer("media_frame_count"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("product_images_product_idx").on(table.productId),

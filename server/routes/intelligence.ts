@@ -613,6 +613,25 @@ export function registerIntelligenceRoutes(app: Express) {
         ? null
         : String(posterRaw).trim();
 
+      // Task #1651 — admin kan oppgi eksplisitt antall frames for spin360.
+      // Tom/0/null = "utled fra bildet" (klientens fall-back). Positivt
+      // heltall 1..360 lagres som overstyring; matcher kontrakten
+      // (`storefront-v1.productGalleryImage`).
+      let frameCount: number | null = null;
+      if (kind === "spin360") {
+        const raw = req.body?.frameCount;
+        if (raw !== undefined && raw !== null && raw !== "") {
+          const n = Number(raw);
+          if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > 360) {
+            return res.status(400).json({
+              error: "frameCount må være et heltall mellom 0 og 360 (0 eller blank = utled fra bildet)",
+            });
+          }
+          // 0 tolkes som "utled fra bildet" — samme som blank/null.
+          frameCount = n === 0 ? null : n;
+        }
+      }
+
       const created = await storage.addProductImage({
         productId,
         url,
@@ -621,6 +640,7 @@ export function registerIntelligenceRoutes(app: Express) {
         sortOrder,
         kind,
         posterUrl,
+        frameCount,
       });
       res.status(201).json(created);
     } catch (error) {
@@ -845,7 +865,7 @@ export function registerIntelligenceRoutes(app: Express) {
         productId = found.id;
       }
 
-      const patch: { alt?: string | null } = {};
+      const patch: { alt?: string | null; frameCount?: number | null } = {};
       if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "alt")) {
         const raw = (req.body as { alt?: unknown }).alt;
         if (raw === null || raw === undefined) {
@@ -861,6 +881,27 @@ export function registerIntelligenceRoutes(app: Express) {
           patch.alt = trimmed.length === 0 ? null : trimmed;
         } else {
           return res.status(400).json({ error: "alt må være streng eller null" });
+        }
+      }
+
+      // Task #1651 — admin kan også overstyre antall frames for spin360
+      // via samme PATCH-endepunkt. `null`/0/tom streng nullstiller
+      // (klient utleder fra bildet); ellers krever vi heltall 1..360.
+      // Storage-laget validerer at raden faktisk er spin360 før den
+      // skriver — andre media-typer ignoreres stille.
+      if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "frameCount")) {
+        const raw = (req.body as { frameCount?: unknown }).frameCount;
+        if (raw === null || raw === undefined || raw === "") {
+          patch.frameCount = null;
+        } else {
+          const n = Number(raw);
+          if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > 360) {
+            return res.status(400).json({
+              error: "frameCount må være et heltall mellom 0 og 360 (0 eller null = utled fra bildet)",
+            });
+          }
+          // 0 tolkes som "utled fra bildet" — samme som null/blank.
+          patch.frameCount = n === 0 ? null : n;
         }
       }
 

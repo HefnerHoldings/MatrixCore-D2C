@@ -782,8 +782,10 @@ export function registerStorefrontV1Routes(app: Express): void {
             // Task #930 — propager media-type og poster-URL til kontrakten.
             kind: img.kind,
             posterUrl: img.posterUrl ? toAbsoluteImageUrl(img.posterUrl, req) : null,
+            // Task #1651 — propager admin-overstyrt antall frames for spin360.
+            frameCount: img.frameCount ?? null,
           }))
-          .filter((img): img is { url: string; alt: string | null; kind: typeof img.kind; posterUrl: string | null } => img.url !== null),
+          .filter((img): img is { url: string; alt: string | null; kind: typeof img.kind; posterUrl: string | null; frameCount: number | null } => img.url !== null),
         inStock: p.inStock,
         rating: p.rating ?? null,
       }));
@@ -823,8 +825,10 @@ export function registerStorefrontV1Routes(app: Express): void {
             // Task #930 — propager media-type og poster-URL til kontrakten.
             kind: img.kind,
             posterUrl: img.posterUrl ? toAbsoluteImageUrl(img.posterUrl, req) : null,
+            // Task #1651 — propager admin-overstyrt antall frames for spin360.
+            frameCount: img.frameCount ?? null,
           }))
-          .filter((img): img is { url: string; alt: string | null; kind: typeof img.kind; posterUrl: string | null } => img.url !== null),
+          .filter((img): img is { url: string; alt: string | null; kind: typeof img.kind; posterUrl: string | null; frameCount: number | null } => img.url !== null),
         inStock: product.inStock,
         // Task #622 — per-produkt stjerne-aggregat (godkjente anmeldelser).
         rating: product.rating ?? null,

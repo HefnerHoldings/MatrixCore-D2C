@@ -103,6 +103,9 @@ interface ProductImageMeta {
   alt: string | null;
   kind: ProductMediaKind;
   posterUrl: string | null;
+  // Task #1651 — eksplisitt antall frames for spin360-sprite. `null`
+  // betyr "utled fra bildet" (klientens fall-back).
+  frameCount: number | null;
 }
 
 // Henter alle produkt-bilder gruppert per produkt-id, sortert med
@@ -129,6 +132,7 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
         sortOrder: productImages.sortOrder,
         mediaKind: productImages.mediaKind,
         posterUrl: productImages.posterUrl,
+        mediaFrameCount: productImages.mediaFrameCount,
         createdAt: productImages.createdAt,
       })
       .from(productImages)
@@ -144,7 +148,19 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
       // Task #930 — propager media-type og poster-URL til galleriet.
       const kind: ProductMediaKind =
         row.mediaKind === "video" || row.mediaKind === "spin360" ? row.mediaKind : "image";
-      const meta: ProductImageMeta = { url: row.url, alt: row.alt, kind, posterUrl: row.posterUrl ?? null };
+      // Task #1651 — eksponer frameCount når den finnes (kun spin360
+      // bruker dette i fronten; image/video ignorerer feltet).
+      const frameCount =
+        kind === "spin360" && typeof row.mediaFrameCount === "number" && row.mediaFrameCount > 0
+          ? row.mediaFrameCount
+          : null;
+      const meta: ProductImageMeta = {
+        url: row.url,
+        alt: row.alt,
+        kind,
+        posterUrl: row.posterUrl ?? null,
+        frameCount,
+      };
       if (list) {
         list.push(meta);
       } else {
@@ -517,6 +533,9 @@ export interface ProductImageRecord {
   // Task #930 — `kind` styrer rendering-modus i fronten (image/video/360°).
   kind: ProductMediaKind;
   posterUrl: string | null;
+  // Task #1651 — admin-overstyrt antall frames for spin360. `null`
+  // betyr "utled fra bildet" (klientens fall-back).
+  frameCount: number | null;
   createdAt: string;
 }
 
@@ -524,6 +543,13 @@ function mapImageRecord(row: typeof productImages.$inferSelect): ProductImageRec
   // Task #930 — eksponer media-type og poster-URL til admin-CRUD-svaret.
   const kind: ProductMediaKind =
     row.mediaKind === "video" || row.mediaKind === "spin360" ? row.mediaKind : "image";
+  // Task #1651 — eksponer admin-overstyrt frame-count (kun spin360
+  // bruker dette; for image/video returneres `null` for å unngå
+  // forvirring i admin-svaret).
+  const frameCount =
+    kind === "spin360" && typeof row.mediaFrameCount === "number" && row.mediaFrameCount > 0
+      ? row.mediaFrameCount
+      : null;
   return {
     id: row.id,
     productId: row.productId,
@@ -533,6 +559,7 @@ function mapImageRecord(row: typeof productImages.$inferSelect): ProductImageRec
     sortOrder: row.sortOrder,
     kind,
     posterUrl: row.posterUrl ?? null,
+    frameCount,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -561,10 +588,20 @@ export async function addProductImage(input: {
   // Task #930 — media-type og valgfri poster-URL.
   kind?: ProductMediaKind;
   posterUrl?: string | null;
+  // Task #1651 — admin kan overstyre antall frames for spin360-sprite.
+  // `null`/`undefined`/0 betyr "utled fra bildet" (klientens fall-back).
+  frameCount?: number | null;
 }): Promise<ProductImageRecord> {
   const wantsPrimary = !!input.isPrimary;
   const kind: ProductMediaKind =
     input.kind === "video" || input.kind === "spin360" ? input.kind : "image";
+  // Task #1651 — frameCount lagres kun for spin360. Vi avviser ikke 0
+  // eller negative tall i storage-laget, men normaliserer dem til NULL
+  // (= klient-default). Routen Zod-validerer før vi når hit.
+  const frameCount =
+    kind === "spin360" && typeof input.frameCount === "number" && input.frameCount > 0
+      ? Math.trunc(input.frameCount)
+      : null;
   const record = await db.transaction(async (tx) => {
     // Eksplisitt primær-flagg degraderer alle eksisterende bilder først.
     if (wantsPrimary) {
@@ -582,6 +619,7 @@ export async function addProductImage(input: {
         sortOrder: input.sortOrder ?? 0,
         mediaKind: kind,
         posterUrl: input.posterUrl ?? null,
+        mediaFrameCount: frameCount,
       })
       .returning();
     // Hvis ingen primær finnes etter innsetting (typisk: første bildet,
@@ -691,11 +729,28 @@ export async function reorderProductImages(
 export async function updateProductImage(
   productId: string,
   imageId: string,
-  patch: { alt?: string | null },
+  // Task #1651 — `frameCount` lagt til. `null`/0 nullstiller (klient
+  // utleder fra bildet); positivt heltall lagres som overstyring. Vi
+  // ignorerer feltet for ikke-spin360-rader (settes alltid til NULL der).
+  patch: { alt?: string | null; frameCount?: number | null },
 ): Promise<ProductImageRecord | null> {
-  const updates: { alt?: string | null } = {};
+  const updates: { alt?: string | null; mediaFrameCount?: number | null } = {};
   if (Object.prototype.hasOwnProperty.call(patch, "alt")) {
     updates.alt = patch.alt ?? null;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, "frameCount")) {
+    // Slå opp eksisterende rad så vi vet om denne raden er spin360.
+    // Vi vil ikke skrive en frame-count på et statisk bilde.
+    const [existing] = await db
+      .select({ mediaKind: productImages.mediaKind })
+      .from(productImages)
+      .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+      .limit(1);
+    if (existing && existing.mediaKind === "spin360") {
+      const raw = patch.frameCount;
+      updates.mediaFrameCount =
+        typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : null;
+    }
   }
   if (Object.keys(updates).length === 0) {
     const [row] = await db
