@@ -1,8 +1,8 @@
 import type { Express, Request, Response } from "express";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { db } from "../db";
-import { eq, desc, and, inArray } from "drizzle-orm";
-import { campaignPages, insertCampaignPageSchema, subscriptions as subscriptionsTable } from "@shared/schema";
+import { eq, desc, and, inArray, gte, sql } from "drizzle-orm";
+import { campaignPages, campaignPageSegmentViewsDaily, insertCampaignPageSchema, subscriptions as subscriptionsTable } from "@shared/schema";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
 import { z } from "zod";
@@ -191,6 +191,25 @@ export function registerCampaignPageRoutes(app: Express) {
           viewsBySegment: nextBySegment as any,
         })
         .where(eq(campaignPages.id, page.id));
+      // Task #1535 — Bump også daglig tidsserie-rad pr (page, segment).
+      // `day` brukes som dato (UTC) slik at sparkline-visningen i
+      // LandingsBygger kan tegne 30 dager med views pr segment. Feil
+      // her må aldri velte LP-responsen — vi logger og fortsetter.
+      try {
+        const today = new Date().toISOString().slice(0, 10);
+        await db.insert(campaignPageSegmentViewsDaily)
+          .values({ pageId: page.id, segment, day: today, views: 1 })
+          .onConflictDoUpdate({
+            target: [
+              campaignPageSegmentViewsDaily.pageId,
+              campaignPageSegmentViewsDaily.segment,
+              campaignPageSegmentViewsDaily.day,
+            ],
+            set: { views: sql`${campaignPageSegmentViewsDaily.views} + 1` },
+          });
+      } catch (err) {
+        logger.warn("CampaignPages", "daglig segment-views logging feilet", { err: String(err), slug: req.params.slug });
+      }
       res.json(applySegmentToPage(page, segment));
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch landing page" });
@@ -226,6 +245,50 @@ export function registerCampaignPageRoutes(app: Express) {
         returning: sections.filter((s) => s.hasReturning).length,
         subscriber: sections.filter((s) => s.hasSubscriber).length,
       };
+
+      // Task #1535 — Tidsserie siste 30 dager pr segment. Vi bygger en
+      // dense rekke (en verdi pr dag, 0 for dager uten trafikk) slik at
+      // sparkline-visningen i LandingsBygger får jevn lengde og det er
+      // tydelig om en variant nylig har stoppet å levere.
+      const TREND_DAYS = 30;
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const startDate = new Date(today);
+      startDate.setUTCDate(today.getUTCDate() - (TREND_DAYS - 1));
+      const startIso = startDate.toISOString().slice(0, 10);
+      const trendRows = await db
+        .select({
+          segment: campaignPageSegmentViewsDaily.segment,
+          day: campaignPageSegmentViewsDaily.day,
+          views: campaignPageSegmentViewsDaily.views,
+        })
+        .from(campaignPageSegmentViewsDaily)
+        .where(and(
+          eq(campaignPageSegmentViewsDaily.pageId, page.id),
+          gte(campaignPageSegmentViewsDaily.day, startIso),
+        ));
+      // Bygg `day -> views` map pr segment, så fyll inn dense rekke.
+      const bySegmentDay: Record<string, Record<string, number>> = {
+        anonymous: {}, returning: {}, subscriber: {},
+      };
+      for (const r of trendRows) {
+        if (!bySegmentDay[r.segment]) continue;
+        // Drizzle returnerer `date` som ISO-string ("YYYY-MM-DD") i node-postgres.
+        const dayStr = typeof r.day === "string" ? r.day : new Date(r.day as unknown as string).toISOString().slice(0, 10);
+        bySegmentDay[r.segment][dayStr] = Number(r.views) || 0;
+      }
+      const days: string[] = [];
+      for (let i = 0; i < TREND_DAYS; i++) {
+        const d = new Date(startDate);
+        d.setUTCDate(startDate.getUTCDate() + i);
+        days.push(d.toISOString().slice(0, 10));
+      }
+      const trend: Record<SegmentKey, number[]> = {
+        anonymous:  days.map((d) => bySegmentDay.anonymous[d]  ?? 0),
+        returning:  days.map((d) => bySegmentDay.returning[d]  ?? 0),
+        subscriber: days.map((d) => bySegmentDay.subscriber[d] ?? 0),
+      };
+
       res.json({
         pageId: page.id,
         slug: page.slug,
@@ -238,6 +301,10 @@ export function registerCampaignPageRoutes(app: Express) {
         sections,
         sectionsConfigured,
         sectionCount: sections.length,
+        trend: {
+          days,
+          bySegment: trend,
+        },
       });
     } catch (e) {
       res.status(500).json({ error: "Failed to build segment report" });

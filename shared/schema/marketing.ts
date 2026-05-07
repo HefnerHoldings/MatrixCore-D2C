@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real, foreignKey } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real, foreignKey, primaryKey, date } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { fronts } from "./fronts";
@@ -1068,6 +1068,26 @@ export const insertCampaignPageSchema = createInsertSchema(campaignPages).omit({
 });
 export type InsertCampaignPage = z.infer<typeof insertCampaignPageSchema>;
 export type CampaignPage = typeof campaignPages.$inferSelect;
+
+// Task #1535 — Daglig tidsserie for views pr landings-side pr segment.
+// `campaign_pages.viewsBySegment` er en akkumulert teller; den viser
+// totalen, men ikke om en variant nettopp har stoppet å levere eller
+// trafikken bare er jevn. Vi skriver én rad pr (page_id, segment, day)
+// fra `/api/lp/:slug` slik at LandingsBygger kan tegne en sparkline pr
+// segment for siste 30 dager. `day` er kalenderdato i UTC (samme som
+// resten av rapport-jobbene); små skjevheter mellom UTC og Europe/Oslo
+// er akseptable for visning av trend.
+export const campaignPageSegmentViewsDaily = pgTable("campaign_page_segment_views_daily", {
+  pageId: varchar("page_id").notNull(),
+  segment: text("segment").notNull(),
+  day: date("day").notNull(),
+  views: integer("views").notNull().default(0),
+}, (table) => [
+  primaryKey({ columns: [table.pageId, table.segment, table.day] }),
+  index("campaign_page_segment_views_daily_page_idx").on(table.pageId),
+  index("campaign_page_segment_views_daily_day_idx").on(table.day),
+]);
+export type CampaignPageSegmentViewDaily = typeof campaignPageSegmentViewsDaily.$inferSelect;
 
 export const analysisRuns = pgTable("analysis_runs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

@@ -18,6 +18,11 @@ type SegmentReport = {
   sections: Array<{ id: string; type: string; order: number; hasReturning: boolean; hasSubscriber: boolean }>;
   sectionsConfigured: { returning: number; subscriber: number };
   sectionCount: number;
+  // Task #1535 — Daglig views-tidsserie pr segment siste 30 dager.
+  trend: {
+    days: string[];
+    bySegment: Record<"anonymous" | "returning" | "subscriber", number[]>;
+  };
 };
 const SEGMENT_REPORT_LABELS: Array<{ key: "anonymous" | "returning" | "subscriber"; label: string }> = [
   { key: "anonymous",  label: "Anonyme" },
@@ -1137,6 +1142,7 @@ function SegmentReportCard({ pages }: { pages: CampaignPage[] }) {
                 <th className="text-right py-2 font-medium">Anonyme<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
                 <th className="text-right py-2 font-medium">Returnerende<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
                 <th className="text-right py-2 font-medium">Abonnenter<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
+                <th className="text-right py-2 font-medium">Trend 30d<br/><span className="text-[9px] text-slate-300">visn pr segment</span></th>
                 <th className="text-right py-2 font-medium">Varianter<br/><span className="text-[9px] text-slate-300">ret / abo</span></th>
               </tr>
             </thead>
@@ -1150,7 +1156,7 @@ function SegmentReportCard({ pages }: { pages: CampaignPage[] }) {
                         <div>{p.title}</div>
                         <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
                       </td>
-                      <td colSpan={4} className="py-2.5 text-[11px] text-slate-400 italic text-right">venter på data…</td>
+                      <td colSpan={5} className="py-2.5 text-[11px] text-slate-400 italic text-right">venter på data…</td>
                     </tr>
                   );
                 }
@@ -1175,6 +1181,9 @@ function SegmentReportCard({ pages }: { pages: CampaignPage[] }) {
                     <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-subscriber`}>
                       {fmt(r.perSegment.subscriber.views)} / {fmt(r.perSegment.subscriber.conversions)}
                     </td>
+                    <td className="py-2.5 text-right" data-testid={`cell-trend-${p.id}`}>
+                      <SegmentTrendSparklines pageId={p.id} trend={r.trend} />
+                    </td>
                     <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-variants-${p.id}`}>
                       {variantCell(r.sectionsConfigured.returning)}
                       <span className="text-slate-300 mx-1">·</span>
@@ -1189,9 +1198,64 @@ function SegmentReportCard({ pages }: { pages: CampaignPage[] }) {
           <div className="text-[11px] text-slate-500 mt-2" data-testid="text-segment-report-help">
             <span className="text-emerald-600">Grønn</span> = minst én seksjon har en variant for segmentet.
             <span className="text-amber-600 ml-2">Gul</span> = ingen variant konfigurert (besøkere får Standard).
+            <span className="ml-2 text-slate-400">Trend = views pr dag siste 30 dager (anonyme · returnerende · abonnenter).</span>
           </div>
         </>
       )}
     </Card>
+  );
+}
+
+// Task #1535 — Mini-sparkline pr segment for siste 30 dager. Bevisst lett
+// implementert som ren SVG (ingen ny chart-avhengighet) — tre stablede
+// linjer i kjent fargekode (slate=anonym, blå=returnerende, lilla=abonnent),
+// hver normalisert mot eget maks slik at en svak linje ikke "drukner"
+// ved siden av en sterk. Når det ikke finnes data tegnes en flat strek.
+function SegmentTrendSparklines({ pageId, trend }: { pageId: string; trend: SegmentReport["trend"] }) {
+  const series: Array<{ key: "anonymous" | "returning" | "subscriber"; color: string; label: string }> = [
+    { key: "anonymous",  color: "#94a3b8", label: "Anonyme" },
+    { key: "returning",  color: "#3b82f6", label: "Returnerende" },
+    { key: "subscriber", color: "#8b5cf6", label: "Abonnenter" },
+  ];
+  const W = 90;
+  const H = 14;
+  const days = trend?.days ?? [];
+  const n = days.length;
+  const path = (values: number[]): string => {
+    if (n === 0) return "";
+    const max = Math.max(1, ...values);
+    const stepX = n > 1 ? W / (n - 1) : 0;
+    return values
+      .map((v, i) => {
+        const x = i * stepX;
+        const y = H - (v / max) * H;
+        return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+  };
+  const totals = series.map((s) => (trend?.bySegment?.[s.key] ?? []).reduce((a, b) => a + b, 0));
+  const grand = totals.reduce((a, b) => a + b, 0);
+  return (
+    <div className="inline-flex flex-col items-end gap-0.5" title={`Views siste ${n} dager`}>
+      {series.map((s, i) => {
+        const values = trend?.bySegment?.[s.key] ?? [];
+        const sum = totals[i];
+        return (
+          <div key={s.key} className="flex items-center gap-1" data-testid={`sparkline-${pageId}-${s.key}`}>
+            <span className="text-[9px] tabular-nums text-slate-400 w-7 text-right">{sum.toLocaleString("nb-NO")}</span>
+            <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block">
+              {sum > 0 ? (
+                <path d={path(values)} stroke={s.color} strokeWidth={1.25} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+              ) : (
+                <line x1={0} y1={H - 1} x2={W} y2={H - 1} stroke="#e2e8f0" strokeWidth={1} strokeDasharray="2 2" />
+              )}
+            </svg>
+          </div>
+        );
+      })}
+      {grand === 0 && (
+        <span className="text-[9px] text-slate-300 italic" data-testid={`sparkline-empty-${pageId}`}>ingen visn. siste 30d</span>
+      )}
+    </div>
   );
 }
