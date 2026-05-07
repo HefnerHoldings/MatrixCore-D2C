@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type T
 import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import type { Product, CheckoutSubmitRequest } from "@matrixcore/storefront-sdk";
+import { PhoneVerificationPanel, type VerifiedResult } from "@/components/PhoneVerificationPanel";
 
 interface CustomerForm {
   email: string;
@@ -66,6 +67,15 @@ export default function Bestill() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewSeqRef = useRef(0);
 
+  // 2-stegs faktura-verifisering: når fronten har skrudd på
+  // `invoice_verification`-featuren viser vi PhoneVerificationPanel
+  // som første steg — kunden taster mobil + SMS-kode, vi auto-fyller
+  // navn/adresse fra nummer-oppslaget, og lagrer engangs-token-et som
+  // sendes med på det endelige checkout-submit-kallet. Server-siden
+  // re-validerer både featuren OG token-en før ordren opprettes.
+  const [invoiceVerificationOn, setInvoiceVerificationOn] = useState<boolean | null>(null);
+  const [verifiedToken, setVerifiedToken] = useState<string | null>(null);
+
   const isSubscriptionRenewal = (() => {
     if (typeof window === "undefined") return false;
     const params = new URLSearchParams(window.location.search);
@@ -87,6 +97,37 @@ export default function Bestill() {
       })
       .catch((e) => setError(String(e)));
   }, []);
+
+  // Hent capabilities for å avgjøre om vi skal kreve 2-stegs faktura-
+  // verifisering på denne fronten. Default = av (samme som
+  // shared/schema/fronts.ts) hvis kallet feiler — vi blokkerer aldri
+  // kassen fordi capabilities-endepunktet er nede.
+  useEffect(() => {
+    let cancelled = false;
+    sdk.getCapabilities()
+      .then((cap) => {
+        if (cancelled) return;
+        setInvoiceVerificationOn(Boolean(cap.features?.invoice_verification));
+      })
+      .catch(() => {
+        if (!cancelled) setInvoiceVerificationOn(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  function handleVerified(result: VerifiedResult) {
+    setVerifiedToken(result.token);
+    setCustomer((prev) => ({
+      ...prev,
+      phone: result.phone || prev.phone,
+      firstName: result.prefill.firstName ?? prev.firstName,
+      lastName: result.prefill.lastName ?? prev.lastName,
+      address: result.prefill.address ?? prev.address,
+      zipCode: result.prefill.zipCode ?? prev.zipCode,
+      city: result.prefill.city ?? prev.city,
+      email: result.prefill.email ?? prev.email,
+    }));
+  }
 
   // Sjekk innlogging mot kunde-portalen. 401 ⇒ ikke logget inn ⇒
   // slider skjules fullstendig (ingen "vis preview"-knapp som
@@ -176,6 +217,7 @@ export default function Bestill() {
         lines: [{ productId: selectedProduct.id, qty, unitPriceMinor: selectedProduct.priceMinor }],
         customer: { ...customer, country: "NO" },
         ...(showLoyalty && acceptedPoints > 0 ? { redeemPoints: acceptedPoints } : {}),
+        ...(verifiedToken ? { verificationToken: verifiedToken } : {}),
       };
       const idempotencyKey = `royal-tan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const result = await sdk.submitCheckout(submit, idempotencyKey);
@@ -275,7 +317,35 @@ export default function Bestill() {
           />
         )}
 
-        <div className="rt-card">
+        {invoiceVerificationOn && !verifiedToken && (
+          <div className="rt-card" data-testid="card-invoice-verification">
+            <h2 style={{ marginTop: 0 }}>Bekreft mobilnummer</h2>
+            <PhoneVerificationPanel
+              initialPhone={customer.phone}
+              onVerified={handleVerified}
+              title={null}
+            />
+          </div>
+        )}
+
+        {invoiceVerificationOn && verifiedToken && (
+          <div className="rt-card" data-testid="card-invoice-verified">
+            <p style={{ margin: 0 }}>
+              <strong>✓ Mobilnummer bekreftet.</strong> Vi har fylt ut det vi fant fra
+              nummer-oppslaget — sjekk og rett om noe stemmer dårlig.
+            </p>
+          </div>
+        )}
+
+        <div
+          className="rt-card"
+          style={
+            invoiceVerificationOn && !verifiedToken
+              ? { opacity: 0.5, pointerEvents: "none" }
+              : undefined
+          }
+          aria-disabled={invoiceVerificationOn && !verifiedToken ? true : undefined}
+        >
           <h2 style={{ marginTop: 0 }}>Dine opplysninger</h2>
           <div className="rt-form-row">
             <label htmlFor="firstName">Fornavn</label>
@@ -340,7 +410,7 @@ export default function Bestill() {
         <button
           type="submit"
           className="rt-button"
-          disabled={busy || !selectedProduct || !acceptedTerms}
+          disabled={busy || !selectedProduct || !acceptedTerms || (invoiceVerificationOn === true && !verifiedToken)}
           data-testid="button-submit"
         >
           {busy ? "Sender …" : `Bekreft bestilling — ${(totalMinor / 100).toFixed(2)} kr`}

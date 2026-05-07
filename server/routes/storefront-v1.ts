@@ -1375,6 +1375,11 @@ export function registerStorefrontV1Routes(app: Express): void {
       // /api/order/create re-validerer saldo, max-prosent og at
       // ordren ikke er en abo-fornyelse atomisk i samme tx.
       redeemPoints: v.redeemPoints ?? undefined,
+      // 2-stegs faktura-verifisering: forwarder kundens SMS-kode-token
+      // til legacy-handleren som re-validerer mot
+      // `invoice_verification`-featuren på fronten og konsumerer
+      // token-en (binding mot telefon, 5-min TTL).
+      verificationToken: v.verificationToken ?? null,
     };
 
     const legacy = await callExtractedHandler(__testInternals.orderHandler, req, legacyBody);

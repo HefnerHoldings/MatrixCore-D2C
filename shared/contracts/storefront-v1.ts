@@ -309,6 +309,14 @@ export const checkoutSubmitRequest = z.object({
   // saldo + max-prosent, og avviser dersom kunden ikke har gyldig
   // session eller ordren er en abo-fornyelse.
   redeemPoints: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  // 2-stegs faktura-verifisering: når fronten har skrudd på
+  // `invoice_verification`-featuren krever serveren et signert engangs-
+  // token herfra (mintes av POST /api/checkout/sms/confirm). Token-en
+  // bindes til kundens telefonnummer og forfaller etter 5 min. Klienten
+  // viser PhoneVerificationPanel som første steg i kassen og putter
+  // resultatet hit på siste submit. Bypass siste 90 dager + andre
+  // payment-metoder ignorerer feltet.
+  verificationToken: z.string().min(8).max(256).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 
