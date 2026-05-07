@@ -22,6 +22,9 @@ interface AlertItem {
   threshold: number | null;
   createdAt: string | null;
   acknowledgedAt: string | null;
+  // Task #983 — display name / e-post på admin-en som kvitterte ut
+  // varselet, slik at hele teamet ser "kvittert ut av X kl Y".
+  acknowledgedBy: string | null;
 }
 
 interface CooldownInfo {
@@ -444,7 +447,9 @@ export function QualityAlertsWidget() {
                               className="text-[10px] tracking-[0.12em] uppercase font-semibold px-1.5 py-0.5 border border-emerald-200 text-emerald-700 bg-emerald-50"
                               data-testid={`hub-alert-ack-badge-${alert.id}`}
                             >
-                              Kvittert ut
+                              {alert.acknowledgedBy
+                                ? `Kvittert ut av ${alert.acknowledgedBy}`
+                                : "Kvittert ut"}
                             </span>
                           )}
                         </div>

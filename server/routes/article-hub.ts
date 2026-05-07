@@ -24,6 +24,7 @@ import { sql } from "drizzle-orm";
 import { ensureOrbTables, acknowledgeOrbNotification, acknowledgeOrbNotificationsByEntity } from "../orb-memory";
 import { storage } from "../storage";
 import { z } from "zod";
+import { broadcast } from "../websocket";
 
 function stripHtml(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -747,7 +748,7 @@ export function registerArticleHubRoutes(app: Express): void {
 
       const alertRows = (await db.execute(sql`
         SELECT id, type, title, message, severity, read, metadata,
-               created_at, acknowledged_at
+               created_at, acknowledged_at, acknowledged_by
         FROM orb_notifications
         WHERE type IN ('novelty_red_high', 'auto_regen_low')
         ORDER BY created_at DESC
@@ -762,6 +763,7 @@ export function registerArticleHubRoutes(app: Express): void {
         metadata: unknown;
         created_at: Date | string;
         acknowledged_at: Date | string | null;
+        acknowledged_by: string | null;
       }>;
 
       const cooldownRows = (await db.execute(sql`
@@ -812,6 +814,8 @@ export function registerArticleHubRoutes(app: Express): void {
           threshold: thresholdRaw,
           createdAt: Number.isNaN(createdAt.getTime()) ? null : createdAt.toISOString(),
           acknowledgedAt: ackAt && !Number.isNaN(ackAt.getTime()) ? ackAt.toISOString() : null,
+          // Task #983 — vis hvilken admin som kvitterte ut varselet i UI-en.
+          acknowledgedBy: row.acknowledged_by ?? null,
         };
       });
 
@@ -858,8 +862,46 @@ export function registerArticleHubRoutes(app: Express): void {
         return res.status(400).json({ error: "Varsel-typen kan ikke kvitteres ut her" });
       }
 
-      const updated = await acknowledgeOrbNotification(id, req.session?.userId ?? null);
-      res.json({ success: true, alreadyAcknowledged: updated === 0, id });
+      // Task #983 — Slå opp display name / e-post på admin-en som
+      // kvitterer ut, slik at andre admins ser hvem som tok ansvar for
+      // varselet (ikke bare et tidsstempel).
+      let actorName: string | null = null;
+      const actorUserId = req.session.userId;
+      if (actorUserId) {
+        try {
+          const [actor] = await db
+            .select({ displayName: users.displayName, email: users.email })
+            .from(users)
+            .where(eq(users.id, actorUserId))
+            .limit(1);
+          actorName = actor?.displayName || actor?.email || null;
+        } catch (lookupError) {
+          logger.warn("ArticleHub", "Quality alert ack actor lookup failed", {
+            error: String(lookupError),
+          });
+        }
+      }
+
+      const ack = await acknowledgeOrbNotification(id, actorName ?? actorUserId ?? null);
+
+      // Task #983 — Broadcast til andre påloggede admins slik at deres
+      // QualityAlertsWidget kan re-fetche og vise "kvittert ut av X kl Y"
+      // i sanntid, i stedet for å vente på neste 60s polling.
+      broadcast("quality_alert:ack", {
+        id,
+        type: existing.type,
+        acknowledgedAt: ack.acknowledgedAt,
+        acknowledgedBy: ack.acknowledgedBy ?? actorName,
+        alreadyAcknowledged: ack.rowCount === 0,
+      });
+
+      res.json({
+        success: true,
+        alreadyAcknowledged: ack.rowCount === 0,
+        id,
+        acknowledgedAt: ack.acknowledgedAt,
+        acknowledgedBy: ack.acknowledgedBy ?? actorName,
+      });
     } catch (error) {
       logger.error("ArticleHub", "Quality alert acknowledge error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke kvittere ut varselet" });

@@ -869,6 +869,12 @@ export const orbNotifications = pgTable("orb_notifications", {
   // `acknowledgeOrbNotification` for å markere når en admin har
   // håndtert et varsel manuelt. Migreres inn av `ensureOrbTables`.
   acknowledgedAt: timestamp("acknowledged_at"),
+  // Task #983 — Display name / e-post på admin-en som kvitterte ut
+  // varselet, slik at andre admins ser "Kvittert ut av <bruker>" i
+  // QualityAlertsWidget i stedet for kun et tidsstempel. Lagres som
+  // fritekst (ingen FK) siden user-rader sjelden slettes og verdien
+  // er ren UI-info. Migreres inn av `ensureOrbTables`.
+  acknowledgedBy: text("acknowledged_by"),
   // Task #1538 — Per-bruker varsel-routing. NULL = bredspekteret varsel
   // (synlig for alle admins, bevarer eksisterende oppførsel for f.eks.
   // `block_customer_log`). Satt til en konkret bruker (typisk siste

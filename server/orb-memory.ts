@@ -280,9 +280,11 @@ export async function ensureOrbTables(): Promise<void> {
       ALTER TABLE orb_notifications
         ADD COLUMN IF NOT EXISTS recipient_user_id VARCHAR
     `);
-    // Task #1607 — `acknowledged_by` sporer hvilken admin som faktisk
-    // kvitterte ut varselet (manuell eller auto-ack via hub-åpning).
-    // Brukes for revisjon i superadmin-flaten. NULL = ikke ack'et enda
+    // Task #1607 / Task #983 — `acknowledged_by` sporer hvilken admin
+    // som faktisk kvitterte ut varselet (manuell eller auto-ack via
+    // hub-åpning). Brukes for revisjon i superadmin-flaten OG for å
+    // vise "kvittert ut av <bruker>" i QualityAlertsWidget slik at
+    // andre admins ser hvem som tok ansvar. NULL = ikke ack'et enda
     // eller ack'et av et internt kall uten brukerkontekst.
     await db.execute(sql`
       ALTER TABLE orb_notifications
@@ -306,25 +308,80 @@ export async function ensureOrbTables(): Promise<void> {
  *  blir nullstilt (se `isInCooldown`). Returnerer antallet rader som
  *  faktisk ble oppdatert (0 hvis ID-en ikke fantes eller allerede var
  *  ack'et) — det lar API-et returnere 404/no-op-info til UI-en. */
+export interface AcknowledgeOrbResult {
+  /** Antall rader som faktisk ble oppdatert (0 hvis ID ikke fantes
+   *  eller varselet allerede var ack'et). */
+  rowCount: number;
+  /** Tidspunktet varselet ble (eller tidligere har blitt) ack'et. */
+  acknowledgedAt: string | null;
+  /** Hvem som kvitterte ut (display name / e-post / userId). */
+  acknowledgedBy: string | null;
+}
+
+/** Task #666 / Task #1607 / Task #983 — Manuell ack av et orb-varsel.
+ *  Setter `read=true`, `acknowledged_at = NOW()` (slik at tidsbasert
+ *  cooldown for samme type nullstilles, se `isInCooldown`) og lagrer
+ *  hvem som kvitterte ut i `acknowledged_by` slik at superadmin og
+ *  andre admins kan se navnet i UI-en. Returnerer ack-info så API-laget
+ *  kan broadcaste videre. */
 export async function acknowledgeOrbNotification(
   id: string,
   acknowledgedBy?: string | null,
-): Promise<number> {
+): Promise<AcknowledgeOrbResult> {
   try {
-    // Task #1607 — `acknowledged_by` lagres samtidig med `acknowledged_at`
-    // slik at superadmin kan se hvem som faktisk leste/kvitterte varselet.
-    const ackBy = acknowledgedBy ?? null;
+    const actor = acknowledgedBy && acknowledgedBy.trim() ? acknowledgedBy.trim() : null;
     const res = await db.execute(sql`
       UPDATE orb_notifications
       SET read = true,
           acknowledged_at = COALESCE(acknowledged_at, NOW()),
-          acknowledged_by = COALESCE(acknowledged_by, ${ackBy})
+          acknowledged_by = COALESCE(acknowledged_by, ${actor})
       WHERE id = ${id}
         AND acknowledged_at IS NULL
+      RETURNING acknowledged_at, acknowledged_by
     `);
-    return Number((res as unknown as { rowCount?: number }).rowCount ?? 0);
+    const rowCount = Number((res as unknown as { rowCount?: number }).rowCount ?? 0);
+    const updatedRow = (res.rows?.[0] ?? null) as
+      | { acknowledged_at: Date | string | null; acknowledged_by: string | null }
+      | null;
+
+    let ackAt: Date | null = null;
+    let ackBy: string | null = null;
+    if (updatedRow) {
+      ackAt = updatedRow.acknowledged_at
+        ? (updatedRow.acknowledged_at instanceof Date
+            ? updatedRow.acknowledged_at
+            : new Date(updatedRow.acknowledged_at))
+        : null;
+      ackBy = updatedRow.acknowledged_by ?? null;
+    } else {
+      // Allerede ack'et: hent eksisterende verdier slik at vi kan
+      // returnere dem til UI-laget uten en ekstra round-trip.
+      const existingRes = await db.execute(sql`
+        SELECT acknowledged_at, acknowledged_by
+        FROM orb_notifications
+        WHERE id = ${id}
+        LIMIT 1
+      `);
+      const existing = (existingRes.rows?.[0] ?? null) as
+        | { acknowledged_at: Date | string | null; acknowledged_by: string | null }
+        | null;
+      if (existing) {
+        ackAt = existing.acknowledged_at
+          ? (existing.acknowledged_at instanceof Date
+              ? existing.acknowledged_at
+              : new Date(existing.acknowledged_at))
+          : null;
+        ackBy = existing.acknowledged_by ?? null;
+      }
+    }
+
+    return {
+      rowCount,
+      acknowledgedAt: ackAt && !Number.isNaN(ackAt.getTime()) ? ackAt.toISOString() : null,
+      acknowledgedBy: ackBy,
+    };
   } catch (err: unknown) {
     logger.error("OrbMemory", `acknowledgeOrbNotification error: ${errMsg(err)}`);
-    return 0;
+    return { rowCount: 0, acknowledgedAt: null, acknowledgedBy: null };
   }
 }
