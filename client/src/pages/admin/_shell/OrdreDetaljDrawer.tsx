@@ -10,6 +10,7 @@ import {
   useOrderDetail,
   useOrderMargin,
   useCreateRefund,
+  useRefreshOrderTracking,
   type RefundReason,
   type OrderDetailRateAtDate,
 } from "@/hooks/useAdminApi";
@@ -544,6 +545,56 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const synligeCarrier = carrierUtvidet ? carrierSteg : carrierSteg.slice(0, SYNLIGE_CARRIER);
   const skjulteCarrier = Math.max(0, carrierSteg.length - synligeCarrier.length);
 
+  // Task #1568 — manuell carrier-poll. Knappen er kun aktiv når vi har
+  // ekte DB-data (ikke demo) og når sporing er synlig. Backend rate-
+  // limiter pr. shipment (60 sek) og returnerer 429 — vi viser
+  // melding inline.
+  const refreshTracking = useRefreshOrderTracking(r.dbId ?? null);
+  const [trackingMelding, setTrackingMelding] = useState<{
+    tone: "ok" | "info" | "feil";
+    tekst: string;
+  } | null>(null);
+  useEffect(() => {
+    setTrackingMelding(null);
+  }, [r.id]);
+  const trackingKnappAktiv = !!r.dbId && !erDemoData && carrierSteg.length > 0 && !refreshTracking.isPending;
+  const oppdaterSporing = async () => {
+    if (!r.dbId) return;
+    setTrackingMelding(null);
+    try {
+      const resp = await refreshTracking.mutateAsync();
+      if (!resp.ok) {
+        setTrackingMelding({
+          tone: "feil",
+          tekst: resp.error
+            ? `Kunne ikke nå transportør (${resp.error})`
+            : "Kunne ikke nå transportør",
+        });
+        return;
+      }
+      if (resp.newEvents > 0) {
+        setTrackingMelding({
+          tone: "ok",
+          tekst: `${resp.newEvents} ${resp.newEvents === 1 ? "ny hendelse" : "nye hendelser"} hentet`,
+        });
+      } else {
+        setTrackingMelding({ tone: "info", tekst: "Ingen nye hendelser hos transportør ennå" });
+      }
+    } catch (err: unknown) {
+      const msg = String((err as Error)?.message ?? err);
+      // Backend sender 429 ved cooldown — vi ekstraherer en lesbar
+      // melding uten å avsløre rå feil-tekster i UI-en.
+      if (/429/.test(msg) || /retryAfter/i.test(msg)) {
+        setTrackingMelding({
+          tone: "info",
+          tekst: "Sporing ble nettopp oppdatert — vent et minutt før neste forsøk",
+        });
+      } else {
+        setTrackingMelding({ tone: "feil", tekst: "Kunne ikke oppdatere sporing" });
+      }
+    }
+  };
+
   const orderIdForMargin = r.id.startsWith("#") ? r.id.slice(1) : r.id;
   const marginQ = useOrderMargin(orderIdForMargin);
   const margin = marginQ.data;
@@ -797,7 +848,35 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                       <span className="text-[10px] font-normal normal-case text-slate-400">
                         {carrierSteg.length} {carrierSteg.length === 1 ? "hendelse" : "hendelser"}
                       </span>
+                      <button
+                        type="button"
+                        onClick={oppdaterSporing}
+                        disabled={!trackingKnappAktiv}
+                        className="ml-auto text-[11px] font-normal normal-case px-2 py-0.5 rounded border border-sky-200 text-sky-700 hover:bg-sky-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                        data-testid="button-refresh-tracking"
+                        title={
+                          erDemoData
+                            ? "Tilgjengelig kun for ekte ordrer"
+                            : "Hent siste sporings-events fra transportør nå"
+                        }
+                      >
+                        {refreshTracking.isPending ? "Henter…" : "Oppdater sporing nå"}
+                      </button>
                     </div>
+                    {trackingMelding && (
+                      <div
+                        className={`mb-2 ml-2 text-[11px] ${
+                          trackingMelding.tone === "ok"
+                            ? "text-emerald-700"
+                            : trackingMelding.tone === "feil"
+                            ? "text-rose-700"
+                            : "text-slate-600"
+                        }`}
+                        data-testid="text-refresh-tracking-status"
+                      >
+                        {trackingMelding.tekst}
+                      </div>
+                    )}
                     <ol className="relative border-l border-sky-200 ml-2 space-y-3 pl-4">
                       {synligeCarrier.map((t, i) => (
                         <li key={`carrier-step-${i}`} className="relative" data-testid={`step-carrier-${i}`}>

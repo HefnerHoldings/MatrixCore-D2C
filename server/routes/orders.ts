@@ -19,10 +19,18 @@ import {
 
 const recentOrders = new Map<string, number>();
 const fraudBlocked = new Map<string, string>();
+// Task #1568 — manuell tracking-refresh rate-limit per shipment.id.
+// Holder admin fra å DOS-e PostNord/Bring fra OrdreDetalj-drawer-en.
+const recentTrackingRefresh = new Map<string, number>();
+const TRACKING_REFRESH_COOLDOWN_MS = 60_000;
 setInterval(() => {
   const cutoff = Date.now() - 120 * 1000;
   for (const [ip, time] of recentOrders) {
     if (time < cutoff) recentOrders.delete(ip);
+  }
+  const trackingCutoff = Date.now() - TRACKING_REFRESH_COOLDOWN_MS * 4;
+  for (const [shipmentId, ts] of recentTrackingRefresh) {
+    if (ts < trackingCutoff) recentTrackingRefresh.delete(shipmentId);
   }
 }, 60 * 1000);
 
@@ -619,6 +627,109 @@ export function registerOrderRoutes(app: Express) {
       });
     } catch (err: unknown) {
       logger.error("Orders", "shipping-label resend handler error", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/orders/:id/refresh-tracking — Task #1568. Manuell
+  // synkron poll mot PostNord/Bring fra OrdreDetalj-drawer-en når admin
+  // sitter med kunden på telefonen og ikke vil vente på neste batch-
+  // poll. Bruker eksisterende appendTrackingEvents-flyt slik at
+  // dedup, status-oppdatering og kunde-varsler er identisk med den
+  // periodiske polleren. Rate-limit: maks 1 manuell poll per shipment
+  // per 60 sek for ikke å DOS-e carrier-API-ene.
+  app.post("/api/admin/orders/:id/refresh-tracking", requireAdmin, async (req, res) => {
+    try {
+      const orderId = req.params.id;
+      const { shipments, shipmentTrackingEvents } = await import("@shared/schema/billing");
+      const { asc } = await import("drizzle-orm");
+
+      const [shipment] = await db.select().from(shipments)
+        .where(and(
+          eq(shipments.orderId, orderId),
+          sql`${shipments.trackingNumber} IS NOT NULL`,
+          sql`${shipments.carrier} IS NOT NULL`,
+        ))
+        .orderBy(desc(shipments.createdAt))
+        .limit(1);
+
+      if (!shipment) {
+        res.status(409).json({ error: "Ingen aktiv forsendelse med tracking-nummer å refreshe" });
+        return;
+      }
+
+      const carrier = (shipment.carrier ?? "").toLowerCase();
+      if (carrier !== "postnord" && carrier !== "bring") {
+        res.status(409).json({ error: `Carrier '${shipment.carrier}' støtter ikke poll` });
+        return;
+      }
+
+      const now = Date.now();
+      const last = recentTrackingRefresh.get(shipment.id);
+      if (last && now - last < TRACKING_REFRESH_COOLDOWN_MS) {
+        const retryAfterSec = Math.ceil((TRACKING_REFRESH_COOLDOWN_MS - (now - last)) / 1000);
+        res.setHeader("Retry-After", String(retryAfterSec));
+        res.status(429).json({
+          error: "Sporing ble nettopp oppdatert — vent litt før neste poll",
+          retryAfterSec,
+        });
+        return;
+      }
+      recentTrackingRefresh.set(shipment.id, now);
+
+      const { shippingService } = await import("../services/shipping");
+      const { appendTrackingEvents } = await import("../services/threepl/shipment-service");
+
+      let pollOk = true;
+      let pollError: string | null = null;
+      let newEventsCount = 0;
+      try {
+        const resp = await shippingService.getTracking(carrier, shipment.trackingNumber!);
+        const beforeEventCount = Array.isArray(shipment.events) ? shipment.events.length : 0;
+        if (resp.events && resp.events.length > 0) {
+          const result = await appendTrackingEvents({
+            shipmentId: shipment.id,
+            carrier,
+            events: resp.events.map((ev) => ({
+              type: ev.type,
+              occurredAt: ev.occurredAt,
+              location: ev.location,
+              description: ev.description,
+              rawId: ev.rawId,
+              status: resp.status,
+              raw: ev,
+            })),
+          });
+          const afterEventCount = Array.isArray(result.events) ? result.events.length : 0;
+          newEventsCount = Math.max(0, afterEventCount - beforeEventCount);
+        }
+      } catch (err: unknown) {
+        pollOk = false;
+        pollError = String(err);
+        logger.warn("Orders", "manuell tracking refresh feilet", {
+          orderId, shipmentId: shipment.id, carrier, error: pollError,
+        });
+      }
+
+      const events = await db.select().from(shipmentTrackingEvents)
+        .where(and(
+          eq(shipmentTrackingEvents.subjectType, "shipment"),
+          eq(shipmentTrackingEvents.subjectId, shipment.id),
+        ))
+        .orderBy(asc(shipmentTrackingEvents.occurredAt));
+
+      res.json({
+        ok: pollOk,
+        shipmentId: shipment.id,
+        carrier,
+        trackingNumber: shipment.trackingNumber,
+        newEvents: newEventsCount,
+        eventCount: events.length,
+        polledAt: new Date(now).toISOString(),
+        error: pollError,
+      });
+    } catch (err: unknown) {
+      logger.error("Orders", "refresh-tracking handler error", { error: String(err) });
       res.status(500).json({ error: String(err) });
     }
   });
