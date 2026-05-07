@@ -81,6 +81,14 @@ export const SYSTEM_SETTING_KEYS = {
   // Skjema: connectorWeeklyReportSettingsSchema
   // (`server/scheduler/connector-weekly-report.ts`).
   CONNECTOR_WEEKLY_REPORT: "connector_weekly_report",
+  // Task #1536 — Tuning av auto-pause-prompten i CrossFrontSyncIndicator.
+  // Skjema: crossFrontAutoPauseTuningSchema
+  // (`server/services/cross-front-auto-pause-tuning.ts`). Lagres som
+  // JSONB med { saveBurstThreshold, saveBurstWindowMs, autoPauseExpiryMs,
+  // updatedAt, updatedBy }. Klienten henter konfigen ved behov og bruker
+  // verdiene i stedet for hardkodede konstanter slik at vi kan tune
+  // terskel og varighet uten ny deploy.
+  CROSS_FRONT_AUTO_PAUSE_TUNING: "cross_front_auto_pause_tuning",
 } as const;
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både

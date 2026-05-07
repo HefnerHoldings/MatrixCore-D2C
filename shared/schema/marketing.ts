@@ -1372,6 +1372,48 @@ export const insertMarketingPublishLogSchema = createInsertSchema(marketingPubli
 export type InsertMarketingPublishLog = z.infer<typeof insertMarketingPublishLogSchema>;
 export type MarketingPublishLog = typeof marketingPublishLog.$inferSelect;
 
+// Task #1536 — Telemetri for auto-pause-prompten i CrossFrontSyncIndicator.
+// Hver gang prompten vises, aksepteres, avvises eller utløses automatisk
+// logger klienten en rad her. Aggregeres ukentlig i et lite admin-dashbord
+// (Innsikt → Cross-front auto-pause) slik at vi kan justere
+// `system_settings.cross_front_auto_pause_tuning` med faktiske tall i
+// stedet for magefølelse.
+//
+// `eventType`-verdier holdes i synk med EVENT_TYPES i
+// `server/routes/cross-front-publishing.ts`:
+//   - "auto_pause_prompt_shown"      (burst-prompt vist til editor)
+//   - "auto_pause_prompt_accepted"   (editor klikket «Pause auto-sync»)
+//   - "auto_pause_prompt_dismissed"  (editor klikket «Ikke nå»)
+//   - "auto_pause_auto_triggered"    (preferanse «alltid pause» trigget pause)
+//
+// `burstCount` = antall lagringer som ble talt i vinduet på trigger-
+// tidspunktet (kun satt for shown/auto_triggered). `burstSpanMs` =
+// tidsspenn fra første til siste lagring i bursten (samme tilfeller).
+// `entityType` er "article" eller "ad_campaign", `entityId` er kilde-
+// raden. `frontId` kopieres fra kilden så vi kan filtrere per front.
+export const crossFrontAutoPauseEvents = pgTable("cross_front_auto_pause_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  eventType: text("event_type").notNull(),
+  entityType: text("entity_type").notNull(),
+  entityId: varchar("entity_id").notNull(),
+  frontId: varchar("front_id"),
+  userId: varchar("user_id"),
+  burstCount: integer("burst_count"),
+  burstSpanMs: integer("burst_span_ms"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("cf_auto_pause_events_created_idx").on(table.createdAt),
+  index("cf_auto_pause_events_type_idx").on(table.eventType),
+  index("cf_auto_pause_events_front_idx").on(table.frontId),
+]);
+
+export const insertCrossFrontAutoPauseEventSchema = createInsertSchema(crossFrontAutoPauseEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCrossFrontAutoPauseEvent = z.infer<typeof insertCrossFrontAutoPauseEventSchema>;
+export type CrossFrontAutoPauseEvent = typeof crossFrontAutoPauseEvents.$inferSelect;
+
 // Cross-channel-send: én melding fanned ut på e-post + SMS + push
 // basert på prefererte kanal pr. mottaker.
 export const crossChannelSends = pgTable("cross_channel_sends", {

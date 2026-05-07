@@ -106,6 +106,7 @@ Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-
 - **Fraud Engine Column Update:** `composite_fraud_score` and `signature_match_ids` on `orders` are updated via raw SQL due to not being in Drizzle schema.
 - **React Deduplication:** When integrating sandbox components, ensure React and related libraries are deduplicated to avoid `useContext` errors due to multiple React instances.
 - **Connector Weekly Report:** Mandag 07:xx Europe/Oslo via `runHourlyTasks`; idempotent pr. ISO-uke i `automation_runs` (kind=`connector_weekly_report`). Konfig under `system_settings.CONNECTOR_WEEKLY_REPORT`. CSV-vedlegg sendes via `getResendClient()` (eksportert fra `server/email.ts`).
+- **Cross-front auto-pause-tuning:** Tersklene for burst-detekteringen i `CrossFrontSyncIndicator` (klient-komponent i `client/src/components/admin/CrossFrontPublishDialog.tsx`) er ikke hardkodet — de hentes fra `system_settings.cross_front_auto_pause_tuning` (skjema i `server/services/cross-front-auto-pause-tuning.ts`). Telemetri lagres i `cross_front_auto_pause_events` og vises på `/admin/koblinger/auto-pause-innsikt` der superadmin også justerer terskler.
 - **Scroll-engasjement:** Produkt-side scroll-dybde (`touchpoints.scroll_depth_max` der `page ~* '/produkt/<slug>'`) brukes som retargeting-signal (`reached_product_scroll_50/90` i `segment-service.ts`) og som re-rank-vekt i same-order-anbefalinger. Tjeneste: `server/services/scroll-engagement-service.ts`. Doks: `docs/architecture/scroll-engagement-signal.md`.
 
 ## Pointers

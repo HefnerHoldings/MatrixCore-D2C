@@ -30,12 +30,18 @@ import {
   adCampaigns,
   articles,
   auditLogs,
+  crossFrontAutoPauseEvents,
   fronts,
   users,
 } from "@shared/schema";
 import { isValidId } from "./shared";
 import { logAudit } from "../audit";
 import { logger } from "../logger";
+import {
+  getCrossFrontAutoPauseTuning,
+  updateCrossFrontAutoPauseTuning,
+  crossFrontAutoPauseTuningInputSchema,
+} from "../services/cross-front-auto-pause-tuning";
 
 // ----- helpers -----
 
@@ -879,6 +885,274 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
     } catch (error) {
       logger.error("CrossFront", "Toggle auto-repush pause (kampanje) feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere pause" });
+    }
+  });
+
+  // ============================================================
+  // Task #1536 — Auto-pause-prompt telemetri + tuning
+  // ============================================================
+
+  const AUTO_PAUSE_EVENT_TYPES = [
+    "auto_pause_prompt_shown",
+    "auto_pause_prompt_accepted",
+    "auto_pause_prompt_dismissed",
+    "auto_pause_auto_triggered",
+  ] as const;
+
+  const autoPauseEventBodySchema = z.object({
+    eventType: z.enum(AUTO_PAUSE_EVENT_TYPES),
+    entityType: z.enum(["article", "ad_campaign"]),
+    entityId: z.string().min(1),
+    burstCount: z.number().int().min(0).max(1000).optional(),
+    burstSpanMs: z.number().int().min(0).max(24 * 60 * 60 * 1000).optional(),
+  });
+
+  // Klienten logger her hver gang prompten vises/aksepteres/avvises eller
+  // auto-pause utløses av preferansen. Vi gjør lite validering utover at
+  // entityId er en kjent kilde-rad — auth via requireAdmin er tilstrekkelig
+  // siden tabellen kun brukes for aggregert telemetri.
+  app.post("/api/admin/cross-front/auto-pause-events", requireAdmin, async (req, res) => {
+    try {
+      const parsed = autoPauseEventBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig event", issues: parsed.error.flatten() });
+      }
+      const { eventType, entityType, entityId, burstCount, burstSpanMs } = parsed.data;
+      if (!isValidId(entityId)) {
+        return res.status(400).json({ error: "Ugyldig entityId" });
+      }
+
+      // Slå opp frontId fra kilden — best-effort, en NULL er greit hvis
+      // raden ikke finnes (slettet midt i en burst).
+      let frontId: string | null = null;
+      if (entityType === "article") {
+        const [row] = await db.select({ frontId: articles.frontId })
+          .from(articles).where(eq(articles.id, entityId)).limit(1);
+        frontId = row?.frontId ?? null;
+      } else {
+        const [row] = await db.select({ frontId: adCampaigns.frontId })
+          .from(adCampaigns).where(eq(adCampaigns.id, entityId)).limit(1);
+        frontId = row?.frontId ?? null;
+      }
+
+      const userId = req.session?.userId ?? null;
+      await db.insert(crossFrontAutoPauseEvents).values({
+        eventType,
+        entityType,
+        entityId,
+        frontId,
+        userId,
+        burstCount: burstCount ?? null,
+        burstSpanMs: burstSpanMs ?? null,
+      });
+
+      res.json({ success: true });
+    } catch (error) {
+      logger.error("CrossFront", "Logge auto-pause-event feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke logge event" });
+    }
+  });
+
+  // Henter gjeldende tuning. Tilgjengelig for alle admins fordi klienten
+  // bruker dette på artikkel-/kampanje-redigering for å vite hvilke
+  // grenser som gjelder.
+  app.get("/api/admin/cross-front/auto-pause-tuning", requireAdmin, async (_req, res) => {
+    try {
+      const tuning = await getCrossFrontAutoPauseTuning();
+      res.json(tuning);
+    } catch (error) {
+      logger.error("CrossFront", "Hente auto-pause-tuning feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente tuning" });
+    }
+  });
+
+  // Oppdater tuning. Begrenset til superadmin (users.frontId IS NULL) for
+  // å unngå at en partner-admin skrur tersklene for hele plattformen.
+  app.patch("/api/admin/cross-front/auto-pause-tuning", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId, email: users.email })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan endre tuning" });
+      }
+      const parsed = crossFrontAutoPauseTuningInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig tuning", issues: parsed.error.flatten() });
+      }
+      const next = await updateCrossFrontAutoPauseTuning(parsed.data, u.email ?? userId);
+      await logAudit(req, "cross_front_auto_pause_tuning_update", "system_settings", "cross_front_auto_pause_tuning", {
+        next,
+      });
+      res.json(next);
+    } catch (error) {
+      logger.error("CrossFront", "Oppdatere auto-pause-tuning feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere tuning" });
+    }
+  });
+
+  // Aggregerte stats per uke (siste 8 uker som default). Returnerer både
+  // tellere per event-type og snitt-burstCount/burstSpanMs slik at vi kan
+  // se om bursts er korte og intense eller lange og glidne.
+  app.get("/api/admin/cross-front/auto-pause-stats", requireAdmin, async (req, res) => {
+    try {
+      const weeksRaw = Number(req.query.weeks);
+      const weeks = Number.isFinite(weeksRaw) && weeksRaw >= 1 && weeksRaw <= 26
+        ? Math.floor(weeksRaw) : 8;
+
+      // ISO-uke-bøtter via date_trunc('week', …). En enkelt aggregat-
+      // spørring returnerer {weekStart, eventType, count, avgBurstCount,
+      // avgBurstSpanMs}; klienten pivoterer per uke.
+      const sinceDate = new Date(Date.now() - weeks * 7 * 24 * 60 * 60 * 1000);
+      const rows = await db.execute<{
+        week_start: Date;
+        event_type: string;
+        count: string | number;
+        avg_burst_count: string | number | null;
+        avg_burst_span_ms: string | number | null;
+      }>(sql`
+        SELECT
+          date_trunc('week', created_at) AS week_start,
+          event_type,
+          COUNT(*) AS count,
+          AVG(burst_count) AS avg_burst_count,
+          AVG(burst_span_ms) AS avg_burst_span_ms
+        FROM cross_front_auto_pause_events
+        WHERE created_at >= ${sinceDate}
+        GROUP BY week_start, event_type
+        ORDER BY week_start ASC, event_type ASC
+      `);
+
+      // Drizzle returns rows on .rows for raw queries.
+      const list = (rows as unknown as { rows?: Array<Record<string, unknown>> }).rows
+        ?? (rows as unknown as Array<Record<string, unknown>>);
+
+      // Bygg en deterministisk rekke uker (også når en uke har 0 events).
+      const weekStarts: string[] = [];
+      const cursor = new Date(sinceDate);
+      // Plasser cursor på mandag (ISO-uke). Postgres date_trunc('week') gir
+      // mandag — speil det her ved å gå bakover til mandag.
+      const day = cursor.getUTCDay();
+      const daysFromMonday = (day + 6) % 7;
+      cursor.setUTCDate(cursor.getUTCDate() - daysFromMonday);
+      cursor.setUTCHours(0, 0, 0, 0);
+      const nowMonday = new Date();
+      const todayDay = nowMonday.getUTCDay();
+      const todayFromMonday = (todayDay + 6) % 7;
+      nowMonday.setUTCDate(nowMonday.getUTCDate() - todayFromMonday);
+      nowMonday.setUTCHours(0, 0, 0, 0);
+      while (cursor.getTime() <= nowMonday.getTime()) {
+        weekStarts.push(cursor.toISOString().slice(0, 10));
+        cursor.setUTCDate(cursor.getUTCDate() + 7);
+      }
+
+      type WeekBucket = {
+        weekStart: string;
+        shown: number;
+        accepted: number;
+        dismissed: number;
+        autoTriggered: number;
+        avgBurstCount: number | null;
+        avgBurstSpanMs: number | null;
+      };
+      const byWeek = new Map<string, WeekBucket>();
+      for (const w of weekStarts) {
+        byWeek.set(w, {
+          weekStart: w,
+          shown: 0,
+          accepted: 0,
+          dismissed: 0,
+          autoTriggered: 0,
+          avgBurstCount: null,
+          avgBurstSpanMs: null,
+        });
+      }
+
+      // Snitt-akkumulator: vi har AVG per (week, eventType). For å få ett
+      // snitt per uke vekter vi med count og slår sammen shown + auto_triggered
+      // (de eneste eventene som har burst-data).
+      const weightedSum = new Map<string, { count: number; sumBurst: number; sumSpan: number }>();
+
+      for (const row of list ?? []) {
+        const ws = row.week_start instanceof Date
+          ? row.week_start.toISOString().slice(0, 10)
+          : new Date(row.week_start as string).toISOString().slice(0, 10);
+        const bucket = byWeek.get(ws) ?? {
+          weekStart: ws,
+          shown: 0,
+          accepted: 0,
+          dismissed: 0,
+          autoTriggered: 0,
+          avgBurstCount: null,
+          avgBurstSpanMs: null,
+        };
+        byWeek.set(ws, bucket);
+        const count = Number(row.count) || 0;
+        const eventType = String(row.event_type);
+        if (eventType === "auto_pause_prompt_shown") bucket.shown += count;
+        else if (eventType === "auto_pause_prompt_accepted") bucket.accepted += count;
+        else if (eventType === "auto_pause_prompt_dismissed") bucket.dismissed += count;
+        else if (eventType === "auto_pause_auto_triggered") bucket.autoTriggered += count;
+
+        if (eventType === "auto_pause_prompt_shown" || eventType === "auto_pause_auto_triggered") {
+          const avgBurst = row.avg_burst_count != null ? Number(row.avg_burst_count) : 0;
+          const avgSpan = row.avg_burst_span_ms != null ? Number(row.avg_burst_span_ms) : 0;
+          const w = weightedSum.get(ws) ?? { count: 0, sumBurst: 0, sumSpan: 0 };
+          w.count += count;
+          w.sumBurst += avgBurst * count;
+          w.sumSpan += avgSpan * count;
+          weightedSum.set(ws, w);
+        }
+      }
+
+      for (const [ws, w] of weightedSum.entries()) {
+        const bucket = byWeek.get(ws);
+        if (bucket && w.count > 0) {
+          bucket.avgBurstCount = w.sumBurst / w.count;
+          bucket.avgBurstSpanMs = w.sumSpan / w.count;
+        }
+      }
+
+      const buckets: WeekBucket[] = Array.from(byWeek.values())
+        .sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+
+      // Totals på toppen for raskt overblikk.
+      const totals = buckets.reduce((acc, b) => ({
+        shown: acc.shown + b.shown,
+        accepted: acc.accepted + b.accepted,
+        dismissed: acc.dismissed + b.dismissed,
+        autoTriggered: acc.autoTriggered + b.autoTriggered,
+      }), { shown: 0, accepted: 0, dismissed: 0, autoTriggered: 0 });
+
+      const totalBurstWeighted = buckets.reduce((acc, b) => {
+        const burstCount = b.shown + b.autoTriggered;
+        if (burstCount > 0 && b.avgBurstCount != null && b.avgBurstSpanMs != null) {
+          acc.count += burstCount;
+          acc.sumBurst += b.avgBurstCount * burstCount;
+          acc.sumSpan += b.avgBurstSpanMs * burstCount;
+        }
+        return acc;
+      }, { count: 0, sumBurst: 0, sumSpan: 0 });
+
+      const totalsAvgBurstCount = totalBurstWeighted.count > 0
+        ? totalBurstWeighted.sumBurst / totalBurstWeighted.count : null;
+      const totalsAvgBurstSpanMs = totalBurstWeighted.count > 0
+        ? totalBurstWeighted.sumSpan / totalBurstWeighted.count : null;
+
+      res.json({
+        weeks: buckets,
+        totals: {
+          ...totals,
+          avgBurstCount: totalsAvgBurstCount,
+          avgBurstSpanMs: totalsAvgBurstSpanMs,
+        },
+        rangeWeeks: weeks,
+        sinceDate: sinceDate.toISOString(),
+      });
+    } catch (error) {
+      logger.error("CrossFront", "Hente auto-pause-stats feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
     }
   });
 }

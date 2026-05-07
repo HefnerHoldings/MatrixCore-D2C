@@ -318,6 +318,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #704 — "Skru på tracking"-veiviser (Meta CAPI, GA4, VAPID,
       // PostNord/Bring) med live-status og "Test nå"-handlere.
       "tracking-veiviser": "TrackingVeiviser",
+      // Task #1536 — Innsikt + tuning for auto-pause-prompten i
+      // CrossFrontSyncIndicator (telemetri-frekvens og terskler).
+      "auto-pause-innsikt": "CrossFrontAutoPauseInnsikt",
     },
   },
 };

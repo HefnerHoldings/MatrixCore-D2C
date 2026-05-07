@@ -457,6 +457,10 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
       label: "SYNK & FEIL",
       items: [
         { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  active: isActive("feil") },
+        // Task #1536 — Innsiktsdashbord for auto-pause-prompten i
+        // CrossFrontSyncIndicator (frekvens, accept/dismiss-rate, snitt
+        // burst-størrelse) + tuning av terskler uten redeploy.
+        { id: "auto-pause-innsikt", label: "Cross-front auto-pause", icon: <span>⏸</span>, active: isActive("auto-pause-innsikt") },
       ],
     },
   ];

@@ -16,21 +16,37 @@ import { useToast } from "@/hooks/use-toast";
 // Task #1527 — Auto-pause auto-sync når editor er midt i en lang lagrings-
 // serie. Vi piggybacker på den eksisterende polling-detekteringen av
 // `lastAutoRepushedAt`-endringer (en endring = én lagring som ble auto-
-// pushet). Når antall observerte saves innenfor SAVE_BURST_WINDOW_MS når
-// SAVE_BURST_THRESHOLD viser vi en in-line oppfordring om å pause auto-
+// pushet). Når antall observerte saves innenfor saveBurstWindowMs når
+// saveBurstThreshold viser vi en in-line oppfordring om å pause auto-
 // sync, eller — hvis editor har skrudd på «alltid auto-pause» i lokale
 // preferanser — pauser vi automatisk og logger en kort toast.
 //
 // Når auto-pause er trigget av oss (ikke manuelt), starter vi en
-// AUTO_PAUSE_EXPIRY_MS-timer som slår auto-sync på igjen automatisk
+// autoPauseExpiryMs-timer som slår auto-sync på igjen automatisk
 // dersom editor ikke gjør noen ny lagring i mellomtiden. Mens auto-sync
 // er pauset har vi ingen save-signal å observere (auto-repush er
 // nettopp det som er av), så vi måler inaktivitet som veggklokke fra
 // pausetidspunktet — manuell «Slå på igjen» nullstiller alt.
-const SAVE_BURST_THRESHOLD = 3;
-const SAVE_BURST_WINDOW_MS = 2 * 60 * 1000;
-const AUTO_PAUSE_EXPIRY_MS = 10 * 60 * 1000;
+//
+// Task #1536 — Tersklene over er ikke lenger hardkodet; de hentes fra
+// `/api/admin/cross-front/auto-pause-tuning` (lagret i
+// `system_settings.cross_front_auto_pause_tuning`). Vi har defaults i
+// tilfelle hentingen feiler. Hver gang prompten vises/aksepteres/avvises
+// eller auto-pause utløses sendes en telemetri-event til
+// `/api/admin/cross-front/auto-pause-events` slik at vi kan justere
+// tersklene basert på faktiske tall i admin-dashbordet.
+const DEFAULT_TUNING = {
+  saveBurstThreshold: 3,
+  saveBurstWindowMs: 2 * 60 * 1000,
+  autoPauseExpiryMs: 10 * 60 * 1000,
+};
 const AUTO_PAUSE_PREF_KEY = "rt:cross-front:auto-pause-on-burst";
+
+interface AutoPauseTuning {
+  saveBurstThreshold: number;
+  saveBurstWindowMs: number;
+  autoPauseExpiryMs: number;
+}
 
 function readAutoPausePref(): boolean {
   if (typeof window === "undefined") return false;
@@ -616,6 +632,51 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     setAutoPausePrefState(enabled);
   }, []);
 
+  // Task #1536 — Hent gjeldende tuning fra serveren én gang per mount.
+  // Vi bruker defaults som fallback så feilet kall ikke bryter prompten.
+  const { data: tuningData } = useQuery<AutoPauseTuning>({
+    queryKey: ["/api/admin/cross-front/auto-pause-tuning"],
+    queryFn: () => fetchJson<AutoPauseTuning>("/api/admin/cross-front/auto-pause-tuning"),
+    staleTime: 5 * 60 * 1000,
+  });
+  const tuning: AutoPauseTuning = tuningData ?? DEFAULT_TUNING;
+  const SAVE_BURST_THRESHOLD = tuning.saveBurstThreshold;
+  const SAVE_BURST_WINDOW_MS = tuning.saveBurstWindowMs;
+  const AUTO_PAUSE_EXPIRY_MS = tuning.autoPauseExpiryMs;
+
+  // Task #1536 — Telemetri-helper. Fire-and-forget; vi blokkerer aldri UI
+  // på telemetri og logger eventuelle feil til console for debugging.
+  const logAutoPauseEvent = useCallback((
+    eventType:
+      | "auto_pause_prompt_shown"
+      | "auto_pause_prompt_accepted"
+      | "auto_pause_prompt_dismissed"
+      | "auto_pause_auto_triggered",
+    extra?: { burstCount?: number; burstSpanMs?: number },
+  ) => {
+    // Server-kontrakten bruker "ad_campaign" (samsvarer med tabellen
+     // `ad_campaigns`), mens denne komponenten internt bruker "campaign".
+     // Map om før vi sender — ellers blir POST-en avvist med 400 og
+     // telemetri for kampanjer havner aldri i tabellen.
+    const serverEntityType = entityType === "article" ? "article" : "ad_campaign";
+    const payload: Record<string, unknown> = {
+      eventType,
+      entityType: serverEntityType,
+      entityId,
+    };
+    if (extra?.burstCount != null) payload.burstCount = extra.burstCount;
+    if (extra?.burstSpanMs != null) payload.burstSpanMs = extra.burstSpanMs;
+    fetch("/api/admin/cross-front/auto-pause-events", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch((err) => {
+      // eslint-disable-next-line no-console
+      console.warn("[CrossFront] auto-pause-event logging feilet", err);
+    });
+  }, [entityType, entityId]);
+
   // Task #1230 — Vis toast når auto-sync har pushet til én eller flere
   // kopier siden forrige refetch.
   const seenAutoRepushAtRef = useRef<Map<string, string> | null>(null);
@@ -671,21 +732,37 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     const burst = saveBurstRef.current.length >= SAVE_BURST_THRESHOLD;
     if (!burst) return;
 
+    // Task #1536 — Mål burst-størrelse og -varighet ved trigger-tidspunktet
+    // for telemetri (gjelder både auto-trigger og prompt-vises).
+    const burstCount = saveBurstRef.current.length;
+    const burstSpanMs = burstCount > 0
+      ? saveBurstRef.current[burstCount - 1] - saveBurstRef.current[0]
+      : 0;
+
     if (autoPausePref) {
       wasAutoPausedRef.current = true;
       suppressNextPauseToastRef.current = true;
       pauseMutation.mutate(true);
+      logAutoPauseEvent("auto_pause_auto_triggered", { burstCount, burstSpanMs });
       toast({
         title: "Auto-sync pauset automatisk",
-        description: `Du har lagret ${saveBurstRef.current.length} ganger på kort tid. Slås på igjen etter ${Math.round(AUTO_PAUSE_EXPIRY_MS / 60000)} min uten nye lagringer.`,
+        description: `Du har lagret ${burstCount} ganger på kort tid. Slås på igjen etter ${Math.round(AUTO_PAUSE_EXPIRY_MS / 60000)} min uten nye lagringer.`,
       });
       saveBurstRef.current = [];
     } else {
-      setShowAutoPausePrompt(true);
+      // Task #1536 — Logg kun når prompten faktisk går fra skjult til vist.
+      // Hvis editor fortsetter å lagre mens prompten er åpen vil burst-
+      // betingelsen treffe på hver poll, men telemetrien skal kun telle
+      // én "shown" pr. faktisk visning — ellers blåser frekvens-tallene
+      // opp og tuningen baseres på feil grunnlag.
+      if (!showAutoPausePrompt) {
+        logAutoPauseEvent("auto_pause_prompt_shown", { burstCount, burstSpanMs });
+        setShowAutoPausePrompt(true);
+      }
     }
     // pauseMutation er stabil (useMutation), så vi inkluderer den ikke i deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.selfUpdatedAt, isPausedNow, isSourceRow, autoPausePref, toast]);
+  }, [data?.selfUpdatedAt, isPausedNow, isSourceRow, autoPausePref, toast, showAutoPausePrompt, logAutoPauseEvent]);
 
   // Task #1527 — Inaktivitets-basert auto-resume. Timeren restartes hver
   // gang `lastActivityAt` endrer seg (dvs. ny lagring observert), slik at
@@ -1010,6 +1087,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
                     wasAutoPausedRef.current = true;
                     saveBurstRef.current = [];
                     setShowAutoPausePrompt(false);
+                    logAutoPauseEvent("auto_pause_prompt_accepted");
                     pauseMutation.mutate(true);
                   }}
                   disabled={pauseMutation.isPending}
@@ -1025,6 +1103,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
                     // så vi ikke spør på nytt før det bygger seg opp igjen.
                     saveBurstRef.current = [];
                     setShowAutoPausePrompt(false);
+                    logAutoPauseEvent("auto_pause_prompt_dismissed");
                   }}
                   className="text-[10px] uppercase tracking-wider px-2 py-1 border border-stone-300 text-stone-700 hover:border-stone-500"
                   data-testid="button-dismiss-auto-pause-prompt"
