@@ -321,6 +321,14 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "sprak",    label: "Språk-tekster",       icon: <span>⌨</span>, active: isActive("sprak") },
       ],
     },
+    {
+      label: "INNSTILLINGER",
+      items: [
+        // Task #1554 — Superadmin-flate for "for lite data"-terskelen i
+        // LandingsBygger-signifikansen (global + per-front).
+        { id: "signifikans-terskler", label: "Signifikans-terskler", icon: <span>Σ</span>, active: isActive("signifikans-terskler") },
+      ],
+    },
   ];
 }
 

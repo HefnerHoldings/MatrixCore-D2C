@@ -190,6 +190,11 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       art: "Artikler",
       sider: "Sider",
       lp: "LandingsBygger",
+      // Task #1554 — Samlet superadmin-flate for "for lite data"-terskelen
+      // i LandingsBygger-signifikansen. Viser global + alle per-front-
+      // overstyringer i én tabell, slik at superadmin kan endre/slette
+      // dem uten å bytte sesjons-front.
+      "signifikans-terskler": "SignifikansTerskler",
       // Task #482 — Tema- og blokk-system per front
       tema: "Tema",
       blokker: "BlokkBibliotek",
