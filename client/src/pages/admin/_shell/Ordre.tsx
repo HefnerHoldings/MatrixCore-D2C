@@ -10,7 +10,7 @@ import {
   useOrdersList,
   useOrdersCurrencyBreakdown,
   useOrderStats,
-  formatNok,
+  formatOreAsKr,
   formatRelative,
   rowKeyboardProps,
   buildOrdersListQuery,
@@ -461,7 +461,7 @@ export default function Ordre() {
     // dbId = orders.id (UUID) — drawer-en bruker dette for å hente ekte
     // detaljer (linjer, tidslinje, betaling, adresse, kontakt) fra
     // /api/admin/orders/:id i stedet for mock-tabellen. Task #804.
-    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: t(`orders.statusLabel.${statusLabelKey(o.status)}`), valuta: o.currency, visningsValuta: o.displayCurrency };
+    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatOreAsKr(o.orderValue)}`, status: t(`orders.statusLabel.${statusLabelKey(o.status)}`), valuta: o.currency, visningsValuta: o.displayCurrency };
   }, [rows, t, unknownCustomer]);
   const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
   const onNavSelect = useNerveNavSelect();
@@ -533,7 +533,7 @@ export default function Ordre() {
         productName="MATRIX"
         pageCrumbs={[t("orders.crumbStore"), t("orders.crumbOrders")]}
         pageTitle={t("orders.pageTitle")}
-        pageSubtitle={stats ? t("orders.subtitleStats", { total: stats.totalOrders, revenue: formatNok(stats.totalRevenue) }) : t("orders.subtitleLoading")}
+        pageSubtitle={stats ? t("orders.subtitleStats", { total: stats.totalOrders, revenue: formatOreAsKr(stats.totalRevenue) }) : t("orders.subtitleLoading")}
         nav={nav}
         accent={accent}
         headerActions={
@@ -557,9 +557,9 @@ export default function Ordre() {
         </div>
 
         <div className="grid grid-cols-4 gap-4">
-          <KpiCard accent={accent} label={t("orders.kpi.open")} value={stats ? String(stats.pendingOrders) : "—"} sub={t("orders.kpi.openSub")} delta={stats ? t("orders.kpi.openDelta", { amount: formatNok(stats.pendingRevenue) }) : t("orders.kpi.fetching")} deltaTone={stats && stats.pendingOrders > 0 ? "up" : "neutral"} icon="$" />
-          <KpiCard accent={accent} label={t("orders.kpi.completed")} value={stats ? String(stats.completedOrders) : "—"} sub={t("orders.kpi.completedSub")} delta={stats ? t("orders.kpi.completedDelta", { amount: formatNok(stats.averageOrderValue) }) : t("orders.kpi.fetching")} deltaTone="up" icon="↻" />
-          <KpiCard accent={accent} label={t("orders.kpi.revenue")} value={stats ? `kr ${formatNok(stats.totalRevenue)}` : "—"} sub={t("orders.kpi.revenueSub")} delta={stats ? t("orders.kpi.revenueDelta", { count: stats.totalOrders }) : ""} deltaTone="up" icon="▦" />
+          <KpiCard accent={accent} label={t("orders.kpi.open")} value={stats ? String(stats.pendingOrders) : "—"} sub={t("orders.kpi.openSub")} delta={stats ? t("orders.kpi.openDelta", { amount: formatOreAsKr(stats.pendingRevenue) }) : t("orders.kpi.fetching")} deltaTone={stats && stats.pendingOrders > 0 ? "up" : "neutral"} icon="$" />
+          <KpiCard accent={accent} label={t("orders.kpi.completed")} value={stats ? String(stats.completedOrders) : "—"} sub={t("orders.kpi.completedSub")} delta={stats ? t("orders.kpi.completedDelta", { amount: formatOreAsKr(stats.averageOrderValue) }) : t("orders.kpi.fetching")} deltaTone="up" icon="↻" />
+          <KpiCard accent={accent} label={t("orders.kpi.revenue")} value={stats ? `kr ${formatOreAsKr(stats.totalRevenue)}` : "—"} sub={t("orders.kpi.revenueSub")} delta={stats ? t("orders.kpi.revenueDelta", { count: stats.totalOrders }) : ""} deltaTone="up" icon="▦" />
           <KpiCard accent={accent} label={t("orders.kpi.lateRisk")} value={data ? String(lateRisk) : "—"} sub={t("orders.kpi.lateRiskSub")} delta={lateRisk > 0 ? t("orders.kpi.lateRiskAction") : t("orders.kpi.lateRiskOk")} deltaTone={lateRisk > 0 ? "down" : "up"} icon="!" />
         </div>
 
@@ -695,7 +695,7 @@ export default function Ordre() {
                 >
                   <span className="font-medium text-slate-700">{r.currency}</span>
                   <span className="tabular-nums" data-testid={`text-currency-revenue-${r.currency}`}>
-                    {formatNok(r.revenue)}
+                    {formatOreAsKr(r.revenue)}
                   </span>
                   <span className="text-slate-400">· {r.count}</span>
                 </div>
@@ -802,7 +802,7 @@ export default function Ordre() {
                     const kilde = o.utmSource || (o.sourceKind === "wordpress_woocommerce" ? "woo" : "direkte");
                     const fraud = o.compositeFraudScore ?? o.fraudScore ?? 0;
                     const fraudTone = fraud >= 70 ? "text-red-600" : fraud >= 40 ? "text-amber-600" : "text-slate-500";
-                    const activate = () => setValgtOrdre({ id: display, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
+                    const activate = () => setValgtOrdre({ id: display, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatOreAsKr(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
                     return (
                       <tr key={o.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100" onClick={activate} {...rowKeyboardProps(activate)} aria-label={t("orders.openOrderAria", { id: display })} data-testid={`row-ordre-${o.id.slice(0, 8)}`}>
                         {columns.has("ordre") && <td className="py-2.5 font-medium text-slate-800 tabular-nums">{display}</td>}
@@ -818,7 +818,7 @@ export default function Ordre() {
                           </td>
                         )}
                         {columns.has("linjer") && <td className="text-slate-500 text-xs tabular-nums">{linjer}</td>}
-                        {columns.has("belop") && <td className="text-right font-semibold tabular-nums">kr {formatNok(o.orderValue)}</td>}
+                        {columns.has("belop") && <td className="text-right font-semibold tabular-nums">kr {formatOreAsKr(o.orderValue)}</td>}
                         {columns.has("valuta") && (
                           <td className="pl-4 text-slate-600 text-xs tabular-nums" data-testid={`text-display-currency-${o.id.slice(0, 8)}`}>{o.displayCurrency ?? "—"}</td>
                         )}
