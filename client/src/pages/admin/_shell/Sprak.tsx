@@ -79,6 +79,10 @@ interface I18nRow {
   value: string;
   updatedAt: string;
 }
+interface FrontLocaleConfigLite {
+  defaultLocale?: SupportedLocale;
+  supportedLocales?: SupportedLocale[];
+}
 
 export default function Sprak() {
   const [selectedFrontId, setSelectedFrontId] = useState<string>("");
@@ -99,6 +103,27 @@ export default function Sprak() {
   const activeFrontId =
     selectedFrontId || fronts.find((f) => f.isDefault)?.id || fronts[0]?.id || "";
   const targetId = scope === "global" ? "global" : activeFrontId;
+
+  // Kilde-locale for AI-oversettelse leses fra fronten sin
+  // locale-config (defaultLocale). Hvis valgt locale ER default,
+  // faller vi tilbake til en-GB → en-GB byttes ikke (begge vil ikke
+  // matche, så AI-en får alltid en annen kilde enn målet). Bruker
+  // hardkodet nb-NO for global-scope siden det ikke finnes egen
+  // config-rad der.
+  const localeConfigQuery = useQuery({
+    queryKey: ["/api/admin/i18n/fronts", targetId, "config"],
+    queryFn: () =>
+      fetchJson<FrontLocaleConfigLite>(
+        `/api/admin/i18n/fronts/${targetId}/config`,
+      ),
+    enabled: !!targetId && scope === "front",
+  });
+  const defaultLocale: SupportedLocale =
+    localeConfigQuery.data?.defaultLocale ?? "nb-NO";
+  const sourceLocale: SupportedLocale =
+    locale === defaultLocale
+      ? (defaultLocale === "en-GB" ? "nb-NO" : "en-GB")
+      : defaultLocale;
 
   return (
     <NerveShell
@@ -191,6 +216,7 @@ export default function Sprak() {
             <StringsEditor
               targetId={targetId}
               locale={locale}
+              sourceLocale={sourceLocale}
               scope={scope}
             />
           )}
@@ -325,10 +351,12 @@ function DiffColumn({
 function StringsEditor({
   targetId,
   locale,
+  sourceLocale,
   scope,
 }: {
   targetId: string;
   locale: SupportedLocale;
+  sourceLocale: SupportedLocale;
   scope: "front" | "global";
 }) {
   const qc = useQueryClient();
@@ -361,6 +389,9 @@ function StringsEditor({
   // Lokal draft per key (ulagrede endringer).
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [suggestingKey, setSuggestingKey] = useState<string | null>(null);
+  const [bulkSuggesting, setBulkSuggesting] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
 
   // Task #927 — CSV import/export state.
@@ -377,6 +408,11 @@ function StringsEditor({
   }>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
+  // Kilde-katalog for AI-oversettelse — brukes som kontekst når admin
+  // ber om "Foreslå". Vi sender alltid kilde-tekst (ikke bare nøkkel)
+  // slik at AI-en har noe konkret å oversette fra.
+  const sourceDefaults = DEFAULT_I18N_STRINGS[sourceLocale] ?? DEFAULT_I18N_STRINGS["nb-NO"];
+
   // Nullstill ulagrede endringer når brukeren bytter locale eller front —
   // ellers kunne en draft skrevet inn for nb-NO bli lagret mot sv-SE eller
   // mot en annen front. Code review (Task #882) flagget dette som UX-/data-
@@ -384,7 +420,83 @@ function StringsEditor({
   useEffect(() => {
     setDrafts({});
     setSavingKey(null);
+    setSuggestingKey(null);
+    setBulkSuggesting(false);
+    setAiError(null);
   }, [locale, targetId]);
+
+  async function callTranslate(items: Array<{ key: string; sourceText: string }>) {
+    const res = await apiRequest("POST", "/api/admin/i18n/translate", {
+      frontId: targetId,
+      sourceLocale,
+      targetLocale: locale,
+      items,
+    });
+    return (await res.json()) as {
+      translations: Array<{ key: string; value: string }>;
+      provider?: string;
+    };
+  }
+
+  async function suggestOne(key: string) {
+    setAiError(null);
+    const sourceText = sourceDefaults[key] ?? defaults[key] ?? "";
+    if (!sourceText) {
+      setAiError(`Ingen kilde-tekst for "${key}" i ${sourceLocale}.`);
+      return;
+    }
+    setSuggestingKey(key);
+    try {
+      const data = await callTranslate([{ key, sourceText }]);
+      const value = data.translations[0]?.value ?? "";
+      if (value) setDrafts((d) => ({ ...d, [key]: value }));
+      else setAiError("AI returnerte tomt forslag.");
+    } catch (err) {
+      setAiError(describeError(err));
+    } finally {
+      setSuggestingKey(null);
+    }
+  }
+
+  async function suggestAllEmpty(keysOnScreen: string[]) {
+    setAiError(null);
+    const empties: Array<{ key: string; sourceText: string }> = [];
+    for (const key of keysOnScreen) {
+      const existing = overrides.get(key);
+      const draft = drafts[key];
+      const current = draft !== undefined ? draft : existing?.value ?? "";
+      if (!current.trim()) {
+        const src = sourceDefaults[key] ?? defaults[key] ?? "";
+        if (src) empties.push({ key, sourceText: src });
+      }
+    }
+    if (empties.length === 0) {
+      setAiError("Ingen tomme felt å foreslå for.");
+      return;
+    }
+    setBulkSuggesting(true);
+    // Del opp i chunks så vi ikke sprenger maxTokens på AI-kallet.
+    const CHUNK = 20;
+    try {
+      for (let i = 0; i < empties.length; i += CHUNK) {
+        const chunk = empties.slice(i, i + CHUNK);
+        const data = await callTranslate(chunk);
+        const map = new Map(data.translations.map((t) => [t.key, t.value]));
+        setDrafts((d) => {
+          const next = { ...d };
+          for (const it of chunk) {
+            const v = map.get(it.key);
+            if (v) next[it.key] = v;
+          }
+          return next;
+        });
+      }
+    } catch (err) {
+      setAiError(describeError(err));
+    } finally {
+      setBulkSuggesting(false);
+    }
+  }
 
   const upsert = useMutation({
     mutationFn: async ({ key, value }: { key: string; value: string }) => {
@@ -628,7 +740,22 @@ function StringsEditor({
             e.target.value = "";
           }}
         />
+        <button
+          type="button"
+          data-testid="button-suggest-all-empty"
+          disabled={bulkSuggesting || suggestingKey !== null}
+          onClick={() => suggestAllEmpty(allKeys)}
+          title={`Bruker AI til å oversette ALLE tomme felt (ignorerer filteret) fra ${sourceLocale} til ${locale}. Du må fortsatt klikke Lagre.`}
+          className="px-3 py-1 bg-violet-800/60 hover:bg-violet-700 rounded text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {bulkSuggesting ? "Foreslår …" : `Foreslå alle tomme (${sourceLocale} → ${locale})`}
+        </button>
       </div>
+      {aiError && (
+        <div className="mb-3" data-testid="text-ai-error">
+          <ErrorBanner detail={aiError} />
+        </div>
+      )}
 
       {importError && (
         <div className="mb-3" data-testid="banner-import-error">
@@ -696,6 +823,21 @@ function StringsEditor({
                     ) : null}
                   </td>
                   <td className="p-2 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      data-testid={`button-suggest-${key}`}
+                      disabled={
+                        bulkSuggesting ||
+                        suggestingKey !== null ||
+                        isSaving ||
+                        !(sourceDefaults[key] ?? defaults[key])
+                      }
+                      onClick={() => suggestOne(key)}
+                      title={`Foreslå AI-oversettelse fra ${sourceLocale}`}
+                      className="mr-2 px-2 py-1 text-xs text-violet-300 hover:text-violet-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {suggestingKey === key ? "Foreslår …" : "Foreslå"}
+                    </button>
                     <button
                       type="button"
                       data-testid={`button-save-${key}`}

@@ -35,10 +35,16 @@ import {
   SUPPORTED_CURRENCIES,
   SUPPORTED_LOCALES,
   type SupportedLocale,
+  brandbooks,
+  brandRules,
 } from "@shared/schema";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
 import type { FrontContext } from "../services/front-resolver";
+import { callAI } from "../ai-provider";
+import { db } from "../db";
+import { eq } from "drizzle-orm";
+import { extractToneRules } from "../engines/brandbook-engine";
 
 const TAG = "I18n";
 
@@ -148,6 +154,126 @@ export function registerI18nRoutes(app: Express): void {
       upserted: result.upserted, deleted: result.deleted, skipped: result.skipped,
     }).catch(() => undefined);
     res.json(result);
+  }));
+
+  // ---- AI-oversettelse av tomme språk-felt -----------------------------
+  // Task #928 — admin kan be AI om en oversettelse fra default-katalogen
+  // (kilde-locale, typisk nb-NO eller en-GB) til valgt locale. Returnerer
+  // bare forslaget — admin må lagre via PUT-endepunktet over.
+  //
+  // To moduser:
+  //   * { items: [{ key, sourceText }], ... } — bulk
+  //   * { key, sourceText, ... }              — én rad
+  // Brand-tone hentes fra første brandbook med tone-regler (best-effort,
+  // skip ved feil). frontId scope-sjekkes for IDOR-vern. AI-token-bruken
+  // måles via callAI(frontId)-meteren slik at den vises i AI-rapporten.
+  const translateItemSchema = z.object({
+    key: z.string().min(1).max(200),
+    sourceText: z.string().min(1).max(2000),
+  });
+  const translateRequestSchema = z.object({
+    frontId: z.string().min(1),
+    sourceLocale: z.enum(SUPPORTED_LOCALES),
+    targetLocale: z.enum(SUPPORTED_LOCALES),
+    items: z.array(translateItemSchema).min(1).max(200).optional(),
+    key: z.string().min(1).max(200).optional(),
+    sourceText: z.string().min(1).max(2000).optional(),
+  }).refine(
+    (data) => Array.isArray(data.items) || (typeof data.key === "string" && typeof data.sourceText === "string"),
+    { message: "either items[] or {key,sourceText} required" },
+  );
+
+  app.post("/api/admin/i18n/translate", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = translateRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const { frontId, sourceLocale, targetLocale } = parsed.data;
+    if (!assertFrontAccess(req, res, frontId)) return;
+    if (sourceLocale === targetLocale) {
+      return res.status(400).json({ error: "validation_failed", details: { _errors: ["source_equals_target"] } });
+    }
+
+    const items = parsed.data.items ?? [{ key: parsed.data.key!, sourceText: parsed.data.sourceText! }];
+
+    // Best-effort brand-tone-kontekst. Hvis brandbook eller regler
+    // mangler, kjører vi uten — oversettelsen blir bare litt mer nøytral.
+    let toneContext = "";
+    try {
+      const [book] = await db.select().from(brandbooks).limit(1);
+      if (book) {
+        const rules = await db.select().from(brandRules).where(eq(brandRules.brandbookId, book.id));
+        const tones = extractToneRules(rules);
+        const useWords = tones.find((t) => t.type === "tone_words")?.words ?? [];
+        const avoidWords = tones.find((t) => t.type === "avoid_words")?.words ?? [];
+        const voice = tones.find((t) => t.type === "voice")?.words ?? [];
+        const parts: string[] = [];
+        if (useWords.length) parts.push(`Foretrukne ord: ${useWords.join(", ")}.`);
+        if (avoidWords.length) parts.push(`Unngå disse ordene: ${avoidWords.join(", ")}.`);
+        if (voice.length) parts.push(`Stemme/stil: ${voice.join(" ")}.`);
+        if (parts.length) toneContext = `\nMerkevare-tone (Brandbook):\n${parts.join("\n")}`;
+      }
+    } catch (err: unknown) {
+      logger.warn(TAG, "brandbook tone-load feilet", { error: err instanceof Error ? err.message : String(err) });
+    }
+
+    // Én AI-kall per request — vi ber om JSON med samme nøkler tilbake.
+    // Bevarer placeholders som {currency}, {price} osv. uoversatt.
+    const payload = items.map((it) => ({ key: it.key, source: it.sourceText }));
+    const systemPrompt =
+      `Du er en profesjonell oversetter for en e-handelsbutikk. Oversett UI-strenger fra ${sourceLocale} til ${targetLocale}. ` +
+      `Bevar alle placeholders i krøllparenteser uendret (f.eks. {currency}, {price}). Bevar tegnsetting og stor/liten bokstav. ` +
+      `Behold lengden så nær originalen som mulig — dette er knapper og labels.${toneContext}\n` +
+      `Svar KUN med gyldig JSON på formen {"translations":[{"key":"...","value":"..."}]}, ingen ekstra tekst.`;
+    const userPrompt = JSON.stringify({ items: payload });
+
+    let aiResult;
+    try {
+      aiResult = await callAI({
+        maxTokens: Math.min(4096, 256 + items.length * 120),
+        system: systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
+        temperature: 0.2,
+        frontId: frontId === "global" ? null : frontId,
+      });
+    } catch (err: unknown) {
+      logger.warn(TAG, "AI-oversettelse feilet", { error: err instanceof Error ? err.message : String(err) });
+      return res.status(502).json({ error: "ai_unavailable", message: err instanceof Error ? err.message : "AI-tjenesten er ikke tilgjengelig." });
+    }
+
+    const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      logger.warn(TAG, "AI-oversettelse: kunne ikke parse svar", { sample: aiResult.text.slice(0, 200) });
+      return res.status(502).json({ error: "ai_parse_failed" });
+    }
+    let parsedJson: { translations?: Array<{ key: string; value: string }> };
+    try {
+      parsedJson = JSON.parse(jsonMatch[0]);
+    } catch {
+      return res.status(502).json({ error: "ai_parse_failed" });
+    }
+    const map = new Map<string, string>();
+    for (const t of parsedJson.translations ?? []) {
+      if (typeof t?.key === "string" && typeof t?.value === "string") {
+        map.set(t.key, t.value);
+      }
+    }
+    const translations = items.map((it) => ({
+      key: it.key,
+      value: map.get(it.key) ?? "",
+    }));
+
+    await logAudit(req, "ai_translate", "i18n_strings", frontId, {
+      sourceLocale, targetLocale, count: items.length, provider: aiResult.provider,
+      inputTokens: aiResult.inputTokens, outputTokens: aiResult.outputTokens,
+    }).catch(() => undefined);
+
+    res.json({
+      translations,
+      provider: aiResult.provider,
+      inputTokens: aiResult.inputTokens,
+      outputTokens: aiResult.outputTokens,
+    });
   }));
 
   app.delete("/api/admin/i18n/strings/:id", requireAdmin, asyncHandler(async (req, res) => {
