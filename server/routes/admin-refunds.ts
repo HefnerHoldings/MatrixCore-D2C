@@ -38,8 +38,14 @@ import { logger } from "../logger";
 import { logAudit } from "../audit";
 import { ensureRefundsTables } from "../services/refunds-ensure";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
-import { sendOrderEmail } from "../services/email/dispatcher";
+import { sendOrderEmail, type EmailAttachment } from "../services/email/dispatcher";
 import { buildSingleAmountVar } from "../email";
+import { getRateAtDate } from "../storage/i18n";
+import {
+  buildRefundBreakdownHtml,
+  generateRefundReceiptPdf,
+  type RefundReceiptInput,
+} from "../services/email/refund-receipt";
 
 const TAG = "RefundsAdmin";
 
@@ -657,10 +663,82 @@ export function registerRefundsAdminRoutes(app: Express): void {
               ?? "Saken oppfyller ikke vilkårene for refusjon.";
           }
 
+          // Task #1619 — for refusjons-kvitteringen (mark_done) bygger vi
+          // linje-for-linje + total i begge valutaer ("kr 698 ≈ €60,72")
+          // og legger ved en PDF-kvittering. Bruker samme rateId
+          // (`kursPaaOrdreDato`) som ordre-detalj-drawer-en og refusjons-
+          // modalen — dvs. kursen som var aktiv på orders.created_at.
+          // For andre kinds (approve/reject/received) holder vi den
+          // eksisterende enkle `refundAmountFormatted`-variabelen.
+          const attachments: EmailAttachment[] = [];
+          if (emailKind === "refund_receipt") {
+            let rateAtOrderDate: number | null = null;
+            const baseUpper = baseCcy.toUpperCase();
+            const displayUpper = (displayCcy ?? "").toUpperCase();
+            if (
+              order?.createdAt &&
+              displayCcy &&
+              baseUpper &&
+              baseUpper !== displayUpper
+            ) {
+              try {
+                const orderDateStr = order.createdAt.toISOString().slice(0, 10);
+                const rateRow = await getRateAtDate(baseUpper, displayUpper, orderDateStr);
+                if (rateRow) {
+                  const n = Number(rateRow.rate);
+                  if (Number.isFinite(n) && n > 0) rateAtOrderDate = n;
+                }
+              } catch (err: unknown) {
+                logger.warn(TAG, "rateAtOrderDate lookup failed", { refundId: row.id, error: String(err) });
+              }
+            }
+
+            const dbLines = await db.select().from(refundLineItems).where(eq(refundLineItems.refundId, row.id));
+            const receiptInput: RefundReceiptInput = {
+              orderNumber: order?.wooOrderId ?? updated.orderId,
+              refundReference: updated.pspRefundReference ?? null,
+              lines: dbLines.map((l) => ({
+                productName: l.productName,
+                quantity: l.quantity,
+                lineAmountOre: Number(l.lineAmountOre ?? 0),
+              })),
+              totalAmountOre: amountMinor,
+              baseCurrency: baseUpper || "NOK",
+              displayCurrency: displayCcy,
+              rateAtOrderDate,
+              locale: displayLocale,
+            };
+
+            variables.refundBreakdownHtml = buildRefundBreakdownHtml(receiptInput);
+
+            try {
+              const pdfBuffer = await generateRefundReceiptPdf({
+                ...receiptInput,
+                customerName: order?.customerName ?? null,
+                orderDate: order?.createdAt ?? null,
+              });
+              const safeOrderRef = (order?.wooOrderId ?? updated.orderId).toString().replace(/[^a-zA-Z0-9_-]/g, "_");
+              attachments.push({
+                kind: "other",
+                pdf: pdfBuffer,
+                filename: `refusjons-kvittering-${safeOrderRef}.pdf`,
+                metadata: { refundId: updated.id },
+              });
+            } catch (err: unknown) {
+              logger.warn(TAG, "refund receipt PDF generation failed", { refundId: row.id, error: String(err) });
+            }
+          } else {
+            // For andre kinds: la malen rendre tom streng dersom den
+            // refererer variabelen (default-malen til refund_receipt
+            // gjør det, men en admin kan ha kopiert den til andre kinds).
+            variables.refundBreakdownHtml = "";
+          }
+
           await sendOrderEmail({
             kind: emailKind,
             orderId: updated.orderId,
             variables,
+            attachments: attachments.length > 0 ? attachments : undefined,
           });
         } catch (err: unknown) {
           logger.error(TAG, `${emailKind} email failed`, { refundId: row.id, error: String(err) });
