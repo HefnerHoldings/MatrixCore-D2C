@@ -12,7 +12,7 @@ import {
   type InboxStatusFilter,
   type InstalledConnector,
 } from "./types";
-import { formatJson } from "./formatters";
+import { PayloadBlock } from "./PayloadBlock";
 
 export function WebhookInboxPanel({ installed, installedById }: {
   installed: InstalledConnector[];
@@ -197,28 +197,19 @@ export function WebhookInboxPanel({ installed, installedById }: {
                         }} data-testid={`pre-inbox-error-${it.id}`}>{it.lastError}</pre>
                       </div>
                     ) : null}
-                    <div>
-                      <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>
-                        Rå payload {it.externalEventId ? `(external_event_id: ${it.externalEventId})` : ""}
-                      </div>
-                      <pre
-                        data-testid={`pre-inbox-payload-${it.id}`}
-                        style={{
-                          margin: 0, padding: 8, background: "#0a1218", border: "1px solid #1f2d3d",
-                          color: "#cde3ee", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
-                          maxHeight: 320, overflow: "auto", fontFamily: "monospace",
-                        }}
-                      >{formatJson(it.rawPayload)}</pre>
-                    </div>
+                    <PayloadBlock
+                      value={it.rawPayload}
+                      testId={`inbox-payload-${it.id}`}
+                      label={`Rå payload${it.externalEventId ? ` (external_event_id: ${it.externalEventId})` : ""}`}
+                      maxHeight={320}
+                    />
                     {it.rawHeaders && Object.keys(it.rawHeaders).length > 0 ? (
-                      <div>
-                        <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>Headers</div>
-                        <pre style={{
-                          margin: 0, padding: 8, background: "#0a1218", border: "1px solid #1f2d3d",
-                          color: "#cde3ee", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
-                          maxHeight: 160, overflow: "auto", fontFamily: "monospace",
-                        }}>{formatJson(it.rawHeaders)}</pre>
-                      </div>
+                      <PayloadBlock
+                        value={it.rawHeaders}
+                        testId={`inbox-headers-${it.id}`}
+                        label="Headers"
+                        maxHeight={160}
+                      />
                     ) : null}
                   </div>
                 ) : null}
