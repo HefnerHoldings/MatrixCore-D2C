@@ -914,6 +914,14 @@ export default function LandingsBygger() {
         minViewsForSignificance={minViewsForSignificance}
       />
 
+      {/* Task #1539 — Egen "Arkiv-trend"-visning som lar admin se
+          views-historikken pr segment for arkiverte/avpubliserte sider
+          (de havner ikke i drafts-listen og dermed heller ikke i
+          SegmentReportCard). Vinduet kan utvides utover 30d slik at
+          man ser hva som faktisk skjedde før / etter en variant ble
+          pauset. */}
+      <ArchivedSegmentTrendCard pages={all} />
+
 
       <div className="grid grid-cols-12 gap-4">
         <Card title="Blokk-bibliotek" subtitle="Klikk for å legge til på siden" className="col-span-3">
@@ -1887,6 +1895,112 @@ function SegmentReportCard({
   );
 }
 
+// Task #1539 — Arkiv-trend pr segment for arkiverte/avpubliserte sider.
+// Bygger på samme `/api/campaign-pages/:id/segment-report`-endepunkt som
+// SegmentReportCard, men sender `?days=` slik at admin kan velge et
+// utvidet vindu (90/180/365d) — nyttig for å se hva som faktisk skjedde
+// før / etter en variant ble pauset. Vi kapper antall samtidige queries
+// til 30 sider for å unngå N+1 mot store arkiv. Eldre rader i
+// `campaign_page_segment_views_daily` blir ikke pruned for arkiverte
+// sider (se schema-kommentar) — så historikken holder seg intakt.
+function ArchivedSegmentTrendCard({ pages }: { pages: CampaignPage[] }) {
+  const archived = useMemo(
+    () => pages
+      .filter((p) => p.status === "archived")
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()),
+    [pages],
+  );
+  const ARCHIVED_LIMIT = 30;
+  const visibleArchived = useMemo(() => archived.slice(0, ARCHIVED_LIMIT), [archived]);
+  type WindowDays = 30 | 90 | 180 | 365;
+  const [windowDays, setWindowDays] = useState<WindowDays>(90);
+
+  const trendQueries = useQueries({
+    queries: visibleArchived.map((p) => ({
+      queryKey: ["admin", "campaign-page-segment-report", p.id, "archived-trend", windowDays] as const,
+      queryFn: () => apiRequest<SegmentReport>(`/api/campaign-pages/${p.id}/segment-report?days=${windowDays}`),
+      staleTime: 60_000,
+      // Bare hent når kortet faktisk har arkiverte sider å vise.
+      enabled: visibleArchived.length > 0,
+    })),
+  });
+  const isLoading = trendQueries.some((q) => q.isLoading);
+  const isError = trendQueries.some((q) => q.isError);
+
+  return (
+    <Card
+      title="Arkiv-trend"
+      subtitle={archived.length === 0
+        ? "Ingen arkiverte landingssider ennå."
+        : `Trafikk pr segment for arkiverte sider (${visibleArchived.length}${archived.length > ARCHIVED_LIMIT ? ` av ${archived.length}` : ""})`}
+      action={
+        <label className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500" data-testid="field-archived-trend-window">
+          <span>Vindu</span>
+          <select
+            value={windowDays}
+            onChange={(e) => setWindowDays(Number(e.target.value) as WindowDays)}
+            className="text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 normal-case tracking-normal font-sans text-slate-700"
+            data-testid="select-archived-trend-window"
+          >
+            <option value={30}>30 dager</option>
+            <option value={90}>90 dager</option>
+            <option value={180}>180 dager</option>
+            <option value={365}>365 dager</option>
+          </select>
+        </label>
+      }
+    >
+      {archived.length === 0 ? (
+        <StateNote testId="state-archived-trend-empty">Ingen sider er arkivert. Når du arkiverer en variant vises trenden her.</StateNote>
+      ) : (
+        <>
+          {isLoading && <StateNote testId="state-archived-trend-loading">Henter arkiv-trend…</StateNote>}
+          {isError && <StateNote testId="state-archived-trend-error">Kunne ikke hente trend for én eller flere arkiverte sider.</StateNote>}
+          <table className="w-full text-sm">
+            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2 font-medium">Side</th>
+                <th className="text-left py-2 font-medium">Arkivert (sist endret)</th>
+                <th className="text-right py-2 font-medium">
+                  Trend {windowDays}d<br/>
+                  <span className="text-[9px] text-slate-300">visn pr segment</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleArchived.map((p, i) => {
+                const q = trendQueries[i];
+                const r = q?.data ?? null;
+                return (
+                  <tr key={p.id} className="hover:bg-slate-50 transition" data-testid={`row-archived-trend-${p.id}`}>
+                    <td className="py-2.5 font-medium text-slate-800">
+                      <div>{p.title}</div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
+                    </td>
+                    <td className="py-2.5 text-[12px] text-slate-600">{formatRelative(p.updatedAt)}</td>
+                    <td className="py-2.5 text-right" data-testid={`cell-archived-trend-${p.id}`}>
+                      {r ? (
+                        <SegmentTrendSparklines pageId={p.id} trend={r.trend} />
+                      ) : (
+                        <span className="text-[11px] text-slate-300 italic">venter på data…</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {archived.length > ARCHIVED_LIMIT && (
+            <div className="text-[11px] text-slate-500 mt-2" data-testid="text-archived-trend-truncated">
+              Viser de {ARCHIVED_LIMIT} sist arkiverte sidene. Eldre arkiv-rader beholdes i databasen for fremtidig analyse.
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 // Task #1535 — Mini-sparkline pr segment for siste 30 dager. Bevisst lett
 // implementert som ren SVG (ingen ny chart-avhengighet) — tre stablede
 // linjer i kjent fargekode (slate=anonym, blå=returnerende, lilla=abonnent),
@@ -1935,7 +2049,7 @@ function SegmentTrendSparklines({ pageId, trend }: { pageId: string; trend: Segm
         );
       })}
       {grand === 0 && (
-        <span className="text-[9px] text-slate-300 italic" data-testid={`sparkline-empty-${pageId}`}>ingen visn. siste 30d</span>
+        <span className="text-[9px] text-slate-300 italic" data-testid={`sparkline-empty-${pageId}`}>ingen visn. siste {n}d</span>
       )}
     </div>
   );

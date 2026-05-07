@@ -1085,6 +1085,12 @@ export type CampaignPage = typeof campaignPages.$inferSelect;
 // segment for siste 30 dager. `day` er kalenderdato i UTC (samme som
 // resten av rapport-jobbene); små skjevheter mellom UTC og Europe/Oslo
 // er akseptable for visning av trend.
+//
+// Task #1539 — Retention: rader for ARKIVERTE landingssider skal IKKE
+// pruned. "Arkiv-trend"-visningen i LandingsBygger trenger eldre rader
+// for å vise hva som faktisk skjedde før/etter en variant ble pauset.
+// Eventuell fremtidig prune-jobb må derfor JOIN-e mot
+// `campaign_pages.status` og hoppe over rader der status = 'archived'.
 export const campaignPageSegmentViewsDaily = pgTable("campaign_page_segment_views_daily", {
   pageId: varchar("page_id").notNull(),
   segment: text("segment").notNull(),

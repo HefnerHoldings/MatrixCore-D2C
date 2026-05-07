@@ -538,7 +538,13 @@ export function registerCampaignPageRoutes(app: Express) {
       // dense rekke (en verdi pr dag, 0 for dager uten trafikk) slik at
       // sparkline-visningen i LandingsBygger får jevn lengde og det er
       // tydelig om en variant nylig har stoppet å levere.
-      const TREND_DAYS = 30;
+      // Task #1539 — `?days=` kan utvide trend-vinduet (f.eks. 90/180/365)
+      // slik at admin kan se trafikken før/etter en arkivert side ble
+      // pauset. Klampes mellom 7 og 365 for å unngå absurde vindu.
+      const rawDays = Number.parseInt(String(req.query.days ?? ""), 10);
+      const TREND_DAYS = Number.isFinite(rawDays) && rawDays > 0
+        ? Math.min(365, Math.max(7, rawDays))
+        : 30;
       const today = new Date();
       today.setUTCHours(0, 0, 0, 0);
       const startDate = new Date(today);
