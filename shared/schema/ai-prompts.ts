@@ -120,5 +120,7 @@ export const SEEDED_PROMPT_KEYS = [
   "survey_evaluate_sentiment_supplement",
   // Task #846 — AI-oppsummering av siste 100 fritekst-svar i admin-rapport.
   "survey_freetext_summarize",
+  // Task #960 — GPT-4o vision foreslår alt-tekst for produktbilder.
+  "product_image_alt_suggest",
 ] as const;
 export type SeededPromptKey = typeof SEEDED_PROMPT_KEYS[number];
