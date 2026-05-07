@@ -12,6 +12,7 @@ import {
   type AdminRole,
 } from "@shared/feature-catalogs/admin-home-widgets";
 import { ROLE_LABELS, type UserRole } from "@shared/permissions";
+import { useHomeConfirmTrashRemoval } from "./homeRemovePref";
 
 const accent = ACCENTS.cyan;
 
@@ -63,6 +64,9 @@ export default function HjemskjermOppsett() {
   // alle med samme rolle (rolle-default). Ikke-admins kan kun lagre
   // personlig på sin egen rolle.
   const [scope, setScope] = useState<LayoutScope>("personal");
+  // Task #1648 — Bryter for «bekreft før fjerning via søppelkasse-dra».
+  // Lagres per nettleser i localStorage og leses av HjemskjermRouter.
+  const [confirmTrashRemoval, setConfirmTrashRemoval] = useHomeConfirmTrashRemoval();
   const qc = useQueryClient();
 
   useEffect(() => {
@@ -317,6 +321,30 @@ export default function HjemskjermOppsett() {
             Endringer lagres som din personlige hjemskjerm.
           </div>
         )}
+
+        {/* Task #1648 — Bryter for å slå av/på bekreftelse før widgets
+            fjernes via søppelkasse-dra på hjemskjermen. Lagres lokalt i
+            denne nettleseren. */}
+        <div
+          className="flex items-center gap-2 flex-wrap rounded border border-slate-200 bg-white px-3 py-2"
+          data-testid="row-confirm-trash-removal"
+        >
+          <label className="flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={confirmTrashRemoval}
+              onChange={(e) => setConfirmTrashRemoval(e.target.checked)}
+              className="h-3.5 w-3.5 accent-cyan-600"
+              data-testid="checkbox-confirm-trash-removal"
+            />
+            <span className="font-medium">Bekreft før fjerning via søppelkasse-dra</span>
+          </label>
+          <span className="text-[11px] text-slate-500">
+            {confirmTrashRemoval
+              ? "En liten dialog vises før widgeten tas ut av draften."
+              : "Widgets fjernes umiddelbart når de slippes på 🗑-sonen (du kan fortsatt angre i 5 sekunder)."}
+          </span>
+        </div>
 
         {/* Task #1361 — Eksporter/importer personlig oppsett som JSON. */}
         <div className="flex items-center gap-2 flex-wrap" data-testid="export-import-row">

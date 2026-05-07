@@ -58,6 +58,7 @@ import {
   type AdminRole,
 } from "@shared/feature-catalogs/admin-home-widgets";
 import { SmartInboxSection } from "./EcomKommandoSentral";
+import { useHomeConfirmTrashRemoval } from "./homeRemovePref";
 
 const accent = ACCENTS.cyan;
 
@@ -811,11 +812,35 @@ export default function HjemskjermRouter() {
     index: number;
   };
   const [removedToasts, setRemovedToasts] = useState<RemovedToast[]>([]);
+  // Task #1648 — Bekreftelse før widgets fjernes via søppelkasse-dra.
+  // Holder en pending fjerning til brukeren bekrefter eller avbryter.
+  // Innstillingen styres fra Hjemskjerm-oppsett (per nettleser, lagret
+  // i localStorage). Hvis bekreftelse er slått av går drag-til-trash
+  // direkte til `removeWidget` som før.
+  const [confirmTrashRemoval] = useHomeConfirmTrashRemoval();
+  const [pendingTrashKey, setPendingTrashKey] = useState<AdminHomeWidgetKey | null>(null);
+  const trashConfirmButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // Holder draft synkronisert med server-data så lenge vi ikke aktivt redigerer.
   useEffect(() => {
     if (!editMode) setDraft(widgets);
   }, [widgets, editMode]);
+
+  // Task #1648 — Når bekreftelses-modalen åpnes, sett fokus på «Fjern»-
+  // knappen så Enter umiddelbart bekrefter, og lytt globalt etter Esc for
+  // å avbryte. Modalen er kontrollert av `pendingTrashKey`.
+  useEffect(() => {
+    if (!pendingTrashKey) return;
+    trashConfirmButtonRef.current?.focus();
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setPendingTrashKey(null);
+      }
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [pendingTrashKey]);
 
   // Task #917 — lukk popover ved klikk utenfor eller Esc, og returner fokus
   // til åpne-knappen. Bruker `mousedown` for å unngå å konkurrere med
@@ -1000,13 +1025,29 @@ export default function HjemskjermRouter() {
   const onDndDragEnd = (e: DragEndEvent) => {
     // Task #1404 — slipp på søppelkasse-sonen fjerner widgeten fra draft
     // (samme effekt som ✕-knappen, inkl. undo-toast).
+    // Task #1648 — Hvis brukeren har bekreftelse slått på (default), åpne
+    // en bekreftelses-modal i stedet for å fjerne umiddelbart. Modalen
+    // håndterer Enter (bekreft) og Esc (avbryt). Innstillingen kan slås
+    // av/på fra Hjemskjerm-oppsett.
     if (e.over?.id === TRASH_DROPPABLE_ID) {
       const activeId = e.active.id as AdminHomeWidgetKey;
-      removeWidget(activeId);
+      if (confirmTrashRemoval) {
+        setPendingTrashKey(activeId);
+      } else {
+        removeWidget(activeId);
+      }
     }
     setDragKey(null);
     setOverKey(null);
     setEndDropOver(false);
+  };
+  const confirmPendingTrashRemoval = () => {
+    if (!pendingTrashKey) return;
+    removeWidget(pendingTrashKey);
+    setPendingTrashKey(null);
+  };
+  const cancelPendingTrashRemoval = () => {
+    setPendingTrashKey(null);
   };
   const onDndDragCancel = () => {
     setDragKey(null);
@@ -1408,6 +1449,62 @@ export default function HjemskjermRouter() {
             ))}
           </div>
         )}
+        {pendingTrashKey && (() => {
+          const meta = metaByKey.get(pendingTrashKey);
+          const label = meta?.label ?? pendingTrashKey;
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="dialog-trash-title"
+              data-testid="dialog-confirm-trash-removal"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) cancelPendingTrashRemoval();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  confirmPendingTrashRemoval();
+                }
+              }}
+            >
+              <div className="rounded-lg bg-white shadow-xl border border-slate-200 max-w-sm w-full p-5">
+                <div
+                  id="dialog-trash-title"
+                  className="text-[14px] font-semibold text-slate-900 mb-1"
+                  data-testid="text-confirm-trash-title"
+                >
+                  Fjern «{label}»?
+                </div>
+                <div className="text-[12px] text-slate-600 mb-4">
+                  Widgeten tas ut av draften. Du kan angre i 5 sekunder etter
+                  at du har bekreftet, eller justere bekreftelsen i
+                  Hjemskjerm-oppsett.
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={cancelPendingTrashRemoval}
+                    className="text-[12px] font-mono px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    data-testid="btn-cancel-trash-removal"
+                  >
+                    Avbryt
+                  </button>
+                  <button
+                    ref={trashConfirmButtonRef}
+                    type="button"
+                    onClick={confirmPendingTrashRemoval}
+                    className="text-[12px] font-mono px-3 py-1.5 rounded bg-rose-600 text-white hover:bg-rose-700"
+                    data-testid="btn-confirm-trash-removal"
+                  >
+                    Fjern widget
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </NerveShell>
   );
