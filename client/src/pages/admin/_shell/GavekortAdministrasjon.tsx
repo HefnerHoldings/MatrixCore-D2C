@@ -323,6 +323,20 @@ function ReminderReport({
   const loading = frontFilter ? filteredQ.isLoading : isLoading;
 
   const fmtPct = (v: number) => `${(v * 100).toFixed(1)} %`;
+  // Task #1445 — Vis kr-beløp pr terskel. Beløp kommer i øre fra serveren.
+  const fmtKr = (ore: number) => {
+    const kr = ore / 100;
+    return `kr ${kr.toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+  const fmtRoi = (roi: number | null) => {
+    if (roi === null || !Number.isFinite(roi)) return "—";
+    const sign = roi > 0 ? "+" : "";
+    return `${sign}${(roi * 100).toFixed(0)} %`;
+  };
+  const fmtBreakEven = (n: number | null) => {
+    if (n === null || !Number.isFinite(n)) return "—";
+    return n.toFixed(1);
+  };
   const frontName = (id: string | null) => {
     if (!id) return "(ingen front)";
     return fronts.find((f) => f.id === id)?.name ?? id;
@@ -353,6 +367,14 @@ function ReminderReport({
         )}
       </div>
 
+      {data?.economics && (
+        <div className="text-[11px] text-slate-500 mb-2" data-testid="text-reminder-econ-config">
+          Estimert e-post-kostnad: {fmtKr(data.economics.costPerEmailOre)} pr utsending
+          (Resend Pro ≈ $0.0004 ≈ 0,44 øre). Justeres via system-innstillingen{" "}
+          <code>gift_card_reminder_economics</code>.
+        </div>
+      )}
+
       {loading ? (
         <div className="text-slate-500 text-[12px]" data-testid="text-reminder-loading">Laster…</div>
       ) : !data || data.byThreshold.length === 0 ? (
@@ -373,10 +395,18 @@ function ReminderReport({
                   <th className="text-right">Brukt før utløp</th>
                   <th className="text-right">Konvertering</th>
                   <th className="text-right">Bounced</th>
+                  <th className="text-right">Kostnad</th>
+                  <th className="text-right">Inntekt vunnet</th>
+                  <th className="text-right">Kost / konv.</th>
+                  <th className="text-right">ROI</th>
+                  <th className="text-right">Break-even</th>
                 </tr>
               </thead>
               <tbody>
-                {data.byThreshold.map((t) => (
+                {data.byThreshold.map((t) => {
+                  const profitable = t.profitOre > 0;
+                  const losing = t.sent > 0 && t.profitOre < 0;
+                  return (
                   <tr
                     key={t.thresholdDays}
                     className="border-b border-slate-100"
@@ -392,8 +422,29 @@ function ReminderReport({
                       {fmtPct(t.conversionRate)}
                     </td>
                     <td className="text-right text-rose-600">{t.bounced}</td>
+                    <td className="text-right" data-testid={`text-reminder-cost-${t.thresholdDays}`}>
+                      {fmtKr(t.costOre)}
+                    </td>
+                    <td className="text-right" data-testid={`text-reminder-revenue-${t.thresholdDays}`}>
+                      {fmtKr(t.revenueOre)}
+                    </td>
+                    <td className="text-right" data-testid={`text-reminder-cost-per-conversion-${t.thresholdDays}`}>
+                      {t.costPerConversionOre === null ? "—" : fmtKr(t.costPerConversionOre)}
+                    </td>
+                    <td
+                      className={`text-right font-semibold ${
+                        profitable ? "text-emerald-600" : losing ? "text-rose-600" : ""
+                      }`}
+                      data-testid={`text-reminder-roi-${t.thresholdDays}`}
+                    >
+                      {fmtRoi(t.roi)}
+                    </td>
+                    <td className="text-right" data-testid={`text-reminder-break-even-${t.thresholdDays}`}>
+                      {fmtBreakEven(t.breakEvenConversions)}
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -412,10 +463,16 @@ function ReminderReport({
                     <th className="text-right">Åpnet</th>
                     <th className="text-right">Brukt</th>
                     <th className="text-right">Konvertering</th>
+                    <th className="text-right">Kostnad</th>
+                    <th className="text-right">Inntekt</th>
+                    <th className="text-right">ROI</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.byThresholdAndFront.map((r) => (
+                  {data.byThresholdAndFront.map((r) => {
+                    const profitable = r.profitOre > 0;
+                    const losing = r.sent > 0 && r.profitOre < 0;
+                    return (
                     <tr
                       key={`${r.frontId ?? "null"}-${r.thresholdDays}`}
                       className="border-b border-slate-100"
@@ -427,8 +484,23 @@ function ReminderReport({
                       <td className="text-right">{r.opened}</td>
                       <td className="text-right">{r.usedBeforeExpiry}</td>
                       <td className="text-right font-semibold">{fmtPct(r.conversionRate)}</td>
+                      <td className="text-right" data-testid={`text-reminder-front-cost-${r.frontId ?? "null"}-${r.thresholdDays}`}>
+                        {fmtKr(r.costOre)}
+                      </td>
+                      <td className="text-right" data-testid={`text-reminder-front-revenue-${r.frontId ?? "null"}-${r.thresholdDays}`}>
+                        {fmtKr(r.revenueOre)}
+                      </td>
+                      <td
+                        className={`text-right font-semibold ${
+                          profitable ? "text-emerald-600" : losing ? "text-rose-600" : ""
+                        }`}
+                        data-testid={`text-reminder-front-roi-${r.frontId ?? "null"}-${r.thresholdDays}`}
+                      >
+                        {fmtRoi(r.roi)}
+                      </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </details>

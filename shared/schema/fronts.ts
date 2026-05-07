@@ -97,7 +97,25 @@ export const SYSTEM_SETTING_KEYS = {
   // `GET /api/admin/landing-page-significance` slik at terskelen kan tunes
   // pr front (eller globalt) uten ny deploy.
   LANDING_PAGE_SIGNIFICANCE: "landing_page_significance",
+  // Task #1445 — Estimert kostnad pr utsendt gavekort-påminnelse (Resend).
+  // Brukes av `/api/admin/gift-cards/reminders/report` til å beregne
+  // kostnad, inntekt-vunnet og ROI pr terskel slik at eier kan dropp
+  // en terskel som taper penger. Skjema:
+  //   { costPerEmailOre: number, updatedAt?: string, updatedBy?: string }
+  // Default = ~Resend Pro-pris ($0.0004 ≈ 0.44 øre pr e-post).
+  GIFT_CARD_REMINDER_ECONOMICS: "gift_card_reminder_economics",
 } as const;
+
+// Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.
+export const giftCardReminderEconomicsSchema = z.object({
+  costPerEmailOre: z.number().nonnegative().default(0.44),
+  updatedAt: z.string().optional(),
+  updatedBy: z.string().optional(),
+});
+export type GiftCardReminderEconomics = z.infer<typeof giftCardReminderEconomicsSchema>;
+export const DEFAULT_GIFT_CARD_REMINDER_ECONOMICS: GiftCardReminderEconomics = {
+  costPerEmailOre: 0.44,
+};
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både
 // av server (validering på PUT) og klient (typesikkert form-skjema).

@@ -59,6 +59,10 @@ import {
   automationFlows,
   automationRuns,
   insertAutomationFlowSchema,
+  systemSettings,
+  SYSTEM_SETTING_KEYS,
+  giftCardReminderEconomicsSchema,
+  DEFAULT_GIFT_CARD_REMINDER_ECONOMICS,
 } from "@shared/schema";
 
 // Cache for /api/snippets/active — 5 minutter pr. host (Task #394).
@@ -1280,6 +1284,18 @@ export function registerAdminModulesRoutes(app: Express): void {
       // å se aggregat på tvers.
       const filterFrontId = requesterFrontId ?? explicitFrontId;
 
+      // Task #1445 — Hent estimert kostnad pr e-post fra system_settings.
+      // Default = Resend Pro-rate (~0.44 øre / e-post). Eier kan overstyre
+      // ved å oppdatere `gift_card_reminder_economics`-nøkkelen.
+      const [econRow] = await db
+        .select()
+        .from(systemSettings)
+        .where(eq(systemSettings.key, SYSTEM_SETTING_KEYS.GIFT_CARD_REMINDER_ECONOMICS))
+        .limit(1);
+      const econParsed = giftCardReminderEconomicsSchema.safeParse(econRow?.value ?? {});
+      const economics = econParsed.success ? econParsed.data : DEFAULT_GIFT_CARD_REMINDER_ECONOMICS;
+      const costPerEmailOre = economics.costPerEmailOre;
+
       const perThresholdRows = await db.execute(sql`
         SELECT
           e.threshold_days AS threshold_days,
@@ -1288,16 +1304,17 @@ export function registerAdminModulesRoutes(app: Express): void {
           COUNT(e.delivered_at)::int AS delivered,
           COUNT(e.opened_at)::int    AS opened,
           COUNT(e.bounced_at)::int   AS bounced,
-          COUNT(*) FILTER (
-            WHERE EXISTS (
-              SELECT 1 FROM gift_card_transactions t
-              WHERE t.gift_card_id = e.gift_card_id
-                AND t.kind = 'redeem'
-                AND t.created_at >= e.sent_at
-                AND (e.expires_at IS NULL OR t.created_at <= e.expires_at)
-            )
-          )::int AS used_before_expiry
+          COUNT(*) FILTER (WHERE COALESCE(redeem_sum.total, 0) > 0)::int AS used_before_expiry,
+          COALESCE(SUM(redeem_sum.total), 0)::bigint AS revenue_ore
         FROM gift_card_reminder_events e
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(SUM(-t.amount_ore), 0)::bigint AS total
+          FROM gift_card_transactions t
+          WHERE t.gift_card_id = e.gift_card_id
+            AND t.kind = 'redeem'
+            AND t.created_at >= e.sent_at
+            AND (e.expires_at IS NULL OR t.created_at <= e.expires_at)
+        ) redeem_sum ON TRUE
         ${filterFrontId ? sql`WHERE e.front_id = ${filterFrontId}` : sql``}
         GROUP BY e.threshold_days, e.front_id
         ORDER BY e.threshold_days DESC, e.front_id NULLS LAST
@@ -1311,8 +1328,31 @@ export function registerAdminModulesRoutes(app: Express): void {
         opened: number;
         bounced: number;
         used_before_expiry: number;
+        revenue_ore: string | number;
       };
-      const rows = (perThresholdRows.rows as unknown as Row[]).map((r) => ({
+      // Beriker hver rad med kostnad / inntekt-vunnet / ROI / kostnad-pr-
+      // konvertering så klienten slipper å gjøre regnestykket selv.
+      const enrich = <T extends { sent: number; usedBeforeExpiry: number; revenueOre: number }>(t: T) => {
+        const costOre = t.sent * costPerEmailOre;
+        const profitOre = t.revenueOre - costOre;
+        const roi = costOre > 0 ? t.revenueOre / costOre - 1 : null;
+        const costPerConversionOre = t.usedBeforeExpiry > 0 ? costOre / t.usedBeforeExpiry : null;
+        const avgRevenuePerConversionOre = t.usedBeforeExpiry > 0 ? t.revenueOre / t.usedBeforeExpiry : null;
+        const breakEvenConversions = avgRevenuePerConversionOre && avgRevenuePerConversionOre > 0
+          ? costOre / avgRevenuePerConversionOre
+          : null;
+        return {
+          ...t,
+          costOre,
+          profitOre,
+          roi,
+          costPerConversionOre,
+          avgRevenuePerConversionOre,
+          breakEvenConversions,
+        };
+      };
+
+      const rows = (perThresholdRows.rows as unknown as Row[]).map((r) => enrich({
         thresholdDays: Number(r.threshold_days),
         frontId: r.front_id ?? null,
         sent: Number(r.sent ?? 0),
@@ -1320,6 +1360,7 @@ export function registerAdminModulesRoutes(app: Express): void {
         opened: Number(r.opened ?? 0),
         bounced: Number(r.bounced ?? 0),
         usedBeforeExpiry: Number(r.used_before_expiry ?? 0),
+        revenueOre: Number(r.revenue_ore ?? 0),
         openRate: Number(r.sent) > 0 ? Number(r.opened) / Number(r.sent) : 0,
         conversionRate: Number(r.sent) > 0 ? Number(r.used_before_expiry) / Number(r.sent) : 0,
       }));
@@ -1328,22 +1369,24 @@ export function registerAdminModulesRoutes(app: Express): void {
       // når super-admin ikke filtrerer.
       const byThresholdMap = new Map<number, {
         thresholdDays: number;
-        sent: number; delivered: number; opened: number; bounced: number; usedBeforeExpiry: number;
+        sent: number; delivered: number; opened: number; bounced: number;
+        usedBeforeExpiry: number; revenueOre: number;
       }>();
       for (const r of rows) {
         const cur = byThresholdMap.get(r.thresholdDays) ?? {
           thresholdDays: r.thresholdDays,
-          sent: 0, delivered: 0, opened: 0, bounced: 0, usedBeforeExpiry: 0,
+          sent: 0, delivered: 0, opened: 0, bounced: 0, usedBeforeExpiry: 0, revenueOre: 0,
         };
         cur.sent += r.sent;
         cur.delivered += r.delivered;
         cur.opened += r.opened;
         cur.bounced += r.bounced;
         cur.usedBeforeExpiry += r.usedBeforeExpiry;
+        cur.revenueOre += r.revenueOre;
         byThresholdMap.set(r.thresholdDays, cur);
       }
       const byThreshold = Array.from(byThresholdMap.values())
-        .map((t) => ({
+        .map((t) => enrich({
           ...t,
           openRate: t.sent > 0 ? t.opened / t.sent : 0,
           conversionRate: t.sent > 0 ? t.usedBeforeExpiry / t.sent : 0,
@@ -1352,6 +1395,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
       res.json({
         frontFilter: filterFrontId,
+        economics: { costPerEmailOre },
         byThreshold,
         byThresholdAndFront: rows,
       });

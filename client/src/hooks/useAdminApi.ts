@@ -6200,7 +6200,18 @@ export function useGiftCardLiability() {
 // Task #947 — Påminnelses-rapport: per terskel og front, hvor mange
 // påminnelser ble sendt, åpnet og hvor mange førte til faktisk bruk
 // av kortet før utløp.
-export interface GiftCardReminderReportRow {
+// Task #1445 — Felles økonomi-felt som beriker hver rad i påminnelses-
+// rapporten med kostnad, inntekt-vunnet og ROI pr terskel.
+export interface GiftCardReminderEconomicsFields {
+  revenueOre: number;
+  costOre: number;
+  profitOre: number;
+  roi: number | null;
+  costPerConversionOre: number | null;
+  avgRevenuePerConversionOre: number | null;
+  breakEvenConversions: number | null;
+}
+export interface GiftCardReminderReportRow extends GiftCardReminderEconomicsFields {
   thresholdDays: number;
   frontId: string | null;
   sent: number;
@@ -6211,7 +6222,7 @@ export interface GiftCardReminderReportRow {
   openRate: number;
   conversionRate: number;
 }
-export interface GiftCardReminderAggregateRow {
+export interface GiftCardReminderAggregateRow extends GiftCardReminderEconomicsFields {
   thresholdDays: number;
   sent: number;
   delivered: number;
@@ -6223,6 +6234,7 @@ export interface GiftCardReminderAggregateRow {
 }
 export interface GiftCardReminderReport {
   frontFilter: string | null;
+  economics: { costPerEmailOre: number };
   byThreshold: GiftCardReminderAggregateRow[];
   byThresholdAndFront: GiftCardReminderReportRow[];
 }
