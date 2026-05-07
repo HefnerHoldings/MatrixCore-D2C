@@ -780,16 +780,40 @@ export function registerIntelligenceRoutes(app: Express) {
       //    (shipped_at/delivered_at/cancelled_at) — disse legges til når
       //    det ikke allerede finnes et tilsvarende tracking-event, slik
       //    at admin-merking uten carrier-poll fortsatt vises.
-      type Tidssteg = { tid: string; tekst: string; ferdig: boolean; sortKey: number };
+      type EventKind = "internal" | "carrier";
+      type Tidssteg = {
+        tid: string;
+        tekst: string;
+        ferdig: boolean;
+        kind: EventKind;
+        kilde?: string;
+        sortKey: number;
+      };
       const tidslinje: Tidssteg[] = [];
-      const pushEvent = (when: Date | null | undefined, tekst: string) => {
+      const pushEvent = (
+        when: Date | null | undefined,
+        tekst: string,
+        kind: EventKind = "internal",
+        kilde?: string,
+      ) => {
         if (!when) return;
         tidslinje.push({
           tid: fmtTid(when),
           tekst,
           ferdig: true,
+          kind,
+          ...(kilde ? { kilde } : {}),
           sortKey: when.getTime(),
         });
+      };
+
+      const carrierLabelFromShipment = (c: string | null | undefined): string | undefined => {
+        if (!c) return undefined;
+        const k = c.toLowerCase();
+        if (k === "postnord") return "PostNord";
+        if (k === "bring") return "Bring";
+        if (k === "helthjem") return "Helthjem";
+        return c;
       };
 
       pushEvent(order.createdAt, "Mottatt");
@@ -825,12 +849,13 @@ export function registerIntelligenceRoutes(app: Express) {
         failed: "Leveringsfeil",
       };
       const seenTrackingTypes = new Set<string>();
+      const carrierKilde = carrierLabelFromShipment(shipmentRow?.carrier);
       for (const ev of trackingEvents) {
         const key = (ev.type ?? "").toLowerCase();
         seenTrackingTypes.add(key);
         const fallback = ev.description ?? ev.status ?? ev.type;
         const tekst = TRACKING_EVENT_LABELS[key] ?? String(fallback).slice(0, 80);
-        pushEvent(ev.occurredAt, tekst);
+        pushEvent(ev.occurredAt, tekst, "carrier", carrierKilde);
       }
 
       // Shipment-anker-tider — bare hvis vi ikke allerede har et

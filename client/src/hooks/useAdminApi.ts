@@ -4134,7 +4134,15 @@ export interface OrderDetailLine {
   unitPriceOre?: number;
   sum: string;
 }
-export interface OrderDetailTimeStep { tid: string; tekst: string; ferdig: boolean }
+export interface OrderDetailTimeStep {
+  tid: string;
+  tekst: string;
+  ferdig: boolean;
+  /** Task #955 — "internal" = Mottatt/betaling/manuelt fraktanker; "carrier" = polled tracking-events fra PostNord/Bring. */
+  kind?: "internal" | "carrier";
+  /** Task #955 — kilde-label for carrier-events (f.eks. "PostNord"). */
+  kilde?: string;
+}
 export interface OrderDetailPayment { metode: string; ref: string }
 export interface OrderDetailAddress { gate: string; postnr: string; by: string; frakt: string }
 export interface OrderDetailContact { epost: string; tlf: string }

@@ -60,7 +60,7 @@ export type Linje = {
   unitPriceOre?: number;
   sum: string;
 };
-type Tidssteg = { tid: string; tekst: string; ferdig: boolean };
+type Tidssteg = { tid: string; tekst: string; ferdig: boolean; kind?: "internal" | "carrier"; kilde?: string };
 type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
 export type Adresse = { gate: string; postnr: string; by: string; frakt: string };
 export type Kontakt = { epost: string; tlf: string };
@@ -529,6 +529,19 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const kanRedigere = (n: Notat) => ER_ADMIN || n.av === NAVAERENDE_BRUKER;
   const tidslinjeNotater = notater.filter((n) => n.av === NAVAERENDE_BRUKER);
 
+  // Task #955 — del opp tidslinjen i interne milepæler og carrier-sporing slik
+  // at lange tracking-lister ikke drukner Mottatt/Betalt/Sendt/Levert.
+  const interneSteg = detalj.tidslinje.filter((t) => (t.kind ?? "internal") === "internal");
+  const carrierSteg = detalj.tidslinje.filter((t) => t.kind === "carrier");
+  const carrierKilde = carrierSteg.find((t) => !!t.kilde)?.kilde ?? null;
+  const SYNLIGE_CARRIER = 3;
+  const [carrierUtvidet, setCarrierUtvidet] = useState(false);
+  useEffect(() => {
+    setCarrierUtvidet(false);
+  }, [r.id]);
+  const synligeCarrier = carrierUtvidet ? carrierSteg : carrierSteg.slice(0, SYNLIGE_CARRIER);
+  const skjulteCarrier = Math.max(0, carrierSteg.length - synligeCarrier.length);
+
   const orderIdForMargin = r.id.startsWith("#") ? r.id.slice(1) : r.id;
   const marginQ = useOrderMargin(orderIdForMargin);
   const margin = marginQ.data;
@@ -680,40 +693,78 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidslinje</div>
-            <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
-              {detalj.tidslinje.length === 0 && tidslinjeNotater.length === 0 && (
-                <li className="text-[12px] text-slate-500" data-testid="step-tom">
-                  {erLasterEkte
-                    ? "Henter hendelses-historikk…"
-                    : erHentefeil
-                    ? "Tidslinje ikke tilgjengelig."
-                    : "Ingen hendelser registrert enda."}
-                </li>
-              )}
-              {detalj.tidslinje.map((t, i) => (
-                <li key={`step-${i}`} className="relative" data-testid={`step-${i}`}>
-                  <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
-                    {t.ferdig ? "✓" : "◯"}
-                  </span>
-                  <div className="text-sm text-slate-800 flex items-center gap-2">
-                    {t.tekst}
-                    {!t.ferdig && <span className="text-[11px] text-slate-500">— venter</span>}
+            {detalj.tidslinje.length === 0 && tidslinjeNotater.length === 0 ? (
+              <div className="text-[12px] text-slate-500" data-testid="step-tom">
+                {erLasterEkte
+                  ? "Henter hendelses-historikk…"
+                  : erHentefeil
+                  ? "Tidslinje ikke tilgjengelig."
+                  : "Ingen hendelser registrert enda."}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {(interneSteg.length > 0 || tidslinjeNotater.length > 0) && (
+                  <div data-testid="gruppe-interne">
+                    <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5">Interne milepæler</div>
+                    <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
+                      {interneSteg.map((t, i) => (
+                        <li key={`step-${i}`} className="relative" data-testid={`step-${i}`}>
+                          <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
+                            {t.ferdig ? "✓" : "◯"}
+                          </span>
+                          <div className="text-sm text-slate-800 flex items-center gap-2">
+                            {t.tekst}
+                            {!t.ferdig && <span className="text-[11px] text-slate-500">— venter</span>}
+                          </div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
+                        </li>
+                      ))}
+                      {tidslinjeNotater.map((n, i) => (
+                        <li key={`tidslinje-notat-${n.id ?? i}`} className="relative" data-testid={`step-notat-${i}`}>
+                          <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-amber-500 text-white">✎</span>
+                          <div className="text-sm text-slate-800">Internt notat lagt til</div>
+                          <div className="text-[11px] text-slate-500">
+                            {n.av} — {n.tid}
+                            {n.endret && <span className="ml-1 text-slate-400">· Redigert {n.endret}</span>}
+                          </div>
+                          <div className="text-[12px] text-slate-600 mt-0.5 italic">«{n.tekst}»</div>
+                        </li>
+                      ))}
+                    </ol>
                   </div>
-                  <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
-                </li>
-              ))}
-              {tidslinjeNotater.map((n, i) => (
-                <li key={`tidslinje-notat-${n.id ?? i}`} className="relative" data-testid={`step-notat-${i}`}>
-                  <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-amber-500 text-white">✎</span>
-                  <div className="text-sm text-slate-800">Internt notat lagt til</div>
-                  <div className="text-[11px] text-slate-500">
-                    {n.av} — {n.tid}
-                    {n.endret && <span className="ml-1 text-slate-400">· Redigert {n.endret}</span>}
+                )}
+
+                {carrierSteg.length > 0 && (
+                  <div data-testid="gruppe-carrier">
+                    <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5 flex items-center gap-2">
+                      <span>Sporing fra {carrierKilde ?? "transportør"}</span>
+                      <span className="text-[10px] font-normal normal-case text-slate-400">
+                        {carrierSteg.length} {carrierSteg.length === 1 ? "hendelse" : "hendelser"}
+                      </span>
+                    </div>
+                    <ol className="relative border-l border-sky-200 ml-2 space-y-3 pl-4">
+                      {synligeCarrier.map((t, i) => (
+                        <li key={`carrier-step-${i}`} className="relative" data-testid={`step-carrier-${i}`}>
+                          <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-sky-500 text-white">●</span>
+                          <div className="text-sm text-slate-800">{t.tekst}</div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
+                        </li>
+                      ))}
+                    </ol>
+                    {carrierSteg.length > SYNLIGE_CARRIER && (
+                      <button
+                        type="button"
+                        onClick={() => setCarrierUtvidet((v) => !v)}
+                        className="mt-2 ml-2 text-[12px] text-sky-700 hover:text-sky-900 underline"
+                        data-testid="button-carrier-toggle"
+                      >
+                        {carrierUtvidet ? "Skjul eldre hendelser" : `Vis ${skjulteCarrier} til`}
+                      </button>
+                    )}
                   </div>
-                  <div className="text-[12px] text-slate-600 mt-0.5 italic">«{n.tekst}»</div>
-                </li>
-              ))}
-            </ol>
+                )}
+              </div>
+            )}
           </section>
 
           <section>
