@@ -225,10 +225,23 @@ export function registerCheckoutRoutes(app: Express): void {
     asyncHandler(async (req: Request, res: Response) => {
       const ip = getClientIp(req);
       const ipCountry = await getIpCountry(ip);
+      // Task #1534 — Send med `mc_segment`-cookien fronten satte under
+      // besøket, slik at checkout-pipelinen kan inkrementere
+      // `campaign_pages.conversions_by_segment` på riktig segment etter
+      // ordre-opprettelsen. Cookien er bruker-kontrollert (httpOnly=false),
+      // så vi tolererer ugyldig URI-encoding og lar service-laget validere
+      // mot tillatt enum.
+      const cookieHeader = req.headers.cookie ?? "";
+      const segMatch = /(?:^|;\s*)mc_segment=([^;]+)/.exec(cookieHeader)?.[1] ?? null;
+      let segmentCookie: string | null = segMatch;
+      if (segMatch) {
+        try { segmentCookie = decodeURIComponent(segMatch); } catch { segmentCookie = segMatch; }
+      }
       const outcome = await createCheckout(req.body, {
         ipAddress: ip,
         ipCountry,
         userAgent: req.headers["user-agent"] ?? null,
+        segment: segmentCookie,
       });
       if (outcome.ok) {
         res.json({

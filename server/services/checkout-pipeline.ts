@@ -138,6 +138,12 @@ export interface CheckoutContext {
   ipAddress: string | null;
   ipCountry: string | null;
   userAgent: string | null;
+  // Task #1534 — Hvilket kunde-segment fronten serverte for besøket
+  // (lest fra `mc_segment`-cookien i checkout-routen). Brukes til å
+  // inkrementere `campaign_pages.conversions_by_segment` etter at
+  // ordren er opprettet, slik at CVR-rapporten kan vise ekte konvertering
+  // pr segment.
+  segment?: string | null;
 }
 
 export type CheckoutOutcome =
@@ -794,6 +800,24 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
   // leveranse" og hindrer at vi krediterer fraud-/cancelled-ordrer.
   // Selve `referralCode` persisteres på ordren (over) slik at
   // delivery-hooken finner riktig kode uten å re-parse request-state.
+
+  // Task #1534 — Tilbakefør konverteringen til landings-siden ordren kom
+  // fra (UTM utmContent eller `/lp/<slug>` i landingPage), og tell på
+  // segmentet fronten serverte. Best-effort: en feil her må ikke kollapse
+  // selve checkout-svaret.
+  try {
+    const { recordCampaignPageConversion } = await import("./campaign-page-conversion-service");
+    await recordCampaignPageConversion({
+      utmContent: input.utmContent ?? null,
+      landingPage: input.landingPage ?? null,
+      segment: ctx.segment ?? "anonymous",
+    });
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "campaign-page conversion bump failed (soft)", {
+      orderId: createdOrderId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 
   await logAttempt(input, ctx, "allowed", `score:${totalScore} gate:${trackingGateStatus}`);
 
