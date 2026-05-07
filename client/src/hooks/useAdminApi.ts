@@ -3850,6 +3850,8 @@ export interface RefundListItem {
   } | null;
   customer: { id: string; firstName: string | null; lastName: string | null; phone: string; email: string | null } | null;
   front: { id: string; name: string; slug: string } | null;
+  // Task #1366 — siste betalings-metode for refusjonens ordre.
+  payment: { provider: string; bnplMethod: string | null } | null;
 }
 
 export interface RefundStats {

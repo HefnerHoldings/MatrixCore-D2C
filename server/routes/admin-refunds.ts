@@ -32,6 +32,7 @@ import {
   stockAdjustments,
   warehouses,
 } from "@shared/schema";
+import { payments } from "@shared/schema/payments";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
@@ -168,7 +169,44 @@ export function registerRefundsAdminRoutes(app: Express): void {
         .orderBy(desc(refunds.createdAt))
         .limit(limit);
 
-      res.json({ refunds: rows });
+      // Task #1366 — beriker hver refusjon med PSP-metode (provider +
+      // bnplMethod). Lar UI-et skille Vipps Senere fra vanlig Vipps og
+      // fra Klarna-variantene. Henter siste betaling pr. ordre, sortert
+      // på createdAt så seneste forsøk vinner ved retries.
+      const orderIds = Array.from(
+        new Set(rows.map((r) => r.refund.orderId).filter((x): x is string => !!x)),
+      );
+      const paymentByOrder = new Map<string, { provider: string; bnplMethod: string | null }>();
+      if (orderIds.length > 0) {
+        try {
+          const payRows = await db
+            .select({
+              orderId: payments.orderId,
+              provider: payments.provider,
+              metadata: payments.metadata,
+              createdAt: payments.createdAt,
+            })
+            .from(payments)
+            .where(inArray(payments.orderId, orderIds))
+            .orderBy(desc(payments.createdAt));
+          for (const p of payRows) {
+            if (!p.orderId || paymentByOrder.has(p.orderId)) continue;
+            const md = (p.metadata ?? {}) as Record<string, unknown>;
+            const bnplMethodRaw = md?.bnplMethod;
+            const bnplMethod = typeof bnplMethodRaw === "string" ? bnplMethodRaw : null;
+            paymentByOrder.set(p.orderId, { provider: p.provider, bnplMethod });
+          }
+        } catch (err: unknown) {
+          logger.warn(TAG, "payment enrichment failed", { error: String(err) });
+        }
+      }
+
+      const enriched = rows.map((r) => ({
+        ...r,
+        payment: r.refund.orderId ? paymentByOrder.get(r.refund.orderId) ?? null : null,
+      }));
+
+      res.json({ refunds: enriched });
     } catch (err: unknown) {
       logger.error(TAG, "list failed", { error: String(err) });
       res.status(500).json({ error: String(err) });

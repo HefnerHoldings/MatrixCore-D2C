@@ -126,6 +126,26 @@ export default function DelbetalingOgSenere() {
   const configs = cfgQ.data?.configs ?? [];
   const puls = pulsQ.data;
   const enabledCount = useMemo(() => configs.filter((c) => c.enabled).length, [configs]);
+  // Task #1366 — Splitt puls i Klarna-familien vs. Vipps Senere så
+  // dashbordet eksplisitt skiller dem (Senere er ny PSP og bør ikke
+  // klumpes med Klarna).
+  const pulsKlarnaRows = useMemo(
+    () => (puls?.rows ?? []).filter((r) => r.method.startsWith("klarna_")),
+    [puls],
+  );
+  const pulsSenereRow = useMemo(
+    () => (puls?.rows ?? []).find((r) => r.method === "vipps_senere") ?? null,
+    [puls],
+  );
+  const klarnaTotal = pulsKlarnaRows.reduce((s, r) => s + r.count, 0);
+  const klarnaTotalMinor = pulsKlarnaRows.reduce((s, r) => s + r.totalMinor, 0);
+
+  const METHOD_TINT: Record<BnplMethod, string> = {
+    klarna_pay_now: "bg-pink-50 border-pink-200 text-pink-800",
+    klarna_pay_later: "bg-pink-50 border-pink-200 text-pink-800",
+    klarna_pay_over_time: "bg-pink-50 border-pink-200 text-pink-800",
+    vipps_senere: "bg-orange-100 border-orange-300 text-orange-900",
+  };
 
   return (
     <NerveShell
@@ -141,9 +161,46 @@ export default function DelbetalingOgSenere() {
       <div data-testid="page-bnpl" className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <KpiCard accent={accent} label="AKTIVE METODER" value={String(enabledCount)} sub={`${configs.length} totalt`} testId="kpi-bnpl-enabled" />
-          <KpiCard accent={accent} label="BNPL-ORDRE (7d)" value={puls ? String(puls.totalCount) : "—"} sub={puls ? nokFromMinor(puls.totalMinor) : ""} testId="kpi-bnpl-orders" />
-          <KpiCard accent={accent} label="VIPPS SENERE" value="Stub" sub="venter på Vipps merchant-godkjenning" testId="kpi-bnpl-vipps-stub" />
+          <KpiCard accent={accent} label="KLARNA (7d)" value={puls ? String(klarnaTotal) : "—"} sub={puls ? nokFromMinor(klarnaTotalMinor) : ""} testId="kpi-bnpl-klarna" />
+          <KpiCard accent={accent} label="VIPPS SENERE (7d)" value={pulsSenereRow ? String(pulsSenereRow.count) : "—"} sub={pulsSenereRow ? nokFromMinor(pulsSenereRow.totalMinor) : "ingen ordre ennå"} testId="kpi-bnpl-vipps-senere" />
         </div>
+
+        {puls && (
+          <Card title="BNPL-puls (7d)" subtitle="Klarna-familien vs. Vipps Senere">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="grid-bnpl-puls">
+              <div className="border border-pink-200 rounded p-3 bg-pink-50/40" data-testid="puls-klarna">
+                <div className="text-[10px] uppercase tracking-wider text-pink-700">Klarna</div>
+                <div className="mt-1 text-lg font-semibold text-pink-900 tabular-nums" data-testid="puls-klarna-count">{klarnaTotal}</div>
+                <div className="text-[11px] text-pink-700/80">{nokFromMinor(klarnaTotalMinor)}</div>
+                <ul className="mt-2 space-y-1 text-[11px]">
+                  {pulsKlarnaRows.map((r) => (
+                    <li key={r.method} className="flex justify-between" data-testid={`puls-row-${r.method}`}>
+                      <span className={`px-1.5 py-0.5 rounded border ${METHOD_TINT[r.method]}`}>{r.label}</span>
+                      <span className="tabular-nums text-slate-700">{r.count} · {nokFromMinor(r.totalMinor)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="border border-orange-300 rounded p-3 bg-orange-50/60" data-testid="puls-vipps-senere">
+                <div className="text-[10px] uppercase tracking-wider text-orange-800">Vipps Senere</div>
+                <div className="mt-1 text-lg font-semibold text-orange-900 tabular-nums" data-testid="puls-vipps-senere-count">{pulsSenereRow?.count ?? 0}</div>
+                <div className="text-[11px] text-orange-800/80">{nokFromMinor(pulsSenereRow?.totalMinor ?? 0)}</div>
+                {pulsSenereRow ? (
+                  <ul className="mt-2 space-y-1 text-[11px]">
+                    <li className="flex justify-between" data-testid="puls-row-vipps_senere">
+                      <span className={`px-1.5 py-0.5 rounded border ${METHOD_TINT.vipps_senere}`}>{pulsSenereRow.label}</span>
+                      <span className="tabular-nums text-slate-700">
+                        {pulsSenereRow.successCount} ok · {pulsSenereRow.failedCount} feil
+                      </span>
+                    </li>
+                  </ul>
+                ) : (
+                  <div className="mt-2 text-[11px] text-orange-700/80">Ingen Senere-ordre i vinduet.</div>
+                )}
+              </div>
+            </div>
+          </Card>
+        )}
 
         {!frontId && <div className="text-sm text-slate-500" data-testid="text-no-front">Velg en front for å konfigurere BNPL.</div>}
         {frontId && cfgQ.isLoading && <div className="text-sm text-slate-500">Henter konfig…</div>}

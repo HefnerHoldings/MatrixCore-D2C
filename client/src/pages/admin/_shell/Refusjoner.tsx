@@ -59,6 +59,35 @@ function orderRef(item: RefundListItem): string {
   return item.order?.orderNumber || item.order?.id?.slice(0, 8) || item.refund.orderId.slice(0, 8);
 }
 
+// Task #1366 — Mapper PSP-provider + bnplMethod til en tydelig badge.
+// Vipps Senere skal være eksplisitt synlig som distinct metode, ikke
+// klumpet sammen med vanlig Vipps eller Klarna-variantene.
+type MethodTone = "vipps_senere" | "vipps" | "klarna" | "stripe" | "neutral";
+function methodBadge(item: RefundListItem): { label: string; tone: MethodTone } {
+  const p = item.payment;
+  if (!p) return { label: "—", tone: "neutral" };
+  if (p.bnplMethod === "vipps_senere" || p.provider === "vipps_senere") {
+    return { label: "Vipps Senere", tone: "vipps_senere" };
+  }
+  if (p.provider === "vipps") return { label: "Vipps", tone: "vipps" };
+  if (p.provider === "klarna") {
+    if (p.bnplMethod === "klarna_pay_later") return { label: "Klarna senere", tone: "klarna" };
+    if (p.bnplMethod === "klarna_pay_over_time") return { label: "Klarna del opp", tone: "klarna" };
+    if (p.bnplMethod === "klarna_pay_now") return { label: "Klarna nå", tone: "klarna" };
+    return { label: "Klarna", tone: "klarna" };
+  }
+  if (p.provider === "stripe") return { label: "Stripe", tone: "stripe" };
+  return { label: p.provider, tone: "neutral" };
+}
+
+const METHOD_BADGE_CLASS: Record<MethodTone, string> = {
+  vipps_senere: "bg-orange-100 text-orange-800 border-orange-300",
+  vipps:        "bg-orange-50 text-orange-700 border-orange-200",
+  klarna:       "bg-pink-50 text-pink-700 border-pink-200",
+  stripe:       "bg-indigo-50 text-indigo-700 border-indigo-200",
+  neutral:      "bg-slate-50 text-slate-600 border-slate-200",
+};
+
 const ALL_STATUSES: RefundStatus[] = ["open", "approved", "rejected", "received", "done"];
 const ALL_REASONS: RefundReason[] = [
   "damaged", "wrong_item", "not_as_described", "late_delivery",
@@ -284,6 +313,7 @@ export default function Refusjoner() {
                   <th className="text-left py-2">Ordre</th>
                   <th className="text-left">Kunde</th>
                   <th className="text-left">Front</th>
+                  <th className="text-left">Metode</th>
                   <th className="text-left">Årsak</th>
                   <th className="text-left">Type</th>
                   <th className="text-right">Beløp</th>
@@ -294,11 +324,20 @@ export default function Refusjoner() {
               <tbody>
                 {items.slice(0, 50).map((it) => {
                   const r = it.refund;
+                  const m = methodBadge(it);
                   return (
                     <tr key={r.id} className="border-b border-slate-50 last:border-0" data-testid={`row-refusjon-${r.id}`}>
                       <td className="py-2.5 font-mono text-[12px] text-slate-700">{orderRef(it)}</td>
                       <td className="text-slate-800" data-testid={`cell-customer-${r.id}`}>{customerLabel(it)}</td>
                       <td className="text-slate-500 text-[12px]">{it.front?.name || "—"}</td>
+                      <td data-testid={`cell-method-${r.id}`}>
+                        <span
+                          className={`inline-block text-[10.5px] font-medium px-1.5 py-0.5 rounded border ${METHOD_BADGE_CLASS[m.tone]}`}
+                          data-testid={`badge-method-${m.tone}-${r.id}`}
+                        >
+                          {m.label}
+                        </span>
+                      </td>
                       <td className="text-slate-600 text-[12px]" data-testid={`cell-reason-${r.id}`}>{reasonLabel[r.reason]}</td>
                       <td className="text-slate-500 text-[12px]">{r.type === "full" ? "Full" : "Delvis"}</td>
                       <td className="text-right font-semibold tabular-nums" data-testid={`cell-amount-${r.id}`}>
