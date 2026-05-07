@@ -8,10 +8,48 @@
 // en kopi av samme kilde markeres som "Allerede publisert" og kan ikke
 // velges på nytt — bruk "Re-push"-knappen i Hub-panelet for å oppdatere
 // dem fra kilden.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, X, Send, Image as ImageIcon, Tag, Type, AlertTriangle, RefreshCw, Pause, Play } from "lucide-react";
+import { Loader2, X, Send, Image as ImageIcon, Tag, Type, AlertTriangle, RefreshCw, Pause, Play, Zap } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+
+// Task #1527 — Auto-pause auto-sync når editor er midt i en lang lagrings-
+// serie. Vi piggybacker på den eksisterende polling-detekteringen av
+// `lastAutoRepushedAt`-endringer (en endring = én lagring som ble auto-
+// pushet). Når antall observerte saves innenfor SAVE_BURST_WINDOW_MS når
+// SAVE_BURST_THRESHOLD viser vi en in-line oppfordring om å pause auto-
+// sync, eller — hvis editor har skrudd på «alltid auto-pause» i lokale
+// preferanser — pauser vi automatisk og logger en kort toast.
+//
+// Når auto-pause er trigget av oss (ikke manuelt), starter vi en
+// AUTO_PAUSE_EXPIRY_MS-timer som slår auto-sync på igjen automatisk
+// dersom editor ikke gjør noen ny lagring i mellomtiden. Mens auto-sync
+// er pauset har vi ingen save-signal å observere (auto-repush er
+// nettopp det som er av), så vi måler inaktivitet som veggklokke fra
+// pausetidspunktet — manuell «Slå på igjen» nullstiller alt.
+const SAVE_BURST_THRESHOLD = 3;
+const SAVE_BURST_WINDOW_MS = 2 * 60 * 1000;
+const AUTO_PAUSE_EXPIRY_MS = 10 * 60 * 1000;
+const AUTO_PAUSE_PREF_KEY = "rt:cross-front:auto-pause-on-burst";
+
+function readAutoPausePref(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(AUTO_PAUSE_PREF_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeAutoPausePref(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (enabled) window.localStorage.setItem(AUTO_PAUSE_PREF_KEY, "1");
+    else window.localStorage.removeItem(AUTO_PAUSE_PREF_KEY);
+  } catch {
+    // Stille fallback — preferansen er kun en bekvemmelighet.
+  }
+}
 
 interface AccessibleFront {
   id: string;
@@ -97,6 +135,11 @@ interface ClonesResponse {
   // Task #1492 — true når editor har pauset auto-sync på denne kilden.
   // Brukes til å vise pause-banner med «Slå på igjen»-knapp.
   selfAutoRepushPaused?: boolean;
+  // Task #1527 — Kildens egen `updatedAt`. Brukes av burst-detekteringen
+  // til å (a) telle saves direkte (ikke via auto-repush av kopier) og
+  // (b) detektere fortsatt aktivitet mens auto-sync er pauset, slik at
+  // auto-resume-timeren kan nullstilles ved hver nye lagring.
+  selfUpdatedAt?: string | null;
 }
 
 interface ArticleTargetState {
@@ -549,9 +592,32 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     refetchIntervalInBackground: false,
   });
 
+  // Task #1527 — Lokale preferanser og burst-tilstand.
+  //
+  // Burst-deteksjon bruker kildens egen `selfUpdatedAt` som save-signal
+  // (ikke `lastAutoRepushedAt` på kopier — det signalet finnes ikke når
+  // auto-sync er pauset). Hver gang vi observerer en ny `selfUpdatedAt`
+  // teller det som én lagring og oppdaterer både burst-vinduet og
+  // `lastActivityAt` (sistnevnte styrer inaktivitets-timeren under pause).
+  //
+  // wasAutoPausedRef skiller mellom manuell og automatisk pause slik at
+  // bare auto-trigget pause utløper av seg selv. suppressNextPauseToastRef
+  // brukes til å undertrykke pauseMutation sin egen toast når vi pauser
+  // automatisk (vi viser i stedet en mer informativ burst-toast).
+  const [autoPausePref, setAutoPausePrefState] = useState<boolean>(() => readAutoPausePref());
+  const [showAutoPausePrompt, setShowAutoPausePrompt] = useState(false);
+  const saveBurstRef = useRef<number[]>([]);
+  const wasAutoPausedRef = useRef(false);
+  const suppressNextPauseToastRef = useRef(false);
+  const seenSelfUpdatedAtRef = useRef<string | null>(null);
+  const [lastActivityAt, setLastActivityAt] = useState<number>(() => Date.now());
+  const setAutoPausePref = useCallback((enabled: boolean) => {
+    writeAutoPausePref(enabled);
+    setAutoPausePrefState(enabled);
+  }, []);
+
   // Task #1230 — Vis toast når auto-sync har pushet til én eller flere
-  // kopier siden forrige refetch. Vi sammenligner lastAutoRepushedAt per
-  // kopi mot siste sett vi så.
+  // kopier siden forrige refetch.
   const seenAutoRepushAtRef = useRef<Map<string, string> | null>(null);
   useEffect(() => {
     if (!data?.clones) return;
@@ -574,6 +640,78 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
       });
     }
   }, [data, toast]);
+
+  // Task #1527 — Burst-deteksjon basert på `selfUpdatedAt`. Kjører på hver
+  // poll og reagerer både når auto-sync er på og når den er pauset.
+  const isPausedNow = data?.selfAutoRepushPaused === true;
+  const isSourceRow = !data?.source && (data?.clones?.length ?? 0) > 0;
+  useEffect(() => {
+    const sUpdated = data?.selfUpdatedAt ?? null;
+    if (!sUpdated) return;
+    const prev = seenSelfUpdatedAtRef.current;
+    if (prev === null) {
+      // Første observasjon — bare etabler baseline, ikke tell som save.
+      seenSelfUpdatedAtRef.current = sUpdated;
+      return;
+    }
+    if (prev === sUpdated) return;
+    seenSelfUpdatedAtRef.current = sUpdated;
+
+    // Ny lagring registrert. Oppdater både inaktivitets-klokken og
+    // burst-vinduet.
+    const now = Date.now();
+    setLastActivityAt(now);
+    saveBurstRef.current = [
+      ...saveBurstRef.current.filter((t) => now - t < SAVE_BURST_WINDOW_MS),
+      now,
+    ];
+
+    if (!isSourceRow || isPausedNow) return;
+
+    const burst = saveBurstRef.current.length >= SAVE_BURST_THRESHOLD;
+    if (!burst) return;
+
+    if (autoPausePref) {
+      wasAutoPausedRef.current = true;
+      suppressNextPauseToastRef.current = true;
+      pauseMutation.mutate(true);
+      toast({
+        title: "Auto-sync pauset automatisk",
+        description: `Du har lagret ${saveBurstRef.current.length} ganger på kort tid. Slås på igjen etter ${Math.round(AUTO_PAUSE_EXPIRY_MS / 60000)} min uten nye lagringer.`,
+      });
+      saveBurstRef.current = [];
+    } else {
+      setShowAutoPausePrompt(true);
+    }
+    // pauseMutation er stabil (useMutation), så vi inkluderer den ikke i deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.selfUpdatedAt, isPausedNow, isSourceRow, autoPausePref, toast]);
+
+  // Task #1527 — Inaktivitets-basert auto-resume. Timeren restartes hver
+  // gang `lastActivityAt` endrer seg (dvs. ny lagring observert), slik at
+  // editor som fortsatt jobber under pausen ikke får auto-sync slått på
+  // midt i en omskrivning. Manuell «Slå på igjen» (eller manuell pause)
+  // nullstiller wasAutoPausedRef i sine egne handlere.
+  useEffect(() => {
+    if (!isPausedNow || !wasAutoPausedRef.current) return;
+    const timer = window.setTimeout(() => {
+      wasAutoPausedRef.current = false;
+      saveBurstRef.current = [];
+      suppressNextPauseToastRef.current = true;
+      pauseMutation.mutate(false);
+      toast({
+        title: "Auto-sync gjenopptatt",
+        description: `Ingen nye lagringer på ${Math.round(AUTO_PAUSE_EXPIRY_MS / 60000)} min — auto-sync er slått på igjen.`,
+      });
+    }, AUTO_PAUSE_EXPIRY_MS);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPausedNow, lastActivityAt]);
+
+  // Task #1527 — Skjul prompten så snart pause faktisk slår inn.
+  useEffect(() => {
+    if (isPausedNow && showAutoPausePrompt) setShowAutoPausePrompt(false);
+  }, [isPausedNow, showAutoPausePrompt]);
 
   const repushMutation = useMutation({
     mutationFn: async () => {
@@ -609,15 +747,26 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
       });
     },
     onSuccess: (res) => {
-      toast({
-        title: res.autoRepushPaused ? "Auto-sync pauset" : "Auto-sync gjenopptatt",
-        description: res.autoRepushPaused
-          ? "Lagringer på kilden forplantes ikke til kopier før du slår på igjen"
-          : "Lagringer på kilden vil igjen pushes til kopier med auto-sync",
-      });
+      // Task #1527 — Når pause er trigget automatisk (eller auto-resume),
+      // viser burst-effekten en mer informativ toast; undertrykk standard
+      // pauseMutation-toast for å unngå dobbel-varsling.
+      if (suppressNextPauseToastRef.current) {
+        suppressNextPauseToastRef.current = false;
+      } else {
+        toast({
+          title: res.autoRepushPaused ? "Auto-sync pauset" : "Auto-sync gjenopptatt",
+          description: res.autoRepushPaused
+            ? "Lagringer på kilden forplantes ikke til kopier før du slår på igjen"
+            : "Lagringer på kilden vil igjen pushes til kopier med auto-sync",
+        });
+      }
       qc.invalidateQueries({ queryKey: [clonesUrl] });
     },
     onError: (err: Error) => {
+      // Hvis vi forsøkte å undertrykke en toast som aldri ble vist (fordi
+      // mutationen feilet), nullstill flagget så neste pause ikke blir
+      // taus ved en feil.
+      suppressNextPauseToastRef.current = false;
       toast({ title: "Kunne ikke endre pause-status", description: err.message, variant: "destructive" });
     },
   });
@@ -674,7 +823,13 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
             </div>
           </div>
           <button
-            onClick={() => pauseMutation.mutate(false)}
+            onClick={() => {
+              // Task #1527 — Manuell «Slå på igjen» nullstiller burst- og
+              // auto-trigger-tilstanden så timeren ikke fyrer på toppen.
+              wasAutoPausedRef.current = false;
+              saveBurstRef.current = [];
+              pauseMutation.mutate(false);
+            }}
             disabled={pauseMutation.isPending}
             className="text-[10px] uppercase tracking-wider px-2 py-1 border border-amber-400 text-amber-900 hover:bg-amber-50 disabled:opacity-60 flex items-center gap-1"
             data-testid="button-resume-auto-sync"
@@ -813,7 +968,13 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
               banneret med «Slå på igjen»-knappen øverst i panelet. */}
           {showPauseControls && !isPaused && (
             <button
-              onClick={() => pauseMutation.mutate(true)}
+              onClick={() => {
+                // Task #1527 — Manuell pause skal ikke utløpe automatisk;
+                // nullstill auto-trigger-flagget før vi kaller mutationen.
+                wasAutoPausedRef.current = false;
+                saveBurstRef.current = [];
+                pauseMutation.mutate(true);
+              }}
               disabled={pauseMutation.isPending}
               className="w-full text-xs px-2.5 py-1.5 border border-stone-300 text-stone-700 hover:border-stone-500 disabled:opacity-60 flex items-center justify-center gap-1.5"
               data-testid="button-pause-auto-sync"
@@ -822,6 +983,72 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
               {pauseMutation.isPending ? <Loader2 size={11} className="animate-spin" /> : <Pause size={11} />}
               Pause auto-sync
             </button>
+          )}
+
+          {/* Task #1527 — In-line burst-prompt + bruker-preferanse for å
+              alltid auto-pause når lagrings-frekvensen er høy. Vises kun
+              på kilde-rader (ikke på kopier) og kun når auto-sync ikke
+              allerede er pauset. */}
+          {showPauseControls && !isPaused && showAutoPausePrompt && (
+            <div
+              className="text-[11px] text-stone-800 bg-sky-50 border border-sky-300 px-2 py-1.5 flex flex-col gap-1.5"
+              data-testid="prompt-auto-pause-burst"
+            >
+              <div className="flex items-start gap-1.5">
+                <Zap size={12} className="mt-0.5 flex-shrink-0 text-sky-700" />
+                <div className="flex-1">
+                  <div className="font-semibold text-sky-900">Du lagrer ofte akkurat nå</div>
+                  <div className="text-stone-700">
+                    Vil du pause auto-sync mens du jobber? Den slås på igjen automatisk
+                    etter {Math.round(AUTO_PAUSE_EXPIRY_MS / 60000)} min uten lagringer.
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 ml-5">
+                <button
+                  onClick={() => {
+                    wasAutoPausedRef.current = true;
+                    saveBurstRef.current = [];
+                    setShowAutoPausePrompt(false);
+                    pauseMutation.mutate(true);
+                  }}
+                  disabled={pauseMutation.isPending}
+                  className="text-[10px] uppercase tracking-wider px-2 py-1 border border-sky-500 bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-60 flex items-center gap-1"
+                  data-testid="button-accept-auto-pause-prompt"
+                >
+                  {pauseMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Pause size={10} />}
+                  Pause auto-sync
+                </button>
+                <button
+                  onClick={() => {
+                    // «Ikke nå» — skjul prompten og nullstill burst-vinduet
+                    // så vi ikke spør på nytt før det bygger seg opp igjen.
+                    saveBurstRef.current = [];
+                    setShowAutoPausePrompt(false);
+                  }}
+                  className="text-[10px] uppercase tracking-wider px-2 py-1 border border-stone-300 text-stone-700 hover:border-stone-500"
+                  data-testid="button-dismiss-auto-pause-prompt"
+                >
+                  Ikke nå
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showPauseControls && (
+            <label
+              className="flex items-center gap-1.5 text-[10px] text-stone-500 cursor-pointer select-none mt-0.5"
+              title="Når på: pauses auto-sync automatisk uten å spørre når du lagrer ofte"
+            >
+              <input
+                type="checkbox"
+                checked={autoPausePref}
+                onChange={(e) => setAutoPausePref(e.target.checked)}
+                className="h-3 w-3 accent-stone-900"
+                data-testid="toggle-auto-pause-pref"
+              />
+              Pause auto-sync automatisk ved hyppige lagringer
+            </label>
           )}
         </div>
       </div>

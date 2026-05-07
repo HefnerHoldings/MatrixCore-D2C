@@ -238,6 +238,11 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         sourceArticleId: articles.sourceArticleId,
         frontId: articles.frontId,
         autoRepushPaused: articles.autoRepushPaused,
+        // Task #1527 — `selfUpdatedAt` brukes av CrossFrontSyncIndicator
+        // til å detektere at editor fortsatt lagrer kilden mens auto-sync
+        // er pauset (slik at auto-resume-timeren kan nullstilles ved
+        // aktivitet, ikke bare bruke veggklokke).
+        updatedAt: articles.updatedAt,
       }).from(articles).where(eq(articles.id, articleId)).limit(1);
 
       if (!self) return res.status(404).json({ error: "Artikkel ikke funnet" });
@@ -282,6 +287,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         source: sourceInfo,
         frontId: self?.frontId ?? null,
         selfAutoRepushPaused: self?.autoRepushPaused === true,
+        selfUpdatedAt: self?.updatedAt ?? null,
       });
     } catch (error) {
       logger.error("CrossFront", "Liste kopier feilet", { error: String(error) });
@@ -576,6 +582,8 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         sourceCampaignId: adCampaigns.sourceCampaignId,
         frontId: adCampaigns.frontId,
         autoRepushPaused: adCampaigns.autoRepushPaused,
+        // Task #1527 — Se artikkel-varianten over for kontekst.
+        updatedAt: adCampaigns.updatedAt,
       }).from(adCampaigns).where(eq(adCampaigns.id, campaignId)).limit(1);
 
       if (!self) return res.status(404).json({ error: "Kampanje ikke funnet" });
@@ -618,6 +626,7 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         source: sourceInfo,
         frontId: self?.frontId ?? null,
         selfAutoRepushPaused: self?.autoRepushPaused === true,
+        selfUpdatedAt: self?.updatedAt ?? null,
       });
     } catch (error) {
       logger.error("CrossFront", "Liste kampanje-kopier feilet", { error: String(error) });
