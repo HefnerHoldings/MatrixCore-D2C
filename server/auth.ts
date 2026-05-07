@@ -89,20 +89,48 @@ export function setupAuth(app: any) {
 //     annet apex-domene enn API-et (krever `none` + `Secure`).
 //   - Lagrer i egen PgStore-tabell (`partner_session`) så admin- og
 //     partner-sesjoner ikke kan rote sammen visitor-IDer eller TTL.
+// Task #954 — Eksponert som ren funksjon slik at både prod-grenen
+// (`__Secure-psid` + `secure: true`) og dev-grenen (`psid`) er testbar
+// uten å boote en HTTPS-server. `setupPartnerPortalSession` bruker den
+// som single-source-of-truth.
+export interface PartnerCookieConfig {
+  name: string;
+  cookie: {
+    secure: boolean;
+    httpOnly: true;
+    sameSite: "lax" | "strict" | "none";
+    maxAge: number;
+    path: "/api/partner";
+    domain?: string;
+  };
+}
+
+export function partnerCookieConfig(env: NodeJS.ProcessEnv = process.env): PartnerCookieConfig {
+  const isProduction = env.NODE_ENV === "production";
+  const domain = env.PARTNER_COOKIE_DOMAIN || undefined;
+  const sameSiteRaw = (env.PARTNER_COOKIE_SAMESITE || "lax").toLowerCase();
+  const sameSite: "lax" | "strict" | "none" =
+    sameSiteRaw === "none" || sameSiteRaw === "strict" ? sameSiteRaw : "lax";
+  return {
+    name: isProduction ? "__Secure-psid" : "psid",
+    cookie: {
+      secure: isProduction,
+      httpOnly: true,
+      sameSite,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+      path: "/api/partner",
+      ...(domain ? { domain } : {}),
+    },
+  };
+}
+
 export function setupPartnerPortalSession(app: any) {
   const PgStore = connectPgSimple(session);
-  const isProduction = process.env.NODE_ENV === "production";
-  const domain = process.env.PARTNER_COOKIE_DOMAIN || undefined;
-  const sameSiteRaw = (process.env.PARTNER_COOKIE_SAMESITE || "lax").toLowerCase();
-  const sameSite: "lax" | "strict" | "none" =
-    sameSiteRaw === "none" || sameSiteRaw === "strict" || sameSiteRaw === "lax"
-      ? (sameSiteRaw as "lax" | "strict" | "none")
-      : "lax";
-
+  const cfg = partnerCookieConfig();
   app.use(
     "/api/partner",
     session({
-      name: isProduction ? "__Secure-psid" : "psid",
+      name: cfg.name,
       secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
       resave: false,
       saveUninitialized: false,
@@ -111,14 +139,7 @@ export function setupPartnerPortalSession(app: any) {
         createTableIfMissing: true,
         tableName: "partner_session",
       }),
-      cookie: {
-        secure: isProduction,
-        httpOnly: true,
-        sameSite,
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-        path: "/api/partner",
-        ...(domain ? { domain } : {}),
-      },
+      cookie: cfg.cookie,
     }),
   );
 }
