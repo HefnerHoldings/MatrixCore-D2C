@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { db } from "../db";
-import { eq, desc, and, inArray, gte, sql } from "drizzle-orm";
+import { eq, desc, and, inArray, gte, sql, type SQL } from "drizzle-orm";
 import { campaignPages, campaignPageSegmentViewsDaily, insertCampaignPageSchema, subscriptions as subscriptionsTable, users } from "@shared/schema";
 import {
   getLandingPageSignificance,
@@ -160,9 +160,42 @@ export function registerCampaignPageRoutes(app: Express) {
   // å speile "—"-konvensjonen i UI-tabellen, ikke som "0".
   // Registreres FØR `/api/campaign-pages/:id` slik at ".csv"-stien ikke
   // matcher som side-id.
-  app.get("/api/campaign-pages/segment-report.csv", requireAdmin, async (_req, res) => {
+  app.get("/api/campaign-pages/segment-report.csv", requireAdmin, async (req, res) => {
     try {
-      const rows = await db
+      // Task #1549 — Filtrér eksporten på status (kommaseparert) og
+      // `updatedSince=YYYY-MM-DD`. Marketing/analyse vil ofte ha "bare
+      // live + siste 90 dager" eller "bare arkiverte" uten å rense i
+      // Excel. Vi tolker ukjente statuser ved å bare bruke gjenkjente
+      // verdier; helt tom liste = ingen filter (eksporter alt).
+      const allowedStatuses = new Set(["draft", "published", "archived"]);
+      const rawStatus = typeof req.query.status === "string" ? req.query.status : "";
+      const statusFilter = rawStatus
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => allowedStatuses.has(s));
+
+      const rawUpdatedSince = typeof req.query.updatedSince === "string" ? req.query.updatedSince.trim() : "";
+      let updatedSinceDate: Date | null = null;
+      if (rawUpdatedSince) {
+        // Aksepter `YYYY-MM-DD` (tolkes som UTC midnatt) — alt annet
+        // ignoreres for å unngå overraskelser fra fritekst.
+        if (/^\d{4}-\d{2}-\d{2}$/.test(rawUpdatedSince)) {
+          const parsed = new Date(`${rawUpdatedSince}T00:00:00.000Z`);
+          if (!Number.isNaN(parsed.getTime())) {
+            updatedSinceDate = parsed;
+          }
+        }
+      }
+
+      const conditions: SQL[] = [];
+      if (statusFilter.length > 0) {
+        conditions.push(inArray(campaignPages.status, statusFilter));
+      }
+      if (updatedSinceDate) {
+        conditions.push(gte(campaignPages.updatedAt, updatedSinceDate));
+      }
+
+      const baseQuery = db
         .select({
           id: campaignPages.id,
           slug: campaignPages.slug,
@@ -174,8 +207,11 @@ export function registerCampaignPageRoutes(app: Express) {
           conversionsBySegment: campaignPages.conversionsBySegment,
           updatedAt: campaignPages.updatedAt,
         })
-        .from(campaignPages)
-        .orderBy(desc(campaignPages.updatedAt));
+        .from(campaignPages);
+
+      const rows = await (conditions.length > 0
+        ? baseQuery.where(and(...conditions)).orderBy(desc(campaignPages.updatedAt))
+        : baseQuery.orderBy(desc(campaignPages.updatedAt)));
 
       const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
       const segLabel: Record<SegmentKey, string> = {
@@ -238,10 +274,22 @@ export function registerCampaignPageRoutes(app: Express) {
 
       const csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
       const stamp = new Date().toISOString().slice(0, 10);
+      // Task #1549 — Filnavnet reflekterer valgt omfang slik at admin
+      // ser hva som faktisk ble eksportert (f.eks. "live" vs "alle").
+      const scopeParts: string[] = [];
+      if (statusFilter.length > 0) {
+        scopeParts.push(statusFilter.slice().sort().join("-"));
+      } else {
+        scopeParts.push("alle");
+      }
+      if (updatedSinceDate) {
+        scopeParts.push(`fra-${rawUpdatedSince}`);
+      }
+      const scopeSuffix = scopeParts.join("_");
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="landingssider-cvr-pr-segment-${stamp}.csv"`,
+        `attachment; filename="landingssider-cvr-pr-segment-${scopeSuffix}-${stamp}.csv"`,
       );
       res.send(csv);
     } catch (e) {

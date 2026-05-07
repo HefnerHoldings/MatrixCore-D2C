@@ -442,6 +442,16 @@ export default function LandingsBygger() {
   const DRAFTS_LIMIT = 12;
   type DraftSort = "updated" | "cvr-anonymous" | "cvr-returning" | "cvr-subscriber";
   const [draftSort, setDraftSort] = useState<DraftSort>("updated");
+  // Task #1549 — Velg omfang for CSV-eksport (alle / live / utkast /
+  // arkivert) før nedlasting. Mappes til ?status= på endepunktet.
+  type CsvScope = "all" | "published" | "draft" | "archived";
+  const [csvScope, setCsvScope] = useState<CsvScope>("all");
+  const csvHref = useMemo(() => {
+    const params = new URLSearchParams();
+    if (csvScope !== "all") params.set("status", csvScope);
+    const qs = params.toString();
+    return `/api/campaign-pages/segment-report.csv${qs ? `?${qs}` : ""}`;
+  }, [csvScope]);
 
   // Task #1547 — Hent justerbar terskel for "for lite data". Brukes både
   // i CVR-cellen i Pågående utkast-tabellen og i superadmin-feltet i
@@ -730,8 +740,24 @@ export default function LandingsBygger() {
                 Bruker en ren <a download> mot bulk-endepunktet slik at
                 browseren håndterer nedlasting/filnavn — ingen fetch +
                 blob-juggling nødvendig her. */}
+            {/* Task #1549 — Velg omfang før nedlasting slik at marketing
+                slipper å rense ut feil status-rader i Excel etterpå. */}
+            <label className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500" data-testid="field-csv-scope">
+              <span>Omfang</span>
+              <select
+                value={csvScope}
+                onChange={(e) => setCsvScope(e.target.value as typeof csvScope)}
+                className="text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 normal-case tracking-normal font-sans text-slate-700"
+                data-testid="select-csv-scope"
+              >
+                <option value="all">Alle</option>
+                <option value="published">Live</option>
+                <option value="draft">Utkast</option>
+                <option value="archived">Arkivert</option>
+              </select>
+            </label>
             <a
-              href="/api/campaign-pages/segment-report.csv"
+              href={csvHref}
               className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 text-slate-700 font-mono tracking-wider"
               data-testid="link-export-drafts-csv"
             >
