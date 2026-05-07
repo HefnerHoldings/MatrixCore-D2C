@@ -268,7 +268,7 @@ export default function AdCreativeStudio() {
                         <div className="mt-2 flex items-center justify-between">
                           <button className={`text-[10px] ${accent.soft} ${accent.text} font-semibold rounded px-2 py-1`} data-testid={`btn-cta-${i}`}>{v.callToAction ?? cre?.callToAction ?? "—"}</button>
                           <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-slate-500 tabular-nums">CTR {(v.ctr ?? 0).toFixed(1)} %</span>
+                            <span className="text-[10px] text-slate-500 tabular-nums">CTR {(Number(v.ctr) || 0).toFixed(1)} %</span>
                           </div>
                         </div>
                         <div className="flex gap-1 mt-3">
