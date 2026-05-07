@@ -540,13 +540,28 @@ export function registerCampaignPageRoutes(app: Express) {
       const minViewsForSignificance = resolveMinViews(sigCfg, sigFrontId);
       const v = (page.viewsBySegment ?? {}) as Record<string, number>;
       const c = (page.conversionsBySegment ?? {}) as Record<string, number>;
+      // Task #1585 — `conversions_by_segment_attribution` holder
+      // { direct, indirect } pr segment. Skrives av
+      // `recordCampaignPageConversion` i samme UPDATE som totalen, så
+      // summen av direct + indirect pr segment = `c[segment]`. Eldre
+      // rader kan mangle bøtter (NULL/undefined) — vi defaulter til 0.
+      const a = (page.conversionsBySegmentAttribution ?? {}) as Record<
+        string,
+        { direct?: number | null; indirect?: number | null } | null | undefined
+      >;
       const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
       const perSegment = Object.fromEntries(segments.map((s) => {
         const views = Number(v[s]) || 0;
         const conversions = Number(c[s]) || 0;
         const cvr = views > 0 ? conversions / views : null;
-        return [s, { views, conversions, cvr }];
-      })) as Record<SegmentKey, { views: number; conversions: number; cvr: number | null }>;
+        const segAttr = a[s] ?? null;
+        const direct = Number(segAttr?.direct) || 0;
+        const indirect = Number(segAttr?.indirect) || 0;
+        return [s, { views, conversions, cvr, direct, indirect }];
+      })) as Record<
+        SegmentKey,
+        { views: number; conversions: number; cvr: number | null; direct: number; indirect: number }
+      >;
       const sections = (page.sections ?? []).map((s) => ({
         id: s.id,
         type: s.type,
