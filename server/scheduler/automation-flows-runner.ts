@@ -21,7 +21,7 @@
 // kan ha en `branch: "true" | "false"` markør; edges uten markør
 // behandles som "begge" (legacy-grafer fortsetter å fungere).
 import { db } from "../db";
-import { eq, and, gte, isNotNull, desc, sql, notInArray, lte } from "drizzle-orm";
+import { eq, and, gte, isNotNull, desc, sql, lte } from "drizzle-orm";
 import {
   automationFlows,
   orders,
@@ -127,6 +127,59 @@ async function maybeNotifyFailureStreak(
       .where(eq(automationRuns.id, currentRunId));
   } catch (err) {
     logger.warn(TAG, `Streak-notify failed for flow ${flow.id}: ${String(err)}`);
+  }
+}
+
+// Task #981 — Terskel for "unormalt høy skipped-tellingen"-varsel.
+// Idempotens-guarden er forventet adferd, men hvis vi plutselig hopper
+// over mange entiteter i samme tick (f.eks. 30+) kan det indikere at
+// scheduler-en kjører mye sjeldnere enn forventet, eller at en flow
+// nylig ble re-aktivert med stort etterslep. Vi varsler én gang per
+// "episode" (flag i settings) — neste tick med skipped < terskel
+// resetter flagget slik at nye episoder kan varsles.
+const HIGH_SKIPPED_THRESHOLD = 30;
+
+async function clearHighSkippedFlag(flow: AutomationFlow): Promise<void> {
+  const settings = (flow.settings ?? {}) as Record<string, unknown>;
+  if (settings.activeHighSkippedAlerted !== true) return;
+  await mergeFlowSettings(flow.id, { activeHighSkippedAlerted: false });
+}
+
+async function maybeNotifyHighSkippedRate(
+  flow: AutomationFlow,
+  currentRunId: string,
+  skippedCount: number,
+  matchedCount: number,
+): Promise<void> {
+  try {
+    if (skippedCount < HIGH_SKIPPED_THRESHOLD) {
+      await clearHighSkippedFlag(flow);
+      return;
+    }
+    // Re-les settings — andre samtidige skrivere kan ha endret flagget.
+    const [row] = await db
+      .select({ settings: automationFlows.settings })
+      .from(automationFlows)
+      .where(eq(automationFlows.id, flow.id))
+      .limit(1);
+    const settings = (row?.settings ?? {}) as Record<string, unknown>;
+    if (settings.activeHighSkippedAlerted === true) return;
+
+    await createAdminNotification(
+      "automation_failed",
+      `Automatisering hoppet over ${skippedCount} entiteter: ${flow.name}`,
+      `Idempotens-guarden ekskluderte ${skippedCount} ordre/kurver fra siste tick (terskel ${HIGH_SKIPPED_THRESHOLD}, kjørte ${matchedCount}). Sjekk Kjørings-loggen for detaljer.`,
+      `/admin/matrixcore/auto?flowId=${flow.id}&tab=runs`,
+    );
+    await mergeFlowSettings(flow.id, { activeHighSkippedAlerted: true });
+    const [cur] = await db.select({ details: automationRuns.details }).from(automationRuns).where(eq(automationRuns.id, currentRunId)).limit(1);
+    const curDetails = (cur?.details ?? {}) as Record<string, unknown>;
+    await db
+      .update(automationRuns)
+      .set({ details: { ...curDetails, highSkippedAlertSent: true, skippedThreshold: HIGH_SKIPPED_THRESHOLD } })
+      .where(eq(automationRuns.id, currentRunId));
+  } catch (err) {
+    logger.warn(TAG, `High-skipped notify failed for flow ${flow.id}: ${String(err)}`);
   }
 }
 
@@ -363,12 +416,22 @@ async function executeAction(
   }
 }
 
+// Task #981 — entitet som ble hoppet over pga. idempotens-guard.
+// Lagres i details slik at admin kan se "Hoppet over (allerede prosessert)"
+// i logg-detaljen, med samme deep-link-form som executed-grupper.
+export interface SkippedEntity {
+  entityId: string;
+  entityKind: "order" | "cart";
+  entityLabel?: string | null;
+}
+
 interface TriggerResult {
   matched: number;
   executed: ExecutedAction[];
   visited: string[];
   processedEntityIds: string[];
   pendingScheduled: number;
+  skippedEntities: SkippedEntity[];
 }
 
 // Henter set av entityId-er som denne flow-en allerede har prosessert
@@ -403,7 +466,7 @@ async function runTrigger(
   manual: boolean,
   alreadyProcessed: Set<string>,
 ): Promise<TriggerResult> {
-  const out: TriggerResult = { matched: 0, executed: [], visited: [], processedEntityIds: [], pendingScheduled: 0 };
+  const out: TriggerResult = { matched: 0, executed: [], visited: [], processedEntityIds: [], pendingScheduled: 0, skippedEntities: [] };
 
   // Manuell kjøring: gå grafen én gang med tomt context. Idempotens
   // omgås bevisst — admin har eksplisitt klikket "Kjør nå".
@@ -421,24 +484,37 @@ async function runTrigger(
 
   switch (flow.trigger) {
     case "order_created": {
-      // Plukk ordre fra siste 60 min, men ekskluder dem som denne
-      // flyten allerede har prosessert (idempotens-set fra prior runs).
-      // Uten denne guarden ville samme ordre fyrt off send_email på
-      // hver 5-min scheduler-tick i opptil 12 ganger før den faller
-      // utenfor 60-min-vinduet.
+      // Plukk ordre fra siste 60 min. Vi henter ALLE i vinduet og
+      // partisjonerer i "skipped" (allerede prosessert i tidligere
+      // tick) vs "to-process". Tidligere brukte vi notInArray for å
+      // ekskludere skipped på serversiden — nå tar vi dem inn slik at
+      // admin kan se hvilke entiteter idempotens-guarden hoppet over
+      // (Task #981). Uten denne guarden ville samme ordre fyrt off
+      // send_email på hver 5-min scheduler-tick i opptil 12 ganger
+      // før den faller utenfor 60-min-vinduet.
       const since = new Date(Date.now() - 60 * 60 * 1000);
-      const excludeIds = Array.from(alreadyProcessed);
       const cond = and(
         gte(orders.createdAt, since),
         flow.frontId ? eq(orders.frontId, flow.frontId) : undefined,
-        excludeIds.length > 0 ? notInArray(orders.id, excludeIds) : undefined,
       );
-      const recent = await db
+      const all = await db
         .select({
           id: orders.id, wooOrderId: orders.wooOrderId, firstName: orders.firstName,
           email: orders.email, phone: orders.phone, orderValue: orders.orderValue,
         })
         .from(orders).where(cond).orderBy(desc(orders.createdAt)).limit(50);
+      const recent: typeof all = [];
+      for (const ord of all) {
+        if (alreadyProcessed.has(ord.id)) {
+          out.skippedEntities.push({
+            entityId: ord.id,
+            entityKind: "order",
+            entityLabel: ord.wooOrderId ?? null,
+          });
+        } else {
+          recent.push(ord);
+        }
+      }
       out.matched = recent.length;
       for (const ord of recent) {
         // `orderValue` lagres i kroner (ikke øre — se server/routes/orders.ts).
@@ -471,16 +547,28 @@ async function runTrigger(
       return out;
     }
     case "cart_abandoned": {
-      const excludeIds = Array.from(alreadyProcessed);
-      const recent = await db
+      const all = await db
         .select({ id: abandonedCarts.id, email: abandonedCarts.email, phone: abandonedCarts.phone, firstName: abandonedCarts.firstName })
         .from(abandonedCarts)
         .where(and(
           isNotNull(abandonedCarts.email),
           eq(abandonedCarts.smsSent, false),
-          excludeIds.length > 0 ? notInArray(abandonedCarts.id, excludeIds) : undefined,
         ))
         .limit(50);
+      // Task #981 — partisjoner i skipped vs to-process slik at admin
+      // kan se hvilke kurver som ble hoppet over av idempotens-guarden.
+      const recent: typeof all = [];
+      for (const cart of all) {
+        if (alreadyProcessed.has(cart.id)) {
+          out.skippedEntities.push({
+            entityId: cart.id,
+            entityKind: "cart",
+            entityLabel: cart.email ?? cart.phone ?? null,
+          });
+        } else {
+          recent.push(cart);
+        }
+      }
       out.matched = recent.length;
       for (const cart of recent) {
         const ctx = {
@@ -509,14 +597,14 @@ async function runTrigger(
   }
 }
 
-async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ matched: number; executed: ExecutedAction[]; failures: number; visited: string[]; processedEntityIds: string[]; pendingScheduled: number }> {
+async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ matched: number; executed: ExecutedAction[]; failures: number; visited: string[]; processedEntityIds: string[]; pendingScheduled: number; skippedEntities: SkippedEntity[] }> {
   const graph = parseGraph(flow);
   const triggers = findTriggerNodes(graph);
   // Dersom flow-grafen ikke har noder ennå, behandler vi den som
   // "evaluert" — vi teller match-count men utfører ingen actions.
   if (triggers.length === 0) {
     const matched = await evaluateTriggerMatchCount(flow);
-    return { matched, executed: [], failures: 0, visited: [], processedEntityIds: [], pendingScheduled: 0 };
+    return { matched, executed: [], failures: 0, visited: [], processedEntityIds: [], pendingScheduled: 0, skippedEntities: [] };
   }
   // Last entity-set som denne flyten allerede har prosessert. Manuell
   // "Kjør nå" omgår denne sjekken inni runTrigger.
@@ -526,6 +614,8 @@ async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ mat
   const visited: string[] = [];
   const processedEntityIds: string[] = [];
   let pendingScheduled = 0;
+  const skippedEntities: SkippedEntity[] = [];
+  const seenSkipped = new Set<string>();
   for (const t of triggers) {
     const r = await runTrigger(flow, graph, t, manual, alreadyProcessed);
     matched += r.matched;
@@ -533,12 +623,17 @@ async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ mat
     for (const id of r.visited) if (!visited.includes(id)) visited.push(id);
     processedEntityIds.push(...r.processedEntityIds);
     pendingScheduled += r.pendingScheduled;
+    for (const sk of r.skippedEntities) {
+      if (seenSkipped.has(sk.entityId)) continue;
+      seenSkipped.add(sk.entityId);
+      skippedEntities.push(sk);
+    }
     // Legg de nyprosesserte IDene inn i samme set slik at flere
     // trigger-noder i samme flow ikke prosesserer samme entitet.
     for (const id of r.processedEntityIds) alreadyProcessed.add(id);
   }
   const failures = executed.filter((x) => !x.ok).length;
-  return { matched, executed, failures, visited, processedEntityIds, pendingScheduled };
+  return { matched, executed, failures, visited, processedEntityIds, pendingScheduled, skippedEntities };
 }
 
 async function evaluateTriggerMatchCount(flow: AutomationFlow): Promise<number> {
@@ -587,7 +682,7 @@ export async function processAutomationFlowsJob(): Promise<void> {
       details: { trigger: flow.trigger },
     });
     try {
-      const { matched, executed, failures, visited, processedEntityIds, pendingScheduled } = await executeFlow(flow, false);
+      const { matched, executed, failures, visited, processedEntityIds, pendingScheduled, skippedEntities } = await executeFlow(flow, false);
       await db
         .update(automationFlows)
         .set({ lastRunAt: new Date(), updatedAt: new Date() })
@@ -610,11 +705,26 @@ export async function processAutomationFlowsJob(): Promise<void> {
         // (trigger + branch + action), ikke bare action-IDene.
         // `pendingScheduled` viser hvor mange delay-baserte fortsettelser
         // som ble lagt på `automation_pending_steps` (Task #656).
-        details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds, pendingScheduled },
+        details: {
+          trigger: flow.trigger,
+          matched,
+          executedCount: executed.length,
+          failures,
+          executed,
+          visited,
+          processedEntityIds,
+          pendingScheduled,
+          // Task #981 — eksponer entiteter som ble hoppet over av
+          // idempotens-guarden slik at admin kan se dem i logg-detaljen.
+          // `skippedEntityIds` beholdes for grep/back-compat.
+          skippedEntities,
+          skippedEntityIds: skippedEntities.map((s) => s.entityId),
+        },
         suppressNotification: true,
       });
       if (failures > 0) await maybeNotifyFailureStreak(flow, runId);
       else await clearStreakAlertFlag(flow);
+      await maybeNotifyHighSkippedRate(flow, runId, skippedEntities.length, matched);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       await finishRun({
@@ -639,7 +749,7 @@ export async function runAutomationFlowNow(flowId: string): Promise<{ ok: boolea
     details: { trigger: flow.trigger, manual: true },
   });
   try {
-    const { matched, executed, failures, visited, processedEntityIds, pendingScheduled } = await executeFlow(flow, true);
+    const { matched, executed, failures, visited, processedEntityIds, pendingScheduled, skippedEntities } = await executeFlow(flow, true);
     await db
       .update(automationFlows)
       .set({ lastRunAt: new Date(), updatedAt: new Date() })
@@ -649,7 +759,22 @@ export async function runAutomationFlowNow(flowId: string): Promise<{ ok: boolea
       runId,
       status,
       errorMessage: failures > 0 ? `${failures} av ${executed.length} actions feilet` : undefined,
-      details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds, pendingScheduled, manual: true },
+      details: {
+        trigger: flow.trigger,
+        matched,
+        executedCount: executed.length,
+        failures,
+        executed,
+        visited,
+        processedEntityIds,
+        pendingScheduled,
+        // Task #981 — manuell "Kjør nå" omgår idempotens, så
+        // skippedEntities er normalt tom her, men feltet inkluderes
+        // for skjema-kompatibilitet med scheduler-runs.
+        skippedEntities,
+        skippedEntityIds: skippedEntities.map((s) => s.entityId),
+        manual: true,
+      },
       notifyTitle: failures > 0 ? `Automatisering feilet: ${flow.name}` : undefined,
       notifyLink: failures > 0 ? "/admin/matrixcore/auto" : undefined,
     });
