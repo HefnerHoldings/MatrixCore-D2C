@@ -12,6 +12,11 @@ export interface UsageHistoryPoint {
    * Lagres pr faktura som plan-snapshot (Task #964); for måneder uten
    * faktura faller serveren tilbake til nåværende plan-grense. */
   quota: number;
+  /** Plan-kode som gjaldt i denne perioden (Task #1643). `null` hvis
+   * verken faktura-snapshot eller fallback-plan finnes. */
+  planCode: string | null;
+  /** Menneskelig planNavn for denne perioden (Task #1643). */
+  planName: string | null;
 }
 
 export interface UsageHistoryResponse {

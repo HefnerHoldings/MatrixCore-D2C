@@ -175,10 +175,36 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
       // Per-måneds kvote fra plan-snapshot (Task #964). Faller tilbake til
       // nåværende plan-grense hvis snapshot mangler (ny måned uten faktura).
       quota: typeof p.quota === "number" && p.quota !== 0 ? p.quota : currentQuota,
+      // Plan-snapshot pr periode (Task #1643). Brukes til tooltip og for å
+      // markere visuelt når planen endret seg mellom to måneder.
+      planCode: p.planCode ?? null,
+      planName: p.planName ?? null,
     }));
   }, [history.data, metric, currentQuota]);
 
   const planName = sub.data?.planName;
+
+  // Marker grensene mellom måneder hvor planen endret seg, slik at brukeren
+  // umiddelbart ser at "over kvote"-markeringer i venstre del kan reflektere
+  // en helt annen plan enn dagens (Task #1643). Vi legger en tynn skille-
+  // linje mellom de to månedene — referansen er den nye månedens label.
+  const planChangeBoundaries = useMemo(() => {
+    const boundaries: { afterLabel: string; fromPlan: string | null; toPlan: string | null }[] = [];
+    for (let i = 1; i < series.length; i++) {
+      const prev = series[i - 1];
+      const cur = series[i];
+      // Krever at vi kjenner begge planene for å kunne hevde en endring.
+      if (!prev.planCode || !cur.planCode) continue;
+      if (prev.planCode !== cur.planCode) {
+        boundaries.push({
+          afterLabel: cur.label,
+          fromPlan: prev.planName ?? prev.planCode,
+          toPlan: cur.planName ?? cur.planCode,
+        });
+      }
+    }
+    return boundaries;
+  }, [series]);
   // Markér måned som "over kvote" mot kvoten som faktisk gjaldt i den
   // måneden — ikke nåværende plan. -1 = ubegrenset → aldri over.
   const overMonths = useMemo(
@@ -317,10 +343,21 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
           </div>
           {currentQuota > 0 && (
             <div className={t.chartHeadingQuota} data-testid="text-usage-quota">
-              Kvote: {fmtNum(currentQuota)}{planName ? ` (${planName})` : ""}
+              Kvote (nå): {fmtNum(currentQuota)}{planName ? ` · ${planName}` : ""}
             </div>
           )}
         </div>
+        {planChangeBoundaries.length > 0 && (
+          <div
+            className={`${t.chartHeadingQuota} px-1 pb-1`}
+            data-testid="text-plan-change-summary"
+          >
+            Plan endret:{" "}
+            {planChangeBoundaries
+              .map((b) => `${b.fromPlan} → ${b.toPlan} (fra ${b.afterLabel})`)
+              .join(", ")}
+          </div>
+        )}
         <div style={{ width: "100%", height: 220 }}>
           <ResponsiveContainer>
             <BarChart data={series} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
@@ -335,10 +372,13 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
                 itemStyle={{ color: t.tooltipText }}
                 formatter={(value: number, _name, ctx: any) => {
                   const q = ctx?.payload?.quota;
+                  const planLabel = ctx?.payload?.planName ?? ctx?.payload?.planCode;
+                  const metricLabel = labels?.[metric] ?? metric;
+                  const planSuffix = planLabel ? ` · plan: ${planLabel}` : "";
                   if (typeof q === "number" && q > 0) {
-                    return [`${fmtNum(value)} (kvote ${fmtNum(q)})`, labels?.[metric] ?? metric];
+                    return [`${fmtNum(value)} (kvote ${fmtNum(q)})${planSuffix}`, metricLabel];
                   }
-                  return [fmtNum(value), labels?.[metric] ?? metric];
+                  return [`${fmtNum(value)}${planSuffix}`, metricLabel];
                 }}
               />
               {currentQuota > 0 && (
@@ -346,9 +386,20 @@ export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months =
                   y={currentQuota}
                   stroke={t.referenceColor}
                   strokeDasharray="4 4"
-                  label={{ value: "Kvote (nå)", position: "right", fill: t.referenceColor, fontSize: 10 }}
+                  label={{ value: "Kvote (nå · kun denne periode)", position: "right", fill: t.referenceColor, fontSize: 10 }}
                 />
               )}
+              {/* Tynn vertikal skille-linje pr plan-endring (Task #1643). */}
+              {planChangeBoundaries.map((b) => (
+                <ReferenceLine
+                  key={`plan-change-${b.afterLabel}`}
+                  x={b.afterLabel}
+                  stroke={t.axisTick}
+                  strokeDasharray="2 3"
+                  ifOverflow="extendDomain"
+                  label={{ value: `→ ${b.toPlan ?? ""}`, position: "insideTopLeft", fill: t.axisTick, fontSize: 9 }}
+                />
+              ))}
               <Bar dataKey="value" radius={[3, 3, 0, 0]}>
                 {series.map((entry, idx) => (
                   <Cell

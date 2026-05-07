@@ -115,6 +115,12 @@ export interface UsageHistoryPoint {
   value: number;
   /** Kvote for denne metric-en i denne perioden (-1 = ubegrenset, 0 = ukjent). */
   quota: number;
+  /** Plan-kode som gjaldt i denne perioden (fra plan-snapshot pr faktura,
+   * Task #964). Faller tilbake til frontens nåværende plan for måneder
+   * uten snapshot. `null` hvis verken snapshot eller fallback finnes. */
+  planCode: string | null;
+  /** Menneskelig navn på planen (samme kilde som `planCode`). */
+  planName: string | null;
 }
 
 export async function getUsageHistory(
@@ -139,13 +145,21 @@ export async function getUsageHistory(
   ]);
 
   // Bygg per-periode kvote-map per metric. Snapshot fra fakturaen vinner;
-  // ellers fall tilbake til frontens gjeldende plan-grenser.
+  // ellers fall tilbake til frontens gjeldende plan-grenser. Vi tar også
+  // vare på plan-kode/-navn pr periode slik at grafen kan vise hvilken plan
+  // som gjaldt i hver måned (Task #1643).
   const fallbackLimits: TenantPlanLimits | null = currentLimits?.limits ?? null;
+  const fallbackPlanCode: string | null = currentLimits?.plan?.code ?? null;
+  const fallbackPlanName: string | null = currentLimits?.plan?.name ?? null;
   const periodLimits = new Map<string, TenantPlanLimits | null>();
+  const periodPlanCode = new Map<string, string | null>();
+  const periodPlanName = new Map<string, string | null>();
   for (const inv of invoiceRows) {
     const snap = inv.planSnapshot;
     if (snap && snap.limits) {
       periodLimits.set(inv.period, snap.limits);
+      periodPlanCode.set(inv.period, snap.planCode ?? null);
+      periodPlanName.set(inv.period, snap.planName ?? null);
     }
   }
 
@@ -155,10 +169,22 @@ export async function getUsageHistory(
     const q = limits[metric];
     return typeof q === "number" ? q : 0;
   }
+  function planCodeFor(period: string): string | null {
+    return periodPlanCode.get(period) ?? fallbackPlanCode;
+  }
+  function planNameFor(period: string): string | null {
+    return periodPlanName.get(period) ?? fallbackPlanName;
+  }
 
   const result = {} as Record<TenantUsageMetric, UsageHistoryPoint[]>;
   for (const m of TENANT_USAGE_METRICS) {
-    result[m] = periods.map((p) => ({ period: p, value: 0, quota: quotaFor(p, m) }));
+    result[m] = periods.map((p) => ({
+      period: p,
+      value: 0,
+      quota: quotaFor(p, m),
+      planCode: planCodeFor(p),
+      planName: planNameFor(p),
+    }));
   }
   for (const r of usageRows) {
     if (!isMetric(r.metric)) continue;
