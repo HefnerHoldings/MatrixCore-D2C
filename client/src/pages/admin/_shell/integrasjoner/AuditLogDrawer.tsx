@@ -209,9 +209,7 @@ function AuditLogRow({ entry }: { entry: AuditLogEntry }) {
       </div>
       <div style={{ fontSize: 12, opacity: 0.85 }}>
         Av:{" "}
-        <code data-testid={`text-audit-actor-${entry.id}`}>
-          {entry.actorUserId ?? "system"}
-        </code>
+        <ActorLabel entry={entry} />
       </div>
       {hasDetails ? (
         <>
@@ -239,5 +237,35 @@ function AuditLogRow({ entry }: { entry: AuditLogEntry }) {
         </>
       ) : null}
     </div>
+  );
+}
+
+// Task #961 — viser navn/e-post fra users-JOIN-en i stedet for rå UUID.
+// Tre tilstander:
+//   - actorUserId == null  → system-event
+//   - actorUserId satt, men actorName/Email == null → bruker er slettet
+//   - ellers → vis navn (eller e-post hvis displayName mangler)
+// I alle "ekte bruker"-tilfeller henger vi rå id på som tooltip slik at
+// admins som faktisk vil se id-en kan hovre.
+function ActorLabel({ entry }: { entry: AuditLogEntry }) {
+  if (!entry.actorUserId) {
+    return <code data-testid={`text-audit-actor-${entry.id}`}>system</code>;
+  }
+  const label = entry.actorName ?? entry.actorEmail;
+  if (!label) {
+    return (
+      <span data-testid={`text-audit-actor-${entry.id}`} title={entry.actorUserId}>
+        Slettet bruker{" "}
+        <code style={{ fontSize: 11, opacity: 0.6 }}>{entry.actorUserId.slice(0, 8)}…</code>
+      </span>
+    );
+  }
+  return (
+    <span data-testid={`text-audit-actor-${entry.id}`} title={entry.actorUserId}>
+      {label}
+      {entry.actorEmail && entry.actorName && entry.actorEmail !== entry.actorName ? (
+        <span style={{ marginLeft: 6, fontSize: 11, opacity: 0.6 }}>{entry.actorEmail}</span>
+      ) : null}
+    </span>
   );
 }

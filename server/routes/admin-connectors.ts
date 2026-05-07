@@ -718,10 +718,26 @@ export function registerAdminConnectorRoutes(app: Express): void {
     // Hent ett ekstra rad for å avgjøre `hasMore` uten en ekstra COUNT-spørring
     // i den vanlige tilfellet. Vi henter også totalt antall så UI-en kan vise
     // "side X av Y".
+    // Task #961 — beriker hver rad med actorEmail / actorName via LEFT JOIN
+    // mot users-tabellen, slik at AuditLogDrawer kan vise et lesbart navn
+    // i stedet for rå UUID. LEFT JOIN bevarer rader hvor brukeren er
+    // slettet (eller actorUserId == null for system-events) — frontenden
+    // skiller mellom "system" og "slettet bruker".
     const [rows, totalRow] = await Promise.all([
       db
-        .select()
+        .select({
+          id: connectorAuditLog.id,
+          connectorId: connectorAuditLog.connectorId,
+          action: connectorAuditLog.action,
+          actorUserId: connectorAuditLog.actorUserId,
+          details: connectorAuditLog.details,
+          createdAt: connectorAuditLog.createdAt,
+          actorEmail: users.email,
+          actorName: users.displayName,
+          actorUsername: users.username,
+        })
         .from(connectorAuditLog)
+        .leftJoin(users, eq(users.id, connectorAuditLog.actorUserId))
         .where(where)
         .orderBy(desc(connectorAuditLog.createdAt))
         .limit(AUDIT_LOG_PAGE_SIZE + 1)
@@ -733,7 +749,16 @@ export function registerAdminConnectorRoutes(app: Express): void {
     ]);
 
     const hasMore = rows.length > AUDIT_LOG_PAGE_SIZE;
-    const items = hasMore ? rows.slice(0, AUDIT_LOG_PAGE_SIZE) : rows;
+    const items = (hasMore ? rows.slice(0, AUDIT_LOG_PAGE_SIZE) : rows).map((r) => ({
+      id: r.id,
+      connectorId: r.connectorId,
+      action: r.action,
+      actorUserId: r.actorUserId,
+      details: r.details,
+      createdAt: r.createdAt,
+      actorEmail: r.actorEmail ?? null,
+      actorName: r.actorName ?? r.actorUsername ?? null,
+    }));
     const total = totalRow[0]?.n ?? 0;
     res.json({ items, page, pageSize: AUDIT_LOG_PAGE_SIZE, hasMore, total });
   });
