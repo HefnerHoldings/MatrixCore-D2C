@@ -425,6 +425,12 @@ export function registerInventoryV2Routes(app: Express) {
         allocBy[a.sku][a.warehouseId] = { quantity: a.quantity, reserved: a.reserved };
       }
 
+      // Task #1561 — beriker hver SKU-rad med primær-bilde-URL slik at
+      // lager-matrisen kan vise thumbnail. Bruker felles helper (SKU →
+      // product_inventory.product_id → product_images) for å unngå N+1.
+      const { getPrimaryImageMapBySkus } = await import("../services/product-image-lookup");
+      const skuImageMap = await getPrimaryImageMapBySkus(inv.map((r) => r.sku));
+
       res.json({
         warehouses: wh,
         rows: inv.map((r) => ({
@@ -433,6 +439,7 @@ export function registerInventoryV2Routes(app: Express) {
           totalStock: r.totalStock,
           priceOre: r.priceOre,
           threshold: r.threshold,
+          primaryImageUrl: skuImageMap.get(r.sku) ?? null,
           perWarehouse: wh.map((w) => ({
             warehouseId: w.id,
             warehouseCode: w.code,
@@ -922,8 +929,15 @@ export function registerInventoryV2Routes(app: Express) {
       const receipts = ids.length
         ? await db.select().from(poReceipts).where(inArray(poReceipts.purchaseOrderId, ids))
         : [];
-      const linesBy: Record<string, typeof lines> = {};
-      for (const l of lines) (linesBy[l.purchaseOrderId] ??= []).push(l);
+      // Task #1561 — beriker PO-linjer med primær-bilde-URL via SKU-oppslag
+      // slik at "motta innkjøpsordre"-skjemaet kan vise thumbnail per linje.
+      const { getPrimaryImageMapBySkus } = await import("../services/product-image-lookup");
+      const poImageMap = await getPrimaryImageMapBySkus(lines.map((l) => l.sku));
+
+      const linesBy: Record<string, Array<typeof lines[number] & { primaryImageUrl: string | null }>> = {};
+      for (const l of lines) {
+        (linesBy[l.purchaseOrderId] ??= []).push({ ...l, primaryImageUrl: poImageMap.get(l.sku) ?? null });
+      }
       const receiptsBy: Record<string, typeof receipts> = {};
       for (const r of receipts) (receiptsBy[r.purchaseOrderId] ??= []).push(r);
       res.json({

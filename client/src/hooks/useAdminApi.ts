@@ -4157,6 +4157,8 @@ export interface OrderDetailLine {
   /** Task #1092 — enhetspris i øre (brukes for å regne refusjonsbeløp). */
   unitPriceOre?: number;
   sum: string;
+  /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
+  bildeUrl?: string | null;
 }
 export interface OrderDetailTimeStep {
   tid: string;
@@ -5501,6 +5503,8 @@ export interface AdminOrderItemSummary {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
+  primaryImageUrl?: string | null;
 }
 
 export interface AdminOrderRow {
@@ -5531,6 +5535,8 @@ export interface AdminOrderRow {
   primaryProductName: string | null;
   primaryProductSlug: string | null;
   primarySku: string | null;
+  /** Task #1561 — primær-bilde-URL for ordrens første linje. */
+  primaryImageUrl?: string | null;
   items: AdminOrderItemSummary[];
   /** Task #451 — orders.kind (online/manual/draft/b2b). */
   kind: string;

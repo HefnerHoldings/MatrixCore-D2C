@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useEscClose } from "./_shell";
+import { ProductThumb } from "./_thumb";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 import { useAdminMe } from "@/hooks/useAdminMe";
@@ -638,12 +639,15 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 </li>
               ) : (
                 detalj.linjer.map((l, i) => (
-                  <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-linje-${i}`}>
-                    <div>
-                      <div className="text-sm text-slate-800">{l.navn}</div>
-                      <div className="text-[11px] text-slate-500">{l.antall} stk</div>
+                  <li key={i} className="flex items-center justify-between px-3 py-2.5 gap-3" data-testid={`row-linje-${i}`}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ProductThumb url={l.bildeUrl} name={l.navn} fallbackKey={l.navn} size="w-10 h-10" testIdPrefix="linje" testIdSuffix={String(i)} />
+                      <div className="min-w-0">
+                        <div className="text-sm text-slate-800 truncate">{l.navn}</div>
+                        <div className="text-[11px] text-slate-500">{l.antall} stk</div>
+                      </div>
                     </div>
-                    <div className="text-sm font-semibold tabular-nums">{l.sum}</div>
+                    <div className="text-sm font-semibold tabular-nums shrink-0">{l.sum}</div>
                   </li>
                 ))
               )}

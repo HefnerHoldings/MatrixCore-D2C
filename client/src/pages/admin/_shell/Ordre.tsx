@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
+import { ProductThumb } from "./_thumb";
 import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { useOverlayParam } from "./useOverlayParam";
 import {
@@ -802,7 +803,14 @@ export default function Ordre() {
                         {columns.has("tid") && <td className="text-slate-500 text-xs whitespace-nowrap">{formatRelative(o.createdAt)}</td>}
                         {columns.has("kunde") && <td className="text-slate-800">{navn}{o.isRenewal && <span className="ml-1 text-[10px] text-slate-400">↻</span>}</td>}
                         {columns.has("kundetype") && <td><StatusPill tone={customerTypeTone(o.customerType)}>{customerTypeLabel(o.customerType)}</StatusPill></td>}
-                        {columns.has("produkt") && <td className="text-slate-700 text-xs max-w-[240px] truncate" title={o.items.map((i) => `${i.productName} ×${i.quantity}`).join(", ")}>{productLabel}</td>}
+                        {columns.has("produkt") && (
+                          <td className="text-slate-700 text-xs max-w-[260px]" title={o.items.map((i) => `${i.productName} ×${i.quantity}`).join(", ")}>
+                            <div className="flex items-center gap-2">
+                              <ProductThumb url={o.primaryImageUrl ?? o.items[0]?.primaryImageUrl ?? null} name={o.primaryProductName} fallbackKey={o.primarySku ?? o.primaryProductSlug} testIdPrefix="ordre-prod" testIdSuffix={o.id.slice(0, 8)} />
+                              <span className="truncate">{productLabel}</span>
+                            </div>
+                          </td>
+                        )}
                         {columns.has("linjer") && <td className="text-slate-500 text-xs tabular-nums">{linjer}</td>}
                         {columns.has("belop") && <td className="text-right font-semibold tabular-nums">kr {formatNok(o.orderValue)}</td>}
                         {columns.has("valuta") && (

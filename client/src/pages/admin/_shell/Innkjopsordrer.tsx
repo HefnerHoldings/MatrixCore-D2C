@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { AdminEmptyState } from "./_states";
+import { ProductThumb } from "./_thumb";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("lager");
@@ -20,6 +21,8 @@ interface POLine {
   quantity: number;
   receivedQuantity: number;
   unitPriceOre: number;
+  /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
+  primaryImageUrl?: string | null;
 }
 
 interface POReceipt {
@@ -239,7 +242,12 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
             {po.lines.map((l) => (
               <tr key={l.id} className="border-b border-slate-50">
                 <td className="py-2 font-mono text-xs">{l.sku}</td>
-                <td>{l.productName}</td>
+                <td>
+                  <div className="flex items-center gap-2">
+                    <ProductThumb url={l.primaryImageUrl} name={l.productName} fallbackKey={l.sku} testIdPrefix="po-line" testIdSuffix={l.id} />
+                    <span>{l.productName}</span>
+                  </div>
+                </td>
                 <td className="text-right tabular-nums">{l.quantity}</td>
                 <td className="text-right tabular-nums">{l.receivedQuantity}</td>
                 <td className="text-right">

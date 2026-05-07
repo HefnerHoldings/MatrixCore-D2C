@@ -950,6 +950,14 @@ export function registerIntelligenceRoutes(app: Express) {
         return `kr ${v.toLocaleString("nb-NO")}`;
       };
 
+      // Task #1561 — slå opp primær-bilde-URL per produkt slik at admin-
+      // drawer-en kan vise thumbnail per linje. Bruker felles helper for
+      // å unngå N+1 mot product_images.
+      const { getPrimaryImageMapByProductIds } = await import("../services/product-image-lookup");
+      const linjeImageMap = await getPrimaryImageMapByProductIds(
+        items.map((it) => it.productId).filter((x): x is string => !!x),
+      );
+
       const linjer = items.map((it) => ({
         // Task #1092 — `id` (order_items.id) er nødvendig for at admin
         // kan bygge `lines: [{orderItemId, quantity}]` i POST /api/admin/refunds.
@@ -958,6 +966,8 @@ export function registerIntelligenceRoutes(app: Express) {
         antall: it.quantity,
         unitPriceOre: it.unitPrice ?? 0,
         sum: fmtBelop(it.quantity * it.unitPrice),
+        // Task #1561 — primær-bilde-URL for produktet (null hvis ingen).
+        bildeUrl: it.productId ? linjeImageMap.get(it.productId) ?? null : null,
       }));
 
       // -----------------------------------------------------------------

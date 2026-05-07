@@ -6,12 +6,13 @@ import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
+import { ProductThumb } from "./_thumb";
 
 // Task #450 — multi-warehouse matrise + transfer-wizard.
 // Task #727 — `frontId` (kobling til en partner-front; null = arves til default).
 interface WarehouseRow { id: string; code: string; name: string; isDefault: boolean; isActive: boolean; frontId: string | null; frontName: string | null }
 interface InvCell { warehouseId: string; warehouseCode: string; quantity: number; reserved: number }
-interface InvRow { sku: string; productName: string; totalStock: number; priceOre: number | null; threshold: number; perWarehouse: InvCell[] }
+interface InvRow { sku: string; productName: string; totalStock: number; priceOre: number | null; threshold: number; perWarehouse: InvCell[]; primaryImageUrl?: string | null }
 interface MatrixResponse { warehouses: WarehouseRow[]; rows: InvRow[] }
 interface FrontLite { id: string; name: string; slug: string; isDefault: boolean | null; isActive: boolean | null }
 
@@ -330,7 +331,12 @@ export default function Lager() {
                     aria-label={`Åpne SKU ${r.slug}`}
                     data-testid={`row-lager-${r.slug}`}
                   >
-                    <td className="py-2.5 font-medium text-slate-800">{r.name}</td>
+                    <td className="py-2.5 font-medium text-slate-800">
+                      <div className="flex items-center gap-2">
+                        <ProductThumb url={r.primaryImageUrl} name={r.name} fallbackKey={r.slug} testIdPrefix="lager" testIdSuffix={r.slug} />
+                        <span>{r.name}</span>
+                      </div>
+                    </td>
                     <td className="text-slate-500 text-xs">{r.slug}</td>
                     <td><StatusPill tone={statusTone(r.status)}>{statusText(r.status)}</StatusPill></td>
                     <td className="text-right text-xs text-slate-500">{formatRelative(r.updatedAt)}</td>
@@ -564,7 +570,12 @@ export default function Lager() {
                 {matrix.rows.slice(0, 50).map((r) => (
                   <tr key={r.sku} className="border-b border-slate-50" data-testid={`row-matrix-${r.sku}`}>
                     <td className="py-2 font-mono text-xs">{r.sku}</td>
-                    <td className="font-medium text-slate-800">{r.productName}</td>
+                    <td className="font-medium text-slate-800">
+                      <div className="flex items-center gap-2">
+                        <ProductThumb url={r.primaryImageUrl} name={r.productName} fallbackKey={r.sku} testIdPrefix="matrix" testIdSuffix={r.sku} />
+                        <span>{r.productName}</span>
+                      </div>
+                    </td>
                     {matrix.warehouses.map((w) => {
                       const cell = r.perWarehouse.find((c) => c.warehouseId === w.id);
                       return <td key={w.id} className="text-right tabular-nums" data-testid={`cell-${r.sku}-${w.code}`}>{cell?.quantity ?? 0}</td>;
