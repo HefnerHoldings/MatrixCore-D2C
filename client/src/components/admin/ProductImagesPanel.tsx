@@ -499,6 +499,13 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   const [altSuggestState, setAltSuggestState] = useState<
     Record<string, { status: "loading" | "ready"; alt?: string }>
   >({});
+  // Task #1689 — batch-generering av alt-tekst for alle bilder som
+  // mangler den. Vi kjører sekvensielt mot suggest-alt + PATCH og
+  // viser fremdrift (antall ferdig / feilet av total) mens det går.
+  const [batchAlt, setBatchAlt] = useState<
+    | null
+    | { total: number; done: number; failed: number; running: boolean }
+  >(null);
 
   const listQuery = useQuery<ListResponse>({
     queryKey,
@@ -751,6 +758,76 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     }
   }
 
+  // Task #1689 — kjører suggest-alt + PATCH for alle bilder som mangler
+  // alt-tekst. Sekvensielt for å være snill mot AI-API-et og for å
+  // unngå rate limits. Optimistiske oppdateringer i cache slik at
+  // tile-ene viser den lagrede teksten umiddelbart.
+  async function handleGenerateMissingAlts() {
+    if (batchAlt?.running) return;
+    const missing = localOrder.filter(
+      (img) => !img.alt || img.alt.trim().length === 0,
+    );
+    if (missing.length === 0) {
+      toast({
+        title: "Ingen bilder mangler alt-tekst",
+        description: "Alle bildene har allerede en beskrivelse.",
+      });
+      return;
+    }
+    setBatchAlt({ total: missing.length, done: 0, failed: 0, running: true });
+    let done = 0;
+    let failed = 0;
+    for (const img of missing) {
+      try {
+        const res = await apiRequest(
+          "POST",
+          `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(img.id)}/suggest-alt`,
+        );
+        const data = (await res.json()) as { alt?: string };
+        const alt = (data?.alt ?? "").trim();
+        if (!alt) {
+          failed++;
+        } else {
+          await apiRequest(
+            "PATCH",
+            `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(img.id)}`,
+            { alt },
+          );
+          // Optimistisk oppdatering så tile-en viser ny alt-tekst
+          // umiddelbart uten å vente på re-fetch.
+          queryClient.setQueryData<ListResponse>(queryKey, (prev) => {
+            const base = prev?.images ?? localOrder;
+            return {
+              images: base.map((x) =>
+                x.id === img.id ? { ...x, alt } : x,
+              ),
+            };
+          });
+          setLocalOrder((prev) =>
+            prev.map((x) => (x.id === img.id ? { ...x, alt } : x)),
+          );
+          done++;
+        }
+      } catch {
+        failed++;
+      }
+      setBatchAlt({
+        total: missing.length,
+        done,
+        failed,
+        running: true,
+      });
+    }
+    setBatchAlt({ total: missing.length, done, failed, running: false });
+    queryClient.invalidateQueries({ queryKey });
+    toast({
+      title: "Alt-tekst-batch fullført",
+      description:
+        `${done} oppdatert${failed > 0 ? `, ${failed} feilet` : ""} av ${missing.length} bilder.`,
+      variant: failed > 0 && done === 0 ? "destructive" : undefined,
+    });
+  }
+
   function consumeAltSuggestion(imageId: string) {
     setAltSuggestState((prev) => {
       if (!prev[imageId]) return prev;
@@ -982,6 +1059,15 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     updateAltMutation.isPending ||
     updateFrameCountMutation.isPending;
   const isAddingImage = isUploading || addImageMutation.isPending;
+  // Task #1689 — antall bilder som mangler alt-tekst (eller blank).
+  // Brukes for å aktivere/deaktivere batch-knappen og for badge-tall.
+  const missingAltCount = useMemo(
+    () =>
+      localOrder.filter((img) => !img.alt || img.alt.trim().length === 0)
+        .length,
+    [localOrder],
+  );
+  const isBatchRunning = batchAlt?.running === true;
 
   const uploadButton = (
     <>
@@ -1025,14 +1111,67 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       <div className="flex items-center justify-between mb-2 gap-2">
         <div className="text-[11px] tracking-wider text-slate-500 uppercase">
           Bilder · {localOrder.length}
+          {missingAltCount > 0 && (
+            <span
+              className="ml-2 normal-case tracking-normal text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5"
+              data-testid="badge-missing-alt-count"
+            >
+              {missingAltCount} mangler alt-tekst
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <div className="text-[10px] text-slate-400" data-testid="text-product-images-hint">
             {isSavingReorder ? "Lagrer rekkefølge…" : "Dra for å endre rekkefølgen"}
           </div>
+          {/* Task #1689 — batch-generer alt-tekst for bilder som mangler. */}
+          {(missingAltCount > 0 || isBatchRunning) && (
+            <button
+              type="button"
+              onClick={handleGenerateMissingAlts}
+              disabled={isBatchRunning || missingAltCount === 0}
+              className="text-[11px] bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 rounded px-2 py-1 font-medium"
+              data-testid="button-generate-missing-alts"
+              title="Bruk AI for å foreslå og lagre alt-tekst for alle bilder som mangler den"
+            >
+              {isBatchRunning
+                ? `Genererer ${batchAlt!.done + batchAlt!.failed}/${batchAlt!.total}…`
+                : `Generer alt-tekst (${missingAltCount})`}
+            </button>
+          )}
           {uploadButton}
         </div>
       </div>
+      {batchAlt && (
+        <div
+          className="mb-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1 flex items-center justify-between gap-3"
+          data-testid="status-batch-alt"
+        >
+          <span data-testid="text-batch-alt-progress">
+            {batchAlt.running ? "Genererer alt-tekst:" : "Batch-jobben er ferdig:"}{" "}
+            <strong>{batchAlt.done}</strong> oppdatert
+            {batchAlt.failed > 0 && (
+              <>
+                {" · "}
+                <span className="text-rose-600" data-testid="text-batch-alt-failed">
+                  <strong>{batchAlt.failed}</strong> feilet
+                </span>
+              </>
+            )}
+            {" · "}av {batchAlt.total}
+          </span>
+          {!batchAlt.running && (
+            <button
+              type="button"
+              onClick={() => setBatchAlt(null)}
+              className="text-[10px] text-slate-500 hover:text-slate-700"
+              data-testid="button-dismiss-batch-alt"
+            >
+              Lukk
+            </button>
+          )}
+        </div>
+      )}
       {localOrder.length === 0 ? (
         <div
           className="text-[12px] text-slate-500 border border-dashed border-slate-200 rounded-md p-4 text-center"
