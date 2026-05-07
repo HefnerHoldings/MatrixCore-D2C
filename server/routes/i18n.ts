@@ -183,6 +183,14 @@ export function registerI18nRoutes(app: Express): void {
   // Alle admins kan lese (kursene er globale og ikke sensitive); endringer
   // er fortsatt begrenset til superadmin via POST /rates.
   const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  // Task #1439 — `include_orders=true` beriker hver rad med valid_until
+  // (neste-kurs-dato for samme par), antall berørte ordrer og en liste av
+  // ordrenummer. Brukes både av JSON-responsen (for "Vis ordre"-aksjonen i
+  // admin-UI som filtrerer ordrelisten) og av CSV-eksporten (ekstra kolonner
+  // for revisjon).
+  const truthy = z.union([z.literal("true"), z.literal("1"), z.literal("yes")])
+    .transform(() => true)
+    .or(z.union([z.literal("false"), z.literal("0"), z.literal("no"), z.literal(""), z.undefined()]).transform(() => false));
   const ratesHistoryQuerySchema = z.object({
     base: z.enum(SUPPORTED_CURRENCIES).optional(),
     quote: z.enum(SUPPORTED_CURRENCIES).optional(),
@@ -190,6 +198,7 @@ export function registerI18nRoutes(app: Express): void {
     to: z.string().regex(ISO_DATE_RE).optional(),
     limit: z.coerce.number().int().positive().max(10000).optional(),
     format: z.enum(["json", "csv"]).optional(),
+    include_orders: truthy.optional(),
   });
 
   app.get("/api/admin/i18n/rates/history", requireAdmin, asyncHandler(async (req, res) => {
@@ -197,14 +206,39 @@ export function registerI18nRoutes(app: Express): void {
     if (!parsed.success) {
       return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     }
-    const { format, ...filter } = parsed.data;
+    const { format, include_orders, ...filter } = parsed.data;
     if (filter.from && filter.to && filter.from > filter.to) {
       return res.status(400).json({ error: "validation_failed", reason: "from_after_to" });
     }
+    const escape = (v: string): string => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+
+    if (include_orders) {
+      const rows = await store.listRatesHistoryWithOrders(filter);
+      if (format === "csv") {
+        const header = "id,base_currency,quote_currency,rate,source,effective_date,fetched_at,valid_until,order_count,order_numbers\n";
+        const body = rows.map(r => [
+          r.id,
+          r.baseCurrency,
+          r.quoteCurrency,
+          r.rate,
+          r.source,
+          r.effectiveDate,
+          r.fetchedAt instanceof Date ? r.fetchedAt.toISOString() : String(r.fetchedAt),
+          r.validUntil ?? "",
+          String(r.orderCount),
+          r.orderNumbers.join("|"),
+        ].map(escape).join(",")).join("\n");
+        const fname = `currency-rates-history-${new Date().toISOString().slice(0, 10)}.csv`;
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${fname}"`);
+        return res.send(header + body + (body ? "\n" : ""));
+      }
+      return res.json(rows);
+    }
+
     const rows = await store.listRatesHistory(filter);
     if (format === "csv") {
       const header = "id,base_currency,quote_currency,rate,source,effective_date,fetched_at\n";
-      const escape = (v: string): string => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
       const body = rows.map(r => [
         r.id,
         r.baseCurrency,
