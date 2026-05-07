@@ -515,6 +515,7 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
 // hver 5. minutt så endringer blir synlige uten reload. Task #222.
 interface SetupHealthLite { ok: boolean; requiredOutstanding: number; totalDone: number; totalSteps: number; }
 function SetupBanner() {
+  const { t } = useTranslation();
   const [health, setHealth] = useState<SetupHealthLite | null>(null);
   const [dismissed, setDismissed] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;

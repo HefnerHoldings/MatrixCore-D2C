@@ -2476,6 +2476,50 @@ export function useAutopilotRuns(limit = 20) {
   });
 }
 
+// Autopilot-styring fra InnholdsAutomatikk: hent + oppdater config + trigg manuell kjøring.
+export function useAutopilotConfig() {
+  return useQuery<AutopilotConfigRow>({
+    queryKey: ["/api/autopilot/config"],
+    queryFn: () => fetchJson<AutopilotConfigRow>("/api/autopilot/config"),
+  });
+}
+
+export function useUpdateAutopilotConfig() {
+  const qc = useQueryClient();
+  return useMutation<AutopilotConfigRow, Error, Partial<AutopilotConfigRow>>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("PUT", "/api/autopilot/config", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/autopilot/config"] });
+      qc.invalidateQueries({ queryKey: ["/api/autopilot/dashboard"] });
+    },
+  });
+}
+
+export function useTriggerAutopilot() {
+  const qc = useQueryClient();
+  return useMutation<AutopilotRunRow, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/autopilot/trigger");
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/autopilot/dashboard"] });
+      // Predicate-basert: app bruker `staleTime: Infinity` globalt, så vi må matche
+      // ALLE varianter av /api/autopilot/runs?limit=N (kortet bruker limit=5,
+      // andre forbrukere kan bruke andre limits) — ikke bare hardkodet limit=20.
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/autopilot/runs");
+        },
+      });
+    },
+  });
+}
+
 export function formatDateTimeNb(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);

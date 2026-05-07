@@ -5,6 +5,9 @@ import {
   useAutomationSuggestions, type ScheduleRunSuggestion,
   useContentPipelines, useAutomationRuns, adminModulesApi,
   type ContentPipelineRow, type AutomationRunRow,
+  useAutopilotConfig, useUpdateAutopilotConfig, useTriggerAutopilot, useAutopilotRuns,
+  useScheduleRunsRecent,
+  formatDateTimeNb,
 } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
@@ -111,6 +114,149 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
   );
 }
 
+// Task #1755 — Autopilot-styringskort: toggle, manuell trigger, neste/siste kjøring,
+// schedule-runs-historikk. Tidligere bare nåbar via dødskode-`InnholdSeksjon.tsx`.
+function AutopilotControlCard() {
+  const cfgQ = useAutopilotConfig();
+  const updateCfg = useUpdateAutopilotConfig();
+  const triggerRun = useTriggerAutopilot();
+  const runsQ = useAutopilotRuns(5);
+  const scheduleRunsQ = useScheduleRunsRecent(5);
+  const [busy, setBusy] = useState<"toggle" | "trigger" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const cfg = cfgQ.data;
+  const enabled = cfg?.enabled ?? false;
+
+  const handleToggle = async () => {
+    if (!cfg) return;
+    setBusy("toggle"); setError(null);
+    try { await updateCfg.mutateAsync({ enabled: !enabled }); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(null); }
+  };
+
+  const handleTrigger = async () => {
+    if (!confirm("Kjør Autopilot manuelt nå? Dette starter en full produksjonskjøring (tekster, bilder, video, LP).")) return;
+    setBusy("trigger"); setError(null);
+    try { await triggerRun.mutateAsync(); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(null); }
+  };
+
+  const dayLabels = ["Søn","Man","Tir","Ons","Tor","Fre","Lør"];
+  const cadence = cfg ? `${dayLabels[cfg.scheduleDayOfWeek] ?? "?"} kl. ${String(cfg.scheduleHour).padStart(2,"0")}:00` : "—";
+  const perRun = cfg ? `${cfg.textsPerRun} tekster · ${cfg.imagesPerRun} bilder · ${cfg.videosPerRun} videoer · ${cfg.landingPagesPerRun} LP` : "—";
+
+  return (
+    <Card
+      title="Autopilot-styring"
+      subtitle="Ukentlig produksjon av marketing-assets — toggle, manuell trigger og kjørings-historikk"
+      action={
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleTrigger}
+            disabled={!cfg || busy !== null}
+            className={`text-[12px] border border-slate-200 rounded-md px-3 py-1.5 disabled:opacity-50 hover:bg-slate-50`}
+            data-testid="btn-autopilot-trigger"
+          >
+            {busy === "trigger" ? "Starter…" : "Trigg kjøring nå"}
+          </button>
+          <button
+            onClick={handleToggle}
+            disabled={!cfg || busy !== null}
+            className={`text-[12px] rounded-md px-3 py-1.5 disabled:opacity-50 ${enabled ? "bg-emerald-600 text-white hover:bg-emerald-700" : `${accent.bg} text-white hover:opacity-90`}`}
+            data-testid="btn-autopilot-toggle"
+          >
+            {busy === "toggle" ? "Lagrer…" : enabled ? "Skru av" : "Skru på"}
+          </button>
+        </div>
+      }
+    >
+      {cfgQ.isLoading && <StateNote testId="state-autopilot-loading">Henter Autopilot-konfig…</StateNote>}
+      {cfgQ.isError && <StateNote testId="state-autopilot-error" tone="warn">Kunne ikke hente konfig: {(cfgQ.error as Error).message}</StateNote>}
+      {error && <StateNote testId="state-autopilot-mutation-error" tone="warn">Feil: {error}</StateNote>}
+
+      {cfg && (
+        <div className="grid grid-cols-4 gap-4 text-sm">
+          <div>
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">Status</div>
+            <div className="mt-1" data-testid="autopilot-status">
+              <StatusPill tone={enabled ? "ok" : "neutral"}>{enabled ? "Aktiv" : "Pauset"}</StatusPill>
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">Kadens</div>
+            <div className="mt-1 font-medium text-slate-800" data-testid="autopilot-cadence">{cadence}</div>
+          </div>
+          <div>
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">Per kjøring</div>
+            <div className="mt-1 text-[12px] text-slate-700" data-testid="autopilot-per-run">{perRun}</div>
+          </div>
+          <div>
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">Kvalitets-port</div>
+            <div className="mt-1 font-medium text-slate-800" data-testid="autopilot-quality-gate">≥ {cfg.qualityGateThreshold}</div>
+          </div>
+          <div className="col-span-2">
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">Sist kjørt</div>
+            <div className="mt-1 text-[12px] text-slate-700" data-testid="autopilot-last-run">{formatDateTimeNb(cfg.lastRunAt)}</div>
+          </div>
+          <div className="col-span-2">
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">Neste planlagte</div>
+            <div className="mt-1 text-[12px] text-slate-700" data-testid="autopilot-next-run">{formatDateTimeNb(cfg.nextRunAt)}</div>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-5 pt-4 border-t border-slate-100">
+        <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">Siste Autopilot-kjøringer</div>
+        {runsQ.isLoading && <StateNote testId="state-autopilot-runs-loading">Henter kjøringer…</StateNote>}
+        {runsQ.isSuccess && (runsQ.data?.length ?? 0) === 0 && (
+          <StateNote testId="state-autopilot-runs-empty">Ingen Autopilot-kjøringer registrert ennå. Trykk «Trigg kjøring nå» for å starte den første.</StateNote>
+        )}
+        {runsQ.isSuccess && (runsQ.data?.length ?? 0) > 0 && (
+          <ul className="divide-y divide-slate-100">
+            {runsQ.data!.map((r, i) => (
+              <li key={r.id} className="py-2 flex items-center justify-between text-[12px]" data-testid={`row-autopilot-run-${i}`}>
+                <div className="flex items-center gap-3">
+                  <StatusPill tone={r.status === "completed" || r.status === "success" ? "ok" : r.status === "failed" || r.status === "error" ? "crit" : "warn"}>{r.status}</StatusPill>
+                  <span className="text-slate-700">{formatDateTimeNb(r.startedAt)}</span>
+                  <span className="text-slate-500">
+                    {[r.textsGenerated && `${r.textsGenerated} tekst`, r.imagesGenerated && `${r.imagesGenerated} bilde`, r.videosGenerated && `${r.videosGenerated} video`, r.landingPagesGenerated && `${r.landingPagesGenerated} LP`].filter(Boolean).join(" · ") || "—"}
+                  </span>
+                </div>
+                {r.errorMessage && <span className="text-rose-600 truncate max-w-[260px]" title={r.errorMessage}>{r.errorMessage}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="mt-5 pt-4 border-t border-slate-100">
+        <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">Siste artikkel-pipeline-kjøringer (content_schedules)</div>
+        {scheduleRunsQ.isLoading && <StateNote testId="state-schedule-runs-loading">Henter…</StateNote>}
+        {scheduleRunsQ.isSuccess && (scheduleRunsQ.data?.length ?? 0) === 0 && (
+          <StateNote testId="state-schedule-runs-empty">Ingen artikkel-pipeline-kjøringer ennå.</StateNote>
+        )}
+        {scheduleRunsQ.isSuccess && (scheduleRunsQ.data?.length ?? 0) > 0 && (
+          <ul className="divide-y divide-slate-100">
+            {scheduleRunsQ.data!.slice(0, 5).map((r, i) => (
+              <li key={r.id} className="py-2 flex items-center justify-between text-[12px]" data-testid={`row-schedule-run-${i}`}>
+                <div className="flex items-center gap-3">
+                  <StatusPill tone={r.status === "completed" ? "ok" : r.status === "failed" ? "crit" : "warn"}>{r.status}</StatusPill>
+                  <span className="text-slate-700">{formatDateTimeNb(r.startedAt)}</span>
+                  <span className="text-slate-500">{r.keyword ?? "—"}</span>
+                </div>
+                {r.errorMessage && <span className="text-rose-600 truncate max-w-[260px]" title={r.errorMessage}>{r.errorMessage}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export default function InnholdsAutomatikk() {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -172,6 +318,8 @@ export default function InnholdsAutomatikk() {
         <KpiCard accent={accent} label="AKTIVE PIPELINES"   value={pipelinesQ.isSuccess ? String(activeCount) : "—"} sub={`av totalt ${total}`} icon="✓" />
         <KpiCard accent={accent} label={"GODKJENNINGS-KØ"}    value={pipelinesQ.isSuccess ? String(pipelines.reduce((s, p) => s + p.runCount7d, 0)) : "—"} sub={"kjøringer 7d"} icon="!" />
       </div>
+
+      <AutopilotControlCard />
 
       {sugQ.isSuccess && queue.length > 0 && (
         <AiInsightRow
