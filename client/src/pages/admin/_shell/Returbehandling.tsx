@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
-import { useOrders, useOrderStats, useWithdrawals, formatNok, formatRelative, fetchJson, type OrderRow } from "@/hooks/useAdminApi";
+import { useOrders, useOrderStats, useWithdrawals, formatNok, formatOreAsKr, formatRelative, fetchJson, type OrderRow } from "@/hooks/useAdminApi";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/admin/TrackingTimeline";
@@ -522,7 +522,7 @@ export default function Returbehandling() {
         <KpiCard accent={accent} label={t("returns.cancelled.kpi.cancelled")}  value={String(cancelled.length)} sub={t("returns.cancelled.kpi.cancelledSub", { total: all.length })} delta={stats ? t("returns.cancelled.kpi.cancelledDelta", { count: stats.cancelledOrders }) : "—"} deltaTone="down" icon="↶" />
         <KpiCard accent={accent} label={t("returns.cancelled.kpi.amount")}   value={`${Math.round(totalAvbruttBelop / 1000)}k`} sub={t("returns.cancelled.kpi.amountSub")}             delta={t("returns.cancelled.kpi.amountDelta")} deltaTone="neutral" icon="$" />
         <KpiCard accent={accent} label={t("returns.cancelled.kpi.failed")}   value={stats ? String(stats.failedOrders) : "—"} sub={t("returns.cancelled.kpi.failedSub")}          delta={stats && stats.totalOrders > 0 ? `${Math.round((stats.failedOrders / stats.totalOrders) * 100)}%` : "—"} deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label={t("returns.cancelled.kpi.aov")} value={stats ? formatNok(stats.averageOrderValue) : "—"} sub={t("returns.cancelled.kpi.aovSub")} delta={t("returns.cancelled.kpi.aovDelta")} deltaTone="neutral" icon="◔" />
+        <KpiCard accent={accent} label={t("returns.cancelled.kpi.aov")} value={stats ? formatOreAsKr(stats.averageOrderValue) : "—"} sub={t("returns.cancelled.kpi.aovSub")} delta={t("returns.cancelled.kpi.aovDelta")} deltaTone="neutral" icon="◔" />
       </div>
 
       <AiInsightRow
@@ -562,7 +562,7 @@ export default function Returbehandling() {
                     <td className="py-2.5 font-mono text-[12px] text-slate-700">{o.orderNumber || o.id.slice(0, 8)}</td>
                     <td className="text-slate-800 text-[13px]">{ordreLabel(o)}</td>
                     <td className="text-slate-600 text-[12px]">{o.source || "—"}</td>
-                    <td className="text-right font-semibold tabular-nums">{formatNok(Number(o.orderValue || 0))}</td>
+                    <td className="text-right font-semibold tabular-nums">{formatOreAsKr(Number(o.orderValue || 0))}</td>
                     <td className="pl-4"><StatusPill tone={cancelStatusTone[o.status] || "neutral"}>{o.status}</StatusPill></td>
                     <td className="text-right text-[11px] text-slate-500">{formatRelative(o.createdAt)}</td>
                     <td className="text-right">

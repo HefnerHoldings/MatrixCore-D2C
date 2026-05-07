@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, KpiCard, Card, Sparkline, ACCENTS, markedNav, useNerveNavSelect, useNerveAdminUser } from "./_shell";
-import { fetchJson, formatNok, useTrafficConversion, type TrafficConversionPage, type TrafficConversionDailyPoint } from "@/hooks/useAdminApi";
+import { fetchJson, formatNok, formatOreAsKr, useTrafficConversion, type TrafficConversionPage, type TrafficConversionDailyPoint } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -346,8 +346,8 @@ export default function TrafikkKonvertering() {
             />
             <KpiCard
               label="SEO-omsetning"
-              value={formatNok(stripe!.seoRevenue)}
-              sub={`Snitt-ordre ${stripe!.seoConversions > 0 ? formatNok(Math.round(stripe!.seoRevenue / stripe!.seoConversions)) : "—"}`}
+              value={formatOreAsKr(stripe!.seoRevenue)}
+              sub={`Snitt-ordre ${stripe!.seoConversions > 0 ? formatOreAsKr(Math.round(stripe!.seoRevenue / stripe!.seoConversions)) : "—"}`}
               delta={seoRevenueDelta.text}
               deltaTone={seoRevenueDelta.tone}
               accent={ACCENTS.emerald}
@@ -366,8 +366,8 @@ export default function TrafikkKonvertering() {
             />
             <KpiCard
               label="LLM-omsetning"
-              value={formatNok(stripe!.llmRevenue)}
-              sub={`Snitt-ordre ${stripe!.llmConversions > 0 ? formatNok(Math.round(stripe!.llmRevenue / stripe!.llmConversions)) : "—"}`}
+              value={formatOreAsKr(stripe!.llmRevenue)}
+              sub={`Snitt-ordre ${stripe!.llmConversions > 0 ? formatOreAsKr(Math.round(stripe!.llmRevenue / stripe!.llmConversions)) : "—"}`}
               delta={llmRevenueDelta.text}
               deltaTone={llmRevenueDelta.tone}
               accent={ACCENTS.violet}
@@ -447,8 +447,8 @@ export default function TrafikkKonvertering() {
                         <td className="py-2.5 text-right tabular-nums" data-testid={`text-channel-sessions-${row.channel}`}>{row.sessions.toLocaleString("nb-NO")}</td>
                         <td className="py-2.5 text-right tabular-nums">{row.conversions.toLocaleString("nb-NO")}</td>
                         <td className="py-2.5 text-right tabular-nums">{formatPct(row.conversionRate)}</td>
-                        <td className="py-2.5 text-right tabular-nums">{formatNok(row.revenue)}</td>
-                        <td className="py-2.5 text-right tabular-nums text-slate-500">{row.aov > 0 ? formatNok(row.aov) : "—"}</td>
+                        <td className="py-2.5 text-right tabular-nums">{formatOreAsKr(row.revenue)}</td>
+                        <td className="py-2.5 text-right tabular-nums text-slate-500">{row.aov > 0 ? formatOreAsKr(row.aov) : "—"}</td>
                       </tr>
                     );
                   })}
@@ -509,7 +509,7 @@ export default function TrafikkKonvertering() {
                         <div>ordrer</div>
                       </div>
                       <div className="col-span-2 text-right text-xs text-slate-500">
-                        <div className="text-sm text-slate-900 tabular-nums">{formatNok(p.revenue)}</div>
+                        <div className="text-sm text-slate-900 tabular-nums">{formatOreAsKr(p.revenue)}</div>
                         <div>omsetning</div>
                       </div>
                     </div>
@@ -557,7 +557,7 @@ export default function TrafikkKonvertering() {
                       </div>
                       <div>
                         <div className="text-[10px] uppercase tracking-wider text-slate-500">Omsetning</div>
-                        <div className="text-base font-semibold text-slate-900 tabular-nums">{formatNok(p.revenue)}</div>
+                        <div className="text-base font-semibold text-slate-900 tabular-nums">{formatOreAsKr(p.revenue)}</div>
                       </div>
                     </div>
                     {p.topPages.length > 0 && (
@@ -577,7 +577,7 @@ export default function TrafikkKonvertering() {
                                 {shortenUrl(tp.pageUrl)}
                               </a>
                               <span className="text-slate-500 tabular-nums whitespace-nowrap">
-                                {tp.sessions} ses · {tp.conversions} ord · {formatNok(tp.revenue)}
+                                {tp.sessions} ses · {tp.conversions} ord · {formatOreAsKr(tp.revenue)}
                               </span>
                             </li>
                           ))}

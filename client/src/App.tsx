@@ -11,6 +11,7 @@ import NotFound from "@/pages/not-found";
 // ny enhet. Storefront-fronten påvirkes ikke (egen Vite-app).
 import { useTranslation } from "react-i18next";
 import { AdminLocaleSync } from "./i18n/LocaleSync";
+import { MatrixCoreLoader } from "./pages/admin/MatrixCoreLoader";
 // Task #1672 — Synker brukerens lagrede tidssone og datoformat fra
 // admin-profilen inn i admin-formatters (display preferences).
 import { DisplayPreferencesSync } from "./lib/DisplayPreferencesSync";
@@ -52,20 +53,6 @@ const StatusPage = lazy(() => import("@/pages/StatusPage"));
 const CsatSubmitPage = lazy(() => import("@/pages/CsatSubmitPage"));
 const AcceptInvitePage = lazy(() => import("@/pages/AcceptInvite"));
 
-function AdminLoader() {
-  // Task #1668 — Bruker react-i18next-hooken her uten Suspense slik at
-  // tekst rendres umiddelbart selv mens admin-bundlen laster.
-  const { t } = useTranslation();
-  return (
-    <div className="min-h-screen bg-stone-100 flex flex-col items-center justify-center gap-4">
-      <div className="relative w-10 h-10">
-        <div className="absolute inset-0 rounded-full border-2 border-stone-200" />
-        <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-stone-500 animate-spin" />
-      </div>
-      <p className="text-stone-400 text-sm tracking-wider">{t("shell.loadingMatrixCore")}</p>
-    </div>
-  );
-}
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -145,7 +132,7 @@ function MovedToStorefront() {
 
 function Router() {
   return (
-    <Suspense fallback={<AdminLoader />}>
+    <Suspense fallback={<MatrixCoreLoader />}>
       <Switch>
         {/* Eksplisitt login-side. Brukes både som direkte URL og som
             redirect-target når en intern admin-hook (f.eks. useAdminMe)
@@ -154,7 +141,7 @@ function Router() {
         <Route path="/admin/innlogging">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <AdminLoginPage onLogin={() => { /* AdminLoginPage håndterer egen redirect via ?return */ }} />
               </Suspense>
             </AdminErrorBoundary>
@@ -164,7 +151,7 @@ function Router() {
         <Route path="/admin/p/:component">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <AdminPage />
               </Suspense>
             </AdminErrorBoundary>
@@ -175,7 +162,7 @@ function Router() {
         <Route path="/admin/artikkel/:articleId">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <ArticleHub />
               </Suspense>
             </AdminErrorBoundary>
@@ -187,7 +174,7 @@ function Router() {
         <Route path="/admin/innhold/article-hub/:articleId">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <ArticleHub />
               </Suspense>
             </AdminErrorBoundary>
@@ -199,7 +186,7 @@ function Router() {
         <Route path="/admin/marked/kampanje-hub/:campaignId">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <KampanjeHubPage />
               </Suspense>
             </AdminErrorBoundary>
@@ -209,7 +196,7 @@ function Router() {
         <Route path="/admin/fraud/profiles">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <FraudProfiles />
               </Suspense>
             </AdminErrorBoundary>
@@ -218,7 +205,7 @@ function Router() {
         <Route path="/admin/fraud/signatures">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <FraudSignatures />
               </Suspense>
             </AdminErrorBoundary>
@@ -228,7 +215,7 @@ function Router() {
         <Route path="/admin/blueprint/:planItemId">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <BlueprintEditor />
               </Suspense>
             </AdminErrorBoundary>
@@ -240,7 +227,7 @@ function Router() {
         <Route path="/admin/:hub/:page/:step">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <AdminHubSubStepPage />
               </Suspense>
             </AdminErrorBoundary>
@@ -249,7 +236,7 @@ function Router() {
         <Route path="/admin/:hub/:page">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <AdminHubSubPage />
               </Suspense>
             </AdminErrorBoundary>
@@ -258,7 +245,7 @@ function Router() {
         <Route path="/admin/:hub">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <AdminHubPage />
               </Suspense>
             </AdminErrorBoundary>
@@ -267,7 +254,7 @@ function Router() {
         <Route path="/admin">
           {() => (
             <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
+              <Suspense fallback={<MatrixCoreLoader />}>
                 <AdminRootPage />
               </Suspense>
             </AdminErrorBoundary>

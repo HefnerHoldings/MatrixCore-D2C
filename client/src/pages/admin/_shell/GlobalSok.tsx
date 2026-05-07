@@ -5,6 +5,7 @@ import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import {
   customerName,
   formatNok,
+  formatOreAsKr,
   formatRelative,
   useGlobalSearch,
   type GlobalSearchArticle,
@@ -83,7 +84,7 @@ function useRowBuilders() {
           components={{ hl: <>{highlight(navn, q)}</> }}
         />
       ),
-      ctxNode: t("globalSearch.row.orderCtx", { status: o.status, value: formatNok(o.orderValue) }),
+      ctxNode: t("globalSearch.row.orderCtx", { status: o.status, value: formatOreAsKr(o.orderValue) }),
       meta: `${formatRelative(o.createdAt)} · ${o.email ?? o.phone}`,
     };
   };
@@ -105,7 +106,7 @@ function useRowBuilders() {
       titleNode: <>{highlight(navn, q)}</>,
       ctxNode: t("globalSearch.row.customerCtx", {
         orders: c.totalOrders,
-        revenue: formatNok(c.totalRevenue),
+        revenue: formatOreAsKr(c.totalRevenue),
         segment: c.rfmSegment ?? t("globalSearch.row.noSegment"),
       }),
       meta: c.email ?? c.phone,

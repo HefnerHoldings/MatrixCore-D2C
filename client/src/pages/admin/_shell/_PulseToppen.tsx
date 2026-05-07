@@ -3,6 +3,7 @@ import { ACCENTS } from "./_shell";
 import { useNerveNavSelect, useNerveHubSelect } from "./_shell";
 import {
   formatNok,
+  formatOreAsKr,
   useAdCampaigns,
   useAdminNotificationsUnreadCount,
   useAiVisibility,
@@ -387,7 +388,7 @@ function YoyBadge({
   }, [open]);
 
   const isUp = deltaPct >= 0;
-  const previousLabel = `I fjor (samme 30d-vindu): kr ${formatNok(priorRevenue)} over ${priorBucketCount} ${priorBucketCount === 1 ? "dag" : "dager"}`;
+  const previousLabel = `I fjor (samme 30d-vindu): kr ${formatOreAsKr(priorRevenue)} over ${priorBucketCount} ${priorBucketCount === 1 ? "dag" : "dager"}`;
 
   return (
     <span ref={wrapperRef} className="relative inline-flex">
@@ -498,9 +499,9 @@ export default function PulseToppen() {
     ? Math.round(currentTotalRevenue / dailyRevenue.length)
     : null;
   const targetLabel = hasPriorRevenue
-    ? `Fjorårs-snitt: kr ${formatNok(targetPerDay!)}/dag`
+    ? `Fjorårs-snitt: kr ${formatOreAsKr(targetPerDay!)}/dag`
     : targetPerDay != null
-    ? `Snitt 30d: kr ${formatNok(targetPerDay)}/dag`
+    ? `Snitt 30d: kr ${formatOreAsKr(targetPerDay)}/dag`
     : "";
 
   // Driftspuls — inndata
@@ -575,10 +576,10 @@ export default function PulseToppen() {
             </div>
             <div className="text-right">
               <div className="text-2xl font-semibold text-slate-900 leading-none tabular-nums" data-testid="pulse-revenue-30d">
-                kr {formatNok(currentTotalRevenue)}
+                kr {formatOreAsKr(currentTotalRevenue)}
               </div>
               <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
-                {totalOrders30} ordrer · snitt kr {formatNok(Math.round(aov))}
+                {totalOrders30} ordrer · snitt kr {formatOreAsKr(Math.round(aov))}
               </div>
             </div>
           </div>
@@ -594,7 +595,7 @@ export default function PulseToppen() {
         <div className="col-span-4 bg-white">
           <MiniKPI
             label="AOV (snitt ordreverdi)"
-            value={aov > 0 ? `kr ${formatNok(Math.round(aov))}` : "—"}
+            value={aov > 0 ? `kr ${formatOreAsKr(Math.round(aov))}` : "—"}
             sub={totalOrders30 > 0 ? `over ${totalOrders30} ordrer` : "ingen ordrer ennå"}
             drillTo="Rapporter"
             onClick={goNav("rapport", "matrixcore")}
