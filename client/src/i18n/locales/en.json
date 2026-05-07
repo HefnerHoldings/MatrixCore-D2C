@@ -13778,6 +13778,18 @@
     "kunneIkkeKjoerePaaNytt": "Kunne ikke kjøre på nytt"
   },
   "payloadBlock": {
-    "trunkertVed": "… trunkert ved {{chars}} tegn av {{bytes}}. Bruk «Vis hele payloaden» for å se alt."
+    "trunkertVed": "… truncated at {{chars}} characters of {{bytes}}. Use “Show full payload” to see all."
+  },
+  "adminMisc": {
+    "handleNa": "Shop now",
+    "ingenAssetsALagre": "No assets to save",
+    "kunneIkkeHenteBildeloggen": "Could not fetch the image log. Try refreshing again.",
+    "bruksomrade": "Use case",
+    "sanntidsstromFraAlleHubs": "Real-time stream from all hubs",
+    "belop": "Amount",
+    "iFlowNa": "In flow now",
+    "slippFilerHer": "Drop files here or click to browse",
+    "draForAFlytte": "Drag to move",
+    "markedsforing": "Marketing"
   }
 }

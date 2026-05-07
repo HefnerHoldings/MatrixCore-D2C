@@ -35,6 +35,7 @@ function VideoPreviewMockup({ platform, videoUrl, format, data }: {
   format: VideoFormat;
   data: AdPreviewData;
 }) {
+  const { t } = useTranslation();
   const videoAspect = format === "9:16" ? "9/16" : format === "1:1" ? "1/1" : "16/9";
   const isVertical = format === "9:16";
   const aspectRatio = videoAspect;
@@ -97,7 +98,7 @@ function VideoPreviewMockup({ platform, videoUrl, format, data }: {
               <p className="text-white text-[9px] leading-tight mb-1">{data.headline}</p>
             )}
             <button className={`w-full py-1 ${style.accent} ${platform === "tiktok" ? "text-white" : "text-black"} text-[9px] font-bold`}>
-              {data.callToAction || "Handle nå"}
+              {data.callToAction || t("adminMisc.handleNa")}
             </button>
           </div>
         )}

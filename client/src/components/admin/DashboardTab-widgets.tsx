@@ -62,6 +62,7 @@ export function DraggableWidget({ id, children, onToggleVisibility, onDragStart,
   onDrop: (id: string) => void;
   draggedId: string | null;
 }) {
+  const { t } = useTranslation();
   return (
     <div
       className={`relative group/widget transition-opacity ${draggedId === id ? "opacity-50" : ""}`}
@@ -75,7 +76,7 @@ export function DraggableWidget({ id, children, onToggleVisibility, onDragStart,
           onDragStart={() => onDragStart(id)}
           className="p-1 text-stone-300 hover:text-stone-500 cursor-grab active:cursor-grabbing"
           data-testid={`drag-handle-${id}`}
-          title={"Dra for å flytte"}
+          title={t("adminMisc.draForAFlytte")}
         >
           <GripVertical size={14} />
         </span>

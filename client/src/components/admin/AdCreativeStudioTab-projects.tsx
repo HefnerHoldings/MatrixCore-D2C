@@ -103,7 +103,7 @@ export function ProjectOverview() {
       const assets = projectDetails?.assets || [];
       const assetIds = assets.filter(a => a.fileUrl || a.status === "approved").map(a => a.id);
       if (assetIds.length === 0) {
-        setSaveResult({ projectId, message: "Ingen assets å lagre", type: "error" });
+        setSaveResult({ projectId, message: t("adminMisc.ingenAssetsALagre"), type: "error" });
         return;
       }
       const result = await apiRequest<{ message: string }>("/api/admin/studio/save-to-campaign", {

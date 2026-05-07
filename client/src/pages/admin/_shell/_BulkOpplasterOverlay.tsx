@@ -10,6 +10,7 @@ const rader: Row[] = [
 ];
 
 export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-bulk-opplaster">
@@ -30,7 +31,7 @@ export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) 
               data-testid="dropzone-filer"
             >
               <div className="text-3xl text-slate-400">⊕</div>
-              <div className="text-sm font-medium text-slate-700 mt-2">{"Slipp filer her eller klikk for å bla"}</div>
+              <div className="text-sm font-medium text-slate-700 mt-2">{t("adminMisc.slippFilerHer")}</div>
               <div className="text-[11px] text-slate-500 mt-1">PNG, JPG, WEBP, SVG, MP4 — maks 100 MB / fil</div>
             </div>
 
