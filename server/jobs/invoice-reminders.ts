@@ -61,6 +61,52 @@ function formatNok(ore: number | null | undefined): string {
   }).format(v);
 }
 
+// Task #950 — formatter inkasso-beløpet i kundens valgte visnings-valuta
+// (hentet fra ordren) med NOK i parantes, samme mønster som ordre-
+// kvitterings-eposten. Faller tilbake til ren NOK-formattering hvis
+// fakturaen ikke er knyttet til en ordre eller hvis kontekst-lookup
+// feiler — vi må aldri blokkere et lovpålagt inkasso-varsel på dette.
+async function formatInvoiceTotalDisplay(
+  amountOre: number | null | undefined,
+  invoiceCurrency: string | null | undefined,
+  orderId: string | null | undefined,
+): Promise<string> {
+  const baseCurrency = invoiceCurrency ?? "NOK";
+  // For ikke-NOK-fakturaer holder vi oss til base-valuta-formattering
+  // siden konvertering bakover (invoice→display) ikke gir mening her.
+  if (baseCurrency !== "NOK") {
+    try {
+      const { formatPrice } = await import("@shared/lib/money");
+      return formatPrice({
+        amountMinor: amountOre ?? 0,
+        currency: baseCurrency,
+        locale: "nb-NO",
+      });
+    } catch {
+      return formatNok(amountOre);
+    }
+  }
+  if (!orderId) return formatNok(amountOre);
+  try {
+    const [
+      { loadOrderDisplayContext, formatOrderEmailPrice },
+    ] = await Promise.all([
+      import("../services/order-currency-format"),
+    ]);
+    const ctx = await loadOrderDisplayContext(orderId);
+    return formatOrderEmailPrice({
+      amountKr: (amountOre ?? 0) / 100,
+      baseCurrency: "NOK",
+      baseLocale: "nb-NO",
+      displayCurrency: ctx.displayCurrency,
+      displayLocale: ctx.displayLocale,
+      rates: ctx.currencyRates,
+    });
+  } catch {
+    return formatNok(amountOre);
+  }
+}
+
 function formatDateNb(d: Date | string | null | undefined): string {
   if (!d) return "—";
   const date = d instanceof Date ? d : new Date(d);
@@ -156,7 +202,14 @@ export async function processInvoiceRemindersFlush(
     .from(invoiceReminders)
     .where(
       and(
-        eq(invoiceReminders.kind, "inkasso_notice"),
+        // Task #950 — flushen håndterer nå både vennlig påminnelse
+        // (`reminder_1`) og lov-pålagt §9-varsel (`inkasso_notice`) på
+        // e-post-stien. Begge bruker samme dispatcher + render-pipeline,
+        // og deler dermed valuta-formatering via `invoiceTotalFormatted`.
+        or(
+          eq(invoiceReminders.kind, "inkasso_notice"),
+          eq(invoiceReminders.kind, "reminder_1"),
+        ),
         eq(invoiceReminders.channel, "email"),
         isNull(invoiceReminders.emailMessageId),
         // Hopp over rader som har gitt opp (retryCount >= MAX) — de
@@ -215,7 +268,11 @@ export async function processInvoiceRemindersFlush(
     const variables: Record<string, string> = {
       firstName,
       invoiceNumber: invoice.invoiceNumber ?? invoice.id,
-      invoiceTotalFormatted: formatNok(invoice.amount),
+      invoiceTotalFormatted: await formatInvoiceTotalDisplay(
+        invoice.amount,
+        invoice.currency ?? null,
+        invoice.orderId ?? null,
+      ),
       dueDate: formatDateNb(invoice.dueAt ?? null),
       noticeDeadline: formatDateNb(reminder.dueByLawAt ?? null),
       kid: typeof snapshot.kid === "string" ? (snapshot.kid as string) : "—",
@@ -266,12 +323,12 @@ export async function processInvoiceRemindersFlush(
           pdfHash = regen.pdfHash;
           logger.info(
             "InvoiceReminderFlush",
-            `inkasso_notice ${reminder.id}: PDF for faktura ${invoice.id} regenerert og arkivert (${regen.byteLength} bytes)`,
+            `${reminder.kind} ${reminder.id}: PDF for faktura ${invoice.id} regenerert og arkivert (${regen.byteLength} bytes)`,
           );
         } catch (regenErr) {
           logger.warn(
             "InvoiceReminderFlush",
-            `inkasso_notice ${reminder.id}: re-render av faktura-PDF for ${invoice.id} feilet — sender uten vedlegg: ${String(regenErr)}`,
+            `${reminder.kind} ${reminder.id}: re-render av faktura-PDF for ${invoice.id} feilet — sender uten vedlegg: ${String(regenErr)}`,
           );
         }
       }
@@ -284,13 +341,13 @@ export async function processInvoiceRemindersFlush(
           metadata: {
             invoiceId: invoice.id,
             invoiceNumber: invoice.invoiceNumber ?? null,
-            reminderKind: "inkasso_notice",
+            reminderKind: reminder.kind,
           },
         });
       } else {
         logger.warn(
           "InvoiceReminderFlush",
-          `inkasso_notice ${reminder.id}: ingen arkivert PDF for faktura ${invoice.id} — sender varsel uten vedlegg`,
+          `${reminder.kind} ${reminder.id}: ingen arkivert PDF for faktura ${invoice.id} — sender varsel uten vedlegg`,
         );
       }
 
@@ -303,7 +360,7 @@ export async function processInvoiceRemindersFlush(
         } catch (signErr) {
           logger.warn(
             "InvoiceReminderFlush",
-            `inkasso_notice ${reminder.id}: kunne ikke signere nedlastings-URL for ${archive.pdfPath} — sender uten lenke: ${String(signErr)}`,
+            `${reminder.kind} ${reminder.id}: kunne ikke signere nedlastings-URL for ${archive.pdfPath} — sender uten lenke: ${String(signErr)}`,
           );
         }
       } else if (invoice.pdfUrl) {
@@ -317,22 +374,25 @@ export async function processInvoiceRemindersFlush(
     } catch (err) {
       logger.warn(
         "InvoiceReminderFlush",
-        `inkasso_notice ${reminder.id}: feil ved oppslag av faktura-PDF — sender uten vedlegg: ${String(err)}`,
+        `${reminder.kind} ${reminder.id}: feil ved oppslag av faktura-PDF — sender uten vedlegg: ${String(err)}`,
       );
     }
 
     try {
       let result;
+      // Task #950 — `kind` videreføres fra raden (reminder_1 eller
+      // inkasso_notice) så dispatcher resolver riktig template-type.
+      const dispatchKind = reminder.kind;
       if (invoice.orderId) {
         result = await orderEmailSender({
-          kind: "inkasso_notice",
+          kind: dispatchKind,
           orderId: invoice.orderId,
           variables,
           attachments: attachments.length > 0 ? attachments : undefined,
         });
       } else if (invoice.customerId) {
         result = await customerEmailSender({
-          kind: "inkasso_notice",
+          kind: dispatchKind,
           customerId: invoice.customerId,
           frontId: invoice.frontId ?? null,
           variables,
@@ -408,7 +468,7 @@ export async function processInvoiceRemindersFlush(
   if (rows.length > 0) {
     logger.info(
       "InvoiceReminderFlush",
-      `inkasso_notice: ${rows.length} rader behandlet — ${sent} sendt, ${retried} schedulert for retry, ${failed} permanent feilet, ${skipped} skippet`,
+      `invoice_reminders flush: ${rows.length} rader behandlet — ${sent} sendt, ${retried} schedulert for retry, ${failed} permanent feilet, ${skipped} skippet`,
     );
   }
 

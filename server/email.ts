@@ -1,7 +1,11 @@
 import { Resend } from 'resend';
 import type { InsertCommunicationLog } from '@shared/schema';
 import { getDefaultTemplate, interpolateTemplate } from './email-templates-defaults';
-import { formatPrice, formatPriceWithBase, type RatesTable } from '@shared/lib/money';
+import { formatPriceWithBase, type RatesTable } from '@shared/lib/money';
+import {
+  formatOrderEmailPrice as sharedFormatOrderEmailPrice,
+  type FormatOrderEmailPriceOptions,
+} from './services/order-currency-format';
 
 function escapeHtml(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -283,13 +287,45 @@ export async function sendFraudAlert(order: {
   }
 }
 
-export async function sendOrderPendingEmail(customerEmail: string, firstName: string): Promise<boolean> {
+export async function sendOrderPendingEmail(
+  customerEmail: string,
+  firstName: string,
+  // Task #950 — valgfri pris-kontekst slik at pending-eposten kan vise
+  // ordretotalen i kundens valgte valuta + NOK i parantes (samme mønster
+  // som ordre-bekreftelses-eposten). Når `totalPrice` mangler beholder
+  // malen sin opprinnelige form uten beløpsblokk.
+  priceCtx?: {
+    totalPrice: number;
+    displayCurrency?: string | null;
+    displayLocale?: string | null;
+    currencyRates?: RatesTable;
+  },
+): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
+    let totalPriceFormatted = "";
+    if (priceCtx) {
+      const formatted = sharedFormatOrderEmailPrice({
+        amountKr: priceCtx.totalPrice,
+        baseCurrency: "NOK",
+        baseLocale: "nb-NO",
+        displayCurrency: priceCtx.displayCurrency ?? null,
+        displayLocale: priceCtx.displayLocale ?? null,
+        rates: priceCtx.currencyRates ?? {},
+      });
+      // Render som " på <beløp>" så den glir naturlig inn i takke-setningen.
+      // Tom streng når kallere ikke gir pris-kontekst.
+      totalPriceFormatted = ` på ${formatted}`;
+    }
+
     const __tpl = await resolveTemplateWithDb("order_pending", {
       firstName: escapeHtml(firstName),
+      // Task #950 — render-variabel som default-malen flettes inn med.
+      // Tom streng ⇒ malen viser ingen beløpslinje (bakoverkompatibel
+      // for kallere som ikke sender pris-kontekst).
+      totalPriceFormatted: escapeHtml(totalPriceFormatted),
     });
     if (!__tpl) return false;
     const { subject, html } = __tpl;
@@ -504,34 +540,12 @@ export async function sendReviewRequestEmail(params: {
 // vi visnings-prisen primært og base-prisen i parantes — slik takk-sidens
 // `order_currency_notice` allerede signaliserer. Når kursdata mangler
 // faller vi tilbake til kun base-valuta så vi aldri sender feil pris.
-export function formatOrderEmailPrice(opts: {
-  amountKr: number;
-  baseCurrency: string;
-  baseLocale: string;
-  displayCurrency: string | null;
-  displayLocale: string | null;
-  rates: RatesTable;
-}): string {
-  const amountMinor = Math.round(opts.amountKr * 100);
-  const baseLabel = formatPrice({
-    amountMinor,
-    currency: opts.baseCurrency,
-    locale: opts.baseLocale,
-  });
-  if (!opts.displayCurrency || opts.displayCurrency === opts.baseCurrency) {
-    return baseLabel;
-  }
-  const displayLabel = formatPrice({
-    amountMinor,
-    currency: opts.baseCurrency,
-    displayCurrency: opts.displayCurrency,
-    locale: opts.displayLocale ?? opts.baseLocale,
-    rates: opts.rates,
-  });
-  // formatPrice() faller tilbake til base-valutaen hvis kursen mangler;
-  // i så fall blir labelene like og vi unngår å duplisere strengen.
-  if (displayLabel === baseLabel) return baseLabel;
-  return `${displayLabel} (${baseLabel})`;
+//
+// Task #950 — selve implementasjonen ble flyttet til
+// `server/services/order-currency-format.ts` så SMS- og inkasso-flyten
+// kan bruke samme helper. Re-eksporten her bevarer eksisterende kallere.
+export function formatOrderEmailPrice(opts: FormatOrderEmailPriceOptions): string {
+  return sharedFormatOrderEmailPrice(opts);
 }
 
 export async function sendOrderConfirmationEmail(params: {

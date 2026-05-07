@@ -163,3 +163,59 @@ test("invoice_issued-malen rendrer kun NOK-format når displayCurrency mangler",
   assert.match(html, /kr/);
   assert.doesNotMatch(html, /€/);
 });
+
+// Task #950 — betalings-påminnelse (`reminder_1`) skal følge samme
+// valuta-mønster som ordrekvitteringen. Verifiserer at default-malen
+// rendrer EUR-symbol + NOK i parens når `displayCurrency=EUR`, og
+// faller tilbake til ren NOK-format når visningsvaluta mangler.
+test("reminder_1-malen rendrer EUR-symbol + NOK-parens når displayCurrency=EUR", async () => {
+  const tpl = getDefaultTemplate("reminder_1");
+  assert.ok(tpl, "default reminder_1-mal må eksistere");
+  const invoiceTotalFormatted = await buildSingleAmountVar({
+    amountMinor: 39900,
+    orderCurrency: "NOK",
+    displayCurrency: "EUR",
+    locale: "nb-NO",
+    rates: RATES,
+  });
+  const html = interpolateTemplate(tpl!.htmlContent, {
+    firstName: "Ola",
+    invoiceNumber: "F-2026-000123",
+    invoiceTotalFormatted,
+    dueDate: "20. april 2026",
+    kid: "1234567890",
+    accountNumber: "1503 12 34567",
+    supportEmail: "support@vitapura.com",
+    minSideUrl: "https://example.com/min-side",
+    invoicePdfUrl: "",
+    invoicePdfDownloadBlock: "",
+  });
+  assert.match(html, /€/, "rendret HTML skal inneholde €-symbol");
+  assert.match(html, /\(.*kr.*\)/, "rendret HTML skal ha NOK i parens");
+  assert.doesNotMatch(html, /\{\{invoiceTotalFormatted\}\}/);
+});
+
+test("reminder_1-malen rendrer kun NOK-format når displayCurrency mangler", async () => {
+  const tpl = getDefaultTemplate("reminder_1");
+  assert.ok(tpl);
+  const invoiceTotalFormatted = await buildSingleAmountVar({
+    amountMinor: 39900,
+    orderCurrency: "NOK",
+    displayCurrency: null,
+    locale: "nb-NO",
+  });
+  const html = interpolateTemplate(tpl!.htmlContent, {
+    firstName: "Ola",
+    invoiceNumber: "F-2026-000123",
+    invoiceTotalFormatted,
+    dueDate: "20. april 2026",
+    kid: "1234567890",
+    accountNumber: "1503 12 34567",
+    supportEmail: "support@vitapura.com",
+    minSideUrl: "https://example.com/min-side",
+    invoicePdfUrl: "",
+    invoicePdfDownloadBlock: "",
+  });
+  assert.match(html, /kr/);
+  assert.doesNotMatch(html, /€/);
+});

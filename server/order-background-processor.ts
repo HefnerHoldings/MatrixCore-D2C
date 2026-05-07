@@ -184,8 +184,19 @@ async function handleFraudHeldBackground(ctx: BackgroundOrderContext): Promise<v
 
   try {
     if (orderData.email) {
+      // Task #950 — videreformidle valgt visnings-valuta + locale + kurser
+      // til pending-eposten så total-beløpet rendres som «€X (kr Y)» når
+      // kunden valgte en annen valuta i kassen. Best-effort: feil her må
+      // ikke hindre at selve pending-varselet sendes.
       const { sendOrderPendingEmail } = await import("./email");
-      await sendOrderPendingEmail(orderData.email, orderData.firstName);
+      const { loadOrderDisplayContext } = await import("./services/order-currency-format");
+      const ccyCtx = await loadOrderDisplayContext(localOrderId);
+      await sendOrderPendingEmail(orderData.email, orderData.firstName, {
+        totalPrice: orderValue,
+        displayCurrency: ccyCtx.displayCurrency,
+        displayLocale: ccyCtx.displayLocale,
+        currencyRates: ccyCtx.currencyRates,
+      });
     }
   } catch (pendingEmailErr) {
     logger.error("BackgroundOrder", `Failed to send order pending email for ${localOrderId}`, {
@@ -427,7 +438,25 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
     if (ctx.orderData.phone) {
       const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
       const minSideUrl = `${baseUrl}/min-side?phone=${encodeURIComponent(ctx.orderData.phone)}`;
-      sendOrderConfirmationSMS(ctx.orderData.phone, ctx.orderData.firstName, `RT-${wooOrderId}`, minSideUrl).catch((err) => {
+      // Task #950 — Render SMS-en med beløpet i den valutaen kunden
+      // valgte i kassen, samme «display (base)»-mønster som e-posten.
+      // Lookup er best-effort — på feil sendes SMS-en uten beløpsfragment.
+      const { loadOrderDisplayContext } = await import("./services/order-currency-format");
+      const smsCcyCtx = await loadOrderDisplayContext(ctx.localOrderId).catch(() => null);
+      sendOrderConfirmationSMS(
+        ctx.orderData.phone,
+        ctx.orderData.firstName,
+        `RT-${wooOrderId}`,
+        minSideUrl,
+        smsCcyCtx
+          ? {
+              totalPrice: ctx.orderValue,
+              displayCurrency: smsCcyCtx.displayCurrency,
+              displayLocale: smsCcyCtx.displayLocale,
+              currencyRates: smsCcyCtx.currencyRates,
+            }
+          : undefined,
+      ).catch((err) => {
         logger.error("BackgroundOrder", `Failed to send confirmation SMS for order ${ctx.localOrderId}`, {
           error: err instanceof Error ? err.message : String(err),
         });
