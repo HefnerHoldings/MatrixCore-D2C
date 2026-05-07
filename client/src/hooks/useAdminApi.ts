@@ -1317,6 +1317,7 @@ export interface CampaignPage {
   viewsBySegment?: { anonymous?: number; returning?: number; subscriber?: number } | null;
   conversionsBySegment?: { anonymous?: number; returning?: number; subscriber?: number } | null;
   sections?: import("@shared/schema").CampaignPageSection[] | null;
+  seoMeta?: import("@shared/schema").CampaignPageSeoMeta | null;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;

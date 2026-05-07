@@ -673,19 +673,44 @@ export function registerCampaignPageRoutes(app: Express) {
   app.put("/api/campaign-pages/:id", requireAdmin, async (req, res) => {
     try {
       const parsed = insertCampaignPageSchema.partial().parse(req.body);
+      // Task #1524 — Pre-sjekk slug-unikhet slik at klienten kan vise
+      // "Slug er allerede i bruk" deterministisk via 409 + code-felt,
+      // i stedet for å gjette på generisk 500-melding ved DB-konflikt.
+      if (typeof parsed.slug === "string" && parsed.slug.length > 0) {
+        const conflict = await db
+          .select({ id: campaignPages.id })
+          .from(campaignPages)
+          .where(and(eq(campaignPages.slug, parsed.slug), sql`${campaignPages.id} <> ${req.params.id}`))
+          .limit(1);
+        if (conflict.length > 0) {
+          return res.status(409).json({ error: "Slug er allerede i bruk", code: "SLUG_TAKEN" });
+        }
+      }
       const updateData: Record<string, unknown> = { ...parsed, updatedAt: new Date() };
       if (parsed.status === "published") {
         updateData.publishedAt = new Date();
       }
-      const [page] = await db.update(campaignPages)
-        .set(updateData as any)
-        .where(eq(campaignPages.id, req.params.id))
-        .returning();
-      if (!page) return res.status(404).json({ error: "Not found" });
-      if (page.status === "published" && page.slug) {
-        await markLandingPagePublished(req, page.slug);
+      try {
+        const [page] = await db.update(campaignPages)
+          .set(updateData as any)
+          .where(eq(campaignPages.id, req.params.id))
+          .returning();
+        if (!page) return res.status(404).json({ error: "Not found" });
+        if (page.status === "published" && page.slug) {
+          await markLandingPagePublished(req, page.slug);
+        }
+        res.json(page);
+      } catch (dbErr) {
+        // Race-condition fallback: en parallell skriving kan rekke å
+        // ta slug-en mellom pre-sjekken og UPDATE-en. Postgres
+        // unique_violation = 23505.
+        const code = (dbErr as { code?: string } | null)?.code;
+        const msg = String((dbErr as Error)?.message ?? "");
+        if (code === "23505" || /campaign_pages_slug|slug.*unique|duplicate key/i.test(msg)) {
+          return res.status(409).json({ error: "Slug er allerede i bruk", code: "SLUG_TAKEN" });
+        }
+        throw dbErr;
       }
-      res.json(page);
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
       res.status(500).json({ error: "Failed to update campaign page" });
