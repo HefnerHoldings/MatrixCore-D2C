@@ -104,6 +104,14 @@ export const SYSTEM_SETTING_KEYS = {
   //   { costPerEmailOre: number, updatedAt?: string, updatedBy?: string }
   // Default = ~Resend Pro-pris ($0.0004 ≈ 0.44 øre pr e-post).
   GIFT_CARD_REMINDER_ECONOMICS: "gift_card_reminder_economics",
+  // Task #1541 — Retention-konfig for `campaign_page_segment_views_daily`.
+  // En lett scheduler-jobb (`processLpDailyPrune` under
+  // `server/scheduler/lp-daily-prune.ts`) sletter dag-rader eldre enn
+  // `retentionDays` (default 365) hver natt. UI-en viser bare 30 dager,
+  // så eldre rader er bare arkiv-data og kan trygt prunes for å hindre
+  // ubegrenset vekst når mange varianter får trafikk fra alle segmenter.
+  // Skjema: lpDailyRetentionSchema (`server/scheduler/lp-daily-prune.ts`).
+  LP_DAILY_RETENTION: "lp_daily_retention",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.

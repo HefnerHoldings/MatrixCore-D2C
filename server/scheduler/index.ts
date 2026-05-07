@@ -452,6 +452,11 @@ async function runDailyTasks(): Promise<void> {
     // jobben dekker tilsvarende drift for Senere-flyten slik at en
     // tapt webhook ikke etterlater raden i `pending` på ubestemt tid.
     const { reconcileVippsSenerePayments } = await import("../services/payments/vipps-senere-reconcile");
+    // Task #1541 — nattlig prune av `campaign_page_segment_views_daily` så
+    // tabellen ikke vokser ubegrenset (UI viser bare 30 dager). Retention
+    // er konfigurerbar via system_settings (`LP_DAILY_RETENTION`,
+    // default 365 dager) og hver kjøring loggføres i `automation_runs`.
+    const { processLpDailyPrune } = await import("./lp-daily-prune");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -490,6 +495,7 @@ async function runDailyTasks(): Promise<void> {
       }),
       processFlushFailureAlerts(),
       reconcileVippsSenerePayments(),
+      processLpDailyPrune(),
     ]);
 
     const tasks = [
@@ -520,6 +526,7 @@ async function runDailyTasks(): Promise<void> {
       "ReplenishmentPredictions",
       "FlushFailureAlerts",
       "VippsSenereReconcile",
+      "LpDailyPrune",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
