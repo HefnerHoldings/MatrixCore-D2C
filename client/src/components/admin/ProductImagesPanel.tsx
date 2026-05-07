@@ -106,6 +106,8 @@ function SortableTile({
   onSaveAlt,
   onSaveFrameCount,
   busy,
+  autoSuggest,
+  onAutoSuggestConsumed,
 }: {
   image: ProductImageRecord;
   disabled: boolean;
@@ -117,6 +119,11 @@ function SortableTile({
   // `null` = "utled fra bildet" (klientens fall-back).
   onSaveFrameCount: (id: string, frameCount: number | null) => Promise<void> | void;
   busy: boolean;
+  // Task #1617 — auto-foreslå alt-tekst rett etter opplasting. Tile-en
+  // viser en spinner mens AI tenker, og åpner alt-editoren med forslaget
+  // ferdig utfylt (uten å lagre) så snart svaret kommer.
+  autoSuggest?: { status: "loading" | "ready"; alt?: string };
+  onAutoSuggestConsumed?: () => void;
 }) {
   const { toast } = useToast();
   // Task #960 — AI-forslag for alt-tekst. Vi bruker en lokal mutation
@@ -146,6 +153,16 @@ function SortableTile({
   useEffect(() => {
     if (!editingAlt) setDraftAlt(image.alt ?? "");
   }, [image.alt, editingAlt]);
+  // Task #1617 — når et auto-forslag er klart åpnes alt-editoren med
+  // forslaget ferdig utfylt (uten å lagre). Vi rapporterer tilbake til
+  // foreldrekomponenten så den kan rydde opp i sin pending-state.
+  useEffect(() => {
+    if (autoSuggest?.status === "ready" && autoSuggest.alt && !editingAlt) {
+      setDraftAlt(autoSuggest.alt);
+      setEditingAlt(true);
+      onAutoSuggestConsumed?.();
+    }
+  }, [autoSuggest, editingAlt, onAutoSuggestConsumed]);
   // Task #1651 — antall frames for spin360 kan overstyres direkte fra
   // tile-en. Tom verdi = "utled fra bildet" (klientens fall-back, der
   // kvadratiske frames antas). Vi bruker streng-state slik at admin kan
@@ -198,6 +215,16 @@ function SortableTile({
           data-testid={`badge-primary-${image.id}`}
         >
           Primær
+        </span>
+      )}
+      {/* Task #1617 — spinner mens AI lager auto-forslag for alt-tekst. */}
+      {autoSuggest?.status === "loading" && (
+        <span
+          className="absolute bottom-1 left-1 text-[9px] uppercase tracking-wider bg-violet-600 text-white rounded px-1.5 py-0.5 font-semibold pointer-events-none flex items-center gap-1"
+          data-testid={`badge-alt-suggesting-${image.id}`}
+        >
+          <span className="inline-block h-2 w-2 rounded-full bg-white/80 animate-pulse" />
+          AI tenker …
         </span>
       )}
       {/* Task #1651 — vis tydelig at dette er en spin360-rigg, og hvor
@@ -425,6 +452,13 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   const queryKey = useMemo(() => [`/api/admin/products/${productId}/images`], [productId]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [usageDialog, setUsageDialog] = useState<UsageDialogState | null>(null);
+  // Task #1617 — auto-foreslå alt-tekst rett etter opplasting. Vi
+  // sporer status pr. bilde-id slik at flere parallelle opplastinger
+  // ikke kolliderer. Status fjernes når tilen har konsumert forslaget
+  // (eller hvis AI feiler, så stopper vi stille).
+  const [altSuggestState, setAltSuggestState] = useState<
+    Record<string, { status: "loading" | "ready"; alt?: string }>
+  >({});
 
   const listQuery = useQuery<ListResponse>({
     queryKey,
@@ -599,6 +633,11 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       setLocalOrder(next);
       toast({ title: "Bilde lastet opp" });
       queryClient.invalidateQueries({ queryKey });
+      // Task #1617 — kjør AI-forslag for alt-tekst i bakgrunnen rett
+      // etter at bildet er registrert. Tilen åpner alt-editoren med
+      // forslaget ferdig utfylt så snart svaret kommer; feil svelges
+      // stille slik at admin uansett kan skrive selv.
+      void runAutoSuggestAlt(created.id);
     },
     onError: (err) => {
       toast({
@@ -608,6 +647,49 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       });
     },
   });
+
+  // Task #1617 — auto-foreslå alt-tekst rett etter opplasting. Vi
+  // markerer status som "loading" først (så tilen kan vise spinner),
+  // og setter "ready" m/forslag når svaret kommer. Feil rydder bare
+  // bort pending-state uten å vise toast.
+  async function runAutoSuggestAlt(imageId: string) {
+    setAltSuggestState((prev) => ({ ...prev, [imageId]: { status: "loading" } }));
+    try {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/suggest-alt`,
+      );
+      const data = (await res.json()) as { alt?: string };
+      const alt = (data?.alt ?? "").trim();
+      if (!alt) {
+        setAltSuggestState((prev) => {
+          const next = { ...prev };
+          delete next[imageId];
+          return next;
+        });
+        return;
+      }
+      setAltSuggestState((prev) => ({
+        ...prev,
+        [imageId]: { status: "ready", alt },
+      }));
+    } catch {
+      setAltSuggestState((prev) => {
+        const next = { ...prev };
+        delete next[imageId];
+        return next;
+      });
+    }
+  }
+
+  function consumeAltSuggestion(imageId: string) {
+    setAltSuggestState((prev) => {
+      if (!prev[imageId]) return prev;
+      const next = { ...prev };
+      delete next[imageId];
+      return next;
+    });
+  }
 
   const { uploadFile, isUploading } = useUpload({
     onError: (err) => {
@@ -633,7 +715,10 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     }
     const uploaded = await uploadFile(file);
     if (!uploaded) return;
-    addImageMutation.mutate({ url: uploaded.objectPath, alt: file.name });
+    // Task #1617 — `alt: null` for å unngå at filnavnet lagres som
+    // fallback. Auto-forslaget pre-utfyller alt-editoren rett etterpå
+    // slik at admin har et ferdig utkast å bekrefte.
+    addImageMutation.mutate({ url: uploaded.objectPath, alt: null });
   }
 
   function handleSetPrimary(imageId: string) {
@@ -821,6 +906,8 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                   onDelete={handleDelete}
                   onSaveAlt={handleSaveAlt}
                   onSaveFrameCount={handleSaveFrameCount}
+                  autoSuggest={altSuggestState[img.id]}
+                  onAutoSuggestConsumed={() => consumeAltSuggestion(img.id)}
                 />
               ))}
             </div>
