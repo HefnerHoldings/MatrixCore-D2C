@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Mail, Save, RotateCcw, Send, Eye, Code, Layout, ChevronRight, Check, AlertCircle, Info, Power, PowerOff } from "lucide-react";
 
@@ -51,6 +52,7 @@ interface EpostMalerTabProps {
 }
 
 export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [selectedType, setSelectedType] = useState<string | null>(initialType);
   const [editSubject, setEditSubject] = useState("");
@@ -306,9 +308,9 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
         <div className="p-3 border-b border-stone-200">
           <h3 className="text-sm font-semibold text-stone-700 flex items-center gap-2">
             <Mail className="w-4 h-4" />
-            E-postmaler
+            {t("emailFlow.title", "E-postmaler")}
           </h3>
-          <p className="text-xs text-stone-500 mt-1">{templates.length} maler</p>
+          <p className="text-xs text-stone-500 mt-1">{t("emailFlow.templatesCount", "{{count}} maler", { count: templates.length })}</p>
         </div>
         <div className="py-1">
           {templates.map((tpl) => (
@@ -335,11 +337,11 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                   <div className="truncate font-medium flex items-center gap-1.5">
                     {tpl.name}
                     {!tpl.isActive && (
-                      <span className="text-[9px] uppercase tracking-wider px-1 py-0.5 bg-stone-200 text-stone-500 font-semibold">Av</span>
+                      <span className="text-[9px] uppercase tracking-wider px-1 py-0.5 bg-stone-200 text-stone-500 font-semibold">{t("emailFlow.badges.off", "Av")}</span>
                     )}
                   </div>
                   {tpl.isCustomized && (
-                    <div className="text-[10px] text-amber-600 mt-0.5">Tilpasset</div>
+                    <div className="text-[10px] text-amber-600 mt-0.5">{t("emailFlow.badges.customized", "Tilpasset")}</div>
                   )}
                 </div>
               </button>
@@ -349,7 +351,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                   e.stopPropagation();
                   toggleActiveMutation.mutate({ type: tpl.type, isActive: !tpl.isActive });
                 }}
-                title={tpl.isActive ? "Deaktiver mal — ingen e-poster vil sendes" : "Aktiver mal"}
+                title={tpl.isActive ? t("emailFlow.tooltips.deactivateTemplate", "Deaktiver mal — ingen e-poster vil sendes") : t("emailFlow.tooltips.activateTemplate", "Aktiver mal")}
                 className={`relative inline-flex h-5 w-9 items-center transition-colors flex-shrink-0 ${
                   tpl.isActive ? "bg-emerald-500" : "bg-stone-300"
                 }`}
@@ -374,10 +376,10 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
             <div className="max-w-[1400px] mx-auto">
               <div className="mb-6">
                 <h2 className="text-xl font-serif text-stone-900 mb-1" style={{ fontFamily: "'Playfair Display', serif" }}>
-                  E-postmaler
+                  {t("emailFlow.title", "E-postmaler")}
                 </h2>
                 <p className="text-sm text-stone-500">
-                  {templates.length} ferdige e-poster i Royal Tan-stil. Klikk for å redigere.
+                  {t("emailFlow.templatesIntro", "{{count}} ferdige e-poster i Royal Tan-stil. Klikk for å redigere.", { count: templates.length })}
                 </p>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -398,7 +400,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
           </div>
         ) : !detail ? (
           <div className="flex-1 flex items-center justify-center text-stone-400">
-            <p className="text-sm">Laster...</p>
+            <p className="text-sm">{t("emailFlow.loading", "Laster...")}</p>
           </div>
         ) : (
           <>
@@ -410,12 +412,12 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                     <span>{TYPE_ICONS[detail.type] || "📧"}</span>
                     {detail.name}
                     {!detail.isActive && (
-                      <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-stone-200 text-stone-500 font-semibold">Deaktivert</span>
+                      <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-stone-200 text-stone-500 font-semibold">{t("emailFlow.badges.deactivated", "Deaktivert")}</span>
                     )}
                   </h2>
                   {detail.isCustomized && detail.updatedAt && (
                     <p className="text-xs text-stone-500 mt-0.5">
-                      Sist endret: {new Date(detail.updatedAt).toLocaleDateString("nb-NO", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      {t("emailFlow.lastModified", "Sist endret: {{date}}", { date: new Date(detail.updatedAt).toLocaleDateString("nb-NO", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) })}
                     </p>
                   )}
                 </div>
@@ -427,10 +429,10 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                       ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                       : "border-stone-300 bg-stone-50 text-stone-500 hover:bg-stone-100"
                   }`}
-                  title={detail.isActive ? "Deaktiver" : "Aktiver"}
+                  title={detail.isActive ? t("emailFlow.tooltips.deactivate", "Deaktiver") : t("emailFlow.tooltips.activate", "Aktiver")}
                 >
                   {detail.isActive ? <Power className="w-3.5 h-3.5" /> : <PowerOff className="w-3.5 h-3.5" />}
-                  {detail.isActive ? "Aktiv" : "Deaktivert"}
+                  {detail.isActive ? t("emailFlow.badges.active", "Aktiv") : t("emailFlow.badges.deactivated", "Deaktivert")}
                 </button>
               </div>
               <div className="flex items-center gap-2">
@@ -444,7 +446,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                     }`}
                   >
                     <Layout className="w-3.5 h-3.5" />
-                    Visuell
+                    {t("emailFlow.viewMode.visual", "Visuell")}
                   </button>
                   <button
                     data-testid="btn-view-code"
@@ -467,7 +469,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                     }`}
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    Forhåndsvis
+                    {t("emailFlow.actions.preview", "Forhåndsvis")}
                   </button>
                 </div>
 
@@ -478,7 +480,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs border border-stone-300 bg-white text-stone-600 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Tilbakestill
+                  {t("emailFlow.actions.reset", "Tilbakestill")}
                 </button>
                 <button
                   data-testid="btn-save-template"
@@ -493,7 +495,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                   ) : (
                     <Save className="w-3.5 h-3.5" />
                   )}
-                  {saveStatus === "saved" ? "Lagret" : "Lagre"}
+                  {saveStatus === "saved" ? t("emailFlow.status.saved", "Lagret") : t("emailFlow.actions.save", "Lagre")}
                 </button>
               </div>
             </div>
@@ -501,7 +503,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
             {/* Subject + variable bar (always visible) */}
             <div className="border-b border-stone-200 bg-white px-4 py-3 flex-shrink-0 space-y-2">
               <div className="flex items-center gap-3">
-                <label className="text-xs font-medium text-stone-600 w-20 flex-shrink-0">Emnelinje</label>
+                <label className="text-xs font-medium text-stone-600 w-20 flex-shrink-0">{t("emailFlow.fields.subjectLine", "Emnelinje")}</label>
                 <input
                   data-testid="input-subject"
                   type="text"
@@ -511,12 +513,12 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                 />
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] text-stone-500 w-20 flex-shrink-0">Variabler:</span>
+                <span className="text-[11px] text-stone-500 w-20 flex-shrink-0">{t("emailFlow.variablesLabel", "Variabler:")}</span>
                 {detail.variables.map((v) => (
                   <button
                     key={v}
                     onClick={() => insertVariable(v)}
-                    title={viewMode === "visual" ? "Klikk for å kopiere — lim inn i tekstblokk" : "Sett inn variabel"}
+                    title={viewMode === "visual" ? t("emailFlow.tooltips.clickToCopy", "Klikk for å kopiere — lim inn i tekstblokk") : t("emailFlow.tooltips.insertVariable", "Sett inn variabel")}
                     className="px-2 py-0.5 text-[11px] bg-stone-100 border border-stone-200 text-stone-600 hover:bg-stone-200 transition-colors font-mono"
                   >
                     {`{{${v}}}`}
@@ -528,20 +530,20 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
             {/* Send test bar */}
             <div className="border-b border-stone-200 bg-stone-50 px-4 py-2 flex items-center gap-2 flex-shrink-0">
               <Send className="w-3.5 h-3.5 text-stone-500" />
-              <span className="text-xs text-stone-600 font-medium">Test-epost:</span>
+              <span className="text-xs text-stone-600 font-medium">{t("emailFlow.testEmailLabel", "Test-epost:")}</span>
               <input
                 data-testid="input-test-email"
                 type="email"
                 value={testEmail}
                 onChange={(e) => setTestEmail(e.target.value)}
-                placeholder="din@epost.no"
+                placeholder={t("emailFlow.testEmailPlaceholder", "din@epost.no")}
                 className="flex-1 max-w-xs px-2.5 py-1 border border-stone-300 bg-white text-stone-800 text-xs focus:outline-none focus:ring-1 focus:ring-stone-400"
               />
               <span
                 className="text-[11px] text-stone-500 ml-2"
-                title="Visnings-valuta og locale brukes til å bygge {{...Formatted}}-vars dynamisk i preview og test-send."
+                title={t("emailFlow.tooltips.currency", "Visnings-valuta og locale brukes til å bygge {{vars}} dynamisk i preview og test-send.", { vars: "{{...Formatted}}-vars" })}
               >
-                Valuta:
+                {t("emailFlow.currencyLabel", "Valuta:")}
               </span>
               <select
                 data-testid="select-preview-currency"
@@ -582,7 +584,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                 ) : (
                   <Send className="w-3 h-3" />
                 )}
-                {testStatus === "sent" ? "Sendt!" : testStatus === "error" ? "Feilet" : "Send"}
+                {testStatus === "sent" ? t("emailFlow.testStatus.sent", "Sendt!") : testStatus === "error" ? t("emailFlow.status.failed", "Feilet") : t("emailFlow.actions.send", "Send")}
               </button>
             </div>
 
@@ -590,7 +592,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
             <div className="flex-1 overflow-hidden bg-stone-100">
               {viewMode === "visual" && (
                 <div className="w-full h-full">
-                  <Suspense fallback={<div className="flex items-center justify-center h-full text-stone-400 text-sm">Laster visuell editor...</div>}>
+                  <Suspense fallback={<div className="flex items-center justify-center h-full text-stone-400 text-sm">{t("emailFlow.loadingVisualEditor", "Laster visuell editor...")}</div>}>
                     <EmailEditor
                       ref={editorRef}
                       onReady={onEditorReady}
@@ -616,7 +618,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
               {viewMode === "code" && (
                 <div className="p-4 h-full overflow-y-auto">
                   <div>
-                    <label className="block text-xs font-medium text-stone-600 mb-1.5">HTML-innhold</label>
+                    <label className="block text-xs font-medium text-stone-600 mb-1.5">{t("emailFlow.fields.htmlContent", "HTML-innhold")}</label>
                     <textarea
                       data-testid="textarea-html"
                       value={editHtml}
@@ -629,12 +631,12 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                     <div className="flex items-start gap-2">
                       <Info className="w-4 h-4 text-stone-400 mt-0.5 flex-shrink-0" />
                       <div className="text-xs text-stone-500 leading-relaxed">
-                        <p className="font-medium text-stone-600 mb-1">Tips for HTML-redigering</p>
+                        <p className="font-medium text-stone-600 mb-1">{t("emailFlow.htmlTips.title", "Tips for HTML-redigering")}</p>
                         <ul className="space-y-0.5">
-                          <li>Bruk inline CSS — eksterne stilark fungerer ikke i e-postklienter</li>
-                          <li>Test alltid før du lagrer — bruk "Send" øverst</li>
-                          <li>Variabler som {"{{firstName}}"} fylles inn automatisk ved sending</li>
-                          <li>Bytt til "Visuell" for drag-and-drop redigering</li>
+                          <li>{t("emailFlow.htmlTips.inlineCss", "Bruk inline CSS — eksterne stilark fungerer ikke i e-postklienter")}</li>
+                          <li>{t("emailFlow.htmlTips.testBeforeSave", "Test alltid før du lagrer — bruk \"Send\" øverst")}</li>
+                          <li>{t("emailFlow.htmlTips.variables", "Variabler som {{example}} fylles inn automatisk ved sending", { example: "{{firstName}}" })}</li>
+                          <li>{t("emailFlow.htmlTips.switchToVisual", "Bytt til \"Visuell\" for drag-and-drop redigering")}</li>
                         </ul>
                       </div>
                     </div>
@@ -645,14 +647,14 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
               {viewMode === "preview" && (
                 <div className="p-4 h-full overflow-y-auto">
                   <div className="mb-3 bg-white border border-stone-200 px-3 py-2">
-                    <span className="text-xs text-stone-500">Emnelinje: </span>
+                    <span className="text-xs text-stone-500">{t("emailFlow.previewSubjectLabel", "Emnelinje: ")}</span>
                     <span className="text-sm text-stone-800 font-medium">{previewQuery.data?.subject || editSubject}</span>
                   </div>
                   <div className="border border-stone-200 bg-white" style={{ minHeight: 500 }}>
                     <iframe
                       ref={iframeRef}
                       data-testid="preview-iframe"
-                      title="E-postforhåndsvisning"
+                      title={t("emailFlow.previewIframeTitle", "E-postforhåndsvisning")}
                       className="w-full border-0"
                       style={{ minHeight: 600 }}
                       sandbox="allow-same-origin"

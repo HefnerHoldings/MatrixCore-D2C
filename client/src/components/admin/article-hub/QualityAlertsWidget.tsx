@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BellOff, CheckCircle2, Clock, Loader2, Settings2 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
@@ -44,16 +45,6 @@ interface QualityAlertsResponse {
   };
 }
 
-const KIND_LABEL: Record<AlertKind, string> = {
-  novelty_red_high: "For mange røde novelty-rapporter",
-  auto_regen_low: "Auto-omskriving lykkes sjelden",
-};
-
-const KIND_SHORT: Record<AlertKind, string> = {
-  novelty_red_high: "Røde novelty",
-  auto_regen_low: "Auto-omskriving",
-};
-
 function fmtDateTime(iso: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -71,26 +62,51 @@ function fmtPct(value: number | null | undefined, fractionDigits = 1): string {
   return `${(value * 100).toFixed(fractionDigits)} %`;
 }
 
-function fmtRelative(target: string | null, now: number): string {
-  if (!target) return "—";
-  const t = new Date(target).getTime();
-  if (Number.isNaN(t)) return "—";
-  const diffMs = t - now;
-  const future = diffMs > 0;
-  const abs = Math.abs(diffMs);
-  const minutes = Math.round(abs / 60000);
-  if (minutes < 60) {
-    return future ? `om ${minutes} min` : `for ${minutes} min siden`;
-  }
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) {
-    return future ? `om ${hours} t` : `for ${hours} t siden`;
-  }
-  const days = Math.round(hours / 24);
-  return future ? `om ${days} dager` : `for ${days} dager siden`;
+function useFmtRelative() {
+  const { t } = useTranslation();
+  return (target: string | null, now: number): string => {
+    if (!target) return "—";
+    const ts = new Date(target).getTime();
+    if (Number.isNaN(ts)) return "—";
+    const diffMs = ts - now;
+    const future = diffMs > 0;
+    const abs = Math.abs(diffMs);
+    const minutes = Math.round(abs / 60000);
+    if (minutes < 60) {
+      return future
+        ? t("articleHub.alerts.relative.inMinutes", "om {{count}} min", { count: minutes })
+        : t("articleHub.alerts.relative.minutesAgo", "for {{count}} min siden", { count: minutes });
+    }
+    const hours = Math.round(minutes / 60);
+    if (hours < 48) {
+      return future
+        ? t("articleHub.alerts.relative.inHours", "om {{count}} t", { count: hours })
+        : t("articleHub.alerts.relative.hoursAgo", "for {{count}} t siden", { count: hours });
+    }
+    const days = Math.round(hours / 24);
+    return future
+      ? t("articleHub.alerts.relative.inDays", "om {{count}} dager", { count: days })
+      : t("articleHub.alerts.relative.daysAgo", "for {{count}} dager siden", { count: days });
+  };
+}
+
+function useKindLabels() {
+  const { t } = useTranslation();
+  const kindLabel: Record<AlertKind, string> = {
+    novelty_red_high: t("articleHub.alerts.kindLabel.novelty_red_high", "For mange røde novelty-rapporter"),
+    auto_regen_low: t("articleHub.alerts.kindLabel.auto_regen_low", "Auto-omskriving lykkes sjelden"),
+  };
+  const kindShort: Record<AlertKind, string> = {
+    novelty_red_high: t("articleHub.alerts.kindShort.novelty_red_high", "Røde novelty"),
+    auto_regen_low: t("articleHub.alerts.kindShort.auto_regen_low", "Auto-omskriving"),
+  };
+  return { kindLabel, kindShort };
 }
 
 function CooldownBadge({ kind, info, now }: { kind: AlertKind; info: CooldownInfo; now: number }) {
+  const { t } = useTranslation();
+  const fmtRelative = useFmtRelative();
+  const { kindShort } = useKindLabels();
   if (!info.active) {
     return (
       <div
@@ -100,13 +116,13 @@ function CooldownBadge({ kind, info, now }: { kind: AlertKind; info: CooldownInf
         <CheckCircle2 size={14} className="mt-0.5 text-emerald-600 shrink-0" />
         <div className="min-w-0">
           <div className="text-[11px] tracking-[0.12em] uppercase text-emerald-700 font-semibold">
-            {KIND_SHORT[kind]}
+            {kindShort[kind]}
           </div>
           <div className="text-[12px] text-emerald-800 mt-0.5">
-            Klar — nytt varsel kan fyre umiddelbart hvis terskel passeres.
+            {t("articleHub.alerts.cooldownReady", "Klar — nytt varsel kan fyre umiddelbart hvis terskel passeres.")}
           </div>
           <div className="text-[11px] text-emerald-700/70 mt-0.5">
-            Cooldown: {info.cooldownHours} t
+            {t("articleHub.alerts.cooldownHours", "Cooldown: {{hours}} t", { hours: info.cooldownHours })}
           </div>
         </div>
       </div>
@@ -120,13 +136,13 @@ function CooldownBadge({ kind, info, now }: { kind: AlertKind; info: CooldownInf
       <Clock size={14} className="mt-0.5 text-amber-600 shrink-0" />
       <div className="min-w-0">
         <div className="text-[11px] tracking-[0.12em] uppercase text-amber-700 font-semibold">
-          {KIND_SHORT[kind]}
+          {kindShort[kind]}
         </div>
         <div className="text-[12px] text-amber-800 mt-0.5" data-testid={`hub-cooldown-${kind}-next`}>
-          Neste varsel mulig {fmtRelative(info.nextEligibleAt, now)} ({fmtDateTime(info.nextEligibleAt)})
+          {t("articleHub.alerts.nextPossible", "Neste varsel mulig {{relative}} ({{when}})", { relative: fmtRelative(info.nextEligibleAt, now), when: fmtDateTime(info.nextEligibleAt) })}
         </div>
         <div className="text-[11px] text-amber-700/70 mt-0.5">
-          Sist utløst {fmtRelative(info.lastTriggeredAt, now)} · cooldown {info.cooldownHours} t
+          {t("articleHub.alerts.lastTriggered", "Sist utløst {{relative}} · cooldown {{hours}} t", { relative: fmtRelative(info.lastTriggeredAt, now), hours: info.cooldownHours })}
         </div>
       </div>
     </div>
@@ -145,24 +161,27 @@ interface ThresholdFormErrors {
   cooldownHours?: string;
 }
 
-function validateThresholdForm(form: ThresholdFormState): ThresholdFormErrors {
+function validateThresholdForm(form: ThresholdFormState, t: (k: string, d: string) => string): ThresholdFormErrors {
   const errors: ThresholdFormErrors = {};
   const red = Number(form.redAlertPctPct);
   if (!Number.isFinite(red) || red < 0 || red > 100) {
-    errors.redAlertPctPct = "Må være 0–100 %";
+    errors.redAlertPctPct = t("articleHub.alerts.errors.pctRange", "Må være 0–100 %");
   }
   const floor = Number(form.autoRegenFloorPct);
   if (!Number.isFinite(floor) || floor < 0 || floor > 100) {
-    errors.autoRegenFloorPct = "Må være 0–100 %";
+    errors.autoRegenFloorPct = t("articleHub.alerts.errors.pctRange", "Må være 0–100 %");
   }
   const hours = Number(form.cooldownHours);
   if (!Number.isFinite(hours) || !Number.isInteger(hours) || hours < 1 || hours > 720) {
-    errors.cooldownHours = "Må være heltall 1–720";
+    errors.cooldownHours = t("articleHub.alerts.errors.hoursRange", "Må være heltall 1–720");
   }
   return errors;
 }
 
 export function QualityAlertsWidget() {
+  const { t } = useTranslation();
+  const fmtRelative = useFmtRelative();
+  const { kindLabel, kindShort } = useKindLabels();
   const queryClient = useQueryClient();
   const now = Date.now();
   const [editing, setEditing] = useState(false);
@@ -214,10 +233,10 @@ export function QualityAlertsWidget() {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-stone-900" data-testid="hub-quality-alerts-heading">
-            Kvalitets-varsler
+            {t("articleHub.alerts.heading", "Kvalitets-varsler")}
           </h3>
           <p className="text-[12px] text-stone-500 mt-0.5">
-            Fra den daglige kvalitets-overvåkeren. Tersklene under settes i pipeline-innstillingene.
+            {t("articleHub.alerts.subheading", "Fra den daglige kvalitets-overvåkeren. Tersklene under settes i pipeline-innstillingene.")}
           </p>
         </div>
         {alertsQ.isFetching && (
@@ -231,7 +250,7 @@ export function QualityAlertsWidget() {
           data-testid="hub-quality-alerts-error"
         >
           <AlertTriangle size={14} />
-          Kunne ikke hente kvalitets-varsler: {(alertsQ.error as Error).message}
+          {t("articleHub.alerts.fetchError", "Kunne ikke hente kvalitets-varsler:")} {(alertsQ.error as Error).message}
         </div>
       )}
 
@@ -249,15 +268,15 @@ export function QualityAlertsWidget() {
                 data-testid="hub-quality-alerts-thresholds"
               >
                 <span>
-                  Terskel røde: <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.redAlertPct)}</span>
+                  {t("articleHub.alerts.thresholds.red", "Terskel røde:")} <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.redAlertPct)}</span>
                 </span>
                 <span>
-                  Min auto-omskriving:{" "}
+                  {t("articleHub.alerts.thresholds.minAutoRegen", "Min auto-omskriving:")}{" "}
                   <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.autoRegenFloor)}</span>
                 </span>
                 <span>
-                  Cooldown:{" "}
-                  <span className="text-stone-700 font-medium">{data.thresholds.cooldownHours} t</span>
+                  {t("articleHub.alerts.thresholds.cooldown", "Cooldown:")}{" "}
+                  <span className="text-stone-700 font-medium">{t("articleHub.alerts.thresholds.hoursValue", "{{hours}} t", { hours: data.thresholds.cooldownHours })}</span>
                 </span>
               </div>
               {!editing && (
@@ -277,7 +296,7 @@ export function QualityAlertsWidget() {
                   data-testid="button-edit-thresholds"
                 >
                   <Settings2 size={12} />
-                  Juster terskler
+                  {t("articleHub.alerts.adjustThresholds", "Juster terskler")}
                 </button>
               )}
             </div>
@@ -286,7 +305,7 @@ export function QualityAlertsWidget() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const errors = validateThresholdForm(form);
+                  const errors = validateThresholdForm(form, t);
                   setFormErrors(errors);
                   if (Object.keys(errors).length > 0) return;
                   thresholdsMutation.mutate({
@@ -300,7 +319,7 @@ export function QualityAlertsWidget() {
               >
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <label className="block text-[11px] text-stone-700">
-                    <span className="block mb-1 font-medium">Terskel røde (%)</span>
+                    <span className="block mb-1 font-medium">{t("articleHub.alerts.form.redLabel", "Terskel røde (%)")}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -318,7 +337,7 @@ export function QualityAlertsWidget() {
                     )}
                   </label>
                   <label className="block text-[11px] text-stone-700">
-                    <span className="block mb-1 font-medium">Min auto-omskriving (%)</span>
+                    <span className="block mb-1 font-medium">{t("articleHub.alerts.form.autoRegenLabel", "Min auto-omskriving (%)")}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -336,7 +355,7 @@ export function QualityAlertsWidget() {
                     )}
                   </label>
                   <label className="block text-[11px] text-stone-700">
-                    <span className="block mb-1 font-medium">Cooldown (timer)</span>
+                    <span className="block mb-1 font-medium">{t("articleHub.alerts.form.cooldownLabel", "Cooldown (timer)")}</span>
                     <input
                       type="number"
                       step="1"
@@ -356,7 +375,7 @@ export function QualityAlertsWidget() {
                 </div>
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <p className="text-[11px] text-stone-500">
-                    Lagres til pipeline-innstillingene og påvirker scheduleren umiddelbart.
+                    {t("articleHub.alerts.form.savesHint", "Lagres til pipeline-innstillingene og påvirker scheduleren umiddelbart.")}
                   </p>
                   <div className="flex items-center gap-2">
                     <button
@@ -370,7 +389,7 @@ export function QualityAlertsWidget() {
                       className="text-[11px] px-3 py-1.5 border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50"
                       data-testid="button-cancel-thresholds"
                     >
-                      Avbryt
+                      {t("articleHub.alerts.cancel", "Avbryt")}
                     </button>
                     <button
                       type="submit"
@@ -379,7 +398,7 @@ export function QualityAlertsWidget() {
                       data-testid="button-save-thresholds"
                     >
                       {thresholdsMutation.isPending && <Loader2 size={11} className="animate-spin" />}
-                      Lagre
+                      {t("articleHub.alerts.save", "Lagre")}
                     </button>
                   </div>
                 </div>
@@ -402,15 +421,15 @@ export function QualityAlertsWidget() {
               data-testid="hub-quality-alerts-empty"
             >
               <BellOff size={20} className="mx-auto text-stone-400" />
-              <div className="text-sm text-stone-700 font-medium mt-2">Ingen varsler enda.</div>
+              <div className="text-sm text-stone-700 font-medium mt-2">{t("articleHub.alerts.empty.title", "Ingen varsler enda.")}</div>
               <div className="text-[12px] text-stone-500 mt-1">
-                Overvåkeren kjører daglig og varsler bare når en terskel passeres i siste 7 dager.
+                {t("articleHub.alerts.empty.body", "Overvåkeren kjører daglig og varsler bare når en terskel passeres i siste 7 dager.")}
               </div>
             </div>
           ) : (
             <ul className="divide-y divide-stone-100 border border-stone-200" data-testid="hub-quality-alerts-list">
               {sortedAlerts.map((alert) => {
-                const kindLabel = KIND_LABEL[alert.type] ?? alert.type;
+                const kindLabelText = kindLabel[alert.type] ?? alert.type;
                 const acknowledged = !!alert.acknowledgedAt;
                 const tone = acknowledged
                   ? "bg-stone-50/60"
@@ -434,7 +453,7 @@ export function QualityAlertsWidget() {
                             }`}
                             data-testid={`hub-alert-kind-${alert.id}`}
                           >
-                            {KIND_SHORT[alert.type] ?? alert.type}
+                            {kindShort[alert.type] ?? alert.type}
                           </span>
                           <span
                             className="text-[11px] text-stone-500 tabular-nums"
@@ -448,8 +467,8 @@ export function QualityAlertsWidget() {
                               data-testid={`hub-alert-ack-badge-${alert.id}`}
                             >
                               {alert.acknowledgedBy
-                                ? `Kvittert ut av ${alert.acknowledgedBy}`
-                                : "Kvittert ut"}
+                                ? t("articleHub.alerts.ackedBy", "Kvittert ut av {{name}}", { name: alert.acknowledgedBy })
+                                : t("articleHub.alerts.acked", "Kvittert ut")}
                             </span>
                           )}
                         </div>
@@ -457,7 +476,7 @@ export function QualityAlertsWidget() {
                           className="text-sm text-stone-900 font-medium mt-1"
                           data-testid={`hub-alert-title-${alert.id}`}
                         >
-                          {kindLabel}
+                          {kindLabelText}
                         </div>
                         <div
                           className="text-[12px] text-stone-600 mt-1 leading-relaxed"
@@ -470,11 +489,11 @@ export function QualityAlertsWidget() {
                           data-testid={`hub-alert-meta-${alert.id}`}
                         >
                           <span>
-                            Observert:{" "}
+                            {t("articleHub.alerts.meta.observed", "Observert:")}{" "}
                             <span className="text-stone-800 font-medium">{fmtPct(alert.observed)}</span>
                           </span>
                           <span>
-                            Terskel:{" "}
+                            {t("articleHub.alerts.meta.threshold", "Terskel:")}{" "}
                             <span className="text-stone-800 font-medium">{fmtPct(alert.threshold)}</span>
                           </span>
                           <a
@@ -482,7 +501,7 @@ export function QualityAlertsWidget() {
                             className="text-stone-700 underline underline-offset-2 hover:text-stone-900"
                             data-testid={`hub-alert-link-stats-${alert.id}`}
                           >
-                            Se kvalitets-statistikk →
+                            {t("articleHub.alerts.meta.seeStats", "Se kvalitets-statistikk →")}
                           </a>
                         </div>
                       </div>
@@ -494,15 +513,15 @@ export function QualityAlertsWidget() {
                             disabled={ackMutation.isPending}
                             className="text-[11px] px-3 py-1.5 border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50"
                             data-testid={`button-ack-alert-${alert.id}`}
-                            title="Marker som håndtert og nullstill cooldown for denne varsel-typen"
+                            title={t("articleHub.alerts.ackTitle", "Marker som håndtert og nullstill cooldown for denne varsel-typen")}
                           >
                             {ackMutation.isPending && ackMutation.variables === alert.id ? (
                               <span className="flex items-center gap-1">
                                 <Loader2 size={11} className="animate-spin" />
-                                Kvitterer…
+                                {t("articleHub.alerts.acking", "Kvitterer…")}
                               </span>
                             ) : (
-                              "Kvitter ut"
+                              t("articleHub.alerts.ack", "Kvitter ut")
                             )}
                           </button>
                         ) : (
@@ -527,7 +546,7 @@ export function QualityAlertsWidget() {
               data-testid="hub-ack-error"
             >
               <AlertTriangle size={14} />
-              Kunne ikke kvittere ut varselet: {(ackMutation.error as Error).message}
+              {t("articleHub.alerts.ackError", "Kunne ikke kvittere ut varselet:")} {(ackMutation.error as Error).message}
             </div>
           )}
         </>

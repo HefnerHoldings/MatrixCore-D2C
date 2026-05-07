@@ -1,4 +1,5 @@
 import { useState, useMemo, Fragment } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
@@ -37,6 +38,7 @@ import {
 } from "./ContentAnalyticsTab-sections";
 
 export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps = {}) {
+  const { t } = useTranslation();
   const [days, setDays] = useState(30);
   const [sortKey, setSortKey] = useState<SortKey>("views");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -131,22 +133,22 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
     <div className="space-y-6" data-testid="content-analytics-tab">
       {onBack && (
         <FullScreenHeader
-          title="Innholdsanalyse"
+          title={t("content.analytics.headerTitle", "Innholdsanalyse")}
           icon={<BarChart3 size={16} />}
           onBack={onBack}
         />
       )}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-serif text-[#1C1C1C]">Innholdsanalyse</h2>
-          <p className="text-sm text-stone-500 mt-1">Siste {days} dager</p>
+          <h2 className="text-2xl font-serif text-[#1C1C1C]">{t("content.analytics.headerTitle", "Innholdsanalyse")}</h2>
+          <p className="text-sm text-stone-500 mt-1">{t("content.analytics.lastDays", "Siste {{days}} dager", { days })}</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60">
             {[
-              { value: 7, label: "7 dager" },
-              { value: 30, label: "30 dager" },
-              { value: 90, label: "90 dager" },
+              { value: 7, label: t("content.analytics.periods.d7", "7 dager") },
+              { value: 30, label: t("content.analytics.periods.d30", "30 dager") },
+              { value: 90, label: t("content.analytics.periods.d90", "90 dager") },
             ].map(opt => (
               <button
                 key={opt.value}
@@ -176,8 +178,8 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
             <p className="text-2xl font-bold text-[#1C1C1C] tabular-nums" data-testid="text-published-count">
               {overview?.published || 0}
             </p>
-            <p className="text-[11px] text-stone-500 mt-1">Publiserte artikler</p>
-            <p className="text-[10px] text-stone-500 mt-0.5">{overview?.drafts || 0} utkast</p>
+            <p className="text-[11px] text-stone-500 mt-1">{t("content.analytics.cards.published", "Publiserte artikler")}</p>
+            <p className="text-[10px] text-stone-500 mt-0.5">{t("content.analytics.cards.draftsCount", "{{count}} utkast", { count: overview?.drafts || 0 })}</p>
           </div>
         </div>
 
@@ -194,7 +196,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
             <p className="text-2xl font-bold text-[#1C1C1C] tabular-nums" data-testid="text-blog-views">
               {(overview?.totalBlogViews || 0).toLocaleString("nb-NO")}
             </p>
-            <p className="text-[11px] text-stone-500 mt-1">Bloggvisninger</p>
+            <p className="text-[11px] text-stone-500 mt-1">{t("content.analytics.cards.blogViews", "Bloggvisninger")}</p>
           </div>
         </div>
 
@@ -209,7 +211,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
               {overview?.avgSeoScore || 0}
               <span className="text-sm font-medium text-stone-500">/100</span>
             </p>
-            <p className="text-[11px] text-stone-500 mt-1">Gjennomsnittlig SEO-score</p>
+            <p className="text-[11px] text-stone-500 mt-1">{t("content.analytics.cards.avgSeo", "Gjennomsnittlig SEO-score")}</p>
           </div>
         </div>
 
@@ -224,9 +226,9 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
               {aiSharePercent.toFixed(1)}
               <span className="text-sm font-medium text-stone-500">%</span>
             </p>
-            <p className="text-[11px] text-stone-500 mt-1">AI-trafikkandel</p>
+            <p className="text-[11px] text-stone-500 mt-1">{t("content.analytics.cards.aiShare", "AI-trafikkandel")}</p>
             <p className="text-[10px] text-stone-500 mt-0.5">
-              {(aiTraffic?.totalAiViews || 0).toLocaleString("nb-NO")} av {(aiTraffic?.totalViews || 0).toLocaleString("nb-NO")}
+              {t("content.analytics.cards.aiOf", "{{ai}} av {{total}}", { ai: (aiTraffic?.totalAiViews || 0).toLocaleString("nb-NO"), total: (aiTraffic?.totalViews || 0).toLocaleString("nb-NO") })}
             </p>
           </div>
         </div>
@@ -237,7 +239,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
               <BarChart3 size={16} className="text-[#D4AF37]" />
-              Bloggtrafikk over tid
+              {t("content.analytics.charts.trafficOverTime", "Bloggtrafikk over tid")}
             </h3>
             <div className="flex items-center gap-3 text-[11px] text-stone-500">
               {Object.entries(TRAFFIC_COLORS).map(([type, color]) => (
@@ -258,13 +260,13 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
         <div className="px-6 py-4 border-b border-stone-100">
           <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
             <Bot size={16} className="text-[#D4AF37]" />
-            AI-trafikk
+            {t("content.analytics.aiTraffic.title", "AI-trafikk")}
           </h3>
         </div>
         <div className="px-6 py-5">
           <div className="grid lg:grid-cols-3 gap-6">
             <div>
-              <p className="text-xs font-medium text-stone-500 mb-2">Daglig AI-trafikk</p>
+              <p className="text-xs font-medium text-stone-500 mb-2">{t("content.analytics.aiTraffic.daily", "Daglig AI-trafikk")}</p>
               <MiniBarChart
                 data={(aiTraffic?.dailyAiTraffic || []).map(d => d.views)}
                 color="#78716c"
@@ -273,7 +275,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
             </div>
 
             <div>
-              <p className="text-xs font-medium text-stone-500 mb-3">Plattformfordeling</p>
+              <p className="text-xs font-medium text-stone-500 mb-3">{t("content.analytics.aiTraffic.platformDist", "Plattformfordeling")}</p>
               <div className="space-y-2">
                 {(aiTraffic?.byPlatform || []).map(p => {
                   const totalP = (aiTraffic?.byPlatform || []).reduce((s, x) => s + x.count, 0) || 1;
@@ -296,21 +298,21 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
                   );
                 })}
                 {(!aiTraffic?.byPlatform || aiTraffic.byPlatform.length === 0) && (
-                  <p className="text-xs text-stone-500">Ingen AI-plattformdata</p>
+                  <p className="text-xs text-stone-500">{t("content.analytics.aiTraffic.noPlatform", "Ingen AI-plattformdata")}</p>
                 )}
               </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <p className="text-xs font-medium text-stone-500 mb-2">Konverteringsrate</p>
+                <p className="text-xs font-medium text-stone-500 mb-2">{t("content.analytics.aiTraffic.conversionRate", "Konverteringsrate")}</p>
                 <div className="space-y-2">
                   <div className="flex justify-between items-center" data-testid="text-ai-conversion">
-                    <span className="text-xs text-stone-600">AI-trafikk</span>
+                    <span className="text-xs text-stone-600">{t("content.analytics.aiTraffic.aiTrafficLabel", "AI-trafikk")}</span>
                     <span className="text-sm font-semibold text-stone-700">{aiTraffic?.aiConversionRate || "0"}%</span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-xs text-stone-600">Total trafikk</span>
+                    <span className="text-xs text-stone-600">{t("content.analytics.aiTraffic.totalTraffic", "Total trafikk")}</span>
                     <span className="text-sm font-semibold text-stone-700">
                       {aiTraffic?.totalViews ? ((aiTraffic.totalConversions / aiTraffic.totalViews) * 100).toFixed(2) : "0"}%
                     </span>
@@ -319,7 +321,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
               </div>
 
               <div>
-                <p className="text-xs font-medium text-stone-500 mb-2">Topp AI-artikler</p>
+                <p className="text-xs font-medium text-stone-500 mb-2">{t("content.analytics.aiTraffic.topArticles", "Topp AI-artikler")}</p>
                 <div className="space-y-1">
                   {(aiTraffic?.topArticles || []).slice(0, 5).map((a, i) => (
                     <div key={a.url} className="flex justify-between text-xs" data-testid={`ai-article-${i}`}>
@@ -328,7 +330,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
                     </div>
                   ))}
                   {(!aiTraffic?.topArticles || aiTraffic.topArticles.length === 0) && (
-                    <p className="text-xs text-stone-500">Ingen data</p>
+                    <p className="text-xs text-stone-500">{t("content.analytics.aiTraffic.noData", "Ingen data")}</p>
                   )}
                 </div>
               </div>
@@ -342,11 +344,11 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
               <TrendingUp size={16} className="text-[#D4AF37]" />
-              Artikkeloversikt
+              {t("content.analytics.articles.title", "Artikkeloversikt")}
             </h3>
             {scores?.needsScoring && scores.needsScoring.length > 0 && (
               <span className="text-[10px] text-stone-500 bg-stone-50 px-2 py-0.5 rounded">
-                {scores.needsScoring.length} ikke scoret
+                {t("content.analytics.articles.notScored", "{{count}} ikke scoret", { count: scores.needsScoring.length })}
               </span>
             )}
           </div>
@@ -356,11 +358,11 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
             <table className="w-full text-sm" data-testid="table-articles" data-orb-id="orb-table-articles">
               <thead>
                 <tr className="border-b border-stone-100">
-                  <th className="text-left px-4 py-3"><SortHeader label="Tittel" field="title" /></th>
-                  <th className="text-right px-3 py-3"><SortHeader label="Visninger" field="views" /></th>
-                  <th className="text-right px-3 py-3"><SortHeader label="SEO" field="seoScore" /></th>
-                  <th className="text-right px-3 py-3"><SortHeader label="LIX" field="readabilityScore" /></th>
-                  <th className="text-right px-3 py-3"><SortHeader label="LLM" field="llmScore" /></th>
+                  <th className="text-left px-4 py-3"><SortHeader label={t("content.analytics.articles.cols.title", "Tittel")} field="title" /></th>
+                  <th className="text-right px-3 py-3"><SortHeader label={t("content.analytics.articles.cols.views", "Visninger")} field="views" /></th>
+                  <th className="text-right px-3 py-3"><SortHeader label={t("content.analytics.articles.cols.seo", "SEO")} field="seoScore" /></th>
+                  <th className="text-right px-3 py-3"><SortHeader label={t("content.analytics.articles.cols.lix", "LIX")} field="readabilityScore" /></th>
+                  <th className="text-right px-3 py-3"><SortHeader label={t("content.analytics.articles.cols.llm", "LLM")} field="llmScore" /></th>
                   <th className="text-right px-3 py-3 w-10"></th>
                 </tr>
               </thead>
@@ -421,7 +423,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
                 {sortedArticles.length === 0 && (
                   <tr>
                     <td colSpan={6} className="text-center py-8 text-stone-500 text-xs">
-                      Ingen scorede artikler funnet
+                      {t("content.analytics.articles.empty", "Ingen scorede artikler funnet")}
                     </td>
                   </tr>
                 )}
@@ -435,7 +437,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
         <div className="px-6 py-4 border-b border-stone-100">
           <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
             <BarChart3 size={16} className="text-[#D4AF37]" />
-            Kategoriytelse
+            {t("content.analytics.categoryPerf.title", "Kategoriytelse")}
           </h3>
         </div>
         <div className="px-6 py-5">
@@ -447,9 +449,9 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-stone-700 font-medium">{cat.name}</span>
                     <div className="flex items-center gap-3">
-                      <span className="text-stone-500">{cat.articleCount} artikler</span>
-                      <span className={`font-semibold ${scoreColor(cat.avgSeoScore)}`}>SEO: {cat.avgSeoScore}</span>
-                      <span className={`font-semibold ${scoreColor(cat.avgLlmScore)}`}>LLM: {cat.avgLlmScore}</span>
+                      <span className="text-stone-500">{t("content.analytics.categoryPerf.articlesCount", "{{count}} artikler", { count: cat.articleCount })}</span>
+                      <span className={`font-semibold ${scoreColor(cat.avgSeoScore)}`}>{t("content.analytics.categoryPerf.seo", "SEO:")} {cat.avgSeoScore}</span>
+                      <span className={`font-semibold ${scoreColor(cat.avgLlmScore)}`}>{t("content.analytics.categoryPerf.llm", "LLM:")} {cat.avgLlmScore}</span>
                     </div>
                   </div>
                   <div className="bg-stone-100 rounded-full h-2.5">
@@ -462,7 +464,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
               );
             })}
             {(!catPerf?.categories || catPerf.categories.filter(c => c.articleCount > 0).length === 0) && (
-              <p className="text-xs text-stone-500 text-center py-4">Ingen kategorier med publiserte artikler</p>
+              <p className="text-xs text-stone-500 text-center py-4">{t("content.analytics.categoryPerf.empty", "Ingen kategorier med publiserte artikler")}</p>
             )}
           </div>
         </div>
@@ -472,9 +474,9 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
         <div className="py-5 px-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-semibold text-[#1C1C1C]">Scor alle artikler</p>
+              <p className="text-sm font-semibold text-[#1C1C1C]">{t("content.analytics.scoreAll.title", "Scor alle artikler")}</p>
               <p className="text-xs text-stone-500 mt-0.5">
-                Oppdater SEO, LIX og LLM-score for alle publiserte artikler
+                {t("content.analytics.scoreAll.subtitle", "Oppdater SEO, LIX og LLM-score for alle publiserte artikler")}
               </p>
             </div>
             <button
@@ -486,17 +488,17 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
               {scoreAllMutation.isPending ? (
                 <>
                   <Loader2 size={14} className="animate-spin mr-1.5" />
-                  Scorer...
+                  {t("content.analytics.scoreAll.scoring", "Scorer...")}
                 </>
               ) : scoreAllMutation.isSuccess ? (
                 <>
                   <CheckCircle2 size={14} className="mr-1.5 text-[#D4AF37]" />
-                  {scoreAllMutation.data?.scored}/{scoreAllMutation.data?.total} scoret
+                  {t("content.analytics.scoreAll.done", "{{scored}}/{{total}} scoret", { scored: scoreAllMutation.data?.scored, total: scoreAllMutation.data?.total })}
                 </>
               ) : (
                 <>
                   <RefreshCw size={14} className="mr-1.5" />
-                  Scor alle artikler
+                  {t("content.analytics.scoreAll.cta", "Scor alle artikler")}
                 </>
               )}
             </button>

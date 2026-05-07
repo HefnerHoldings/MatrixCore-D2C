@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest, formatDateShort, getStatusBadgeClass } from "@/lib/admin-utils";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { processWidgets } from "@/lib/article-widgets";
@@ -179,6 +180,7 @@ function ScoreCircleSmall({ score, label, color }: { score: number; label: strin
 }
 
 export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -236,12 +238,12 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
     mutationFn: (variantId: string) =>
       apiRequest(`/api/articles/${articleId}/image-variants/${variantId}/select`, { method: "POST" }),
     onSuccess: () => {
-      toast({ title: "Bilde byttet", description: "Valgt variant er aktiv i artikkelen." });
+      toast({ title: t("pages.review.toast.imageSwapped", "Bilde byttet"), description: t("pages.review.toast.imageSwappedDesc", "Valgt variant er aktiv i artikkelen.") });
       queryClient.invalidateQueries({ queryKey: ["review", articleId] });
       refetchVariants();
     },
     onError: () => {
-      toast({ title: "Kunne ikke bytte bilde", variant: "destructive" });
+      toast({ title: t("pages.review.toast.imageSwapError", "Kunne ikke bytte bilde"), variant: "destructive" });
     },
   });
 
@@ -249,7 +251,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
     mutationFn: () =>
       apiRequest(`/api/articles/${articleId}/regenerate-images-v2`, { method: "POST" }),
     onSuccess: () => {
-      toast({ title: "Bilder regenerert", description: "Nye varianter er klare." });
+      toast({ title: t("pages.review.toast.imagesRegenerated", "Bilder regenerert"), description: t("pages.review.toast.imagesRegeneratedDesc", "Nye varianter er klare.") });
       queryClient.invalidateQueries({ queryKey: ["review", articleId] });
       refetchVariants();
     },

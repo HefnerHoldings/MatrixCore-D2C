@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -89,15 +90,16 @@ export function validateImageDimensions(
 }
 
 export function VGNativePreview({ imageUrl, headline }: { imageUrl?: string | null; headline?: string | null }) {
+  const { t } = useTranslation();
   return (
     <div style={{ width: 280, background: "#fff", border: "1px solid #d1c7bc", fontFamily: "sans-serif", boxShadow: "0 1px 6px rgba(0,0,0,0.08)" }}>
       <div style={{ width: "100%", aspectRatio: "16/10", background: "#e8e0d4", overflow: "hidden", position: "relative" }}>
         {imageUrl ? (
-          <img src={imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} alt="Annonse" />
+          <img src={imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} alt={t("adCreative.helpers.vgPreview.altAd", "Annonse")} />
         ) : (
           <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, color: "#a09080" }}>
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-            <span style={{ fontSize: 10 }}>Legg til bilde</span>
+            <span style={{ fontSize: 10 }}>{t("adCreative.helpers.vgPreview.addImage", "Legg til bilde")}</span>
           </div>
         )}
       </div>
@@ -106,7 +108,7 @@ export function VGNativePreview({ imageUrl, headline }: { imageUrl?: string | nu
           Advert from Royal Tan
         </span>
         <p style={{ margin: "0 0 18px", fontSize: 17, fontWeight: 700, color: "#111", lineHeight: 1.28, letterSpacing: "-0.01em" }}>
-          {headline || <span style={{ color: "#aaa" }}>Overskrift vises her</span>}
+          {headline || <span style={{ color: "#aaa" }}>{t("adCreative.helpers.vgPreview.headlinePlaceholder", "Overskrift vises her")}</span>}
         </p>
         <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "flex-end" }}>
           <div style={{ textAlign: "right" }}>
@@ -126,6 +128,7 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
   schibstedValidation?: boolean;
   imageType?: "main" | "logo";
 }) {
+  const { t } = useTranslation();
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [validation, setValidation] = useState<SchibstedValidation>({ status: "idle" });
@@ -152,7 +155,7 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
       if (!resp.ok) throw new Error("PUT feilet");
       onChange(imageUrl);
     } catch {
-      setUploadError("Opplasting feilet – lim inn URL manuelt nedenfor.");
+      setUploadError(t("adCreative.helpers.uploader.uploadFailed", "Opplasting feilet – lim inn URL manuelt nedenfor."));
     } finally {
       setUploading(false);
     }
@@ -162,16 +165,16 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
     <div className="flex flex-col gap-1.5">
       {schibstedValidation && (
         <div className="text-[10px] text-stone-500 bg-stone-50 border border-stone-200 px-2 py-1.5 rounded-sm flex flex-col gap-0.5">
-          <span className="font-medium text-stone-600">Schibsted krav ({imageType === "logo" ? "logo" : "hovedbilde"}):</span>
+          <span className="font-medium text-stone-600">{t("adCreative.helpers.uploader.schibstedReq", "Schibsted krav")} ({imageType === "logo" ? t("adCreative.helpers.uploader.logo", "logo") : t("adCreative.helpers.uploader.mainImage", "hovedbilde")}):</span>
           {imageType === "main" ? (
             <>
-              <span>• Dimensjoner: 1200×627 px</span>
-              <span>• Maks filstørrelse: 100 KB</span>
+              <span>{t("adCreative.helpers.uploader.dimMain", "• Dimensjoner: 1200×627 px")}</span>
+              <span>{t("adCreative.helpers.uploader.sizeMain", "• Maks filstørrelse: 100 KB")}</span>
             </>
           ) : (
             <>
-              <span>• Dimensjoner: 150×150 px (1:1-ratio)</span>
-              <span>• Maks filstørrelse: 50 KB</span>
+              <span>{t("adCreative.helpers.uploader.dimLogo", "• Dimensjoner: 150×150 px (1:1-ratio)")}</span>
+              <span>{t("adCreative.helpers.uploader.sizeLogo", "• Maks filstørrelse: 50 KB")}</span>
             </>
           )}
         </div>
@@ -179,8 +182,8 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
       <div className="flex items-center gap-2">
         {value && (
           <div className="relative shrink-0">
-            <img src={value} className="h-10 w-16 object-cover border border-stone-200" alt="Forhåndsvisning" />
-            <button onClick={() => { onChange(""); setValidation({ status: "idle" }); }} className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-stone-500 text-white flex items-center justify-center hover:bg-stone-500" title="Fjern bilde">
+            <img src={value} className="h-10 w-16 object-cover border border-stone-200" alt={t("adCreative.helpers.uploader.preview", "Forhåndsvisning")} />
+            <button onClick={() => { onChange(""); setValidation({ status: "idle" }); }} className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-stone-500 text-white flex items-center justify-center hover:bg-stone-500" title={t("adCreative.helpers.uploader.removeImage", "Fjern bilde")}>
               <X size={7} />
             </button>
           </div>
@@ -196,23 +199,23 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
           <input type="file" accept="image/*" className="hidden"
             onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
           {uploading ? <Loader2 size={10} className="animate-spin" /> : <Upload size={10} />}
-          <span>{uploading ? "Laster opp…" : value ? "Bytt bilde" : "Last opp bilde"}</span>
+          <span>{uploading ? t("adCreative.helpers.uploader.uploading", "Laster opp…") : value ? t("adCreative.helpers.uploader.replaceImage", "Bytt bilde") : t("adCreative.helpers.uploader.uploadImage", "Last opp bilde")}</span>
         </label>
         {validation.status === "valid" && (
           <span className="text-[10px] text-[#D4AF37] flex items-center gap-0.5" data-testid="status-image-valid">
-            <Check size={10} /> Godkjent
+            <Check size={10} /> {t("adCreative.helpers.uploader.approved", "Godkjent")}
           </span>
         )}
       </div>
       {validation.status === "invalid" && (
         <div className="text-[10px] text-stone-500 bg-stone-50 border border-stone-200 px-2 py-1 rounded-sm flex flex-col gap-0.5" data-testid="status-image-invalid">
-          <span className="font-medium">Bildet oppfyller ikke kravene:</span>
+          <span className="font-medium">{t("adCreative.helpers.uploader.notMeetingReq", "Bildet oppfyller ikke kravene:")}</span>
           {validation.errors.map((e, i) => <span key={i}>• {e}</span>)}
         </div>
       )}
       <input
         type="text"
-        placeholder="eller lim inn bilde-URL"
+        placeholder={t("adCreative.helpers.uploader.urlPlaceholder", "eller lim inn bilde-URL")}
         value={value}
         onChange={e => onChange(e.target.value)}
         className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white font-mono w-full"
@@ -224,9 +227,10 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
 }
 
 export function LogoUploader({ value, onChange }: { value: string; onChange: (url: string) => void }) {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-[10px] font-medium text-stone-600">Logo (Schibsted)</span>
+      <span className="text-[10px] font-medium text-stone-600">{t("adCreative.helpers.logo.label", "Logo (Schibsted)")}</span>
       <ImageUploader value={value} onChange={onChange} schibstedValidation imageType="logo" />
     </div>
   );
@@ -254,6 +258,7 @@ export interface NewCampaignPanelProps {
 }
 
 export function NewCampaignPanel(props: NewCampaignPanelProps) {
+  const { t } = useTranslation();
   const {
     newCampaignName, setNewCampaignName, newCampaignPlatform, setNewCampaignPlatform,
     pasteText, handlePasteChange, parsedVariants, setParsedVariants,
@@ -264,7 +269,7 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
   return (
     <div className="border border-stone-200 bg-white p-5 mb-5" data-testid="new-campaign-panel">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-stone-800">Ny kampanje</h3>
+        <h3 className="text-sm font-semibold text-stone-800">{t("adCreative.helpers.newCampaign.title", "Ny kampanje")}</h3>
         <button onClick={onClose} className="text-stone-400 hover:text-stone-600 transition-colors" data-testid="button-close-new-campaign">
           <X size={14} />
         </button>
@@ -272,18 +277,18 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Kampanjenavn</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.helpers.newCampaign.name", "Kampanjenavn")}</label>
           <input
             type="text"
             value={newCampaignName}
             onChange={e => setNewCampaignName(e.target.value)}
-            placeholder="f.eks. April – Sommer 2025"
+            placeholder={t("adCreative.helpers.newCampaign.namePlaceholder", "f.eks. April – Sommer 2025")}
             className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
             data-testid="input-new-campaign-name"
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Plattform</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.helpers.newCampaign.platform", "Plattform")}</label>
           <div className="flex flex-wrap gap-1.5">
             {OVERVIEW_PLATFORMS.map(p => (
               <button
@@ -300,8 +305,8 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
       </div>
 
       <div className="mb-4">
-        <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Lim inn varianter</label>
-        <p className="text-[10px] text-stone-400 mb-2">Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk.</p>
+        <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.helpers.newCampaign.pasteVariants", "Lim inn varianter")}</label>
+        <p className="text-[10px] text-stone-400 mb-2">{t("adCreative.helpers.newCampaign.pasteHint", "Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk.")}</p>
         <textarea
           value={pasteText}
           onChange={e => handlePasteChange(e.target.value)}
@@ -314,12 +319,12 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
 
       {parsedVariants.length > 0 && (
         <div className="mb-4">
-          <p className="text-[10px] font-medium text-stone-600 mb-2">{parsedVariants.length} variant{parsedVariants.length !== 1 ? "er" : ""} gjenkjent:</p>
+          <p className="text-[10px] font-medium text-stone-600 mb-2">{parsedVariants.length} {parsedVariants.length !== 1 ? t("adCreative.helpers.newCampaign.variantsRecognized", "varianter gjenkjent:") : t("adCreative.helpers.newCampaign.variantRecognized", "variant gjenkjent:")}</p>
           <div className="space-y-2">
             {parsedVariants.map((v, vi) => (
               <div key={v.label} className="bg-stone-50 border border-stone-100 px-3 py-2" data-testid={`parsed-variant-${v.label}`}>
                 <div className="flex items-start gap-2 mb-1.5">
-                  <span className="font-semibold text-[10px] text-stone-800 shrink-0 mt-0.5">Var. {v.label}</span>
+                  <span className="font-semibold text-[10px] text-stone-800 shrink-0 mt-0.5">{t("adCreative.helpers.newCampaign.varAbbrev", "Var.")} {v.label}</span>
                   <span className="text-[10px] text-stone-600 flex-1 leading-snug">{v.headline}</span>
                   <div className="flex gap-1.5 shrink-0">
                     {v.utmId && <span className="font-mono text-[9px] text-stone-400 bg-stone-100 px-1 py-0.5">id:{v.utmId}</span>}
@@ -381,14 +386,14 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
           data-testid="button-save-campaign"
         >
           {saveStatus === "saving" ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
-          {saveStatus === "saving" ? "Lagrer…" : `Lagre kampanje${parsedVariants.length > 0 ? ` (${parsedVariants.length} varianter)` : ""}`}
+          {saveStatus === "saving" ? t("adCreative.helpers.newCampaign.saving", "Lagrer…") : `${t("adCreative.helpers.newCampaign.saveCampaign", "Lagre kampanje")}${parsedVariants.length > 0 ? ` (${parsedVariants.length} ${t("adCreative.helpers.newCampaign.variantsSuffix", "varianter")})` : ""}`}
         </button>
         <button
           onClick={onClose}
           className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
           data-testid="button-cancel-new-campaign"
         >
-          Avbryt
+          {t("adCreative.helpers.newCampaign.cancel", "Avbryt")}
         </button>
       </div>
     </div>
@@ -396,6 +401,7 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
 }
 
 export function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: string; existingCount: number; onDone: () => void }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [headline, setHeadline] = useState("");
   const [urlText, setUrlText] = useState("");
@@ -427,7 +433,7 @@ export function AddVariantInline({ campaignId, existingCount, onDone }: { campai
 
   const handleSave = async () => {
     if (!headline.trim() || !urlText.trim()) {
-      setError("Fyll inn både overskrift og URL.");
+      setError(t("adCreative.helpers.addVariant.fillBoth", "Fyll inn både overskrift og URL."));
       return;
     }
     setSaving(true);
@@ -460,7 +466,7 @@ export function AddVariantInline({ campaignId, existingCount, onDone }: { campai
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants"] });
       onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Lagring feilet");
+      setError(e instanceof Error ? e.message : t("adCreative.helpers.addVariant.saveFailed", "Lagring feilet"));
     } finally {
       setSaving(false);
     }
@@ -468,11 +474,11 @@ export function AddVariantInline({ campaignId, existingCount, onDone }: { campai
 
   return (
     <div className="border-t border-stone-100 px-4 py-3 bg-stone-50" data-testid="add-variant-inline">
-      <p className="text-[10px] font-semibold text-stone-600 uppercase tracking-wide mb-2">Legg til variant</p>
+      <p className="text-[10px] font-semibold text-stone-600 uppercase tracking-wide mb-2">{t("adCreative.helpers.addVariant.title", "Legg til variant")}</p>
       <div className="flex flex-col gap-2">
         <input
           type="text"
-          placeholder="Overskrift (annonsekopi)"
+          placeholder={t("adCreative.helpers.addVariant.headlinePlaceholder", "Overskrift (annonsekopi)")}
           value={headline}
           onChange={e => setHeadline(e.target.value)}
           className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
@@ -487,13 +493,13 @@ export function AddVariantInline({ campaignId, existingCount, onDone }: { campai
           data-testid="input-add-variant-url"
         />
         <div>
-          <p className="text-[10px] text-stone-400 mb-1">Annonsebilde (Schibsted native)</p>
+          <p className="text-[10px] text-stone-400 mb-1">{t("adCreative.helpers.addVariant.adImage", "Annonsebilde (Schibsted native)")}</p>
           <ImageUploader value={imageUrl} onChange={setImageUrl} schibstedValidation />
         </div>
         <LogoUploader value={logoUrl} onChange={setLogoUrl} />
         {(imageUrl || headline.trim()) && (
           <div className="mt-1">
-            <p className="text-[10px] text-stone-400 mb-2">Forhåndsvisning — VG Native</p>
+            <p className="text-[10px] text-stone-400 mb-2">{t("adCreative.helpers.addVariant.preview", "Forhåndsvisning — VG Native")}</p>
             <VGNativePreview imageUrl={imageUrl || undefined} headline={headline || undefined} />
           </div>
         )}
@@ -515,14 +521,14 @@ export function AddVariantInline({ campaignId, existingCount, onDone }: { campai
             data-testid="button-save-add-variant"
           >
             {saving ? <Loader2 size={10} className="animate-spin" /> : <Plus size={10} />}
-            {saving ? "Lagrer…" : "Lagre variant"}
+            {saving ? t("adCreative.helpers.addVariant.saving", "Lagrer…") : t("adCreative.helpers.addVariant.saveVariant", "Lagre variant")}
           </button>
           <button
             onClick={onDone}
             className="text-[10px] text-stone-400 hover:text-stone-600 transition-colors"
             data-testid="button-cancel-add-variant"
           >
-            Avbryt
+            {t("adCreative.helpers.addVariant.cancel", "Avbryt")}
           </button>
         </div>
       </div>

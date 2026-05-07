@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { History, PauseCircle, PlayCircle, AlertOctagon, Filter } from "lucide-react";
 
 // Task #1606 — Stabilt anker som orb-varselet (notifyRepushAutoPaused)
@@ -35,7 +36,10 @@ function formatWhen(iso: string | null): string {
   }
 }
 
-function describeEntry(entry: RepushAuditLogEntry): {
+function describeEntry(
+  entry: RepushAuditLogEntry,
+  t: (key: string, defaultValue: string, opts?: Record<string, unknown>) => string,
+): {
   label: string;
   detail: string | null;
   icon: typeof PauseCircle;
@@ -46,14 +50,14 @@ function describeEntry(entry: RepushAuditLogEntry): {
     const paused = det.paused === true;
     return paused
       ? {
-          label: "Auto-sync pauset",
-          detail: "Re-push til andre fronter er stoppet inntil videre.",
+          label: t("workflow.repushAudit.entries.pauseOff.label", "Auto-sync pauset"),
+          detail: t("workflow.repushAudit.entries.pauseOff.detail", "Re-push til andre fronter er stoppet inntil videre."),
           icon: PauseCircle,
           iconClass: "text-amber-600",
         }
       : {
-          label: "Auto-sync skrudd på igjen",
-          detail: "Re-push til andre fronter er aktivert på nytt.",
+          label: t("workflow.repushAudit.entries.pauseOn.label", "Auto-sync skrudd på igjen"),
+          detail: t("workflow.repushAudit.entries.pauseOn.detail", "Re-push til andre fronter er aktivert på nytt."),
           icon: PlayCircle,
           iconClass: "text-emerald-600",
         };
@@ -63,16 +67,16 @@ function describeEntry(entry: RepushAuditLogEntry): {
     const reason = typeof det.reason === "string" ? det.reason : null;
     const reasonText =
       reason === "source_paused"
-        ? "kilden var pauset"
+        ? t("workflow.repushAudit.entries.autoPaused.reasonSourcePaused", "kilden var pauset")
         : reason
-        ? `årsak: ${reason}`
+        ? t("workflow.repushAudit.entries.autoPaused.reasonOther", "årsak: {{reason}}", { reason })
         : null;
     const skipText =
       skipped !== null
-        ? `${skipped} planlagt re-push hoppet over`
-        : "Planlagte re-push hoppet over";
+        ? t("workflow.repushAudit.entries.autoPaused.skipped", "{{count}} planlagt re-push hoppet over", { count: skipped })
+        : t("workflow.repushAudit.entries.autoPaused.skippedDefault", "Planlagte re-push hoppet over");
     return {
-      label: "Re-push hoppet over automatisk",
+      label: t("workflow.repushAudit.entries.autoPaused.label", "Re-push hoppet over automatisk"),
       detail: reasonText ? `${skipText} (${reasonText}).` : `${skipText}.`,
       icon: AlertOctagon,
       iconClass: "text-amber-700",
@@ -87,6 +91,7 @@ function describeEntry(entry: RepushAuditLogEntry): {
 }
 
 export function RepushAuditLogPanel({ entries, testId = "panel-repush-audit-log" }: Props) {
+  const { t } = useTranslation();
   const [onlyPause, setOnlyPause] = useState(false);
   const sectionRef = useRef<HTMLElement | null>(null);
 
@@ -128,7 +133,7 @@ export function RepushAuditLogPanel({ entries, testId = "panel-repush-audit-log"
     >
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium flex items-center gap-1.5">
-          <History size={12} className="text-stone-500" /> Auto-sync sporing
+          <History size={12} className="text-stone-500" /> {t("workflow.repushAudit.panelTitle", "Auto-sync sporing")}
         </h3>
         {entries.length > 0 && (
           <button
@@ -140,22 +145,22 @@ export function RepushAuditLogPanel({ entries, testId = "panel-repush-audit-log"
                 : "border-stone-200 text-stone-500 hover:border-stone-400"
             }`}
             data-testid="chip-filter-pause-events"
-            title="Vis kun pause-/auto-paused-hendelser"
+            title={t("workflow.repushAudit.filter.tooltip", "Vis kun pause-/auto-paused-hendelser")}
           >
-            <Filter size={10} /> Pause-hendelser
+            <Filter size={10} /> {t("workflow.repushAudit.filter.pauseEvents", "Pause-hendelser")}
           </button>
         )}
       </div>
       {filtered.length === 0 ? (
         <p className="text-[11px] text-stone-500" data-testid="text-repush-audit-empty">
           {entries.length === 0
-            ? "Ingen pause- eller auto-sync-hendelser registrert ennå."
-            : "Ingen hendelser som matcher filteret."}
+            ? t("workflow.repushAudit.emptyAll", "Ingen pause- eller auto-sync-hendelser registrert ennå.")
+            : t("workflow.repushAudit.emptyFilter", "Ingen hendelser som matcher filteret.")}
         </p>
       ) : (
         <ul className="space-y-2.5">
           {filtered.map(entry => {
-            const { label, detail, icon: Icon, iconClass } = describeEntry(entry);
+            const { label, detail, icon: Icon, iconClass } = describeEntry(entry, t);
             const who = entry.adminUserName || entry.adminUser || "system";
             return (
               <li

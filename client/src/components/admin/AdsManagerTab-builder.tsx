@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { apiRequest } from "@/lib/admin-utils";
@@ -20,8 +21,9 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
   editingCampaignId: string | null;
   onSaved: (id: string) => void; onCancel: () => void;
 }) {
+  const { t } = useTranslation();
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    { role: "assistant", content: "Hei! La oss bygge en annonsekampanje for Royal Tan. Beskriv hva du vil oppnå, eller fyll ut skjemaet til venstre — jeg hjelper deg underveis. Du kan også be meg generere annonsetekster, foreslå målgrupper, eller optimalisere for lavere CPA." },
+    { role: "assistant", content: t("adsManager.builder.greeting", "Hei! La oss bygge en annonsekampanje for Royal Tan. Beskriv hva du vil oppnå, eller fyll ut skjemaet til venstre — jeg hjelper deg underveis. Du kan også be meg generere annonsetekster, foreslå målgrupper, eller optimalisere for lavere CPA.") },
   ]);
   const [chatInput, setChatInput] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -109,7 +111,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
         applyUpdates(result.updates);
       }
     } catch (e) {
-      setChatMessages(prev => [...prev, { role: "assistant", content: "Beklager, noe gikk galt. Prøv igjen." }]);
+      setChatMessages(prev => [...prev, { role: "assistant", content: t("adsManager.builder.chatError", "Beklager, noe gikk galt. Prøv igjen.") }]);
     } finally {
       setIsAiLoading(false);
     }
@@ -189,101 +191,101 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
   return (
     <div className="flex gap-4 h-[calc(100vh-200px)] min-h-[600px]" data-testid="ad-builder">
       <div className="w-[58%] overflow-y-auto pr-2 space-y-3">
-        <SectionPanel title="Kampanjeinformasjon" icon={Megaphone} sectionKey="campaign" expanded={expandedSections.campaign} onToggle={toggleSection}>
+        <SectionPanel title={t("adsManager.builder.sectionCampaign", "Kampanjeinformasjon")} icon={Megaphone} sectionKey="campaign" expanded={expandedSections.campaign} onToggle={toggleSection}>
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">Kampanjenavn *</label>
-              <input value={formState.campaign.name} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, name: e.target.value } })} placeholder="F.eks. Sommerkampanje Q2 2026" className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.name")}`} data-testid="input-campaign-name" />
+              <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.campaignNameRequired", "Kampanjenavn *")}</label>
+              <input value={formState.campaign.name} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, name: e.target.value } })} placeholder={t("adsManager.builder.campaignNamePlaceholder", "F.eks. Sommerkampanje Q2 2026")} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.name")}`} data-testid="input-campaign-name" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Mål</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.objectiveLabel", "Mål")}</label>
                 <select value={formState.campaign.objective} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, objective: e.target.value } })} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.objective")}`} data-testid="select-objective">
                   {OBJECTIVE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Status</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.statusLabel", "Status")}</label>
                 <select value="draft" className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm bg-stone-50" disabled>
-                  <option value="draft">Utkast</option>
+                  <option value="draft">{t("adsManager.builder.draft", "Utkast")}</option>
                 </select>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">Beskrivelse</label>
-              <textarea value={formState.campaign.notes} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, notes: e.target.value } })} rows={2} placeholder="Kampanjens mål og strategi..." className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.notes")}`} data-testid="input-notes" />
+              <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.notesLabel", "Beskrivelse")}</label>
+              <textarea value={formState.campaign.notes} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, notes: e.target.value } })} rows={2} placeholder={t("adsManager.builder.notesPlaceholder", "Kampanjens mål og strategi...")} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.notes")}`} data-testid="input-notes" />
             </div>
           </div>
         </SectionPanel>
 
-        <SectionPanel title="Budsjett & Tidsplan" icon={DollarSign} sectionKey="budget" expanded={expandedSections.budget} onToggle={toggleSection}>
+        <SectionPanel title={t("adsManager.builder.sectionBudget", "Budsjett & Tidsplan")} icon={DollarSign} sectionKey="budget" expanded={expandedSections.budget} onToggle={toggleSection}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Budsjett (kr)</label>
-                <input type="number" value={formState.campaign.budget} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, budget: e.target.value } })} placeholder="500" className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.budget")}`} data-testid="input-budget" />
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.budgetKr", "Budsjett (kr)")}</label>
+                <input type="number" value={formState.campaign.budget} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, budget: e.target.value } })} placeholder={t("adsManager.builder.budgetPlaceholder", "500")} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.budget")}`} data-testid="input-budget" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Type</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.typeLabel", "Type")}</label>
                 <select value={formState.campaign.budgetType} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, budgetType: e.target.value } })} className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm">
-                  <option value="daily">Daglig</option>
-                  <option value="lifetime">Total</option>
+                  <option value="daily">{t("adsManager.builder.daily", "Daglig")}</option>
+                  <option value="lifetime">{t("adsManager.builder.lifetime", "Total")}</option>
                 </select>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Startdato</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.startDate", "Startdato")}</label>
                 <input type="date" value={formState.campaign.startDate} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, startDate: e.target.value } })} className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Sluttdato</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.endDate", "Sluttdato")}</label>
                 <input type="date" value={formState.campaign.endDate} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, endDate: e.target.value } })} className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm" />
               </div>
             </div>
           </div>
         </SectionPanel>
 
-        <SectionPanel title="Målgruppe" icon={Users} sectionKey="targeting" expanded={expandedSections.targeting} onToggle={toggleSection}>
+        <SectionPanel title={t("adsManager.builder.sectionTargeting", "Målgruppe")} icon={Users} sectionKey="targeting" expanded={expandedSections.targeting} onToggle={toggleSection}>
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Alder fra</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.ageFrom", "Alder fra")}</label>
                 <input type="number" value={formState.targeting.ageMin} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, ageMin: parseInt(e.target.value) || 18 } })} min={18} max={65} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("targeting.age")}`} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Alder til</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.ageTo", "Alder til")}</label>
                 <input type="number" value={formState.targeting.ageMax} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, ageMax: parseInt(e.target.value) || 65 } })} min={18} max={65} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("targeting.age")}`} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Kjønn</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.gender", "Kjønn")}</label>
                 <select value={formState.targeting.gender} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, gender: e.target.value } })} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("targeting.gender")}`}>
-                  <option value="all">Alle</option>
-                  <option value="female">Kvinner</option>
-                  <option value="male">Menn</option>
+                  <option value="all">{t("adsManager.builder.genderAll", "Alle")}</option>
+                  <option value="female">{t("adsManager.builder.genderFemale", "Kvinner")}</option>
+                  <option value="male">{t("adsManager.builder.genderMale", "Menn")}</option>
                 </select>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">Steder</label>
-              <TagInput value={formState.targeting.locations} onChange={locations => setFormState({ ...formState, targeting: { ...formState.targeting, locations } })} placeholder="Legg til sted..." highlight={highlightedFields.has("targeting.locations")} data-testid="input-locations" />
+              <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.locations", "Steder")}</label>
+              <TagInput value={formState.targeting.locations} onChange={locations => setFormState({ ...formState, targeting: { ...formState.targeting, locations } })} placeholder={t("adsManager.builder.locationsPlaceholder", "Legg til sted...")} highlight={highlightedFields.has("targeting.locations")} data-testid="input-locations" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">Interesser</label>
-              <TagInput value={formState.targeting.interests} onChange={interests => setFormState({ ...formState, targeting: { ...formState.targeting, interests } })} placeholder="Legg til interesse..." highlight={highlightedFields.has("targeting.interests")} data-testid="input-interests" />
+              <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.interests", "Interesser")}</label>
+              <TagInput value={formState.targeting.interests} onChange={interests => setFormState({ ...formState, targeting: { ...formState.targeting, interests } })} placeholder={t("adsManager.builder.interestsPlaceholder", "Legg til interesse...")} highlight={highlightedFields.has("targeting.interests")} data-testid="input-interests" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">Egendefinert målgruppe / Lookalike</label>
-              <input value={formState.targeting.customAudience} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, customAudience: e.target.value } })} placeholder="F.eks. Lookalike 1% basert på kjøpere" className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm" />
+              <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.customAudience", "Egendefinert målgruppe / Lookalike")}</label>
+              <input value={formState.targeting.customAudience} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, customAudience: e.target.value } })} placeholder={t("adsManager.builder.customAudiencePlaceholder", "F.eks. Lookalike 1% basert på kjøpere")} className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm" />
             </div>
           </div>
         </SectionPanel>
 
-        <SectionPanel title="Annonseinnhold" icon={Sparkles} sectionKey="creatives" expanded={expandedSections.creatives} onToggle={toggleSection} badge={formState.variants.length > 0 ? `${formState.variants.length} varianter` : undefined}>
+        <SectionPanel title={t("adsManager.builder.sectionCreatives", "Annonseinnhold")} icon={Sparkles} sectionKey="creatives" expanded={expandedSections.creatives} onToggle={toggleSection} badge={formState.variants.length > 0 ? t("adsManager.builder.variantsCount", "{{count}} varianter", { count: formState.variants.length }) : undefined}>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Tekstrammeverk</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.framework", "Tekstrammeverk")}</label>
                 <select value={formState.copyFramework} onChange={e => setFormState({ ...formState, copyFramework: e.target.value })} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("copyFramework")}`} data-testid="select-framework">
                   {FRAMEWORK_OPTIONS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
                 </select>
@@ -308,7 +310,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       <span className="w-7 h-7 rounded-none bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center text-xs font-bold">{variant.variantLabel}</span>
-                      <span className="text-sm font-medium text-[#1C1C1C]">Variant {variant.variantLabel}</span>
+                      <span className="text-sm font-medium text-[#1C1C1C]">{t("adsManager.builder.variantTitle", "Variant {{label}}", { label: variant.variantLabel })}</span>
                     </div>
                     <button onClick={() => removeVariant(idx)} className="p-1 rounded hover:bg-stone-50 text-stone-400 hover:text-stone-500 transition-colors" data-testid={`button-delete-variant-${idx}`}>
                       <Trash2 size={14} />
@@ -317,27 +319,27 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
                   <div className="space-y-2">
                     <div>
                       <div className="flex items-center justify-between mb-0.5">
-                        <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">Primærtekst</label>
-                        <span className={`text-[10px] ${variant.primaryText.length > 125 ? "text-stone-500" : "text-stone-400"}`}>{variant.primaryText.length} tegn (125 synlige)</span>
+                        <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">{t("adsManager.builder.primaryTextLabel", "Primærtekst")}</label>
+                        <span className={`text-[10px] ${variant.primaryText.length > 125 ? "text-stone-500" : "text-stone-400"}`}>{t("adsManager.builder.primaryTextChars", "{{count}} tegn (125 synlige)", { count: variant.primaryText.length })}</span>
                       </div>
-                      <textarea value={variant.primaryText} onChange={e => updateVariant(idx, "primaryText", e.target.value)} rows={2} placeholder="Hovedteksten i annonsen..." className="w-full px-3 py-1.5 border border-stone-200 rounded-none text-sm" data-testid={`input-primary-text-${idx}`} />
+                      <textarea value={variant.primaryText} onChange={e => updateVariant(idx, "primaryText", e.target.value)} rows={2} placeholder={t("adsManager.builder.primaryTextPlaceholder", "Hovedteksten i annonsen...")} className="w-full px-3 py-1.5 border border-stone-200 rounded-none text-sm" data-testid={`input-primary-text-${idx}`} />
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-0.5">
-                        <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">Overskrift</label>
+                        <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">{t("adsManager.builder.headlineLabel", "Overskrift")}</label>
                         <span className={`text-[10px] ${variant.headline.length > 40 ? "text-stone-500 font-medium" : "text-stone-400"}`}>{variant.headline.length}/40</span>
                       </div>
-                      <input value={variant.headline} onChange={e => updateVariant(idx, "headline", e.target.value)} placeholder="Kort, catchy overskrift" className="w-full px-3 py-1.5 border border-stone-200 rounded-none text-sm" data-testid={`input-headline-${idx}`} />
+                      <input value={variant.headline} onChange={e => updateVariant(idx, "headline", e.target.value)} placeholder={t("adsManager.builder.headlinePlaceholder", "Kort, catchy overskrift")} className="w-full px-3 py-1.5 border border-stone-200 rounded-none text-sm" data-testid={`input-headline-${idx}`} />
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-0.5">
-                        <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">Beskrivelse</label>
+                        <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">{t("adsManager.builder.descriptionLabel", "Beskrivelse")}</label>
                         <span className={`text-[10px] ${variant.description.length > 30 ? "text-stone-500 font-medium" : "text-stone-400"}`}>{variant.description.length}/30</span>
                       </div>
-                      <input value={variant.description} onChange={e => updateVariant(idx, "description", e.target.value)} placeholder="Kort beskrivelse" className="w-full px-3 py-1.5 border border-stone-200 rounded-none text-sm" data-testid={`input-description-${idx}`} />
+                      <input value={variant.description} onChange={e => updateVariant(idx, "description", e.target.value)} placeholder={t("adsManager.builder.descriptionPlaceholder", "Kort beskrivelse")} className="w-full px-3 py-1.5 border border-stone-200 rounded-none text-sm" data-testid={`input-description-${idx}`} />
                     </div>
                     <div>
-                      <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider mb-0.5 block">CTA-knapp</label>
+                      <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider mb-0.5 block">{t("adsManager.builder.ctaLabel", "CTA-knapp")}</label>
                       <select value={variant.callToAction} onChange={e => updateVariant(idx, "callToAction", e.target.value)} className="w-full px-3 py-1.5 border border-stone-200 rounded-none text-sm" data-testid={`select-cta-${idx}`}>
                         {CTA_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                       </select>
@@ -348,7 +350,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
             </AnimatePresence>
 
             <button onClick={addVariant} className="w-full py-2 border border-dashed border-stone-300 text-sm text-stone-500 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors" data-testid="button-add-variant">
-              <Plus size={14} className="inline mr-1" /> Legg til variant
+              <Plus size={14} className="inline mr-1" /> {t("adsManager.builder.addVariant", "Legg til variant")}
             </button>
           </div>
         </SectionPanel>
@@ -360,11 +362,11 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
             className="w-full py-3 bg-[#D4AF37] text-[#1C1C1C] font-medium text-sm hover:bg-[#C4A030] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             data-testid="button-save-campaign"
           >
-            {saveMutation.isPending ? "Lagrer kampanje..." : "Lagre kampanje"}
+            {saveMutation.isPending ? t("adsManager.builder.savingCampaign", "Lagrer kampanje...") : t("adsManager.builder.saveCampaign", "Lagre kampanje")}
           </button>
           {!canSave && (
             <p className="text-[10px] text-stone-500 text-center mt-1.5">
-              {!formState.campaign.name.trim() ? "Legg til kampanjenavn" : "Legg til minst én variant"}
+              {!formState.campaign.name.trim() ? t("adsManager.builder.needCampaignName", "Legg til kampanjenavn") : t("adsManager.builder.needOneVariant", "Legg til minst én variant")}
             </p>
           )}
         </div>
@@ -373,8 +375,8 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
       <div className="w-[42%] flex flex-col bg-white border border-stone-200 overflow-hidden" data-testid="ad-chat">
         <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 flex items-center gap-2">
           <MessageSquare size={16} className="text-[#D4AF37]" />
-          <span className="text-sm font-medium text-[#1C1C1C]">AI-assistent</span>
-          <span className="text-[10px] text-stone-500 ml-auto">Chat eller bruk skjema — eller begge</span>
+          <span className="text-sm font-medium text-[#1C1C1C]">{t("adsManager.builder.aiAssistant", "AI-assistent")}</span>
+          <span className="text-[10px] text-stone-500 ml-auto">{t("adsManager.builder.chatHelp", "Chat eller bruk skjema — eller begge")}</span>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3" data-testid="chat-messages">
@@ -405,9 +407,14 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
 
         <div className="px-3 py-2 border-t border-stone-100">
           <div className="flex flex-wrap gap-1.5 mb-2">
-            {["Generer annonsetekster", "Foreslå målgruppe", "Optimaliser CPA", "Endre tone"].map(chip => (
-              <button key={chip} onClick={() => sendQuickAction(chip)} className="px-2.5 py-1 text-[11px] bg-stone-100 text-stone-600 hover:bg-[#D4AF37]/10 hover:text-[#D4AF37] transition-colors" data-testid={`chip-${chip}`}>
-                {chip}
+            {[
+              { raw: "Generer annonsetekster", label: t("adsManager.builder.quickGenerate", "Generer annonsetekster") },
+              { raw: "Foreslå målgruppe", label: t("adsManager.builder.quickAudience", "Foreslå målgruppe") },
+              { raw: "Optimaliser CPA", label: t("adsManager.builder.quickCpa", "Optimaliser CPA") },
+              { raw: "Endre tone", label: t("adsManager.builder.quickTone", "Endre tone") },
+            ].map(chip => (
+              <button key={chip.raw} onClick={() => sendQuickAction(chip.raw)} className="px-2.5 py-1 text-[11px] bg-stone-100 text-stone-600 hover:bg-[#D4AF37]/10 hover:text-[#D4AF37] transition-colors" data-testid={`chip-${chip.raw}`}>
+                {chip.label}
               </button>
             ))}
           </div>
@@ -417,7 +424,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
               value={chatInput}
               onChange={e => setChatInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Skriv til AI-assistenten..."
+              placeholder={t("adsManager.builder.chatPlaceholder", "Skriv til AI-assistenten...")}
               rows={1}
               className="flex-1 px-3 py-2 border border-stone-200 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-[#D4AF37]/50"
               data-testid="input-chat"

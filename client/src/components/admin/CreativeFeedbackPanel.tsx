@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Star, MessageSquare, Sparkles, User } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
@@ -43,6 +44,7 @@ function StarRow({
   onChange?: (v: number) => void;
   testIdPrefix: string;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-1">
       {[1, 2, 3, 4, 5].map((n) => {
@@ -55,7 +57,7 @@ function StarRow({
             onClick={onChange ? () => onChange(n) : undefined}
             className={onChange ? "p-0.5" : "p-0.5 cursor-default"}
             data-testid={`${testIdPrefix}-${n}`}
-            aria-label={onChange ? `Sett rating til ${n}` : `Rating ${n}`}
+            aria-label={onChange ? t("content.feedback.aria.setRating", "Sett rating til {{n}}", { n }) : t("content.feedback.aria.rating", "Rating {{n}}", { n })}
           >
             <Star
               size={onChange ? 18 : 14}
@@ -71,6 +73,7 @@ function StarRow({
 }
 
 export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }: Props) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [rating, setRating] = useState(0);
@@ -98,7 +101,10 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
         }),
       }),
     onSuccess: () => {
-      toast({ title: "Feedback lagret", description: "Vurderingen er registrert." });
+      toast({
+        title: t("content.feedback.toasts.savedTitle", "Feedback lagret"),
+        description: t("content.feedback.toasts.savedDesc", "Vurderingen er registrert."),
+      });
       setRating(0);
       setNotes("");
       queryClient.invalidateQueries({
@@ -107,8 +113,8 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
     },
     onError: (error: any) => {
       toast({
-        title: "Kunne ikke lagre",
-        description: error?.message || "Ukjent feil",
+        title: t("content.feedback.toasts.errorTitle", "Kunne ikke lagre"),
+        description: error?.message || t("content.feedback.toasts.unknownError", "Ukjent feil"),
         variant: "destructive",
       });
     },
@@ -125,7 +131,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <MessageSquare size={14} className="text-[#D4AF37]" />
-          <h3 className="text-sm font-semibold text-[#1C1C1C]">Reviewer-feedback</h3>
+          <h3 className="text-sm font-semibold text-[#1C1C1C]">{t("content.feedback.heading", "Reviewer-feedback")}</h3>
         </div>
         {summary && summary.count > 0 && (
           <div className="flex items-center gap-3 text-xs text-stone-600" data-testid={`feedback-summary-${creativeId}`}>
@@ -138,14 +144,14 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
             </div>
             <span className="text-stone-300">·</span>
             <span data-testid={`text-feedback-count-${creativeId}`}>
-              {summary.count} {summary.count === 1 ? "vurdering" : "vurderinger"}
+              {summary.count} {summary.count === 1 ? t("content.feedback.rating", "vurdering") : t("content.feedback.ratings", "vurderinger")}
             </span>
             {summary.averageJudgeScore !== null && (
               <>
                 <span className="text-stone-300">·</span>
                 <span className="flex items-center gap-1">
                   <Sparkles size={11} className="text-stone-500" />
-                  AI-snitt {summary.averageJudgeScore.toFixed(1)}/10
+                  {t("content.feedback.aiAvg", "AI-snitt")} {summary.averageJudgeScore.toFixed(1)}/10
                 </span>
               </>
             )}
@@ -156,7 +162,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
       <div className="border border-stone-200 p-4 mb-4 bg-stone-50/50">
         <div className="flex items-center justify-between mb-3">
           <span className="text-xs font-medium text-stone-600 uppercase tracking-wider">
-            Din vurdering
+            {t("content.feedback.yourRating", "Din vurdering")}
           </span>
           <StarRow
             value={rating}
@@ -167,7 +173,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
         <textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Hva fungerer? Hva mangler? (valgfritt)"
+          placeholder={t("content.feedback.placeholder", "Hva fungerer? Hva mangler? (valgfritt)")}
           rows={compact ? 2 : 3}
           maxLength={2000}
           className="w-full text-sm border border-stone-200 p-2 bg-white focus:outline-none focus:border-[#D4AF37] resize-none"
@@ -182,7 +188,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
               className="accent-[#D4AF37]"
               data-testid={`checkbox-run-judge-${creativeId}`}
             />
-            Be AI-direktør om kontroll-vurdering
+            {t("content.feedback.askJudge", "Be AI-direktør om kontroll-vurdering")}
           </label>
           <button
             type="button"
@@ -191,16 +197,16 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
             className="px-4 py-1.5 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] disabled:opacity-50 disabled:cursor-not-allowed"
             data-testid={`button-submit-feedback-${creativeId}`}
           >
-            {submit.isPending ? "Lagrer..." : "Lagre vurdering"}
+            {submit.isPending ? t("content.feedback.saving", "Lagrer...") : t("content.feedback.submit", "Lagre vurdering")}
           </button>
         </div>
       </div>
 
       {isLoading ? (
-        <p className="text-xs text-stone-500">Henter feedback...</p>
+        <p className="text-xs text-stone-500">{t("content.feedback.loading", "Henter feedback...")}</p>
       ) : feedback.length === 0 ? (
         <p className="text-xs text-stone-500" data-testid={`text-feedback-empty-${creativeId}`}>
-          Ingen vurderinger ennå. Vær den første!
+          {t("content.feedback.empty", "Ingen vurderinger ennå. Vær den første!")}
         </p>
       ) : (
         <ul className="divide-y divide-stone-100">
@@ -214,7 +220,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
                 <div className="flex items-center gap-2">
                   <User size={12} className="text-stone-400" />
                   <span className="text-xs text-stone-600">
-                    {entry.raterName || entry.raterId?.slice(0, 8) || "Anonym"}
+                    {entry.raterName || entry.raterId?.slice(0, 8) || t("content.feedback.anonymous", "Anonym")}
                   </span>
                   <span className="text-stone-300 text-xs">·</span>
                   <span className="text-xs text-stone-400">
@@ -241,7 +247,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
                   <div className="flex items-center gap-2 text-xs text-stone-500 mb-0.5">
                     <Sparkles size={11} />
                     <span>
-                      AI-direktør{" "}
+                      {t("content.feedback.aiDirector", "AI-direktør")}{" "}
                       {entry.judgeModel ? `(${entry.judgeModel})` : ""}: {" "}
                       <span className="font-medium text-[#1C1C1C]">
                         {Number(entry.judgeScore).toFixed(1)}/10

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { motion } from "framer-motion";
 import type { UseMutationResult } from "@tanstack/react-query";
 import {
@@ -47,11 +48,12 @@ interface TriggerSectionProps {
 }
 
 export function TriggerSection({ triggers }: TriggerSectionProps) {
+  const { t } = useTranslation();
   const [filter, setFilter] = useState<{ device: string; category: string }>({ device: "all", category: "all" });
 
-  const filtered = triggers?.filter(t => {
-    if (filter.device !== "all" && t.deviceType !== filter.device) return false;
-    if (filter.category !== "all" && t.hypothesisCategory !== filter.category) return false;
+  const filtered = triggers?.filter(tr => {
+    if (filter.device !== "all" && tr.deviceType !== filter.device) return false;
+    if (filter.category !== "all" && tr.hypothesisCategory !== filter.category) return false;
     return true;
   }) || [];
 
@@ -63,19 +65,19 @@ export function TriggerSection({ triggers }: TriggerSectionProps) {
       <div className="flex items-center gap-3">
         <Select value={filter.device} onValueChange={v => setFilter(f => ({ ...f, device: v }))}>
           <SelectTrigger className="h-8 text-xs w-36" data-testid="select-trigger-device">
-            <SelectValue placeholder="Enhet" />
+            <SelectValue placeholder={t("audiences.triggers.device", "Enhet")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Alle enheter</SelectItem>
+            <SelectItem value="all">{t("audiences.triggers.allDevices", "Alle enheter")}</SelectItem>
             {devices.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={filter.category} onValueChange={v => setFilter(f => ({ ...f, category: v }))}>
           <SelectTrigger className="h-8 text-xs w-40" data-testid="select-trigger-category">
-            <SelectValue placeholder="Kategori" />
+            <SelectValue placeholder={t("audiences.triggers.category", "Kategori")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Alle kategorier</SelectItem>
+            <SelectItem value="all">{t("audiences.triggers.allCategories", "Alle kategorier")}</SelectItem>
             {categories.map(c => <SelectItem key={c} value={c}>{hypothesisCategoryLabels[c] || c}</SelectItem>)}
           </SelectContent>
         </Select>

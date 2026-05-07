@@ -1,4 +1,5 @@
 import { useState, lazy, Suspense } from "react";
+import { useTranslation } from "react-i18next";
 import type { Dispatch, SetStateAction } from "react";
 import {
   Sparkles, ChevronRight, ChevronLeft, Check, Download,
@@ -86,11 +87,12 @@ export function Step1Vinklinger({
   onGenerate: () => void;
   onNext: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div data-testid="step-vinklinger">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Produktkontekst</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.vinklingerExtra.productContext", "Produktkontekst")}</label>
           <textarea
             value={form.productContext}
             onChange={(e) => setForm((p) => ({ ...p, productContext: e.target.value }))}
@@ -100,7 +102,7 @@ export function Step1Vinklinger({
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Målgruppe</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.vinklingerExtra.targetAudience", "Målgruppe")}</label>
           <textarea
             value={form.targetAudience}
             onChange={(e) => setForm((p) => ({ ...p, targetAudience: e.target.value }))}
@@ -110,18 +112,18 @@ export function Step1Vinklinger({
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Sesong / situasjon</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.vinklingerExtra.season", "Sesong / situasjon")}</label>
           <input
             type="text"
             value={form.seasonOrSituation}
             onChange={(e) => setForm((p) => ({ ...p, seasonOrSituation: e.target.value }))}
-            placeholder="f.eks. Sommer, Black Friday, Vinter"
+            placeholder={t("adCreative.steps.vinklingerExtra.seasonPlaceholder", "f.eks. Sommer, Black Friday, Vinter")}
             className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
             data-testid="input-season"
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Kampanjemål</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.vinklingerExtra.campaignGoal", "Kampanjemål")}</label>
           <input
             type="text"
             value={form.campaignGoal}
@@ -139,14 +141,14 @@ export function Step1Vinklinger({
         data-testid="button-generate-angles"
       >
         {loading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-        {loading ? "Genererer vinklinger…" : "Generer vinklinger"}
+        {loading ? t("adCreative.steps.vinklinger.generating", "Genererer vinklinger…") : t("adCreative.steps.vinklinger.generate", "Generer vinklinger")}
       </button>
 
       {error && <p className="text-xs text-stone-500 mb-4">{error}</p>}
 
       {angles.length > 0 && (
         <div>
-          <p className="text-xs text-stone-500 mb-3">Klikk på en vinkling for å velge den og gå videre til kopigenerering.</p>
+          <p className="text-xs text-stone-500 mb-3">{t("adCreative.steps.vinklingerExtra.clickToSelect", "Klikk på en vinkling for å velge den og gå videre til kopigenerering.")}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
             {angles.map((angle, idx) => {
               const isSelected = selectedAngle?.type === angle.type && selectedAngle?.hook === angle.hook;
@@ -171,10 +173,10 @@ export function Step1Vinklinger({
                   <p className="text-xs text-stone-700 leading-relaxed mb-3">{angle.hook}</p>
                   <div className="space-y-1">
                     <p className="text-[10px] text-stone-500">
-                      <span className="font-medium">Plattform:</span> {angle.recommendedPlatform}
+                      <span className="font-medium">{t("adCreative.steps.vinklingerExtra.platformLabel", "Plattform:")}</span> {angle.recommendedPlatform}
                     </p>
                     <p className="text-[10px] text-stone-500">
-                      <span className="font-medium">CTA:</span> {angle.recommendedCTA}
+                      <span className="font-medium">{t("adCreative.steps.vinklingerExtra.ctaLabel", "CTA:")}</span> {angle.recommendedCTA}
                     </p>
                   </div>
                 </button>
@@ -191,7 +193,7 @@ export function Step1Vinklinger({
             className="flex items-center gap-2 px-4 py-2 bg-stone-800 text-white text-sm font-medium hover:bg-stone-700 transition-colors"
             data-testid="button-next-step2"
           >
-            Neste: Kopi <ChevronRight size={14} />
+            {t("adCreative.steps.vinklingerExtra.nextButton", "Neste: Kopi")} <ChevronRight size={14} />
           </button>
         </div>
       )}
@@ -209,6 +211,7 @@ export function Step2Kopi({
   onSelectVariant: (v: PlatformCopyData) => void; loading: boolean; error: string;
   onGenerate: () => void; onNext: () => void; onBack: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div data-testid="step-kopi">
       {selectedAngle && (
@@ -223,7 +226,7 @@ export function Step2Kopi({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Kampanjemål</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.kopiExtra.objective", "Kampanjemål")}</label>
           <input
             type="text"
             value={objective}
@@ -233,7 +236,7 @@ export function Step2Kopi({
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Plattform</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.kopiExtra.platform", "Plattform")}</label>
           <div className="flex flex-wrap gap-1.5">
             {PLATFORMS.map((p) => (
               <button
@@ -260,7 +263,7 @@ export function Step2Kopi({
         data-testid="button-generate-copy"
       >
         {loading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-        {loading ? "Genererer kopi…" : "Generer 3 kopivarianter"}
+        {loading ? t("adCreative.steps.kopi.generating", "Genererer kopi…") : t("adCreative.steps.kopi.generate", "Generer 3 kopivarianter")}
       </button>
 
       {error && <p className="text-xs text-stone-500 mb-4">{error}</p>}
@@ -279,7 +282,7 @@ export function Step2Kopi({
                 data-testid={`copy-variant-${i}`}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-stone-600">Variant {String.fromCharCode(65 + i)}</span>
+                  <span className="text-xs font-medium text-stone-600">{t("adCreative.steps.kopiExtra.variantLabel", "Variant")} {String.fromCharCode(65 + i)}</span>
                   {isSelected && <Check size={14} className="text-[#D4AF37]" />}
                 </div>
                 <PlatformCopyEditor
@@ -295,7 +298,7 @@ export function Step2Kopi({
 
       {selectedVariant && variants.length > 0 && (
         <div className="border-t border-stone-100 pt-4 mb-4">
-          <p className="text-xs font-medium text-stone-600 mb-2">Rediger valgt variant:</p>
+          <p className="text-xs font-medium text-stone-600 mb-2">{t("adCreative.steps.kopiExtra.editSelected", "Rediger valgt variant:")}</p>
           <PlatformCopyEditor
             platform={platform}
             data={selectedVariant}
@@ -306,7 +309,7 @@ export function Step2Kopi({
 
       <div className="flex items-center justify-between mt-4">
         <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors" data-testid="button-back-step1">
-          <ChevronLeft size={14} /> Tilbake
+          <ChevronLeft size={14} /> {t("adCreative.steps.kopiExtra.back", "Tilbake")}
         </button>
         <button
           onClick={onNext}
@@ -314,7 +317,7 @@ export function Step2Kopi({
           className="flex items-center gap-2 px-4 py-2 bg-stone-800 text-white text-sm font-medium hover:bg-stone-700 disabled:opacity-50 transition-colors"
           data-testid="button-next-step3"
         >
-          Neste: Grafikk <ChevronRight size={14} />
+          {t("adCreative.steps.kopiExtra.nextButton", "Neste: Grafikk")} <ChevronRight size={14} />
         </button>
       </div>
     </div>
@@ -339,6 +342,7 @@ export function Step3Grafikk({
   generatedVideo: GeneratedVideo | null; videoLoading: boolean; videoError: string; videoProgress: string;
   onGenerateVideo: () => void; selectedVariant: GeneratedVariant | null;
 }) {
+  const { t } = useTranslation();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<GeneratedImage | null>(null);
 
@@ -377,7 +381,7 @@ export function Step3Grafikk({
           }`}
           data-testid="toggle-media-image"
         >
-          <ImageIcon size={14} /> Bilde
+          <ImageIcon size={14} /> {t("adCreative.steps.grafikkExtra.image", "Bilde")}
         </button>
         <button
           onClick={() => onMediaModeChange("video")}
@@ -386,7 +390,7 @@ export function Step3Grafikk({
           }`}
           data-testid="toggle-media-video"
         >
-          <Film size={14} /> Video
+          <Film size={14} /> {t("adCreative.steps.grafikkExtra.video", "Video")}
         </button>
       </div>
 
@@ -394,7 +398,7 @@ export function Step3Grafikk({
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
             <div>
-              <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Bildestil</label>
+              <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">{t("adCreative.steps.grafikkExtra.imageStyle", "Bildestil")}</label>
               <div className="space-y-2">
                 {IMAGE_STYLES.map((s) => (
                   <button
@@ -416,7 +420,7 @@ export function Step3Grafikk({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Format</label>
+              <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">{t("adCreative.steps.grafikkExtra.format", "Format")}</label>
               <div className="space-y-2">
                 {IMAGE_FORMATS.map((f) => (
                   <button
@@ -445,7 +449,7 @@ export function Step3Grafikk({
             data-testid="button-generate-images"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
-            {loading ? "Genererer 3 bilder…" : "Generer 3 bilder"}
+            {loading ? t("adCreative.steps.grafikkExtra.generating", "Genererer 3 bilder…") : t("adCreative.steps.grafikkExtra.generate", "Generer 3 bilder")}
           </button>
 
           {error && <p className="text-xs text-stone-500 mb-4">{error}</p>}
@@ -453,13 +457,13 @@ export function Step3Grafikk({
           {loading && (
             <div className="flex items-center gap-2 p-4 bg-stone-50 border border-stone-200 mb-4">
               <Loader2 size={16} className="animate-spin text-stone-400" />
-              <p className="text-xs text-stone-500">Genererer bilder med AI — dette kan ta 30–60 sekunder…</p>
+              <p className="text-xs text-stone-500">{t("adCreative.steps.grafikkExtra.generatingHint", "Genererer bilder med AI — dette kan ta 30–60 sekunder…")}</p>
             </div>
           )}
 
           {images.length > 0 && (
             <div className="mb-4">
-              <p className="text-xs text-stone-500 mb-3">Klikk på et bilde for å velge det, eller trykk «Rediger» for å åpne bildeditoren.</p>
+              <p className="text-xs text-stone-500 mb-3">{t("adCreative.steps.grafikkExtra.clickToSelect", "Klikk på et bilde for å velge det, eller trykk «Rediger» for å åpne bildeditoren.")}</p>
               <div className="grid grid-cols-3 gap-3">
                 {images.map((img, i) => (
                   <div
@@ -477,7 +481,7 @@ export function Step3Grafikk({
                     >
                       <img
                         src={img.imageUrl}
-                        alt={`Alternativ ${i + 1}`}
+                        alt={`${t("adCreative.steps.grafikkExtra.alternative", "Alternativ")} ${i + 1}`}
                         className="w-full h-28 object-cover"
                       />
                     </button>
@@ -490,7 +494,7 @@ export function Step3Grafikk({
                       <button
                         onClick={(e) => { e.stopPropagation(); openEditor(img); }}
                         className="p-1 bg-[#D4AF37]/90 text-[#1C1C1C] hover:bg-[#D4AF37] transition-colors"
-                        title="Rediger bilde"
+                        title={t("adCreative.steps.grafikkExtra.editImage", "Rediger bilde")}
                         data-testid={`button-edit-image-${i}`}
                       >
                         <Pencil size={10} />
@@ -513,9 +517,9 @@ export function Step3Grafikk({
 
           {selectedImage && (
             <div className="flex items-center gap-2 mb-4 p-3 bg-stone-50 border border-stone-200">
-              <img src={selectedImage.imageUrl} alt="Valgt" className="w-16 h-10 object-cover border border-stone-200" />
+              <img src={selectedImage.imageUrl} alt={t("adCreative.steps.grafikkExtra.altSelected", "Valgt")} className="w-16 h-10 object-cover border border-stone-200" />
               <div className="flex-1">
-                <p className="text-xs font-medium text-stone-700">Valgt bilde</p>
+                <p className="text-xs font-medium text-stone-700">{t("adCreative.steps.grafikkExtra.selectedImage", "Valgt bilde")}</p>
                 <p className="text-[10px] text-stone-500">{selectedImage.filename}</p>
               </div>
               <button
@@ -523,7 +527,7 @@ export function Step3Grafikk({
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-xs font-medium hover:bg-[#C4A030] transition-colors"
                 data-testid="button-open-editor"
               >
-                <Pencil size={12} /> Rediger bilde
+                <Pencil size={12} /> {t("adCreative.steps.grafikkExtra.editImage", "Rediger bilde")}
               </button>
             </div>
           )}
@@ -534,7 +538,7 @@ export function Step3Grafikk({
         <>
           {!selectedImage && images.length === 0 && (
             <div className="p-4 bg-stone-50 border border-stone-200 mb-4">
-              <p className="text-xs text-stone-600">Generer eller velg et bilde først (bytt til Bilde-modus), deretter bytt tilbake hit for å lage video basert på bildet.</p>
+              <p className="text-xs text-stone-600">{t("adCreative.steps.grafikkExtra.videoNeedsImage", "Generer eller velg et bilde først (bytt til Bilde-modus), deretter bytt tilbake hit for å lage video basert på bildet.")}</p>
             </div>
           )}
 
@@ -543,49 +547,49 @@ export function Step3Grafikk({
               <div className="flex items-center gap-3 p-3 bg-stone-50 border border-stone-200 mb-4">
                 <img
                   src={selectedImage?.imageUrl || images[0]?.imageUrl}
-                  alt="Basebilde"
+                  alt={t("adCreative.steps.grafikkExtra.baseImage", "Basebilde")}
                   className="w-16 h-10 object-cover border border-stone-200"
                 />
                 <div className="flex-1">
-                  <p className="text-xs font-medium text-stone-700">Basebilde for video</p>
-                  <p className="text-[10px] text-stone-500">Bildet brukes som bakgrunn i videoen</p>
+                  <p className="text-xs font-medium text-stone-700">{t("adCreative.steps.grafikkExtra.baseImageForVideo", "Basebilde for video")}</p>
+                  <p className="text-[10px] text-stone-500">{t("adCreative.steps.grafikkExtra.baseImageHint", "Bildet brukes som bakgrunn i videoen")}</p>
                 </div>
               </div>
 
               {selectedVariant && (
                 <div className="p-3 bg-stone-50 border border-stone-200 mb-4">
-                  <p className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Tekst-overlay fra kopi</p>
-                  <p className="text-xs text-stone-700"><span className="font-medium">Hook:</span> {selectedAngle?.hook?.substring(0, 80) || "—"}</p>
-                  <p className="text-xs text-stone-700"><span className="font-medium">Overskrift:</span> {selectedVariant.headline || "—"}</p>
-                  <p className="text-xs text-stone-700"><span className="font-medium">CTA:</span> {selectedVariant.callToAction || "—"}</p>
+                  <p className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.grafikkExtra.textOverlay", "Tekst-overlay fra kopi")}</p>
+                  <p className="text-xs text-stone-700"><span className="font-medium">{t("adCreative.steps.grafikkExtra.hookLabel", "Hook:")}</span> {selectedAngle?.hook?.substring(0, 80) || "—"}</p>
+                  <p className="text-xs text-stone-700"><span className="font-medium">{t("adCreative.steps.grafikkExtra.headlineLabel", "Overskrift:")}</span> {selectedVariant.headline || "—"}</p>
+                  <p className="text-xs text-stone-700"><span className="font-medium">{t("adCreative.steps.grafikkExtra.ctaLabel", "CTA:")}</span> {selectedVariant.callToAction || "—"}</p>
                 </div>
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                 <div>
-                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Template</label>
+                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">{t("adCreative.steps.grafikkExtra.template", "Template")}</label>
                   <div className="space-y-2">
-                    {VIDEO_TEMPLATES.map((t) => (
+                    {VIDEO_TEMPLATES.map((tpl) => (
                       <button
-                        key={t.value}
-                        onClick={() => onVideoSettingsChange({ ...videoSettings, template: t.value })}
+                        key={tpl.value}
+                        onClick={() => onVideoSettingsChange({ ...videoSettings, template: tpl.value })}
                         className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
-                          videoSettings.template === t.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
+                          videoSettings.template === tpl.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
                         }`}
-                        data-testid={`video-template-${t.value}`}
+                        data-testid={`video-template-${tpl.value}`}
                       >
                         <div>
-                          <p className="text-xs font-medium text-stone-800">{t.label}</p>
-                          <p className="text-[10px] text-stone-500">{t.desc}</p>
+                          <p className="text-xs font-medium text-stone-800">{tpl.label}</p>
+                          <p className="text-[10px] text-stone-500">{tpl.desc}</p>
                         </div>
-                        {videoSettings.template === t.value && <Check size={14} className="text-[#D4AF37]" />}
+                        {videoSettings.template === tpl.value && <Check size={14} className="text-[#D4AF37]" />}
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Format</label>
+                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">{t("adCreative.steps.grafikkExtra.format", "Format")}</label>
                   <div className="space-y-2">
                     {VIDEO_FORMATS.map((f) => (
                       <button
@@ -607,7 +611,7 @@ export function Step3Grafikk({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Varighet</label>
+                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">{t("adCreative.steps.grafikkExtra.duration", "Varighet")}</label>
                   <div className="space-y-2">
                     {VIDEO_DURATIONS.map((d) => (
                       <button
@@ -633,15 +637,15 @@ export function Step3Grafikk({
                 data-testid="button-generate-video"
               >
                 {videoLoading ? <Loader2 size={14} className="animate-spin" /> : <Film size={14} />}
-                {videoLoading ? "Genererer video…" : "Generer video"}
+                {videoLoading ? t("adCreative.steps.grafikkExtra.generatingVideo", "Genererer video…") : t("adCreative.steps.grafikkExtra.generateVideo", "Generer video")}
               </button>
 
               {videoLoading && (
                 <div className="flex items-center gap-2 p-4 bg-stone-50 border border-stone-200 mb-4">
                   <Loader2 size={16} className="animate-spin text-stone-400" />
                   <div>
-                    <p className="text-xs text-stone-600 font-medium">{videoProgress || "Starter videorendering…"}</p>
-                    <p className="text-[10px] text-stone-500">Dette kan ta 30–90 sekunder avhengig av varighet og format.</p>
+                    <p className="text-xs text-stone-600 font-medium">{videoProgress || t("adCreative.steps.grafikkExtra.videoStarting", "Starter videorendering…")}</p>
+                    <p className="text-[10px] text-stone-500">{t("adCreative.steps.grafikkExtra.videoProgressHint", "Dette kan ta 30–90 sekunder avhengig av varighet og format.")}</p>
                   </div>
                 </div>
               )}
@@ -652,7 +656,7 @@ export function Step3Grafikk({
                 <div className="mb-4 p-3 bg-stone-50 border border-stone-200">
                   <div className="flex items-center gap-2 mb-2">
                     <Play size={14} className="text-[#D4AF37]" />
-                    <p className="text-xs font-medium text-stone-700">Video generert</p>
+                    <p className="text-xs font-medium text-stone-700">{t("adCreative.steps.grafikkExtra.videoGenerated", "Video generert")}</p>
                   </div>
                   <video
                     src={generatedVideo.videoUrl}
@@ -679,14 +683,14 @@ export function Step3Grafikk({
 
       <div className="flex items-center justify-between mt-4">
         <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors" data-testid="button-back-step2">
-          <ChevronLeft size={14} /> Tilbake
+          <ChevronLeft size={14} /> {t("adCreative.steps.grafikkExtra.back", "Tilbake")}
         </button>
         <button
           onClick={onNext}
           className="flex items-center gap-2 px-4 py-2 bg-stone-800 text-white text-sm font-medium hover:bg-stone-700 transition-colors"
           data-testid="button-next-step4"
         >
-          Neste: Preview <ChevronRight size={14} />
+          {t("adCreative.steps.grafikkExtra.nextButton", "Neste: Preview")} <ChevronRight size={14} />
         </button>
       </div>
 
@@ -695,7 +699,7 @@ export function Step3Grafikk({
           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80">
             <div className="flex items-center gap-3 text-white">
               <Loader2 size={20} className="animate-spin" />
-              <span className="text-sm">Laster bildeditor…</span>
+              <span className="text-sm">{t("adCreative.steps.grafikkExtra.loadingEditor", "Laster bildeditor…")}</span>
             </div>
           </div>
         }>

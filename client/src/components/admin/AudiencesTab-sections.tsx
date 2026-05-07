@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "react-i18next";
 import type {
   ClusterData,
   ClusterDetail,
@@ -77,6 +78,7 @@ interface ModelStatusSectionProps {
 }
 
 export function ModelStatusSection({ model, features, retrainMutation }: ModelStatusSectionProps) {
+  const { t } = useTranslation();
   const sortedFeatures = features
     ? Object.entries(features).sort(([, a], [, b]) => b - a)
     : [];
@@ -86,25 +88,25 @@ export function ModelStatusSection({ model, features, retrainMutation }: ModelSt
     <div className="space-y-4" data-testid="section-model-status">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <StatCard
-          label="Modellversjon"
+          label={t("audiences.model.version", "Modellversjon")}
           value={model?.version ? `v${model.version}` : "–"}
           icon={Brain}
           testId="stat-model-version"
         />
         <StatCard
-          label="Accuracy"
+          label={t("audiences.model.accuracy", "Treffsikkerhet")}
           value={model?.accuracy ? `${(model.accuracy * 100).toFixed(1)}%` : "–"}
           icon={Target}
           testId="stat-model-accuracy"
         />
         <StatCard
-          label="Treningssett"
+          label={t("audiences.model.samples", "Treningssett")}
           value={model?.samplesTrained?.toLocaleString("nb-NO") || "–"}
           icon={BarChart3}
           testId="stat-model-samples"
         />
         <StatCard
-          label="Siste trening"
+          label={t("audiences.model.trainedAt", "Siste trening")}
           value={model?.trainedAt ? new Date(model.trainedAt).toLocaleDateString("nb-NO") : "–"}
           icon={Clock}
           testId="stat-model-trained"
@@ -113,7 +115,7 @@ export function ModelStatusSection({ model, features, retrainMutation }: ModelSt
 
       <div className="border border-stone-200 rounded-none p-4 bg-white">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-stone-900">Feature Importance</h3>
+          <h3 className="text-sm font-semibold text-stone-900">{t("audiences.model.featureImportance", "Variabelviktighet")}</h3>
           <Button
             size="sm"
             variant="outline"
@@ -127,7 +129,7 @@ export function ModelStatusSection({ model, features, retrainMutation }: ModelSt
             ) : (
               <Sparkles size={12} className="mr-1" />
             )}
-            Re-tren modell
+            {t("audiences.model.retrain", "Re-tren modell")}
           </Button>
         </div>
 
@@ -158,8 +160,8 @@ export function ModelStatusSection({ model, features, retrainMutation }: ModelSt
         ) : (
           <div className="text-center py-8 text-stone-400">
             <Brain size={28} className="mx-auto mb-2 opacity-50" />
-            <p className="text-sm">Ingen trent modell ennå</p>
-            <p className="text-[11px] mt-1">Klikk «Re-tren modell» for å starte</p>
+            <p className="text-sm">{t("audiences.model.empty", "Ingen trent modell ennå")}</p>
+            <p className="text-[11px] mt-1">{t("audiences.model.emptyHint", "Klikk «Re-tren modell» for å starte")}</p>
           </div>
         )}
       </div>
@@ -175,13 +177,14 @@ interface ClusterSectionProps {
 }
 
 export function ClusterSection({ clusters, selectedClusterId, setSelectedClusterId, clusterDetail }: ClusterSectionProps) {
+  const { t } = useTranslation();
   return (
     <div className="space-y-4" data-testid="section-clusters">
       {clusters.length === 0 ? (
         <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-none">
           <Layers size={32} className="mx-auto text-stone-400 mb-3" />
-          <p className="text-sm text-stone-500">Ingen klustere oppdaget ennå</p>
-          <p className="text-[11px] text-stone-400 mt-1">Klustere oppdages automatisk ved modell-trening</p>
+          <p className="text-sm text-stone-500">{t("audiences.clusters.empty", "Ingen klustere oppdaget ennå")}</p>
+          <p className="text-[11px] text-stone-400 mt-1">{t("audiences.clusters.emptyHint", "Klustere oppdages automatisk ved modell-trening")}</p>
         </div>
       ) : (
         <>
@@ -199,7 +202,7 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
               >
                 <div className="flex items-start justify-between mb-2">
                   <div>
-                    <h4 className="text-sm font-semibold text-stone-900">{c.clusterName || `Kluster ${c.clusterId}`}</h4>
+                    <h4 className="text-sm font-semibold text-stone-900">{c.clusterName || `${t("audiences.clusters.clusterPrefix", "Kluster")} ${c.clusterId}`}</h4>
                     {c.description && <p className="text-[11px] text-stone-500 mt-0.5 line-clamp-2">{c.description}</p>}
                   </div>
                   <ChevronRight
@@ -208,14 +211,14 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2 mt-3">
-                  <MiniStat label="Størrelse" value={c.size?.toLocaleString("nb-NO") || "0"} />
-                  <MiniStat label="Conv.rate" value={c.conversionRate ? `${(c.conversionRate * 100).toFixed(1)}%` : "–"} />
-                  <MiniStat label="Gj.snitt prob." value={c.avgConversionProbability ? `${(c.avgConversionProbability * 100).toFixed(0)}%` : "–"} />
-                  <MiniStat label="Vanligste mangel" value={hypothesisCategoryLabels[c.dominantHypothesis] || c.dominantHypothesis || "–"} />
+                  <MiniStat label={t("audiences.clusters.size", "Størrelse")} value={c.size?.toLocaleString("nb-NO") || "0"} />
+                  <MiniStat label={t("audiences.clusters.convRate", "Konv.rate")} value={c.conversionRate ? `${(c.conversionRate * 100).toFixed(1)}%` : "–"} />
+                  <MiniStat label={t("audiences.clusters.avgProb", "Gj.snitt sannsynlighet")} value={c.avgConversionProbability ? `${(c.avgConversionProbability * 100).toFixed(0)}%` : "–"} />
+                  <MiniStat label={t("audiences.clusters.dominant", "Vanligste mangel")} value={hypothesisCategoryLabels[c.dominantHypothesis] || c.dominantHypothesis || "–"} />
                 </div>
                 {c.bestTreatment && (
                   <div className="mt-2 pt-2 border-t border-stone-100">
-                    <span className="text-[10px] text-stone-400">Beste behandling:</span>
+                    <span className="text-[10px] text-stone-400">{t("audiences.clusters.bestTreatment", "Beste behandling")}:</span>
                     <p className="text-[11px] text-stone-700 font-medium">{c.bestTreatment} via {c.bestPlatform || "–"}</p>
                   </div>
                 )}
@@ -231,19 +234,19 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
               data-testid="cluster-detail-panel"
             >
               <h4 className="text-sm font-semibold text-stone-900 mb-3">
-                Detaljer: {clusterDetail.cluster?.clusterName || `Kluster ${selectedClusterId}`}
+                {t("audiences.clusters.details", "Detaljer")}: {clusterDetail.cluster?.clusterName || `${t("audiences.clusters.clusterPrefix", "Kluster")} ${selectedClusterId}`}
               </h4>
               {clusterDetail.distribution?.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-stone-200">
-                        <th className="text-left py-2 text-[11px] font-semibold text-stone-500 uppercase">Kategori</th>
-                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Totalt</th>
-                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Behandlet</th>
-                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Returnert</th>
-                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Konvertert</th>
-                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Bekreftet</th>
+                        <th className="text-left py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.category", "Kategori")}</th>
+                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.total", "Totalt")}</th>
+                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.treated", "Behandlet")}</th>
+                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.returned", "Returnert")}</th>
+                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.converted", "Konvertert")}</th>
+                        <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.confirmed", "Bekreftet")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -261,7 +264,7 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
                   </table>
                 </div>
               ) : (
-                <p className="text-sm text-stone-500">Ingen hypotesedata for denne kluster.</p>
+                <p className="text-sm text-stone-500">{t("audiences.clusters.noHypothesisData", "Ingen hypotesedata for denne klusteren")}</p>
               )}
             </motion.div>
           )}
@@ -278,23 +281,24 @@ interface HypothesisSectionProps {
 }
 
 export function HypothesisSection({ performance, matrix, timeline }: HypothesisSectionProps) {
+  const { t } = useTranslation();
   return (
     <div className="space-y-4" data-testid="section-hypotheses">
       <div className="border border-stone-200 rounded-none p-4 bg-white">
-        <h3 className="text-sm font-semibold text-stone-900 mb-3">Hypotese-resultater per kategori</h3>
+        <h3 className="text-sm font-semibold text-stone-900 mb-3">{t("audiences.hypotheses.perCategory", "Hypotese-resultater per kategori")}</h3>
         {performance && performance.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-stone-200">
-                  <th className="text-left py-2 text-[11px] font-semibold text-stone-500 uppercase">Kategori</th>
-                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Hypoteser</th>
-                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Behandlet</th>
-                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Returnert</th>
-                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Konvertert</th>
-                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Conv.rate</th>
-                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">Bekreftet</th>
-                  <th className="text-left py-2 text-[11px] font-semibold text-stone-500 uppercase">Beste beh.</th>
+                  <th className="text-left py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.category", "Kategori")}</th>
+                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.hypotheses", "Hypoteser")}</th>
+                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.treated", "Behandlet")}</th>
+                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.returned", "Returnert")}</th>
+                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.converted", "Konvertert")}</th>
+                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.convRate", "Konv.rate")}</th>
+                  <th className="text-right py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.confirmed", "Bekreftet")}</th>
+                  <th className="text-left py-2 text-[11px] font-semibold text-stone-500 uppercase">{t("audiences.hypotheses.columns.bestTreatment", "Beste beh.")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -318,18 +322,18 @@ export function HypothesisSection({ performance, matrix, timeline }: HypothesisS
             </table>
           </div>
         ) : (
-          <EmptyState icon={Target} text="Ingen hypotesedata ennå" subtext="Hypoteser genereres automatisk ved dropout-analyse" />
+          <EmptyState icon={Target} text={t("audiences.hypotheses.empty", "Ingen hypotesedata ennå")} subtext={t("audiences.hypotheses.emptyHint", "Hypoteser genereres automatisk ved dropout-analyse")} />
         )}
       </div>
 
       {matrix && matrix.categories?.length > 0 && (
         <div className="border border-stone-200 rounded-none p-4 bg-white">
-          <h3 className="text-sm font-semibold text-stone-900 mb-3">Kryssmatrise: Kluster × Mangel-kategori</h3>
+          <h3 className="text-sm font-semibold text-stone-900 mb-3">{t("audiences.hypotheses.matrix", "Kryssmatrise: Kluster × Mangel-kategori")}</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-[11px]">
               <thead>
                 <tr className="border-b border-stone-200">
-                  <th className="text-left py-2 text-stone-500 font-semibold uppercase">Kluster</th>
+                  <th className="text-left py-2 text-stone-500 font-semibold uppercase">{t("audiences.sections.clusters", "Klustere")}</th>
                   {matrix.categories.map((cat: string) => (
                     <th key={cat} className="text-center py-2 text-stone-500 font-semibold uppercase px-2">
                       {hypothesisCategoryLabels[cat] || cat}
@@ -368,17 +372,17 @@ export function HypothesisSection({ performance, matrix, timeline }: HypothesisS
 
       {timeline && timeline.length > 0 && (
         <div className="border border-stone-200 rounded-none p-4 bg-white">
-          <h3 className="text-sm font-semibold text-stone-900 mb-3">Trend siste 30 dager</h3>
+          <h3 className="text-sm font-semibold text-stone-900 mb-3">{t("audiences.hypotheses.trend", "Trend siste 30 dager")}</h3>
           <div className="overflow-x-auto max-h-64">
             <table className="w-full text-[11px]">
               <thead className="sticky top-0 bg-white">
                 <tr className="border-b border-stone-200">
-                  <th className="text-left py-2 text-stone-500 font-semibold">Dato</th>
-                  <th className="text-left py-2 text-stone-500 font-semibold">Kategori</th>
-                  <th className="text-right py-2 text-stone-500 font-semibold">Totalt</th>
-                  <th className="text-right py-2 text-stone-500 font-semibold">Behandlet</th>
-                  <th className="text-right py-2 text-stone-500 font-semibold">Konvertert</th>
-                  <th className="text-right py-2 text-stone-500 font-semibold">Conv.rate</th>
+                  <th className="text-left py-2 text-stone-500 font-semibold">{t("audiences.hypotheses.columns.date", "Dato")}</th>
+                  <th className="text-left py-2 text-stone-500 font-semibold">{t("audiences.hypotheses.columns.category", "Kategori")}</th>
+                  <th className="text-right py-2 text-stone-500 font-semibold">{t("audiences.hypotheses.columns.total", "Totalt")}</th>
+                  <th className="text-right py-2 text-stone-500 font-semibold">{t("audiences.hypotheses.columns.treated", "Behandlet")}</th>
+                  <th className="text-right py-2 text-stone-500 font-semibold">{t("audiences.hypotheses.columns.converted", "Konvertert")}</th>
+                  <th className="text-right py-2 text-stone-500 font-semibold">{t("audiences.hypotheses.columns.convRate", "Konv.rate")}</th>
                 </tr>
               </thead>
               <tbody>

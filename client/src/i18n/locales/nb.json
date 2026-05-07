@@ -104,7 +104,8 @@
     "yesterday": "I går",
     "tomorrow": "I morgen",
     "never": "aldri",
-    "live": "live"
+    "live": "live",
+    "undo": "Angre"
   },
   "errors": {
     "generic": "Noe gikk galt",
@@ -1406,6 +1407,3554 @@
       "newConnBtn": "+ NY KOBLING",
       "testConnection": "⟳ TEST KOBLING",
       "configure": "⚙ KONFIGURER"
+    }
+  },
+  "adCreative": {
+    "title": "Annonsestudio",
+    "subtitle": "Lag og test annonsekonsepter",
+    "tabs": {
+      "overview": "Oversikt",
+      "projects": "Prosjekter",
+      "newProject": "Nytt prosjekt",
+      "templates": "Maler",
+      "library": "Bibliotek"
+    },
+    "actions": {
+      "newProject": "Nytt prosjekt",
+      "save": "Lagre",
+      "saveDraft": "Lagre utkast",
+      "duplicate": "Dupliser",
+      "delete": "Slett",
+      "publish": "Publiser",
+      "back": "Tilbake",
+      "next": "Neste",
+      "preview": "Forhåndsvis",
+      "generate": "Generer",
+      "generating": "Genererer…",
+      "regenerate": "Generer på nytt",
+      "exportPdf": "Eksporter PDF",
+      "exportPng": "Eksporter PNG",
+      "copy": "Kopier",
+      "copied": "Kopiert"
+    },
+    "fields": {
+      "name": "Navn",
+      "title": "Tittel",
+      "description": "Beskrivelse",
+      "headline": "Overskrift",
+      "primaryText": "Primærtekst",
+      "callToAction": "Handlingsknapp",
+      "image": "Bilde",
+      "video": "Video"
+    },
+    "status": {
+      "draft": "Utkast",
+      "inProgress": "Pågår",
+      "completed": "Fullført",
+      "published": "Publisert",
+      "archived": "Arkivert"
+    },
+    "empty": {
+      "noProjects": "Ingen prosjekter ennå.",
+      "createFirst": "Opprett ditt første prosjekt",
+      "noVariants": "Ingen varianter generert ennå."
+    },
+    "loading": "Laster annonsestudio…",
+    "cards": {
+      "newCard": "Nytt kort",
+      "edit": "Rediger",
+      "delete": "Slett",
+      "selectCard": "Velg kort",
+      "cardTitle": "Korttittel",
+      "cardType": "Type",
+      "empty": "Ingen kort ennå.",
+      "noVariants": "Ingen varianter ennå"
+    },
+    "overview": {
+      "title": "Studio-oversikt",
+      "subtitle": "Status og statistikk for annonseprosjekter",
+      "stats": {
+        "totalProjects": "Totalt prosjekter",
+        "active": "Aktive",
+        "drafts": "Utkast",
+        "published": "Publisert"
+      },
+      "recent": "Sist oppdatert",
+      "openProject": "Åpne prosjekt",
+      "noActivity": "Ingen aktivitet ennå.",
+      "newCampaign": "Ny kampanje",
+      "noCampaigns": "Ingen kampanjer ennå",
+      "noCampaignsHint": "Opprett en kampanje direkte her for å starte tracking"
+    },
+    "projects": {
+      "title": "Prosjekter",
+      "newProject": "Nytt prosjekt",
+      "search": "Søk prosjekter…",
+      "filters": {
+        "all": "Alle",
+        "drafts": "Utkast",
+        "active": "Aktive",
+        "published": "Publisert"
+      },
+      "open": "Åpne",
+      "duplicate": "Dupliser",
+      "delete": "Slett",
+      "confirmDelete": "Er du sikker på at du vil slette dette prosjektet?",
+      "empty": "Ingen prosjekter funnet.",
+      "lastUpdated": "Sist oppdatert",
+      "emptyHint": "Prosjekter opprettes automatisk når du bruker Studio-modusen."
+    },
+    "preview": {
+      "title": "Forhåndsvisning",
+      "platform": "Plattform",
+      "platforms": {
+        "vg": "VG Native",
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "tiktok": "TikTok"
+      },
+      "videoPreview": "Video-forhåndsvisning",
+      "noContent": "Ingen innhold å vise.",
+      "exportPng": "Eksporter PNG",
+      "exportPdf": "Eksporter PDF",
+      "copyHeadline": "Kopier overskrift",
+      "copyPrimaryText": "Kopier primærtekst",
+      "copyDescription": "Kopier beskrivelse",
+      "copied": "Kopiert!",
+      "copyFor": "Kopier for {{label}}",
+      "selectPlatformPreview": "Velg platform-preview",
+      "addToCampaign": "Legg til i kampanje",
+      "selectCampaign": "Velg kampanje",
+      "selectCampaignPlaceholder": "Velg kampanje…",
+      "noCampaigns": "Ingen kampanjer opprettet",
+      "saving": "Lagrer…",
+      "savedWithUtm": "Lagret med UTM-tracking og sporingslenke!",
+      "saveFailed": "Lagring feilet. Prøv igjen.",
+      "copyAdText": "Kopier annonsetekst",
+      "adSummary": "Annonsesummary",
+      "mediaType": "Mediatype",
+      "video": "Video",
+      "headline": "Overskrift",
+      "text": "Tekst",
+      "image": "Bilde",
+      "altSelected": "Valgt bilde",
+      "download": "Last ned",
+      "downloadVideo": "Last ned video",
+      "back": "Tilbake",
+      "defaultCta": "Handle nå",
+      "defaultHeadline": "Overskrift",
+      "copyText": {
+        "text": "Tekst",
+        "headline": "Overskrift",
+        "description": "Beskrivelse",
+        "cta": "CTA"
+      }
+    },
+    "steps": {
+      "step1": "Vinklinger",
+      "step2": "Kopi",
+      "step3": "Grafikk",
+      "step4": "Forhåndsvisning",
+      "stepLabel": "Steg {{n}}",
+      "vinklinger": {
+        "title": "Velg vinklinger",
+        "description": "AI foreslår ulike vinklinger basert på produktet og målgruppen.",
+        "generate": "Generer vinklinger",
+        "generating": "Genererer vinklinger…",
+        "selectAtLeast": "Velg minst én vinkling for å fortsette.",
+        "selected": "Valgt",
+        "select": "Velg"
+      },
+      "kopi": {
+        "title": "Skriv annonsekopi",
+        "description": "Beskrivelse",
+        "generate": "Generer kopi",
+        "generating": "Genererer kopi…",
+        "headline": "Overskrift",
+        "primaryText": "Primærtekst",
+        "regenerate": "Generer på nytt"
+      },
+      "grafikk": {
+        "title": "Lag grafikk",
+        "description": "Generer eller last opp bilder/video til annonsen.",
+        "generate": "Generer bilde",
+        "generating": "Genererer bilde…",
+        "upload": "Last opp",
+        "regenerate": "Generer på nytt",
+        "imagePrompt": "Bildeprompt"
+      },
+      "preview": {
+        "title": "Forhåndsvis",
+        "description": "Se hvordan annonsen ser ut på ulike plattformer."
+      },
+      "back": "Tilbake",
+      "next": "Neste",
+      "finish": "Fullfør",
+      "vinklingerExtra": {
+        "productContext": "Produktkontekst",
+        "targetAudience": "Målgruppe",
+        "season": "Sesong / situasjon",
+        "seasonPlaceholder": "f.eks. Sommer, Black Friday, Vinter",
+        "campaignGoal": "Kampanjemål",
+        "clickToSelect": "Klikk på en vinkling for å velge den og gå videre til kopigenerering.",
+        "platformLabel": "Plattform:",
+        "ctaLabel": "CTA:",
+        "nextButton": "Neste: Kopi"
+      },
+      "kopiExtra": {
+        "objective": "Kampanjemål",
+        "platform": "Plattform",
+        "generate3": "Generer 3 kopivarianter",
+        "generating": "Genererer kopi…",
+        "variant": "Variant {{label}}",
+        "editSelected": "Rediger valgt variant:",
+        "back": "Tilbake",
+        "nextButton": "Neste: Grafikk",
+        "variantLabel": "Variant"
+      },
+      "grafikkExtra": {
+        "image": "Bilde",
+        "video": "Video",
+        "imageStyle": "Bildestil",
+        "format": "Format",
+        "generate3Images": "Generer 3 bilder",
+        "generatingImages": "Genererer 3 bilder…",
+        "aiTakes": "Genererer bilder med AI — dette kan ta 30–60 sekunder…",
+        "clickToSelect": "Klikk på et bilde for å velge det, eller trykk «Rediger» for å åpne bildeditoren.",
+        "altOption": "Alternativ {{n}}",
+        "editImage": "Rediger bilde",
+        "altSelected": "Valgt",
+        "selectedImage": "Valgt bilde",
+        "openEditor": "Rediger bilde",
+        "needBaseImage": "Generer eller velg et bilde først (bytt til Bilde-modus), deretter bytt tilbake hit for å lage video basert på bildet.",
+        "altBaseImage": "Basebilde",
+        "baseImageForVideo": "Basebilde for video",
+        "baseImageHelp": "Bildet brukes som bakgrunn i videoen",
+        "textOverlayFromCopy": "Tekst-overlay fra kopi",
+        "hookLabel": "Hook:",
+        "headlineLabel": "Overskrift:",
+        "ctaLabel": "CTA:",
+        "template": "Template",
+        "duration": "Varighet",
+        "generateVideo": "Generer video",
+        "generatingVideo": "Genererer video…",
+        "startingRender": "Starter videorendering…",
+        "videoTakes": "Dette kan ta 30–90 sekunder avhengig av varighet og format.",
+        "videoGenerated": "Video generert",
+        "back": "Tilbake",
+        "nextButton": "Neste: Preview",
+        "loadingEditor": "Laster bildeditor…",
+        "generating": "Genererer 3 bilder…",
+        "generate": "Generer 3 bilder",
+        "generatingHint": "Genererer bilder med AI — dette kan ta 30–60 sekunder…",
+        "alternative": "Alternativ",
+        "videoNeedsImage": "Generer eller velg et bilde først (bytt til Bilde-modus), deretter bytt tilbake hit for å lage video basert på bildet.",
+        "baseImage": "Basebilde",
+        "baseImageHint": "Bildet brukes som bakgrunn i videoen",
+        "textOverlay": "Tekst-overlay fra kopi",
+        "videoStarting": "Starter videorendering…",
+        "videoProgressHint": "Dette kan ta 30–90 sekunder avhengig av varighet og format."
+      }
+    },
+    "helpers": {
+      "vgPreview": {
+        "advertFrom": "Advert from Royal Tan",
+        "headlinePlaceholder": "Overskrift vises her",
+        "altImage": "Annonse",
+        "addImage": "Legg til bilde",
+        "altAd": "Annonse"
+      },
+      "uploader": {
+        "schibstedReq": "Schibsted krav ({{type}}):",
+        "logo": "logo",
+        "mainImage": "hovedbilde",
+        "dimMain": "• Dimensjoner: 1200×627 px",
+        "sizeMain": "• Maks filstørrelse: 100 KB",
+        "dimLogo": "• Dimensjoner: 150×150 px (1:1-ratio)",
+        "sizeLogo": "• Maks filstørrelse: 50 KB",
+        "altPreview": "Forhåndsvisning",
+        "removeImage": "Fjern bilde",
+        "uploading": "Laster opp…",
+        "changeImage": "Bytt bilde",
+        "uploadImage": "Last opp bilde",
+        "approved": "Godkjent",
+        "invalidImage": "Bildet oppfyller ikke kravene:",
+        "urlPlaceholder": "eller lim inn bilde-URL",
+        "uploadFailed": "Opplasting feilet – lim inn URL manuelt nedenfor.",
+        "fileSizeError": "Filstørrelse er {{size}} KB — maks er {{max}} KB",
+        "dimensionsError": "Dimensjoner er {{w}}×{{h}}px — krever {{rw}}×{{rh}}px",
+        "ratioError": "Bildet må ha 1:1-ratio (kvadratisk) — er {{w}}×{{h}}px",
+        "readError": "Kunne ikke lese bildet",
+        "preview": "Forhåndsvisning",
+        "replaceImage": "Bytt bilde",
+        "notMeetingReq": "Bildet oppfyller ikke kravene:"
+      },
+      "logo": {
+        "label": "Logo (Schibsted)"
+      },
+      "newCampaign": {
+        "title": "Ny kampanje",
+        "name": "Kampanjenavn",
+        "namePlaceholder": "f.eks. April – Sommer 2025",
+        "platform": "Plattform",
+        "pasteVariants": "Lim inn varianter",
+        "pasteHelp": "Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk.",
+        "variantsRecognized_one": "{{count}} variant gjenkjent:",
+        "variantsRecognized_other": "{{count}} varianter gjenkjent:",
+        "variantLabel": "Var. {{label}}",
+        "save": "Lagre kampanje",
+        "saveWithCount": "Lagre kampanje ({{count}} varianter)",
+        "saving": "Lagrer…",
+        "cancel": "Avbryt",
+        "pasteHint": "Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk.",
+        "variantsRecognized": "varianter gjenkjent:",
+        "variantRecognized": "variant gjenkjent:",
+        "varAbbrev": "Var.",
+        "saveCampaign": "Lagre kampanje",
+        "variantsSuffix": "varianter"
+      },
+      "addVariant": {
+        "title": "Legg til variant",
+        "headlinePlaceholder": "Overskrift (annonsekopi)",
+        "adImage": "Annonsebilde (Schibsted native)",
+        "previewLabel": "Forhåndsvisning — VG Native",
+        "fillBoth": "Fyll inn både overskrift og URL.",
+        "saveFailed": "Lagring feilet",
+        "save": "Lagre variant",
+        "saving": "Lagrer…",
+        "cancel": "Avbryt",
+        "preview": "Forhåndsvisning — VG Native",
+        "saveVariant": "Lagre variant"
+      }
+    },
+    "modes": {
+      "overview": "Oversikt",
+      "projects": "Prosjekter",
+      "studio": "Studio"
+    }
+  },
+  "adsManager": {
+    "title": "Annonsehåndtering",
+    "subtitle": "Administrer kampanjer, annonsesett og annonser",
+    "tabs": {
+      "campaigns": "Kampanjer",
+      "adsets": "Annonsesett",
+      "ads": "Annonser",
+      "knowledgeBase": "Kunnskapsbase",
+      "platform": "Plattform",
+      "tracking": "Sporing",
+      "performance": "Ytelse"
+    },
+    "actions": {
+      "newCampaign": "Ny kampanje",
+      "newAdSet": "Nytt annonsesett",
+      "newAd": "Ny annonse",
+      "sync": "Synk",
+      "syncing": "Synkroniserer…",
+      "syncNow": "Synkroniser nå",
+      "edit": "Rediger",
+      "duplicate": "Dupliser",
+      "delete": "Slett",
+      "pause": "Pause",
+      "activate": "Aktiver",
+      "openHub": "Åpne hub",
+      "back": "Tilbake",
+      "save": "Lagre",
+      "cancel": "Avbryt"
+    },
+    "loading": "Laster annonser…",
+    "empty": "Ingen annonser ennå.",
+    "status": {
+      "draft": "Utkast",
+      "active": "Aktiv",
+      "paused": "Pauset",
+      "completed": "Fullført",
+      "archived": "Arkivert"
+    },
+    "builder": {
+      "title": "Annonsebygger",
+      "step1": "Kampanje",
+      "step2": "Annonsesett",
+      "step3": "Annonse",
+      "step4": "Forhåndsvis",
+      "campaignName": "Kampanjenavn",
+      "objective": "Målsetting",
+      "budget": "Budsjett",
+      "budgetType": "Budsjett-type",
+      "daily": "Daglig",
+      "lifetime": "Total",
+      "startDate": "Startdato",
+      "endDate": "Sluttdato",
+      "audience": "Målgruppe",
+      "placement": "Plassering",
+      "creative": "Kreativt",
+      "headline": "Overskrift",
+      "primaryText": "Primærtekst",
+      "description": "Beskrivelse",
+      "callToAction": "Handlingsknapp",
+      "image": "Bilde",
+      "url": "Lenke",
+      "back": "Tilbake",
+      "next": "Neste",
+      "finish": "Opprett annonse",
+      "saving": "Lagrer…",
+      "created": "Annonse opprettet",
+      "createFailed": "Kunne ikke opprette annonse",
+      "greeting": "Hei! La oss bygge en annonsekampanje for Royal Tan. Beskriv hva du vil oppnå, eller fyll ut skjemaet til venstre — jeg hjelper deg underveis. Du kan også be meg generere annonsetekster, foreslå målgrupper, eller optimalisere for lavere CPA.",
+      "chatError": "Beklager, noe gikk galt. Prøv igjen.",
+      "sectionCampaign": "Kampanjeinformasjon",
+      "sectionBudget": "Budsjett & Tidsplan",
+      "sectionTargeting": "Målgruppe",
+      "sectionCreatives": "Annonseinnhold",
+      "campaignNameRequired": "Kampanjenavn *",
+      "campaignNamePlaceholder": "F.eks. Sommerkampanje Q2 2026",
+      "objectiveLabel": "Mål",
+      "statusLabel": "Status",
+      "draft": "Utkast",
+      "notesLabel": "Beskrivelse",
+      "notesPlaceholder": "Kampanjens mål og strategi...",
+      "budgetKr": "Budsjett (kr)",
+      "budgetPlaceholder": "500",
+      "typeLabel": "Type",
+      "ageFrom": "Alder fra",
+      "ageTo": "Alder til",
+      "gender": "Kjønn",
+      "genderAll": "Alle",
+      "genderFemale": "Kvinner",
+      "genderMale": "Menn",
+      "locations": "Steder",
+      "locationsPlaceholder": "Legg til sted...",
+      "interests": "Interesser",
+      "interestsPlaceholder": "Legg til interesse...",
+      "customAudience": "Egendefinert målgruppe / Lookalike",
+      "customAudiencePlaceholder": "F.eks. Lookalike 1% basert på kjøpere",
+      "variantsCount": "{{count}} varianter",
+      "framework": "Tekstrammeverk",
+      "tone": "Tone",
+      "variantTitle": "Variant {{label}}",
+      "primaryTextLabel": "Primærtekst",
+      "primaryTextChars": "{{count}} tegn (125 synlige)",
+      "primaryTextPlaceholder": "Hovedteksten i annonsen...",
+      "headlineLabel": "Overskrift",
+      "headlinePlaceholder": "Kort, catchy overskrift",
+      "descriptionLabel": "Beskrivelse",
+      "descriptionPlaceholder": "Kort beskrivelse",
+      "ctaLabel": "CTA-knapp",
+      "addVariant": "Legg til variant",
+      "savingCampaign": "Lagrer kampanje...",
+      "saveCampaign": "Lagre kampanje",
+      "needCampaignName": "Legg til kampanjenavn",
+      "needOneVariant": "Legg til minst én variant",
+      "aiAssistant": "AI-assistent",
+      "chatHelp": "Chat eller bruk skjema — eller begge",
+      "quickGenerate": "Generer annonsetekster",
+      "quickAudience": "Foreslå målgruppe",
+      "quickCpa": "Optimaliser CPA",
+      "quickTone": "Endre tone",
+      "chatPlaceholder": "Skriv til AI-assistenten...",
+      "subtitle": "Bygg kampanjen med skjema og AI-chat"
+    },
+    "views": {
+      "campaignList": {
+        "title": "Kampanjer",
+        "search": "Søk kampanjer…",
+        "filters": {
+          "all": "Alle",
+          "active": "Aktive",
+          "paused": "Pausert",
+          "draft": "Utkast"
+        },
+        "columns": {
+          "name": "Navn",
+          "status": "Status",
+          "platform": "Plattform",
+          "budget": "Budsjett",
+          "spend": "Brukt",
+          "impressions": "Visninger",
+          "clicks": "Klikk",
+          "ctr": "CTR",
+          "conversions": "Konv.",
+          "roas": "ROAS"
+        },
+        "empty": "Ingen kampanjer."
+      },
+      "adSetDetail": {
+        "title": "Annonsesett-detaljer",
+        "back": "Tilbake til kampanje",
+        "ads": "Annonser",
+        "performance": "Ytelse",
+        "audience": "Målgruppe",
+        "schedule": "Tidsplan",
+        "subtitle": "Varianter, sporing og resultater"
+      },
+      "knowledgeBase": {
+        "title": "Kunnskapsbase",
+        "subtitle": "Lær om effektiv annonsering",
+        "search": "Søk artikler…",
+        "categories": "Kategorier",
+        "empty": "Ingen artikler funnet."
+      },
+      "empty": {
+        "title": "Ingen kampanjer ennå",
+        "help": "Opprett din første kampanje — bruk AI-chatten for å bygge annonser raskt, eller fyll ut skjemaet manuelt."
+      },
+      "kpi": {
+        "totalSpend": "Total forbruk",
+        "totalSpendTip": "Samlet annonseforbruk",
+        "conversions": "Konverteringer",
+        "conversionsTip": "Totalt antall konverteringer",
+        "revenue": "Omsetning",
+        "revenueTip": "Total omsetning fra annonser",
+        "avgCpa": "Snitt CPA",
+        "avgCpaTip": "Gjennomsnittlig kostnad per konvertering",
+        "spend": "Forbruk",
+        "conv": "Konv.",
+        "cpa": "CPA",
+        "roas": "ROAS"
+      },
+      "detail": {
+        "perDay": "/ dag",
+        "total": "totalt",
+        "sync": "Synk",
+        "editInBuilder": "Rediger i builder",
+        "audience": "Målgruppe",
+        "age": "Alder:",
+        "years": "år",
+        "gender": "Kjønn:",
+        "female": "Kvinner",
+        "male": "Menn",
+        "all": "Alle",
+        "locations": "Steder:",
+        "interests": "Interesser:",
+        "variants": "Varianter ({{count}})",
+        "noVariants": "Ingen varianter registrert ennå.",
+        "studio": "Kreativt Verksted",
+        "primaryText": "Primærtekst",
+        "headline": "Overskrift",
+        "description": "Beskrivelse",
+        "cta": "CTA",
+        "trackingUrl": "Sporingslenke",
+        "mini": {
+          "impressions": "Visninger",
+          "clicks": "Klikk",
+          "ctr": "CTR",
+          "spend": "Forbruk",
+          "conv": "Konv.",
+          "cpa": "CPA"
+        }
+      },
+      "kb": {
+        "frameworkPerf": "Ytelse per rammeverk",
+        "variants": "Varianter",
+        "avgCpa": "Snitt CPA",
+        "noData": "Ingen data ennå.",
+        "topVariants": "Topp varianter",
+        "noVariantData": "Ingen varianter med data ennå.",
+        "aiAnalysis": "AI-analyse & Anbefalinger",
+        "analyzing": "Analyserer...",
+        "runAnalysis": "Kjør analyse",
+        "recommendations": "Anbefalinger",
+        "nextSteps": "Neste steg",
+        "clickRun": "Klikk «Kjør analyse» for AI-baserte anbefalinger.",
+        "colVariant": "Variant",
+        "colHeadline": "Overskrift",
+        "colConv": "Konv.",
+        "colCpa": "CPA",
+        "colRoas": "ROAS"
+      }
+    },
+    "platform": {
+      "title": "Plattformtilkoblinger",
+      "nextSync": "Neste sync",
+      "google": "Google Ads",
+      "meta": "Meta Ads",
+      "connected": "Tilkoblet",
+      "disconnected": "Frakoblet",
+      "waitingAccount": "Venter på konto",
+      "notConnected": "Ikke tilkoblet",
+      "selectAccount": "Velg konto…",
+      "connectGoogle": "Koble Google Ads",
+      "connectMeta": "Koble til",
+      "disconnect": "Koble fra",
+      "changeAccount": "Bytt konto",
+      "selectGoogleAccount": "Velg Google Ads-konto",
+      "oauthDone": "OAuth er fullført. Velg hvilken Google Ads-konto du vil synkronisere data fra:",
+      "fetchingAccounts": "Henter kontoer...",
+      "fetchAccountsFailed": "Kunne ikke hente kontoer",
+      "unknownError": "Ukjent feil. Sjekk at Developer Token er satt korrekt.",
+      "tryAgain": "Prøv igjen",
+      "noAccounts": "Ingen kontoer funnet. Sjekk at Developer Token er satt og at kontoen har API-tilgang.",
+      "selectAccountBtn": "Velg konto",
+      "cancel": "Avbryt",
+      "selectFailed": "Kunne ikke velge konto",
+      "developerTokenMissing": "Developer Token mangler",
+      "developerTokenHelp": "Google Ads API krever en Developer Token fra din MCC-konto. Slik henter du den:",
+      "step1": "Logg inn på Google Ads med MCC-kontoen",
+      "step2": "Klikk Verktøy og innstillinger > API-senter",
+      "step3": "Kopier Developer Token (Test eller Production)",
+      "step4": "Legg den til som hemmelighet: GOOGLE_ADS_DEVELOPER_TOKEN",
+      "lastSync": "Siste sync",
+      "errorCount": "Feil #{{n}}",
+      "syncSchedule": "Synkroniseringsplan",
+      "metaAccessToken": "Access Token",
+      "metaAccountId": "Account ID (act_XXXXXXXX)",
+      "performance": {
+        "searchTermsTitle": "Søkeordrapport (Google Ads)",
+        "searchTermsCount": "{{count}} søkeord siste 30 dager",
+        "wastedKeywords": "{{count}} bortkastede søkeord ({{spend}} kr)",
+        "wastedHelp": "Søkeord med >500 kr spend og 0 konverteringer. Vurder å legge dem til som negative søkeord.",
+        "all": "Alle",
+        "wasted": "Bortkastede",
+        "opportunities": "Muligheter",
+        "spend": "Spend",
+        "conversions": "Konv.",
+        "noTerms": "Ingen søkeorddata ennå. Koble til Google Ads og vent på sync.",
+        "noMatch": "Ingen søkeord matcher filteret.",
+        "columns": {
+          "term": "Søkeord",
+          "impressions": "Visninger",
+          "clicks": "Klikk",
+          "ctr": "CTR",
+          "conversions": "Konv.",
+          "cost": "Kostnad",
+          "type": "Type"
+        },
+        "wasted_badge": "BORTKASTET",
+        "opportunity_badge": "MULIGHET",
+        "adPerfTitle": "Annonseytelse",
+        "aiOptimize": "AI-optimering",
+        "noAdData": "Ingen annonsedata ennå. Koble til en plattform og vent på sync.",
+        "top3": "Topp 3 (beste ROAS)",
+        "bottom3": "Bunn 3 (laveste ROAS)",
+        "aiReport": "AI-optimeringsrapport",
+        "winnerPatterns": "Vinnermønstre:",
+        "loserPatterns": "Tapermønstre:",
+        "suggestions": "Foreslåtte nye annonser:",
+        "actions": "Tiltak:",
+        "adColumns": {
+          "ad": "Annonse",
+          "platform": "Plattform",
+          "impressions": "Visn.",
+          "clicks": "Klikk",
+          "ctr": "CTR",
+          "conversions": "Konv.",
+          "cpa": "CPA",
+          "roas": "ROAS",
+          "spend": "Spend"
+        }
+      },
+      "tracking": {
+        "title": "Tracking Health",
+        "active24h": "Aktiv (24t)",
+        "inactive24h": "Inaktiv 24t",
+        "notFired": "Ikke fyrt",
+        "clientSide": "Klient-side",
+        "googleTag": "Google Tag",
+        "googleAds": "Google Ads",
+        "fbPixel": "FB Pixel",
+        "enhancedConv": "Enhanced Conv.",
+        "activeServer": "Aktiv (server)",
+        "notSet": "Ikke satt",
+        "notConfigured": "Ikke konfigurert",
+        "metaCapi": "Meta / Facebook CAPI",
+        "googleGa4": "Google Ads / GA4",
+        "events7d": "{{count}} events (7d)",
+        "conversions7d": "{{count}} konverteringer (7d)",
+        "metaHealth": "Meta Helse",
+        "googleHealth": "Google Helse",
+        "fbSent7d": "FB sendt 7d",
+        "googleFired7d": "Google fyrt 7d",
+        "statusActive": "Aktiv",
+        "statusIdle": "Inaktiv 24t",
+        "statusInactive": "Ikke fyrt",
+        "statusConfigured": "Klient",
+        "columns": {
+          "event": "Event",
+          "status": "Status",
+          "h24": "24t",
+          "d7": "7d",
+          "errors": "Feil",
+          "last": "Sist"
+        },
+        "footer": "Server-side events sendes via CAPI og Enhanced Conversions med brukerdata. Klient-side events fyres fra brukerens nettleser via gtag.js — disse logges ikke server-side og vises som «Konfigurert». Konverteringer blokkert av svindelfilter telles som feil."
+      },
+      "conversion": {
+        "title": "Konverteringssporing",
+        "googleTag": "Google Tag",
+        "googleAds": "Google Ads",
+        "enhancedConv": "Enhanced Conv.",
+        "convLabel": "Conv. Label",
+        "active": "Aktiv (server-side)",
+        "notSet": "Ikke satt",
+        "notConfigured": "Ikke konfigurert",
+        "last7d": "Siste 7 dager",
+        "last30d": "Siste 30 dager",
+        "sent": "Sendt til Google/Meta",
+        "blocked": "Blokkert (svindel)",
+        "pending": "Venter",
+        "cancelled": "Kansellert",
+        "quality": "Kvalitet",
+        "explanation": "Slik fungerer det: Konverteringer sendes til Google Ads og Meta først etter at ordren er bekreftet i WooCommerce (processing/completed). Ordrer som flagges av svindelsystemet blokkeres automatisk fra å sende konverteringssignaler, slik at annonseplattformene kun optimerer mot ekte kunder."
+      }
+    },
+    "preview": {
+      "ad": "Annonse",
+      "imageHere": "Bilde vises her",
+      "headlinePlaceholder": "Overskriften din her",
+      "primaryTextPlaceholder": "Ingressteksten din vises her. Hold den kortfattet og fengende.",
+      "primaryTextDefault": "Primærtekst vises her.",
+      "headlineFallback": "Overskrift her",
+      "descFallback": "Beskrivelse",
+      "readMore": "Les mer",
+      "buy": "Kjøp nå",
+      "sponsored": "Sponset",
+      "swipeUp": "Sveip opp",
+      "shopNow": "Handle nå",
+      "textOverlay": "Tekst-overlay her",
+      "exportPng": "Eksporter som PNG",
+      "cta": {
+        "shopNow": "Kjøp nå",
+        "learnMore": "Les mer",
+        "signUp": "Registrer deg",
+        "orderNow": "Bestill nå",
+        "getOffer": "Få tilbud"
+      }
+    },
+    "urlBuilder": {
+      "title": "URL Builder",
+      "loading": "Laster URL-data...",
+      "filterAllCampaigns": "Alle kampanjer",
+      "filterAllAdSets": "Alle adsets",
+      "empty": "Ingen sporings-URLer funnet",
+      "emptyHelp": "Opprett annonse-varianter i kampanjer for å generere sporings-URLer",
+      "trackingUrl": "Sporings-URL",
+      "pixelHtml": "Piksel HTML",
+      "bannerSize": "Bannerstørrelse",
+      "placement": "Plassering",
+      "variant": "Variant"
+    }
+  },
+  "articleHub": {
+    "loading": "Laster artikkel-hub...",
+    "errorLoad": "Kunne ikke laste artikkel",
+    "back": "Tilbake",
+    "backToContent": "Tilbake til innhold",
+    "fromPlan": "Fra plan",
+    "usedBlueprint": "Brukt blueprint",
+    "openBlueprint": "Åpne blueprintet som ble brukt",
+    "siblingVariant_one": "{{count}} søsken-variant",
+    "siblingVariant_other": "{{count}} søsken-varianter",
+    "publishToFronts": "Publiser til flere fronter",
+    "publishToFrontsTitle": "Publiser denne artikkelen til andre fronter samtidig",
+    "cluster": {
+      "standalone": "Standalone",
+      "pillar": "Pillar",
+      "spoke": "Spoke",
+      "selectPillar": "Velg pillar…"
+    },
+    "status": {
+      "draft": "Utkast",
+      "in_review": "Til review",
+      "approved": "Godkjent",
+      "scheduled": "Planlagt",
+      "published": "Publisert",
+      "rejected": "Avvist"
+    },
+    "tabs": {
+      "innhold": "Innhold",
+      "bilder": "Bilder",
+      "seo": "SEO",
+      "kilder": "Kilder",
+      "lenker": "Lenker",
+      "ytelse": "Ytelse",
+      "kvalitet": "Kvalitet",
+      "aiHistory": "AI-historie",
+      "varianter": "Varianter",
+      "review": "Review"
+    },
+    "toasts": {
+      "qualityReportReady": "Kvalitetsrapport klar",
+      "qualityScore": "Score: {{score}}/100",
+      "qualityFailed": "Kvalitets-AI feilet",
+      "variantsGenerated": "Varianter generert",
+      "variantsCount": "{{count}} varianter klare",
+      "variantGenFailed": "Variantgenerering feilet",
+      "articleRefreshed": "Artikkel fornyet",
+      "contentRegenerated": "Innhold er regenerert",
+      "refreshFailed": "Forny feilet",
+      "clusterUpdated": "Cluster oppdatert",
+      "clusterUpdateFailed": "Kunne ikke oppdatere cluster",
+      "variantApplied": "Variant brukt",
+      "articleUpdated": "Artikkelen er oppdatert",
+      "variantApplyFailed": "Kunne ikke bruke variant"
+    },
+    "imagesTab": {
+      "featured": "Forsidebilde",
+      "missingAlt": "Mangler alt-tekst",
+      "noFeatured": "Ingen forsidebilde",
+      "contentImages": "Innholdsbilder ({{count}})",
+      "noContentImages": "Ingen innholdsbilder",
+      "missingAltShort": "Mangler alt"
+    },
+    "seoTab": {
+      "metaHeading": "SEO Meta",
+      "metaTitle": "Meta-tittel",
+      "metaDescription": "Meta-beskrivelse",
+      "keywords": "Nøkkelord",
+      "shortAnswer": "Kort svar (LLM)",
+      "chars": "{{count}} tegn",
+      "scoresHeading": "Score-oversikt",
+      "scoreSeo": "SEO",
+      "scoreReadability": "Lesbarhet",
+      "scoreLlm": "LLM",
+      "scoreAiQuality": "AI-kvalitet"
+    },
+    "sourcesTab": {
+      "heading": "Kilder ({{count}})",
+      "empty": "Ingen kilder oppgitt"
+    },
+    "linksTab": {
+      "internalHeading": "Interne lenker ({{count}})",
+      "internalEmpty": "Ingen interne lenker",
+      "externalHeading": "Eksterne lenker ({{count}})",
+      "externalEmpty": "Ingen eksterne lenker"
+    },
+    "perfTab": {
+      "trafficHeading": "Trafikk",
+      "views": "Visninger",
+      "status": "Status",
+      "reviewStatus": "Review-status"
+    },
+    "aiHistoryTab": {
+      "heading": "AI-historikk ({{count}})",
+      "empty": "Ingen AI-historikk"
+    },
+    "variantsTab": {
+      "heading": "Varianter ({{count}})",
+      "generating": "Genererer...",
+      "generate": "Generer varianter",
+      "empty": "Ingen varianter generert ennå. Klikk «Generer varianter» for å lage 2-3 versjoner.",
+      "variantNumber": "Variant {{number}}",
+      "hide": "Skjul",
+      "show": "Vis",
+      "useThis": "Bruk denne"
+    },
+    "qualityReport": {
+      "heading": "Kvalitets-AI",
+      "running": "Kjører...",
+      "rerun": "Kjør på nytt",
+      "run": "Kjør analyse",
+      "empty": "Klikk «Kjør analyse» for å se kvalitetsrapport",
+      "analyzing": "Analyserer artikkel...",
+      "total": "Totalt",
+      "verdict": {
+        "excellent": "Utmerket",
+        "good": "Bra",
+        "needs_work": "Trenger arbeid",
+        "weak": "Svak"
+      },
+      "scoreHook": "Hook",
+      "scoreUnique": "Unik",
+      "scoreClarity": "Klar",
+      "scoreFunnel": "Funnel",
+      "weaknesses": "Svakheter",
+      "noWeaknesses": "Ingen kritiske svakheter funnet",
+      "improvements": "Forbedringsforslag",
+      "fixing": "Fikser...",
+      "fixWithAi": "Fiks med AI",
+      "fixApplied": "AI-fix anvendt",
+      "fixFailed": "Kunne ikke fikse",
+      "fixError": "Feil ved AI-fix",
+      "fixInstruction": "Fiks følgende svakhet: {{weakness}}"
+    },
+    "novelty": {
+      "heading": "Tekstnovelty & widgets",
+      "update": "Oppdater",
+      "updated": "Novelty oppdatert",
+      "computeFailed": "Kunne ikke beregne",
+      "computing": "Beregner novelty…",
+      "statusUnique": "Unik",
+      "statusYellow": "Noe likhet",
+      "statusRed": "Høy likhet",
+      "similarityPct": "{{pct}} % likhet",
+      "intro": "Intro: {{pct}}%",
+      "conclusion": "Konkl.: {{pct}}%",
+      "rewriteIntro": "Skriv om intro",
+      "rewriteConclusion": "Skriv om konkl.",
+      "introRewritten": "Intro skrevet om",
+      "conclusionRewritten": "Konklusjon skrevet om",
+      "rewriteHint": "Last inn editoren på nytt for å se den oppdaterte teksten.",
+      "rewriteFailed": "Kunne ikke skrive om",
+      "introInstruction": "Skriv om introen for å gjøre den unik. Den ligner mye på tidligere artikler — bytt vinkel, hook eller åpningspåstand.",
+      "conclusionInstruction": "Skriv om konklusjonen for å gjøre den unik. Den ligner mye på tidligere artikler — endre takeaway eller call-to-action.",
+      "autoRegen": "Intro/konklusjon ble automatisk skrevet om for å øke unikheten.",
+      "nearestArticles": "{{count}} nærmeste artikler",
+      "empty": "Ingen novelty-rapport ennå.",
+      "widgetSuggestions": "Widget-forslag",
+      "freeCount": "{{count}} ledige",
+      "analyzing": "Analyserer…",
+      "noWidgetSuggestions": "Ingen forslag for denne artikkelen.",
+      "widgetInjected": "Widget satt inn",
+      "widgetInjectedHint": "Last inn editoren på nytt for å se den",
+      "widgetInjectFailed": "Kunne ikke sette inn",
+      "insertNow": "Sett inn nå",
+      "widgets": {
+        "toc-widget": "Innholdsfortegnelse",
+        "stats-widget": "Statistikk",
+        "accordion-widget": "Akkordion (FAQ)",
+        "pros-cons-widget": "Fordeler / ulemper",
+        "callout": "Callout",
+        "checklist-widget": "Sjekkliste",
+        "cta-widget": "CTA-blokk",
+        "related-content-widget": "Relatert innhold",
+        "testimonial-widget": "Anbefaling",
+        "image-gallery-widget": "Bildegalleri",
+        "embed-widget": "Embed",
+        "column-layout": "Kolonner"
+      },
+      "positions": {
+        "before-first-h2": "før første H2",
+        "after-first-h2": "etter første H2",
+        "before-h2-index": "før valgt H2",
+        "after-h2-index": "etter valgt H2",
+        "end-of-article": "på slutten"
+      }
+    },
+    "alerts": {
+      "heading": "Kvalitets-varsler",
+      "intro": "Fra den daglige kvalitets-overvåkeren. Tersklene under settes i pipeline-innstillingene.",
+      "fetchError": "Kunne ikke hente kvalitets-varsler: {{message}}",
+      "kindLabel": {
+        "novelty_red_high": "For mange røde novelty-rapporter",
+        "auto_regen_low": "Auto-omskriving lykkes sjelden"
+      },
+      "kindShort": {
+        "novelty_red_high": "Røde novelty",
+        "auto_regen_low": "Auto-omskriving"
+      },
+      "cooldownReady": "Klar — nytt varsel kan fyre umiddelbart hvis terskel passeres.",
+      "cooldownLabel": "Cooldown: {{hours}} t",
+      "nextAlert": "Neste varsel mulig {{relative}} ({{datetime}})",
+      "lastTriggered": "Sist utløst {{relative}} · cooldown {{hours}} t",
+      "thresholdRed": "Terskel røde:",
+      "minAutoRegen": "Min auto-omskriving:",
+      "cooldown": "Cooldown:",
+      "hoursShort": "{{count}} t",
+      "adjustThresholds": "Juster terskler",
+      "thresholdRedField": "Terskel røde (%)",
+      "minAutoRegenField": "Min auto-omskriving (%)",
+      "cooldownHoursField": "Cooldown (timer)",
+      "saveDescription": "Lagres til pipeline-innstillingene og påvirker scheduleren umiddelbart.",
+      "cancel": "Avbryt",
+      "save": "Lagre",
+      "errorPctRange": "Må være 0–100 %",
+      "errorHoursRange": "Må være heltall 1–720",
+      "noAlerts": "Ingen varsler enda.",
+      "noAlertsHint": "Overvåkeren kjører daglig og varsler bare når en terskel passeres i siste 7 dager.",
+      "ackedBy": "Kvittert ut av {{user}}",
+      "acked": "Kvittert ut",
+      "observed": "Observert:",
+      "threshold": "Terskel:",
+      "seeStats": "Se kvalitets-statistikk →",
+      "ack": "Kvitter ut",
+      "acking": "Kvitterer…",
+      "ackTitle": "Marker som håndtert og nullstill cooldown for denne varsel-typen",
+      "ackError": "Kunne ikke kvittere ut varselet: {{message}}",
+      "relative": {
+        "inMin": "om {{count}} min",
+        "agoMin": "for {{count}} min siden",
+        "inHours": "om {{count}} t",
+        "agoHours": "for {{count}} t siden",
+        "inDays": "om {{count}} dager",
+        "agoDays": "for {{count}} dager siden",
+        "inMinutes": "om {{count}} min",
+        "minutesAgo": "for {{count}} min siden",
+        "hoursAgo": "for {{count}} t siden",
+        "daysAgo": "for {{count}} dager siden"
+      },
+      "cooldownHours": "Cooldown: {{hours}} t",
+      "nextPossible": "Neste varsel mulig {{relative}} ({{when}})",
+      "errors": {
+        "pctRange": "Må være 0–100 %",
+        "hoursRange": "Må være heltall 1–720"
+      },
+      "subheading": "Fra den daglige kvalitets-overvåkeren. Tersklene under settes i pipeline-innstillingene.",
+      "thresholds": {
+        "red": "Terskel røde:",
+        "minAutoRegen": "Min auto-omskriving:",
+        "cooldown": "Cooldown:",
+        "hoursValue": "{{hours}} t"
+      },
+      "form": {
+        "redLabel": "Terskel røde (%)",
+        "autoRegenLabel": "Min auto-omskriving (%)",
+        "cooldownLabel": "Cooldown (timer)",
+        "savesHint": "Lagres til pipeline-innstillingene og påvirker scheduleren umiddelbart."
+      },
+      "empty": {
+        "title": "Ingen varsler enda.",
+        "body": "Overvåkeren kjører daglig og varsler bare når en terskel passeres i siste 7 dager."
+      },
+      "meta": {
+        "observed": "Observert:",
+        "threshold": "Terskel:",
+        "seeStats": "Se kvalitets-statistikk →"
+      }
+    },
+    "dashboard": {
+      "heading": "Kvalitets-dashbord",
+      "summarySuccess": "{{count}} artikler oppdatert siste {{days}} dager",
+      "summaryError": "Kunne ikke hente kvalitets-data.",
+      "summaryLoading": "Henter kvalitets-data…",
+      "range7": "Siste 7 dager",
+      "range30": "Siste 30 dager",
+      "filter": "Filter",
+      "cluster": "Klynge",
+      "category": "Kategori",
+      "allClusters": "Alle klynger",
+      "allCategories": "Alle kategorier",
+      "resetFilters": "Nullstill filter",
+      "thisArticleContext": "Denne artikkelens kontekst",
+      "thisArticleContextTitle": "Begrens til denne artikkelens kontekst",
+      "loadingError": "Kunne ikke hente kvalitets-data: {{message}}",
+      "kpiGreen": "Grønne novelty",
+      "kpiRed": "Røde novelty",
+      "kpiAutoRegen": "Auto-omskriving",
+      "kpiAvgScore": "Snitt-likhet",
+      "kpiOf": "{{count}} av {{total}} artikler",
+      "kpiAutoRegenSub": "{{pct}} % vellykket",
+      "kpiAutoRegenFallback": "vellykkede / forsøk",
+      "kpiAvgSub": "0 = unik · 1 = identisk",
+      "noveltyHeading": "Novelty-fordeling",
+      "noveltyRangeSub": "Status for artikler oppdatert siste {{days}} dager",
+      "noveltyEmpty": "Ingen artikler i dette vinduet.",
+      "noveltyEmptyHint": "Novelty-rapporter genereres når en artikkel produseres eller oppdateres. Prøv å utvide tidsrommet eller fjerne filtrene.",
+      "widgetsHeading": "Topp 5 widget-typer",
+      "widgetsSub": "{{injected}} auto-injisert av {{suggestions}} forslag",
+      "widgetsEmpty": "Ingen widget-forslag i dette vinduet.",
+      "widgetsEmptyHint": "Widget-anbefaleren foreslår widgets etter hver artikkel-generering. Forslagene dukker opp her når pipelinen har kjørt.",
+      "injectedPct": "{{pct}} % injisert",
+      "showArticlesTitle": "Vis artikler med dette widget-forslaget",
+      "vsCluster": {
+        "heading": "Denne artikkelen vs. klyngen",
+        "scopeLabel": "Sammenligner mot {{parts}}",
+        "lastDays": "siste {{days}} dager",
+        "namedCluster": "klyngen \"{{name}}\"",
+        "selectedCluster": "valgt klynge",
+        "allClusters": "alle klynger",
+        "namedCategory": "kategori \"{{name}}\"",
+        "articleScore": "Artikkelens score",
+        "scoreScale": "0 = unik · 1 = identisk",
+        "clusterAvg": "Klynge-snitt",
+        "clusterCount": "{{count}} artikler i utvalget",
+        "fetching": "Henter…",
+        "noArticles": "Ingen artikler i utvalget",
+        "delta": "Differanse",
+        "directionBetter": "Bedre enn klyngen (mer unik)",
+        "directionWorse": "Drar snittet opp (mindre unik)",
+        "directionEqual": "På linje med klyngen",
+        "directionFetching": "Henter klynge-snitt…",
+        "directionNone": "Ingen klynge-data å sammenligne mot",
+        "introVs": "Intro vs. klynge",
+        "conclusionVs": "Konklusjon vs. klynge",
+        "bucketShare": "Artikkelen havner i bøtten {{bucket}} — {{pct}} % av klyngen er i samme bøtte."
+      },
+      "drill": {
+        "label": "Widget-drill-down",
+        "subSuffixCluster": " · valgt klynge",
+        "subSuffixCategory": " · valgt kategori",
+        "subDays": "Siste {{days}} dager",
+        "ariaLabel": "Artikler med widget-forslag: {{label}}",
+        "close": "Lukk",
+        "loading": "Henter artikler…",
+        "loadError": "Kunne ikke hente artikkel-listen: {{message}}",
+        "empty": "Ingen artikler i utvalget har dette widget-forslaget.",
+        "emptyHint": "Prøv å utvide tidsrommet eller fjerne filtrene i panelet bak.",
+        "summary": "{{total}} artikler · {{injected}} injisert · {{suggested}} kun foreslått",
+        "clusterPrefix": "Klynge: {{name}}",
+        "categoryPrefix": "Kategori: {{name}}",
+        "confidence": "Confidence: {{pct}} %",
+        "statusInjected": "Injisert",
+        "statusSuggested": "Foreslått"
+      }
+    },
+    "tools": {
+      "savedToast": "Overrides lagret",
+      "savedDescription": "Endringer bruker for fremtidig generering",
+      "saveFailed": "Kunne ikke lagre",
+      "overridesHeading": "Overrides",
+      "noPlanLink": "Ingen plan-kobling",
+      "tone": "Tone",
+      "tonePlaceholder": "informativ",
+      "length": "Lengde",
+      "lengthDefault": "Standard ({{value}})",
+      "lengthShort": "Kort",
+      "lengthMedium": "Medium",
+      "lengthLong": "Lang",
+      "audience": "Målgruppe",
+      "audiencePlaceholder": "Standard målgruppe",
+      "images": "Bilder",
+      "internalLinks": "Interne lenker",
+      "auto": "auto",
+      "widgetSet": "Widget-sett",
+      "externalSources": "Eksterne kilder (én per linje)",
+      "variantsCount": "Antall varianter",
+      "variantsDefault": "1 (standard)",
+      "variantsTwo": "2 varianter",
+      "variantsThree": "3 varianter",
+      "saveOverrides": "Lagre overrides",
+      "noPlanInfo": "Denne artikkelen er ikke koblet til en innholdsplan. Overrides er tilgjengelig for AI-genererte artikler fra planen.",
+      "aiActions": "AI-handlinger",
+      "generateVariants": "Generer {{count}} varianter",
+      "regenerateBasedOnWeaknesses": "Forny artikkel (basert på svakheter)",
+      "openPublic": "Åpne offentlig forhåndsvisning",
+      "effectiveSettings": "Effektive innstillinger"
+    },
+    "ai": {
+      "heading": "AI Optimalisering",
+      "missingContent": "Mangler innhold",
+      "missingContentDesc": "Artikkelen trenger tittel og innhold for analyse.",
+      "analysisError": "Analysefeil",
+      "analysisErrorDesc": "Kunne ikke analysere artikkelen.",
+      "saveFirst": "Lagre først",
+      "saveFirstDesc": "Artikkelen må lagres før AI kan gjøre endringer.",
+      "suggestionApplied": "Forslag utført",
+      "applyError": "Feil",
+      "applyErrorDesc": "Kunne ikke utføre forslaget.",
+      "noSuggestions": "Ingen forslag",
+      "noSuggestionsDesc": "Alle forslag er allerede utført.",
+      "batchDone": "Batch-optimalisering ferdig",
+      "batchDoneDesc": "{{applied}} forbedringer utført, {{failed}} feilet.",
+      "batchError": "Batch-optimalisering feilet.",
+      "analyze": "Analyser artikkel",
+      "analyzing": "Analyserer...",
+      "optimizing": "Optimaliserer...",
+      "optimizeAll": "Optimaliser alt ({{count}})",
+      "analyzingArticle": "AI analyserer artikkelen...",
+      "noResultHint": "Klikk \"Analyser artikkel\" for å få AI-drevne forbedringsforslag.",
+      "totalScore": "Total score",
+      "noImprovements": "Ingen forbedringsforslag.",
+      "executing": "Utfører...",
+      "accept": "Aksepter",
+      "applied": "Utført",
+      "priority": {
+        "high": "Høy",
+        "medium": "Middels",
+        "low": "Lav"
+      },
+      "changeLog": "AI-endringslogg",
+      "versionHistory": "Versjonshistorikk (klikk for å gjenopprette)"
+    },
+    "fix": {
+      "loading": "Analyserer alle artikler…",
+      "loadError": "Kunne ikke laste analyse. Prøv igjen.",
+      "totalArticles": "Totalt artikler",
+      "possibleFixes": "Mulige fikser",
+      "criticalIssues": "Kritiske problemer",
+      "selectedCount": "{{count}} fikser valgt",
+      "selectInTable": "Velg fikser i tabellen under",
+      "refreshAnalysis": "Oppdater analyse",
+      "executing": "Utfører…",
+      "executeFixes": "Utfør {{count}} fikser",
+      "executeFixesNoCount": "Utfør fikser",
+      "confirmHeading": "Bekreft AI-utførelse",
+      "confirmDescription": "AI vil utføre {{fixes}} fikser på {{articles}} artikler. Dette kan ikke angres automatisk.",
+      "cancel": "Avbryt",
+      "yesExecute": "Ja, utfør",
+      "summarySuccess": "{{count}} fikser fullført",
+      "summaryFailed": ", {{count}} feilet",
+      "summarySuffix": ". Scores er oppdatert.",
+      "noArticles": "Ingen artikler funnet.",
+      "allGood": "Alle artikler er i god stand — ingen fikser nødvendig!",
+      "fixesCount": "{{count}} fikser",
+      "okShort": "OK",
+      "criticalShort": "{{count}} krit.",
+      "noFixesNeeded": "Ingen fikser nødvendig — artikkelen er i god stand!",
+      "selectFixesHint": "Velg fikser du vil AI skal utføre:",
+      "running": "Kjører…",
+      "done": "Ferdig",
+      "failed": "Feilet",
+      "critical": "Kritisk",
+      "warning": "Advarsel",
+      "fixTypes": {
+        "meta_title": "Meta-tittel",
+        "meta_description": "Meta-beskrivelse",
+        "headings": "Overskriftsstruktur",
+        "internal_links": "Internlenker",
+        "faq": "FAQ-schema",
+        "short_answer": "Kort svar",
+        "definitions": "Definisjoner",
+        "citations": "Kildehenvisninger",
+        "fact_density": "Faktatetthet"
+      }
+    },
+    "aiPanel": {
+      "heading": "AI Optimalisering",
+      "missingContent": "Mangler innhold",
+      "missingContentDesc": "Artikkelen trenger tittel og innhold for analyse.",
+      "analysisError": "Analysefeil",
+      "analysisErrorDesc": "Kunne ikke analysere artikkelen.",
+      "saveFirst": "Lagre først",
+      "saveFirstDesc": "Artikkelen må lagres før AI kan gjøre endringer.",
+      "suggestionApplied": "Forslag utført",
+      "applyError": "Feil",
+      "applyErrorDesc": "Kunne ikke utføre forslaget.",
+      "noSuggestions": "Ingen forslag",
+      "noSuggestionsDesc": "Alle forslag er allerede utført.",
+      "batchDone": "Batch-optimalisering ferdig",
+      "batchDoneDesc": "{{applied}} forbedringer utført, {{failed}} feilet.",
+      "batchError": "Batch-optimalisering feilet.",
+      "analyze": "Analyser artikkel",
+      "analyzing": "Analyserer...",
+      "optimizing": "Optimaliserer...",
+      "optimizeAll": "Optimaliser alt ({{count}})",
+      "analyzingArticle": "AI analyserer artikkelen...",
+      "noResultHint": "Klikk \"Analyser artikkel\" for å få AI-drevne forbedringsforslag.",
+      "totalScore": "Total score",
+      "applying": "Utfører...",
+      "accept": "Aksepter",
+      "done": "Utført",
+      "noSuggestionsCat": "Ingen forbedringsforslag.",
+      "changeLog": "AI-endringslogg",
+      "versionHistory": "Versjonshistorikk (klikk for å gjenopprette)",
+      "priority": {
+        "high": "Høy",
+        "medium": "Middels",
+        "low": "Lav"
+      }
+    },
+    "fixTab": {
+      "analyzing": "Analyserer alle artikler…",
+      "errorLoad": "Kunne ikke laste analyse. Prøv igjen.",
+      "totalArticles": "Totalt artikler",
+      "possibleFixes": "Mulige fikser",
+      "criticalIssues": "Kritiske problemer",
+      "fixesSelected": "fikser valgt",
+      "selectFixes": "Velg fikser i tabellen under",
+      "refreshAnalysis": "Oppdater analyse",
+      "executing": "Utfører…",
+      "executeFixes": "Utfør {{count}} fikser",
+      "confirmTitle": "Bekreft AI-utførelse",
+      "confirmDesc": "AI vil utføre {{fixes}} fikser på {{articles}} artikler. Dette kan ikke angres automatisk.",
+      "cancel": "Avbryt",
+      "confirm": "Ja, utfør",
+      "summaryApplied": "{{count}} fikser fullført",
+      "summaryFailed": ", {{count}} feilet",
+      "summaryScores": ". Scores er oppdatert.",
+      "noArticles": "Ingen artikler funnet.",
+      "allGood": "Alle artikler er i god stand — ingen fikser nødvendig!"
+    },
+    "siblingVariant": "siblingVariant"
+  },
+  "articleStudio": {
+    "toolbar": {
+      "back": "Tilbake",
+      "status": {
+        "draft": "Utkast",
+        "inReview": "Til godkjenning",
+        "scheduled": "Planlagt",
+        "published": "Publisert",
+        "archived": "Arkivert"
+      },
+      "undo": "Angre",
+      "redo": "Gjør om",
+      "unsaved": "Ulagret",
+      "savedAt": "Lagret {{time}}",
+      "hideBlocks": "Skjul blokker",
+      "showBlocks": "Vis blokker",
+      "hidePanel": "Skjul panel",
+      "showPanel": "Vis panel",
+      "preview": "Vis",
+      "save": "Lagre",
+      "schedule": "Planlegg",
+      "focusMode": "Fokus-modus (Ctrl+Shift+F)",
+      "keyboardShortcuts": "Tastatursnarveier",
+      "publish": "Publiser",
+      "exitFocus": "Avslutt fokus (Esc)",
+      "wordCount": "{{count}} ord",
+      "readingTime": "{{count}} min lesing",
+      "previewUnavailable": "Ikke tilgjengelig",
+      "previewSaveFirst": "Lagre artikkelen først for å forhåndsvise."
+    },
+    "dialogs": {
+      "image": {
+        "title": "Velg hovedbilde",
+        "altLabel": "Alt-tekst for bildet",
+        "altPlaceholder": "Beskriv bildet for skjermlesere...",
+        "tabLibrary": "Mediebibliotek",
+        "tabPexels": "Pexels-arkiv",
+        "cancel": "Avbryt",
+        "select": "Velg"
+      },
+      "video": {
+        "title": "Sett inn video",
+        "urlLabel": "Lim inn URL (YouTube, Vimeo eller direkte MP4)",
+        "urlPlaceholder": "https://youtube.com/watch?v=... eller https://…/video.mp4",
+        "insert": "Sett inn",
+        "orFromPexels": "Eller velg fra Pexels",
+        "cancel": "Avbryt"
+      },
+      "schedule": {
+        "title": "Planlegg publisering",
+        "publishAtLabel": "Dato og tid for publisering",
+        "unpublishAtLabel": "Automatisk avpublisering (valgfritt)",
+        "unpublishHelp": "Artikkelen arkiveres automatisk på dette tidspunktet",
+        "cancel": "Avbryt",
+        "schedule": "Planlegg"
+      },
+      "keyboard": {
+        "title": "Tastatursnarveier",
+        "groups": {
+          "editing": "Redigering",
+          "headings": "Overskrifter",
+          "blocks": "Blokker",
+          "studio": "Studio"
+        },
+        "shortcuts": {
+          "bold": "Fet skrift",
+          "italic": "Kursiv",
+          "underline": "Understreking",
+          "insertLink": "Sett inn lenke",
+          "undo": "Angre",
+          "redo": "Gjør om",
+          "h1": "Overskrift 1",
+          "h2": "Overskrift 2",
+          "h3": "Overskrift 3",
+          "slashMenu": "Åpne slash-meny",
+          "bulletList": "Punktliste",
+          "orderedList": "Nummerert liste",
+          "blockquote": "Sitat",
+          "saveDraft": "Lagre utkast",
+          "publish": "Publiser",
+          "focusMode": "Fokus-modus",
+          "exitFocus": "Avslutt fokus-modus"
+        }
+      },
+      "delete": {
+        "title": "Slette artikkel?",
+        "description": "Er du sikker på at du vil slette denne artikkelen? Denne handlingen kan ikke angres.",
+        "cancel": "Avbryt",
+        "confirm": "Slett"
+      }
+    },
+    "editor": {
+      "tabs": {
+        "blocks": "Blokker",
+        "patterns": "Mønstre"
+      },
+      "blocks": {
+        "paragraph": "Avsnitt",
+        "heading1": "Overskrift 1",
+        "heading2": "Overskrift 2",
+        "heading3": "Overskrift 3",
+        "image": "Bilde",
+        "quote": "Sitat",
+        "bulletList": "Punktliste",
+        "orderedList": "Nummerert",
+        "divider": "Skillelinje",
+        "table": "Tabell",
+        "video": "Video",
+        "twoColumns": "2 kolonner",
+        "threeColumns": "3 kolonner",
+        "callout": "Callout",
+        "accordion": "Accordion",
+        "ctaBlock": "CTA-blokk",
+        "imageGallery": "Bildeseksjon"
+      },
+      "media": "Media",
+      "seeAll": "Se alle ({{count}})",
+      "patternsHelp": "Klikk for å sette inn ferdige seksjoner",
+      "patternInserted": "Mønster satt inn",
+      "selectCategory": "+ Velg kategori",
+      "titlePlaceholder": "Skriv tittel her...",
+      "titleClickHint": "Klikk for å skrive tittel...",
+      "excerptPlaceholder": "Skriv ingress her...",
+      "excerptClickHint": "Klikk for å skrive ingress...",
+      "changeImage": "Endre bilde",
+      "regenerating": "Regenererer...",
+      "regenerateImages": "Regenerer bilder",
+      "addFeaturedImage": "Klikk for å legge til hovedbilde",
+      "generatingImages": "Genererer bilder...",
+      "autoGenerateImages": "Generer bilder automatisk",
+      "contentPlaceholder": "Begynn å skrive artikkelinnhold her... Bruk / for blokk-meny",
+      "readingTime": "{{count}} min lesing"
+    },
+    "panels": {
+      "tabs": {
+        "seo": "SEO",
+        "ai": "AI",
+        "scores": "Score",
+        "metadata": "Meta",
+        "settings": "Mer"
+      },
+      "sections": {
+        "seoScore": "SEO Score",
+        "keywords": "Nøkkelord",
+        "links": "Lenker",
+        "aiAssistant": "AI Assistent",
+        "metadata": "Metadata",
+        "aiImage": "AI Bilde",
+        "advancedSeo": "Avansert SEO",
+        "social": "Sosiale medier",
+        "history": "Historikk ({{count}})"
+      },
+      "keywordsEmpty": "Legg til nøkkelord i Meta-fanen",
+      "linkInternal": "Interne",
+      "linkExternal": "Eksterne",
+      "suggest": "Foreslå",
+      "autoLink": "Auto-link",
+      "linkInsertHint": "Klikk + for å sette inn i editoren",
+      "insertLink": "Sett inn lenke",
+      "openArticle": "Åpne artikkel",
+      "aiPromptPlaceholder": "Hva vil du skrive om?",
+      "aiActions": {
+        "write": "Skriv",
+        "improve": "Forbedre",
+        "shorter": "Kortere",
+        "longer": "Lengre"
+      },
+      "generating": "Genererer...",
+      "fields": {
+        "url": "URL",
+        "urlPlaceholder": "artikkel-url",
+        "metaTitle": "Meta-tittel",
+        "metaTitlePlaceholder": "SEO-tittel",
+        "metaDescription": "Meta-beskrivelse",
+        "metaDescriptionPlaceholder": "Beskrivelse for søkemotorer...",
+        "category": "Kategori",
+        "selectCategory": "Velg kategori",
+        "keywords": "Nøkkelord",
+        "keywordsPlaceholder": "ord1, ord2, ord3",
+        "imageAlt": "Bilde alt-tekst",
+        "imageAltPlaceholder": "Beskriv bildet...",
+        "canonicalUrl": "Canonical URL",
+        "canonicalPlaceholder": "https://betakaroten.plus/...",
+        "ogTitle": "OG Tittel",
+        "ogDescription": "OG Beskrivelse",
+        "ogImage": "OG Bilde",
+        "twitter": "Twitter",
+        "twitterTitle": "Tittel",
+        "twitterDescription": "Beskrivelse",
+        "twitterImage": "Bilde",
+        "previewHeading": "Forhåndsvisning",
+        "titlePlaceholder": "Tittel...",
+        "descriptionPlaceholder": "Beskrivelse..."
+      },
+      "noindexFollowed": "Ikke indeksert, lenker ikke fulgt.",
+      "noindexOnly": "Ikke vist i søkeresultater.",
+      "nofollowOnly": "Lenker ikke fulgt av søkemotorer.",
+      "previewTitleFallback": "Tittel",
+      "previewDescriptionFallback": "Beskrivelse...",
+      "noVersions": "Ingen versjoner ennå",
+      "aiImagePromptPlaceholder": "Beskriv bildet du ønsker...",
+      "generateImage": "Generer bilde"
+    },
+    "main": {
+      "tabs": {
+        "seo": "SEO",
+        "ai": "AI",
+        "scores": "Score",
+        "metadata": "Meta",
+        "settings": "Mer"
+      }
+    }
+  },
+  "audiences": {
+    "title": "Prediksjoner, Hypoteser & Audiences",
+    "subtitle": "Komplett oversikt over prediktiv segmentering, hypoteser og retargeting",
+    "sections": {
+      "model": "Prediktiv modell",
+      "clusters": "Klustere",
+      "hypotheses": "Hypoteser",
+      "triggers": "Triggere",
+      "audiences": "Audiences",
+      "exitChat": "Exit-chat & Landingssider"
+    },
+    "model": {
+      "version": "Modellversjon",
+      "accuracy": "Treffsikkerhet",
+      "samples": "Treningssett",
+      "trainedAt": "Siste trening",
+      "featureImportance": "Variabelviktighet",
+      "retrain": "Re-tren modell",
+      "empty": "Ingen trent modell ennå",
+      "emptyHint": "Klikk «Re-tren modell» for å starte",
+      "retrained": "Modell re-trent",
+      "retrainFailed": "Kunne ikke re-trene modell"
+    },
+    "clusters": {
+      "empty": "Ingen klustere oppdaget ennå",
+      "emptyHint": "Klustere oppdages automatisk ved modell-trening",
+      "size": "Størrelse",
+      "convRate": "Konv.rate",
+      "avgProb": "Gj.snitt sannsynlighet",
+      "dominant": "Vanligste mangel",
+      "bestTreatment": "Beste behandling",
+      "details": "Detaljer",
+      "noHypothesisData": "Ingen hypotesedata for denne klusteren",
+      "clusterPrefix": "Kluster"
+    },
+    "hypotheses": {
+      "perCategory": "Hypotese-resultater per kategori",
+      "matrix": "Kryssmatrise: Kluster × Mangel-kategori",
+      "trend": "Trend siste 30 dager",
+      "empty": "Ingen hypotesedata ennå",
+      "emptyHint": "Hypoteser genereres automatisk ved dropout-analyse",
+      "columns": {
+        "category": "Kategori",
+        "hypotheses": "Hypoteser",
+        "treated": "Behandlet",
+        "returned": "Returnert",
+        "converted": "Konvertert",
+        "convRate": "Konv.rate",
+        "confirmed": "Bekreftet",
+        "bestTreatment": "Beste beh.",
+        "date": "Dato",
+        "total": "Totalt"
+      }
+    },
+    "triggers": {
+      "device": "Enhet",
+      "category": "Kategori",
+      "allDevices": "Alle enheter",
+      "allCategories": "Alle kategorier",
+      "empty": "Ingen trigger-data",
+      "emptyHint": "Triggere analyseres automatisk fra dropout-profiler",
+      "columns": {
+        "category": "Kategori",
+        "funnelStage": "Funnel-steg",
+        "device": "Enhet",
+        "exitPage": "Exit-side",
+        "total": "Totalt",
+        "treated": "Behandlet",
+        "converted": "Konvertert",
+        "convRate": "Konv.rate",
+        "avgScroll": "Gj.snitt scroll"
+      }
+    },
+    "list": {
+      "title": "Audience-segmenter",
+      "subtitle": "Predefinerte + egendefinerte segmenter med abonnement, atferd og lookalike",
+      "filters": {
+        "all": "Alle",
+        "direct": "Direkte",
+        "lookalike": "Lookalike",
+        "smart": "Smart"
+      },
+      "actions": {
+        "createDefaults": "Opprett standard",
+        "newSegment": "Nytt segment",
+        "preview": "Forhåndsvis",
+        "downloadCsv": "Last ned CSV (SHA-256-hashet)",
+        "sync": "Synkroniser",
+        "toggle": "Aktiver/deaktiver",
+        "delete": "Slett"
+      },
+      "badges": {
+        "active": "Aktiv",
+        "inactive": "Inaktiv",
+        "direct": "Direkte",
+        "lookalike": "Lookalike {{pct}}%",
+        "ltv": "LTV"
+      },
+      "info": {
+        "customers": "~{{count}} kunder",
+        "noPlatform": "Ingen plattform",
+        "frequency": "Frekvens: {{freq}}",
+        "lastSync": "Siste sync: {{date}}",
+        "exported": "{{count}} eksportert",
+        "partial": "(delvis)",
+        "failed": "(feilet)"
+      },
+      "empty": "Ingen segmenter opprettet ennå",
+      "emptyHint": "Opprett et segment eller bruk standard-segmentene",
+      "loadError": "Kunne ikke laste segmenter. Prøv igjen senere.",
+      "syncLogTitle": "Synkroniseringslogg",
+      "syncLogError": "Kunne ikke laste synkroniseringslogg.",
+      "syncColumns": {
+        "platform": "Plattform",
+        "name": "Navn",
+        "matched": "Matchet",
+        "exported": "Eksportert",
+        "status": "Status",
+        "date": "Dato"
+      }
+    },
+    "create": {
+      "title": "Nytt segment",
+      "description": "Definer regler for å bygge en målgruppe",
+      "name": "Navn",
+      "namePlaceholder": "F.eks. Oslo-kunder siste 30 dager",
+      "desc": "Beskrivelse",
+      "descPlaceholder": "Valgfri beskrivelse",
+      "matching": "Matching",
+      "matchAll": "Alle regler (OG)",
+      "matchAny": "Minst én regel (ELLER)",
+      "rules": "Regler",
+      "addRule": "Legg til regel",
+      "value": "Verdi",
+      "valueListPlaceholder": "verdi1, verdi2, ...",
+      "platforms": "Plattformer",
+      "segmentType": "Segmenttype",
+      "typeCustom": "Direkte målgruppe",
+      "typeLookalike": "Lookalike-seed",
+      "lookalikePct": "Lookalike-prosent: {{pct}}%",
+      "lookalikeHint": "Lavere % = mer lik kildepublikummet. 1-3% anbefales for høy presisjon.",
+      "includeLtv": "Inkluder kundeverdi (LTV)",
+      "ltvTooltip": "Sender kundenes LTV-verdi til annonseplattformen for verdibasert optimalisering og smartere budgivning.",
+      "syncFrequency": "Synkfrekvens",
+      "frequency": {
+        "daily": "Daglig",
+        "weekly": "Ukentlig",
+        "monthly": "Månedlig",
+        "manual": "Manuell"
+      },
+      "createButton": "Opprett segment",
+      "toasts": {
+        "created": "Segment opprettet",
+        "createFailed": "Kunne ikke opprette segment",
+        "deleted": "Segment slettet",
+        "deleteFailed": "Kunne ikke slette segment",
+        "syncStarted": "Eksport startet",
+        "syncFailed": "Eksport feilet",
+        "activated": "Segment aktivert",
+        "deactivated": "Segment deaktivert",
+        "updateFailed": "Kunne ikke oppdatere segment",
+        "defaultsCreated": "Standard-segmenter opprettet",
+        "defaultsFailed": "Kunne ikke opprette standard-segmenter"
+      }
+    },
+    "preview": {
+      "title": "Forhåndsvisning",
+      "subtitle": "SHA256-hashet forhåndsvisning av matchede kunder",
+      "loadFailed": "Kunne ikke laste forhåndsvisning.",
+      "totalMatched": "Totalt matchet",
+      "phoneMasked": "Telefon (maskert)",
+      "hash": "Hash (10 tegn)",
+      "orders": "Ordre",
+      "noData": "Ingen data"
+    },
+    "sync": {
+      "title": "Eksporter segment",
+      "description": "Velg plattform for eksport. PII hashes med SHA256.",
+      "exportNow": "Eksporter nå"
+    },
+    "delete": {
+      "title": "Slett segment",
+      "confirm": "Er du sikker på at du vil slette dette segmentet? Handlingen kan ikke angres.",
+      "confirmButton": "Slett"
+    },
+    "common": {
+      "cancel": "Avbryt"
+    },
+    "exitChat": {
+      "title": "Exit-intent chat-resultater",
+      "stats": {
+        "total": "Totalt chatter",
+        "converted": "Konvertert",
+        "checkout": "Til kasse",
+        "engaged": "Engasjerte (>2 msg)",
+        "continued": "Fortsatt surfing",
+        "closed": "Lukket",
+        "avgMessages": "Gj.snitt meldinger",
+        "convRate": "Konverteringsrate"
+      },
+      "landingTitle": "Landingssider per mangel-variant",
+      "variants": {
+        "sosial_bevis": "Sosial bevis",
+        "pris_usikkerhet": "Pris-usikkerhet",
+        "troverdighet": "Troverdighet",
+        "resultat_tvil": "Resultat-tvil",
+        "praktisk_info": "Praktisk info",
+        "generell": "Generell"
+      }
+    }
+  },
+  "blueprintEditor": {
+    "loading": "Bygger blueprint-forslag fra AI...",
+    "errorLoad": "Kunne ikke hente blueprint-data",
+    "invalidId": "Ugyldig blueprint-ID",
+    "backToPlan": "Tilbake til innholdsplan",
+    "header": {
+      "label": "Blueprint",
+      "estCost": "Estimert kostnad:",
+      "costApprox": "~{{cost}} kr",
+      "time": "Tid: ~{{minutes}} min",
+      "backToWizard": "Tilbake til wizard",
+      "saveDraft": "Lagre utkast",
+      "saving": "Lagrer...",
+      "starting": "Starter...",
+      "approveAndGenerate": "Godkjenn og generer",
+      "generateVariants": "Generer {{count}} varianter"
+    },
+    "topic": {
+      "title": "Tema og primært søkeord",
+      "topic": "Tema",
+      "primaryKeyword": "Primært søkeord"
+    },
+    "angle": {
+      "title": "Vinkling",
+      "subtitle": "Velg én av de AI-genererte vinklingene eller skriv egen",
+      "ownLabel": "Egen vinkling (valgfritt)",
+      "titlePlaceholder": "Tittel",
+      "hookPlaceholder": "Åpningskrok / hook"
+    },
+    "audience": {
+      "title": "Målgruppe og søkeintensjon",
+      "segment": "Målgruppe-segment",
+      "funnelStage": "Funnel-stadie",
+      "intentType": "Intent-type",
+      "intent": {
+        "informational": "Informational",
+        "commercial": "Commercial",
+        "transactional": "Transactional",
+        "navigational": "Navigational"
+      },
+      "tone": "Tone",
+      "length": "Lengde",
+      "pipelineDefault": "(pipeline-default)"
+    },
+    "cluster": {
+      "title": "Topic-cluster",
+      "cluster": "Cluster",
+      "role": "Rolle",
+      "noneOption": "— Ingen / standalone —"
+    },
+    "widgets": {
+      "title": "Widgets",
+      "subtitle": "Klikk for å legge til/fjerne"
+    },
+    "externalSources": {
+      "title": "Foreslåtte eksterne kilder",
+      "subtitle": "Velg hvilke som skal brukes som referanser",
+      "authorityShort": "aut. {{value}}"
+    },
+    "internalLinks": {
+      "title": "Foreslåtte interne lenker",
+      "subtitle": "{{approved}} av {{total}} valgt",
+      "empty": "Ingen relevante interne lenker funnet ennå.",
+      "relevanceShort": "rel. {{value}}"
+    },
+    "outline": {
+      "title": "Foreslått disposisjon",
+      "subtitle": "H2/H3-skjelett basert på vinkel + funnel + cluster — sendes som hint til artikkelgenereringen",
+      "summary_one": "{{count}} seksjon ({{h2}} H2 / {{h3}} H3)",
+      "summary_other": "{{count}} seksjoner ({{h2}} H2 / {{h3}} H3)",
+      "empty": "Ingen disposisjon enda — generer et utkast",
+      "regenerate": "Generer på nytt",
+      "suggest": "Foreslå disposisjon",
+      "moveUp": "Flytt opp",
+      "moveDown": "Flytt ned",
+      "remove": "Fjern",
+      "addSection": "Legg til seksjon",
+      "newSection": "Ny seksjon"
+    },
+    "image": {
+      "title": "Bilde-konsept",
+      "subtitle": "Velg ett konsept for forsidebildet"
+    },
+    "variants": {
+      "title": "Variant-modus",
+      "subtitle": "Generer flere versjoner med samme blueprint",
+      "count": "Antall varianter",
+      "instructionsHint": "Variant-instruksjoner (valgfritt — beskriv forskjellen mellom variantene)",
+      "variantLabel": "Variant {{n}}",
+      "mainPlaceholder": "(hovedvariant — bruker valgte angle)",
+      "altPlaceholder": "f.eks. mer faktatung tone"
+    },
+    "notes": {
+      "title": "Notater",
+      "placeholder": "Egne notater til AI eller redaksjonen"
+    },
+    "history": {
+      "title": "Historikk",
+      "subtitle_one": "{{count}} blueprint for dette planpunktet",
+      "subtitle_other": "{{count}} blueprints for dette planpunktet",
+      "subtitleEmpty": "Tidligere blueprints for samme planpunkt",
+      "loading": "Henter historikk...",
+      "empty": "Ingen tidligere blueprints registrert.",
+      "active": "aktiv",
+      "noAngle": "(uten vinkling)",
+      "usedOn": "Brukt {{date}}",
+      "approvedOn": "Godkjent {{date}}",
+      "createdOn": "Opprettet {{date}}",
+      "useAsDraft": "Bruk som utkast",
+      "duplicatedFrom": "[Duplisert fra blueprint {{date}}]"
+    },
+    "estimate": {
+      "title": "Estimat",
+      "perArticle": "Kostnad per artikkel:",
+      "timePerArticle": "Tid per artikkel:",
+      "totalLabel_one": "Total ({{count}} variant):",
+      "totalLabel_other": "Total ({{count}} varianter):"
+    },
+    "length": {
+      "short": "Kort (~600 ord)",
+      "medium": "Medium (~1200 ord)",
+      "long": "Lang (~2000 ord)"
+    },
+    "toast": {
+      "duplicated": "Blueprint duplisert",
+      "duplicatedDesc": "Lagre utkastet for å beholde det nye blueprintet.",
+      "duplicateError": "Kunne ikke duplisere",
+      "saved": "Blueprint lagret",
+      "saveError": "Kunne ikke lagre",
+      "generationStarted": "Generering startet",
+      "generationError": "Kunne ikke starte generering",
+      "outlineSuggested": "Disposisjon foreslått",
+      "outlineSections": "{{count}} seksjoner generert",
+      "outlineError": "Kunne ikke hente disposisjon",
+      "noBlueprint": "Ingen blueprint å bruke"
+    }
+  },
+  "content": {
+    "title": "Publisert innhold",
+    "subtitle": "Artikler, sider og kalender for publisert og planlagt innhold",
+    "tabs": {
+      "articles": "Artikler",
+      "calendar": "Kalender",
+      "plan": "Plan",
+      "analytics": "Analyse",
+      "performance": "Ytelse",
+      "settings": "Innstillinger",
+      "budget": "Budsjett",
+      "brandbook": "Brandbook"
+    },
+    "actions": {
+      "newArticle": "Ny artikkel",
+      "publish": "Publiser",
+      "unpublish": "Avpubliser",
+      "schedule": "Planlegg",
+      "delete": "Slett",
+      "restore": "Gjenopprett",
+      "duplicate": "Dupliser",
+      "edit": "Rediger",
+      "preview": "Forhåndsvis",
+      "generateImages": "Generer bilder",
+      "scoreSeo": "SEO-score",
+      "generateCta": "Generer CTA",
+      "archive": "Arkiver",
+      "newArticleAi": "Ny artikkel med AI",
+      "goToProduction": "Gå til Produksjon"
+    },
+    "permanentDelete": {
+      "title": "Slett permanent",
+      "message": "Er du sikker på at du vil slette \"{{title}}\" permanent? Dette kan ikke angres."
+    },
+    "filters": {
+      "allStatuses": "Alle statuser",
+      "published": "Publisert",
+      "scheduled": "Planlagt",
+      "deleted": "Slettet",
+      "allCategories": "Alle kategorier",
+      "allSeoLevels": "Alle SEO-nivåer",
+      "goodSeo": "God SEO (70+)",
+      "needsImprovement": "Trenger forbedring (40-69)",
+      "criticalSeo": "Kritisk (<40)",
+      "allImages": "Alle bilder",
+      "hasImage": "Har bilde",
+      "missingImage": "Mangler bilde",
+      "search": "Søk"
+    },
+    "articleList": {
+      "columns": {
+        "article": "Artikkel",
+        "seo": "SEO",
+        "status": "Status",
+        "views": "Visninger",
+        "revenue": "Inntekt",
+        "date": "Dato"
+      },
+      "empty": {
+        "noDeleted": "Ingen slettede artikler",
+        "noMatch": "Ingen artikler matcher filtrene",
+        "noPublished": "Ingen publiserte artikler ennå",
+        "goToProduction": "Gå til Produksjon for å lage innhold"
+      },
+      "summary": {
+        "missingImages": "{{count}} artikler mangler bilde",
+        "lowSeo": "{{count}} artikler har lav SEO-score"
+      },
+      "tooltip": {
+        "generateImage": "Klikk for å generere bilde",
+        "edit": "Klikk for å redigere"
+      },
+      "showArticles": "Vis artikler",
+      "searchPlaceholder": "Søk etter artikler...",
+      "filter": "Filter",
+      "reset": "Nullstill",
+      "selected": "{{count}} valgt",
+      "confirmBulkDelete": "Er du sikker på at du vil slette {{count}} artikkel(er)?",
+      "generating": "Genererer...",
+      "generateAllImages": "Generer alle bilder",
+      "scoring": "Scorer...",
+      "scoreAll": "Score alle artikler",
+      "restore": "Gjenopprett",
+      "sales": "{{count}} salg",
+      "toasts": {
+        "restored": "Artikkel gjenopprettet",
+        "restoreFailed": "Kunne ikke gjenopprette artikkelen. Prøv igjen.",
+        "permDeleted": "Artikkel permanent slettet",
+        "permDeleteFailed": "Kunne ikke slette artikkelen permanent. Prøv igjen.",
+        "deleted": "Artikkel slettet",
+        "deletedDescription": "\"{{title}}\" ble slettet.",
+        "deletedFallback": "Artikkelen ble slettet.",
+        "deleteFailed": "Kunne ikke slette artikkelen. Prøv igjen.",
+        "imagesGenerated": "Bilder generert",
+        "imagesGeneratedDesc": "Bildene ble generert for valgte artikler.",
+        "imagesGenerateFailed": "Feil ved bildegenerering",
+        "scored": "Artikkel scoret",
+        "scoredDesc": "SEO-score er oppdatert.",
+        "scoreFailed": "Feil ved scoring",
+        "seoCompleted": "SEO-scoring fullført",
+        "seoCompletedDesc": "{{scored}} av {{total}} artikler ble scoret.",
+        "seoFailed": "Feil ved SEO-scoring",
+        "previewFailed": "Feil ved forhåndsvisning",
+        "previewError": "Kunne ikke generere forhåndsvisning",
+        "generateFailed": "Feil ved generering",
+        "generationFailed": "Generering feilet",
+        "draftCreated": "Utkast opprettet",
+        "draftCreatedDesc": "\"{{title}}\" er lagret som utkast.",
+        "imageGenStarted": "Bildegenerering startet",
+        "imageGenStartedDesc": "Genererer bilder for {{count}} artikler. Dette kan ta noen minutter.",
+        "seoScoringStarted": "SEO-scoring startet",
+        "seoScoringStartedDesc": "Scorer alle publiserte artikler. Dette kan ta litt tid.",
+        "undoDelete": "Angre sletting",
+        "singleImageDesc": "Bildene ble generert for artikkelen."
+      }
+    },
+    "section": {
+      "title": "Innhold",
+      "overview": "Oversikt",
+      "stats": {
+        "total": "Totalt artikler",
+        "published": "Publisert",
+        "drafts": "Utkast",
+        "scheduled": "Planlagt",
+        "missingImages": "Mangler bilde",
+        "lowSeo": "Lav SEO"
+      }
+    },
+    "performance": {
+      "title": "Analyse & Fiks",
+      "subtitle": "Regelbasert SEO/LLM-analyse med AI auto-fiks",
+      "actions": {
+        "analyze": "Analyser",
+        "autoFix": "Auto-fiks",
+        "fixAll": "Fiks alle",
+        "rerun": "Kjør på nytt"
+      },
+      "metrics": {
+        "score": "Score",
+        "issues": "Problemer",
+        "fixed": "Fikset",
+        "pending": "Venter"
+      }
+    },
+    "marketing": {
+      "title": "Markedsføring",
+      "subtitle": "Kampanjer, annonser og kanaler",
+      "channels": {
+        "email": "E-post",
+        "sms": "SMS",
+        "ads": "Annonser",
+        "social": "Sosialt",
+        "seo": "SEO"
+      }
+    },
+    "plan": {
+      "title": "Innholdsplan",
+      "subtitle": "Planlegg artikler, nøkkelord og publiseringer",
+      "tabs": {
+        "plans": "Planer",
+        "keywords": "Nøkkelord",
+        "health": "Helse",
+        "calendar": "Kalender"
+      },
+      "actions": {
+        "newPlan": "Ny plan",
+        "addKeyword": "Legg til nøkkelord",
+        "schedule": "Planlegg",
+        "publish": "Publiser",
+        "delete": "Slett",
+        "edit": "Rediger"
+      },
+      "dialogs": {
+        "createTitle": "Opprett innholdsplan",
+        "editTitle": "Rediger plan",
+        "deleteTitle": "Slett plan",
+        "deleteConfirm": "Er du sikker på at du vil slette denne planen?",
+        "name": "Navn",
+        "description": "Beskrivelse",
+        "targetDate": "Måldato",
+        "category": "Kategori",
+        "keywords": "Nøkkelord",
+        "save": "Lagre plan",
+        "cancel": "Avbryt"
+      },
+      "health": {
+        "title": "Innholdshelse",
+        "subtitle": "Status på dekning, ferskhet og kvalitet",
+        "metrics": {
+          "coverage": "Dekning",
+          "freshness": "Ferskhet",
+          "quality": "Kvalitet",
+          "gaps": "Mangler"
+        },
+        "good": "God",
+        "warning": "Advarsel",
+        "critical": "Kritisk"
+      },
+      "keywords": {
+        "title": "Nøkkelord",
+        "search": "Søk nøkkelord",
+        "addKeyword": "Legg til nøkkelord",
+        "columns": {
+          "keyword": "Nøkkelord",
+          "volume": "Volum",
+          "difficulty": "Vanskelighet",
+          "position": "Posisjon",
+          "intent": "Intensjon",
+          "cluster": "Klynge"
+        },
+        "empty": "Ingen nøkkelord lagt til ennå"
+      },
+      "plans": {
+        "title": "Planer",
+        "columns": {
+          "name": "Navn",
+          "category": "Kategori",
+          "targetDate": "Måldato",
+          "status": "Status",
+          "owner": "Eier"
+        },
+        "empty": "Ingen planer opprettet"
+      },
+      "headerTitle": "Planer & Søkeord",
+      "headerSubtitle": "Administrer søkeord og publiseringsplaner for innholdsproduksjon",
+      "related": "Relatert:",
+      "links": {
+        "settings": "Innstillinger",
+        "production": "Innholdsproduksjon",
+        "analytics": "Innholdsanalyse"
+      },
+      "subtabs": {
+        "keywords": "Søkeord",
+        "publishingPlans": "Publiseringsplaner",
+        "pipelineHealth": "Pipeline-helse"
+      }
+    },
+    "settings": {
+      "title": "Innholdsinnstillinger",
+      "subtitle": "Konfigurer redaksjonelle regler, kategorier og maler",
+      "tabs": {
+        "general": "Generelt",
+        "categories": "Kategorier",
+        "templates": "Maler",
+        "ai": "AI",
+        "publishing": "Publisering"
+      },
+      "forms": {
+        "siteName": "Sidenavn",
+        "defaultAuthor": "Standardforfatter",
+        "defaultLanguage": "Standardspråk",
+        "tone": "Tone",
+        "brandVoice": "Merkevarestemme",
+        "saveSettings": "Lagre innstillinger",
+        "savedToast": "Innstillinger lagret",
+        "saveFailedToast": "Kunne ikke lagre innstillinger"
+      },
+      "sections": {
+        "categoriesTitle": "Kategorier",
+        "addCategory": "Legg til kategori",
+        "templatesTitle": "Maler",
+        "addTemplate": "Legg til mal",
+        "aiTitle": "AI-konfigurasjon",
+        "publishingTitle": "Publiseringsregler",
+        "overview": "Oversikt",
+        "templates": "Artikkelmaler",
+        "schedule": "Publiseringsplan",
+        "content": "Innholdsinnstillinger",
+        "categories": "Kategorifordeling",
+        "review": "Gjennomgang",
+        "styleguide": "Stilguide",
+        "focus": "Fokusområder",
+        "research": "Research & Strategi",
+        "autotuning": "Auto-tuning"
+      },
+      "toasts": {
+        "autopilotUpdated": "Autopilot oppdatert",
+        "autopilotRanTitle": "Autopilot kjørt",
+        "autopilotRanDesc": "Sjekk plan-elementer for resultater.",
+        "errorTitle": "Feil",
+        "researchDoneTitle": "Research fullført",
+        "researchDoneDesc": "Nye nøkkelord-muligheter er oppdaget.",
+        "researchFailed": "Research feilet",
+        "savedTitle": "Innstillinger lagret",
+        "savedDesc": "Endringene er oppdatert.",
+        "saveError": "Feil ved lagring",
+        "fixDoneTitle": "Fiks fullført",
+        "fixDoneDesc": "{{succeeded}} av {{total}} artikler ble fikset{{suffix}}",
+        "fixFailedSuffix": " ({{failed}} feilet)",
+        "presetApplied": "Preset «{{label}}» brukt",
+        "presetAppliedDesc": "Husk å lagre innstillingene."
+      },
+      "autopilot": {
+        "active": "Automatisk produksjon er aktiv",
+        "notReady": "Automatikken er på, men ikke klar",
+        "disabled": "Automatisk produksjon er deaktivert",
+        "pillar": "Kjerneord:",
+        "perWeek": "uke",
+        "research": "Research:",
+        "researchDisabled": "Research deaktivert",
+        "next": "Neste:",
+        "imagesEnabled": "Bilder aktivert",
+        "missing": "Mangler:",
+        "configurePrompt": "Konfigurer innstillingene nedenfor og aktiver automatikken"
+      },
+      "actions": {
+        "running": "Kjører...",
+        "runNow": "Kjør nå",
+        "stop": "Stopp automatikken",
+        "start": "Start automatikken",
+        "saving": "Lagrer...",
+        "save": "Lagre innstillinger",
+        "saveAll": "Lagre alle innstillinger"
+      },
+      "related": "Relatert:",
+      "links": {
+        "plans": "Planer & Søkeord",
+        "production": "Innholdsproduksjon",
+        "analytics": "Innholdsanalyse"
+      },
+      "headerTitle": "Innholdsproduksjon – Innstillinger",
+      "headerSubtitle": "Konfigurer pipeline for automatisert innholdsproduksjon"
+    },
+    "analytics": {
+      "title": "Innholdsanalyse",
+      "subtitle": "Ytelse, trafikk og inntekter for publisert innhold",
+      "filters": {
+        "period": "Periode",
+        "category": "Kategori",
+        "author": "Forfatter",
+        "lastDays": "Siste {{count}} dager",
+        "lastMonth": "Siste måned",
+        "lastQuarter": "Siste kvartal",
+        "year": "I år"
+      },
+      "metrics": {
+        "views": "Visninger",
+        "uniqueVisitors": "Unike besøkende",
+        "avgTime": "Gj.snitt tid",
+        "bounceRate": "Avvisningsrate",
+        "revenue": "Inntekt",
+        "conversions": "Konverteringer",
+        "convRate": "Konverteringsrate"
+      },
+      "charts": {
+        "trafficOverTime": "Trafikk over tid",
+        "topArticles": "Mest leste artikler",
+        "revenueByCategory": "Inntekt per kategori",
+        "conversionFunnel": "Konverteringstrakt",
+        "sourceBreakdown": "Trafikkilder"
+      },
+      "sections": {
+        "summary": "Sammendrag",
+        "topPerformers": "Toppartikler",
+        "underperformers": "Underyterne",
+        "recommendations": "Anbefalinger"
+      },
+      "empty": "Ingen analysedata tilgjengelig",
+      "headerTitle": "Innholdsanalyse",
+      "lastDays": "Siste {{days}} dager",
+      "periods": {
+        "d7": "7 dager",
+        "d30": "30 dager",
+        "d90": "90 dager"
+      },
+      "cards": {
+        "published": "Publiserte artikler",
+        "draftsCount": "{{count}} utkast",
+        "blogViews": "Bloggvisninger",
+        "avgSeo": "Gjennomsnittlig SEO-score",
+        "aiShare": "AI-trafikkandel",
+        "aiOf": "{{ai}} av {{total}}"
+      },
+      "aiTraffic": {
+        "title": "AI-trafikk",
+        "daily": "Daglig AI-trafikk",
+        "platformDist": "Plattformfordeling",
+        "noPlatform": "Ingen AI-plattformdata",
+        "conversionRate": "Konverteringsrate",
+        "aiTrafficLabel": "AI-trafikk",
+        "totalTraffic": "Total trafikk",
+        "topArticles": "Topp AI-artikler",
+        "noData": "Ingen data"
+      },
+      "articles": {
+        "title": "Artikkeloversikt",
+        "notScored": "{{count}} ikke scoret",
+        "cols": {
+          "title": "Tittel",
+          "views": "Visninger",
+          "seo": "SEO",
+          "lix": "LIX",
+          "llm": "LLM"
+        },
+        "empty": "Ingen scorede artikler funnet"
+      },
+      "categoryPerf": {
+        "title": "Kategoriytelse",
+        "articlesCount": "{{count}} artikler",
+        "seo": "SEO:",
+        "llm": "LLM:",
+        "empty": "Ingen kategorier med publiserte artikler"
+      },
+      "scoreAll": {
+        "title": "Scor alle artikler",
+        "subtitle": "Oppdater SEO, LIX og LLM-score for alle publiserte artikler",
+        "scoring": "Scorer...",
+        "done": "{{scored}}/{{total}} scoret",
+        "cta": "Scor alle artikler"
+      }
+    },
+    "budget": {
+      "title": "Innholdsbudsjett",
+      "subtitle": "Spor kostnader for AI-generering, bildegenerering og publisering",
+      "metrics": {
+        "spent": "Brukt",
+        "remaining": "Gjenstår",
+        "budget": "Budsjett",
+        "forecast": "Prognose"
+      },
+      "categories": {
+        "aiGeneration": "AI-generering",
+        "imageGeneration": "Bildegenerering",
+        "translation": "Oversettelse",
+        "review": "Gjennomgang",
+        "publishing": "Publisering"
+      },
+      "actions": {
+        "setBudget": "Sett budsjett",
+        "exportReport": "Eksporter rapport"
+      },
+      "warnings": {
+        "approachingLimit": "Nærmer seg budsjettgrense",
+        "exceeded": "Budsjett overskredet"
+      },
+      "periods": {
+        "d30": "30 dager",
+        "d60": "60 dager",
+        "d90": "90 dager",
+        "d180": "180 dager",
+        "d365": "365 dager"
+      },
+      "headerTitle": "Innholdsbudsjett & ROI",
+      "headerSubtitle": "Oversikt over innholdsproduksjon og avkastning",
+      "kpi": {
+        "totalInvestment": "Total investering",
+        "perVisitor": "{{amount}} per besøkende",
+        "organicTraffic": "Organisk trafikk",
+        "pageviews": "sidevisninger",
+        "conversions": "Konverteringer",
+        "orders": "ordre",
+        "totalRoi": "Total ROI",
+        "best": "Beste:"
+      },
+      "roi": {
+        "tableTitle": "ROI per artikkel",
+        "empty": "Ingen artikkeldata tilgjengelig",
+        "cols": {
+          "article": "Artikkel",
+          "category": "Kategori",
+          "published": "Publisert",
+          "cost": "Kostnad",
+          "views": "Visninger",
+          "conversions": "Konverteringer",
+          "revenue": "Inntekt",
+          "roi": "ROI"
+        }
+      }
+    },
+    "workspace": {
+      "title": "Innholdsarbeidsflate",
+      "subtitle": "Skriv, rediger og publiser artikler",
+      "panels": {
+        "editor": "Editor",
+        "outline": "Disposisjon",
+        "seo": "SEO",
+        "preview": "Forhåndsvisning",
+        "ai": "AI-assistent",
+        "media": "Medier"
+      },
+      "actions": {
+        "save": "Lagre",
+        "publish": "Publiser",
+        "schedule": "Planlegg",
+        "preview": "Forhåndsvis",
+        "discard": "Forkast"
+      },
+      "saveStatus": {
+        "saved": "Lagret",
+        "saving": "Lagrer...",
+        "unsaved": "Ulagrede endringer",
+        "error": "Lagring feilet"
+      },
+      "oppsett": {
+        "templates": "Maler",
+        "categories": "Kategorier"
+      },
+      "toasts": {
+        "published": "Artikkel publisert",
+        "deleted": "Artikkel slettet",
+        "imagesGenerated": "Bilder generert",
+        "imageError": "Feil ved bildegenerering"
+      },
+      "drafts": {
+        "countLabel": "{{count}} utkast under arbeid",
+        "writeOwn": "Skriv selv",
+        "emptyTitle": "Ingen utkast under arbeid",
+        "emptyHint": "Bruk Pipeline for å generere innhold med AI, eller skriv en artikkel manuelt.",
+        "cols": {
+          "article": "Artikkel",
+          "status": "Status",
+          "source": "Kilde",
+          "created": "Opprettet"
+        },
+        "actions": {
+          "edit": "Rediger",
+          "review": "Gjennomgå",
+          "publish": "Publiser",
+          "delete": "Slett"
+        },
+        "confirmDelete": "Er du sikker på at du vil slette dette utkastet?"
+      },
+      "subnav": {
+        "pipeline": "Pipeline",
+        "drafts": "Utkast",
+        "plans": "Planer",
+        "strategy": "Strategi",
+        "aiMemory": "AI-minne",
+        "setup": "Oppsett"
+      },
+      "banner": {
+        "runningTitle": "Autopilot kjører — men mangler oppsett",
+        "startTitle": "Start automatisk innholdsproduksjon",
+        "missing": "{{count}} krav mangler for optimal drift",
+        "startSubtitle": "Konfigurer AI-drevet artikkelgenerering med data-baserte anbefalinger",
+        "rerun": "Kjør veiviser på nytt",
+        "start": "Start veiviser"
+      }
+    },
+    "brandbook": {
+      "title": "Brandbook",
+      "subtitle": "Merkevarens stemme, retningslinjer og maler",
+      "sections": {
+        "voice": "Stemme",
+        "tone": "Tone",
+        "vocabulary": "Vokabular",
+        "style": "Stil",
+        "logos": "Logoer",
+        "colors": "Farger",
+        "typography": {
+          "label": "Typografi",
+          "desc": "Overskrift, brødtekst, CTA med hierarki"
+        },
+        "examples": "Eksempler",
+        "identity": {
+          "label": "Merkevare-DNA",
+          "desc": "Misjon, verdier, posisjonering, arketyp"
+        },
+        "distinctive_assets": {
+          "label": "Distinctive Brand Assets",
+          "desc": "Logo, farger, lyder, mønstre — med Fame/Uniqueness-grid"
+        },
+        "color_system": {
+          "label": "Fargesystem",
+          "desc": "Merkevarefarger + konverteringsfarger med WCAG"
+        },
+        "visual_style": {
+          "label": "Visuell stil",
+          "desc": "Foto, illustrasjon, ikon-retningslinjer"
+        },
+        "brand_voice": {
+          "label": "Merkevare-stemme",
+          "desc": "Tonekort per kanal, ordbruk, grammatikk"
+        },
+        "content_framework": {
+          "label": "Innholdsrammeverk",
+          "desc": "Verdiforslag, nøkkelbudskap, slagord"
+        },
+        "creative_matrix": {
+          "label": "Kreativ-matrise",
+          "desc": "Hook × Vinkel × Format × Persona"
+        },
+        "fatigue_prevention": {
+          "label": "Fatigue-forebygging",
+          "desc": "Refresh-kadence, frekvensgrenser"
+        },
+        "platform_guidelines": {
+          "label": "Plattformretningslinjer",
+          "desc": "Per kanal med safe zones og format"
+        },
+        "audience_definitions": {
+          "label": "Målgrupper (ICP)",
+          "desc": "Demografi, psykografi, kjøpstriggere"
+        }
+      },
+      "actions": {
+        "edit": "Rediger",
+        "addExample": "Legg til eksempel",
+        "save": "Lagre",
+        "export": "Eksporter",
+        "scrape": "Scrape nettside",
+        "scraping": "Scraper...",
+        "generating": "Genererer...",
+        "autoGenerate": "Auto-generer brandbook"
+      },
+      "toasts": {
+        "scrapeDoneTitle": "Scraping fullført",
+        "scrapeDoneDesc": "{{pages}} sider analysert. {{colors}} farger, {{fonts}} fonter funnet.",
+        "scrapeFailed": "Scraping feilet",
+        "scrapeFirstTitle": "Scrape først",
+        "scrapeFirstDesc": "Du må scrape nettsiden først.",
+        "generatedTitle": "Brandbook generert!",
+        "generatedDesc": "{{count}} seksjoner opprettet via {{provider}}.",
+        "generateFailed": "Generering feilet",
+        "noBrandbookTitle": "Ingen brandbook",
+        "noBrandbookDesc": "Opprett en brandbook først under Kreativ Intelligens > Produktprofiler.",
+        "scrapeAndGenDesc": "{{pages}} sider scraped → {{count}} seksjoner generert.",
+        "errorTitle": "Feil"
+      },
+      "noneFound": "Ingen brandbook funnet",
+      "sectionsCount": "{{count}} seksjoner",
+      "scrapeBanner": "Scraping fullført — {{count}} sider",
+      "scrape": {
+        "colorsFound": "Farger funnet:",
+        "fonts": "Fonter:"
+      },
+      "empty": {
+        "title": "Ingen brandbook opprettet ennå.",
+        "hint": "Gå til Kreativ Intelligens → Produktprofiler og kjør «Seed Royal Tan» for å opprette en."
+      }
+    },
+    "feedback": {
+      "title": "Kreativ tilbakemelding",
+      "subtitle": "AI-drevet kvalitetsanalyse og forbedringsforslag",
+      "actions": {
+        "analyze": "Analyser",
+        "applyFix": "Bruk forslag",
+        "dismiss": "Avvis",
+        "rerun": "Kjør på nytt"
+      },
+      "categories": {
+        "tone": "Tone",
+        "clarity": "Klarhet",
+        "structure": "Struktur",
+        "seo": "SEO",
+        "readability": "Lesbarhet",
+        "accuracy": "Nøyaktighet"
+      },
+      "severity": {
+        "critical": "Kritisk",
+        "major": "Stor",
+        "minor": "Mindre",
+        "info": "Info"
+      },
+      "empty": "Ingen tilbakemeldinger ennå",
+      "emptyHint": "Klikk «Analyser» for å starte",
+      "aria": {
+        "setRating": "Sett rating til {{n}}",
+        "rating": "Rating {{n}}"
+      },
+      "toasts": {
+        "savedTitle": "Feedback lagret",
+        "savedDesc": "Vurderingen er registrert.",
+        "errorTitle": "Kunne ikke lagre",
+        "unknownError": "Ukjent feil"
+      },
+      "heading": "Reviewer-feedback",
+      "rating": "vurdering",
+      "ratings": "vurderinger",
+      "aiAvg": "AI-snitt",
+      "yourRating": "Din vurdering",
+      "placeholder": "Hva fungerer? Hva mangler? (valgfritt)",
+      "askJudge": "Be AI-direktør om kontroll-vurdering",
+      "saving": "Lagrer...",
+      "submit": "Lagre vurdering",
+      "loading": "Henter feedback...",
+      "anonymous": "Anonym",
+      "aiDirector": "AI-direktør"
+    }
+  },
+  "emailFlow": {
+    "title": "E-postmaler",
+    "subtitle": "Administrer transaksjons- og kampanje-e-poster",
+    "loading": "Laster...",
+    "loadingVisualEditor": "Laster visuell editor...",
+    "templatesCount": "{{count}} maler",
+    "templatesIntro": "{{count}} ferdige e-poster i Royal Tan-stil. Klikk for å redigere.",
+    "lastModified": "Sist endret: {{date}}",
+    "variablesLabel": "Variabler:",
+    "testEmailLabel": "Test-epost:",
+    "testEmailPlaceholder": "din@epost.no",
+    "currencyLabel": "Valuta:",
+    "previewSubjectLabel": "Emnelinje: ",
+    "previewIframeTitle": "E-postforhåndsvisning",
+    "tabs": {
+      "templates": "Maler",
+      "campaigns": "Kampanjer",
+      "automation": "Automatisering",
+      "logs": "Logg"
+    },
+    "actions": {
+      "newTemplate": "Ny mal",
+      "duplicate": "Dupliser",
+      "preview": "Forhåndsvis",
+      "sendTest": "Send testmail",
+      "publish": "Publiser",
+      "archive": "Arkiver",
+      "send": "Send",
+      "schedule": "Planlegg",
+      "save": "Lagre",
+      "reset": "Tilbakestill"
+    },
+    "viewMode": {
+      "visual": "Visuell"
+    },
+    "fields": {
+      "name": "Navn",
+      "subject": "Emne",
+      "subjectLine": "Emnelinje",
+      "htmlContent": "HTML-innhold",
+      "fromName": "Avsender-navn",
+      "fromEmail": "Avsender-e-post",
+      "replyTo": "Svar-til",
+      "preheader": "Forhåndstekst",
+      "body": "Innhold",
+      "type": "Type",
+      "language": "Språk",
+      "status": "Status",
+      "category": "Kategori",
+      "tags": "Etiketter",
+      "audience": "Målgruppe",
+      "scheduleAt": "Planlagt sendt",
+      "lastEdited": "Sist redigert",
+      "lastSent": "Sist sendt"
+    },
+    "badges": {
+      "off": "Av",
+      "active": "Aktiv",
+      "deactivated": "Deaktivert",
+      "customized": "Tilpasset"
+    },
+    "tooltips": {
+      "activateTemplate": "Aktiver mal",
+      "deactivateTemplate": "Deaktiver mal — ingen e-poster vil sendes",
+      "activate": "Aktiver",
+      "deactivate": "Deaktiver",
+      "clickToCopy": "Klikk for å kopiere — lim inn i tekstblokk",
+      "insertVariable": "Sett inn variabel",
+      "currency": "Visnings-valuta og locale brukes til å bygge {{vars}} dynamisk i preview og test-send."
+    },
+    "testStatus": {
+      "sent": "Sendt!"
+    },
+    "htmlTips": {
+      "title": "Tips for HTML-redigering",
+      "inlineCss": "Bruk inline CSS — eksterne stilark fungerer ikke i e-postklienter",
+      "testBeforeSave": "Test alltid før du lagrer — bruk \"Send\" øverst",
+      "variables": "Variabler som {{example}} fylles inn automatisk ved sending",
+      "switchToVisual": "Bytt til \"Visuell\" for drag-and-drop redigering"
+    },
+    "status": {
+      "draft": "Utkast",
+      "active": "Aktiv",
+      "paused": "Pauset",
+      "archived": "Arkivert",
+      "scheduled": "Planlagt",
+      "sent": "Sendt",
+      "saved": "Lagret",
+      "failed": "Feilet"
+    },
+    "empty": {
+      "templates": "Ingen e-postmaler ennå",
+      "templatesHint": "Opprett din første mal for å komme i gang",
+      "logs": "Ingen sendte e-poster"
+    },
+    "toasts": {
+      "saved": "Mal lagret",
+      "saveFailed": "Kunne ikke lagre mal",
+      "sent": "E-post sendt",
+      "sendFailed": "Kunne ikke sende e-post",
+      "testSent": "Testmail sendt",
+      "deleted": "Mal slettet",
+      "duplicated": "Mal duplisert"
+    },
+    "preview": {
+      "title": "Forhåndsvisning",
+      "desktop": "Desktop",
+      "mobile": "Mobil",
+      "html": "HTML",
+      "plainText": "Ren tekst"
+    },
+    "stats": {
+      "sent": "Sendt",
+      "delivered": "Levert",
+      "opened": "Åpnet",
+      "clicked": "Klikket",
+      "bounced": "Bouncet",
+      "unsubscribed": "Avmeldt",
+      "openRate": "Åpningsrate",
+      "clickRate": "Klikkrate"
+    },
+    "pill": {
+      "queued": "I kø",
+      "sending": "Sender",
+      "sent": "Sendt",
+      "failed": "Feilet",
+      "viewDetails": "Se detaljer",
+      "lastNotification": "Siste varsling",
+      "noNotifications": "Ingen varslinger",
+      "retry": "Prøv igjen",
+      "bounceCheckAddress": "Bounce — sjekk adresse",
+      "bouncedFrom": "Returnert fra {{email}}",
+      "complaintRegistered": "Klage registrert",
+      "deliveredAt": "Levert {{time}}",
+      "deliveredTo": "Levert til {{email}}",
+      "emailSent": "E-post sendt",
+      "emailSentAt": "E-post sendt {{time}}",
+      "sentTo": "Sendt til {{email}}",
+      "sendingFailed": "Sending feilet",
+      "unknown": "Ukjent",
+      "notSentYet": "Ikke sendt ennå",
+      "noNotificationInOutbox": "Ingen e-post-varsling registrert i utboks"
+    }
+  },
+  "kampanjeHub": {
+    "page": {
+      "title": "Kampanje-Hub",
+      "subtitle": "Detaljert oversikt og styring av én kampanje",
+      "loading": "Laster kampanje…",
+      "loadError": "Kunne ikke hente kampanjen.",
+      "backToMarketing": "Tilbake til markedsføring",
+      "backToCampaigns": "Tilbake til kampanjer",
+      "missingId": "Mangler kampanje-ID i URL-en."
+    },
+    "status": {
+      "draft": "Utkast",
+      "active": "Aktiv",
+      "running": "Aktiv",
+      "paused": "Pauset",
+      "completed": "Fullført",
+      "archived": "Arkivert"
+    },
+    "tabs": {
+      "ads": "Annonser",
+      "landingPages": "Landingssider",
+      "articles": "Tilknyttede artikler",
+      "abTests": "A/B-tester",
+      "audiences": "Målgrupper",
+      "performance": "Ytelse-tidsserie"
+    },
+    "kpis": {
+      "impressions": "Visninger",
+      "clicks": "Klikk",
+      "spend": "Brukt",
+      "conversions": "Konverteringer",
+      "revenue": "Inntekter",
+      "orders": "Ordre",
+      "ctr": "CTR",
+      "cpa": "CPA",
+      "roas": "ROAS",
+      "budgetUsed": "{{pct}}% av budsjett"
+    },
+    "header": {
+      "budget": "Budsjett",
+      "perDay": "dag",
+      "start": "Start",
+      "end": "Slutt",
+      "utm": "UTM",
+      "selectFront": "Hvilken front kampanjen attribueres til i rapporter",
+      "noneInherit": "Ingen / arve default",
+      "default": "default",
+      "period7": "7 dager",
+      "period30": "30 dager",
+      "period90": "90 dager",
+      "pause": "Pause",
+      "activate": "Aktiver",
+      "duplicate": "Dupliser",
+      "publishToFronts": "Publiser til flere fronter",
+      "publishToFrontsTitle": "Publiser denne kampanjen til andre fronter samtidig",
+      "export": "Eksporter",
+      "statusUpdated": "Status oppdatert",
+      "statusUpdateFailed": "Kunne ikke oppdatere status",
+      "frontUpdated": "Front oppdatert",
+      "frontUpdateFailed": "Kunne ikke oppdatere front",
+      "campaignDuplicated": "Kampanje duplisert",
+      "duplicateNotSupported": "Duplisering støttes ikke ennå"
+    },
+    "tools": {
+      "title": "Verktøy",
+      "newAdVariant": "Ny annonsevariant",
+      "newLandingPage": "Ny landingsside",
+      "linkArticle": "Lenke artikkel",
+      "startAbTest": "Start A/B-test",
+      "pickAudience": "Velg målgruppe",
+      "operations": "Driftsoversikt"
+    },
+    "frontHistory": {
+      "title": "Front-historikk",
+      "empty": "Ingen front-bytter registrert ennå.",
+      "noneDefault": "Ingen / default",
+      "unknown": "ukjent"
+    },
+    "quickReview": {
+      "title": "Hurtigvurdering",
+      "lowRoas": "ROAS er under 1x. Vurder å pause svake varianter.",
+      "highCpa": "CPA over mål ({{goal}}).",
+      "noVariants": "Ingen aktive annonsevarianter ennå.",
+      "noArticles": "Ingen artikler tilknyttet — koble innhold for SEO-løft.",
+      "budgetHigh": "Over 90% av budsjettet brukt.",
+      "noImpressions": "Ingen visninger registrert i perioden.",
+      "solidRoas": "Solid ROAS — vurder budsjettøkning."
+    },
+    "ads": {
+      "title": "Annonser i kampanjen",
+      "empty": "Ingen annonser eller annonsesett ennå.",
+      "createVariant": "Opprett ny variant",
+      "variant": "Variant",
+      "format": "Format",
+      "platform": "Plattform"
+    },
+    "landingPages": {
+      "title": "Landingssider",
+      "empty": "Ingen landingssider tilknyttet.",
+      "createNew": "Ny landingsside"
+    },
+    "articles": {
+      "title": "Tilknyttede artikler",
+      "empty": "Ingen artikler tilknyttet ennå.",
+      "linkArticle": "Lenke artikkel",
+      "removeLink": "Fjern lenke",
+      "linked": "Tilknyttet",
+      "linkRemoved": "Artikkel fjernet",
+      "linkAdded": "Artikkel tilknyttet"
+    },
+    "abTests": {
+      "title": "A/B-tester",
+      "empty": "Ingen A/B-tester for denne kampanjen.",
+      "newTest": "Start ny test"
+    },
+    "audiences": {
+      "title": "Målgrupper",
+      "empty": "Ingen målgrupper koblet til kampanjen."
+    },
+    "performance": {
+      "title": "Ytelse over tid",
+      "empty": "Ingen ytelsesdata for valgt periode.",
+      "metricImpressions": "Visninger",
+      "metricClicks": "Klikk",
+      "metricConversions": "Konverteringer",
+      "metricSpend": "Brukt",
+      "metricRevenue": "Inntekter"
+    },
+    "linkPanel": {
+      "title": "Lenke artikkel til kampanje",
+      "search": "Søk artikler…",
+      "link": "Lenke",
+      "alreadyLinked": "Allerede tilknyttet",
+      "close": "Lukk",
+      "empty": "Ingen artikler funnet."
+    },
+    "dashboard": {
+      "title": "Kampanjer",
+      "subtitle": "Oversikt over alle kampanjer",
+      "newCampaign": "Ny kampanje",
+      "search": "Søk kampanjer…",
+      "filters": {
+        "all": "Alle",
+        "active": "Aktive",
+        "paused": "Pausert",
+        "draft": "Utkast",
+        "archived": "Arkivert"
+      },
+      "columns": {
+        "name": "Navn",
+        "status": "Status",
+        "platform": "Plattform",
+        "budget": "Budsjett",
+        "spend": "Brukt",
+        "impressions": "Visninger",
+        "clicks": "Klikk",
+        "conversions": "Konv.",
+        "roas": "ROAS",
+        "actions": "Handlinger"
+      },
+      "empty": "Ingen kampanjer ennå.",
+      "createFirst": "Opprett første kampanje",
+      "openHub": "Åpne hub",
+      "loading": "Laster kampanjer…",
+      "totalCampaigns_one": "{{count}} kampanje",
+      "totalCampaigns_other": "{{count}} kampanjer"
+    },
+    "tab": {
+      "title": "Kampanjer",
+      "description": "Administrer markedsføringskampanjer på tvers av kanaler.",
+      "newCampaign": "Ny kampanje",
+      "openHub": "Åpne",
+      "duplicate": "Dupliser",
+      "delete": "Slett",
+      "confirmDelete": "Er du sikker på at du vil slette denne kampanjen?",
+      "deleted": "Kampanje slettet",
+      "deleteFailed": "Kunne ikke slette kampanje"
+    }
+  },
+  "pageStudio": {
+    "header": {
+      "back": "Tilbake",
+      "unsaved": "Ulagret",
+      "savedAt": "Lagret {{time}}",
+      "hideBlocks": "Skjul blokker",
+      "showBlocks": "Vis blokker",
+      "hidePanel": "Skjul panel",
+      "showPanel": "Vis panel",
+      "preview": "Vis",
+      "save": "Lagre",
+      "view": "Vis"
+    },
+    "blocks": {
+      "title": "Blokker",
+      "media": "Media",
+      "showAll": "Se alle ({{count}})",
+      "items": {
+        "paragraph": "Avsnitt",
+        "heading1": "Overskrift 1",
+        "heading2": "Overskrift 2",
+        "heading3": "Overskrift 3",
+        "image": "Bilde",
+        "quote": "Sitat",
+        "bulletList": "Punktliste",
+        "orderedList": "Nummerert liste",
+        "divider": "Skillelinje",
+        "callout": "Callout",
+        "accordion": "Accordion",
+        "ctaBlock": "CTA-blokk"
+      },
+      "ctaButtonDefault": "Les mer"
+    },
+    "editor": {
+      "placeholder": "Begynn å skrive sideinnhold her... Bruk / for blokk-meny"
+    },
+    "tabs": {
+      "seo": "SEO",
+      "settings": "Innstillinger"
+    },
+    "seo": {
+      "scoreTitle": "SEO Score",
+      "scoreLabel": "SEO Score",
+      "keywords": "Nøkkelord",
+      "noKeywords": "Legg til nøkkelord i Innstillinger-fanen",
+      "ai": "AI-assistent",
+      "aiPlaceholder": "Beskriv hva du vil skrive om...",
+      "write": "Skriv",
+      "improve": "Forbedre",
+      "shorter": "Kortere",
+      "longer": "Lengre",
+      "checks": {
+        "metaTitleOk": "Meta-tittel OK (10-60 tegn)",
+        "metaTitleBad": "Meta-tittel mangler eller feil lengde",
+        "metaDescOk": "Meta-beskrivelse OK",
+        "metaDescWrongLength": "Meta-beskrivelse feil lengde",
+        "metaDescMissing": "Mangler meta-beskrivelse",
+        "keywordSet": "Søkeord definert",
+        "keywordMissing": "Mangler søkeord",
+        "ogTitleSet": "OG-tittel satt",
+        "ogTitleMissing": "Mangler OG-tittel",
+        "ogDescSet": "OG-beskrivelse satt",
+        "ogDescMissing": "Mangler OG-beskrivelse",
+        "contentOk": "Innhold OK ({{count}} ord)",
+        "contentShort": "Kort innhold ({{count}} ord)",
+        "contentMissing": "Mangler innhold",
+        "hasSubheadings": "Har underoverskrifter",
+        "noSubheadings": "Mangler underoverskrifter"
+      },
+      "keywordsEmpty": "Legg til nøkkelord i Innstillinger-fanen"
+    },
+    "settings": {
+      "metaFields": "Meta-felt",
+      "metaTitle": "Meta-tittel",
+      "metaTitlePlaceholder": "Sidetittel for søkemotorer",
+      "metaDescription": "Meta-beskrivelse",
+      "metaDescriptionPlaceholder": "Kort beskrivelse av siden",
+      "keywords": "Søkeord",
+      "keywordsPlaceholder": "søkeord1, søkeord2, søkeord3",
+      "keywordsHelp": "Kommaseparerte søkeord",
+      "canonicalUrl": "Canonical URL",
+      "canonicalUrlPlaceholder": "https://example.com/side",
+      "openGraph": "Open Graph",
+      "ogTitle": "OG-tittel",
+      "ogTitlePlaceholder": "Tittel for deling på sosiale medier",
+      "ogDescription": "OG-beskrivelse",
+      "ogDescriptionPlaceholder": "Beskrivelse for deling",
+      "ogImage": "OG-bilde URL",
+      "ogImagePlaceholder": "https://example.com/bilde.jpg",
+      "googlePreview": "Google-forhåndsvisning"
+    },
+    "imageModal": {
+      "title": "Velg bilde",
+      "close": "Lukk"
+    },
+    "toast": {
+      "saved": "Lagret",
+      "savedDesc": "Sideinnholdet er lagret.",
+      "error": "Feil",
+      "saveError": "Kunne ikke lagre siden.",
+      "aiGenerated": "AI-tekst generert",
+      "aiGeneratedDesc": "Ny tekst er lagt til.",
+      "aiError": "Kunne ikke generere AI-tekst."
+    },
+    "media": {
+      "title": "Media",
+      "seeAll": "Se alle ({{count}})"
+    },
+    "ai": {
+      "title": "AI-assistent",
+      "promptPlaceholder": "Beskriv hva du vil skrive om...",
+      "write": "Skriv",
+      "improve": "Forbedre",
+      "shorter": "Kortere",
+      "longer": "Lengre"
+    },
+    "meta": {
+      "title": "Meta-felt",
+      "metaTitle": "Meta-tittel",
+      "metaTitlePlaceholder": "Sidetittel for søkemotorer",
+      "metaDescription": "Meta-beskrivelse",
+      "metaDescriptionPlaceholder": "Kort beskrivelse av siden",
+      "keywords": "Søkeord",
+      "keywordsPlaceholder": "søkeord1, søkeord2, søkeord3",
+      "keywordsHelp": "Kommaseparerte søkeord"
+    },
+    "canonical": {
+      "title": "Canonical URL",
+      "placeholder": "https://example.com/side"
+    },
+    "og": {
+      "title": "Open Graph",
+      "ogTitle": "OG-tittel",
+      "ogTitlePlaceholder": "Tittel for deling på sosiale medier",
+      "ogDescription": "OG-beskrivelse",
+      "ogDescriptionPlaceholder": "Beskrivelse for deling",
+      "ogImage": "OG-bilde URL",
+      "ogImagePlaceholder": "https://example.com/bilde.jpg"
+    },
+    "googlePreview": {
+      "title": "Google-forhåndsvisning",
+      "fallbackTitle": "{{name}} – Royal Tan"
+    }
+  },
+  "pages": {
+    "tab": {
+      "title": "Sider",
+      "subtitle": "Administrer innhold og SEO for alle sider",
+      "columns": {
+        "page": "Side",
+        "seoScore": "SEO Score",
+        "status": "Status",
+        "action": "Handling"
+      },
+      "hasContent": "Innhold",
+      "empty": "Tom",
+      "static": {
+        "home": {
+          "name": "Forsiden",
+          "description": "Hovedsiden med hero, produktinfo og bestillingsskjema"
+        },
+        "ingredients": {
+          "name": "Virkestoffer",
+          "description": "Detaljert ingrediensoversikt med helsefordeler"
+        },
+        "howItWorks": {
+          "name": "Slik fungerer det",
+          "description": "Trinn-for-trinn bruksguide"
+        },
+        "stories": {
+          "name": "Historier",
+          "description": "Kundehistorier og erfaringer"
+        },
+        "support": {
+          "name": "Kundeservice",
+          "description": "FAQ og kundestøtte"
+        }
+      }
+    },
+    "campaignPreview": {
+      "testimonialsHeading": "Ekte resultater",
+      "faqHeading": "Ofte stilte spørsmål",
+      "sponsorLabel": "Annonsørinnhold",
+      "ctaDefault": "Bestill nå",
+      "readMore": "Les mer",
+      "testJournalHeading": "Testjournal",
+      "scorePanelHeading": "Delkarakterer",
+      "comparisonHeading": "Sammenligning",
+      "comparisonProduct": "Produkt",
+      "pros": "Fordeler",
+      "cons": "Ulemper",
+      "conclusionHeading": "Konklusjon",
+      "verdictLabel": "Vår dom: {{verdict}}"
+    },
+    "campaignWizard": {
+      "pageTypes": {
+        "conversionLp": {
+          "label": "Conversion LP",
+          "description": "Kort, CTA-fokusert side"
+        },
+        "nativeAdvertorial": {
+          "label": "Native Advertorial",
+          "description": "Avismatchende stil med artikkelformat"
+        },
+        "editorialReview": {
+          "label": "Editorial Review",
+          "description": "Dag-for-dag test med score og sammenligning"
+        }
+      },
+      "tones": {
+        "premium": "Premium og troverdig",
+        "friendly": "Vennlig og tilgjengelig",
+        "scientific": "Vitenskapelig og informativ",
+        "personal": "Personlig og inspirerende",
+        "urgent": "Urgent og handlingsdrevet"
+      },
+      "list": {
+        "heading": "Kampanjesider",
+        "totalCount": "{{count}} sider totalt",
+        "newPage": "Ny kampanjeside",
+        "empty": "Ingen kampanjesider ennå",
+        "createFirst": "Opprett din første kampanjeside",
+        "variantLabel": "Variant {{label}}",
+        "matchScore": "Match: {{score}}%",
+        "viewsCount": "{{count}} visninger",
+        "checks": {
+          "hero": "Hero",
+          "usp": "USP",
+          "socialProof": "Social Proof",
+          "cta": "CTA",
+          "mobile": "Mobil"
+        },
+        "createAbVariant": "Opprett A/B-variant",
+        "publish": "Publiser",
+        "archive": "Arkiver",
+        "confirmDelete": "Slett denne kampanjesiden?"
+      },
+      "status": {
+        "draft": "Utkast",
+        "review": "Til gjennomgang",
+        "published": "Publisert",
+        "archived": "Arkivert"
+      },
+      "messageMatch": {
+        "title": "Message Match",
+        "placeholder": "Lim inn annonseteksten for å evaluere budskapsamsvar...",
+        "evaluate": "Evaluer match",
+        "score": "Score: {{score}}%",
+        "evaluationDone": "Evaluering fullført",
+        "result": "Message Match: {{score}}%"
+      },
+      "wizard": {
+        "newPage": "Ny kampanjeside",
+        "stepOf": "Steg {{step}} av {{total}}",
+        "cancel": "Avbryt",
+        "selectType": "Velg sidetype",
+        "linkCampaign": "Tilknytt kampanje (valgfritt)",
+        "noCampaign": "Ingen kampanje",
+        "next": "Neste",
+        "back": "Tilbake",
+        "angleLabel": "Vinkling / Angle *",
+        "anglePlaceholder": "F.eks: Vitenskapelig forklaring av melaninproduksjon og hvordan betakaroten støtter naturlig brunfarge",
+        "tone": "Tone",
+        "slugLabel": "UTM-slug (valgfritt)",
+        "slugPlaceholder": "F.eks: sommerglod-2026",
+        "slugHelp": "Blir /lp/{{slug}}",
+        "slugAuto": "[auto-generert]",
+        "adCopyLabel": "Annonsetekst for message-match (valgfritt)",
+        "adCopyPlaceholder": "Lim inn annonseteksten som skal lede til denne landingssiden...",
+        "productProfile": "Produktprofil",
+        "productName": "Produktnavn",
+        "productDescription": "Produktbeskrivelse",
+        "price": "Pris",
+        "summary": "Oppsummering",
+        "summaryType": "Type:",
+        "summaryTone": "Tone:",
+        "summaryAngle": "Vinkling:",
+        "summarySlug": "Slug:",
+        "generating": "Genererer...",
+        "generate": "Generer kampanjeside",
+        "generated": "Kampanjeside generert!",
+        "generatedDesc": "Forhåndsvis siden og publiser når du er klar.",
+        "conversionChecks": "Konverteringselement-sjekk",
+        "preview": "Forhåndsvis",
+        "finish": "Ferdig",
+        "publish": "Publiser",
+        "backToWizard": "Tilbake"
+      },
+      "toast": {
+        "deleted": "Kampanjeside slettet",
+        "statusUpdated": "Status oppdatert",
+        "abCreated": "A/B-variant opprettet",
+        "generatedTitle": "Kampanjeside generert!",
+        "publishedTitle": "Kampanjeside publisert!",
+        "errorTitle": "Feil"
+      }
+    },
+    "review": {
+      "back": "Tilbake",
+      "heading": "Innholdsgjennomgang",
+      "loadError": "Kunne ikke laste artikkeldata.",
+      "goBack": "Gå tilbake",
+      "shortAnswer": "Kort svar",
+      "definitions": "Definisjoner",
+      "faqHeading": "Vanlige spørsmål",
+      "citations": "Kilder og referanser",
+      "commentPlaceholder": "Skriv tilbakemelding for denne seksjonen...",
+      "scores": {
+        "title": "Innholdsanalyse",
+        "scoring": "Scorer...",
+        "update": "Oppdater",
+        "seo": "SEO",
+        "llm": "LLM/GEO",
+        "readability": "Lesbarhet",
+        "lixLabel": "LIX: {{value}} ({{grade}})",
+        "seoDetails": "SEO-detaljer",
+        "llmDetails": "LLM/GEO-detaljer"
+      },
+      "lix": {
+        "veryEasy": "Veldig lett",
+        "easy": "Lett (ideell)",
+        "medium": "Middels",
+        "hard": "Vanskelig",
+        "veryHard": "Veldig vanskelig"
+      },
+      "improvements": {
+        "title": "Forbedringsområder ({{count}})"
+      },
+      "ai": {
+        "title": "AI-forbedringsforslag",
+        "analyzing": "Analyserer...",
+        "fetch": "Hent AI-analyse",
+        "tryAgain": "Prøv igjen",
+        "noSuggestions": "Ingen konkrete forbedringsforslag funnet.",
+        "improving": "Forbedrer innhold...",
+        "autoImprove": "Auto-forbedre artikkel"
+      },
+      "images": {
+        "title": "Bilder",
+        "engineLabel": "Bilde-AI 2.0",
+        "regenerateAll": "Regenerer alle",
+        "regenerating": "Regenererer...",
+        "empty": "Ingen bildevarianter generert ennå.",
+        "generate": "Generer bilder med Bilde-AI 2.0",
+        "generating": "Genererer...",
+        "hero": "Hovedbilde",
+        "section": "Seksjon {{n}}: {{heading}}",
+        "noHeading": "Uten overskrift",
+        "selected": "VALGT",
+        "relevance": "Relevans: {{score}}",
+        "brand": "Brand: {{score}}",
+        "authentic": "Autentisk: {{score}}"
+      },
+      "metadata": {
+        "title": "Metadata",
+        "status": "Status",
+        "searchPhrase": "Søkefrase",
+        "scheduled": "Planlagt",
+        "metaTitle": "Meta-tittel",
+        "metaDescription": "Meta-beskrivelse"
+      },
+      "actions": {
+        "title": "Handlinger",
+        "approve": "Godkjenn",
+        "approving": "Godkjenner...",
+        "sendFeedback": "Send tilbakemelding",
+        "sending": "Sender...",
+        "reject": "Avvis",
+        "rejecting": "Avviser...",
+        "magicLink": "Generer magic link",
+        "generatingLink": "Genererer..."
+      },
+      "history": {
+        "title": "Tilbakemeldingshistorikk",
+        "sectionLabel": "Seksjon {{n}}: {{preview}}..."
+      },
+      "toast": {
+        "imageSwapped": "Bilde byttet",
+        "imageSwappedDesc": "Valgt variant er aktiv i artikkelen.",
+        "imageSwapError": "Kunne ikke bytte bilde",
+        "imagesRegenerated": "Bilder regenerert",
+        "imagesRegeneratedDesc": "Nye varianter er klare.",
+        "imagesRegenerateError": "Kunne ikke regenerere bilder",
+        "approved": "Artikkel godkjent",
+        "approvedDesc": "Artikkelen er klar for publisering.",
+        "approveError": "Kunne ikke godkjenne",
+        "feedbackSent": "Tilbakemelding sendt",
+        "feedbackSentDesc": "AI redigerer artikkelen basert på din tilbakemelding.",
+        "feedbackError": "Kunne ikke sende tilbakemelding",
+        "rejected": "Artikkel avvist",
+        "rejectError": "Kunne ikke avvise",
+        "magicLinkGenerated": "Magic link generert",
+        "magicLinkError": "Kunne ikke generere link",
+        "scoreUpdated": "Score oppdatert",
+        "scoreError": "Kunne ikke score artikkelen",
+        "suggestionsError": "Kunne ikke hente forslag",
+        "improved": "Artikkel forbedret",
+        "improvedDesc": "Innholdet er oppdatert. Scorer på nytt...",
+        "improveError": "Kunne ikke forbedre",
+        "linkCopied": "Lenke kopiert!"
+      },
+      "rejectReason": "Avvist av redaktør",
+      "improvePromptPrefix": "Forbedre denne artikkelen basert på følgende forslag. Behold alle eksisterende HTML-tags, bilder, widgets og strukturen intakt. Kun gjør innholdsforbedringer:"
+    }
+  },
+  "smsFlow": {
+    "title": "SMS-maler",
+    "subtitle": "Administrer SMS-meldinger og kampanjer",
+    "loading": "Laster…",
+    "loadingTemplate": "Laster mal…",
+    "lastModified": "Sist endret {{date}}",
+    "customizedBadge": "tilpasset",
+    "offBadge": "av",
+    "confirmReset": "Tilbakestille «{{name}}» til standard-tekst?",
+    "defaultHint": "Standard: «{{text}}»",
+    "previewLabel": "Forhåndsvisning (med eksempeldata)",
+    "availableVariables": "Tilgjengelige variabler",
+    "noVariables": "Ingen variabler for denne malen.",
+    "clickToInsert": "Klikk for å sette inn",
+    "variablesNote": "Variabler erstattes automatisk når SMS-en sendes. Ukjente variabler vises som-er.",
+    "actions": {
+      "newTemplate": "Ny SMS-mal",
+      "send": "Send",
+      "sendTest": "Send test-SMS",
+      "preview": "Forhåndsvis",
+      "schedule": "Planlegg",
+      "activate": "Aktivér",
+      "deactivate": "Deaktivér",
+      "reset": "Tilbakestill",
+      "saving": "Lagrer…",
+      "saveChanges": "Lagre endringer"
+    },
+    "fields": {
+      "name": "Navn",
+      "message": "Melding",
+      "smsText": "SMS-tekst",
+      "sender": "Avsender",
+      "language": "Språk",
+      "audience": "Målgruppe",
+      "scheduleAt": "Planlagt tidspunkt",
+      "characters": "Tegn",
+      "segments": "Segmenter"
+    },
+    "placeholders": {
+      "body": "Skriv SMS-teksten her. Bruk {{variabel}} for å sette inn dynamiske verdier."
+    },
+    "unit": {
+      "chars": "tegn",
+      "segment": "segment",
+      "segments": "segmenter"
+    },
+    "status": {
+      "draft": "Utkast",
+      "active": "Aktiv",
+      "paused": "Pauset",
+      "scheduled": "Planlagt",
+      "sent": "Sendt",
+      "saved": "Lagret",
+      "failed": "Feilet"
+    },
+    "empty": {
+      "templates": "Ingen maler funnet.",
+      "selectHint": "Velg en SMS-mal til venstre for å redigere teksten.",
+      "logs": "Ingen sendte meldinger"
+    },
+    "toasts": {
+      "saved": "SMS-mal lagret",
+      "saveFailed": "Kunne ikke lagre",
+      "sent": "SMS sendt",
+      "testSent": "Test-SMS sendt",
+      "sendFailed": "Kunne ikke sende SMS"
+    },
+    "info": {
+      "charsLeft": "Tegn igjen: {{count}}",
+      "segmentsUsed": "Antall segmenter: {{count}}",
+      "costEstimate": "Estimert kostnad: {{amount}}"
+    }
+  },
+  "workflow": {
+    "wizard": {
+      "title": "Automatiseringsveiviser",
+      "subtitle": "Bygg en ny automatisering steg for steg",
+      "dialogTitle": "Automatiseringswizard",
+      "headerLabel": "Automatisering",
+      "stepCount": "Steg {{current}} av {{total}}",
+      "stepTitles": {
+        "mode": "Velg modus",
+        "brief": "Brief og innstillinger",
+        "suggestions": "Forslag fra forrige kjøring",
+        "confirm": "Bekreft og start"
+      },
+      "footer": {
+        "back": "Tilbake",
+        "cancel": "Avbryt",
+        "next": "Neste",
+        "schedule": "Planlegg",
+        "startNow": "Start nå"
+      },
+      "steps": {
+        "trigger": "Utløser",
+        "audience": "Målgruppe",
+        "actions": "Handlinger",
+        "schedule": "Tidsplan",
+        "review": "Gjennomgå",
+        "publish": "Publiser"
+      },
+      "buttons": {
+        "next": "Neste",
+        "back": "Tilbake",
+        "skip": "Hopp over",
+        "publish": "Publiser automatisering",
+        "saveDraft": "Lagre utkast",
+        "cancel": "Avbryt",
+        "addStep": "Legg til steg",
+        "removeStep": "Fjern steg"
+      },
+      "trigger": {
+        "title": "Velg utløser",
+        "description": "Bestem hva som starter automatiseringen",
+        "types": {
+          "signup": "Ny abonnent",
+          "purchase": "Nytt kjøp",
+          "abandonedCart": "Forlatt handlekurv",
+          "pageView": "Sidevisning",
+          "tag": "Etikett lagt til",
+          "manual": "Manuell",
+          "schedule": "Planlagt",
+          "event": "Egendefinert hendelse"
+        }
+      },
+      "audience": {
+        "title": "Velg målgruppe",
+        "description": "Hvem skal motta denne automatiseringen?",
+        "all": "Alle abonnenter",
+        "segment": "Segment",
+        "custom": "Egendefinert"
+      },
+      "actions": {
+        "title": "Definer handlinger",
+        "description": "Hva skal skje når utløseren aktiveres?",
+        "addAction": "Legg til handling",
+        "sendEmail": "Send e-post",
+        "sendSms": "Send SMS",
+        "wait": "Vent",
+        "tag": "Sett etikett",
+        "webhook": "Send webhook",
+        "branch": "Forgrening"
+      },
+      "schedule": {
+        "title": "Tidsplan",
+        "immediate": "Umiddelbart",
+        "delay": "Forsinkelse",
+        "specific": "Bestemt tidspunkt",
+        "recurring": "Gjentagende"
+      },
+      "review": {
+        "title": "Gjennomgå og bekreft",
+        "description": "Sjekk innstillingene før du publiserer",
+        "summary": "Sammendrag",
+        "edit": "Rediger"
+      },
+      "validation": {
+        "nameRequired": "Navn er påkrevd",
+        "triggerRequired": "Velg en utløser",
+        "audienceRequired": "Velg målgruppe",
+        "actionRequired": "Legg til minst én handling"
+      },
+      "toasts": {
+        "published": "Automatisering publisert",
+        "publishFailed": "Kunne ikke publisere automatisering",
+        "drafted": "Utkast lagret",
+        "scheduled": "Automatisering planlagt til {{when}}",
+        "started": "Automatisering startet — sjekk pipelinen for fremdrift",
+        "startFailed": "Kunne ikke starte automatisering",
+        "missingPlanItem": "Velg et planpunkt først"
+      },
+      "step1": {
+        "intro": "Velg hvor stort omfang av automatisering du vil starte.",
+        "modes": {
+          "weeklyLabel": "Ukentlig batch",
+          "weeklyDesc": "Generer alle planlagte artikler for denne uken etter pipeline-innstillinger.",
+          "campaignLabel": "Kampanje-serie",
+          "campaignDesc": "Generer en topic-cluster (pillar + spokes) i serie.",
+          "singleLabel": "Én artikkel",
+          "singleDesc": "Generer en enkelt artikkel fra et planpunkt eller fritekst-keyword."
+        },
+        "weekly": {
+          "monthLabel": "Måned (for plan-generering, valgfritt)"
+        },
+        "single": {
+          "planItemLabel": "Velg planpunkt",
+          "planItemPlaceholder": "— Velg fra plan —",
+          "or": "— eller —",
+          "keywordLabel": "Fritekst-keyword",
+          "keywordPlaceholder": "f.eks. solbrun uten sol naturlig"
+        },
+        "campaign": {
+          "clusterLabel": "Velg topic-cluster",
+          "clusterPlaceholder": "— Velg cluster —",
+          "note": "Vi løper gjennom cluster-medlemmene og genererer hver artikkel via eksisterende generer-endepunkt."
+        },
+        "monthNames": {
+          "1": "Januar",
+          "2": "Februar",
+          "3": "Mars",
+          "4": "April",
+          "5": "Mai",
+          "6": "Juni",
+          "7": "Juli",
+          "8": "August",
+          "9": "September",
+          "10": "Oktober",
+          "11": "November",
+          "12": "Desember"
+        }
+      },
+      "step2": {
+        "title": "Brief auto-utfylt fra pipeline",
+        "description": "Endringer her gjelder kun denne kjøringen — globale standarder ligger i Innstillinger.",
+        "tone": "Tone",
+        "length": "Lengde",
+        "audience": "Målgruppe",
+        "lengthShort": "Kort (~600 ord)",
+        "lengthMedium": "Medium (~1200 ord)",
+        "lengthLong": "Lang (~2000 ord)",
+        "rulesLabel": "Disse reglene følges ({{count}})",
+        "noRules": "Ingen aktive AI-regler.",
+        "moreRules": "+{{count}} flere",
+        "novelty": {
+          "label": "Tekstnovelty:",
+          "green": "Unik vinkel",
+          "yellow": "Noe overlapp med tidligere artikler",
+          "red": "Høy likhet — vurder ny vinkel",
+          "hide": "(skjul detaljer)",
+          "show": "(vis lignende artikler)",
+          "similarity": "{{pct}}% likhet",
+          "noNeighbors": "Ingen nære naboer funnet."
+        },
+        "aggregate": {
+          "title": "Novelty for serien",
+          "unique": "{{green}} av {{total}} unike vinkler",
+          "breakdown": "{{green}} grønn · {{yellow}} gul · {{red}} rød",
+          "missing": "{{count}} mangler rapport"
+        },
+        "cost": {
+          "label": "Estimert kostnad",
+          "value": "~{{amount}} kr",
+          "weekly": "{{count}} artikler × ~12 kr",
+          "singleArticle": "Én artikkel",
+          "singleNeed": "Velg planpunkt eller keyword",
+          "campaign": "Ca. 5 artikler i serie"
+        },
+        "openBlueprint": "Tilpass detaljert"
+      },
+      "step3": {
+        "loading": "Henter forslag fra forrige kjøring...",
+        "title": "Forslag fra forrige kjøring",
+        "description": "Forslag merket på forhånd er det vi anbefaler basert på siste kjøringer. Du kan velge bort.",
+        "empty": "Ingen forslag denne gangen — pipelinen ser bra ut."
+      },
+      "step4": {
+        "title": "Sammendrag",
+        "description": "Sjekk at alt stemmer før du starter.",
+        "fields": {
+          "mode": "Modus",
+          "period": "Periode",
+          "keyword": "Keyword",
+          "cluster": "Cluster",
+          "tone": "Tone",
+          "length": "Lengde",
+          "activeRules": "Aktive regler",
+          "acceptedSuggestions": "Aksepterte forslag",
+          "cost": "Estimert kostnad"
+        },
+        "modeWeekly": "Ukentlig batch",
+        "modeCampaign": "Kampanje-serie",
+        "modeSingle": "Én artikkel",
+        "acceptedTitle": "Aksepterte forslag",
+        "scheduleLabel": "Planlegg til (valgfritt)",
+        "scheduleHint": "La feltet stå tomt for å starte umiddelbart."
+      }
+    },
+    "repushAudit": {
+      "title": "Repush-revisjonslogg",
+      "subtitle": "Sporing av re-sendte meldinger og hendelser",
+      "panelTitle": "Auto-sync sporing",
+      "filter": {
+        "pauseEvents": "Pause-hendelser",
+        "tooltip": "Vis kun pause-/auto-paused-hendelser"
+      },
+      "emptyAll": "Ingen pause- eller auto-sync-hendelser registrert ennå.",
+      "emptyFilter": "Ingen hendelser som matcher filteret.",
+      "entries": {
+        "pauseOn": {
+          "label": "Auto-sync skrudd på igjen",
+          "detail": "Re-push til andre fronter er aktivert på nytt."
+        },
+        "pauseOff": {
+          "label": "Auto-sync pauset",
+          "detail": "Re-push til andre fronter er stoppet inntil videre."
+        },
+        "autoPaused": {
+          "label": "Re-push hoppet over automatisk",
+          "skipped": "{{count}} planlagt re-push hoppet over",
+          "skippedDefault": "Planlagte re-push hoppet over",
+          "reasonSourcePaused": "kilden var pauset",
+          "reasonOther": "årsak: {{reason}}"
+        }
+      },
+      "filters": {
+        "all": "Alle",
+        "success": "Vellykket",
+        "failed": "Feilet",
+        "pending": "Venter",
+        "platform": "Plattform",
+        "dateRange": "Datointervall",
+        "user": "Bruker"
+      },
+      "columns": {
+        "timestamp": "Tidspunkt",
+        "user": "Bruker",
+        "type": "Type",
+        "platform": "Plattform",
+        "status": "Status",
+        "reason": "Årsak",
+        "details": "Detaljer",
+        "retries": "Forsøk"
+      },
+      "actions": {
+        "retry": "Prøv på nytt",
+        "viewDetails": "Se detaljer",
+        "exportCsv": "Eksporter CSV",
+        "refresh": "Oppdater"
+      },
+      "empty": "Ingen repush-hendelser å vise",
+      "status": {
+        "success": "Vellykket",
+        "failed": "Feilet",
+        "pending": "Venter",
+        "retrying": "Forsøker på nytt"
+      },
+      "toasts": {
+        "retried": "Repush startet",
+        "retryFailed": "Kunne ikke starte repush"
+      }
     }
   }
 }

@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
+import { useTranslation } from "react-i18next";
 import {
   ArrowLeft, Save, Eye, RefreshCw,
   ChevronDown, Image, Tag, Link2,
@@ -49,6 +50,7 @@ interface PageStudioProps {
 type RightTab = "seo" | "innstillinger";
 
 export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -99,63 +101,63 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
 
     if (metaTitle && metaTitle.length >= 10 && metaTitle.length <= 60) {
       score += 20;
-      checks.push({ label: "Meta-tittel OK (10-60 tegn)", passed: true });
+      checks.push({ label: t("pageStudio.seo.checks.metaTitleOk", "Meta-tittel OK (10-60 tegn)"), passed: true });
     } else {
-      checks.push({ label: "Meta-tittel mangler eller feil lengde", passed: false });
+      checks.push({ label: t("pageStudio.seo.checks.metaTitleBad", "Meta-tittel mangler eller feil lengde"), passed: false });
     }
 
     if (metaDescription && metaDescription.length >= 120 && metaDescription.length <= 160) {
       score += 20;
-      checks.push({ label: "Meta-beskrivelse OK", passed: true });
+      checks.push({ label: t("pageStudio.seo.checks.metaDescOk", "Meta-beskrivelse OK"), passed: true });
     } else if (metaDescription && metaDescription.length > 0) {
       score += 10;
-      checks.push({ label: "Meta-beskrivelse feil lengde", passed: false, warning: true });
+      checks.push({ label: t("pageStudio.seo.checks.metaDescWrongLength", "Meta-beskrivelse feil lengde"), passed: false, warning: true });
     } else {
-      checks.push({ label: "Mangler meta-beskrivelse", passed: false });
+      checks.push({ label: t("pageStudio.seo.checks.metaDescMissing", "Mangler meta-beskrivelse"), passed: false });
     }
 
     if (primaryKeyword) {
       score += 10;
-      checks.push({ label: "Søkeord definert", passed: true });
+      checks.push({ label: t("pageStudio.seo.checks.keywordSet", "Søkeord definert"), passed: true });
     } else {
-      checks.push({ label: "Mangler søkeord", passed: false });
+      checks.push({ label: t("pageStudio.seo.checks.keywordMissing", "Mangler søkeord"), passed: false });
     }
 
     if (ogTitle) {
       score += 10;
-      checks.push({ label: "OG-tittel satt", passed: true });
+      checks.push({ label: t("pageStudio.seo.checks.ogTitleSet", "OG-tittel satt"), passed: true });
     } else {
-      checks.push({ label: "Mangler OG-tittel", passed: false });
+      checks.push({ label: t("pageStudio.seo.checks.ogTitleMissing", "Mangler OG-tittel"), passed: false });
     }
 
     if (ogDescription) {
       score += 10;
-      checks.push({ label: "OG-beskrivelse satt", passed: true });
+      checks.push({ label: t("pageStudio.seo.checks.ogDescSet", "OG-beskrivelse satt"), passed: true });
     } else {
-      checks.push({ label: "Mangler OG-beskrivelse", passed: false });
+      checks.push({ label: t("pageStudio.seo.checks.ogDescMissing", "Mangler OG-beskrivelse"), passed: false });
     }
 
     const textContent = content.replace(/<[^>]*>/g, ' ');
     const words = textContent.split(/\s+/).filter(w => w.length > 0);
     if (words.length >= 200) {
       score += 15;
-      checks.push({ label: `Innhold OK (${words.length} ord)`, passed: true });
+      checks.push({ label: t("pageStudio.seo.checks.contentOk", "Innhold OK ({{count}} ord)", { count: words.length }), passed: true });
     } else if (words.length > 50) {
       score += 8;
-      checks.push({ label: `Kort innhold (${words.length} ord)`, passed: false, warning: true });
+      checks.push({ label: t("pageStudio.seo.checks.contentShort", "Kort innhold ({{count}} ord)", { count: words.length }), passed: false, warning: true });
     } else {
-      checks.push({ label: "Mangler innhold", passed: false });
+      checks.push({ label: t("pageStudio.seo.checks.contentMissing", "Mangler innhold"), passed: false });
     }
 
     if (content.includes("<h2")) {
       score += 15;
-      checks.push({ label: "Har underoverskrifter", passed: true });
+      checks.push({ label: t("pageStudio.seo.checks.hasSubheadings", "Har underoverskrifter"), passed: true });
     } else {
-      checks.push({ label: "Mangler underoverskrifter", passed: false });
+      checks.push({ label: t("pageStudio.seo.checks.noSubheadings", "Mangler underoverskrifter"), passed: false });
     }
 
     return { score: Math.min(score, 100), checks };
-  }, [metaTitle, metaDescription, keywords, ogTitle, ogDescription, content]);
+  }, [metaTitle, metaDescription, keywords, ogTitle, ogDescription, content, t]);
 
   const countKeywordUsage = useCallback((keyword: string) => {
     const textContent = (content.replace(/<[^>]*>/g, ' ')).toLowerCase();
@@ -196,15 +198,15 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
       queryClient.invalidateQueries({ queryKey: ["seo-pages"] });
 
       toast({
-        title: "Lagret",
-        description: "Sideinnholdet er lagret.",
+        title: t("pageStudio.toast.saved", "Lagret"),
+        description: t("pageStudio.toast.savedDesc", "Sideinnholdet er lagret."),
       });
 
       onSave();
     } catch (error) {
       toast({
-        title: "Feil",
-        description: "Kunne ikke lagre siden.",
+        title: t("pageStudio.toast.error", "Feil"),
+        description: t("pageStudio.toast.saveError", "Kunne ikke lagre siden."),
         variant: "destructive",
       });
     } finally {
@@ -247,12 +249,12 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
           .map((p: string) => `<p>${p.trim()}</p>`)
           .join('');
         handleContentChange(content + htmlContent);
-        toast({ title: "AI-tekst generert", description: "Ny tekst er lagt til." });
+        toast({ title: t("pageStudio.toast.aiGenerated", "AI-tekst generert"), description: t("pageStudio.toast.aiGeneratedDesc", "Ny tekst er lagt til.") });
       }
     } catch (error) {
       toast({
-        title: "Feil",
-        description: "Kunne ikke generere AI-tekst.",
+        title: t("pageStudio.toast.error", "Feil"),
+        description: t("pageStudio.toast.aiError", "Kunne ikke generere AI-tekst."),
         variant: "destructive",
       });
     } finally {
@@ -266,18 +268,18 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
   const paginatedMedia = mediaAssets.slice(mediaPage * MEDIA_PER_PAGE, (mediaPage + 1) * MEDIA_PER_PAGE);
 
   const BLOCK_ITEMS = [
-    { icon: Pilcrow, label: "Avsnitt", action: () => { editorRef.current?.getEditor()?.chain().focus().setParagraph().run(); } },
-    { icon: Heading1, label: "Overskrift 1", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 1 }).run(); } },
-    { icon: Heading2, label: "Overskrift 2", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 2 }).run(); } },
-    { icon: Heading3, label: "Overskrift 3", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 3 }).run(); } },
-    { icon: ImageIcon, label: "Bilde", action: () => setShowImageModal(true) },
-    { icon: Quote, label: "Sitat", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBlockquote().run(); } },
-    { icon: List, label: "Punktliste", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBulletList().run(); } },
-    { icon: ListOrdered, label: "Nummerert liste", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run(); } },
-    { icon: Minus, label: "Skillelinje", action: () => { editorRef.current?.getEditor()?.chain().focus().setHorizontalRule().run(); } },
-    { icon: MessageSquare, label: "Callout", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run(); } },
-    { icon: ListCollapse, label: "Accordion", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run(); } },
-    { icon: Megaphone, label: "CTA-blokk", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" } }).run(); } },
+    { icon: Pilcrow, label: t("pageStudio.blocks.items.paragraph", "Avsnitt"), action: () => { editorRef.current?.getEditor()?.chain().focus().setParagraph().run(); } },
+    { icon: Heading1, label: t("pageStudio.blocks.items.heading1", "Overskrift 1"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 1 }).run(); } },
+    { icon: Heading2, label: t("pageStudio.blocks.items.heading2", "Overskrift 2"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 2 }).run(); } },
+    { icon: Heading3, label: t("pageStudio.blocks.items.heading3", "Overskrift 3"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 3 }).run(); } },
+    { icon: ImageIcon, label: t("pageStudio.blocks.items.image", "Bilde"), action: () => setShowImageModal(true) },
+    { icon: Quote, label: t("pageStudio.blocks.items.quote", "Sitat"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBlockquote().run(); } },
+    { icon: List, label: t("pageStudio.blocks.items.bulletList", "Punktliste"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBulletList().run(); } },
+    { icon: ListOrdered, label: t("pageStudio.blocks.items.orderedList", "Nummerert liste"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run(); } },
+    { icon: Minus, label: t("pageStudio.blocks.items.divider", "Skillelinje"), action: () => { editorRef.current?.getEditor()?.chain().focus().setHorizontalRule().run(); } },
+    { icon: MessageSquare, label: t("pageStudio.blocks.items.callout", "Callout"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run(); } },
+    { icon: ListCollapse, label: t("pageStudio.blocks.items.accordion", "Accordion"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run(); } },
+    { icon: Megaphone, label: t("pageStudio.blocks.items.ctaBlock", "CTA-blokk"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: t("pageStudio.blocks.ctaButtonDefault", "Les mer"), buttonUrl: "", style: "primary" } }).run(); } },
   ];
 
   const SectionHeader = ({ id, label, icon: Icon, defaultOpen = true }: { id: string; label: string; icon: any; defaultOpen?: boolean }) => {
@@ -309,7 +311,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
             data-testid="button-back-to-pages"
           >
             <ArrowLeft size={16} className="mr-1" />
-            <span className="text-sm">Tilbake</span>
+            <span className="text-sm">{t("common.back", "Tilbake")}</span>
           </Button>
 
           <div className="w-px h-5 bg-white/20" />
@@ -323,9 +325,9 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
         </div>
 
         <div className="flex items-center gap-2 text-xs text-stone-500">
-          {hasUnsavedChanges && <span className="text-stone-400 text-xs" data-testid="text-unsaved-indicator">Ulagret</span>}
+          {hasUnsavedChanges && <span className="text-stone-400 text-xs" data-testid="text-unsaved-indicator">{t("pageStudio.header.unsaved", "Ulagret")}</span>}
           {lastSaved && (
-            <span className="text-xs">Lagret {lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
+            <span className="text-xs">{t("pageStudio.header.savedAt", "Lagret {{time}}", { time: lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }) })}</span>
           )}
           {isSaving && (
             <span className="flex items-center gap-1 text-xs">
@@ -340,7 +342,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
             size="sm"
             onClick={() => setShowLeftPanel(!showLeftPanel)}
             className="text-white hover:bg-white/10 h-8 w-8 p-0"
-            title={showLeftPanel ? "Skjul blokker" : "Vis blokker"}
+            title={showLeftPanel ? t("pageStudio.header.hideBlocks", "Skjul blokker") : t("pageStudio.header.showBlocks", "Vis blokker")}
             data-testid="button-toggle-left-panel"
           >
             {showLeftPanel ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
@@ -351,7 +353,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
             size="sm"
             onClick={() => setShowRightPanel(!showRightPanel)}
             className="text-white hover:bg-white/10 h-8 w-8 p-0"
-            title={showRightPanel ? "Skjul panel" : "Vis panel"}
+            title={showRightPanel ? t("pageStudio.header.hidePanel", "Skjul panel") : t("pageStudio.header.showPanel", "Vis panel")}
             data-testid="button-toggle-right-panel"
           >
             {showRightPanel ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
@@ -367,7 +369,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
             data-testid="button-preview-page"
           >
             <Eye size={14} className="mr-1" />
-            Vis
+            {t("pageStudio.header.view", "Vis")}
           </Button>
 
           <Button
@@ -378,7 +380,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
             data-testid="button-save-page"
           >
             <Save size={14} className="mr-1" />
-            Lagre
+            {t("common.save", "Lagre")}
           </Button>
         </div>
       </div>
@@ -394,7 +396,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
               className="bg-white border-r border-stone-200 flex flex-col overflow-hidden shrink-0"
             >
               <div className="p-3 border-b border-stone-100">
-                <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Blokker</h3>
+                <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider">{t("pageStudio.blocks.title", "Blokker")}</h3>
               </div>
               <div className="p-2 overflow-y-auto flex-1">
                 <div className="grid grid-cols-2 gap-1">
@@ -416,7 +418,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-stone-100">
-                  <h4 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 px-1">Media</h4>
+                  <h4 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 px-1">{t("pageStudio.media.title", "Media")}</h4>
                   <div className="grid grid-cols-3 gap-1">
                     {paginatedMedia.slice(0, 9).map((asset: any) => (
                       <button
@@ -441,7 +443,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                       className="w-full mt-2 text-xs text-stone-600 hover:underline text-center py-1"
                       data-testid="button-show-all-media"
                     >
-                      Se alle ({mediaAssets.length})
+                      {t("pageStudio.media.seeAll", "Se alle ({{count}})", { count: mediaAssets.length })}
                     </button>
                   )}
                 </div>
@@ -470,7 +472,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                       ref={editorRef}
                       content={content}
                       onChange={handleContentChange}
-                      placeholder="Begynn å skrive sideinnhold her... Bruk / for blokk-meny"
+                      placeholder={t("pageStudio.editor.placeholder", "Begynn å skrive sideinnhold her... Bruk / for blokk-meny")}
                       inline={true}
                     />
                   </div>
@@ -491,8 +493,8 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
             >
               <div className="flex border-b border-stone-200 shrink-0">
                 {([
-                  { id: "seo" as RightTab, label: "SEO", icon: BarChart3 },
-                  { id: "innstillinger" as RightTab, label: "Innstillinger", icon: Settings },
+                  { id: "seo" as RightTab, label: t("pageStudio.tabs.seo", "SEO"), icon: BarChart3 },
+                  { id: "innstillinger" as RightTab, label: t("pageStudio.tabs.settings", "Innstillinger"), icon: Settings },
                 ]).map((tab) => {
                   const Icon = tab.icon;
                   return (
@@ -517,11 +519,11 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                 {rightTab === "seo" && (
                   <div>
                     <div>
-                      <SectionHeader id="seo-score" label="SEO Score" icon={BarChart3} />
+                      <SectionHeader id="seo-score" label={t("pageStudio.seo.scoreTitle", "SEO Score")} icon={BarChart3} />
                       {!(collapsedSections["seo-score"]) && (
                         <div className="pb-3">
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-medium text-stone-600">SEO Score</span>
+                            <span className="text-xs font-medium text-stone-600">{t("pageStudio.seo.scoreTitle", "SEO Score")}</span>
                             <span className={`text-lg font-bold ${seoScore >= 70 ? "text-[#D4AF37]" : seoScore >= 40 ? "text-stone-500" : "text-stone-500"}`} data-testid="text-seo-score">
                               {seoScore}
                             </span>
@@ -551,7 +553,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                     </div>
 
                     <div className="border-t border-stone-100">
-                      <SectionHeader id="seo-keywords" label="Nøkkelord" icon={Tag} />
+                      <SectionHeader id="seo-keywords" label={t("pageStudio.seo.keywords", "Nøkkelord")} icon={Tag} />
                       {!(collapsedSections["seo-keywords"]) && (
                         <div className="pb-3">
                           {keywordList.length > 0 ? (
@@ -572,21 +574,21 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                               );
                             })
                           ) : (
-                            <p className="text-xs text-stone-500">Legg til nøkkelord i Innstillinger-fanen</p>
+                            <p className="text-xs text-stone-500">{t("pageStudio.seo.keywordsEmpty", "Legg til nøkkelord i Innstillinger-fanen")}</p>
                           )}
                         </div>
                       )}
                     </div>
 
                     <div className="border-t border-stone-100">
-                      <SectionHeader id="seo-ai" label="AI-assistent" icon={Sparkles} />
+                      <SectionHeader id="seo-ai" label={t("pageStudio.ai.title", "AI-assistent")} icon={Sparkles} />
                       {!(collapsedSections["seo-ai"]) && (
                         <div className="pb-3 space-y-2">
                           <div className="flex gap-1">
                             <Input
                               value={aiPrompt}
                               onChange={(e) => setAiPrompt(e.target.value)}
-                              placeholder="Beskriv hva du vil skrive om..."
+                              placeholder={t("pageStudio.ai.promptPlaceholder", "Beskriv hva du vil skrive om...")}
                               className="text-xs h-8"
                               data-testid="input-ai-prompt"
                               onKeyDown={(e) => e.key === "Enter" && aiPrompt && handleAiAssist("write")}
@@ -602,7 +604,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                               data-testid="button-ai-write"
                             >
                               {isGeneratingAi ? <RefreshCw size={10} className="mr-1 animate-spin" /> : <Wand2 size={10} className="mr-1" />}
-                              Skriv
+                              {t("pageStudio.ai.write", "Skriv")}
                             </Button>
                             <Button
                               variant="outline"
@@ -613,7 +615,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                               data-testid="button-ai-improve"
                             >
                               <Sparkles size={10} className="mr-1" />
-                              Forbedre
+                              {t("pageStudio.ai.improve", "Forbedre")}
                             </Button>
                             <Button
                               variant="outline"
@@ -623,7 +625,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                               disabled={isGeneratingAi || !content}
                               data-testid="button-ai-shorter"
                             >
-                              Kortere
+                              {t("pageStudio.ai.shorter", "Kortere")}
                             </Button>
                             <Button
                               variant="outline"
@@ -633,7 +635,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                               disabled={isGeneratingAi || !content}
                               data-testid="button-ai-longer"
                             >
-                              Lengre
+                              {t("pageStudio.ai.longer", "Lengre")}
                             </Button>
                           </div>
                         </div>
@@ -645,12 +647,12 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                 {rightTab === "innstillinger" && (
                   <div>
                     <div>
-                      <SectionHeader id="meta-fields" label="Meta-felt" icon={Tag} />
+                      <SectionHeader id="meta-fields" label={t("pageStudio.meta.title", "Meta-felt")} icon={Tag} />
                       {!(collapsedSections["meta-fields"]) && (
                         <div className="pb-3 space-y-3">
                           <div>
                             <div className="flex items-center justify-between mb-1">
-                              <Label className="text-xs text-stone-500">Meta-tittel</Label>
+                              <Label className="text-xs text-stone-500">{t("pageStudio.meta.metaTitle", "Meta-tittel")}</Label>
                               <span className={`text-[10px] ${metaTitle.length > 60 ? "text-stone-500" : "text-stone-500"}`} data-testid="counter-meta-title">
                                 {metaTitle.length}/60
                               </span>
@@ -658,14 +660,14 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                             <Input
                               value={metaTitle}
                               onChange={(e) => { setMetaTitle(e.target.value); markUnsaved(); }}
-                              placeholder="Sidetittel for søkemotorer"
+                              placeholder={t("pageStudio.meta.metaTitlePlaceholder", "Sidetittel for søkemotorer")}
                               className="text-xs h-8"
                               data-testid="input-meta-title"
                             />
                           </div>
                           <div>
                             <div className="flex items-center justify-between mb-1">
-                              <Label className="text-xs text-stone-500">Meta-beskrivelse</Label>
+                              <Label className="text-xs text-stone-500">{t("pageStudio.meta.metaDescription", "Meta-beskrivelse")}</Label>
                               <span className={`text-[10px] ${metaDescription.length > 160 ? "text-stone-500" : "text-stone-500"}`} data-testid="counter-meta-description">
                                 {metaDescription.length}/160
                               </span>
@@ -673,35 +675,35 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                             <Textarea
                               value={metaDescription}
                               onChange={(e) => { setMetaDescription(e.target.value); markUnsaved(); }}
-                              placeholder="Kort beskrivelse av siden"
+                              placeholder={t("pageStudio.meta.metaDescriptionPlaceholder", "Kort beskrivelse av siden")}
                               rows={3}
                               className="text-xs"
                               data-testid="input-meta-description"
                             />
                           </div>
                           <div>
-                            <Label className="text-xs text-stone-500 block mb-1">Søkeord</Label>
+                            <Label className="text-xs text-stone-500 block mb-1">{t("pageStudio.meta.keywords", "Søkeord")}</Label>
                             <Input
                               value={keywords}
                               onChange={(e) => { setKeywords(e.target.value); markUnsaved(); }}
-                              placeholder="søkeord1, søkeord2, søkeord3"
+                              placeholder={t("pageStudio.meta.keywordsPlaceholder", "søkeord1, søkeord2, søkeord3")}
                               className="text-xs h-8"
                               data-testid="input-keywords"
                             />
-                            <p className="text-[10px] text-stone-500 mt-0.5">Kommaseparerte søkeord</p>
+                            <p className="text-[10px] text-stone-500 mt-0.5">{t("pageStudio.meta.keywordsHelp", "Kommaseparerte søkeord")}</p>
                           </div>
                         </div>
                       )}
                     </div>
 
                     <div className="border-t border-stone-100">
-                      <SectionHeader id="canonical" label="Canonical URL" icon={Link2} />
+                      <SectionHeader id="canonical" label={t("pageStudio.canonical.title", "Canonical URL")} icon={Link2} />
                       {!(collapsedSections["canonical"]) && (
                         <div className="pb-3">
                           <Input
                             value={canonicalUrl}
                             onChange={(e) => { setCanonicalUrl(e.target.value); markUnsaved(); }}
-                            placeholder="https://example.com/side"
+                            placeholder={t("pageStudio.canonical.placeholder", "https://example.com/side")}
                             className="text-xs h-8"
                             data-testid="input-canonical-url"
                           />
@@ -710,36 +712,36 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                     </div>
 
                     <div className="border-t border-stone-100">
-                      <SectionHeader id="open-graph" label="Open Graph" icon={Globe} />
+                      <SectionHeader id="open-graph" label={t("pageStudio.og.title", "Open Graph")} icon={Globe} />
                       {!(collapsedSections["open-graph"]) && (
                         <div className="pb-3 space-y-3">
                           <div>
-                            <Label className="text-xs text-stone-500 block mb-1">OG-tittel</Label>
+                            <Label className="text-xs text-stone-500 block mb-1">{t("pageStudio.og.ogTitle", "OG-tittel")}</Label>
                             <Input
                               value={ogTitle}
                               onChange={(e) => { setOgTitle(e.target.value); markUnsaved(); }}
-                              placeholder="Tittel for deling på sosiale medier"
+                              placeholder={t("pageStudio.og.ogTitlePlaceholder", "Tittel for deling på sosiale medier")}
                               className="text-xs h-8"
                               data-testid="input-og-title"
                             />
                           </div>
                           <div>
-                            <Label className="text-xs text-stone-500 block mb-1">OG-beskrivelse</Label>
+                            <Label className="text-xs text-stone-500 block mb-1">{t("pageStudio.og.ogDescription", "OG-beskrivelse")}</Label>
                             <Textarea
                               value={ogDescription}
                               onChange={(e) => { setOgDescription(e.target.value); markUnsaved(); }}
-                              placeholder="Beskrivelse for deling"
+                              placeholder={t("pageStudio.og.ogDescriptionPlaceholder", "Beskrivelse for deling")}
                               rows={2}
                               className="text-xs"
                               data-testid="input-og-description"
                             />
                           </div>
                           <div>
-                            <Label className="text-xs text-stone-500 block mb-1">OG-bilde URL</Label>
+                            <Label className="text-xs text-stone-500 block mb-1">{t("pageStudio.og.ogImage", "OG-bilde URL")}</Label>
                             <Input
                               value={ogImage}
                               onChange={(e) => { setOgImage(e.target.value); markUnsaved(); }}
-                              placeholder="https://example.com/bilde.jpg"
+                              placeholder={t("pageStudio.og.ogImagePlaceholder", "https://example.com/bilde.jpg")}
                               className="text-xs h-8"
                               data-testid="input-og-image"
                             />
@@ -749,12 +751,12 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                     </div>
 
                     <div className="border-t border-stone-100">
-                      <SectionHeader id="google-preview" label="Google-forhåndsvisning" icon={Eye} />
+                      <SectionHeader id="google-preview" label={t("pageStudio.googlePreview.title", "Google-forhåndsvisning")} icon={Eye} />
                       {!(collapsedSections["google-preview"]) && (
                         <div className="pb-3">
                           <div className="bg-white border border-stone-200 p-3">
                             <p className="text-sm text-stone-700 hover:underline cursor-pointer leading-snug truncate" data-testid="preview-google-title">
-                              {metaTitle || page.name + " – Royal Tan"}
+                              {metaTitle || t("pageStudio.googlePreview.fallbackTitle", "{{name}} – Royal Tan", { name: page.name })}
                             </p>
                             <p className="text-xs text-stone-700 mt-0.5 truncate" data-testid="preview-google-url">
                               https://royaltan.no{page.path}
@@ -777,7 +779,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
       <Dialog open={showImageModal} onOpenChange={setShowImageModal}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Velg bilde</DialogTitle>
+            <DialogTitle>{t("pageStudio.imageModal.title", "Velg bilde")}</DialogTitle>
           </DialogHeader>
           <div className="grid grid-cols-4 gap-2 max-h-[400px] overflow-y-auto">
             {mediaAssets.map((asset: any) => (
@@ -800,7 +802,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowImageModal(false)} data-testid="button-close-image-modal">
-              Lukk
+              {t("common.close", "Lukk")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { apiRequest } from "@/lib/admin-utils";
@@ -19,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import type { SearchTerm, AdPerformance, OptimizationReport } from "./AdPlatformSection-types";
 
 export function SearchTermsSection() {
+  const { t } = useTranslation();
   const [sortBy, setSortBy] = useState<"spend" | "conversions">("spend");
   const [filter, setFilter] = useState<"all" | "wasted" | "opportunity">("all");
 

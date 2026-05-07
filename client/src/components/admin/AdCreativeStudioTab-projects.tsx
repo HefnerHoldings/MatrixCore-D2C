@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { ChevronLeft, ChevronRight, Download, FileText, Loader2, Plus } from "lucide-react";
@@ -46,6 +47,7 @@ const PROJECT_STATUS_LABELS: Record<string, string> = {
 };
 
 export function ProjectOverview() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [exportingZip, setExportingZip] = useState<string | null>(null);
@@ -258,8 +260,8 @@ export function ProjectOverview() {
       {projects.length === 0 ? (
         <div className="border border-stone-200 bg-white p-10 text-center">
           <FileText size={36} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm font-medium text-stone-700 mb-1">Ingen prosjekter ennå</p>
-          <p className="text-xs text-stone-400">Prosjekter opprettes automatisk når du bruker Studio-modusen.</p>
+          <p className="text-sm font-medium text-stone-700 mb-1">{t("adCreative.projects.empty", "Ingen prosjekter ennå")}</p>
+          <p className="text-xs text-stone-400">{t("adCreative.projects.emptyHint", "Prosjekter opprettes automatisk når du bruker Studio-modusen.")}</p>
         </div>
       ) : (
         <div className="space-y-2">

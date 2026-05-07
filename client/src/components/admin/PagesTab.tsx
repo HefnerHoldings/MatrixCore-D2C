@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
+import { useTranslation } from "react-i18next";
 import {
   FileCode,
   ExternalLink,
@@ -35,12 +36,12 @@ interface StaticPage {
   description: string;
 }
 
-const STATIC_PAGES: StaticPage[] = [
-  { path: "/", name: "Forsiden", description: "Hovedsiden med hero, produktinfo og bestillingsskjema" },
-  { path: "/virkestoffer", name: "Virkestoffer", description: "Detaljert ingrediensoversikt med helsefordeler" },
-  { path: "/slik-fungerer-det", name: "Slik fungerer det", description: "Trinn-for-trinn bruksguide" },
-  { path: "/historier", name: "Historier", description: "Kundehistorier og erfaringer" },
-  { path: "/support", name: "Kundeservice", description: "FAQ og kundestøtte" },
+const STATIC_PAGE_DEFS: Array<{ path: string; key: string; defaultName: string; defaultDescription: string }> = [
+  { path: "/", key: "home", defaultName: "Forsiden", defaultDescription: "Hovedsiden med hero, produktinfo og bestillingsskjema" },
+  { path: "/virkestoffer", key: "ingredients", defaultName: "Virkestoffer", defaultDescription: "Detaljert ingrediensoversikt med helsefordeler" },
+  { path: "/slik-fungerer-det", key: "howItWorks", defaultName: "Slik fungerer det", defaultDescription: "Trinn-for-trinn bruksguide" },
+  { path: "/historier", key: "stories", defaultName: "Historier", defaultDescription: "Kundehistorier og erfaringer" },
+  { path: "/support", key: "support", defaultName: "Kundeservice", defaultDescription: "FAQ og kundestøtte" },
 ];
 
 function getScoreColor(score: number | null) {
@@ -61,8 +62,15 @@ function getIssuesCount(issues: string | null): number {
 }
 
 export function PagesTab() {
+  const { t } = useTranslation();
   const [editingPage, setEditingPage] = useState<StaticPage | null>(null);
   const queryClient = useQueryClient();
+
+  const STATIC_PAGES: StaticPage[] = STATIC_PAGE_DEFS.map((p) => ({
+    path: p.path,
+    name: t(`pages.tab.static.${p.key}.name`, p.defaultName),
+    description: t(`pages.tab.static.${p.key}.description`, p.defaultDescription),
+  }));
 
   const { data: seoData = [] } = useQuery<PageSeo[]>({
     queryKey: ["seo-pages"],
@@ -107,20 +115,20 @@ export function PagesTab() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-pages-tab">
       <div className="mb-8">
         <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-pages-title">
-          Sider
+          {t("pages.tab.title", "Sider")}
         </h2>
         <p className="text-stone-500 text-sm mt-1" data-testid="text-pages-subtitle">
-          Administrer innhold og SEO for alle sider
+          {t("pages.tab.subtitle", "Administrer innhold og SEO for alle sider")}
         </p>
       </div>
 
       <div data-testid="list-pages">
         <div className="border-b border-stone-200">
           <div className="grid grid-cols-[1fr_120px_100px_80px] gap-4 px-4 py-2 text-xs font-medium text-stone-500 uppercase tracking-wider">
-            <span>Side</span>
-            <span className="text-center">SEO Score</span>
-            <span className="text-center">Status</span>
-            <span className="text-right">Handling</span>
+            <span>{t("pages.tab.columns.page", "Side")}</span>
+            <span className="text-center">{t("pages.tab.columns.seoScore", "SEO Score")}</span>
+            <span className="text-center">{t("pages.tab.columns.status", "Status")}</span>
+            <span className="text-right">{t("pages.tab.columns.action", "Handling")}</span>
           </div>
         </div>
 
@@ -176,7 +184,7 @@ export function PagesTab() {
                     </span>
                   )}
                   <span className={`text-[10px] ${hasContent ? "text-[#D4AF37]" : "text-stone-500"}`}>
-                    {hasContent ? "Innhold" : "Tom"}
+                    {hasContent ? t("pages.tab.hasContent", "Innhold") : t("pages.tab.empty", "Tom")}
                   </span>
                 </div>
 

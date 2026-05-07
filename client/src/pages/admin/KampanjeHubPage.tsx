@@ -1,4 +1,5 @@
 import { useParams, useLocation } from "wouter";
+import { useTranslation } from "react-i18next";
 import { ArrowLeft } from "lucide-react";
 import { KampanjeHub } from "@/components/admin/KampanjeHub";
 
@@ -10,6 +11,7 @@ import { KampanjeHub } from "@/components/admin/KampanjeHub";
 export default function KampanjeHubPage() {
   const params = useParams<{ campaignId: string }>();
   const [, navigate] = useLocation();
+  const { t } = useTranslation();
   const campaignId = params.campaignId;
 
   if (!campaignId) {
@@ -20,9 +22,9 @@ export default function KampanjeHubPage() {
           className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800 mb-4"
           data-testid="button-back-marketing"
         >
-          <ArrowLeft size={14} /> Tilbake til markedsføring
+          <ArrowLeft size={14} /> {t("kampanjeHub.page.backToMarketing", "Tilbake til markedsføring")}
         </button>
-        <p className="text-sm text-red-600">Mangler kampanje-ID i URL-en.</p>
+        <p className="text-sm text-red-600">{t("kampanjeHub.page.missingId", "Mangler kampanje-ID i URL-en.")}</p>
       </div>
     );
   }

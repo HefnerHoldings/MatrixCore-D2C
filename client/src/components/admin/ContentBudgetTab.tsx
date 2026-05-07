@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, formatKr, formatDateShort } from "@/lib/admin-utils";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
@@ -54,6 +55,7 @@ interface ContentBudgetTabProps {
 }
 
 export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
+  const { t } = useTranslation();
   const [days, setDays] = useState(90);
   const [sortField, setSortField] = useState<keyof ArticleROI>("roi");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -100,11 +102,11 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
   }, [byCategory]);
 
   const periodOptions = [
-    { value: 30, label: "30 dager" },
-    { value: 60, label: "60 dager" },
-    { value: 90, label: "90 dager" },
-    { value: 180, label: "180 dager" },
-    { value: 365, label: "365 dager" },
+    { value: 30, label: t("content.budget.periods.d30", "30 dager") },
+    { value: 60, label: t("content.budget.periods.d60", "60 dager") },
+    { value: 90, label: t("content.budget.periods.d90", "90 dager") },
+    { value: 180, label: t("content.budget.periods.d180", "180 dager") },
+    { value: 365, label: t("content.budget.periods.d365", "365 dager") },
   ];
 
   if (summaryLoading) {
@@ -125,15 +127,15 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6" data-testid="content-budget-tab">
       {onBack && (
         <FullScreenHeader
-          title="Innholdsbudsjett & ROI"
+          title={t("content.budget.headerTitle", "Innholdsbudsjett & ROI")}
           icon={<DollarSign size={16} />}
           onBack={onBack}
         />
       )}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-budget-heading">Innholdsbudsjett & ROI</h2>
-          <p className="text-sm text-stone-500 mt-1">Oversikt over innholdsproduksjon og avkastning</p>
+          <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-budget-heading">{t("content.budget.headerTitle", "Innholdsbudsjett & ROI")}</h2>
+          <p className="text-sm text-stone-500 mt-1">{t("content.budget.headerSubtitle", "Oversikt over innholdsproduksjon og avkastning")}</p>
         </div>
         <select
           value={days}
@@ -156,14 +158,14 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
             <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
               <DollarSign size={16} className="text-[#D4AF37]" />
             </div>
-            <span className="text-xs text-stone-500">Total investering</span>
+            <span className="text-xs text-stone-500">{t("content.budget.kpi.totalInvestment", "Total investering")}</span>
           </div>
           <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-total-investment">
             {formatKr(summary?.totalInvestment || 0)}
           </p>
           {summary?.costPerVisitor !== undefined && (
             <p className="text-[11px] text-stone-500 mt-1">
-              {formatKr(Math.round(summary.costPerVisitor))} per besøkende
+              {t("content.budget.kpi.perVisitor", "{{amount}} per besøkende", { amount: formatKr(Math.round(summary.costPerVisitor)) })}
             </p>
           )}
         </div>
@@ -173,12 +175,12 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
             <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
               <Eye size={16} className="text-stone-600" />
             </div>
-            <span className="text-xs text-stone-500">Organisk trafikk</span>
+            <span className="text-xs text-stone-500">{t("content.budget.kpi.organicTraffic", "Organisk trafikk")}</span>
           </div>
           <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-total-traffic">
             {(summary?.totalTraffic || 0).toLocaleString("nb-NO")}
           </p>
-          <p className="text-[11px] text-stone-500 mt-1">sidevisninger</p>
+          <p className="text-[11px] text-stone-500 mt-1">{t("content.budget.kpi.pageviews", "sidevisninger")}</p>
         </div>
 
         <div className="bg-white p-5" data-testid="card-kpi-conversions">
@@ -186,12 +188,12 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
             <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
               <ShoppingCart size={16} className="text-stone-600" />
             </div>
-            <span className="text-xs text-stone-500">Konverteringer</span>
+            <span className="text-xs text-stone-500">{t("content.budget.kpi.conversions", "Konverteringer")}</span>
           </div>
           <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-total-conversions">
             {(summary?.totalConversions || 0).toLocaleString("nb-NO")}
           </p>
-          <p className="text-[11px] text-stone-500 mt-1">ordre</p>
+          <p className="text-[11px] text-stone-500 mt-1">{t("content.budget.kpi.orders", "ordre")}</p>
         </div>
 
         <div className="bg-white p-5" data-testid="card-kpi-roi">
@@ -199,7 +201,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
             <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
               <TrendingUp size={16} className="text-[#D4AF37]" />
             </div>
-            <span className="text-xs text-stone-500">Total ROI</span>
+            <span className="text-xs text-stone-500">{t("content.budget.kpi.totalRoi", "Total ROI")}</span>
           </div>
           <p
             className={`text-xl font-bold tabular-nums ${
@@ -212,7 +214,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
           </p>
           {summary?.bestCategory && (
             <p className="text-[11px] text-stone-500 mt-1">
-              Beste: {summary.bestCategory.name}
+              {t("content.budget.kpi.best", "Beste:")} {summary.bestCategory.name}
             </p>
           )}
         </div>
@@ -221,7 +223,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
       {/* ROI per Article Table */}
       <div className="bg-white border border-stone-200 overflow-hidden" data-testid="panel-roi-table">
         <div className="px-6 py-4 border-b border-stone-100">
-          <h3 className="text-sm font-semibold text-stone-900">ROI per artikkel</h3>
+          <h3 className="text-sm font-semibold text-stone-900">{t("content.budget.roi.tableTitle", "ROI per artikkel")}</h3>
         </div>
         {roiLoading ? (
           <div className="p-6">
@@ -229,7 +231,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
           </div>
         ) : sortedRoi.length === 0 ? (
           <div className="text-center py-12">
-            <p className="text-sm text-stone-500">Ingen artikkeldata tilgjengelig</p>
+            <p className="text-sm text-stone-500">{t("content.budget.roi.empty", "Ingen artikkeldata tilgjengelig")}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -237,14 +239,14 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
               <thead>
                 <tr className="border-b border-stone-200 bg-stone-50">
                   {([
-                    { key: "title", label: "Artikkel" },
-                    { key: "category", label: "Kategori" },
-                    { key: "publishedAt", label: "Publisert" },
-                    { key: "cost", label: "Kostnad" },
-                    { key: "views", label: "Visninger" },
-                    { key: "conversions", label: "Konverteringer" },
-                    { key: "revenue", label: "Inntekt" },
-                    { key: "roi", label: "ROI" },
+                    { key: "title", label: t("content.budget.roi.cols.article", "Artikkel") },
+                    { key: "category", label: t("content.budget.roi.cols.category", "Kategori") },
+                    { key: "publishedAt", label: t("content.budget.roi.cols.published", "Publisert") },
+                    { key: "cost", label: t("content.budget.roi.cols.cost", "Kostnad") },
+                    { key: "views", label: t("content.budget.roi.cols.views", "Visninger") },
+                    { key: "conversions", label: t("content.budget.roi.cols.conversions", "Konverteringer") },
+                    { key: "revenue", label: t("content.budget.roi.cols.revenue", "Inntekt") },
+                    { key: "roi", label: t("content.budget.roi.cols.roi", "ROI") },
                   ] as { key: keyof ArticleROI; label: string }[]).map((col) => (
                     <th
                       key={col.key}

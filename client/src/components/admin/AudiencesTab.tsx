@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import { UsersRound, Plus, Trash2, Play, RefreshCw, Brain, Target, Zap, MessageSquare, Layers } from "lucide-react";
@@ -18,6 +19,7 @@ import { ModelStatusSection, ClusterSection, HypothesisSection } from "./Audienc
 import { TriggerSection, AudienceSegmentsSection, ExitChatSection } from "./AudiencesTab-audiences";
 
 export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {}) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
@@ -131,10 +133,10 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       queryClient.invalidateQueries({ queryKey: ["prediction-model-status"] });
       queryClient.invalidateQueries({ queryKey: ["prediction-clusters"] });
       queryClient.invalidateQueries({ queryKey: ["prediction-feature-importance"] });
-      toast({ title: data.message || "Modell re-trent" });
+      toast({ title: data.message || t("audiences.model.retrained", "Modell re-trent") });
     },
     onError: () => {
-      toast({ title: "Kunne ikke re-trene modell", variant: "destructive" });
+      toast({ title: t("audiences.model.retrainFailed", "Kunne ikke re-trene modell"), variant: "destructive" });
     },
   });
 
@@ -148,10 +150,10 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       queryClient.invalidateQueries({ queryKey: ["segments"] });
       setCreateOpen(false);
       resetForm();
-      toast({ title: "Segment opprettet" });
+      toast({ title: t("audiences.create.toasts.created", "Segment opprettet") });
     },
     onError: () => {
-      toast({ title: "Kunne ikke opprette segment", variant: "destructive" });
+      toast({ title: t("audiences.create.toasts.createFailed", "Kunne ikke opprette segment"), variant: "destructive" });
     },
   });
 
@@ -160,10 +162,10 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["segments"] });
       setDeleteConfirmId(null);
-      toast({ title: "Segment slettet" });
+      toast({ title: t("audiences.create.toasts.deleted", "Segment slettet") });
     },
     onError: () => {
-      toast({ title: "Kunne ikke slette segment", variant: "destructive" });
+      toast({ title: t("audiences.create.toasts.deleteFailed", "Kunne ikke slette segment"), variant: "destructive" });
     },
   });
 
@@ -178,10 +180,10 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       queryClient.invalidateQueries({ queryKey: ["segments"] });
       queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
       setSyncSegmentId(null);
-      toast({ title: "Eksport startet" });
+      toast({ title: t("audiences.create.toasts.syncStarted", "Eksport startet") });
     },
     onError: () => {
-      toast({ title: "Eksport feilet", variant: "destructive" });
+      toast({ title: t("audiences.create.toasts.syncFailed", "Eksport feilet"), variant: "destructive" });
     },
   });
 
@@ -194,10 +196,10 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       }),
     onSuccess: (_data: unknown, vars: { id: string; isActive: boolean }) => {
       queryClient.invalidateQueries({ queryKey: ["segments"] });
-      toast({ title: vars.isActive ? "Segment aktivert" : "Segment deaktivert" });
+      toast({ title: vars.isActive ? t("audiences.create.toasts.activated", "Segment aktivert") : t("audiences.create.toasts.deactivated", "Segment deaktivert") });
     },
     onError: () => {
-      toast({ title: "Kunne ikke oppdatere segment", variant: "destructive" });
+      toast({ title: t("audiences.create.toasts.updateFailed", "Kunne ikke oppdatere segment"), variant: "destructive" });
     },
   });
 
@@ -205,10 +207,10 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
     mutationFn: () => apiRequest("/api/admin/segments/seed-defaults", { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["segments"] });
-      toast({ title: "Standard-segmenter opprettet" });
+      toast({ title: t("audiences.create.toasts.defaultsCreated", "Standard-segmenter opprettet") });
     },
     onError: () => {
-      toast({ title: "Kunne ikke opprette standard-segmenter", variant: "destructive" });
+      toast({ title: t("audiences.create.toasts.defaultsFailed", "Kunne ikke opprette standard-segmenter"), variant: "destructive" });
     },
   });
 
@@ -259,19 +261,19 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
     <div className="space-y-0" data-testid="audiences-tab">
       {onBack && (
         <FullScreenHeader
-          title="Prediksjoner, Hypoteser & Audiences"
+          title={t("audiences.title", "Prediksjoner, Hypoteser & Audiences")}
           icon={<UsersRound size={16} />}
           onBack={onBack}
         />
       )}
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="text-lg font-semibold text-stone-900" data-testid="text-audiences-title">Prediksjoner, Hypoteser & Audiences</h2>
-          <p className="text-sm text-stone-500">Komplett oversikt over prediktiv segmentering, hypoteser og retargeting</p>
+          <h2 className="text-lg font-semibold text-stone-900" data-testid="text-audiences-title">{t("audiences.title", "Prediksjoner, Hypoteser & Audiences")}</h2>
+          <p className="text-sm text-stone-500">{t("audiences.subtitle", "Komplett oversikt over prediktiv segmentering, hypoteser og retargeting")}</p>
         </div>
       </div>
 
-      <DashboardSection title="Prediktiv modell" icon={<Brain size={16} />} delay={0} testId="section-model">
+      <DashboardSection title={t("audiences.sections.model", "Prediktiv modell")} icon={<Brain size={16} />} delay={0} testId="section-model">
         <ModelStatusSection
           model={model}
           features={features}
@@ -279,7 +281,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
         />
       </DashboardSection>
 
-      <DashboardSection title="Klustere" icon={<Layers size={16} />} delay={0.05} testId="section-clusters">
+      <DashboardSection title={t("audiences.sections.clusters", "Klustere")} icon={<Layers size={16} />} delay={0.05} testId="section-clusters">
         <ClusterSection
           clusters={clusters}
           selectedClusterId={selectedClusterId}
@@ -288,7 +290,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
         />
       </DashboardSection>
 
-      <DashboardSection title="Hypoteser" icon={<Target size={16} />} delay={0.1} testId="section-hypotheses">
+      <DashboardSection title={t("audiences.sections.hypotheses", "Hypoteser")} icon={<Target size={16} />} delay={0.1} testId="section-hypotheses">
         <HypothesisSection
           performance={hypothesisPerf}
           matrix={hypothesisMatrix}
@@ -296,11 +298,11 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
         />
       </DashboardSection>
 
-      <DashboardSection title="Triggere" icon={<Zap size={16} />} delay={0.15} testId="section-triggers">
+      <DashboardSection title={t("audiences.sections.triggers", "Triggere")} icon={<Zap size={16} />} delay={0.15} testId="section-triggers">
         <TriggerSection triggers={triggersData} />
       </DashboardSection>
 
-      <DashboardSection title="Audiences" icon={<UsersRound size={16} />} delay={0.2} testId="section-audiences">
+      <DashboardSection title={t("audiences.sections.audiences", "Audiences")} icon={<UsersRound size={16} />} delay={0.2} testId="section-audiences">
         <AudienceSegmentsSection
           segments={segments}
           isLoading={isLoading}
@@ -325,33 +327,33 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">Nytt segment</DialogTitle>
-            <DialogDescription className="text-[11px] text-stone-500">Definer regler for å bygge en målgruppe</DialogDescription>
+            <DialogTitle className="text-sm font-semibold">{t("audiences.create.title", "Nytt segment")}</DialogTitle>
+            <DialogDescription className="text-[11px] text-stone-500">{t("audiences.create.description", "Definer regler for å bygge en målgruppe")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-3">
             <div>
-              <label className="text-[11px] font-medium text-stone-600 block mb-1">Navn</label>
-              <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder="F.eks. Oslo-kunder siste 30 dager" className="text-sm h-8" data-testid="input-segment-name" />
+              <label className="text-[11px] font-medium text-stone-600 block mb-1">{t("audiences.create.name", "Navn")}</label>
+              <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder={t("audiences.create.namePlaceholder", "F.eks. Oslo-kunder siste 30 dager")} className="text-sm h-8" data-testid="input-segment-name" />
             </div>
             <div>
-              <label className="text-[11px] font-medium text-stone-600 block mb-1">Beskrivelse</label>
-              <Input value={newDescription} onChange={e => setNewDescription(e.target.value)} placeholder="Valgfri beskrivelse" className="text-sm h-8" data-testid="input-segment-desc" />
+              <label className="text-[11px] font-medium text-stone-600 block mb-1">{t("audiences.create.desc", "Beskrivelse")}</label>
+              <Input value={newDescription} onChange={e => setNewDescription(e.target.value)} placeholder={t("audiences.create.descPlaceholder", "Valgfri beskrivelse")} className="text-sm h-8" data-testid="input-segment-desc" />
             </div>
             <div>
-              <label className="text-[11px] font-medium text-stone-600 block mb-1">Matching</label>
+              <label className="text-[11px] font-medium text-stone-600 block mb-1">{t("audiences.create.matching", "Matching")}</label>
               <Select value={newMatch} onValueChange={(v: "all" | "any") => setNewMatch(v)}>
                 <SelectTrigger className="h-8 text-xs" data-testid="select-match-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Alle regler (OG)</SelectItem>
-                  <SelectItem value="any">Minst én regel (ELLER)</SelectItem>
+                  <SelectItem value="all">{t("audiences.create.matchAll", "Alle regler (OG)")}</SelectItem>
+                  <SelectItem value="any">{t("audiences.create.matchAny", "Minst én regel (ELLER)")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div>
-              <label className="text-[11px] font-medium text-stone-600 block mb-2">Regler</label>
+              <label className="text-[11px] font-medium text-stone-600 block mb-2">{t("audiences.create.rules", "Regler")}</label>
               <div className="space-y-2">
                 {newConditions.map((cond, idx) => (
                   <div key={idx} className="flex items-center gap-2">
@@ -380,7 +382,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
                       <Input
                         value={cond.value}
                         onChange={e => updateCondition(idx, "value", e.target.value)}
-                        placeholder={cond.operator === "in_list" ? "verdi1, verdi2, ..." : "Verdi"}
+                        placeholder={cond.operator === "in_list" ? t("audiences.create.valueListPlaceholder", "verdi1, verdi2, ...") : t("audiences.create.value", "Verdi")}
                         className="h-8 text-xs flex-1"
                         data-testid={`input-value-${idx}`}
                       />
@@ -393,13 +395,13 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
                   </div>
                 ))}
                 <Button variant="outline" size="sm" onClick={addCondition} className="text-xs h-7" data-testid="button-add-rule">
-                  <Plus size={12} className="mr-1" /> Legg til regel
+                  <Plus size={12} className="mr-1" /> {t("audiences.create.addRule", "Legg til regel")}
                 </Button>
               </div>
             </div>
 
             <div>
-              <label className="text-[11px] font-medium text-stone-600 block mb-2">Plattformer</label>
+              <label className="text-[11px] font-medium text-stone-600 block mb-2">{t("audiences.create.platforms", "Plattformer")}</label>
               <div className="flex flex-wrap gap-2">
                 {platformOptions.map(p => (
                   <button
@@ -421,21 +423,21 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
             </div>
 
             <div>
-              <label className="text-[11px] font-medium text-stone-600 block mb-1">Segmenttype</label>
+              <label className="text-[11px] font-medium text-stone-600 block mb-1">{t("audiences.create.segmentType", "Segmenttype")}</label>
               <Select value={newSegmentType} onValueChange={(v: "custom_audience" | "lookalike_seed") => setNewSegmentType(v)}>
                 <SelectTrigger className="h-8 text-xs" data-testid="select-segment-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="custom_audience">Direkte målgruppe</SelectItem>
-                  <SelectItem value="lookalike_seed">Lookalike-seed</SelectItem>
+                  <SelectItem value="custom_audience">{t("audiences.create.typeCustom", "Direkte målgruppe")}</SelectItem>
+                  <SelectItem value="lookalike_seed">{t("audiences.create.typeLookalike", "Lookalike-seed")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             {newSegmentType === "lookalike_seed" && (
               <div>
-                <label className="text-[11px] font-medium text-stone-600 block mb-2">Lookalike-prosent: {newLookalikePercentage}%</label>
+                <label className="text-[11px] font-medium text-stone-600 block mb-2">{t("audiences.create.lookalikePct", "Lookalike-prosent: {{pct}}%", { pct: newLookalikePercentage })}</label>
                 <Slider
                   value={[newLookalikePercentage]}
                   onValueChange={([v]) => setNewLookalikePercentage(v)}
@@ -445,7 +447,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
                   className="w-full"
                   data-testid="slider-lookalike-pct"
                 />
-                <p className="text-[10px] text-stone-400 mt-1">Lavere % = mer lik kildepublikummet. 1-3% anbefales for høy presisjon.</p>
+                <p className="text-[10px] text-stone-400 mt-1">{t("audiences.create.lookalikeHint", "Lavere % = mer lik kildepublikummet. 1-3% anbefales for høy presisjon.")}</p>
               </div>
             )}
 
@@ -456,39 +458,39 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
                 onCheckedChange={(checked) => setNewIncludeCustomerValue(checked === true)}
                 data-testid="checkbox-include-clv"
               />
-              <label htmlFor="include-clv" className="text-[11px] font-medium text-stone-600 cursor-pointer">Inkluder kundeverdi (LTV)</label>
+              <label htmlFor="include-clv" className="text-[11px] font-medium text-stone-600 cursor-pointer">{t("audiences.create.includeLtv", "Inkluder kundeverdi (LTV)")}</label>
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-stone-200 text-stone-500 text-[9px] font-bold cursor-help">?</span>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="max-w-[200px] text-xs">
-                    Sender kundenes LTV-verdi til annonseplattformen for verdibasert optimalisering og smartere budgivning.
+                    {t("audiences.create.ltvTooltip", "Sender kundenes LTV-verdi til annonseplattformen for verdibasert optimalisering og smartere budgivning.")}
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
             </div>
 
             <div>
-              <label className="text-[11px] font-medium text-stone-600 block mb-1">Synkfrekvens</label>
+              <label className="text-[11px] font-medium text-stone-600 block mb-1">{t("audiences.create.syncFrequency", "Synkfrekvens")}</label>
               <Select value={newFrequency} onValueChange={setNewFrequency}>
                 <SelectTrigger className="h-8 text-xs" data-testid="select-frequency">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="daily">Daglig</SelectItem>
-                  <SelectItem value="weekly">Ukentlig</SelectItem>
-                  <SelectItem value="monthly">Månedlig</SelectItem>
-                  <SelectItem value="manual">Manuell</SelectItem>
+                  <SelectItem value="daily">{t("audiences.create.frequency.daily", "Daglig")}</SelectItem>
+                  <SelectItem value="weekly">{t("audiences.create.frequency.weekly", "Ukentlig")}</SelectItem>
+                  <SelectItem value="monthly">{t("audiences.create.frequency.monthly", "Månedlig")}</SelectItem>
+                  <SelectItem value="manual">{t("audiences.create.frequency.manual", "Manuell")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Avbryt</Button>
+            <Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>{t("audiences.common.cancel", "Avbryt")}</Button>
             <Button size="sm" disabled={!newName.trim() || createMutation.isPending} onClick={handleCreate} data-testid="button-save-segment">
               {createMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : null}
-              Opprett segment
+              {t("audiences.create.createButton", "Opprett segment")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -497,17 +499,17 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       <Dialog open={!!previewSegmentId} onOpenChange={() => setPreviewSegmentId(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">Forhåndsvisning</DialogTitle>
-            <DialogDescription className="text-[11px] text-stone-500">SHA256-hashet forhåndsvisning av matchede kunder</DialogDescription>
+            <DialogTitle className="text-sm font-semibold">{t("audiences.preview.title", "Forhåndsvisning")}</DialogTitle>
+            <DialogDescription className="text-[11px] text-stone-500">{t("audiences.preview.subtitle", "SHA256-hashet forhåndsvisning av matchede kunder")}</DialogDescription>
           </DialogHeader>
           {previewLoading ? (
             <div className="h-24 bg-stone-50 animate-pulse rounded" />
           ) : previewError ? (
-            <p className="text-sm text-stone-400 text-center py-4">Kunne ikke laste forhåndsvisning.</p>
+            <p className="text-sm text-stone-400 text-center py-4">{t("audiences.preview.loadFailed", "Kunne ikke laste forhåndsvisning.")}</p>
           ) : preview ? (
             <div className="space-y-3 py-2">
               <div className="flex items-center justify-between bg-stone-50 border border-stone-200 rounded p-3">
-                <span className="text-sm text-stone-600">Totalt matchet</span>
+                <span className="text-sm text-stone-600">{t("audiences.preview.totalMatched", "Totalt matchet")}</span>
                 <span className="text-lg font-bold text-stone-900 tabular-nums">{preview.totalMatched}</span>
               </div>
               {preview.preview?.length > 0 && (
@@ -515,9 +517,9 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
                   <table className="w-full text-[11px]">
                     <thead>
                       <tr className="border-b border-stone-200">
-                        <th className="text-left py-1.5 text-stone-500">Telefon (maskert)</th>
-                        <th className="text-left py-1.5 text-stone-500">Hash (10 tegn)</th>
-                        <th className="text-right py-1.5 text-stone-500">Ordre</th>
+                        <th className="text-left py-1.5 text-stone-500">{t("audiences.preview.phoneMasked", "Telefon (maskert)")}</th>
+                        <th className="text-left py-1.5 text-stone-500">{t("audiences.preview.hash", "Hash (10 tegn)")}</th>
+                        <th className="text-right py-1.5 text-stone-500">{t("audiences.preview.orders", "Ordre")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -534,7 +536,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
               )}
             </div>
           ) : (
-            <p className="text-sm text-stone-500 text-center py-4">Ingen data</p>
+            <p className="text-sm text-stone-500 text-center py-4">{t("audiences.preview.noData", "Ingen data")}</p>
           )}
         </DialogContent>
       </Dialog>
@@ -542,8 +544,8 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       <Dialog open={!!syncSegmentId} onOpenChange={() => setSyncSegmentId(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">Eksporter segment</DialogTitle>
-            <DialogDescription className="text-[11px] text-stone-500">Velg plattform for eksport. PII hashes med SHA256.</DialogDescription>
+            <DialogTitle className="text-sm font-semibold">{t("audiences.sync.title", "Eksporter segment")}</DialogTitle>
+            <DialogDescription className="text-[11px] text-stone-500">{t("audiences.sync.description", "Velg plattform for eksport. PII hashes med SHA256.")}</DialogDescription>
           </DialogHeader>
           <div className="py-3">
             <Select value={syncPlatform} onValueChange={setSyncPlatform}>
@@ -556,7 +558,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
             </Select>
           </div>
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setSyncSegmentId(null)}>Avbryt</Button>
+            <Button variant="outline" size="sm" onClick={() => setSyncSegmentId(null)}>{t("audiences.common.cancel", "Avbryt")}</Button>
             <Button
               size="sm"
               disabled={syncMutation.isPending}
@@ -564,7 +566,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
               data-testid="button-confirm-sync"
             >
               {syncMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Play size={12} className="mr-1" />}
-              Eksporter nå
+              {t("audiences.sync.exportNow", "Eksporter nå")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -573,13 +575,13 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       <Dialog open={!!deleteConfirmId} onOpenChange={() => setDeleteConfirmId(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">Slett segment</DialogTitle>
+            <DialogTitle className="text-sm font-semibold">{t("audiences.delete.title", "Slett segment")}</DialogTitle>
             <DialogDescription className="text-[11px] text-stone-500">
-              Er du sikker på at du vil slette dette segmentet? Handlingen kan ikke angres.
+              {t("audiences.delete.confirm", "Er du sikker på at du vil slette dette segmentet? Handlingen kan ikke angres.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setDeleteConfirmId(null)}>Avbryt</Button>
+            <Button variant="outline" size="sm" onClick={() => setDeleteConfirmId(null)}>{t("audiences.common.cancel", "Avbryt")}</Button>
             <Button
               size="sm"
               variant="destructive"
@@ -588,7 +590,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
               data-testid="button-confirm-delete"
             >
               {deleteMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Trash2 size={12} className="mr-1" />}
-              Slett
+              {t("audiences.delete.confirmButton", "Slett")}
             </Button>
           </DialogFooter>
         </DialogContent>

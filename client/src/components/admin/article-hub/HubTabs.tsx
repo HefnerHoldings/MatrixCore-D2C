@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/admin-utils";
@@ -111,6 +112,7 @@ export function ContentTab({ article }: { article: ArticleData }) {
 }
 
 export function ImagesTab({ article }: { article: ArticleData }) {
+  const { t } = useTranslation();
   const contextualMatches = (article.content.match(/<img[^>]+src="([^"]+)"[^>]*>/gi) || []).map(m => {
     const src = m.match(/src="([^"]+)"/)?.[1] || "";
     const alt = m.match(/alt="([^"]*)"/)?.[1] || "";
@@ -122,16 +124,16 @@ export function ImagesTab({ article }: { article: ArticleData }) {
       <div className="bg-white border border-stone-200">
         <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
           <ImageIcon size={14} className="text-stone-700" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Forsidebilde</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.imagesTab.featured", "Forsidebilde")}</span>
         </div>
         <div className="p-4">
           {article.featuredImageUrl ? (
             <div className="space-y-2">
               <img src={article.featuredImageUrl} alt={article.featuredImageAlt || ""} className="w-full max-w-md border border-stone-200" data-testid="img-featured" />
-              <p className="text-xs text-stone-500">{article.featuredImageAlt || "Mangler alt-tekst"}</p>
+              <p className="text-xs text-stone-500">{article.featuredImageAlt || t("articleHub.imagesTab.missingAlt", "Mangler alt-tekst")}</p>
             </div>
           ) : (
-            <p className="text-sm text-stone-400">Ingen forsidebilde</p>
+            <p className="text-sm text-stone-400">{t("articleHub.imagesTab.noFeatured", "Ingen forsidebilde")}</p>
           )}
         </div>
       </div>
@@ -140,18 +142,18 @@ export function ImagesTab({ article }: { article: ArticleData }) {
         <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ImageIcon size={14} className="text-stone-700" />
-            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Innholdsbilder ({contextualMatches.length})</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.imagesTab.contentImages", "Innholdsbilder ({{count}})", { count: contextualMatches.length })}</span>
           </div>
         </div>
         <div className="p-4">
           {contextualMatches.length === 0 ? (
-            <p className="text-sm text-stone-400">Ingen innholdsbilder</p>
+            <p className="text-sm text-stone-400">{t("articleHub.imagesTab.noContentImages", "Ingen innholdsbilder")}</p>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               {contextualMatches.map((img, idx) => (
                 <div key={idx} className="space-y-1" data-testid={`img-contextual-${idx}`}>
                   <img src={img.src} alt={img.alt} className="w-full border border-stone-200" />
-                  <p className="text-[10px] text-stone-500 truncate" title={img.alt}>{img.alt || "Mangler alt"}</p>
+                  <p className="text-[10px] text-stone-500 truncate" title={img.alt}>{img.alt || t("articleHub.imagesTab.missingAltShort", "Mangler alt")}</p>
                 </div>
               ))}
             </div>
@@ -163,30 +165,31 @@ export function ImagesTab({ article }: { article: ArticleData }) {
 }
 
 export function SeoTab({ article }: { article: ArticleData }) {
+  const { t } = useTranslation();
   return (
     <div className="space-y-4" data-testid="tab-seo">
       <div className="bg-white border border-stone-200">
         <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
           <Search size={14} className="text-stone-700" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">SEO Meta</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.seoTab.metaHeading", "SEO Meta")}</span>
         </div>
         <dl className="p-4 space-y-3">
           <div>
-            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Meta-tittel</dt>
+            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">{t("articleHub.seoTab.metaTitle", "Meta-tittel")}</dt>
             <dd className="text-sm text-stone-800" data-testid="text-meta-title">{article.metaTitle || "—"}</dd>
-            <p className="text-[10px] text-stone-400 mt-0.5">{article.metaTitle?.length || 0} tegn</p>
+            <p className="text-[10px] text-stone-400 mt-0.5">{t("articleHub.seoTab.chars", "{{count}} tegn", { count: article.metaTitle?.length || 0 })}</p>
           </div>
           <div>
-            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Meta-beskrivelse</dt>
+            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">{t("articleHub.seoTab.metaDescription", "Meta-beskrivelse")}</dt>
             <dd className="text-sm text-stone-800" data-testid="text-meta-description">{article.metaDescription || "—"}</dd>
-            <p className="text-[10px] text-stone-400 mt-0.5">{article.metaDescription?.length || 0} tegn</p>
+            <p className="text-[10px] text-stone-400 mt-0.5">{t("articleHub.seoTab.chars", "{{count}} tegn", { count: article.metaDescription?.length || 0 })}</p>
           </div>
           <div>
-            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Nøkkelord</dt>
+            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">{t("articleHub.seoTab.keywords", "Nøkkelord")}</dt>
             <dd className="text-sm text-stone-800" data-testid="text-keywords">{article.keywords || "—"}</dd>
           </div>
           <div>
-            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Kort svar (LLM)</dt>
+            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">{t("articleHub.seoTab.shortAnswer", "Kort svar (LLM)")}</dt>
             <dd className="text-sm text-stone-800 leading-relaxed" data-testid="text-short-answer">{article.shortAnswer || "—"}</dd>
           </div>
         </dl>
@@ -194,14 +197,14 @@ export function SeoTab({ article }: { article: ArticleData }) {
 
       <div className="bg-white border border-stone-200">
         <div className="px-4 py-3 border-b border-stone-200">
-          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Score-oversikt</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.seoTab.scoresHeading", "Score-oversikt")}</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-stone-100">
           {[
-            { label: "SEO", value: article.seoScore },
-            { label: "Lesbarhet", value: article.readabilityScore },
-            { label: "LLM", value: article.llmScore },
-            { label: "AI-kvalitet", value: article.aiQualityScore },
+            { label: t("articleHub.seoTab.scoreSeo", "SEO"), value: article.seoScore },
+            { label: t("articleHub.seoTab.scoreReadability", "Lesbarhet"), value: article.readabilityScore },
+            { label: t("articleHub.seoTab.scoreLlm", "LLM"), value: article.llmScore },
+            { label: t("articleHub.seoTab.scoreAiQuality", "AI-kvalitet"), value: article.aiQualityScore },
           ].map(s => (
             <div key={s.label} className="bg-white p-4 text-center" data-testid={`score-${s.label}`}>
               <div className="text-2xl font-bold text-stone-900">{s.value ?? "—"}</div>
@@ -215,16 +218,17 @@ export function SeoTab({ article }: { article: ArticleData }) {
 }
 
 export function SourcesTab({ article }: { article: ArticleData }) {
+  const { t } = useTranslation();
   const citations = article.citations || [];
   return (
     <div className="bg-white border border-stone-200" data-testid="tab-kilder">
       <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
         <ExternalLink size={14} className="text-stone-700" />
-        <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Kilder ({citations.length})</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.sourcesTab.heading", "Kilder ({{count}})", { count: citations.length })}</span>
       </div>
       <div className="p-4">
         {citations.length === 0 ? (
-          <p className="text-sm text-stone-400">Ingen kilder oppgitt</p>
+          <p className="text-sm text-stone-400">{t("articleHub.sourcesTab.empty", "Ingen kilder oppgitt")}</p>
         ) : (
           <ul className="space-y-2">
             {citations.map((c, idx) => (
@@ -244,6 +248,7 @@ export function SourcesTab({ article }: { article: ArticleData }) {
 }
 
 export function LinksTab({ article }: { article: ArticleData }) {
+  const { t } = useTranslation();
   const internal = article.articleInternalLinks || [];
   const external = article.articleExternalLinks || [];
 
@@ -252,11 +257,11 @@ export function LinksTab({ article }: { article: ArticleData }) {
       <div className="bg-white border border-stone-200">
         <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
           <Link2 size={14} className="text-stone-700" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Interne lenker ({internal.length})</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.linksTab.internalHeading", "Interne lenker ({{count}})", { count: internal.length })}</span>
         </div>
         <div className="p-4">
           {internal.length === 0 ? (
-            <p className="text-sm text-stone-400">Ingen interne lenker</p>
+            <p className="text-sm text-stone-400">{t("articleHub.linksTab.internalEmpty", "Ingen interne lenker")}</p>
           ) : (
             <ul className="space-y-1">
               {internal.map((l, idx) => (
@@ -273,11 +278,11 @@ export function LinksTab({ article }: { article: ArticleData }) {
       <div className="bg-white border border-stone-200">
         <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
           <ExternalLink size={14} className="text-stone-700" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Eksterne lenker ({external.length})</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.linksTab.externalHeading", "Eksterne lenker ({{count}})", { count: external.length })}</span>
         </div>
         <div className="p-4">
           {external.length === 0 ? (
-            <p className="text-sm text-stone-400">Ingen eksterne lenker</p>
+            <p className="text-sm text-stone-400">{t("articleHub.linksTab.externalEmpty", "Ingen eksterne lenker")}</p>
           ) : (
             <ul className="space-y-1">
               {external.map((l, idx) => (
@@ -295,25 +300,26 @@ export function LinksTab({ article }: { article: ArticleData }) {
 }
 
 export function PerformanceTab({ article, viewCount }: { article: ArticleData; viewCount: number }) {
+  const { t } = useTranslation();
   return (
     <div className="space-y-4" data-testid="tab-ytelse">
       <div className="bg-white border border-stone-200">
         <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
           <BarChart3 size={14} className="text-stone-700" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Trafikk</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.perfTab.trafficHeading", "Trafikk")}</span>
         </div>
         <div className="grid grid-cols-3 gap-px bg-stone-100">
           <div className="bg-white p-4 text-center" data-testid="metric-views">
             <div className="text-2xl font-bold text-stone-900">{viewCount}</div>
-            <div className="text-[10px] uppercase tracking-wider text-stone-500 mt-1">Visninger</div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500 mt-1">{t("articleHub.perfTab.views", "Visninger")}</div>
           </div>
           <div className="bg-white p-4 text-center" data-testid="metric-status">
             <div className="text-sm font-semibold text-stone-900">{article.status}</div>
-            <div className="text-[10px] uppercase tracking-wider text-stone-500 mt-1">Status</div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500 mt-1">{t("articleHub.perfTab.status", "Status")}</div>
           </div>
           <div className="bg-white p-4 text-center" data-testid="metric-review">
             <div className="text-sm font-semibold text-stone-900">{article.reviewStatus || "—"}</div>
-            <div className="text-[10px] uppercase tracking-wider text-stone-500 mt-1">Review-status</div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500 mt-1">{t("articleHub.perfTab.reviewStatus", "Review-status")}</div>
           </div>
         </div>
       </div>
@@ -322,15 +328,16 @@ export function PerformanceTab({ article, viewCount }: { article: ArticleData; v
 }
 
 export function AiHistoryTab({ logs }: { logs: AuditLog[] }) {
+  const { t } = useTranslation();
   return (
     <div className="bg-white border border-stone-200" data-testid="tab-ai-historie">
       <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
         <Bot size={14} className="text-stone-700" />
-        <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">AI-historikk ({logs.length})</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.aiHistoryTab.heading", "AI-historikk ({{count}})", { count: logs.length })}</span>
       </div>
       <div className="p-4 max-h-[calc(100vh-220px)] overflow-y-auto">
         {logs.length === 0 ? (
-          <p className="text-sm text-stone-400">Ingen AI-historikk</p>
+          <p className="text-sm text-stone-400">{t("articleHub.aiHistoryTab.empty", "Ingen AI-historikk")}</p>
         ) : (
           <ul className="space-y-2">
             {logs.map(l => (
@@ -366,6 +373,7 @@ export function VariantsTab({
   onApply: (variant: Variant) => void;
   applyingIndex: number | null;
 }) {
+  const { t } = useTranslation();
   const [previewIdx, setPreviewIdx] = useState<number | null>(null);
   const previewVariant = previewIdx !== null ? variants[previewIdx] : null;
 
@@ -375,7 +383,7 @@ export function VariantsTab({
         <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Layers size={14} className="text-stone-700" />
-            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Varianter ({variants.length})</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.variantsTab.heading", "Varianter ({{count}})", { count: variants.length })}</span>
           </div>
           <button
             onClick={onGenerate}
@@ -384,25 +392,25 @@ export function VariantsTab({
             data-testid="button-generate-variants-tab"
           >
             {isGenerating ? <Loader2 size={11} className="animate-spin" /> : <Wand2 size={11} />}
-            {isGenerating ? "Genererer..." : "Generer varianter"}
+            {isGenerating ? t("articleHub.variantsTab.generating", "Genererer...") : t("articleHub.variantsTab.generate", "Generer varianter")}
           </button>
         </div>
         <div className="p-4 space-y-3">
           {variants.length === 0 && !isGenerating && (
-            <p className="text-sm text-stone-400">Ingen varianter generert ennå. Klikk «Generer varianter» for å lage 2-3 versjoner.</p>
+            <p className="text-sm text-stone-400">{t("articleHub.variantsTab.empty", "Ingen varianter generert ennå. Klikk «Generer varianter» for å lage 2-3 versjoner.")}</p>
           )}
           {variants.map((v, idx) => (
             <div key={idx} className="border border-stone-200" data-testid={`variant-${idx}`}>
               <div className="px-3 py-2 border-b border-stone-100 bg-stone-50">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase tracking-wider text-stone-500">Variant {idx + 1}</span>
+                  <span className="text-[10px] uppercase tracking-wider text-stone-500">{t("articleHub.variantsTab.variantNumber", "Variant {{number}}", { number: idx + 1 })}</span>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => setPreviewIdx(previewIdx === idx ? null : idx)}
                       className="text-[10px] px-2 py-0.5 border border-stone-200 hover:border-stone-400 inline-flex items-center gap-1"
                       data-testid={`button-preview-variant-${idx}`}
                     >
-                      <Eye size={10} /> {previewIdx === idx ? "Skjul" : "Vis"}
+                      <Eye size={10} /> {previewIdx === idx ? t("articleHub.variantsTab.hide", "Skjul") : t("articleHub.variantsTab.show", "Vis")}
                     </button>
                     <button
                       onClick={() => onApply(v)}
@@ -411,7 +419,7 @@ export function VariantsTab({
                       data-testid={`button-apply-variant-${idx}`}
                     >
                       {applyingIndex === idx ? <Loader2 size={10} className="animate-spin" /> : null}
-                      Bruk denne
+                      {t("articleHub.variantsTab.useThis", "Bruk denne")}
                     </button>
                   </div>
                 </div>
@@ -437,6 +445,7 @@ export function VariantsTab({
 }
 
 export function useApplyVariant(articleId: string, onDone: () => void) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   return useMutation({
@@ -455,12 +464,12 @@ export function useApplyVariant(articleId: string, onDone: () => void) {
       });
     },
     onSuccess: () => {
-      toast({ title: "Variant brukt", description: "Artikkelen er oppdatert" });
+      toast({ title: t("articleHub.toasts.variantApplied", "Variant brukt"), description: t("articleHub.toasts.articleUpdated", "Artikkelen er oppdatert") });
       queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
       // Task #661 — variant-bytte kan endre novelty/widget-status.
       queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
       onDone();
     },
-    onError: err => toast({ title: "Kunne ikke bruke variant", description: String(err), variant: "destructive" }),
+    onError: err => toast({ title: t("articleHub.toasts.variantApplyFailed", "Kunne ikke bruke variant"), description: String(err), variant: "destructive" }),
   });
 }

@@ -1,10 +1,38 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { Loader2, AlertTriangle, ArrowDown, ArrowUp, Minus, X, ExternalLink } from "lucide-react";
 import { Link } from "wouter";
 import type { NoveltyReport, NoveltyStatus } from "@shared/schema";
 import { QualityAlertsWidget } from "./QualityAlertsWidget";
+
+function useStatusLabels() {
+  const { t } = useTranslation();
+  return {
+    green: t("articleHub.novelty.statusUnique", "Unik"),
+    yellow: t("articleHub.novelty.statusYellow", "Noe likhet"),
+    red: t("articleHub.novelty.statusRed", "Høy likhet"),
+  } as Record<NoveltyStatus, string>;
+}
+
+function useWidgetLabels() {
+  const { t } = useTranslation();
+  return {
+    "toc-widget": t("articleHub.novelty.widgets.toc-widget", "Innholdsfortegnelse"),
+    "stats-widget": t("articleHub.novelty.widgets.stats-widget", "Statistikk"),
+    "accordion-widget": t("articleHub.novelty.widgets.accordion-widget", "Akkordion (FAQ)"),
+    "pros-cons-widget": t("articleHub.novelty.widgets.pros-cons-widget", "Fordeler / ulemper"),
+    "callout": t("articleHub.novelty.widgets.callout", "Callout"),
+    "checklist-widget": t("articleHub.novelty.widgets.checklist-widget", "Sjekkliste"),
+    "cta-widget": t("articleHub.novelty.widgets.cta-widget", "CTA-blokk"),
+    "related-content-widget": t("articleHub.novelty.widgets.related-content-widget", "Relatert innhold"),
+    "testimonial-widget": t("articleHub.novelty.widgets.testimonial-widget", "Anbefaling"),
+    "image-gallery-widget": t("articleHub.novelty.widgets.image-gallery-widget", "Bildegalleri"),
+    "embed-widget": t("articleHub.novelty.widgets.embed-widget", "Embed"),
+    "column-layout": t("articleHub.novelty.widgets.column-layout", "Kolonner"),
+  } as Record<string, string>;
+}
 
 interface WidgetArticleMatch {
   id: string;

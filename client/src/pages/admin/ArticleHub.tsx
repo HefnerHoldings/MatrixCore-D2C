@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useParams, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Network, Sparkles, Send } from "lucide-react";
@@ -58,16 +59,17 @@ interface Variant {
   angle: string;
 }
 
-const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  draft: { label: "Utkast", color: "bg-stone-100 text-stone-700 border-stone-200" },
-  in_review: { label: "Til review", color: "bg-amber-50 text-amber-700 border-amber-200" },
-  approved: { label: "Godkjent", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  scheduled: { label: "Planlagt", color: "bg-blue-50 text-blue-700 border-blue-200" },
-  published: { label: "Publisert", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  rejected: { label: "Avvist", color: "bg-red-50 text-red-700 border-red-200" },
+const STATUS_COLORS: Record<string, string> = {
+  draft: "bg-stone-100 text-stone-700 border-stone-200",
+  in_review: "bg-amber-50 text-amber-700 border-amber-200",
+  approved: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  scheduled: "bg-blue-50 text-blue-700 border-blue-200",
+  published: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  rejected: "bg-red-50 text-red-700 border-red-200",
 };
 
 export default function ArticleHub() {
+  const { t } = useTranslation();
   const params = useParams<{ articleId: string }>();
   const articleId = params.articleId;
   const [, setLocation] = useLocation();
@@ -139,9 +141,9 @@ export default function ArticleHub() {
       }),
     onSuccess: data => {
       setCriticResult(data);
-      toast({ title: "Kvalitetsrapport klar", description: `Score: ${data.overallScore}/100` });
+      toast({ title: t("articleHub.toasts.qualityReportReady", "Kvalitetsrapport klar"), description: t("articleHub.toasts.qualityScore", "Score: {{score}}/100", { score: data.overallScore }) });
     },
-    onError: err => toast({ title: "Kvalitets-AI feilet", description: String(err), variant: "destructive" }),
+    onError: err => toast({ title: t("articleHub.toasts.qualityFailed", "Kvalitets-AI feilet"), description: String(err), variant: "destructive" }),
   });
 
   const variantsMutation = useMutation({
@@ -153,11 +155,11 @@ export default function ArticleHub() {
     onSuccess: data => {
       if (data.success) {
         setVariants(data.variants);
-        toast({ title: "Varianter generert", description: `${data.variants.length} varianter klare` });
+        toast({ title: t("articleHub.toasts.variantsGenerated", "Varianter generert"), description: t("articleHub.toasts.variantsCount", "{{count}} varianter klare", { count: data.variants.length }) });
         setActiveTab("varianter");
       }
     },
-    onError: err => toast({ title: "Variantgenerering feilet", description: String(err), variant: "destructive" }),
+    onError: err => toast({ title: t("articleHub.toasts.variantGenFailed", "Variantgenerering feilet"), description: String(err), variant: "destructive" }),
   });
 
   const regenerateMutation = useMutation({
@@ -172,12 +174,12 @@ export default function ArticleHub() {
       });
     },
     onSuccess: () => {
-      toast({ title: "Artikkel fornyet", description: "Innhold er regenerert" });
+      toast({ title: t("articleHub.toasts.articleRefreshed", "Artikkel fornyet"), description: t("articleHub.toasts.contentRegenerated", "Innhold er regenerert") });
       queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
       // Task #661 — regenerering kan endre novelty/widget-tall i dashbordet.
       queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
     },
-    onError: err => toast({ title: "Forny feilet", description: String(err), variant: "destructive" }),
+    onError: err => toast({ title: t("articleHub.toasts.refreshFailed", "Forny feilet"), description: String(err), variant: "destructive" }),
   });
 
   const applyVariantMutation = useApplyVariant(articleId, () => {
@@ -194,11 +196,11 @@ export default function ArticleHub() {
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
-      toast({ title: "Cluster oppdatert" });
+      toast({ title: t("articleHub.toasts.clusterUpdated", "Cluster oppdatert") });
       queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/topic-clusters"] });
     },
-    onError: (e: Error) => toast({ title: "Kunne ikke oppdatere cluster", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: t("articleHub.toasts.clusterUpdateFailed", "Kunne ikke oppdatere cluster"), description: e.message, variant: "destructive" }),
   });
 
   const handleApplyVariant = (variant: Variant) => {
@@ -211,7 +213,7 @@ export default function ArticleHub() {
       <div className="min-h-screen flex items-center justify-center bg-stone-50">
         <div className="flex items-center gap-2 text-stone-500">
           <Loader2 size={16} className="animate-spin" />
-          <span className="text-sm">Laster artikkel-hub...</span>
+          <span className="text-sm">{t("articleHub.loading", "Laster artikkel-hub...")}</span>
         </div>
       </div>
     );
@@ -221,12 +223,12 @@ export default function ArticleHub() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-stone-50">
         <div className="text-center" data-testid="hub-error">
-          <p className="text-sm text-stone-700">Kunne ikke laste artikkel</p>
+          <p className="text-sm text-stone-700">{t("articleHub.errorLoad", "Kunne ikke laste artikkel")}</p>
           <button
             onClick={() => setLocation("/admin/innhold/studio")}
             className="mt-3 text-xs px-3 py-1.5 border border-stone-300 hover:border-stone-500"
           >
-            Tilbake
+            {t("articleHub.back", "Tilbake")}
           </button>
         </div>
       </div>
@@ -234,7 +236,8 @@ export default function ArticleHub() {
   }
 
   const article = hub.article;
-  const status = STATUS_LABELS[article.status] || { label: article.status, color: "bg-stone-100 text-stone-700 border-stone-200" };
+  const statusColor = STATUS_COLORS[article.status] || "bg-stone-100 text-stone-700 border-stone-200";
+  const statusLabel = t(`articleHub.status.${article.status}`, article.status);
 
   return (
     <div className="min-h-screen bg-stone-50" data-testid="article-hub">
@@ -245,7 +248,7 @@ export default function ArticleHub() {
               onClick={() => setLocation("/admin/innhold/studio")}
               className="text-stone-500 hover:text-stone-900 transition-colors"
               data-testid="button-hub-back"
-              title="Tilbake til innhold"
+              title={t("articleHub.backToContent", "Tilbake til innhold")}
             >
               <ArrowLeft size={18} />
             </button>
@@ -253,22 +256,22 @@ export default function ArticleHub() {
               <h1 className="text-base font-serif text-stone-900 truncate" data-testid="text-hub-title">{article.title}</h1>
               <div className="flex items-center gap-3 text-[10px] text-stone-400 mt-0.5">
                 <span className="uppercase tracking-wider">/{article.slug}</span>
-                {hub.planItem && <span className="uppercase tracking-wider">Fra plan</span>}
+                {hub.planItem && <span className="uppercase tracking-wider">{t("articleHub.fromPlan", "Fra plan")}</span>}
                 {blueprint && (
                   <button
                     onClick={() => setLocation(`/admin/blueprint/${blueprint.contentPlanItemId}`)}
                     className="inline-flex items-center gap-1 uppercase tracking-wider text-[10px] text-amber-700 hover:text-amber-900"
                     data-testid="link-used-blueprint"
-                    title="Åpne blueprintet som ble brukt"
+                    title={t("articleHub.openBlueprint", "Åpne blueprintet som ble brukt")}
                   >
                     <Sparkles size={10} />
-                    Brukt blueprint
+                    {t("articleHub.usedBlueprint", "Brukt blueprint")}
                     {blueprint.variantLabel && <span className="text-stone-400">· {blueprint.variantLabel}</span>}
                   </button>
                 )}
                 {blueprintSiblings.length > 0 && (
                   <span className="uppercase tracking-wider text-stone-500" data-testid="text-blueprint-siblings-count">
-                    {blueprintSiblings.length} søsken-variant{blueprintSiblings.length === 1 ? "" : "er"}
+                    {t("articleHub.siblingVariant", { count: blueprintSiblings.length, defaultValue: `${blueprintSiblings.length} søsken-variant${blueprintSiblings.length === 1 ? "" : "er"}` })}
                   </span>
                 )}
               </div>
@@ -279,9 +282,9 @@ export default function ArticleHub() {
               onClick={() => setCrossFrontDialogOpen(true)}
               className="shrink-0 inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 border border-stone-300 hover:border-stone-500 text-stone-800"
               data-testid="button-open-cross-front-publish"
-              title="Publiser denne artikkelen til andre fronter samtidig"
+              title={t("articleHub.publishToFrontsTitle", "Publiser denne artikkelen til andre fronter samtidig")}
             >
-              <Send size={11} /> Publiser til flere fronter
+              <Send size={11} /> {t("articleHub.publishToFronts", "Publiser til flere fronter")}
             </button>
             <div className="flex items-center gap-1 text-[10px] text-stone-600 px-2 py-1 border border-stone-200 bg-stone-50" data-testid="hub-cluster-controls">
               <Network size={11} className="text-stone-400" />
@@ -298,9 +301,9 @@ export default function ArticleHub() {
                 className="bg-transparent text-[10px] uppercase tracking-wider border-none focus:outline-none cursor-pointer"
                 data-testid="select-cluster-role"
               >
-                <option value="standalone">Standalone</option>
-                <option value="pillar">Pillar</option>
-                <option value="spoke">Spoke</option>
+                <option value="standalone">{t("articleHub.cluster.standalone", "Standalone")}</option>
+                <option value="pillar">{t("articleHub.cluster.pillar", "Pillar")}</option>
+                <option value="spoke">{t("articleHub.cluster.spoke", "Spoke")}</option>
               </select>
               {article.clusterRole === "spoke" && (
                 <select
@@ -309,7 +312,7 @@ export default function ArticleHub() {
                   className="bg-transparent text-[10px] border-l border-stone-200 pl-2 ml-1 max-w-[180px] truncate focus:outline-none cursor-pointer"
                   data-testid="select-cluster-pillar"
                 >
-                  <option value="">Velg pillar…</option>
+                  <option value="">{t("articleHub.cluster.selectPillar", "Velg pillar…")}</option>
                   {hub.availableClusters.filter(c => c.pillarArticleId).map(c => (
                     <option key={c.id} value={c.pillarArticleId!}>{c.name}</option>
                   ))}
@@ -320,10 +323,10 @@ export default function ArticleHub() {
               )}
             </div>
             <span
-              className={`shrink-0 text-[10px] uppercase tracking-wider px-2 py-1 border ${status.color}`}
+              className={`shrink-0 text-[10px] uppercase tracking-wider px-2 py-1 border ${statusColor}`}
               data-testid="text-hub-status"
             >
-              {status.label}
+              {statusLabel}
             </span>
           </div>
         </div>

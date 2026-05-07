@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -742,7 +743,22 @@ function renderSection(key: string, data: any) {
 }
 
 export default function BrandbookPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const SECTION_LABELS: Record<string, { label: string; desc: string }> = {
+    identity: { label: t("content.brandbook.sections.identity.label", "Merkevare-DNA"), desc: t("content.brandbook.sections.identity.desc", "Misjon, verdier, posisjonering, arketyp") },
+    distinctive_assets: { label: t("content.brandbook.sections.distinctive_assets.label", "Distinctive Brand Assets"), desc: t("content.brandbook.sections.distinctive_assets.desc", "Logo, farger, lyder, mønstre — med Fame/Uniqueness-grid") },
+    color_system: { label: t("content.brandbook.sections.color_system.label", "Fargesystem"), desc: t("content.brandbook.sections.color_system.desc", "Merkevarefarger + konverteringsfarger med WCAG") },
+    typography: { label: t("content.brandbook.sections.typography.label", "Typografi"), desc: t("content.brandbook.sections.typography.desc", "Overskrift, brødtekst, CTA med hierarki") },
+    visual_style: { label: t("content.brandbook.sections.visual_style.label", "Visuell stil"), desc: t("content.brandbook.sections.visual_style.desc", "Foto, illustrasjon, ikon-retningslinjer") },
+    brand_voice: { label: t("content.brandbook.sections.brand_voice.label", "Merkevare-stemme"), desc: t("content.brandbook.sections.brand_voice.desc", "Tonekort per kanal, ordbruk, grammatikk") },
+    content_framework: { label: t("content.brandbook.sections.content_framework.label", "Innholdsrammeverk"), desc: t("content.brandbook.sections.content_framework.desc", "Verdiforslag, nøkkelbudskap, slagord") },
+    creative_matrix: { label: t("content.brandbook.sections.creative_matrix.label", "Kreativ-matrise"), desc: t("content.brandbook.sections.creative_matrix.desc", "Hook × Vinkel × Format × Persona") },
+    fatigue_prevention: { label: t("content.brandbook.sections.fatigue_prevention.label", "Fatigue-forebygging"), desc: t("content.brandbook.sections.fatigue_prevention.desc", "Refresh-kadence, frekvensgrenser") },
+    platform_guidelines: { label: t("content.brandbook.sections.platform_guidelines.label", "Plattformretningslinjer"), desc: t("content.brandbook.sections.platform_guidelines.desc", "Per kanal med safe zones og format") },
+    audience_definitions: { label: t("content.brandbook.sections.audience_definitions.label", "Målgrupper (ICP)"), desc: t("content.brandbook.sections.audience_definitions.desc", "Demografi, psykografi, kjøpstriggere") },
+  };
+  const localizedSections = SECTION_CONFIG.map(s => ({ ...s, label: SECTION_LABELS[s.key]?.label ?? s.label, desc: SECTION_LABELS[s.key]?.desc ?? s.desc }));
   const [activeSection, setActiveSection] = useState("identity");
   const [scrapeResult, setScrapeResult] = useState<ScrapedResult | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -765,9 +781,12 @@ export default function BrandbookPage() {
     try {
       const result = await apiRequest("/api/brandbook/scrape", { method: "POST" });
       setScrapeResult(result);
-      toast({ title: "Scraping fullført", description: `${result.pagesScraped} sider analysert. ${result.extractedData.colors.length} farger, ${result.extractedData.fonts.length} fonter funnet.` });
+      toast({
+        title: t("content.brandbook.toasts.scrapeDoneTitle", "Scraping fullført"),
+        description: t("content.brandbook.toasts.scrapeDoneDesc", "{{pages}} sider analysert. {{colors}} farger, {{fonts}} fonter funnet.", { pages: result.pagesScraped, colors: result.extractedData.colors.length, fonts: result.extractedData.fonts.length }),
+      });
     } catch (err) {
-      toast({ title: "Scraping feilet", description: String(err), variant: "destructive" });
+      toast({ title: t("content.brandbook.toasts.scrapeFailed", "Scraping feilet"), description: String(err), variant: "destructive" });
     } finally {
       setScraping(false);
     }
@@ -775,7 +794,11 @@ export default function BrandbookPage() {
 
   const handleGenerate = async () => {
     if (!selectedBrandbook || !scrapeResult) {
-      toast({ title: "Scrape først", description: "Du må scrape nettsiden først.", variant: "destructive" });
+      toast({
+        title: t("content.brandbook.toasts.scrapeFirstTitle", "Scrape først"),
+        description: t("content.brandbook.toasts.scrapeFirstDesc", "Du må scrape nettsiden først."),
+        variant: "destructive",
+      });
       return;
     }
     setGenerating(true);
@@ -787,10 +810,13 @@ export default function BrandbookPage() {
           scrapedData: scrapeResult.extractedData,
         }),
       });
-      toast({ title: "Brandbook generert!", description: `${result.rulesCreated} seksjoner opprettet via ${result.provider}.` });
+      toast({
+        title: t("content.brandbook.toasts.generatedTitle", "Brandbook generert!"),
+        description: t("content.brandbook.toasts.generatedDesc", "{{count}} seksjoner opprettet via {{provider}}.", { count: result.rulesCreated, provider: result.provider }),
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/brandbook/full"] });
     } catch (err) {
-      toast({ title: "Generering feilet", description: String(err), variant: "destructive" });
+      toast({ title: t("content.brandbook.toasts.generateFailed", "Generering feilet"), description: String(err), variant: "destructive" });
     } finally {
       setGenerating(false);
     }
@@ -804,7 +830,11 @@ export default function BrandbookPage() {
       setScraping(false);
 
       if (!selectedBrandbook) {
-        toast({ title: "Ingen brandbook", description: "Opprett en brandbook først under Kreativ Intelligens > Produktprofiler.", variant: "destructive" });
+        toast({
+          title: t("content.brandbook.toasts.noBrandbookTitle", "Ingen brandbook"),
+          description: t("content.brandbook.toasts.noBrandbookDesc", "Opprett en brandbook først under Kreativ Intelligens > Produktprofiler."),
+          variant: "destructive",
+        });
         return;
       }
 
@@ -816,27 +846,30 @@ export default function BrandbookPage() {
           scrapedData: result.extractedData,
         }),
       });
-      toast({ title: "Brandbook generert!", description: `${result.pagesScraped} sider scraped → ${genResult.rulesCreated} seksjoner generert.` });
+      toast({
+        title: t("content.brandbook.toasts.generatedTitle", "Brandbook generert!"),
+        description: t("content.brandbook.toasts.scrapeAndGenDesc", "{{pages}} sider scraped → {{count}} seksjoner generert.", { pages: result.pagesScraped, count: genResult.rulesCreated }),
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/brandbook/full"] });
     } catch (err) {
-      toast({ title: "Feil", description: String(err), variant: "destructive" });
+      toast({ title: t("content.brandbook.toasts.errorTitle", "Feil"), description: String(err), variant: "destructive" });
     } finally {
       setScraping(false);
       setGenerating(false);
     }
   };
 
-  const activeSectionConfig = SECTION_CONFIG.find(s => s.key === activeSection);
+  const activeSectionConfig = localizedSections.find(s => s.key === activeSection);
   const hasData = fullData && Object.keys(fullData.sections).length > 0;
 
   return (
     <div data-testid="brandbook-page">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="text-sm font-semibold text-stone-700 uppercase tracking-wide">Brandbook</h2>
+          <h2 className="text-sm font-semibold text-stone-700 uppercase tracking-wide">{t("content.brandbook.title", "Brandbook")}</h2>
           <p className="text-[10px] text-stone-400 mt-0.5">
-            {selectedBrandbook ? `${selectedBrandbook.name} v${selectedBrandbook.version}` : "Ingen brandbook funnet"}
-            {fullData ? ` · ${fullData.totalRules} seksjoner` : ""}
+            {selectedBrandbook ? `${selectedBrandbook.name} v${selectedBrandbook.version}` : t("content.brandbook.noneFound", "Ingen brandbook funnet")}
+            {fullData ? ` · ${t("content.brandbook.sectionsCount", "{{count}} seksjoner", { count: fullData.totalRules })}` : ""}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -847,7 +880,7 @@ export default function BrandbookPage() {
             data-testid="button-scrape"
           >
             {scraping ? <Loader2 size={12} className="animate-spin" /> : <Globe size={12} />}
-            Scrape nettside
+            {t("content.brandbook.actions.scrape", "Scrape nettside")}
           </button>
           <button
             onClick={handleScrapeAndGenerate}
@@ -856,7 +889,7 @@ export default function BrandbookPage() {
             data-testid="button-generate"
           >
             {(scraping || generating) ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-            {scraping ? "Scraper..." : generating ? "Genererer..." : "Auto-generer brandbook"}
+            {scraping ? t("content.brandbook.actions.scraping", "Scraper...") : generating ? t("content.brandbook.actions.generating", "Genererer...") : t("content.brandbook.actions.autoGenerate", "Auto-generer brandbook")}
           </button>
         </div>
       </div>
@@ -865,11 +898,11 @@ export default function BrandbookPage() {
         <div className="mb-4 bg-white border border-[#D4AF37]/30 p-3">
           <div className="flex items-center gap-2 mb-2">
             <Check size={14} className="text-[#D4AF37]" />
-            <span className="text-xs font-medium text-stone-700">Scraping fullført — {scrapeResult.pagesScraped} sider</span>
+            <span className="text-xs font-medium text-stone-700">{t("content.brandbook.scrapeBanner", "Scraping fullført — {{count}} sider", { count: scrapeResult.pagesScraped })}</span>
           </div>
           <div className="grid grid-cols-4 gap-3 text-[10px]">
             <div>
-              <span className="text-stone-400">Farger funnet:</span>
+              <span className="text-stone-400">{t("content.brandbook.scrape.colorsFound", "Farger funnet:")}</span>
               <div className="flex flex-wrap gap-1 mt-1">
                 {scrapeResult.extractedData.colors.slice(0, 8).map((c, i) => (
                   <div key={i} className="flex items-center gap-1">
@@ -880,7 +913,7 @@ export default function BrandbookPage() {
               </div>
             </div>
             <div>
-              <span className="text-stone-400">Fonter:</span>
+              <span className="text-stone-400">{t("content.brandbook.scrape.fonts", "Fonter:")}</span>
               <div className="mt-1 space-y-0.5">
                 {scrapeResult.extractedData.fonts.slice(0, 4).map((f, i) => (
                   <div key={i} className="text-stone-600">{f}</div>
@@ -910,8 +943,8 @@ export default function BrandbookPage() {
       {!selectedBrandbook ? (
         <div className="bg-white border border-stone-200 p-8 text-center">
           <BookOpen size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500">Ingen brandbook opprettet ennå.</p>
-          <p className="text-xs text-stone-400 mt-1">Gå til Kreativ Intelligens → Produktprofiler og kjør «Seed Royal Tan» for å opprette en.</p>
+          <p className="text-sm text-stone-500">{t("content.brandbook.empty.title", "Ingen brandbook opprettet ennå.")}</p>
+          <p className="text-xs text-stone-400 mt-1">{t("content.brandbook.empty.hint", "Gå til Kreativ Intelligens → Produktprofiler og kjør «Seed Royal Tan» for å opprette en.")}</p>
         </div>
       ) : isLoading ? (
         <div className="flex items-center justify-center py-12"><Loader2 size={20} className="animate-spin text-stone-400" /></div>

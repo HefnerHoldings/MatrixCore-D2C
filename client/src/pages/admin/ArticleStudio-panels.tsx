@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   Check, X, AlertCircle, ExternalLink, Settings,
   Tag, Link2, Sparkles, Search, BarChart3,
@@ -132,6 +133,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
     handleAiAssist, handleSuggestLinks, handleEnhanceLinks,
     handleInsertLink, handleGenerateImage, handleRestoreVersion,
   } = props;
+  const { t } = useTranslation();
 
   const SH = (shProps: Omit<SectionHeaderProps, 'collapsedSections' | 'toggleSection'>) => (
     <PanelSectionHeader {...shProps} collapsedSections={collapsedSections} toggleSection={toggleSection} />
@@ -141,11 +143,11 @@ export function RightPanelContent(props: RightPanelContentProps) {
     return (
       <div>
         <div>
-          <SH id="seo-score" label="SEO Score" icon={BarChart3} />
+          <SH id="seo-score" label={t("articleStudio.panels.sections.seoScore", "SEO Score")} icon={BarChart3} />
           {!(collapsedSections["seo-score"]) && (
             <div className="pb-3">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-stone-600">SEO Score</span>
+                <span className="text-xs font-medium text-stone-600">{t("articleStudio.panels.sections.seoScore", "SEO Score")}</span>
                 <span className={`text-lg font-bold ${seoScore >= 70 ? "text-[#D4AF37]" : seoScore >= 40 ? "text-stone-500" : "text-stone-500"}`}>
                   {seoScore}
                 </span>
@@ -175,7 +177,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
         </div>
 
         <div className="border-t border-stone-100">
-          <SH id="seo-keywords" label="Nøkkelord" icon={Tag} />
+          <SH id="seo-keywords" label={t("articleStudio.panels.sections.keywords", "Nøkkelord")} icon={Tag} />
           {!(collapsedSections["seo-keywords"]) && (
             <div className="pb-3">
               {keywordList.length > 0 ? (
@@ -196,22 +198,22 @@ export function RightPanelContent(props: RightPanelContentProps) {
                   );
                 })
               ) : (
-                <p className="text-xs text-stone-500">Legg til nøkkelord i Meta-fanen</p>
+                <p className="text-xs text-stone-500">{t("articleStudio.panels.keywordsEmpty", "Legg til nøkkelord i Meta-fanen")}</p>
               )}
             </div>
           )}
         </div>
 
         <div className="border-t border-stone-100">
-          <SH id="seo-links" label="Lenker" icon={Link2} />
+          <SH id="seo-links" label={t("articleStudio.panels.sections.links", "Lenker")} icon={Link2} />
           {!(collapsedSections["seo-links"]) && (
             <div className="pb-3">
               <div className="flex items-center justify-between text-xs mb-1">
-                <span className="text-stone-500">Interne</span>
+                <span className="text-stone-500">{t("articleStudio.panels.linkInternal", "Interne")}</span>
                 <span className="text-stone-700">{(content.match(/href=["']\/[^"']+["']/g) || []).length}</span>
               </div>
               <div className="flex items-center justify-between text-xs mb-2">
-                <span className="text-stone-500">Eksterne</span>
+                <span className="text-stone-500">{t("articleStudio.panels.linkExternal", "Eksterne")}</span>
                 <span className="text-stone-700">{(content.match(/href=["']https?:\/\/[^"']+["']/g) || []).length}</span>
               </div>
               <div className="grid grid-cols-2 gap-1">
@@ -224,7 +226,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                   data-testid="button-suggest-links"
                 >
                   {isLoadingLinks ? <RefreshCw size={10} className="mr-1 animate-spin" /> : <Search size={10} className="mr-1" />}
-                  Foreslå
+                  {t("articleStudio.panels.suggest", "Foreslå")}
                 </Button>
                 <Button 
                   variant="outline" 
@@ -235,12 +237,12 @@ export function RightPanelContent(props: RightPanelContentProps) {
                   data-testid="button-enhance-links"
                 >
                   {isEnhancingLinks ? <RefreshCw size={10} className="mr-1 animate-spin" /> : <Wand2 size={10} className="mr-1" />}
-                  Auto-link
+                  {t("articleStudio.panels.autoLink", "Auto-link")}
                 </Button>
               </div>
               {linkSuggestions.length > 0 && (
                 <div className="space-y-1 mt-2">
-                  <p className="text-[10px] text-stone-400 mb-1">Klikk + for å sette inn i editoren</p>
+                  <p className="text-[10px] text-stone-400 mb-1">{t("articleStudio.panels.linkInsertHint", "Klikk + for å sette inn i editoren")}</p>
                   {linkSuggestions.map((link, i) => (
                     <div key={i} className="text-xs p-1.5 bg-stone-50 rounded">
                       <div className="flex items-center justify-between">
@@ -249,7 +251,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                           <button 
                             onClick={() => handleInsertLink(link.url, link.anchor || link.title)} 
                             className="text-[#D4AF37] hover:text-[#b8962e]"
-                            title="Sett inn lenke"
+                            title={t("articleStudio.panels.insertLink", "Sett inn lenke")}
                             data-testid={`button-insert-link-${i}`}
                           >
                             <Plus size={12} />
@@ -257,7 +259,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                           <button 
                             onClick={() => window.open(link.url, "_blank")} 
                             className="text-stone-400 hover:text-stone-600"
-                            title="Åpne artikkel"
+                            title={t("articleStudio.panels.openArticle", "Åpne artikkel")}
                           >
                             <ExternalLink size={10} />
                           </button>
@@ -275,13 +277,13 @@ export function RightPanelContent(props: RightPanelContentProps) {
         </div>
 
         <div className="border-t border-stone-100">
-          <SH id="seo-ai" label="AI Assistent" icon={Sparkles} />
+          <SH id="seo-ai" label={t("articleStudio.panels.sections.aiAssistant", "AI Assistent")} icon={Sparkles} />
           {!(collapsedSections["seo-ai"]) && (
             <div className="pb-3">
               <Input
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Hva vil du skrive om?"
+                placeholder={t("articleStudio.panels.aiPromptPlaceholder", "Hva vil du skrive om?")}
                 className="text-xs h-8 mb-2"
                 data-testid="input-ai-prompt"
               />

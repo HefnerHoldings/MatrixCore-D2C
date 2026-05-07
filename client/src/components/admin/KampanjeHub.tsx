@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
@@ -54,6 +55,7 @@ const fmtNum = (n: number) => (n || 0).toLocaleString("nb-NO");
 const fmtPct = (n: number) => `${(n || 0).toFixed(2)}%`;
 
 export function KampanjeHub({ campaignId }: KampanjeHubProps) {
+  const { t: tr } = useTranslation();
   const [, navigate] = useLocation();
   const [activeTab, setActiveTab] = useState<TabId>("annonser");
   const [days, setDays] = useState(30);
@@ -77,9 +79,9 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/marketing-center/campaigns", campaignId, "hub"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
-      toast({ title: "Status oppdatert" });
+      toast({ title: tr("kampanjeHub.header.statusUpdated", "Status oppdatert") });
     },
-    onError: () => toast({ title: "Kunne ikke oppdatere status", variant: "destructive" }),
+    onError: () => toast({ title: tr("kampanjeHub.header.statusUpdateFailed", "Kunne ikke oppdatere status"), variant: "destructive" }),
   });
 
   // Task #726 — Front-velger i Kampanje-Hub. Viser default-fronten + aktive
@@ -98,11 +100,11 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/marketing-center/campaigns", campaignId, "hub"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
-      toast({ title: "Front oppdatert" });
+      toast({ title: tr("kampanjeHub.header.frontUpdated", "Front oppdatert") });
     },
     onError: (err: unknown) =>
       toast({
-        title: "Kunne ikke oppdatere front",
+        title: tr("kampanjeHub.header.frontUpdateFailed", "Kunne ikke oppdatere front"),
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       }),
@@ -111,17 +113,17 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
   const duplicateMutation = useMutation({
     mutationFn: () => apiRequest(`/api/admin/ads/campaigns/${campaignId}/duplicate`, { method: "POST" }),
     onSuccess: (res: any) => {
-      toast({ title: "Kampanje duplisert" });
+      toast({ title: tr("kampanjeHub.header.campaignDuplicated", "Kampanje duplisert") });
       qc.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
       if (res?.id) navigate(`/admin/markedsforing/kampanjer/${res.id}`);
     },
-    onError: () => toast({ title: "Duplisering støttes ikke ennå", variant: "destructive" }),
+    onError: () => toast({ title: tr("kampanjeHub.header.duplicateNotSupported", "Duplisering støttes ikke ennå"), variant: "destructive" }),
   });
 
   if (isLoading) {
     return (
       <div className="p-8 text-stone-500 text-sm" data-testid="text-hub-loading">
-        Laster kampanje…
+        {tr("kampanjeHub.page.loading", "Laster kampanje…")}
       </div>
     );
   }
@@ -134,9 +136,9 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
           className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800 mb-4"
           data-testid="button-back-marketing"
         >
-          <ArrowLeft size={14} /> Tilbake til markedsføring
+          <ArrowLeft size={14} /> {tr("kampanjeHub.page.backToMarketing", "Tilbake til markedsføring")}
         </button>
-        <p className="text-sm text-red-600">Kunne ikke hente kampanjen.</p>
+        <p className="text-sm text-red-600">{tr("kampanjeHub.page.loadError", "Kunne ikke hente kampanjen.")}</p>
       </div>
     );
   }
@@ -152,7 +154,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
         className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800"
         data-testid="button-back-campaigns"
       >
-        <ArrowLeft size={14} /> Tilbake til kampanjer
+        <ArrowLeft size={14} /> {tr("kampanjeHub.page.backToCampaigns", "Tilbake til kampanjer")}
       </button>
 
       {/* Header card */}
@@ -161,7 +163,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
           <div className="min-w-0">
             <div className="flex items-center gap-2 mb-1">
               <span className={`text-[10px] font-medium px-1.5 py-0.5 ${STATUS_COLORS[c.status] || "bg-stone-100 text-stone-600"}`} data-testid={`badge-status-${c.status}`}>
-                {STATUS_LABELS[c.status] || c.status}
+                {tr(`kampanjeHub.status.${c.status}`, STATUS_LABELS[c.status] || c.status)}
               </span>
               <span className="text-[10px] text-stone-400 uppercase tracking-wide">
                 {c.platform || "custom"} · {c.objective || "conversions"}
@@ -170,9 +172,9 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
             <h1 className="text-xl font-serif text-stone-900" data-testid="text-campaign-name">{c.name}</h1>
             {c.notes && <p className="mt-1 text-xs text-stone-500 max-w-2xl">{c.notes}</p>}
             <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-stone-500">
-              {c.budget && <span data-testid="text-budget">Budsjett: <strong className="text-stone-700">{fmtKr(c.budget)}</strong>{c.budgetType ? ` / ${c.budgetType === "daily" ? "dag" : c.budgetType}` : ""}</span>}
-              {c.startDate && <span>Start: {new Date(c.startDate).toLocaleDateString("nb-NO")}</span>}
-              {c.endDate && <span>Slutt: {new Date(c.endDate).toLocaleDateString("nb-NO")}</span>}
+              {c.budget && <span data-testid="text-budget">{tr("kampanjeHub.header.budget", "Budsjett")}: <strong className="text-stone-700">{fmtKr(c.budget)}</strong>{c.budgetType ? ` / ${c.budgetType === "daily" ? tr("kampanjeHub.header.perDay", "dag") : c.budgetType}` : ""}</span>}
+              {c.startDate && <span>{tr("kampanjeHub.header.start", "Start")}: {new Date(c.startDate).toLocaleDateString("nb-NO")}</span>}
+              {c.endDate && <span>{tr("kampanjeHub.header.end", "Slutt")}: {new Date(c.endDate).toLocaleDateString("nb-NO")}</span>}
               {c.shareToken && <span>UTM: <code className="text-[10px] bg-stone-100 px-1">{c.shareToken}</code></span>}
             </div>
           </div>
@@ -190,9 +192,9 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
               disabled={frontMutation.isPending}
               className="border border-stone-200 px-2 py-1 text-xs"
               data-testid="select-front"
-              title="Hvilken front kampanjen attribueres til i rapporter"
+              title={tr("kampanjeHub.header.selectFront", "Hvilken front kampanjen attribueres til i rapporter")}
             >
-              <option value="">Ingen / arve default</option>
+              <option value="">{tr("kampanjeHub.header.noneInherit", "Ingen / arve default")}</option>
               {(frontsList ?? [])
                 .filter((f) => f.isDefault || f.isActive || f.id === c.frontId)
                 .map((f) => (
@@ -207,9 +209,9 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
               className="border border-stone-200 px-2 py-1 text-xs"
               data-testid="select-period"
             >
-              <option value={7}>7 dager</option>
-              <option value={30}>30 dager</option>
-              <option value={90}>90 dager</option>
+              <option value={7}>{tr("kampanjeHub.header.period7", "7 dager")}</option>
+              <option value={30}>{tr("kampanjeHub.header.period30", "30 dager")}</option>
+              <option value={90}>{tr("kampanjeHub.header.period90", "90 dager")}</option>
             </select>
             {(c.status === "active" || c.status === "running") ? (
               <button
@@ -218,7 +220,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
                 data-testid="button-pause"
                 disabled={statusMutation.isPending}
               >
-                <Pause size={12} /> Pause
+                <Pause size={12} /> {tr("kampanjeHub.header.pause", "Pause")}
               </button>
             ) : c.status === "paused" || c.status === "draft" ? (
               <button
@@ -227,7 +229,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
                 data-testid="button-activate"
                 disabled={statusMutation.isPending}
               >
-                <Play size={12} /> Aktiver
+                <Play size={12} /> {tr("kampanjeHub.header.activate", "Aktiver")}
               </button>
             ) : null}
             <button
@@ -236,35 +238,35 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
               data-testid="button-duplicate"
               disabled={duplicateMutation.isPending}
             >
-              <Copy size={12} /> Dupliser
+              <Copy size={12} /> {tr("kampanjeHub.header.duplicate", "Dupliser")}
             </button>
             {/* Task #740 — Publiser samme kampanje til flere fronter samtidig. */}
             <button
               onClick={() => setCrossFrontDialogOpen(true)}
               className="flex items-center gap-1.5 border border-stone-300 hover:border-stone-500 px-3 py-1.5 text-xs"
               data-testid="button-open-cross-front-publish"
-              title="Publiser denne kampanjen til andre fronter samtidig"
+              title={tr("kampanjeHub.header.publishToFrontsTitle", "Publiser denne kampanjen til andre fronter samtidig")}
             >
-              <Send size={12} /> Publiser til flere fronter
+              <Send size={12} /> {tr("kampanjeHub.header.publishToFronts", "Publiser til flere fronter")}
             </button>
             <button
               onClick={() => window.open(`/api/admin/export/report-pdf?type=campaigns&campaignId=${c.id}&period=${days}`, "_blank")}
               className="flex items-center gap-1.5 border border-stone-200 hover:border-stone-400 px-3 py-1.5 text-xs"
               data-testid="button-export"
             >
-              <Download size={12} /> Eksporter
+              <Download size={12} /> {tr("kampanjeHub.header.export", "Eksporter")}
             </button>
           </div>
         </div>
 
         {/* KPI Strip */}
         <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-stone-200 border border-stone-200">
-          <Kpi icon={<Eye size={12} />} label="Visninger" value={fmtNum(kpis.impressions)} testId="kpi-impressions" />
-          <Kpi icon={<MousePointerClick size={12} />} label="Klikk" value={fmtNum(kpis.clicks)} sub={`CTR ${fmtPct(kpis.ctr)}`} testId="kpi-clicks" />
-          <Kpi icon={<DollarSign size={12} />} label="Brukt" value={fmtKr(kpis.spend)} sub={kpis.budgetUsedPct !== null ? `${kpis.budgetUsedPct}% av budsjett` : undefined} testId="kpi-spend" />
-          <Kpi icon={<Target size={12} />} label="Konverteringer" value={fmtNum(kpis.conversions || kpis.websiteConversions)} sub={kpis.cpa > 0 ? `CPA ${fmtKr(kpis.cpa)}` : undefined} testId="kpi-conversions" />
-          <Kpi icon={<TrendingUp size={12} />} label="Inntekter" value={fmtKr(kpis.revenue || kpis.websiteRevenue)} sub={kpis.roas > 0 ? `${kpis.roas}x ROAS` : undefined} testId="kpi-revenue" />
-          <Kpi icon={<ShoppingCart size={12} />} label="Ordre" value={fmtNum(kpis.websiteOrders)} testId="kpi-orders" />
+          <Kpi icon={<Eye size={12} />} label={tr("kampanjeHub.kpis.impressions", "Visninger")} value={fmtNum(kpis.impressions)} testId="kpi-impressions" />
+          <Kpi icon={<MousePointerClick size={12} />} label={tr("kampanjeHub.kpis.clicks", "Klikk")} value={fmtNum(kpis.clicks)} sub={`${tr("kampanjeHub.kpis.ctr", "CTR")} ${fmtPct(kpis.ctr)}`} testId="kpi-clicks" />
+          <Kpi icon={<DollarSign size={12} />} label={tr("kampanjeHub.kpis.spend", "Brukt")} value={fmtKr(kpis.spend)} sub={kpis.budgetUsedPct !== null ? tr("kampanjeHub.kpis.budgetUsed", "{{pct}}% av budsjett", { pct: kpis.budgetUsedPct }) : undefined} testId="kpi-spend" />
+          <Kpi icon={<Target size={12} />} label={tr("kampanjeHub.kpis.conversions", "Konverteringer")} value={fmtNum(kpis.conversions || kpis.websiteConversions)} sub={kpis.cpa > 0 ? `${tr("kampanjeHub.kpis.cpa", "CPA")} ${fmtKr(kpis.cpa)}` : undefined} testId="kpi-conversions" />
+          <Kpi icon={<TrendingUp size={12} />} label={tr("kampanjeHub.kpis.revenue", "Inntekter")} value={fmtKr(kpis.revenue || kpis.websiteRevenue)} sub={kpis.roas > 0 ? `${kpis.roas}x ${tr("kampanjeHub.kpis.roas", "ROAS")}` : undefined} testId="kpi-revenue" />
+          <Kpi icon={<ShoppingCart size={12} />} label={tr("kampanjeHub.kpis.orders", "Ordre")} value={fmtNum(kpis.websiteOrders)} testId="kpi-orders" />
         </div>
       </div>
 
@@ -273,21 +275,29 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
         <div className="bg-white border border-stone-200">
           {/* Tab nav */}
           <div className="border-b border-stone-200 flex flex-wrap" data-testid="nav-hub-tabs">
-            {TABS.map((t) => {
-              const isActive = activeTab === t.id;
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const tabLabelKey: Record<string, string> = {
+                annonser: "kampanjeHub.tabs.ads",
+                landingssider: "kampanjeHub.tabs.landingPages",
+                artikler: "kampanjeHub.tabs.articles",
+                "ab-tester": "kampanjeHub.tabs.abTests",
+                malgrupper: "kampanjeHub.tabs.audiences",
+                ytelse: "kampanjeHub.tabs.performance",
+              };
               return (
                 <button
-                  key={t.id}
-                  onClick={() => setActiveTab(t.id)}
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
                   className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
                     isActive
                       ? "border-[#D4AF37] text-stone-900 bg-stone-50"
                       : "border-transparent text-stone-500 hover:text-stone-800 hover:bg-stone-50"
                   }`}
-                  data-testid={`tab-${t.id}`}
+                  data-testid={`tab-${tab.id}`}
                 >
-                  <t.icon size={13} />
-                  {t.label}
+                  <tab.icon size={13} />
+                  {tr(tabLabelKey[tab.id] || "", tab.label)}
                 </button>
               );
             })}
@@ -322,14 +332,14 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
           />
 
           <div className="bg-white border border-stone-200 p-4">
-            <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3">Verktøy</h3>
+            <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3">{tr("kampanjeHub.tools.title", "Verktøy")}</h3>
             <div className="space-y-1.5">
-              <ToolButton icon={<Plus size={12} />} label="Ny annonsevariant" onClick={() => navigate(`/admin/markedsforing?section=kreativt-verksted&campaignId=${campaignId}`)} testId="tool-new-variant" />
-              <ToolButton icon={<FileText size={12} />} label="Ny landingsside" onClick={() => navigate(`/admin/markedsforing?section=kampanjesider&campaignId=${campaignId}`)} testId="tool-new-lp" />
-              <ToolButton icon={<LinkIcon size={12} />} label="Lenke artikkel" onClick={() => { setActiveTab("artikler"); setShowLinkPanel(true); }} testId="tool-link-article" />
-              <ToolButton icon={<FlaskConical size={12} />} label="Start A/B-test" onClick={() => navigate(`/admin/markedsforing?section=ab-testing&campaignId=${campaignId}`)} testId="tool-new-test" />
-              <ToolButton icon={<UsersRound size={12} />} label="Velg målgruppe" onClick={() => navigate(`/admin/markedsforing?section=malgrupper&campaignId=${campaignId}`)} testId="tool-pick-audience" />
-              <ToolButton icon={<BarChart3 size={12} />} label="Driftsoversikt" onClick={() => navigate("/admin/markedsforing/drift")} testId="tool-drift" />
+              <ToolButton icon={<Plus size={12} />} label={tr("kampanjeHub.tools.newAdVariant", "Ny annonsevariant")} onClick={() => navigate(`/admin/markedsforing?section=kreativt-verksted&campaignId=${campaignId}`)} testId="tool-new-variant" />
+              <ToolButton icon={<FileText size={12} />} label={tr("kampanjeHub.tools.newLandingPage", "Ny landingsside")} onClick={() => navigate(`/admin/markedsforing?section=kampanjesider&campaignId=${campaignId}`)} testId="tool-new-lp" />
+              <ToolButton icon={<LinkIcon size={12} />} label={tr("kampanjeHub.tools.linkArticle", "Lenke artikkel")} onClick={() => { setActiveTab("artikler"); setShowLinkPanel(true); }} testId="tool-link-article" />
+              <ToolButton icon={<FlaskConical size={12} />} label={tr("kampanjeHub.tools.startAbTest", "Start A/B-test")} onClick={() => navigate(`/admin/markedsforing?section=ab-testing&campaignId=${campaignId}`)} testId="tool-new-test" />
+              <ToolButton icon={<UsersRound size={12} />} label={tr("kampanjeHub.tools.pickAudience", "Velg målgruppe")} onClick={() => navigate(`/admin/markedsforing?section=malgrupper&campaignId=${campaignId}`)} testId="tool-pick-audience" />
+              <ToolButton icon={<BarChart3 size={12} />} label={tr("kampanjeHub.tools.operations", "Driftsoversikt")} onClick={() => navigate("/admin/markedsforing/drift")} testId="tool-drift" />
             </div>
           </div>
 
@@ -346,7 +356,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
 
           <div className="bg-white border border-stone-200 p-4">
             <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3 flex items-center gap-1.5">
-              <Sparkles size={12} className="text-[#D4AF37]" /> Hurtigvurdering
+              <Sparkles size={12} className="text-[#D4AF37]" /> {tr("kampanjeHub.quickReview.title", "Hurtigvurdering")}
             </h3>
             <ul className="text-[11px] text-stone-600 space-y-1.5">
               {kpis.roas > 0 && kpis.roas < 1 && (

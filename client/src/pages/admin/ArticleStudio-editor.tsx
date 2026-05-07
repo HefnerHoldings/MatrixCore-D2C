@@ -1,4 +1,5 @@
 import { RefObject } from "react";
+import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Image, Sparkles, RefreshCw, Clock,
@@ -34,24 +35,25 @@ export function LeftPanel({
   paginatedMedia, mediaAssets,
   setFeaturedImageUrl, setFeaturedImageAlt, toast,
 }: LeftPanelProps) {
+  const { t } = useTranslation();
   const BLOCK_ITEMS = [
-    { icon: Pilcrow, label: "Avsnitt", action: () => { editorRef.current?.getEditor()?.chain().focus().setParagraph().run(); } },
-    { icon: Heading1, label: "Overskrift 1", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 1 }).run(); } },
-    { icon: Heading2, label: "Overskrift 2", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 2 }).run(); } },
-    { icon: Heading3, label: "Overskrift 3", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 3 }).run(); } },
-    { icon: ImageIcon, label: "Bilde", action: () => setShowImageModal(true) },
-    { icon: Quote, label: "Sitat", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBlockquote().run(); } },
-    { icon: List, label: "Punktliste", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBulletList().run(); } },
-    { icon: ListOrdered, label: "Nummerert", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run(); } },
-    { icon: Minus, label: "Skillelinje", action: () => { editorRef.current?.getEditor()?.chain().focus().setHorizontalRule().run(); } },
-    { icon: Table2, label: "Tabell", action: () => { editorRef.current?.getEditor()?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); } },
-    { icon: Play, label: "Video", action: () => setShowVideoModal(true) },
-    { icon: Columns2, label: "2 kolonner", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(2)).run(); } },
-    { icon: Columns3, label: "3 kolonner", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(3)).run(); } },
-    { icon: MessageSquare, label: "Callout", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run(); } },
-    { icon: ListCollapse, label: "Accordion", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run(); } },
-    { icon: Megaphone, label: "CTA-blokk", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" } }).run(); } },
-    { icon: GalleryVertical, label: "Bildeseksjon", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "imageGalleryWidget", attrs: { images: [], layout: "grid-3", galleryTitle: "" } }).run(); } },
+    { id: "paragraph", icon: Pilcrow, label: t("articleStudio.editor.blocks.paragraph", "Avsnitt"), action: () => { editorRef.current?.getEditor()?.chain().focus().setParagraph().run(); } },
+    { id: "heading-1", icon: Heading1, label: t("articleStudio.editor.blocks.heading1", "Overskrift 1"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 1 }).run(); } },
+    { id: "heading-2", icon: Heading2, label: t("articleStudio.editor.blocks.heading2", "Overskrift 2"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 2 }).run(); } },
+    { id: "heading-3", icon: Heading3, label: t("articleStudio.editor.blocks.heading3", "Overskrift 3"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 3 }).run(); } },
+    { id: "image", icon: ImageIcon, label: t("articleStudio.editor.blocks.image", "Bilde"), action: () => setShowImageModal(true) },
+    { id: "quote", icon: Quote, label: t("articleStudio.editor.blocks.quote", "Sitat"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBlockquote().run(); } },
+    { id: "bullet-list", icon: List, label: t("articleStudio.editor.blocks.bulletList", "Punktliste"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBulletList().run(); } },
+    { id: "ordered-list", icon: ListOrdered, label: t("articleStudio.editor.blocks.orderedList", "Nummerert"), action: () => { editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run(); } },
+    { id: "divider", icon: Minus, label: t("articleStudio.editor.blocks.divider", "Skillelinje"), action: () => { editorRef.current?.getEditor()?.chain().focus().setHorizontalRule().run(); } },
+    { id: "table", icon: Table2, label: t("articleStudio.editor.blocks.table", "Tabell"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); } },
+    { id: "video", icon: Play, label: t("articleStudio.editor.blocks.video", "Video"), action: () => setShowVideoModal(true) },
+    { id: "two-columns", icon: Columns2, label: t("articleStudio.editor.blocks.twoColumns", "2 kolonner"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(2)).run(); } },
+    { id: "three-columns", icon: Columns3, label: t("articleStudio.editor.blocks.threeColumns", "3 kolonner"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(3)).run(); } },
+    { id: "callout", icon: MessageSquare, label: t("articleStudio.editor.blocks.callout", "Callout"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run(); } },
+    { id: "accordion", icon: ListCollapse, label: t("articleStudio.editor.blocks.accordion", "Accordion"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run(); } },
+    { id: "cta-block", icon: Megaphone, label: t("articleStudio.editor.blocks.ctaBlock", "CTA-blokk"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" } }).run(); } },
+    { id: "image-gallery", icon: GalleryVertical, label: t("articleStudio.editor.blocks.imageGallery", "Bildeseksjon"), action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "imageGalleryWidget", attrs: { images: [], layout: "grid-3", galleryTitle: "" } }).run(); } },
   ];
 
   return (
@@ -70,7 +72,7 @@ export function LeftPanel({
               className={`flex-1 py-2 text-xs font-medium transition-colors border-b-2 ${leftPanelTab === "blocks" ? "border-[#D4AF37] text-[#D4AF37]" : "border-transparent text-stone-500 hover:text-stone-700"}`}
               data-testid="tab-blocks"
             >
-              Blokker
+              {t("articleStudio.editor.tabs.blocks", "Blokker")}
             </button>
             <button
               onClick={() => setLeftPanelTab("patterns")}
@@ -78,22 +80,22 @@ export function LeftPanel({
               data-testid="tab-patterns"
             >
               <LayoutTemplate size={12} />
-              Mønstre
+              {t("articleStudio.editor.tabs.patterns", "Mønstre")}
             </button>
           </div>
           <div className="p-2 overflow-y-auto flex-1">
             {leftPanelTab === "blocks" && (
               <>
                 <div className="grid grid-cols-3 gap-1">
-                  {BLOCK_ITEMS.map((item, i) => {
+                  {BLOCK_ITEMS.map((item) => {
                     const Icon = item.icon;
                     return (
                       <button
-                        key={i}
+                        key={item.id}
                         onClick={item.action}
                         className="flex flex-col items-center gap-1 p-2.5 rounded-none hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors border border-transparent hover:border-stone-200"
                         title={item.label}
-                        data-testid={`button-block-${item.label.toLowerCase().replace(/\s/g, '-')}`}
+                        data-testid={`button-block-${item.id}`}
                       >
                         <Icon size={16} />
                         <span className="text-[9px] leading-tight text-center">{item.label}</span>
@@ -103,7 +105,7 @@ export function LeftPanel({
                 </div>
 
                 <div className="mt-3 pt-3 border-t border-stone-100">
-                  <h4 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 px-1">Media</h4>
+                  <h4 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 px-1">{t("articleStudio.editor.media", "Media")}</h4>
                   <div className="grid grid-cols-3 gap-1">
                     {paginatedMedia.slice(0, 9).map((asset) => (
                       <button
@@ -124,7 +126,7 @@ export function LeftPanel({
                       onClick={() => setShowImageModal(true)}
                       className="w-full mt-2 text-xs text-[#D4AF37] hover:underline text-center py-1"
                     >
-                      Se alle ({mediaAssets.length})
+                      {t("articleStudio.editor.seeAll", "Se alle ({{count}})", { count: mediaAssets.length })}
                     </button>
                   )}
                 </div>
@@ -133,7 +135,7 @@ export function LeftPanel({
 
             {leftPanelTab === "patterns" && (
               <div className="space-y-1.5">
-                <p className="text-[10px] text-stone-400 px-1 mb-2">Klikk for å sette inn ferdige seksjoner</p>
+                <p className="text-[10px] text-stone-400 px-1 mb-2">{t("articleStudio.editor.patternsHelp", "Klikk for å sette inn ferdige seksjoner")}</p>
                 {blockPatterns.map((pattern) => (
                   <button
                     key={pattern.id}
@@ -141,7 +143,7 @@ export function LeftPanel({
                       const ed = editorRef.current?.getEditor();
                       if (ed) {
                         ed.chain().focus().insertContent(pattern.content).run();
-                        toast({ title: "Mønster satt inn", description: pattern.label });
+                        toast({ title: t("articleStudio.editor.patternInserted", "Mønster satt inn"), description: pattern.label });
                       }
                     }}
                     className="w-full flex items-start gap-2.5 p-2.5 rounded-none hover:bg-stone-50 text-left transition-colors border border-transparent hover:border-stone-200 group"
@@ -196,6 +198,7 @@ export function CenterEditor({
   setShowRightPanel, setRightTab, setShowImageModal,
   handleContentChange, handleAutoGenerateImages,
 }: CenterEditorProps) {
+  const { t } = useTranslation();
   return (
     <main className={`flex-1 bg-stone-100 flex flex-col overflow-hidden transition-all ${focusMode ? "bg-white" : ""}`}>
       <div className="flex-1 overflow-y-auto">
@@ -216,7 +219,7 @@ export function CenterEditor({
                     className="text-xs text-stone-500 hover:text-[#D4AF37] transition-colors"
                     data-testid="button-add-category"
                   >
-                    + Velg kategori
+                    {t("articleStudio.editor.selectCategory", "+ Velg kategori")}
                   </button>
                 )}
               </div>
@@ -229,7 +232,7 @@ export function CenterEditor({
                     onBlur={() => setEditingField(null)}
                     autoFocus
                     className="w-full text-4xl font-serif font-bold text-[#1C1C1C] bg-transparent border-none outline-none resize-none leading-tight"
-                    placeholder="Skriv tittel her..."
+                    placeholder={t("articleStudio.editor.titlePlaceholder", "Skriv tittel her...")}
                     rows={2}
                     data-testid="input-live-title"
                   />
@@ -238,7 +241,7 @@ export function CenterEditor({
                     className="text-4xl font-serif font-bold text-[#1C1C1C] cursor-text hover:bg-stone-50 rounded-none px-3 -mx-3 py-2 transition-colors leading-tight"
                     onClick={() => setEditingField("title")}
                   >
-                    {title || <span className="text-stone-500">Klikk for å skrive tittel...</span>}
+                    {title || <span className="text-stone-500">{t("articleStudio.editor.titleClickHint", "Klikk for å skrive tittel...")}</span>}
                   </h1>
                 )}
               </div>
@@ -249,7 +252,7 @@ export function CenterEditor({
                   {new Date().toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" })}
                 </span>
                 <span>
-                  {Math.max(1, Math.ceil(content.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(w => w.length > 0).length / 200))} min lesing
+                  {t("articleStudio.editor.readingTime", "{{count}} min lesing", { count: Math.max(1, Math.ceil(content.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(w => w.length > 0).length / 200)) })}
                 </span>
               </div>
 
@@ -261,7 +264,7 @@ export function CenterEditor({
                     onBlur={() => setEditingField(null)}
                     autoFocus
                     className="w-full text-xl text-stone-600 bg-transparent border-none outline-none resize-none leading-relaxed font-serif italic"
-                    placeholder="Skriv ingress her..."
+                    placeholder={t("articleStudio.editor.excerptPlaceholder", "Skriv ingress her...")}
                     rows={3}
                     data-testid="input-live-excerpt"
                   />
@@ -270,7 +273,7 @@ export function CenterEditor({
                     className="text-xl text-stone-600 cursor-text hover:bg-stone-50 rounded-none px-3 -mx-3 py-2 transition-colors leading-relaxed font-serif italic"
                     onClick={() => setEditingField("excerpt")}
                   >
-                    {excerpt || <span className="text-stone-500 not-italic">Klikk for å skrive ingress...</span>}
+                    {excerpt || <span className="text-stone-500 not-italic">{t("articleStudio.editor.excerptClickHint", "Klikk for å skrive ingress...")}</span>}
                   </p>
                 )}
               </div>
@@ -289,7 +292,7 @@ export function CenterEditor({
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
                       <Button variant="secondary" size="sm" className="text-xs">
                         <Image size={14} className="mr-1" />
-                        Endre bilde
+                        {t("articleStudio.editor.changeImage", "Endre bilde")}
                       </Button>
                       <Button
                         variant="secondary"
@@ -300,9 +303,9 @@ export function CenterEditor({
                         data-testid="button-regenerate-images"
                       >
                         {isAutoGeneratingImages ? (
-                          <><RefreshCw size={12} className="mr-1 animate-spin" /> Regenererer...</>
+                          <><RefreshCw size={12} className="mr-1 animate-spin" /> {t("articleStudio.editor.regenerating", "Regenererer...")}</>
                         ) : (
-                          <><RefreshCw size={12} className="mr-1" /> Regenerer bilder</>
+                          <><RefreshCw size={12} className="mr-1" /> {t("articleStudio.editor.regenerateImages", "Regenerer bilder")}</>
                         )}
                       </Button>
                     </div>
@@ -314,7 +317,7 @@ export function CenterEditor({
                       onClick={() => setShowImageModal(true)}
                     >
                       <Image size={28} className="text-stone-500 mb-2" />
-                      <span className="text-sm text-stone-500">Klikk for å legge til hovedbilde</span>
+                      <span className="text-sm text-stone-500">{t("articleStudio.editor.addFeaturedImage", "Klikk for å legge til hovedbilde")}</span>
                     </div>
                     {articleId && (
                       <Button
@@ -326,9 +329,9 @@ export function CenterEditor({
                         data-testid="button-auto-generate-images"
                       >
                         {isAutoGeneratingImages ? (
-                          <><RefreshCw size={12} className="mr-1.5 animate-spin" /> Genererer bilder...</>
+                          <><RefreshCw size={12} className="mr-1.5 animate-spin" /> {t("articleStudio.editor.generatingImages", "Genererer bilder...")}</>
                         ) : (
-                          <><Sparkles size={12} className="mr-1.5" /> Generer bilder automatisk</>
+                          <><Sparkles size={12} className="mr-1.5" /> {t("articleStudio.editor.autoGenerateImages", "Generer bilder automatisk")}</>
                         )}
                       </Button>
                     )}
@@ -341,7 +344,7 @@ export function CenterEditor({
                   ref={editorRef}
                   content={content}
                   onChange={handleContentChange}
-                  placeholder="Begynn å skrive artikkelinnhold her... Bruk / for blokk-meny"
+                  placeholder={t("articleStudio.editor.contentPlaceholder", "Begynn å skrive artikkelinnhold her... Bruk / for blokk-meny")}
                   inline={true}
                   articleId={articleId}
                 />
