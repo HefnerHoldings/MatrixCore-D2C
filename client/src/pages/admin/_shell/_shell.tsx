@@ -2742,8 +2742,36 @@ export function NerveShell({
             )}
           </div>
 
-          {headerActions && (
-            <div className="flex items-center gap-2 shrink-0">{headerActions}</div>
+          {(activeHub || headerActions) && (
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Task #1675 — «Drift-verktøy»-knapp som åpner ⌘K-paletten
+                  forhåndsfiltrert på «drift» slik at DRIFT-gruppen vises
+                  øverst. Gir musa-brukere én klikk-rute til drift-flatene
+                  (Cache-statistikk, Backup, Jobber, Feature flags, Status
+                  & hendelser, Innboks-makroer, Kunnskapsbase, Butikk-
+                  importer, Checkout-migrasjon, Hjemskjerm-oppsett, SMS-
+                  maler) uten å måtte huske ⌘K-snarveien. Knappen rendres
+                  kun på MatrixCore-hubene (alle NerveShell-sider som setter
+                  `activeHub`), ikke på flater uten hub-kontekst. */}
+              {activeHub && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaletteQuery("drift");
+                    setPaletteIdx(0);
+                    setPaletteOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-md transition"
+                  title="Åpne kommando-paletten filtrert på drift-verktøy"
+                  aria-label="Åpne drift-verktøy"
+                  data-testid="btn-open-drift-tools"
+                >
+                  <span aria-hidden="true">⚙</span>
+                  <span>Drift-verktøy</span>
+                </button>
+              )}
+              {headerActions}
+            </div>
           )}
         </header>
 
