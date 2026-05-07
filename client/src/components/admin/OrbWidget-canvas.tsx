@@ -57,6 +57,23 @@ export function OrbCanvas({
     if (!ctx) return;
 
     const W = size;
+
+    // FORBEDRING 1 — Retina/DPR-skarphet.
+    // Tidligere ble canvas tegnet på `size×size` device-pixels, så på retina-skjermer
+    // (DPR ≥ 2) ble svermen blurry. Vi skalerer backing store til DPR (kappet på 2
+    // for å unngå render-kost-eksplosjon på 3×-skjermer) og lar CSS holde visuell
+    // størrelse. ctx.scale(DPR, DPR) gjør at all eksisterende tegnekode fortsatt
+    // bruker logiske piksler — ingen andre koordinater må endres.
+    const DPR = Math.min(
+      typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+      2,
+    );
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(W * DPR);
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${W}px`;
+    ctx.scale(DPR, DPR);
+
     const cx = W / 2;
     const cy = W / 2;
     const BASE_R = W * 0.40;
@@ -107,7 +124,64 @@ export function OrbCanvas({
     }));
     const order: number[] = Array.from({ length: COUNT }, (_, i) => i);
 
+    // FORBEDRING 2 — Insertion sort som utnytter frame-koherens.
+    // Forrige versjon brukte Array.prototype.sort() (TimSort, O(n log n)) på opptil
+    // 3500 prikker hver eneste frame — selv om rekkefølgen kun endres marginalt
+    // mellom frames pga svært liten yaw-økning per tick. Insertion sort på et
+    // nesten-sortert array er O(n) i praksis, så dette kutter sortering-kost
+    // betraktelig på maks-størrelse uten å endre tegne-rekkefølgen.
+    const sortByZ = () => {
+      for (let i = 1; i < order.length; i++) {
+        const v = order[i];
+        const z = projected[v].z;
+        let j = i - 1;
+        while (j >= 0 && projected[order[j]].z > z) {
+          order[j + 1] = order[j];
+          j--;
+        }
+        order[j + 1] = v;
+      }
+    };
+
+    // FORBEDRING 3 — prefers-reduced-motion.
+    // For brukere som har skrudd på «redusert bevegelse» i OS-en (vestibulære plager
+    // o.l.) tegner vi ETT enkelt frame med default-state og hopper over rAF-loopen.
+    // Orben blir et statisk symbol i stedet for et roterende element.
+    const reduceMotion = typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // FORBEDRING 4 — Pauser når orben er off-screen.
+    // rAF lever for hele tab-en, så vi kjører ekstra render-arbeid også når orben
+    // f.eks. er bak en lukket modal eller scrollet ut av viewport. IO gir oss
+    // gratis pause/resume basert på faktisk synlighet.
+    //
+    // `disposed`-flag: IO-callback kan trigge etter at React har kjørt cleanup
+    // (rask unmount, StrictMode dobbel-mount, eller size-endring som rebooter
+    // effect-en). Uten flaggen ville en sen IO-callback kunne starte en ny
+    // rAF-loop på et avhengighets-snapshot som ikke lenger er gyldig — en ekte
+    // ghost-loop-lekkasje. Flagget guarder også selve draw så vi ikke
+    // re-scheduler etter cleanup.
+    let visible = true;
+    let disposed = false;
+    const io = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver((entries) => {
+          if (disposed) return;
+          const wasVisible = visible;
+          visible = entries[0]?.isIntersecting ?? true;
+          // Resume bare hvis vi gikk fra usynlig → synlig OG ikke i reduce-motion.
+          // cancelAnimationFrame før ny scheduling forhindrer dobbel-loop hvis
+          // draw allerede har en pending frame (defense in depth).
+          if (!wasVisible && visible && !reduceMotion) {
+            cancelAnimationFrame(animRef.current);
+            animRef.current = requestAnimationFrame(draw);
+          }
+        }, { threshold: 0 })
+      : null;
+    io?.observe(canvas);
+
     const draw = () => {
+      if (disposed) return;
       ctx.clearRect(0, 0, W, W);
       t++;
 
@@ -173,8 +247,8 @@ export function OrbCanvas({
         p.depth01 = (rz + 1) * 0.5;
       }
 
-      // Z-sorter index-array.
-      order.sort((a, b) => projected[a].z - projected[b].z);
+      // Z-sorter index-array (insertion sort — se FORBEDRING 2).
+      sortByZ();
 
       // Tegn hver partikkel som en bittesm hvit prikk.
       const baseSize = Math.max(0.55, W * 0.012);
@@ -249,18 +323,25 @@ export function OrbCanvas({
         }
       }
 
+      // FORBEDRING 3 + 4 — Stopp loopen ved reduce-motion eller off-screen.
+      // Reduce-motion: vi har tegnet ett frame, det er nok.
+      // !visible: IO-callback kaller rAF igjen når orben kommer tilbake i viewport.
+      if (reduceMotion || !visible) return;
+
       animRef.current = requestAnimationFrame(draw);
     };
 
     draw();
-    return () => cancelAnimationFrame(animRef.current);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(animRef.current);
+      io?.disconnect();
+    };
   }, [size]);
 
   return (
     <canvas
       ref={canvasRef}
-      width={size}
-      height={size}
       title={title}
       data-testid={dataTestId}
       style={{ display: "block", userSelect: "none", touchAction: "none", ...style }}
