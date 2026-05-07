@@ -148,6 +148,16 @@ function makeFetchStub(opts?: {
       } as unknown as Response;
     }
 
+    if (url.includes("/weekly-report/settings")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          settings: { enabled: false, recipients: [], emptyBehavior: "skip" },
+        }),
+      } as unknown as Response;
+    }
+
     if (url.includes("/health-summary")) {
       // Speil ack: etter at ack-PATCH er gått igjennom returneres
       // alarmen som kvittert. Brukes ikke som default i suiten — vi

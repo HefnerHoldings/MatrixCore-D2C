@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ContentPlanTab } from "@/components/admin/ContentPlanTab";
@@ -65,12 +66,6 @@ const sectionMap: Record<string, AutopilotSection> = {
   results: "resultater",
 };
 
-const SUB_NAV_ITEMS = [
-  { key: "oversikt", label: "Oversikt", icon: <Zap size={14} /> },
-  { key: "sokeord", label: "Søkeord & Planer", icon: <Search size={14} /> },
-  { key: "innstillinger", label: "Innstillinger & AI-minne", icon: <Settings size={14} /> },
-  { key: "resultater", label: "Resultater", icon: <BarChart3 size={14} /> },
-];
 
 interface AutopilotSeksjonProps {
   initialSection?: string;
@@ -123,6 +118,7 @@ interface ActiveExperiment {
 }
 
 function ActiveExperimentBanner({ experiment }: { experiment: ActiveExperiment }) {
+  const { t } = useTranslation();
   const startDate = new Date(experiment.startDate);
   const endDate = new Date(experiment.endDate);
   const now = new Date();
@@ -134,10 +130,10 @@ function ActiveExperimentBanner({ experiment }: { experiment: ActiveExperiment }
       <FlaskConical size={16} className="text-amber-600 flex-shrink-0" />
       <div className="flex-1 min-w-0">
         <span className="text-sm font-medium text-amber-800">
-          Eksperiment aktiv: {experiment.name}
+          {t("autopilotPipeline.experimentActive")} {experiment.name}
         </span>
         <span className="text-xs text-amber-600 ml-2">
-          — {elapsedDays} av {totalDays} dager
+          {t("autopilotPipeline.experimentDays", { elapsed: elapsedDays, total: totalDays })}
         </span>
       </div>
       <div className="w-20 bg-amber-100 h-1.5 flex-shrink-0">
@@ -152,21 +148,22 @@ function ActiveExperimentBanner({ experiment }: { experiment: ActiveExperiment }
 
 
 function PipelineOverviewHeader({ stats }: { stats: PipelineStats }) {
+  const { t } = useTranslation();
   const steps = [
-    { label: "Planlagt", count: stats.planned, icon: Clock, color: "text-stone-500", bg: "bg-stone-100", border: "border-stone-200" },
-    { label: "Godkjent", count: stats.approved, icon: CheckCircle2, color: "text-stone-500", bg: "bg-stone-50", border: "border-stone-200" },
-    { label: "Genereres", count: stats.generating, icon: Loader2, color: "text-stone-600", bg: "bg-stone-50", border: "border-stone-200" },
-    { label: "Generert", count: stats.generated, icon: FileText, color: "text-[#D4AF37]", bg: "bg-stone-50", border: "border-stone-200" },
-    { label: "Publisert", count: stats.published, icon: CheckCircle2, color: "text-stone-700", bg: "bg-stone-50", border: "border-stone-200" },
+    { label: t("autopilotPipeline.planned"), count: stats.planned, icon: Clock, color: "text-stone-500", bg: "bg-stone-100", border: "border-stone-200" },
+    { label: t("autopilotPipeline.approved"), count: stats.approved, icon: CheckCircle2, color: "text-stone-500", bg: "bg-stone-50", border: "border-stone-200" },
+    { label: t("autopilotPipeline.generating"), count: stats.generating, icon: Loader2, color: "text-stone-600", bg: "bg-stone-50", border: "border-stone-200" },
+    { label: t("autopilotPipeline.generated"), count: stats.generated, icon: FileText, color: "text-[#D4AF37]", bg: "bg-stone-50", border: "border-stone-200" },
+    { label: t("autopilotPipeline.published"), count: stats.published, icon: CheckCircle2, color: "text-stone-700", bg: "bg-stone-50", border: "border-stone-200" },
   ];
 
   return (
     <div className="mb-6" data-testid="pipeline-overview-header">
       <div className="flex items-center gap-3 mb-4">
-        <h2 className="text-lg font-semibold text-stone-900">Autopilot Pipeline</h2>
+        <h2 className="text-lg font-semibold text-stone-900">{t("autopilotPipeline.pipelineTitle")}</h2>
         {stats.failed > 0 && (
           <span className="flex items-center gap-1 text-xs text-stone-500 bg-stone-50 border border-stone-200 px-2 py-0.5">
-            <AlertTriangle size={12} /> {stats.failed} feilet
+            <AlertTriangle size={12} /> {t("autopilotPipeline.failedCount", { count: stats.failed })}
           </span>
         )}
       </div>
@@ -194,21 +191,22 @@ function WeekSummary({ summary, onStartAutomation }: {
   summary: UnifiedStatus["weekSummary"];
   onStartAutomation: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div id="siste-kjoring" className="bg-stone-50 border border-stone-200 px-4 py-3 mb-4 flex items-center justify-between flex-wrap gap-3 scroll-mt-24" data-testid="week-summary">
       <div className="flex items-center gap-4 text-sm">
-        <span className="font-medium text-stone-700">Denne uken:</span>
-        <span className="text-stone-600">{summary.planned} planlagt</span>
+        <span className="font-medium text-stone-700">{t("autopilotPipeline.thisWeek")}</span>
+        <span className="text-stone-600">{summary.planned} {t("autopilotPipeline.weekPlanned")}</span>
         <span className="text-stone-400">·</span>
-        <span className="text-stone-600">{summary.inProgress} genereres</span>
+        <span className="text-stone-600">{summary.inProgress} {t("autopilotPipeline.weekGenerating")}</span>
         <span className="text-stone-400">·</span>
-        <span className="text-stone-600">{summary.review} til godkjenning</span>
+        <span className="text-stone-600">{summary.review} {t("autopilotPipeline.weekReview")}</span>
         <span className="text-stone-400">·</span>
-        <span className="text-stone-600">{summary.published} publisert</span>
+        <span className="text-stone-600">{summary.published} {t("autopilotPipeline.weekPublished")}</span>
         {summary.totalVolume > 0 && (
           <>
             <span className="text-stone-400">·</span>
-            <span className="text-stone-500 text-xs">Est. søkevolum: {summary.totalVolume.toLocaleString("nb-NO")}/mnd</span>
+            <span className="text-stone-500 text-xs">{t("autopilotPipeline.estimatedVolume", { volume: summary.totalVolume.toLocaleString("nb-NO") })}</span>
           </>
         )}
       </div>
@@ -219,13 +217,14 @@ function WeekSummary({ summary, onStartAutomation }: {
         data-testid="button-start-automation"
       >
         <Sparkles size={12} className="mr-1.5" />
-        Start automatisering
+        {t("autopilotPipeline.startAutomation")}
       </Button>
     </div>
   );
 }
 
 function ExperimentBanner({ experiments }: { experiments: ContentExperiment[] }) {
+  const { t } = useTranslation();
   const active = experiments.filter(e => e.status === "active");
   if (active.length === 0) return null;
 
@@ -242,7 +241,7 @@ function ExperimentBanner({ experiments }: { experiments: ContentExperiment[] })
           <div key={exp.id} className="bg-blue-50 border border-blue-200 px-4 py-2.5 flex items-center gap-3" data-testid={`experiment-banner-${exp.id}`}>
             <Beaker size={14} className="text-blue-600 shrink-0" />
             <span className="text-sm text-blue-800">
-              <span className="font-medium">Eksperiment aktiv:</span> {exp.name} — {elapsedDays} av {totalDays} dager
+              <span className="font-medium">{t("autopilotPipeline.experimentActive")}</span> {exp.name} {t("autopilotPipeline.experimentDays", { elapsed: elapsedDays, total: totalDays })}
             </span>
           </div>
         );
@@ -276,21 +275,6 @@ interface ScheduleRunListItem extends LatestScheduleRun {
   articleStatus?: string | null;
 }
 
-const RUN_MODE_LABELS: Record<string, string> = {
-  scheduled: "Planlagt",
-  manual: "Kjør nå",
-  single: "Enkel",
-  weekly: "Ukesgenerering",
-  campaign: "Kampanje",
-};
-
-const RUN_STATUS_LABELS: Record<string, string> = {
-  queued: "I kø",
-  running: "Kjører",
-  completed: "Fullført",
-  failed: "Feilet",
-  cancelled: "Avbrutt",
-};
 
 function formatNok(value: number | null | undefined): string {
   if (value == null) return "—";
@@ -298,6 +282,7 @@ function formatNok(value: number | null | undefined): string {
 }
 
 function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: string) => void }) {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const [historyOpen, setHistoryOpen] = useState(false);
   const { data: runs = [], isLoading } = useQuery<ScheduleRunListItem[]>({
@@ -311,7 +296,7 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
       <div className="border border-stone-200 bg-white px-4 py-3 mb-4" data-testid="recent-runs-panel-loading">
         <div className="flex items-center gap-2 text-sm text-stone-500">
           <Loader2 size={14} className="animate-spin" />
-          Henter siste kjøringer…
+          {t("autopilotPipeline.loadingRuns")}
         </div>
       </div>
     );
@@ -324,17 +309,17 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
           <div className="flex items-center justify-between mb-1">
             <div className="flex items-center gap-2">
               <Clock size={14} className="text-stone-500" />
-              <span className="text-sm font-medium text-stone-800">Siste kjøringer</span>
+              <span className="text-sm font-medium text-stone-800">{t("autopilotPipeline.recentRuns")}</span>
             </div>
             <button
               onClick={() => setHistoryOpen(true)}
               className="text-[11px] text-stone-600 hover:text-stone-900 underline-offset-2 hover:underline"
               data-testid="button-open-runs-history-empty"
             >
-              Vis full historikk
+              {t("autopilotPipeline.showHistory")}
             </button>
           </div>
-          <p className="text-xs text-stone-500">Ingen kjøringer registrert ennå.</p>
+          <p className="text-xs text-stone-500">{t("autopilotPipeline.noRunsYet")}</p>
         </div>
         <ScheduleRunsHistoryDialog
           open={historyOpen}
@@ -358,17 +343,17 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-stone-200">
         <div className="flex items-center gap-2">
           <Clock size={14} className="text-stone-500" />
-          <span className="text-sm font-medium text-stone-800">Siste kjøringer</span>
+          <span className="text-sm font-medium text-stone-800">{t("autopilotPipeline.recentRuns")}</span>
           <span className="text-[10px] text-stone-500 bg-stone-100 px-1.5 py-0.5">{runs.length}</span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-[11px] text-stone-400">Oppdateres hvert 30. sek.</span>
+          <span className="text-[11px] text-stone-400">{t("autopilotPipeline.refreshEvery30")}</span>
           <button
             onClick={() => setHistoryOpen(true)}
             className="inline-flex items-center gap-1 text-[11px] text-stone-700 hover:text-stone-900 underline-offset-2 hover:underline"
             data-testid="button-open-runs-history"
           >
-            Vis full historikk <ArrowRight size={11} />
+            {t("autopilotPipeline.showHistory")} <ArrowRight size={11} />
           </button>
         </div>
       </div>
@@ -376,13 +361,13 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
         <table className="w-full text-xs" data-testid="recent-runs-table">
           <thead className="bg-stone-50 text-stone-500 uppercase tracking-wide text-[10px]">
             <tr>
-              <th className="text-left font-medium px-3 py-2">Status</th>
-              <th className="text-left font-medium px-3 py-2">Modus</th>
-              <th className="text-left font-medium px-3 py-2">Startet</th>
-              <th className="text-left font-medium px-3 py-2">Søkeord / Artikkel</th>
-              <th className="text-right font-medium px-3 py-2">Estimert</th>
-              <th className="text-right font-medium px-3 py-2">Faktisk</th>
-              <th className="text-right font-medium px-3 py-2">Forslag</th>
+              <th className="text-left font-medium px-3 py-2">{t("autopilotPipeline.colStatus")}</th>
+              <th className="text-left font-medium px-3 py-2">{t("autopilotPipeline.colMode")}</th>
+              <th className="text-left font-medium px-3 py-2">{t("autopilotPipeline.colStarted")}</th>
+              <th className="text-left font-medium px-3 py-2">{t("autopilotPipeline.colKeyword")}</th>
+              <th className="text-right font-medium px-3 py-2">{t("autopilotPipeline.colEstimated")}</th>
+              <th className="text-right font-medium px-3 py-2">{t("autopilotPipeline.colActual")}</th>
+              <th className="text-right font-medium px-3 py-2">{t("autopilotPipeline.colSuggestions")}</th>
               <th className="text-right font-medium px-3 py-2"></th>
             </tr>
           </thead>
@@ -413,11 +398,11 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
                   <td className="px-3 py-2 align-top">
                     <span className="inline-flex items-center gap-1 text-stone-700" data-testid={`recent-run-status-${run.id}`}>
                       {statusIcon}
-                      {RUN_STATUS_LABELS[run.status] ?? run.status}
+                      {t(`autopilotPipeline.status${run.status.charAt(0).toUpperCase() + run.status.slice(1)}` as const, run.status)}
                     </span>
                   </td>
                   <td className="px-3 py-2 align-top text-stone-700" data-testid={`recent-run-mode-${run.id}`}>
-                    {run.mode ? (RUN_MODE_LABELS[run.mode] ?? run.mode) : "—"}
+                    {run.mode ? t(`autopilotPipeline.runMode${run.mode.charAt(0).toUpperCase() + run.mode.slice(1)}` as const, run.mode) : "—"}
                   </td>
                   <td className="px-3 py-2 align-top text-stone-500 whitespace-nowrap" data-testid={`recent-run-started-${run.id}`}>
                     {formatTime(run.startedAt)}
@@ -470,7 +455,7 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
                         className="inline-flex items-center gap-1 text-stone-700 hover:text-stone-900 underline-offset-2 hover:underline"
                         data-testid={`button-open-article-${run.id}`}
                       >
-                        Åpne <ArrowRight size={11} />
+                        {t("common.open", "Åpne")} <ArrowRight size={11} />
                       </button>
                     ) : (
                       <span className="text-stone-400">—</span>
@@ -500,23 +485,6 @@ interface ScheduleRunsResponse {
 
 const HISTORY_PAGE_SIZE = 25;
 
-const HISTORY_MODE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "all", label: "Alle modi" },
-  { value: "weekly", label: "Ukesgenerering" },
-  { value: "single", label: "Enkel" },
-  { value: "campaign", label: "Kampanje" },
-  { value: "manual", label: "Kjør nå" },
-  { value: "scheduled", label: "Planlagt" },
-];
-
-const HISTORY_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "all", label: "Alle statuser" },
-  { value: "queued", label: "I kø" },
-  { value: "running", label: "Kjører" },
-  { value: "completed", label: "Fullført" },
-  { value: "failed", label: "Feilet" },
-  { value: "cancelled", label: "Avbrutt" },
-];
 
 function ScheduleRunsHistoryDialog({
   open,
@@ -527,6 +495,7 @@ function ScheduleRunsHistoryDialog({
   onOpenChange: (open: boolean) => void;
   onReviewArticle?: (articleId: string) => void;
 }) {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const [modeFilter, setModeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -626,7 +595,7 @@ function ScheduleRunsHistoryDialog({
         aria-describedby={undefined}
       >
         <VisuallyHidden>
-          <DialogTitle>Autopilot-kjøringer historikk</DialogTitle>
+          <DialogTitle>{t("autopilotPipeline.historyDialogTitle")}</DialogTitle>
         </VisuallyHidden>
 
         {/* Header */}
@@ -640,12 +609,12 @@ function ScheduleRunsHistoryDialog({
                 Autopilot
               </div>
               <div className="text-sm font-medium text-stone-900">
-                Full kjøringshistorikk
+                {t("autopilotPipeline.fullRunHistory")}
               </div>
             </div>
           </div>
           <div className="text-xs text-stone-500" data-testid="text-history-total">
-            {total.toLocaleString("nb-NO")} kjøringer totalt
+            {t("autopilotPipeline.totalRuns", "{{count}} kjøringer totalt", { count: total.toLocaleString("nb-NO") })}
           </div>
         </div>
 
@@ -654,7 +623,7 @@ function ScheduleRunsHistoryDialog({
           <div className="flex items-end gap-3 flex-wrap">
             <div className="flex flex-col gap-1 min-w-[180px] flex-1">
               <label className="text-[10px] uppercase tracking-wide text-stone-500">
-                Søk i søkeord eller artikkeltittel
+                {t("autopilotPipeline.historySearchLabel", "Søk i søkeord eller artikkeltittel")}
               </label>
               <div className="relative">
                 <Search
@@ -664,7 +633,7 @@ function ScheduleRunsHistoryDialog({
                 <Input
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Søk…"
+                  placeholder={t("autopilotPipeline.historySearchPlaceholder", "Søk…")}
                   className="h-8 pl-7 text-xs"
                   data-testid="input-history-search"
                 />
@@ -672,7 +641,7 @@ function ScheduleRunsHistoryDialog({
             </div>
             <div className="flex flex-col gap-1 min-w-[160px]">
               <label className="text-[10px] uppercase tracking-wide text-stone-500">
-                Modus
+                {t("autopilotPipeline.colMode")}
               </label>
               <Select value={modeFilter} onValueChange={setModeFilter}>
                 <SelectTrigger
@@ -682,7 +651,14 @@ function ScheduleRunsHistoryDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {HISTORY_MODE_OPTIONS.map((opt) => (
+                  {[
+                    { value: "all", label: t("autopilotPipeline.modeAll", "Alle modi") },
+                    { value: "weekly", label: t("autopilotPipeline.runModeWeekly") },
+                    { value: "single", label: t("autopilotPipeline.runModeSingle") },
+                    { value: "campaign", label: t("autopilotPipeline.runModeCampaign") },
+                    { value: "manual", label: t("autopilotPipeline.runModeManual") },
+                    { value: "scheduled", label: t("autopilotPipeline.runModeScheduled") },
+                  ].map((opt) => (
                     <SelectItem
                       key={opt.value}
                       value={opt.value}
@@ -697,7 +673,7 @@ function ScheduleRunsHistoryDialog({
             </div>
             <div className="flex flex-col gap-1 min-w-[150px]">
               <label className="text-[10px] uppercase tracking-wide text-stone-500">
-                Status
+                {t("autopilotPipeline.colStatus")}
               </label>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger
@@ -707,7 +683,14 @@ function ScheduleRunsHistoryDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {HISTORY_STATUS_OPTIONS.map((opt) => (
+                  {[
+                    { value: "all", label: t("autopilotPipeline.statusAll", "Alle statuser") },
+                    { value: "queued", label: t("autopilotPipeline.statusQueued") },
+                    { value: "running", label: t("autopilotPipeline.statusRunning") },
+                    { value: "completed", label: t("autopilotPipeline.statusCompleted") },
+                    { value: "failed", label: t("autopilotPipeline.statusFailed") },
+                    { value: "cancelled", label: t("autopilotPipeline.statusCancelled") },
+                  ].map((opt) => (
                     <SelectItem
                       key={opt.value}
                       value={opt.value}
@@ -722,7 +705,7 @@ function ScheduleRunsHistoryDialog({
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-[10px] uppercase tracking-wide text-stone-500">
-                Fra dato
+                {t("autopilotPipeline.dateFrom", "Fra dato")}
               </label>
               <Input
                 type="date"
@@ -734,7 +717,7 @@ function ScheduleRunsHistoryDialog({
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-[10px] uppercase tracking-wide text-stone-500">
-                Til dato
+                {t("autopilotPipeline.dateTo", "Til dato")}
               </label>
               <Input
                 type="date"
@@ -751,7 +734,7 @@ function ScheduleRunsHistoryDialog({
                 data-testid="button-clear-history-filters"
               >
                 <X size={12} />
-                Nullstill
+                {t("autopilotPipeline.resetFilters", "Nullstill")}
               </button>
             )}
           </div>
@@ -765,7 +748,7 @@ function ScheduleRunsHistoryDialog({
               data-testid="schedule-runs-history-loading"
             >
               <Loader2 size={14} className="animate-spin" />
-              Henter kjøringer…
+              {t("autopilotPipeline.loadingRuns")}
             </div>
           ) : items.length === 0 ? (
             <div
@@ -773,14 +756,14 @@ function ScheduleRunsHistoryDialog({
               data-testid="schedule-runs-history-empty"
             >
               <Filter size={20} className="text-stone-300" />
-              <p>Ingen kjøringer matcher filtrene.</p>
+              <p>{t("autopilotPipeline.noRunsMatchFilter", "Ingen kjøringer matcher filtrene.")}</p>
               {hasFilters && (
                 <button
                   onClick={clearFilters}
                   className="text-xs text-stone-700 underline-offset-2 hover:underline"
                   data-testid="button-clear-filters-empty"
                 >
-                  Nullstill filtre
+                  {t("autopilotPipeline.resetFiltersLink", "Nullstill filtre")}
                 </button>
               )}
             </div>
@@ -791,15 +774,15 @@ function ScheduleRunsHistoryDialog({
             >
               <thead className="bg-stone-50 text-stone-500 uppercase tracking-wide text-[10px] sticky top-0 z-10">
                 <tr>
-                  <th className="text-left font-medium px-3 py-2">Status</th>
-                  <th className="text-left font-medium px-3 py-2">Modus</th>
-                  <th className="text-left font-medium px-3 py-2">Startet</th>
+                  <th className="text-left font-medium px-3 py-2">{t("autopilotPipeline.colStatus")}</th>
+                  <th className="text-left font-medium px-3 py-2">{t("autopilotPipeline.colMode")}</th>
+                  <th className="text-left font-medium px-3 py-2">{t("autopilotPipeline.colStarted")}</th>
                   <th className="text-left font-medium px-3 py-2">
-                    Søkeord / Artikkel
+                    {t("autopilotPipeline.colKeyword")}
                   </th>
-                  <th className="text-right font-medium px-3 py-2">Estimert</th>
-                  <th className="text-right font-medium px-3 py-2">Faktisk</th>
-                  <th className="text-right font-medium px-3 py-2">Kvalitet</th>
+                  <th className="text-right font-medium px-3 py-2">{t("autopilotPipeline.colEstimated")}</th>
+                  <th className="text-right font-medium px-3 py-2">{t("autopilotPipeline.colActual")}</th>
+                  <th className="text-right font-medium px-3 py-2">{t("autopilotPipeline.colQuality", "Kvalitet")}</th>
                   <th className="text-right font-medium px-3 py-2"></th>
                 </tr>
               </thead>
@@ -839,7 +822,7 @@ function ScheduleRunsHistoryDialog({
                           data-testid={`history-run-status-${run.id}`}
                         >
                           {statusIcon}
-                          {RUN_STATUS_LABELS[run.status] ?? run.status}
+                          {t(`autopilotPipeline.status${run.status.charAt(0).toUpperCase() + run.status.slice(1)}` as const, run.status)}
                         </span>
                       </td>
                       <td
@@ -847,7 +830,7 @@ function ScheduleRunsHistoryDialog({
                         data-testid={`history-run-mode-${run.id}`}
                       >
                         {run.mode
-                          ? RUN_MODE_LABELS[run.mode] ?? run.mode
+                          ? t(`autopilotPipeline.runMode${run.mode.charAt(0).toUpperCase() + run.mode.slice(1)}` as const, run.mode)
                           : "—"}
                       </td>
                       <td
@@ -925,7 +908,7 @@ function ScheduleRunsHistoryDialog({
                             className="inline-flex items-center gap-1 text-stone-700 hover:text-stone-900 underline-offset-2 hover:underline"
                             data-testid={`button-history-open-article-${run.id}`}
                           >
-                            Åpne <ArrowRight size={11} />
+                            {t("common.open", "Åpne")} <ArrowRight size={11} />
                           </button>
                         ) : (
                           <span className="text-stone-400">—</span>
@@ -963,13 +946,13 @@ function ScheduleRunsHistoryDialog({
               data-testid="button-history-prev-page"
             >
               <ChevronLeft size={12} />
-              Forrige
+              {t("autopilotPipeline.prevPage", "Forrige")}
             </button>
             <span
               className="text-xs text-stone-600"
               data-testid="text-history-page-indicator"
             >
-              Side {page + 1} av {totalPages}
+              {t("autopilotPipeline.pageIndicator", "Side {{page}} av {{total}}", { page: page + 1, total: totalPages })}
             </span>
             <button
               onClick={() =>
@@ -979,7 +962,7 @@ function ScheduleRunsHistoryDialog({
               className="h-7 inline-flex items-center gap-1 px-2 text-xs text-stone-700 border border-stone-200 bg-white hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed"
               data-testid="button-history-next-page"
             >
-              Neste
+              {t("autopilotPipeline.nextPage", "Neste")}
               <ChevronRight size={12} />
             </button>
           </div>
@@ -990,6 +973,7 @@ function ScheduleRunsHistoryDialog({
 }
 
 function LatestRunCard() {
+  const { t } = useTranslation();
   const { data: latest, isLoading } = useQuery<LatestScheduleRun | null>({
     queryKey: ["schedule-runs", "latest"],
     queryFn: () => apiRequest<LatestScheduleRun | null>("/api/admin/schedule-runs/latest"),
@@ -1014,14 +998,14 @@ function LatestRunCard() {
           {latest.status === "completed" && <CheckCircle2 size={14} className="text-[#D4AF37]" />}
           {latest.status === "failed" && <XCircle size={14} className="text-stone-500" />}
           {latest.status === "running" && <RefreshCw size={14} className="text-stone-400 animate-spin" />}
-          <span className="text-sm font-medium text-stone-800">Siste kjøring</span>
+          <span className="text-sm font-medium text-stone-800">{t("autopilotPipeline.latestRun", "Siste kjøring")}</span>
           {latest.mode && (
             <span className="text-[10px] text-stone-600 bg-stone-100 px-1.5 py-0.5" data-testid="latest-run-mode">
-              {RUN_MODE_LABELS[latest.mode] ?? latest.mode}
+              {t(`autopilotPipeline.runMode${latest.mode.charAt(0).toUpperCase() + latest.mode.slice(1)}` as const, latest.mode)}
             </span>
           )}
           {latest.status === "running" && (
-            <span className="text-[10px] text-stone-500">Kjører nå…</span>
+            <span className="text-[10px] text-stone-500">{t("autopilotPipeline.runningNow", "Kjører nå…")}</span>
           )}
         </div>
         <span className="text-[11px] text-stone-500" data-testid="latest-run-started">
@@ -1038,27 +1022,27 @@ function LatestRunCard() {
       <div className="flex items-center gap-4 flex-wrap text-xs text-stone-600">
         {latest.qualityAvg != null && (
           <span data-testid="latest-run-quality">
-            Kvalitet <strong className="text-stone-800">{latest.qualityAvg}</strong>
+            {t("autopilotPipeline.quality", "Kvalitet")} <strong className="text-stone-800">{latest.qualityAvg}</strong>
           </span>
         )}
         {latest.imageQualityAvg != null && (
           <span data-testid="latest-run-image-quality">
-            Bilde <strong className="text-stone-800">{latest.imageQualityAvg}</strong>
+            {t("autopilotPipeline.imageQuality", "Bilde")} <strong className="text-stone-800">{latest.imageQualityAvg}</strong>
           </span>
         )}
         {cost != null && (
           <span data-testid="latest-run-cost">
-            Kost <strong className="text-stone-800">{cost} kr{isEstimate ? " (est.)" : ""}</strong>
+            {t("autopilotPipeline.cost", "Kost")} <strong className="text-stone-800">{cost} kr{isEstimate ? " (est.)" : ""}</strong>
           </span>
         )}
         {editsCount > 0 && (
           <span data-testid="latest-run-edits">
-            Redigeringer <strong className="text-stone-800">{editsCount}</strong>
+            {t("autopilotPipeline.edits", "Redigeringer")} <strong className="text-stone-800">{editsCount}</strong>
           </span>
         )}
         {suggGen > 0 && (
           <span data-testid="latest-run-suggestions">
-            Forslag <strong className="text-stone-800">{suggAcc}/{suggGen}</strong> akseptert
+            {t("autopilotPipeline.suggestions", "Forslag")} <strong className="text-stone-800">{suggAcc}/{suggGen}</strong> {t("autopilotPipeline.accepted", "akseptert")}
           </span>
         )}
         {latest.status === "failed" && latest.errorMessage && (
@@ -1075,6 +1059,7 @@ function LatestRunCard() {
 type OversiktView = "kanban" | "calendar" | "queue";
 
 function OversiktTab({ onReviewArticle }: { onReviewArticle?: (articleId: string) => void }) {
+  const { t } = useTranslation();
   const [viewMode, setViewMode] = useState<OversiktView>("kanban");
 
   const { data: unifiedData } = useQuery<UnifiedStatus>({
@@ -1146,7 +1131,7 @@ function OversiktTab({ onReviewArticle }: { onReviewArticle?: (articleId: string
             data-testid="button-view-kanban"
           >
             <Columns3 size={13} />
-            Kolonner
+            {t("autopilotPipeline.viewKanban", "Kolonner")}
           </button>
           <button
             onClick={() => setViewMode("queue")}
@@ -1156,7 +1141,7 @@ function OversiktTab({ onReviewArticle }: { onReviewArticle?: (articleId: string
             data-testid="button-view-queue"
           >
             <List size={13} />
-            Kø & Status
+            {t("autopilotPipeline.viewQueue", "Kø & Status")}
           </button>
           <button
             onClick={() => setViewMode("calendar")}
@@ -1166,7 +1151,7 @@ function OversiktTab({ onReviewArticle }: { onReviewArticle?: (articleId: string
             data-testid="button-view-calendar"
           >
             <Calendar size={13} />
-            Kalender
+            {t("autopilotPipeline.viewCalendar", "Kalender")}
           </button>
         </div>
       </div>
@@ -1201,6 +1186,7 @@ interface AiFeedbackRule {
 }
 
 function ActiveInstructionPreview() {
+  const { t } = useTranslation();
   const { data: settings } = useQuery<PipelineSettingsData>({
     queryKey: ["pipeline-settings"],
     queryFn: () => apiRequest<PipelineSettingsData>("/api/admin/pipeline-settings"),
@@ -1217,44 +1203,44 @@ function ActiveInstructionPreview() {
     <div className="border border-stone-200 bg-stone-50 p-4 h-fit sticky top-4" data-testid="active-instruction-preview">
       <div className="flex items-center gap-2 mb-3">
         <FileText size={14} className="text-stone-600" />
-        <span className="text-sm font-semibold text-stone-800">Aktive instruksjoner</span>
+        <span className="text-sm font-semibold text-stone-800">{t("autopilotPipeline.activeInstructions", "Aktive instruksjoner")}</span>
       </div>
       <div className="space-y-3 text-xs">
         {settings && (
           <>
             <div>
-              <span className="font-medium text-stone-600">Tone:</span>{" "}
-              <span className="text-stone-800">{settings.defaultTone || "Informativ"}</span>
+              <span className="font-medium text-stone-600">{t("autopilotPipeline.tone", "Tone")}:</span>{" "}
+              <span className="text-stone-800">{settings.defaultTone || t("autopilotPipeline.toneDefault", "Informativ")}</span>
             </div>
             <div>
-              <span className="font-medium text-stone-600">Lengde:</span>{" "}
+              <span className="font-medium text-stone-600">{t("autopilotPipeline.length", "Lengde")}:</span>{" "}
               <span className="text-stone-800">{settings.defaultLength || "Medium"}</span>
             </div>
             <div>
-              <span className="font-medium text-stone-600">Målgruppe:</span>{" "}
-              <span className="text-stone-800 line-clamp-2">{settings.defaultAudience || "Ikke definert"}</span>
+              <span className="font-medium text-stone-600">{t("autopilotPipeline.audience", "Målgruppe")}:</span>{" "}
+              <span className="text-stone-800 line-clamp-2">{settings.defaultAudience || t("autopilotPipeline.audienceNotDefined", "Ikke definert")}</span>
             </div>
             <div>
-              <span className="font-medium text-stone-600">Artikler/uke:</span>{" "}
+              <span className="font-medium text-stone-600">{t("autopilotPipeline.articlesPerWeek", "Artikler/uke")}:</span>{" "}
               <span className="text-stone-800">{settings.articlesPerWeek ?? 3}</span>
             </div>
             <div>
-              <span className="font-medium text-stone-600">Merkeomtale:</span>{" "}
-              <span className="text-stone-800">{settings.brandMentionLevel || "Subtil"}</span>
+              <span className="font-medium text-stone-600">{t("autopilotPipeline.brandMention", "Merkeomtale")}:</span>{" "}
+              <span className="text-stone-800">{settings.brandMentionLevel || t("autopilotPipeline.brandMentionDefault", "Subtil")}</span>
             </div>
             <div>
-              <span className="font-medium text-stone-600">Bilder:</span>{" "}
+              <span className="font-medium text-stone-600">{t("autopilotPipeline.images", "Bilder")}:</span>{" "}
               <span className="text-stone-800">{settings.imagePreference || "Stock"}</span>
             </div>
             <div>
-              <span className="font-medium text-stone-600">Auto-publiser:</span>{" "}
-              <span className="text-stone-800">{settings.autoPublish ? "Ja" : "Nei"}</span>
+              <span className="font-medium text-stone-600">{t("autopilotPipeline.autoPublish", "Auto-publiser")}:</span>{" "}
+              <span className="text-stone-800">{settings.autoPublish ? t("common.yes", "Ja") : t("common.no", "Nei")}</span>
             </div>
           </>
         )}
         {activeRules.length > 0 && (
           <div className="pt-2 border-t border-stone-200">
-            <span className="font-medium text-stone-600 block mb-1.5">AI-regler ({activeRules.length}):</span>
+            <span className="font-medium text-stone-600 block mb-1.5">{t("autopilotPipeline.aiRules", "AI-regler")} ({activeRules.length}):</span>
             <ul className="space-y-1">
               {activeRules.slice(0, 5).map(rule => (
                 <li key={rule.id} className="text-stone-700 flex items-start gap-1">
@@ -1263,7 +1249,7 @@ function ActiveInstructionPreview() {
                 </li>
               ))}
               {activeRules.length > 5 && (
-                <li className="text-stone-400">+{activeRules.length - 5} flere regler</li>
+                <li className="text-stone-400">+{activeRules.length - 5} {t("autopilotPipeline.moreRules", "flere regler")}</li>
               )}
             </ul>
           </div>
@@ -1274,6 +1260,7 @@ function ActiveInstructionPreview() {
 }
 
 function SettingsAndMemoryTab() {
+  const { t } = useTranslation();
   const [activePanel, setActivePanel] = useState<"settings" | "memory">("settings");
 
   return (
@@ -1287,7 +1274,7 @@ function SettingsAndMemoryTab() {
           data-testid="button-panel-settings"
         >
           <Settings size={14} />
-          Innstillinger
+          {t("autopilotPipeline.panelSettings", "Innstillinger")}
         </button>
         <button
           onClick={() => setActivePanel("memory")}
@@ -1297,7 +1284,7 @@ function SettingsAndMemoryTab() {
           data-testid="button-panel-memory"
         >
           <Brain size={14} />
-          AI-minne & Regler
+          {t("autopilotPipeline.panelMemory", "AI-minne & Regler")}
         </button>
       </div>
 
@@ -1321,6 +1308,13 @@ export function AutopilotSeksjon({
   onNewArticle,
   onReviewArticle,
 }: AutopilotSeksjonProps) {
+  const { t } = useTranslation();
+  const SUB_NAV_ITEMS = [
+    { key: "oversikt", label: t("autopilotPipeline.overview"), icon: <Zap size={14} /> },
+    { key: "sokeord", label: t("autopilotPipeline.keywords"), icon: <Search size={14} /> },
+    { key: "innstillinger", label: t("autopilotPipeline.settings"), icon: <Settings size={14} /> },
+    { key: "resultater", label: t("autopilotPipeline.results"), icon: <BarChart3 size={14} /> },
+  ];
   const resolveSection = (s?: string): AutopilotSection => {
     if (!s) return "oversikt";
     return sectionMap[s] ?? "oversikt";

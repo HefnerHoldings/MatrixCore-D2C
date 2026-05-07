@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
@@ -28,6 +29,7 @@ interface AnalyseDashboardProps {
 }
 
 export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
+  const { t } = useTranslation();
   // Eksponer isError på alle dashboard-queries for samlet feil-banner.
   const overviewQ = useQuery({
     queryKey: ["analytics-overview-dashboard"],
@@ -87,10 +89,9 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
           data-testid="banner-analyse-error"
         >
           <div className="text-xs">
-            <div className="font-semibold">Kunne ikke laste analyse-data</div>
+            <div className="font-semibold">{t("analyseDashboard.loadError")}</div>
             <div className="mt-0.5 text-rose-700">
-              En eller flere dashboard-kilder feilet. Prøv igjen, eller sjekk
-              backend-logger hvis problemet vedvarer.
+              {t("analyseDashboard.loadErrorDesc")}
             </div>
           </div>
           <button
@@ -99,21 +100,21 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
             className="text-[11px] border border-rose-300 rounded px-2 py-1 hover:bg-rose-100 shrink-0"
             data-testid="btn-analyse-retry"
           >
-            ↻ Prøv igjen
+            {t("analyseDashboard.tryAgain")}
           </button>
         </div>
       )}
       <div className="mb-5">
         <div className="flex items-center gap-2.5 mb-1">
           <TrendingUp size={20} className="text-[#D4AF37]" />
-          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Analyse</h2>
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight">{t("analyseDashboard.heading")}</h2>
         </div>
-        <p className="text-xs text-stone-500 mb-4">Trafikk, besøkere, konverteringer og sporingsdata — alt i sanntid.</p>
+        <p className="text-xs text-stone-500 mb-4">{t("analyseDashboard.subtitle")}</p>
         <div className="flex items-center gap-1 flex-wrap">
           {[
-            { label: "Avansert analyse", icon: <BarChart3 size={12} />, view: "avansert" as ExpandedView },
-            { label: "Besøkerprofiler", icon: <Fingerprint size={12} />, view: "besokere" as ExpandedView },
-            { label: "Facebook-sporing", icon: <Activity size={12} />, view: "sporing" as ExpandedView },
+            { label: t("analyseDashboard.advancedAnalysis"), icon: <BarChart3 size={12} />, view: "avansert" as ExpandedView },
+            { label: t("analyseDashboard.visitorProfiles"), icon: <Fingerprint size={12} />, view: "besokere" as ExpandedView },
+            { label: t("analyseDashboard.facebookTracking"), icon: <Activity size={12} />, view: "sporing" as ExpandedView },
           ].map(link => (
             <button
               key={link.view}
@@ -130,34 +131,34 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
 
       <MiniKPIStripe
         items={[
-          { label: "Besøkende", value: fmtCompact(totalVisitors), icon: <Users size={12} /> },
-          { label: "Sidevisninger", value: fmtCompact(pageViews), icon: <Eye size={12} /> },
-          { label: "Konv.rate", value: fmtPercent(convRate), icon: <TrendingUp size={12} /> },
-          { label: "Tid til kjøp", value: avgTimeToConvert > 0 ? fmtTime(avgTimeToConvert) : "—", icon: <Clock size={12} /> },
+          { label: t("analyseDashboard.visitors"), value: fmtCompact(totalVisitors), icon: <Users size={12} /> },
+          { label: t("analyseDashboard.pageViews"), value: fmtCompact(pageViews), icon: <Eye size={12} /> },
+          { label: t("analyseDashboard.convRate"), value: fmtPercent(convRate), icon: <TrendingUp size={12} /> },
+          { label: t("analyseDashboard.timeToPurchase"), value: avgTimeToConvert > 0 ? fmtTime(avgTimeToConvert) : "—", icon: <Clock size={12} /> },
         ]}
       />
 
       <GA4Panel internalPageViews={pageViews} internalSessions={overview?.totalSessions ?? 0} />
 
       <DashboardSection
-        title="Avansert analyse"
-        description="Kohorter, geografi, attribusjon og retensjon"
+        title={t("analyseDashboard.advancedAnalysis")}
+        description={t("analyseDashboard.advancedAnalysisDesc")}
         icon={<BarChart3 size={16} />}
         onExpand={() => onExpand("avansert")}
         delay={0.1}
         testId="section-avansert-analyse"
       >
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <SummaryCard label="Kohorter" value="Vis data" sub="Ukentlig kilde-analyse" />
-          <SummaryCard label="Geografi" value="Vis kart" sub="Regioner & byer" />
-          <SummaryCard label="Attribusjon" value="Multi-touch" sub="Første/siste berøring" />
-          <SummaryCard label="Retensjon" value="Gjenkjøp" sub="Kundelojalitet" />
+          <SummaryCard label={t("analyseDashboard.cohorts")} value={t("analyseDashboard.cohortsValue")} sub={t("analyseDashboard.cohortsSub")} />
+          <SummaryCard label={t("analyseDashboard.geography")} value={t("analyseDashboard.geographyValue")} sub={t("analyseDashboard.geographySub")} />
+          <SummaryCard label={t("analyseDashboard.attribution")} value={t("analyseDashboard.attributionValue")} sub={t("analyseDashboard.attributionSub")} />
+          <SummaryCard label={t("analyseDashboard.retention")} value={t("analyseDashboard.retentionValue")} sub={t("analyseDashboard.retentionSub")} />
         </div>
       </DashboardSection>
 
       <DashboardSection
-        title="Besøkere"
-        description="Detaljerte besøkerprofiler med 38+ datapunkter"
+        title={t("analyseDashboard.visitorsTitle")}
+        description={t("analyseDashboard.visitorsDesc")}
         icon={<Fingerprint size={16} />}
         onExpand={() => onExpand("besokere")}
         badge={visitorStats?.total}
@@ -165,25 +166,25 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
         testId="section-besokere"
       >
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          <SummaryCard label="Totalt profiler" value={fmtCompact(visitorStats?.total ?? 0)} sub="38+ datapunkter" />
-          <SummaryCard label="Fingeravtrykk" value="Aktiv" sub="Enhets- & nettleserdata" />
-          <SummaryCard label="Privatliv" value="VPN & AdBlock" sub="Deteksjon aktiv" />
+          <SummaryCard label={t("analyseDashboard.totalProfiles")} value={fmtCompact(visitorStats?.total ?? 0)} sub={t("analyseDashboard.datapointsLabel")} />
+          <SummaryCard label={t("analyseDashboard.fingerprint")} value={t("analyseDashboard.fingerprintValue")} sub={t("analyseDashboard.fingerprintSub")} />
+          <SummaryCard label={t("analyseDashboard.privacy")} value={t("analyseDashboard.privacyValue")} sub={t("analyseDashboard.privacySub")} />
         </div>
       </DashboardSection>
 
       <DashboardSection
-        title="Sporing"
-        description="Facebook CAPI-hendelser, suksessrate og datakvalitet"
+        title={t("analyseDashboard.trackingTitle")}
+        description={t("analyseDashboard.trackingDesc")}
         icon={<Activity size={16} />}
         onExpand={() => onExpand("sporing")}
         delay={0.3}
         testId="section-sporing"
       >
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <SummaryCard label="Hendelser sendt" value={fmtCompact(totalTracked)} sub="Siste 7 dager" />
-          <SummaryCard label="Suksessrate" value={avgSuccessRate === null ? "—" : fmtPercent(avgSuccessRate)} sub="Facebook CAPI" />
-          <SummaryCard label="EMQ Score" value={emqScore} sub="Datakvalitet" />
-          <SummaryCard label="Hendelsestyper" value={emqStats?.length ?? 0} sub="Unike hendelser" />
+          <SummaryCard label={t("analyseDashboard.eventsSent")} value={fmtCompact(totalTracked)} sub={t("analyseDashboard.eventsSentSub")} />
+          <SummaryCard label={t("analyseDashboard.successRate")} value={avgSuccessRate === null ? "—" : fmtPercent(avgSuccessRate)} sub={t("analyseDashboard.successRateSub")} />
+          <SummaryCard label={t("analyseDashboard.emqScore")} value={emqScore} sub={t("analyseDashboard.emqScoreSub")} />
+          <SummaryCard label={t("analyseDashboard.eventTypes")} value={emqStats?.length ?? 0} sub={t("analyseDashboard.eventTypesSub")} />
         </div>
       </DashboardSection>
     </div>
@@ -191,6 +192,7 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
 }
 
 function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: number; internalSessions: number }) {
+  const { t } = useTranslation();
   const [ga4Days, setGa4Days] = useState("30");
   const queryClient = useQueryClient();
 
@@ -252,11 +254,10 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
       <div className="mt-4 mb-4 border border-stone-200 bg-white p-4" data-testid="panel-ga4-not-connected">
         <div className="flex items-center gap-2 mb-2">
           <LineChart size={16} className="text-stone-400" />
-          <h3 className="text-sm font-semibold text-stone-700">Google Analytics</h3>
+          <h3 className="text-sm font-semibold text-stone-700">{t("analyseDashboard.ga4Title")}</h3>
         </div>
         <p className="text-xs text-stone-500">
-          Koble til Google Search Console med Analytics-tilgang for å se GA4-data her.
-          Gå til GSC-innstillinger og koble til på nytt for å aktivere.
+          {t("analyseDashboard.ga4NotConnectedDesc")}
         </p>
       </div>
     );
@@ -267,15 +268,15 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
       <div className="mt-4 mb-4 border border-stone-200 bg-white p-4" data-testid="panel-ga4-property-select">
         <div className="flex items-center gap-2 mb-3">
           <LineChart size={16} className="text-[#D4AF37]" />
-          <h3 className="text-sm font-semibold text-stone-700">Google Analytics — Velg property</h3>
+          <h3 className="text-sm font-semibold text-stone-700">{t("analyseDashboard.ga4SelectProperty")}</h3>
         </div>
         {propertiesLoading ? (
           <div className="h-12 bg-stone-50 animate-pulse" />
         ) : propertiesError ? (
-          <p className="text-xs text-stone-400">Kunne ikke hente GA4-properties. Sjekk at GSC er koblet til med Analytics-tilgang.</p>
+          <p className="text-xs text-stone-400">{t("analyseDashboard.ga4LoadError")}</p>
         ) : ga4Properties?.properties?.length > 0 ? (
           <div className="space-y-2">
-            <p className="text-xs text-stone-500">Velg hvilken GA4-property du vil koble til dashboardet:</p>
+            <p className="text-xs text-stone-500">{t("analyseDashboard.ga4SelectPropDesc")}</p>
             <div className="grid gap-2">
               {ga4Properties.properties.map((prop: any) => (
                 <button
@@ -294,11 +295,11 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
               ))}
             </div>
             {selectPropertyMutation.isError && (
-              <p className="text-xs text-stone-400 mt-2">Kunne ikke velge property. Prøv igjen.</p>
+              <p className="text-xs text-stone-400 mt-2">{t("analyseDashboard.ga4SelectError")}</p>
             )}
           </div>
         ) : (
-          <p className="text-xs text-stone-500">Ingen GA4-properties funnet. Sjekk at kontoen har GA4-tilgang.</p>
+          <p className="text-xs text-stone-500">{t("analyseDashboard.ga4NoProperties")}</p>
         )}
       </div>
     );
@@ -341,16 +342,16 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="7">7 dager</SelectItem>
-              <SelectItem value="30">30 dager</SelectItem>
-              <SelectItem value="90">90 dager</SelectItem>
+              <SelectItem value="7">{t("analyseDashboard.ga4Days7")}</SelectItem>
+              <SelectItem value="30">{t("analyseDashboard.ga4Days30")}</SelectItem>
+              <SelectItem value="90">{t("analyseDashboard.ga4Days90")}</SelectItem>
             </SelectContent>
           </Select>
           <button
             onClick={() => syncMutation.mutate()}
             disabled={syncMutation.isPending}
             className="p-1.5 text-stone-400 hover:text-[#D4AF37] border border-stone-200 hover:border-[#D4AF37]/40 transition-colors"
-            title="Synkroniser GA4-data"
+            title={t("analyseDashboard.ga4SyncTitle")}
             data-testid="btn-ga4-sync"
           >
             <RefreshCw size={12} className={syncMutation.isPending ? "animate-spin" : ""} />
@@ -365,27 +366,27 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
           ))}
         </div>
       ) : metricsError ? (
-        <p className="text-xs text-stone-400 py-4 text-center">Kunne ikke laste GA4-data. Sjekk at property er korrekt og at tilkoblingen fungerer.</p>
+        <p className="text-xs text-stone-400 py-4 text-center">{t("analyseDashboard.ga4MetricsError")}</p>
       ) : m ? (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-3">
-            <GA4KPI label="Aktive brukere" value={fmtCompact(m.activeUsers)} icon={<Users size={12} />} />
-            <GA4KPI label="Sesjoner" value={fmtCompact(m.sessions)} icon={<BarChart3 size={12} />} />
-            <GA4KPI label="Bounce rate" value={fmtPercent(m.bounceRate * 100)} icon={<TrendingUp size={12} />} />
-            <GA4KPI label="Snitt sesjonstid" value={fmtDuration(m.avgSessionDuration)} icon={<Clock size={12} />} />
-            <GA4KPI label="Sider/sesjon" value={m.screenPageViewsPerSession?.toFixed(1) ?? "0"} icon={<Eye size={12} />} />
+            <GA4KPI label={t("analyseDashboard.ga4ActiveUsers")} value={fmtCompact(m.activeUsers)} icon={<Users size={12} />} />
+            <GA4KPI label={t("analyseDashboard.ga4Sessions")} value={fmtCompact(m.sessions)} icon={<BarChart3 size={12} />} />
+            <GA4KPI label={t("analyseDashboard.ga4BounceRate")} value={fmtPercent(m.bounceRate * 100)} icon={<TrendingUp size={12} />} />
+            <GA4KPI label={t("analyseDashboard.ga4AvgSessionDuration")} value={fmtDuration(m.avgSessionDuration)} icon={<Clock size={12} />} />
+            <GA4KPI label={t("analyseDashboard.ga4PagesPerSession")} value={m.screenPageViewsPerSession?.toFixed(1) ?? "0"} icon={<Eye size={12} />} />
           </div>
 
           {(pvDiff !== null || sessDiff !== null) && (
             <div className="border-t border-stone-100 pt-3">
               <div className="flex items-center gap-1.5 mb-2">
                 <ArrowUpDown size={12} className="text-stone-400" />
-                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Sammenligning: Intern vs GA4</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("analyseDashboard.ga4CompareTitle")}</p>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 {pvDiff !== null && (
                   <ComparisonRow
-                    label="Sidevisninger"
+                    label={t("analyseDashboard.pageViews")}
                     internal={internalPageViews}
                     ga4={m.pageViews}
                     diff={pvDiff}
@@ -393,7 +394,7 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
                 )}
                 {sessDiff !== null && (
                   <ComparisonRow
-                    label="Sesjoner"
+                    label={t("analyseDashboard.ga4Sessions")}
                     internal={internalSessions}
                     ga4={m.sessions}
                     diff={sessDiff}
@@ -404,7 +405,7 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
           )}
         </>
       ) : (
-        <p className="text-xs text-stone-500 py-4 text-center">Kunne ikke laste GA4-data. Sjekk tilkoblingen.</p>
+        <p className="text-xs text-stone-500 py-4 text-center">{t("analyseDashboard.ga4NoData")}</p>
       )}
     </div>
   );
@@ -423,6 +424,7 @@ function GA4KPI({ label, value, icon }: { label: string; value: string; icon: Re
 }
 
 function ComparisonRow({ label, internal, ga4, diff }: { label: string; internal: number; ga4: number; diff: number }) {
+  const { t } = useTranslation();
   const absDiff = Math.abs(diff);
   const diffColor = absDiff < 10 ? "text-[#D4AF37]" : absDiff < 25 ? "text-stone-500" : "text-stone-500";
   const diffLabel = diff > 0 ? `+${absDiff.toFixed(0)}%` : `-${absDiff.toFixed(0)}%`;
@@ -432,7 +434,7 @@ function ComparisonRow({ label, internal, ga4, diff }: { label: string; internal
       <div>
         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{label}</p>
         <div className="flex items-center gap-2 mt-0.5">
-          <span className="text-xs text-stone-600">Intern: <strong className="tabular-nums">{fmtCompact(internal)}</strong></span>
+          <span className="text-xs text-stone-600">{t("analyseDashboard.ga4Internal")}: <strong className="tabular-nums">{fmtCompact(internal)}</strong></span>
           <span className="text-xs text-stone-400">|</span>
           <span className="text-xs text-stone-600">GA4: <strong className="tabular-nums">{fmtCompact(ga4)}</strong></span>
         </div>
