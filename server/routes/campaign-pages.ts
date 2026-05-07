@@ -166,9 +166,6 @@ export function registerCampaignPageRoutes(app: Express) {
       if (!page || page.status !== "published") {
         return res.status(404).json({ error: "Page not found" });
       }
-      await db.update(campaignPages)
-        .set({ views: (page.views || 0) + 1 })
-        .where(eq(campaignPages.id, page.id));
       const segment = await resolveRequestSegment(req);
       // Task #1519 — Vedlikehold `mc_segment`-cookien for besøkende som
       // lander direkte på en kampanjeside. Uten dette ville en anonym
@@ -181,9 +178,69 @@ export function registerCampaignPageRoutes(app: Express) {
       if (segment === "returning" || segment === "subscriber") {
         persistSegmentCookie(res, segment);
       }
+      // Task #1520 — Bump både totalt og per segment slik at admin kan se
+      // fordelingen av trafikk pr kunde-segment i LandingsBygger-rapporten.
+      const prevBySegment = (page.viewsBySegment ?? {}) as Record<string, number>;
+      const nextBySegment = {
+        ...prevBySegment,
+        [segment]: (Number(prevBySegment[segment]) || 0) + 1,
+      };
+      await db.update(campaignPages)
+        .set({
+          views: (page.views || 0) + 1,
+          viewsBySegment: nextBySegment as any,
+        })
+        .where(eq(campaignPages.id, page.id));
       res.json(applySegmentToPage(page, segment));
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch landing page" });
+    }
+  });
+
+  // Task #1520 — Segment-rapport for én landings-side. Returnerer
+  // views/konverteringer pr segment + en oversikt over hvilke seksjoner
+  // som faktisk har `contentBySegment` definert vs ikke (slik at admin
+  // ser om en variant er konfigurert eller om besøket faller tilbake
+  // til Standard).
+  app.get("/api/campaign-pages/:id/segment-report", requireAdmin, async (req, res) => {
+    try {
+      const [page] = await db.select().from(campaignPages).where(eq(campaignPages.id, req.params.id));
+      if (!page) return res.status(404).json({ error: "Not found" });
+      const v = (page.viewsBySegment ?? {}) as Record<string, number>;
+      const c = (page.conversionsBySegment ?? {}) as Record<string, number>;
+      const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
+      const perSegment = Object.fromEntries(segments.map((s) => {
+        const views = Number(v[s]) || 0;
+        const conversions = Number(c[s]) || 0;
+        const cvr = views > 0 ? conversions / views : null;
+        return [s, { views, conversions, cvr }];
+      })) as Record<SegmentKey, { views: number; conversions: number; cvr: number | null }>;
+      const sections = (page.sections ?? []).map((s) => ({
+        id: s.id,
+        type: s.type,
+        order: s.order,
+        hasReturning: !!s.contentBySegment?.returning && Object.keys(s.contentBySegment.returning).length > 0,
+        hasSubscriber: !!s.contentBySegment?.subscriber && Object.keys(s.contentBySegment.subscriber).length > 0,
+      }));
+      const sectionsConfigured = {
+        returning: sections.filter((s) => s.hasReturning).length,
+        subscriber: sections.filter((s) => s.hasSubscriber).length,
+      };
+      res.json({
+        pageId: page.id,
+        slug: page.slug,
+        title: page.title,
+        totals: {
+          views: page.views ?? 0,
+          conversions: page.conversions ?? 0,
+        },
+        perSegment,
+        sections,
+        sectionsConfigured,
+        sectionCount: sections.length,
+      });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to build segment report" });
     }
   });
 

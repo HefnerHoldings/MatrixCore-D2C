@@ -1041,6 +1041,13 @@ export const campaignPages = pgTable("campaign_pages", {
   conversionChecks: jsonb("conversion_checks").$type<{ hasHero: boolean; hasUsp: boolean; hasSocialProof: boolean; hasCta: boolean; isMobileOptimized: boolean }>(),
   views: integer("views").default(0),
   conversions: integer("conversions").default(0),
+  // Task #1520 — Per-segment trafikk-/konverteringstellere. Skrives av
+  // `/api/lp/:slug` (views) basert på segmentet som faktisk ble servert,
+  // slik at admin kan se hvor mye trafikk hvert kunde-segment får og
+  // vurdere om varianten er verdt å vedlikeholde. Strukturen er
+  // `{ anonymous?: number; returning?: number; subscriber?: number }`.
+  viewsBySegment: jsonb("views_by_segment").$type<{ anonymous?: number; returning?: number; subscriber?: number }>().default(sql`'{}'::jsonb`),
+  conversionsBySegment: jsonb("conversions_by_segment").$type<{ anonymous?: number; returning?: number; subscriber?: number }>().default(sql`'{}'::jsonb`),
   generationInput: jsonb("generation_input"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

@@ -1,10 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
 import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage, type BlockDefinitionRow } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import type { CampaignPageSection } from "@shared/schema";
+
+// Task #1520 — Segment-rapport. Hentes fra
+// `GET /api/campaign-pages/:id/segment-report` og viser views/konv. pr
+// segment + hvilke seksjoner som har segment-varianter konfigurert.
+type SegmentReport = {
+  pageId: string;
+  slug: string;
+  title: string;
+  totals: { views: number; conversions: number };
+  perSegment: Record<"anonymous" | "returning" | "subscriber", { views: number; conversions: number; cvr: number | null }>;
+  sections: Array<{ id: string; type: string; order: number; hasReturning: boolean; hasSubscriber: boolean }>;
+  sectionsConfigured: { returning: number; subscriber: number };
+  sectionCount: number;
+};
+const SEGMENT_REPORT_LABELS: Array<{ key: "anonymous" | "returning" | "subscriber"; label: string }> = [
+  { key: "anonymous",  label: "Anonyme" },
+  { key: "returning",  label: "Returnerende" },
+  { key: "subscriber", label: "Abonnenter" },
+];
 
 const accent = ACCENTS.violet;
 
@@ -444,6 +463,9 @@ export default function LandingsBygger() {
           { tone: "advarsel", label: "MOBIL-SJEKK", text: "Topp-banner-blokken er 1 240 px høy på mobil — over 100 % viewport-høyde", sub: "Reduser bildehøyde eller flytt CTA over folden for å unngå at brukere bouncer.", onClick: goto("rapport"), testId: "ai-lp-1" },
         ]}
       />
+
+      <SegmentReportCard pages={drafts} />
+
 
       <div className="grid grid-cols-12 gap-4">
         <Card title="Blokk-bibliotek" subtitle="Klikk for å legge til på siden" className="col-span-3">
@@ -1050,5 +1072,126 @@ function MessageMatchSection() {
         ))}
       </div>
     </div>
+  );
+}
+
+// Task #1520 — Segment-rapport-panel for landingssider. Henter
+// `/api/campaign-pages/:id/segment-report` for hver av sidene som
+// vises i "Pågående utkast"-tabellen og presenterer views/konv pr
+// segment (anonymous/returning/subscriber) + hvor mange seksjoner
+// som faktisk har varianter konfigurert. Slik kan admin se hvor mye
+// trafikk hvert segment får og om det er verdt å vedlikeholde
+// variantene.
+function SegmentReportCard({ pages }: { pages: CampaignPage[] }) {
+  const reports = useQueries({
+    queries: pages.map((p) => ({
+      queryKey: ["admin", "campaign-page-segment-report", p.id] as const,
+      queryFn: () => apiRequest<SegmentReport>(`/api/campaign-pages/${p.id}/segment-report`),
+      staleTime: 30_000,
+    })),
+  });
+  const isLoading = reports.some((r) => r.isLoading);
+  const isError = reports.some((r) => r.isError);
+  const totalsBySegment = useMemo(() => {
+    const acc = { anonymous: 0, returning: 0, subscriber: 0 };
+    for (const r of reports) {
+      if (!r.data) continue;
+      acc.anonymous  += r.data.perSegment.anonymous.views;
+      acc.returning  += r.data.perSegment.returning.views;
+      acc.subscriber += r.data.perSegment.subscriber.views;
+    }
+    return acc;
+  }, [reports]);
+  const grandTotal = totalsBySegment.anonymous + totalsBySegment.returning + totalsBySegment.subscriber;
+
+  return (
+    <Card
+      title="Segment-rapport"
+      subtitle={pages.length === 0
+        ? "Ingen landingssider ennå."
+        : `Trafikk og varianter pr kunde-segment (${pages.length} sider)`}
+    >
+      {isLoading && <StateNote testId="state-segment-report-loading">Henter segment-rapport…</StateNote>}
+      {isError && <StateNote testId="state-segment-report-error">Kunne ikke hente segment-rapport for en eller flere sider.</StateNote>}
+
+      {pages.length > 0 && (
+        <>
+          <div className="grid grid-cols-3 gap-2 mb-3" data-testid="segment-report-totals">
+            {SEGMENT_REPORT_LABELS.map(({ key, label }) => {
+              const v = totalsBySegment[key];
+              const pct = grandTotal > 0 ? Math.round((v / grandTotal) * 100) : 0;
+              return (
+                <div key={key} className="border border-slate-200 rounded p-2.5 bg-slate-50/50" data-testid={`segment-report-total-${key}`}>
+                  <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">{label}</div>
+                  <div className="text-[18px] font-semibold text-slate-900 tabular-nums mt-0.5">{v.toLocaleString("nb-NO")}</div>
+                  <div className="text-[11px] text-slate-500">{pct}% av total trafikk</div>
+                </div>
+              );
+            })}
+          </div>
+
+          <table className="w-full text-sm">
+            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2 font-medium">Side</th>
+                <th className="text-right py-2 font-medium">Anonyme<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
+                <th className="text-right py-2 font-medium">Returnerende<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
+                <th className="text-right py-2 font-medium">Abonnenter<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
+                <th className="text-right py-2 font-medium">Varianter<br/><span className="text-[9px] text-slate-300">ret / abo</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {pages.map((p, idx) => {
+                const r = reports[idx]?.data;
+                if (!r) {
+                  return (
+                    <tr key={p.id} data-testid={`row-segment-report-${p.id}`}>
+                      <td className="py-2.5 font-medium text-slate-800">
+                        <div>{p.title}</div>
+                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
+                      </td>
+                      <td colSpan={4} className="py-2.5 text-[11px] text-slate-400 italic text-right">venter på data…</td>
+                    </tr>
+                  );
+                }
+                const fmt = (n: number) => n.toLocaleString("nb-NO");
+                const variantCell = (configured: number) => {
+                  if (r.sectionCount === 0) return <span className="text-slate-300">–</span>;
+                  const tone = configured === 0 ? "text-amber-600" : "text-emerald-600";
+                  return <span className={tone}>{configured}/{r.sectionCount}</span>;
+                };
+                return (
+                  <tr key={p.id} className="hover:bg-slate-50 transition" data-testid={`row-segment-report-${p.id}`}>
+                    <td className="py-2.5 font-medium text-slate-800">
+                      <div>{p.title}</div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-anonymous`}>
+                      {fmt(r.perSegment.anonymous.views)} / {fmt(r.perSegment.anonymous.conversions)}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-returning`}>
+                      {fmt(r.perSegment.returning.views)} / {fmt(r.perSegment.returning.conversions)}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-subscriber`}>
+                      {fmt(r.perSegment.subscriber.views)} / {fmt(r.perSegment.subscriber.conversions)}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-variants-${p.id}`}>
+                      {variantCell(r.sectionsConfigured.returning)}
+                      <span className="text-slate-300 mx-1">·</span>
+                      {variantCell(r.sectionsConfigured.subscriber)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div className="text-[11px] text-slate-500 mt-2" data-testid="text-segment-report-help">
+            <span className="text-emerald-600">Grønn</span> = minst én seksjon har en variant for segmentet.
+            <span className="text-amber-600 ml-2">Gul</span> = ingen variant konfigurert (besøkere får Standard).
+          </div>
+        </>
+      )}
+    </Card>
   );
 }

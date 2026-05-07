@@ -1291,6 +1291,9 @@ export interface CampaignPage {
   status: string;
   views: number | null;
   conversions: number | null;
+  viewsBySegment?: { anonymous?: number; returning?: number; subscriber?: number } | null;
+  conversionsBySegment?: { anonymous?: number; returning?: number; subscriber?: number } | null;
+  sections?: import("@shared/schema").CampaignPageSection[] | null;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
