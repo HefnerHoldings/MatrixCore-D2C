@@ -11,6 +11,9 @@ import NotFound from "@/pages/not-found";
 // ny enhet. Storefront-fronten påvirkes ikke (egen Vite-app).
 import { useTranslation } from "react-i18next";
 import { AdminLocaleSync } from "./i18n/LocaleSync";
+// Task #1672 — Synker brukerens lagrede tidssone og datoformat fra
+// admin-profilen inn i admin-formatters (display preferences).
+import { DisplayPreferencesSync } from "./lib/DisplayPreferencesSync";
 
 // ---------------------------------------------------------------------
 // Task #528 — Royal Tan-fronten ut av admin
@@ -293,6 +296,10 @@ function App() {
             ved første innlogging på en ny enhet. Krever QueryClientProvider
             (kaller useAdminMe internt). */}
         <AdminLocaleSync />
+        {/* Task #1672 — Adopterer brukerens lagrede tidssone og
+            datoformat på en ny enhet, slik at admin-formatters viser
+            tidsstempler i riktig sone og format. */}
+        <DisplayPreferencesSync />
         <Toaster />
         <Router />
       </TooltipProvider>

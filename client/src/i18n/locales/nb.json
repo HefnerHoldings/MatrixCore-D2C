@@ -822,7 +822,13 @@
       "subtitle": "Personlige valg som følger deg på tvers av enheter",
       "savedToProfile": "Lagret i profilen din",
       "localOnly": "Bare lagret i denne nettleseren",
-      "notSignedIn": "Ikke innlogget — valget lagres lokalt"
+      "notSignedIn": "Ikke innlogget — valget lagres lokalt",
+      "timezoneLabel": "Tidssone",
+      "timezoneHint": "Tidsstempler i admin vises i denne sonen",
+      "dateFormatLabel": "Datoformat",
+      "dateFormatHint": "Format for datoer i tabeller og rapporter",
+      "preview": "Forhåndsvisning",
+      "saveError": "Kunne ikke lagre — prøv igjen"
     }
   },
   "auth": {

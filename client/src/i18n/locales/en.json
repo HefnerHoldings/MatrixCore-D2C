@@ -822,7 +822,13 @@
       "subtitle": "Personal choices that follow you across devices",
       "savedToProfile": "Saved to your profile",
       "localOnly": "Only saved in this browser",
-      "notSignedIn": "Not signed in — choice is saved locally"
+      "notSignedIn": "Not signed in — choice is saved locally",
+      "timezoneLabel": "Time zone",
+      "timezoneHint": "Timestamps in admin show in this zone",
+      "dateFormatLabel": "Date format",
+      "dateFormatHint": "Format for dates in tables and reports",
+      "preview": "Preview",
+      "saveError": "Could not save — please try again"
     }
   },
   "auth": {

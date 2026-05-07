@@ -342,6 +342,9 @@ export async function getAdminMe(req: Request, res: Response) {
         role: users.role,
         // Task #1668 — Per-admin UI-språk for admin-grensesnittet.
         preferredLocale: users.preferredLocale,
+        // Task #1672 — Per-admin tidssone og datoformat.
+        preferredTimezone: users.preferredTimezone,
+        preferredDateFormat: users.preferredDateFormat,
       })
       .from(users)
       .where(eq(users.id, req.session.userId))
@@ -368,6 +371,10 @@ export async function getAdminMe(req: Request, res: Response) {
       // Task #1668 — UI-språk-preferanse, brukes av AdminLocaleSync til
       // å adoptere lagret valg på en ny enhet.
       preferredLocale: user.preferredLocale ?? null,
+      // Task #1672 — Tidssone og datoformat brukes av admin-formatters
+      // for å vise lokale tidsstempler og dato-presentasjon.
+      preferredTimezone: user.preferredTimezone ?? null,
+      preferredDateFormat: user.preferredDateFormat ?? null,
     });
   } catch (error) {
     logger.error("Auth", "Failed to load admin profile", {

@@ -8,6 +8,7 @@ export {
   fmt,
   fmtPercent,
   fmtDate,
+  fmtDateTime,
   fmtTime,
   fmtCompact,
   pctChange,
