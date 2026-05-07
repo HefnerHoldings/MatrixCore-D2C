@@ -52,8 +52,8 @@ export function ArticlesSection({ days, includeAdmin = false }: { days: number; 
     return (
       <div className="text-center py-12" data-testid="empty-articles">
         <FileText size={24} className="text-stone-400 mx-auto mb-3" />
-        <p className="text-sm text-stone-600 font-medium">{t("articlesSection:ingenPubliserteArtiklerEnnaa")}</p>
-        <p className="text-xs text-stone-500 mt-1">{t("articlesSection:artikkelYtelseVilVisesHer")}</p>
+        <p className="text-sm text-stone-600 font-medium">{"Ingen publiserte artikler ennå"}</p>
+        <p className="text-xs text-stone-500 mt-1">{"Artikkel-ytelse vil vises her når du publiserer artikler"}</p>
       </div>
     );
   }
@@ -127,7 +127,7 @@ export function ArticlesSection({ days, includeAdmin = false }: { days: number; 
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-stone-500 font-medium">{t("articlesSection:delmaal")}</span>
+          <span className="text-xs text-stone-500 font-medium">{"Delmål:"}</span>
           <button
             onClick={() => setFilterMilestone("all")}
             className={`text-[10px] px-2 py-1 rounded font-medium transition-colors ${filterMilestone === "all" ? "bg-[#D4AF37] text-white" : "bg-stone-100 text-stone-600 hover:bg-stone-200"}`}
@@ -172,7 +172,7 @@ export function ArticlesSection({ days, includeAdmin = false }: { days: number; 
             <tr className="border-b border-stone-200 text-stone-500">
               <th className="text-left py-3 px-3 font-medium">#</th>
               <th className="text-left py-3 px-3 font-medium">Artikkel</th>
-              <th className="text-center py-3 px-3 font-medium">{t("articlesSection:delmaal2")}</th>
+              <th className="text-center py-3 px-3 font-medium">{"Delmål"}</th>
               <th className="text-right py-3 px-3 font-medium">Visninger</th>
               <th className="text-right py-3 px-3 font-medium">Unike</th>
               <th className="text-right py-3 px-3 font-medium">Konv.</th>

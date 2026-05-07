@@ -248,7 +248,7 @@ export default function TrafikkKonvertering() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={[t("trafikkKonvertering:markedsfoering"), "SEO & LLM-konvertering"]}
+      pageCrumbs={["Markedsføring", "SEO & LLM-konvertering"]}
       pageTitle="SEO & LLM trafikk-til-konvertering"
       pageSubtitle="Hvilke AI-plattformer og SEO-artikler driver faktisk salg"
       nav={markedNav("trafikk-konvertering")}
@@ -264,7 +264,7 @@ export default function TrafikkKonvertering() {
               onChange={(e) => handleSuperSelectionChange(e.target.value as FrontSelection)}
               className="text-sm border border-slate-200 rounded-md px-2 py-1.5 bg-white hover:bg-slate-50"
               data-testid="select-front"
-              aria-label={t("trafikkKonvertering:filtrerRapportenPaaFront")}
+              aria-label={"Filtrer rapporten på front"}
             >
               <option value="all" data-testid="option-front-all">Alle fronter</option>
               {fronts.map((f) => (
@@ -315,7 +315,7 @@ export default function TrafikkKonvertering() {
             data-testid="button-export-csv"
             title="Last ned kanal-tabell og topp landingssider som CSV"
           >
-            {t("trafikkKonvertering:eksporterRapport")}
+            {"Eksporter rapport"}
           </button>
         </div>
       }
@@ -327,7 +327,7 @@ export default function TrafikkKonvertering() {
       )}
       {query.error && (
         <div className="text-sm text-rose-600 py-8 text-center" data-testid="state-error">
-          {t("trafikkKonvertering:klarteIkkeAaHente")}: {String((query.error as Error)?.message ?? query.error)}
+          {"Klarte ikke å hente data"}: {String((query.error as Error)?.message ?? query.error)}
         </div>
       )}
 
@@ -382,7 +382,7 @@ export default function TrafikkKonvertering() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <div className="text-sm font-semibold text-slate-900">Daglig trafikk-trend</div>
-                <div className="text-xs text-slate-500">{t("trafikkKonvertering:sesjonerPerDagFordeltPaa")}</div>
+                <div className="text-xs text-slate-500">{"Sesjoner per dag fordelt på SEO, LLM og øvrig trafikk"}</div>
               </div>
               <div className="flex items-center gap-3 text-[11px] text-slate-600" data-testid="legend-daily-trend">
                 <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: ACCENTS.emerald.hex }} /> SEO</span>
@@ -392,7 +392,7 @@ export default function TrafikkKonvertering() {
             </div>
             {trend.length === 0 ? (
               <div className="text-sm text-slate-500 py-6 text-center" data-testid="state-trend-empty">
-                {t("trafikkKonvertering:ingenDagligeBoetterForValgt")}
+                {"Ingen daglige bøtter for valgt periode."}
               </div>
             ) : (
               <StackedAreaChart
@@ -415,7 +415,7 @@ export default function TrafikkKonvertering() {
                 className="text-xs text-violet-700 hover:underline"
                 data-testid="link-til-attribusjon"
               >
-                {t("trafikkKonvertering:filtrerPaaUtmKildeI")}
+                {"Filtrer på utm-kilde i Attribusjon →"}
               </button>
             </div>
             {data.channelSplit.length === 0 ? (
@@ -463,7 +463,7 @@ export default function TrafikkKonvertering() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <div className="text-sm font-semibold text-slate-900">Topp landingssider</div>
-                <div className="text-xs text-slate-500">{t("trafikkKonvertering:sortertPaaOmsetningSeoSider")}</div>
+                <div className="text-xs text-slate-500">{"Sortert på omsetning. SEO-sider viser GSC-keywords som driver klikkene."}</div>
               </div>
             </div>
             {data.topPages.length === 0 ? (
@@ -530,7 +530,7 @@ export default function TrafikkKonvertering() {
             </div>
             {data.llmDeepDive.length === 0 ? (
               <div className="text-sm text-slate-500 py-6 text-center" data-testid="state-llm-empty">
-                {t("trafikkKonvertering:ingenLlmTrafikkRegistrertI")}
+                {"Ingen LLM-trafikk registrert i perioden. Når ChatGPT, Perplexity, Claude eller Gemini sender en bruker hit, dukker den opp her."}
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="list-llm-platforms">
@@ -587,7 +587,7 @@ export default function TrafikkKonvertering() {
                     )}
                     {p.topReferrerFragments.length > 0 && (
                       <div className="border-t border-slate-100 pt-2 mt-2">
-                        <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">{t("trafikkKonvertering:spoersmaalsMoenster")} {p.platform}</div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">{"Spørsmål-mønstre fra"} {p.platform}</div>
                         <ul className="space-y-1" data-testid={`list-llm-fragments-${p.platform}`}>
                           {p.topReferrerFragments.map((rf, i) => (
                             <li key={`${rf.fragment}-${i}`} className="flex items-center justify-between text-xs gap-2">

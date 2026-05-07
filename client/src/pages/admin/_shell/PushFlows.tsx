@@ -112,12 +112,12 @@ export default function PushFlows() {
         )}
 
         <div className="grid grid-cols-3 gap-3">
-          <KpiCard label={t("pushFlows:aktiveAbonnenter")} value={String(subscribers)} hint="Aktive nettlesere" tone="positive" />
+          <KpiCard label={"Aktive abonnenter"} value={String(subscribers)} hint="Aktive nettlesere" tone="positive" />
           <KpiCard label="Flows" value={String(flows.length)} hint="Med push-blokk" />
-          <KpiCard label="Status" value={cfg?.configured ? "Klar" : t("pushFlows:manglerNoekkel")} tone={cfg?.configured ? "positive" : "warning"} />
+          <KpiCard label="Status" value={cfg?.configured ? "Klar" : "Mangler nøkkel"} tone={cfg?.configured ? "positive" : "warning"} />
         </div>
 
-        <Card title="Abonner denne nettleseren" subtitle={t("pushFlows:brukKnappeneForAaTeste")}>
+        <Card title="Abonner denne nettleseren" subtitle={"Bruk knappene for å teste fra din egen enhet"}>
           <div className="flex items-center gap-2">
             <button
               disabled={subBusy || !cfg?.configured}
@@ -197,7 +197,7 @@ export default function PushFlows() {
                       className="text-[12px] text-pink-600 hover:underline"
                       data-testid={`link-edit-flow-${f.id}`}
                     >
-                      {t("pushFlows:rediger")}
+                      {"Rediger"}
                     </a>
                   </div>
                 </li>

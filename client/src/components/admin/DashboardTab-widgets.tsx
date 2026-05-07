@@ -75,7 +75,7 @@ export function DraggableWidget({ id, children, onToggleVisibility, onDragStart,
           onDragStart={() => onDragStart(id)}
           className="p-1 text-stone-300 hover:text-stone-500 cursor-grab active:cursor-grabbing"
           data-testid={`drag-handle-${id}`}
-          title={t("dashboardTabWidgets:draForAaFlytte")}
+          title={"Dra for å flytte"}
         >
           <GripVertical size={14} />
         </span>

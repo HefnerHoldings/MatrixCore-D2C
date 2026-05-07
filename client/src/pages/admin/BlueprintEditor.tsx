@@ -190,7 +190,7 @@ export default function BlueprintEditor() {
         setVariantInstructions(full.variantInstructions || []);
         toast({
           title: t("blueprintEditor.toast.duplicated", "Blueprint duplisert"),
-          description: t("blueprintEditor.toast.duplicatedDesc", t("blueprintEditor:lagreUtkastetForAaBeholde")),
+          description: t("blueprintEditor.toast.duplicatedDesc", "Lagre utkastet for å beholde det nye blueprintet."),
         });
         window.scrollTo({ top: 0, behavior: "smooth" });
       })
@@ -288,7 +288,7 @@ export default function BlueprintEditor() {
 
   const outlineMutation = useMutation({
     mutationFn: async () => {
-      if (!bp) throw new Error(t("blueprintEditor.toast.noBlueprint", t("blueprintEditor:ingenBlueprintAaBruke")));
+      if (!bp) throw new Error(t("blueprintEditor.toast.noBlueprint", "Ingen blueprint å bruke"));
       return apiRequest<{ outline: OutlineSection[] }>(`/api/admin/blueprints/outline-preview`, {
         method: "POST",
         body: JSON.stringify({
@@ -305,7 +305,7 @@ export default function BlueprintEditor() {
     },
     onSuccess: (data) => {
       setBp(prev => prev ? { ...prev, outline: data.outline } : prev);
-      toast({ title: t("blueprintEditor.toast.outlineSuggested", t("blueprintEditor:disposisjonForeslaatt")), description: t("blueprintEditor.toast.outlineSections", "{{count}} seksjoner generert", { count: data.outline.length }) });
+      toast({ title: t("blueprintEditor.toast.outlineSuggested", "Disposisjon foreslått"), description: t("blueprintEditor.toast.outlineSections", "{{count}} seksjoner generert", { count: data.outline.length }) });
     },
     onError: (e: Error) => toast({ title: t("blueprintEditor.toast.outlineError", "Kunne ikke hente disposisjon"), description: e.message, variant: "destructive" }),
   });
@@ -466,7 +466,7 @@ export default function BlueprintEditor() {
         {/* LEFT: Main content */}
         <div className="lg:col-span-2 space-y-6">
           {/* Tema og søkeord */}
-          <Section title={t("blueprintEditor.topic.title", t("blueprintEditor:temaOgPrimaertSoekeord"))} icon={<Target size={14} />}>
+          <Section title={t("blueprintEditor.topic.title", "Tema og primært søkeord")} icon={<Target size={14} />}>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.topic.topic", "Tema")}</label>
@@ -479,7 +479,7 @@ export default function BlueprintEditor() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.topic.primaryKeyword", t("blueprintEditor:primaertSoekeord"))}</label>
+                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.topic.primaryKeyword", "Primært søkeord")}</label>
                 <input
                   type="text"
                   value={bp.primaryKeyword || ""}
@@ -531,7 +531,7 @@ export default function BlueprintEditor() {
                 <textarea
                   value={bp.angleHook || ""}
                   onChange={(e) => setBp({ ...bp, angleHook: e.target.value })}
-                  placeholder={t("blueprintEditor.angle.hookPlaceholder", t("blueprintEditor:aapningskrokHook"))}
+                  placeholder={t("blueprintEditor.angle.hookPlaceholder", "Åpningskrok / hook")}
                   rows={2}
                   className="w-full px-2 py-1.5 text-sm border border-stone-300"
                   data-testid="input-angle-hook"
@@ -541,10 +541,10 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Målgruppe og funnel */}
-          <Section title={t("blueprintEditor.audience.title", t("blueprintEditor:maalgruppeOgSoekeintensjon"))} icon={<Layers size={14} />}>
+          <Section title={t("blueprintEditor.audience.title", "Målgruppe og søkeintensjon")} icon={<Layers size={14} />}>
             <div className="space-y-3">
               <div>
-                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.audience.segment", t("blueprintEditor:maalgruppeSegment"))}</label>
+                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.audience.segment", "Målgruppe-segment")}</label>
                 <input
                   type="text"
                   value={bp.audienceSegment || ""}
@@ -653,7 +653,7 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Widgets */}
-          <Section title="Widgets" icon={<BookOpen size={14} />} subtitle={t("blueprintEditor:klikkForAaLeggeTil")}>
+          <Section title="Widgets" icon={<BookOpen size={14} />} subtitle={"Klikk for å legge til/fjerne"}>
             <div className="flex flex-wrap gap-1.5">
               {ALL_WIDGETS.map(w => {
                 const isOn = widgets.includes(w);
@@ -677,7 +677,7 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Eksterne kilder */}
-          <Section title={t("blueprintEditor:foreslaatteEksterneKilder")} icon={<Link2 size={14} />} subtitle={t("blueprintEditor:velgHvilkeSomSkalBrukes")}>
+          <Section title={"Foreslåtte eksterne kilder"} icon={<Link2 size={14} />} subtitle={"Velg hvilke som skal brukes som referanser"}>
             <div className="space-y-1.5">
               {sources.map((s, i) => (
                 <div key={i} className={`flex items-center gap-2 p-2 border ${s.approved ? "border-green-200 bg-green-50" : "border-stone-200 bg-white"}`} data-testid={`row-source-${i}`}>
@@ -705,7 +705,7 @@ export default function BlueprintEditor() {
           {/* Interne lenker */}
           <Section title={t("blueprintEditor:foreslaatteInterneLenker")} icon={<Link2 size={14} />} subtitle={t("blueprintEditor:avLenkerValgt", { approved: links.filter(l => l.approved).length, total: links.length })}>
             <div className="space-y-1.5">
-              {links.length === 0 && <div className="text-xs text-stone-500 italic">{t("blueprintEditor:ingenRelevanteInterneLenkerFunnet")}</div>}
+              {links.length === 0 && <div className="text-xs text-stone-500 italic">{"Ingen relevante interne lenker funnet ennå."}</div>}
               {links.map((l, i) => (
                 <div key={i} className={`flex items-center gap-2 p-2 border ${l.approved ? "border-green-200 bg-green-50" : "border-stone-200 bg-white"}`} data-testid={`row-link-${i}`}>
                   <button
@@ -731,9 +731,9 @@ export default function BlueprintEditor() {
 
           {/* Foreslått disposisjon */}
           <Section
-            title={t("blueprintEditor:foreslaattDisposisjon")}
+            title={"Foreslått disposisjon"}
             icon={<ListTree size={14} />}
-            subtitle={t("blueprintEditor:h2H3SkjelettBasertPaa")}
+            subtitle={"H2/H3-skjelett basert på vinkel + funnel + cluster — sendes som hint til artikkelgenereringen"}
           >
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -749,7 +749,7 @@ export default function BlueprintEditor() {
                   data-testid="button-generate-outline"
                 >
                   {outlineMutation.isPending ? <RefreshCw size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                  {bp.outline && bp.outline.length > 0 ? t("blueprintEditor:genererPaaNytt") : t("blueprintEditor:foreslaaDisposisjon")}
+                  {bp.outline && bp.outline.length > 0 ? "Generer på nytt" : "Foreslå disposisjon"}
                 </button>
               </div>
 
@@ -846,7 +846,7 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Bilde-konsept */}
-          <Section title="Bilde-konsept" icon={<ImageIcon size={14} />} subtitle={t("blueprintEditor:velgEttKonseptForForsidebildet")}>
+          <Section title="Bilde-konsept" icon={<ImageIcon size={14} />} subtitle={"Velg ett konsept for forsidebildet"}>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
               {imageConcepts.map((c, i) => {
                 const isSelected =

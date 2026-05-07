@@ -22,7 +22,7 @@ const tabs = [
   "Datapersonvern",
 ];
 
-type Role = "Admin" | t("teamRoller:redaktoer") | "Analytiker" | "Lese";
+type Role = "Admin" | "Redaktør" | "Analytiker" | "Lese";
 
 type Member = {
   name: string;
@@ -35,9 +35,9 @@ type Member = {
 const ROLLE_MAP: Record<string, Role> = {
   admin: "Admin",
   owner: "Admin",
-  editor: t("teamRoller:redaktoer"),
-  redaktør: t("teamRoller:redaktoer"),
-  redaktor: t("teamRoller:redaktoer"),
+  editor: "Redaktør",
+  redaktør: "Redaktør",
+  redaktor: "Redaktør",
   analyst: "Analytiker",
   analytiker: "Analytiker",
   viewer: "Lese",
@@ -61,7 +61,7 @@ function teamMedlemTilMember(t: AdminTeamMember): Member {
 
 const roleTone: Record<Role, "info" | "warn" | "ok" | "neutral"> = {
   Admin: "warn",
-  {t("teamRoller:redaktoerInfo")}
+  Redaktør: "info",
   Analytiker: "ok",
   Lese: "neutral",
 };
@@ -71,14 +71,14 @@ const initials = (name: string) =>
 
 const memberColors = ["#0891B2", "#7C3AED", "#DB2777", "#059669", "#F59E0B", "#3B82F6", "#A855F7", "#EC4899", "#10B981", "#6366F1", "#F43F5E", "#0EA5E9"];
 
-const roles: Role[] = ["Admin", t("teamRoller:redaktoer"), "Analytiker", "Lese"];
+const roles: Role[] = ["Admin", "Redaktør", "Analytiker", "Lese"];
 const areas = ["Nettbutikk", "Innhold", "Marked", "Koblinger", "Innstillinger", "AI"];
 
 type Cell = "yes" | "no" | "read";
 
 const matrix: Record<Role, Cell[]> = {
   "Admin":      ["yes", "yes",  "yes",  "yes",  "yes",  "yes"],
-  t("teamRoller:redaktoer"):   ["yes", "yes",  "yes",  "no",   "no",   "yes"],
+  "Redaktør":   ["yes", "yes",  "yes",  "no",   "no",   "yes"],
   "Analytiker": ["read","read", "read", "read", "no",   "yes"],
   "Lese":       ["read","read", "read", "no",   "no",   "no"],
 };
@@ -117,7 +117,7 @@ export default function TeamRoller() {
 
   const totaltMedlemmer = members.length;
   const rolleCount = useMemo(() => {
-    const counts: Record<Role, number> = { Admin: 0, "Redaktør": 0, Analytiker: 0, Lese: 0 };
+    const counts: Record<Role, number> = { Admin: 0, Redaktør: 0, Analytiker: 0, Lese: 0 };
     for (const m of members) counts[m.role] += 1;
     return counts;
   }, [members]);
@@ -141,7 +141,7 @@ export default function TeamRoller() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Team & roller</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-team-summary">
-          {t("teamRoller:totaltMedlemmerAktiveMedlemmer", { count: totaltMedlemmer, roles: roles.length, pending: invitesQuery.isLoading ? "…" : pendingInvites.length })}
+          {totaltMedlemmer} aktive medlemmer · {roles.length} roller · {invitesQuery.isLoading ? "…" : pendingInvites.length} åpne invitasjoner venter på aksept
         </div>
       </div>
 
@@ -166,14 +166,14 @@ export default function TeamRoller() {
         <Card className="col-span-4">
           <div className="flex flex-col items-center justify-center py-2">
             <Donut value={totaltMedlemmer > 0 ? 100 : 0} label={String(totaltMedlemmer)} sub="medlemmer" color={accent.hex} size={140} />
-            <div className="text-[11px] text-slate-500 mt-3">{t("teamRoller:synkronisertFraOrganisasjonensBrukere")}</div>
+            <div className="text-[11px] text-slate-500 mt-3">Synkronisert fra organisasjonens brukere</div>
           </div>
         </Card>
         <div className="col-span-8 grid grid-cols-2 gap-3">
           {[
             { slug: "admin",      label: "Admin",      count: rolleCount.Admin,      desc: "Full tilgang",         bg: "bg-cyan-50",    border: "border-cyan-200",    text: "text-cyan-700"    },
-            { slug: "redaktor",   label: t("teamRoller:redaktoer"),   count: rolleCount[t("teamRoller:redaktoer")], desc: t("teamRoller:innholdKampanjer"), bg: "bg-blue-50",    border: "border-blue-200",    text: "text-blue-700"    },
-            { slug: "analytiker", label: "Analytiker", count: rolleCount.Analytiker, desc: t("teamRoller:leseRapport"),       bg: "bg-emerald-50", border: "border-emerald-200", text: "text-emerald-700" },
+            { slug: "redaktor",   label: "Redaktør",   count: rolleCount["Redaktør"], desc: "Innhold + kampanjer", bg: "bg-blue-50",    border: "border-blue-200",    text: "text-blue-700"    },
+            { slug: "analytiker", label: "Analytiker", count: rolleCount.Analytiker, desc: "Lese + rapport",       bg: "bg-emerald-50", border: "border-emerald-200", text: "text-emerald-700" },
             { slug: "lese",       label: "Lese",       count: rolleCount.Lese,       desc: "Kun lese-tilgang",     bg: "bg-slate-50",   border: "border-slate-200",   text: "text-slate-700"   },
           ].map((r) => (
             <button
@@ -194,24 +194,24 @@ export default function TeamRoller() {
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "MFA-GAP",  text: t("teamRoller:sjekkAtAlleAdministratorerHar"),                       sub: t("teamRoller:beMedlemmerUtenMfaOm") },
-          { tone: "mulighet", label: "RYDDING", text: t("teamRoller:vurderRolleRyddingForMedlemmer"), sub: t("teamRoller:frigjoerLisensEllerSendVelkomst") },
+          { tone: "advarsel", label: "MFA-GAP",  text: "Sjekk at alle administratorer har MFA aktivert",                       sub: "Be medlemmer uten MFA om å aktivere det — eller blokker innlogging fra ukjente nettverk." },
+          { tone: "mulighet", label: "RYDDING", text: "Vurder rolle-rydding for medlemmer som ikke har vært aktive på 30 dager", sub: "Frigjør lisens eller send velkomst-tilbake til inaktive medlemmer." },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Medlemmer" subtitle={t("teamRoller:totaltMedlemmerAvTotaltmedlemmerBrukere", { totaltMedlemmer: totaltMedlemmer, totaltMedlemmer: totaltMedlemmer })} className="col-span-7"
+        <Card title="Medlemmer" subtitle={`${totaltMedlemmer} av ${totaltMedlemmer} brukere`} className="col-span-7"
           action={
             <input
               type="text"
-              placeholder={t("teamRoller:soekIMedlemmer")}
+              placeholder="Søk i medlemmer…"
               className="text-[12px] border border-slate-200 rounded-md px-2 py-1 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500"
               data-testid="input-search-members"
             />
           }
         >
           {teamQuery.isLoading ? (
-            <LoadingPanel label={t("teamRoller:lasterMedlemmer")} />
+            <LoadingPanel label="Laster medlemmer …" />
           ) : teamQuery.isError ? (
             <ErrorBanner
               title="Kunne ikke laste medlemmer"
@@ -226,7 +226,7 @@ export default function TeamRoller() {
                 <tr>
                   <th className="text-left py-2">Medlem</th>
                   <th className="text-left">Rolle</th>
-                  <th className="text-left">{t("teamRoller:sistePaalogging")}</th>
+                  <th className="text-left">Siste pålogging</th>
                   <th className="text-center">MFA</th>
                   <th className="text-right"></th>
                 </tr>
@@ -261,7 +261,7 @@ export default function TeamRoller() {
                         : <span className="inline-grid place-items-center w-5 h-5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold" aria-label="MFA mangler">!</span>}
                     </td>
                     <td className="text-right">
-                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-member-${i}`}>{t("teamRoller:redigerPil")}</button>
+                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-member-${i}`}>Rediger →</button>
                     </td>
                   </tr>
                 ))}
@@ -270,7 +270,7 @@ export default function TeamRoller() {
           )}
         </Card>
 
-        <Card title="Roller & tilganger" subtitle={t("teamRoller:hvaHverRolleKanGjoere")} className="col-span-5">
+        <Card title="Roller & tilganger" subtitle="Hva hver rolle kan gjøre" className="col-span-5">
           <table className="w-full text-sm">
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
               <tr>
@@ -299,7 +299,7 @@ export default function TeamRoller() {
               <span className="flex items-center gap-1"><span className="text-slate-500 text-[10px] uppercase tracking-wider">leser</span> Kun lese</span>
               <span className="flex items-center gap-1"><span className="text-slate-300">—</span> Ingen</span>
             </div>
-            <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="btn-edit-roles">{t("teamRoller:redigerRolerPil")}</button>
+            <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="btn-edit-roles">Rediger roller →</button>
           </div>
         </Card>
       </div>
@@ -330,7 +330,7 @@ function InvitasjonerKort({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data?.error || t("teamRoller:kunneIkkeSendePaaNytt"));
+        throw new Error(data?.error || "Kunne ikke sende på nytt");
       }
       return res.json();
     },
@@ -363,7 +363,7 @@ function InvitasjonerKort({
       {error && <div className="text-[12px] text-rose-600 py-4 text-center" data-testid="text-invites-error">{error}</div>}
       {!loading && !error && sorted.length === 0 && (
         <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="text-invites-empty">
-          {t("teamRoller:ingenInvitasjonerSendtEndaBruk")}
+          Ingen invitasjoner sendt enda. Bruk &quot;+ Inviter medlem&quot; for å sende den første.
         </div>
       )}
       {!loading && !error && sorted.length > 0 && (
@@ -374,7 +374,7 @@ function InvitasjonerKort({
               <th className="text-left">Rolle</th>
               <th className="text-left">Status</th>
               <th className="text-left">Sendt</th>
-              <th className="text-left">{t("teamRoller:utloeper")}</th>
+              <th className="text-left">Utløper</th>
               <th className="text-right">Handling</th>
             </tr>
           </thead>
@@ -391,7 +391,7 @@ function InvitasjonerKort({
                   }>
                     {inv.status === "pending" ? "Venter" :
                      inv.status === "accepted" ? "Akseptert" :
-                     inv.status === "expired" ? t("teamRoller:utloept") : "Trukket"}
+                     inv.status === "expired" ? "Utløpt" : "Trukket"}
                   </StatusPill>
                 </td>
                 <td className="text-[11px] text-slate-500">{inv.emailSentAt ? new Date(inv.emailSentAt).toLocaleDateString("nb-NO") : "—"}</td>
@@ -405,7 +405,7 @@ function InvitasjonerKort({
                         className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
                         data-testid={`btn-invite-resend-${inv.id}`}
                       >
-                        {t("teamRoller:sendPaaNytt")}
+                        Send på nytt
                       </button>
                       <button
                         onClick={() => revokeMutation.mutate(inv.id)}
@@ -413,7 +413,7 @@ function InvitasjonerKort({
                         className="text-[11px] border border-rose-200 text-rose-700 rounded-md px-2 py-1 hover:bg-rose-50 disabled:opacity-50"
                         data-testid={`btn-invite-revoke-${inv.id}`}
                       >
-                        {t("teamRoller:trekkTilbake")}
+                        Trekk tilbake
                       </button>
                     </div>
                   ) : (

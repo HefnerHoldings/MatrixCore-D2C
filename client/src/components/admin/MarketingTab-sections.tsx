@@ -93,7 +93,7 @@ export function WebhookIntegrationPanel() {
 
   const tabs = [
     { id: "status", label: "Plattformstatus" },
-    { id: "keys", label: t("marketingTabSections:aPINoekler") },
+    { id: "keys", label: "API-nøkler" },
     { id: "guide", label: "Oppsettguide" },
     { id: "log", label: "Sync-logg" },
   ];
@@ -165,8 +165,8 @@ export function WebhookIntegrationPanel() {
                 <div className="flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-stone-500 mt-0.5 flex-shrink-0" />
                   <div className="flex-1">
-                    <p className="text-xs font-medium text-stone-700 mb-1">{t("marketingTabSections:nyApiNoekkelOpprettet")}</p>
-                    <p className="text-[11px] text-stone-600 mb-2">{t("marketingTabSections:denneNoekkelenVisesKunN")}</p>
+                    <p className="text-xs font-medium text-stone-700 mb-1">{"Ny API-nøkkel opprettet"}</p>
+                    <p className="text-[11px] text-stone-600 mb-2">{"Denne nøkkelen vises kun én gang. Kopier den nå og lagre den trygt."}</p>
                     <div className="flex items-center gap-2 bg-white p-2 border border-stone-300">
                       <code className="text-xs font-mono text-stone-800 flex-1 break-all">{generatedKey}</code>
                       <Button
@@ -193,7 +193,7 @@ export function WebhookIntegrationPanel() {
             )}
 
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-semibold text-stone-700">{t("marketingTabSections:aktiveApiNoekler")} ({activeKeys.length})</h4>
+              <h4 className="text-xs font-semibold text-stone-700">{"Aktive API-nøkler"} ({activeKeys.length})</h4>
               <Button
                 variant="outline"
                 size="sm"
@@ -202,7 +202,7 @@ export function WebhookIntegrationPanel() {
                 data-testid="button-new-api-key"
               >
                 <Key className="w-3 h-3 mr-1" />
-                {t("marketingTabSections:nyNoekkel")}
+                {"Ny nøkkel"}
               </Button>
             </div>
 
@@ -243,7 +243,7 @@ export function WebhookIntegrationPanel() {
                     data-testid="button-create-key"
                   >
                     {createKeyMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : null}
-                    {t("marketingTabSections:opprett")}
+                    {"Opprett"}
                   </Button>
                   <Button
                     variant="ghost"
@@ -251,14 +251,14 @@ export function WebhookIntegrationPanel() {
                     onClick={() => setShowNewKeyForm(false)}
                     className="text-xs"
                   >
-                    {t("marketingTabSections:avbryt")}
+                    {"Avbryt"}
                   </Button>
                 </div>
               </div>
             )}
 
             {activeKeys.length === 0 && !showNewKeyForm && (
-              <p className="text-xs text-stone-500 py-4 text-center">{t("marketingTabSections:ingenAktiveApiNoeklerOpprett")}</p>
+              <p className="text-xs text-stone-500 py-4 text-center">{"Ingen aktive API-nøkler. Opprett en for å starte automatisk import."}</p>
             )}
 
             {activeKeys.map(k => (
@@ -279,7 +279,7 @@ export function WebhookIntegrationPanel() {
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    if (confirm(t("marketingTabSections:deaktiverDenneApiNoekkelen"))) {
+                    if (confirm("Deaktiver denne API-nøkkelen?")) {
                       deleteKeyMutation.mutate(k.id);
                     }
                   }}
@@ -372,10 +372,10 @@ export function AddSpendForm({ onSubmit, onCancel, isPending }: { onSubmit: (dat
         <div className="flex items-end gap-2">
           <Button type="submit" size="sm" disabled={isPending} className="text-xs bg-stone-900 text-white hover:bg-stone-800" data-testid="button-submit-spend">
             {isPending ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : null}
-            {t("marketingTabSections:lagre")}
+            {"Lagre"}
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={onCancel} className="text-xs" data-testid="button-cancel-spend">
-            {t("marketingTabSections:avbryt")}
+            {"Avbryt"}
           </Button>
         </div>
       </form>

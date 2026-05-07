@@ -178,10 +178,10 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "—", tekst: "Sendt", ferdig: false },
     ],
     notater: [
-      { tekst: t("ordreDetaljDrawer:storOrdrePakkITo"), av: "Demo-bruker", tid: "i dag 11:05" },
+      { tekst: "Stor ordre — pakk i to esker for å unngå skade på pumpe.", av: "Demo-bruker", tid: "i dag 11:05" },
     ],
     betaling: { metode: "Vipps", ref: "VPS-B991" },
-    adresse:  { gate: t("ordreDetaljDrawer:sjoegata18"), postnr: "9008", by: t("ordreDetaljDrawer:tromsoe"), frakt: t("ordreDetaljDrawer:postNordNaeringspakke") },
+    adresse:  { gate: "Sjøgata 18", postnr: "9008", by: "Tromsø", frakt: "PostNord — næringspakke" },
     kontakt:  { epost: "ingrid.h@royaltan.no", tlf: "+47 906 71 044" },
   },
   "#4889": {
@@ -231,10 +231,10 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "i dag 11:48", tekst: "Sendt",   ferdig: true },
     ],
     notater: [
-      { tekst: t("ordreDetaljDrawer:sendSporingsSmsNaarPostnord"), av: "Demo-bruker", tid: "i dag 11:50" },
+      { tekst: "Send sporings-SMS når PostNord scanner pakken.", av: "Demo-bruker", tid: "i dag 11:50" },
     ],
     betaling: { metode: "Vipps", ref: "VPS-CC04" },
-    adresse:  { gate: t("ordreDetaljDrawer:vaagsgaten14"), postnr: "5003", by: "Bergen", frakt: t("ordreDetaljDrawer:postNordPakkeTilDoera") },
+    adresse:  { gate: "Vågsgaten 14", postnr: "5003", by: "Bergen", frakt: "PostNord — pakke til døra" },
     kontakt:  { epost: "solveig.eide@gmail.com", tlf: "+47 938 10 277" },
   },
   "#4886": {
@@ -251,7 +251,7 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
     ],
     notater: [],
     betaling: { metode: "Vipps", ref: "VPS-D102" },
-    adresse:  { gate: t("ordreDetaljDrawer:stroemsveien88"), postnr: "2010", by: t("ordreDetaljDrawer:stroemmen"), frakt: "Posten — hjemlevering" },
+    adresse:  { gate: "Strømsveien 88", postnr: "2010", by: "Strømmen", frakt: "Posten — hjemlevering" },
     kontakt:  { epost: "henrik.vatn@royaltan.no", tlf: "+47 911 02 718" },
   },
   "#4885": {
@@ -268,7 +268,7 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tekst: "Kunden vil ha pakken i postkasse — ingen signatur.", av: "Marte Lie", tid: "i dag 08:42" },
     ],
     betaling: { metode: "Klarna", ref: "KLA-7912" },
-    adresse:  { gate: t("ordreDetaljDrawer:moellergata33"), postnr: "0179", by: "Oslo", frakt: "Posten — uten signatur" },
+    adresse:  { gate: "Møllergata 33", postnr: "0179", by: "Oslo", frakt: "Posten — uten signatur" },
     kontakt:  { epost: "marte.lie@gmail.com", tlf: "+47 932 88 401" },
   },
   "#4884": {
@@ -277,10 +277,10 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 691" },
     ],
     tidslinje: [
-      { tid: t("ordreDetaljDrawer:iGaar1411"), tekst: "Mottatt", ferdig: true },
-      { tid: t("ordreDetaljDrawer:iGaar1411"), tekst: "Betalt",  ferdig: true },
-      { tid: t("ordreDetaljDrawer:iGaar1602"), tekst: "Plukket", ferdig: true },
-      { tid: t("ordreDetaljDrawer:iGaar1748"), tekst: "Sendt",   ferdig: true },
+      { tid: "i går 14:11", tekst: "Mottatt", ferdig: true },
+      { tid: "i går 14:11", tekst: "Betalt",  ferdig: true },
+      { tid: "i går 16:02", tekst: "Plukket", ferdig: true },
+      { tid: "i går 17:48", tekst: "Sendt",   ferdig: true },
       { tid: "i dag 09:14", tekst: "Levert",  ferdig: true },
     ],
     notater: [],
@@ -300,10 +300,10 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "for 3 d 11:02", tekst: "Betalt",  ferdig: true },
       { tid: "for 3 d 14:18", tekst: "Plukket", ferdig: true },
       { tid: "for 3 d 16:30", tekst: "Sendt",   ferdig: true },
-      { tid: t("ordreDetaljDrawer:iGaar0920"),   tekst: "Retur registrert", ferdig: true },
+      { tid: "i går 09:20",   tekst: "Retur registrert", ferdig: true },
     ],
     notater: [
-      { tekst: t("ordreDetaljDrawer:sPF50MineralKomSkadetRefusjon"), av: "Demo-bruker", tid: t("ordreDetaljDrawer:iGaar1005") },
+      { tekst: "SPF50 Mineral kom skadet — refusjon RET-1042 åpnet.", av: "Demo-bruker", tid: "i går 10:05" },
     ],
     betaling: { metode: "Vipps (delvis refundert)", ref: "VPS-F701" },
     adresse:  { gate: "Nordnesgaten 11", postnr: "5005", by: "Bergen", frakt: "Bring — returnert" },
@@ -352,7 +352,7 @@ export function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
     { tid: status === "Sendt" || status === "Levert" || status === "Returnert" ? "i dag" : "—", tekst: "Sendt", ferdig: status === "Sendt" || status === "Levert" || status === "Returnert" },
   ];
   if (status === "Levert" || status === "Returnert") {
-    tidslinje.push({ tid: t("ordreDetaljDrawer:iGaar"), tekst: status === "Returnert" ? "Retur registrert" : "Levert", ferdig: true });
+    tidslinje.push({ tid: "i går", tekst: status === "Returnert" ? "Retur registrert" : "Levert", ferdig: true });
   }
   const slugNavn = r.kunde.toLowerCase().replace(/\s+/g, ".").replace(/[^a-z.]/g, "");
   const tlfRest = (1000000 + (hash(r.kunde) % 9000000)).toString();
@@ -361,7 +361,7 @@ export function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
     tidslinje,
     notater: [],
     betaling: { metode: "Vipps", ref: `VPS-${(hash(r.id) % 9999).toString().padStart(4, "0")}` },
-    adresse:  { gate: "Eksempelgata 1", postnr: "0184", by: "Oslo", frakt: t("ordreDetaljDrawer:postenPakkeTilDoera") },
+    adresse:  { gate: "Eksempelgata 1", postnr: "0184", by: "Oslo", frakt: "Posten — pakke til døra" },
     kontakt:  { epost: `${slugNavn}@example.no`, tlf: `+47 ${tlfRest.slice(0, 3)} ${tlfRest.slice(3, 5)} ${tlfRest.slice(5, 7)}` },
   };
 }
@@ -567,10 +567,10 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
       const resp = await refreshTracking.mutateAsync();
       if (!resp.ok) {
         setTrackingMelding({
-          tone: t("ordreDetaljDrawer:feil"),
+          tone: "feil",
           tekst: resp.error
             ? t("ordreDetaljDrawer:kunneIkkeNaaTransportoerResperror", { resperror: resp.error })
-            : t("ordreDetaljDrawer:kunneIkkeNaaTransportoer"),
+            : "Kunne ikke nå transportør",
         });
         return;
       }
@@ -580,7 +580,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           tekst: `${resp.newEvents} ${resp.newEvents === 1 ? "ny hendelse" : "nye hendelser"} hentet`,
         });
       } else {
-        setTrackingMelding({ tone: "info", tekst: t("ordreDetaljDrawer:ingenNyeHendelserHosTransportoer") });
+        setTrackingMelding({ tone: "info", tekst: "Ingen nye hendelser hos transportør ennå" });
       }
     } catch (err: unknown) {
       const msg = String((err as Error)?.message ?? err);
@@ -589,10 +589,10 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
       if (/429/.test(msg) || /retryAfter/i.test(msg)) {
         setTrackingMelding({
           tone: "info",
-          tekst: t("ordreDetaljDrawer:sporingBleNettoppOppdatertVent"),
+          tekst: "Sporing ble nettopp oppdatert — vent et minutt før neste forsøk",
         });
       } else {
-        setTrackingMelding({ tone: t("ordreDetaljDrawer:feil"), tekst: "Kunne ikke oppdatere sporing" });
+        setTrackingMelding({ tone: "feil", tekst: "Kunne ikke oppdatere sporing" });
       }
     }
   };
@@ -862,10 +862,10 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                         title={
                           erDemoData
                             ? "Tilgjengelig kun for ekte ordrer"
-                            : t("ordreDetaljDrawer:hentSisteSporingsEventsFra")
+                            : "Hent siste sporings-events fra transportør nå"
                         }
                       >
-                        {refreshTracking.isPending ? "Henter…" : t("ordreDetaljDrawer:oppdaterSporingNaa")}
+                        {refreshTracking.isPending ? "Henter…" : "Oppdater sporing nå"}
                       </button>
                     </div>
                     {trackingMelding && (

@@ -235,10 +235,10 @@ export function RecurringAlertsSection({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <div style={{ fontSize: 11, opacity: 0.7 }}>
             {includeAcked ? (
-              <>{t("recurringAlertsSection:mappingReglerMedAcked")}</>
+              <>{"Mapping-regler rangert etter antall hendelser i perioden — inkluderer både friskmeldte alarmer og aktive ack-ede alarmer som drift har kvittert ut."}</>
 
             ) : (
-              <>{t("recurringAlertsSection:mappingReglerUtenAcked")}</>
+              <>{"Mapping-regler rangert etter antall friskmeldte alarmer i perioden — bruk listen til å finne regler som alarmerer gjentatte ganger."}</>
 
             )}
           </div>
@@ -300,7 +300,7 @@ export function RecurringAlertsSection({
               disabled={items.length === 0 || isLoading}
               onClick={() => downloadRecurringCsv(items, installedById, days, includeAcked)}
               title={items.length === 0
-                ? t("recurringAlertsSection:ingenRaderAaEksportereI")
+                ? "Ingen rader å eksportere i valgt vindu"
                 : `Last ned topp ${items.length} mapping${items.length === 1 ? "" : "er"} som CSV${includeAcked ? " (inkluderer kvitterte)" : ""}`}
               style={{
                 padding: "3px 10px", fontSize: 11, borderRadius: 3,
@@ -316,7 +316,7 @@ export function RecurringAlertsSection({
 
         {isError ? (
           <div data-testid="text-mapping-helse-recurring-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
-            {t("recurringAlertsSection:klarteIkkeAaHenteTopp")}
+            {"Klarte ikke å hente topp-listen. Prøver automatisk på nytt."}
           </div>
         ) : null}
         {isLoading && !recurringQ.data ? (
@@ -359,7 +359,7 @@ export function RecurringAlertsSection({
                 key={`${r.connectorId}:${r.mappingId}`}
                 data-testid={`row-helse-recurring-${r.mappingId}`}
                 onClick={() => onOpenMapping(r.connectorId, r.mappingId)}
-                title={t("recurringAlertsSection:klikkForAaAapneMapping")}
+                title={"Klikk for å åpne mapping-regelen for redigering"}
                 style={{
                   textAlign: "left", cursor: "pointer", font: "inherit", color: "#cde3ee",
                   padding: "10px 12px", borderRadius: 4,
@@ -417,7 +417,7 @@ export function RecurringAlertsSection({
                   {r.isActive === false ? " · regel deaktivert" : ""}
                 </div>
                 <div style={{ fontSize: 10, opacity: 0.6 }}>
-                  {t("recurringAlertsSection:klikkForAaAapneI")}
+                  {"Klikk for å åpne i mapping-editoren →"}
                 </div>
               </button>
             );

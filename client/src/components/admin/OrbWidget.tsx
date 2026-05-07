@@ -213,7 +213,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     const hour = new Date().getHours();
     if (hour < 12) return "God morgen! Jeg er Orb — din AI-assistent. Hva kan jeg hjelpe deg med i dag?";
     if (hour < 17) return "God ettermiddag! Jeg er Orb. Hva trenger du hjelp med?";
-    return t("orbWidget:godKveldJegErOrb");
+    return "God kveld! Jeg er Orb. Hva kan jeg gjøre for deg?";
   }
 
   useEffect(() => {
@@ -289,7 +289,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     },
     onError: () => {
       setOrbState("idle");
-      setMessages(prev => [...prev, { role: "assistant", content: t("orbWidget:beklagerNoeGikkGaltProev") }]);
+      setMessages(prev => [...prev, { role: "assistant", content: "Beklager, noe gikk galt. Prøv igjen." }]);
     },
   });
 
@@ -700,7 +700,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     }
     if (def.cmd === "/dndoff") {
       setDnd(null);
-      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: t("orbWidget:ikkeForstyrrErSlaattAv") }]);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: "Ikke forstyrr er slått av." }]);
       return true;
     }
 

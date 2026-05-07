@@ -197,7 +197,7 @@ export function DesignSlotInnhold() {
 
             <div className="col-span-9 space-y-3">
               {!activeSurface && (
-                <div className="text-sm text-stone-500">{t("designSlotInnhold:velgEnSideTilVenstre")}</div>
+                <div className="text-sm text-stone-500">{"Velg en side til venstre for å redigere."}</div>
               )}
               {activeSurface?.slots.map((slot) => (
                 <SlotEditorCard
@@ -329,7 +329,7 @@ function SlotEditorCard({ frontId, surface, slot, onSaved, onCleared }: EditorPr
         </div>
         <div>
           <Label htmlFor={`body-${slot.slotId}`} className="text-[11px] uppercase tracking-wider text-stone-500">
-            {t("designSlotInnhold:broedtekst")}
+            {"Brødtekst"}
           </Label>
           <Textarea
             id={`body-${slot.slotId}`}
@@ -382,7 +382,7 @@ function SlotEditorCard({ frontId, surface, slot, onSaved, onCleared }: EditorPr
           disabled={!dirty || saving}
           data-testid={`button-save-${slot.slotId}`}
         >
-          {saving ? t("designSlotInnhold:lagrer") : t("designSlotInnhold:lagre")}
+          {saving ? "Lagrer …" : "Lagre"}
         </Button>
         <Button
           type="button"

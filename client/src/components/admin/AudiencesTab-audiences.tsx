@@ -123,7 +123,7 @@ export function TriggerSection({ triggers }: TriggerSectionProps) {
           </div>
         </div>
       ) : (
-        <EmptyState icon={Zap} text={t("audiencesTabAudiences:ingenTriggerData")} subtext="Triggere analyseres automatisk fra dropout-profiler" />
+        <EmptyState icon={Zap} text={"Ingen trigger-data"} subtext="Triggere analyseres automatisk fra dropout-profiler" />
       )}
     </div>
   );
@@ -151,7 +151,7 @@ export function AudienceSegmentsSection({
   toggleMutation, seedMutation, segmentFilter, setSegmentFilter,
 }: AudienceSegmentsSectionProps) {
   const filterButtons: { key: string; label: string }[] = [
-    { key: "all", label: t("audiencesTabAudiences:alle") },
+    { key: "all", label: "Alle" },
     { key: "direct", label: "Direkte" },
     { key: "lookalike", label: "Lookalike" },
     { key: "smart", label: "Smart" },
@@ -182,7 +182,7 @@ export function AudienceSegmentsSection({
             data-testid="button-seed-segments"
           >
             {seedMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Sparkles size={12} className="mr-1" />}
-            {t("audiencesTabAudiences:opprettStandard")}
+            {"Opprett standard"}
           </Button>
           <Button size="sm" className="text-xs h-7" onClick={() => setCreateOpen(true)} data-testid="button-create-segment">
             <Plus size={12} className="mr-1" />
@@ -215,10 +215,10 @@ export function AudienceSegmentsSection({
       ) : segmentsError ? (
         <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-none">
           <XCircle size={32} className="mx-auto text-stone-400 mb-3" />
-          <p className="text-sm text-stone-500">{t("audiencesTabAudiences:kunneIkkeLasteSegmenterProev")}</p>
+          <p className="text-sm text-stone-500">{"Kunne ikke laste segmenter. Prøv igjen senere."}</p>
         </div>
       ) : filteredSegments?.length === 0 ? (
-        <EmptyState icon={UsersRound} text=t("audiencesTabAudiences:ingenSegmenterOpprettetEnnaa") subtext="Opprett et segment eller bruk standard-segmentene" />
+        <EmptyState icon={UsersRound} text="Ingen segmenter opprettet ennå" subtext="Opprett et segment eller bruk standard-segmentene" />
       ) : (
         <div className="space-y-3">
           {filteredSegments?.map((seg: Segment) => (

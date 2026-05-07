@@ -5,8 +5,8 @@ import { OversiktDashboard, PartnereKampanjer, URLBuilder, Sporingsrapporter, AI
 import { useTranslation } from "react-i18next";
 export function AdsPartnersSeksjon({ initialSection }: AdsPartnersSeksjonProps) {
   const resolveSection = (s?: string): AdsPartnersSection => {
-    {t("adsPartnersSeksjon:ifSReturnOversikt")}
-    {t("adsPartnersSeksjon:returnSectionmapSTAdspartnersseksjon")}
+    if (!s) return "oversikt";
+    return sectionMap[s] ?? t("adsPartnersSeksjon:oversikt");
   };
 
   const [activeSection, setActiveSection] = useState<AdsPartnersSection>(resolveSection(initialSection));

@@ -25,7 +25,7 @@ function FlowDrawer({ open, onClose, onSaved, editing }: { open: boolean; onClos
       <div className="flex-1 bg-black/40" onClick={onClose} />
       <div className="w-[460px] bg-white shadow-2xl p-6 overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">{editing ? t("smsFlows:redigerSmsFlow") : "Ny SMS-flow"}</h2>
+          <h2 className="text-lg font-semibold">{editing ? "Rediger SMS-flow" : "Ny SMS-flow"}</h2>
           <button onClick={onClose} className="text-slate-500" data-testid="btn-close-sms-drawer">✕</button>
         </div>
         <div className="space-y-4">
@@ -47,7 +47,7 @@ function FlowDrawer({ open, onClose, onSaved, editing }: { open: boolean; onClos
           </label>
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{t("smsFlows:avbryt")}<//button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{"Avbryt"}</button>
             <button
               disabled={!name.trim() || !trigger.trim() || saving}
               onClick={async () => {
@@ -61,7 +61,7 @@ function FlowDrawer({ open, onClose, onSaved, editing }: { open: boolean; onClos
               }}
               className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
               data-testid="btn-save-sms"
-            >{saving ? t("smsFlows:lagrer") : editing ? t("smsFlows:lagre") : "Opprett SMS-flow"}</button>
+            >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett SMS-flow"}</button>
           </div>
         </div>
       </div>
@@ -102,8 +102,8 @@ export default function SmsFlows() {
   return (
     <NerveShell
       activeHub="marked" brand="Royal Tan" productName="MATRIX"
-      pageCrumbs={[t("smsFlows:markedsfoering"), "SMS-flows"]}
-      pageTitle="SMS-flows" pageSubtitle={twilioConnected ? "Twilio er tilkoblet — flowene kan sende ekte SMS" : t("smsFlows:twilioErIkkeTilkobletEnnaa")}
+      pageCrumbs={["Markedsføring", "SMS-flows"]}
+      pageTitle="SMS-flows" pageSubtitle={twilioConnected ? "Twilio er tilkoblet — flowene kan sende ekte SMS" : "Twilio er ikke tilkoblet ennå"}
       nav={markedNav("sms")} accent={accent}
       headerActions={
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-sms-flow">+ Ny SMS-flow</button>
@@ -120,7 +120,7 @@ export default function SmsFlows() {
           role="status"
           data-testid="banner-sms-twilio"
         >
-          <span className="font-semibold">{t("smsFlows:twilioErIkkeKobletTil")}</span> {t("smsFlows:kobleTwilioKonnektoren")}
+          <span className="font-semibold">{"Twilio er ikke koblet til:"}</span> {"Koble Twilio-konnektoren via Innstillinger → Tjenester for å sende ekte SMS."}
           {twilioQ.data?.reason && <span className="ml-1 text-amber-700">({twilioQ.data.reason})</span>}
         </div>
       )}
@@ -133,23 +133,23 @@ export default function SmsFlows() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE FLOWS" value={flowsQ.isSuccess ? String(activeCount) : "—"} sub={`av ${total} totalt`} icon="↻" />
         <KpiCard accent={accent} label="TWILIO-STATUS" value={twilioConnected ? "Koblet" : "Mangler"} sub={twilioConnected ? "kan sende SMS" : "trenger oppsett"} icon="◇" />
-        <KpiCard accent={accent} label={t("smsFlows:soeKFilter")} value={search ? t("smsFlows:paa") : "Av"} sub="filtrer i listen" icon="◎" />
+        <KpiCard accent={accent} label={"SØK / FILTER"} value={search ? "På" : "Av"} sub="filtrer i listen" icon="◎" />
         <KpiCard accent={accent} label="SIDE" value={`${page}/${totalPages}`} sub="paginering" icon="$" />
       </div>
 
       <AiInsightRow
         items={[
           { tone: twilioConnected ? "mulighet" : "advarsel", label: "TWILIO",
-            text: twilioConnected ? "Twilio er klart for sending" : t("smsFlows:twilioMaaKoblesFoerFlows"),
-            sub: twilioConnected ? t("smsFlows:testEnFlowMedEn") : t("smsFlows:innstillingerTjenesterTwilio") },
-          { tone: "mulighet", label: "OPPSETT", text: total === 0 ? t("smsFlows:ingenFlowsEnnaa") : `${total} flows opprettet`,
-            sub: total === 0 ? "Forlatt-handlevogn er ofte den mest verdifulle starten." : t("smsFlows:vurderAaPauseFlowsSom") },
+            text: twilioConnected ? "Twilio er klart for sending" : "Twilio må kobles før flows kan trigge",
+            sub: twilioConnected ? "Test en flow med en testbruker først." : "Innstillinger → Tjenester → Twilio." },
+          { tone: "mulighet", label: "OPPSETT", text: total === 0 ? "Ingen flows ennå" : `${total} flows opprettet`,
+            sub: total === 0 ? "Forlatt-handlevogn er ofte den mest verdifulle starten." : "Vurder å pause flows som ikke gir CTR." },
         ]}
       />
 
       <Card title="SMS-flows" subtitle={`${total} ${total === 1 ? "flow" : "flows"}`}
         action={
-          <input type="text" placeholder={t("smsFlows:soekFlow")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          <input type="text" placeholder={"Søk flow…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-pink-500" data-testid="input-search-sms" />
         }
       >
@@ -157,9 +157,9 @@ export default function SmsFlows() {
         {flowsQ.isError && <StateNote testId="state-flows-error" tone="warn">Feil: {(flowsQ.error as Error).message}</StateNote>}
         {flowsQ.isSuccess && flows.length === 0 && (
           <div className="py-10 text-center" data-testid="empty-sms-flows">
-            <div className="text-sm text-slate-700 font-medium">{t("smsFlows:ingenSmsFlowsEnnaa")}</div>
-            <div className="text-[12px] text-slate-500 mt-1 mb-3">{t("smsFlows:opprettDinFoersteFlowFor")}</div>
-            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-sms">{t("smsFlows:opprettDinFoersteSmsFlow")}</button>
+            <div className="text-sm text-slate-700 font-medium">{"Ingen SMS-flows ennå."}</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">{"Opprett din første flow for å begynne å automatisere SMS-utsendelser."}</div>
+            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-sms">{"Opprett din første SMS-flow"}</button>
           </div>
         )}
         {flows.length > 0 && (
@@ -186,10 +186,10 @@ export default function SmsFlows() {
                         return <span data-testid={`pill-sms-runstatus-${i}`}><StatusPill tone={pill.tone}>{pill.label}</StatusPill></span>;
                       })()}
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-1" data-testid={`text-sms-trigger-${i}`}>{t("smsFlows:utloeser")} {f.trigger}{f.description ? ` · ${f.description}` : ""}</div>
+                    <div className="text-[11px] text-slate-500 mt-1" data-testid={`text-sms-trigger-${i}`}>{"Utløser:"} {f.trigger}{f.description ? ` · ${f.description}` : ""}</div>
                   </div>
-                  <button onClick={() => { setEditing(f); setDrawerOpen(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-sms-${i}`}>{t("smsFlows:rediger")}</button>
-                  <button onClick={() => onDelete(f)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-sms-${i}`}>{t("smsFlows:slett")}</button>
+                  <button onClick={() => { setEditing(f); setDrawerOpen(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-sms-${i}`}>{"Rediger"}</button>
+                  <button onClick={() => onDelete(f)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-sms-${i}`}>{"Slett"}</button>
                 </li>
               ))}
             </ul>
@@ -214,7 +214,7 @@ export default function SmsFlows() {
           <StateNote testId="state-dlr-error" tone="warn">Klarte ikke hente DLR-data</StateNote>
         ) : (dlrQ.data?.rows.length ?? 0) === 0 ? (
           <StateNote testId="state-dlr-empty">
-            {t("smsFlows:ingenLeveringsstatusEnnaaStatuscallbackU")}
+            {"Ingen leveringsstatus ennå. StatusCallback-URL aktiveres når TWILIO_STATUS_CALLBACK_URL eller PUBLIC_BASE_URL er satt."}
           </StateNote>
         ) : (
           <div className="overflow-x-auto">
@@ -225,7 +225,7 @@ export default function SmsFlows() {
                   <th className="text-right py-1.5 pr-3">Totalt</th>
                   <th className="text-right py-1.5 pr-3">Levert</th>
                   <th className="text-right py-1.5 pr-3">Feilet</th>
-                  <th className="text-right py-1.5 pr-3">{t("smsFlows:iKoe")}</th>
+                  <th className="text-right py-1.5 pr-3">{"I kø"}</th>
                   <th className="text-right py-1.5">Leveringsrate</th>
                 </tr>
               </thead>

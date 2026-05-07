@@ -59,19 +59,19 @@ export default function CacheStatistikk() {
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Cache-statistikk"]}
       pageTitle="Cache-statistikk"
-      pageSubtitle={t("cacheStatistikk:liveTallForInMemory")}
+      pageSubtitle={"Live tall for in-memory-cachene som beskytter dyre databasespørringer. Polles automatisk hvert 5. sekund."}
       nav={matrixcoreNav("cache-stats")}
       accent={accent}
       activeHub="matrixcore"
     >
       <CacheCard
         title="Storefront-produktliste"
-        subtitle={t("cacheStatistikk:60STtlCacheFor")}
+        subtitle={"60 s TTL-cache for join + bilder bak /products. Treffes av storefronten ved listing av produkter."}
         endpoint="/api/admin/cache-stats/storefront-products"
         clearEndpoint="/api/admin/cache-stats/storefront-products/clear"
-        sizeUnit=t("cacheStatistikk:oppfoeringer")
+        sizeUnit="oppføringer"
         testIdPrefix="storefront"
-        clearHint=t("cacheStatistikk:cachenInvalideresAutomatiskVedProdukt")
+        clearHint="Cachen invalideres automatisk ved produkt-, lager-, pris- eller bilde-skriv. Bruk knappen til høyre kun for QA / feilsøking."
       />
 
       <div className="mt-4">
@@ -82,7 +82,7 @@ export default function CacheStatistikk() {
           clearEndpoint="/api/admin/cache-stats/rating/clear"
           sizeUnit="slugs"
           testIdPrefix="rating"
-          clearHint=t("cacheStatistikk:cachenInvalideresAutomatiskNaarEn")
+          clearHint="Cachen invalideres automatisk når en anmeldelse blir godkjent, avvist eller slettet. Bruk knappen til høyre kun for QA / feilsøking."
         />
       </div>
     </NerveShell>
@@ -124,13 +124,13 @@ function CacheCard({
       qc.setQueryData([endpoint], data.stats);
       qc.invalidateQueries({ queryKey: [endpoint] });
       toast({
-        title: t("cacheStatistikk:cacheToemt"),
+        title: "Cache tømt",
         description: t("cacheStatistikk:dataClearedOppfoeringErFjernet", { titletoLowerCase: title.toLowerCase() }),
       });
     },
     onError: (err) => {
       toast({
-        title: t("cacheStatistikk:kunneIkkeToemmeCache"),
+        title: "Kunne ikke tømme cache",
         description: err instanceof Error ? err.message : "Ukjent feil",
         variant: "destructive",
       });
@@ -151,7 +151,7 @@ function CacheCard({
           className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1"
           data-testid={`text-cache-error-${testIdPrefix}`}
         >
-          {t("cacheStatistikk:klarteIkkeAaHenteCache")}
+          {"Klarte ikke å hente cache-statistikk."}
         </div>
       ) : data ? (
         <>
@@ -161,7 +161,7 @@ function CacheCard({
               label="Hit-rate"
               value={formatPct(data.hitRate)}
               tone={rateTone(data.hitRate, total)}
-              hint={total < 10 ? t("cacheStatistikk:forFaaRequestsTilAa") : undefined}
+              hint={total < 10 ? "For få requests til å være meningsfullt enda." : undefined}
             />
             <Metric
               testId={`metric-hits-${testIdPrefix}`}
@@ -175,7 +175,7 @@ function CacheCard({
             />
             <Metric
               testId={`metric-size-${testIdPrefix}`}
-              label={t("cacheStatistikk:cacheStoerrelse")}
+              label={"Cache-størrelse"}
               value={`${data.size.toLocaleString("nb-NO")} ${sizeUnit}`}
             />
           </div>
@@ -197,7 +197,7 @@ function CacheCard({
                 className="text-[12px] px-3 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded disabled:opacity-50"
                 data-testid={`button-refresh-${testIdPrefix}`}
               >
-                {statsQ.isFetching ? "Oppdaterer…" : t("cacheStatistikk:oppdaterNaa")}
+                {statsQ.isFetching ? "Oppdaterer…" : "Oppdater nå"}
               </button>
               <button
                 type="button"
@@ -206,7 +206,7 @@ function CacheCard({
                 className="text-[12px] px-3 py-1.5 bg-amber-600 text-white hover:bg-amber-700 rounded disabled:opacity-50"
                 data-testid={`button-clear-cache-${testIdPrefix}`}
               >
-                {clearMutation.isPending ? t("cacheStatistikk:toemmer") : t("cacheStatistikk:toemCache")}
+                {clearMutation.isPending ? "Tømmer…" : "Tøm cache"}
               </button>
             </div>
           </div>

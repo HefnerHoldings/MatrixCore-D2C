@@ -328,7 +328,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
         <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-sm font-semibold">{t("audiences.create.title", "Nytt segment")}</DialogTitle>
-            <DialogDescription className="text-[11px] text-stone-500">{t("audiences.create.description", t("audiencesTab:definerReglerForAaBygge"))}</DialogDescription>
+            <DialogDescription className="text-[11px] text-stone-500">{t("audiences.create.description", "Definer regler for å bygge en målgruppe")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-3">
             <div>
@@ -429,7 +429,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="custom_audience">{t("audiences.create.typeCustom", t("audiencesTab:direkteMaalgruppe"))}</SelectItem>
+                  <SelectItem value="custom_audience">{t("audiences.create.typeCustom", "Direkte målgruppe")}</SelectItem>
                   <SelectItem value="lookalike_seed">{t("audiences.create.typeLookalike", "Lookalike-seed")}</SelectItem>
                 </SelectContent>
               </Select>
@@ -447,7 +447,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
                   className="w-full"
                   data-testid="slider-lookalike-pct"
                 />
-                <p className="text-[10px] text-stone-400 mt-1">{t("audiences.create.lookalikeHint", t("audiencesTab:lavereMerLikKildepublikummet1"))}</p>
+                <p className="text-[10px] text-stone-400 mt-1">{t("audiences.create.lookalikeHint", "Lavere % = mer lik kildepublikummet. 1-3% anbefales for høy presisjon.")}</p>
               </div>
             )}
 
@@ -480,7 +480,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
                 <SelectContent>
                   <SelectItem value="daily">{t("audiences.create.frequency.daily", "Daglig")}</SelectItem>
                   <SelectItem value="weekly">{t("audiences.create.frequency.weekly", "Ukentlig")}</SelectItem>
-                  <SelectItem value="monthly">{t("audiences.create.frequency.monthly", t("audiencesTab:maanedlig"))}</SelectItem>
+                  <SelectItem value="monthly">{t("audiences.create.frequency.monthly", "Månedlig")}</SelectItem>
                   <SelectItem value="manual">{t("audiences.create.frequency.manual", "Manuell")}</SelectItem>
                 </SelectContent>
               </Select>
@@ -499,13 +499,13 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
       <Dialog open={!!previewSegmentId} onOpenChange={() => setPreviewSegmentId(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">{t("audiences.preview.title", t("audiencesTab:forhaandsvisning"))}</DialogTitle>
-            <DialogDescription className="text-[11px] text-stone-500">{t("audiences.preview.subtitle", t("audiencesTab:sHA256HashetForhaandsvisningAvMatchede"))}</DialogDescription>
+            <DialogTitle className="text-sm font-semibold">{t("audiences.preview.title", "Forhåndsvisning")}</DialogTitle>
+            <DialogDescription className="text-[11px] text-stone-500">{t("audiences.preview.subtitle", "SHA256-hashet forhåndsvisning av matchede kunder")}</DialogDescription>
           </DialogHeader>
           {previewLoading ? (
             <div className="h-24 bg-stone-50 animate-pulse rounded" />
           ) : previewError ? (
-            <p className="text-sm text-stone-400 text-center py-4">{t("audiences.preview.loadFailed", t("audiencesTab:kunneIkkeLasteForhaandsvisning"))}</p>
+            <p className="text-sm text-stone-400 text-center py-4">{t("audiences.preview.loadFailed", "Kunne ikke laste forhåndsvisning.")}</p>
           ) : preview ? (
             <div className="space-y-3 py-2">
               <div className="flex items-center justify-between bg-stone-50 border border-stone-200 rounded p-3">
@@ -566,7 +566,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
               data-testid="button-confirm-sync"
             >
               {syncMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Play size={12} className="mr-1" />}
-              {t("audiences.sync.exportNow", t("audiencesTab:eksporterNaa"))}
+              {t("audiences.sync.exportNow", "Eksporter nå")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -577,7 +577,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
           <DialogHeader>
             <DialogTitle className="text-sm font-semibold">{t("audiences.delete.title", "Slett segment")}</DialogTitle>
             <DialogDescription className="text-[11px] text-stone-500">
-              {t("audiences.delete.confirm", t("audiencesTab:erDuSikkerPaaAt"))}
+              {t("audiences.delete.confirm", "Er du sikker på at du vil slette dette segmentet? Handlingen kan ikke angres.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

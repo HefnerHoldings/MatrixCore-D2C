@@ -45,7 +45,7 @@ function fmtRel(d: string | null): string {
   if (!d) return "—";
   const diff = Date.now() - new Date(d).getTime();
   const min = Math.floor(diff / 60000);
-  if (min < 1) return t("fraudProfiles:naa");
+  if (min < 1) return "nå";
   if (min < 60) return `${min} min siden`;
   const hr = Math.floor(min / 60);
   if (hr < 24) return `${hr} t siden`;
@@ -232,7 +232,7 @@ export default function FraudProfiles() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel & risiko", "Adferds-profiler"]}
       pageTitle="Adferds-profiler"
-      pageSubtitle={t("fraudProfiles:compositeScorePerBesoekendeBekreft")}
+      pageSubtitle={"Composite-score per besøkende — bekreft svindel/trygg for å trene signaturmotoren."}
       nav={nav}
       accent={accent}
     >
@@ -284,9 +284,9 @@ export default function FraudProfiles() {
                   disabled={training || model.labelCount.total < model.minLabelsRequired}
                   className="px-3 py-1.5 text-[13px] rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
                   data-testid="button-train-model"
-                  title={model.labelCount.total < model.minLabelsRequired ? t("fraudProfiles:kreverEtiketter", { count: model.minLabelsRequired }) : t("fraudProfiles:trenModellenPaaNyttNaa")}
+                  title={model.labelCount.total < model.minLabelsRequired ? t("fraudProfiles:kreverEtiketter", { count: model.minLabelsRequired }) : "Tren modellen på nytt nå"}
                 >
-                  {training ? "Trener…" : model.hasModel ? t("fraudProfiles:trenPaaNytt") : "Tren modell"}
+                  {training ? "Trener…" : model.hasModel ? "Tren på nytt" : "Tren modell"}
                 </button>
               </div>
             </div>
@@ -295,7 +295,7 @@ export default function FraudProfiles() {
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <KpiCard accent={accent} label="Profiler totalt" value={String(stats.total)} testId="kpi-profiles-total" />
-          <KpiCard accent={accent} label={t("fraudProfiles:hoeyRisiko60")} value={String(stats.high)} testId="kpi-profiles-high" />
+          <KpiCard accent={accent} label={"Høy risiko (≥ 60)"} value={String(stats.high)} testId="kpi-profiles-high" />
           <KpiCard accent={accent} label="Bekreftet svindel" value={String(stats.fraud)} testId="kpi-profiles-fraud" />
           <KpiCard accent={accent} label="Trenger sjekk" value={String(stats.unlabeled)} testId="kpi-profiles-unlabeled" />
         </div>
@@ -311,7 +311,7 @@ export default function FraudProfiles() {
                 data-testid={`filter-profiles-${f}`}
               >
                 {f === "all" && "Alle"}
-                {f === "high" && t("fraudProfiles:hoeyRisiko")}
+                {f === "high" && "Høy risiko"}
                 {f === "unlabeled" && "Trenger sjekk"}
                 {f === "fraud" && "Bekreftet svindel"}
                 {f === "safe" && "Bekreftet trygg"}
@@ -412,7 +412,7 @@ export default function FraudProfiles() {
                           className="px-2 py-1 text-[12px] rounded border border-slate-200 hover:bg-slate-50"
                           data-testid={`button-open-profile-${p.id}`}
                         >
-                          {t("fraudProfiles:aapne")}
+                          {"Åpne"}
                         </button>
                       </td>
                     </tr>
@@ -532,7 +532,7 @@ export default function FraudProfiles() {
                 className="px-3 py-1.5 text-[13px] rounded bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50"
                 data-testid="button-confirm-fraud"
               >
-                {t("fraudProfiles:bekreftSvindel")}
+                {"Bekreft svindel"}
               </button>
               <button
                 type="button"
@@ -541,7 +541,7 @@ export default function FraudProfiles() {
                 className="px-3 py-1.5 text-[13px] rounded bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
                 data-testid="button-confirm-safe"
               >
-                {t("fraudProfiles:bekreftTrygg")}
+                {"Bekreft trygg"}
               </button>
               {selected.manual_label && (
                 <button

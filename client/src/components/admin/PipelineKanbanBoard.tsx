@@ -194,7 +194,7 @@ export function PipelineKanbanBoard() {
       queryClient.invalidateQueries({ queryKey: ["pipeline-proposals"] });
       queryClient.invalidateQueries({ queryKey: ["autopilot-stats"] });
       setProcessingId(null);
-      toast({ title: t("pipelineKanbanBoard:handlingUtfoert") });
+      toast({ title: "Handling utført" });
     },
     onError: (err: Error) => {
       setProcessingId(null);
@@ -464,7 +464,7 @@ export function PipelineCalendarView() {
     weeks.push(weekDays);
   }
 
-  const DAY_NAMES = ["Man", "Tir", "Ons", "Tor", "Fre", t("pipelineKanbanBoard:loer"), t("pipelineKanbanBoard:soen")];
+  const DAY_NAMES = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
 
   function getItemsForDate(date: Date): UnifiedItem[] {
     const dateStr = date.toISOString().split("T")[0];

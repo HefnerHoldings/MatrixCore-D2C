@@ -48,7 +48,7 @@ export type SakRecord = {
   preview: string;
   tag: string;
   ventet: string;
-  prioritet: t("sakDetaljDrawer:hoey") | "Middels" | "Lav";
+  prioritet: "Høy" | "Middels" | "Lav";
   tildelt: string;
 };
 
@@ -65,7 +65,7 @@ const standardRecord: SakRecord = {
 };
 
 const prioTone: Record<SakRecord["prioritet"], "crit" | "warn" | "info"> = {
-  t("sakDetaljDrawer:hoey"):     "crit",
+  "Høy":     "crit",
   "Middels": "warn",
   "Lav":     "info",
 };
@@ -99,7 +99,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
     },
     onSuccess: (res) => {
       const fullUrl = window.location.origin + res.csatPath;
-      setCloseStatus({ kind: "ok", msg: t("sakDetaljDrawer:sakMarkertSomLoestCsat"), csatUrl: fullUrl });
+      setCloseStatus({ kind: "ok", msg: "Sak markert som løst — CSAT-link generert.", csatUrl: fullUrl });
       qc.invalidateQueries({ queryKey: ["/api/admin/inbox/sla-status"] });
       qc.invalidateQueries({ queryKey: ["communicationLogs"] });
     },
@@ -127,7 +127,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"
               data-testid="link-apne-full-side"
             >
-              {t("sakDetaljDrawer:aapneFullSide")}
+              {"Åpne full side ↗"}
             </a>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
           </div>
@@ -198,16 +198,16 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                 så drift ser hvilke artikler som faktisk brukes. */}
             <div className="mt-3 pt-3 border-t border-blue-100">
               <div className="text-[10px] font-semibold tracking-wider text-blue-700 uppercase mb-1.5 flex items-center gap-1.5">
-                <span>📚</span> {t("sakDetaljDrawer:foreslaaetteArtikler")}
+                <span>📚</span> {"Foreslåtte artikler fra kunnskapsbasen"}
               </div>
               {kbQ.isLoading && (
-                <div className="text-[11px] text-slate-500" data-testid="state-kb-loading">{t("sakDetaljDrawer:soekerIKunnskapsbasen")}</div>
+                <div className="text-[11px] text-slate-500" data-testid="state-kb-loading">{"Søker i kunnskapsbasen…"}</div>
               )}
               {kbQ.isError && (
                 <div className="text-[11px] text-rose-600" data-testid="state-kb-error">Feil: {(kbQ.error as Error).message}</div>
               )}
               {kbQ.isSuccess && (kbQ.data.rows.length === 0 ? (
-                <div className="text-[11px] text-slate-500" data-testid="state-kb-empty">{t("sakDetaljDrawer:ingenMatchendeArtiklerVurderAa")}</div>
+                <div className="text-[11px] text-slate-500" data-testid="state-kb-empty">{"Ingen matchende artikler — vurder å opprette en."}</div>
               ) : (
                 <ul className="space-y-1.5" data-testid="list-kb-suggestions">
                   {kbQ.data.rows.map((art) => (
@@ -227,7 +227,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
 
             <div className="flex items-center justify-end gap-1.5 mt-2">
               <button className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1" data-testid="btn-ai-avvis">Avvis</button>
-              <button className="text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1" data-testid="btn-ai-rediger">{t("sakDetaljDrawer:rediger")}<//button>
+              <button className="text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1" data-testid="btn-ai-rediger">{"Rediger"}</button>
               <button className="text-[11px] bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700" data-testid="btn-ai-bruk">Bruk svar →</button>
             </div>
           </section>
@@ -290,7 +290,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
             disabled={closeM.isPending || closeStatus?.kind === "ok"}
             onClick={() => closeM.mutate()}
           >
-            {closeM.isPending ? "Lukker…" : closeStatus?.kind === "ok" ? t("sakDetaljDrawer:loest") : t("sakDetaljDrawer:markerSomLoest")}
+            {closeM.isPending ? "Lukker…" : closeStatus?.kind === "ok" ? "Løst" : "Marker som løst"}
           </button>
           <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-send-svar">Send svar</button>
         </div>

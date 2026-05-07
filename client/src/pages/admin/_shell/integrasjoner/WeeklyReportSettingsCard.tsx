@@ -38,7 +38,7 @@ interface WeeklyReportLastRun {
 
 const REASON_LABEL: Record<string, string> = {
   outside_window: "utenfor mandags-vinduet",
-  disabled: t("weeklyReportSettingsCard:rapportDeaktivert"),
+  disabled: "rapport deaktivert",
   no_recipients: "ingen mottakere konfigurert",
   already_ran_this_week: "allerede sendt denne uken",
   empty_skip: "ingen alarmer denne uken (hoppet over)",
@@ -139,7 +139,7 @@ export function WeeklyReportSettingsCard() {
           Sender CSV med samme topp-liste som UI-en eksporterer
           (med kvitterte alarmer inkludert) til mottakerne under hver
           mandag morgen. Skipper helt hvis lista er tom — med mindre
-          {t("weeklyReportSettingsCard:duVelgerSendTomRapport")}
+          {"du velger \"Send tom rapport\"."}
         </div>
 
         <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -181,7 +181,7 @@ export function WeeklyReportSettingsCard() {
         </div>
 
         <div style={{ display: "grid", gap: 4 }}>
-          <label style={{ fontSize: 11, opacity: 0.8 }}>{t("weeklyReportSettingsCard:hvaGjoerViIEn")}</label>
+          <label style={{ fontSize: 11, opacity: 0.8 }}>{"Hva gjør vi i en stille uke?"}</label>
           <select
             data-testid="select-weekly-report-empty-behavior"
             value={emptyBehavior}
@@ -192,7 +192,7 @@ export function WeeklyReportSettingsCard() {
             }}
           >
             <option value="skip">Hopp over — ikke send e-post</option>
-            <option value="send_empty">{t("weeklyReportSettingsCard:sendRapportMedTomCsv")}</option>
+            <option value="send_empty">{"Send rapport med tom CSV likevel"}</option>
           </select>
         </div>
 
@@ -215,17 +215,17 @@ export function WeeklyReportSettingsCard() {
               color: canSave ? "#a3e0c7" : "#5a6c7a",
               cursor: canSave ? "pointer" : "not-allowed",
             }}
-          >{saveM.isPending ? t("weeklyReportSettingsCard:lagrer") : t("weeklyReportSettingsCard:lagre")}</button>
+          >{saveM.isPending ? "Lagrer…" : "Lagre"}</button>
           <button
             type="button"
             data-testid="button-weekly-report-run-now"
             disabled={!canRunNow}
             onClick={() => { setRunFeedback(null); runNowM.mutate(); }}
             title={!enabled
-              ? t("weeklyReportSettingsCard:aktiverRapportenFoerst")
+              ? "Aktiver rapporten først"
               : recipientsParsed.length === 0
                 ? "Legg til minst én mottaker"
-                : t("weeklyReportSettingsCard:kjoerJobbenNaaUavhengigAv")}
+                : "Kjør jobben nå (uavhengig av mandags-vinduet)"}
             style={{
               padding: "6px 14px", borderRadius: 4, fontSize: 12,
               border: "1px solid #2d4a5e",
@@ -233,7 +233,7 @@ export function WeeklyReportSettingsCard() {
               color: canRunNow ? "#cde3ee" : "#5a6c7a",
               cursor: canRunNow ? "pointer" : "not-allowed",
             }}
-          >{runNowM.isPending ? t("weeklyReportSettingsCard:kjoerer") : t("weeklyReportSettingsCard:kjoerNaa")}</button>
+          >{runNowM.isPending ? "Kjører…" : "Kjør nå"}</button>
           <a
             data-testid="link-weekly-report-preview"
             href="/api/admin/connectors/weekly-report/preview.csv"
@@ -244,7 +244,7 @@ export function WeeklyReportSettingsCard() {
               border: "1px solid #2d4a5e", background: "#0a1218",
               color: "#cde3ee", textDecoration: "none",
             }}
-          >{t("weeklyReportSettingsCard:lastNedForhaandsvisning")}</a>
+          >{"Last ned forhåndsvisning"}</a>
         </div>
 
         {runFeedback ? (
@@ -263,9 +263,9 @@ export function WeeklyReportSettingsCard() {
           marginTop: 4, padding: "8px 10px", borderRadius: 4,
           border: "1px solid #1f2d3d", background: "#0a1218", fontSize: 12,
         }}>
-          <div style={{ fontSize: 11, opacity: 0.7, marginBottom: 4 }}>{t("weeklyReportSettingsCard:sisteKjoering")}</div>
+          <div style={{ fontSize: 11, opacity: 0.7, marginBottom: 4 }}>{"Siste kjøring"}</div>
           {!lastRun ? (
-            <span style={{ opacity: 0.7 }}>{t("weeklyReportSettingsCard:aldriKjoertFoersteMandagEtter")}</span>
+            <span style={{ opacity: 0.7 }}>{"Aldri kjørt — første mandag etter aktivering blir første utsending."}</span>
           ) : (
             <div style={{ display: "grid", gap: 2 }}>
               <div>

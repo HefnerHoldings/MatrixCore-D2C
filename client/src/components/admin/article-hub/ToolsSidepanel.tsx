@@ -160,11 +160,11 @@ export function ToolsSidepanel({
               </div>
 
               <div>
-                <label className="text-[10px] uppercase tracking-wider text-stone-500 block mb-1">{t("articleHub.tools.audience", t("toolsSidepanel:maalgruppe"))}</label>
+                <label className="text-[10px] uppercase tracking-wider text-stone-500 block mb-1">{t("articleHub.tools.audience", "Målgruppe")}</label>
                 <textarea
                   value={overrides.targetAudienceOverride || ""}
                   onChange={e => setOverrides(prev => ({ ...prev, targetAudienceOverride: e.target.value || null }))}
-                  placeholder={defaults.targetAudience || t("articleHub.tools.audiencePlaceholder", t("toolsSidepanel:standardMaalgruppe"))}
+                  placeholder={defaults.targetAudience || t("articleHub.tools.audiencePlaceholder", "Standard målgruppe")}
                   rows={2}
                   className="w-full text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:border-stone-400 resize-none"
                   data-testid="input-override-audience"
@@ -288,7 +288,7 @@ export function ToolsSidepanel({
             >
               <span className="flex items-center gap-2">
                 <RefreshCw size={12} />
-                {t("articleHub.tools.regenerateBasedOnWeaknesses", t("toolsSidepanel:fornyArtikkelBasertPaaSvakheter"))}
+                {t("articleHub.tools.regenerateBasedOnWeaknesses", "Forny artikkel (basert på svakheter)")}
               </span>
               {isRegenerating && <Loader2 size={12} className="animate-spin" />}
             </button>
@@ -301,7 +301,7 @@ export function ToolsSidepanel({
             >
               <span className="flex items-center gap-2">
                 <ExternalLink size={12} />
-                {t("articleHub.tools.openPublic", t("toolsSidepanel:aapneOffentligForhaandsvisning"))}
+                {t("articleHub.tools.openPublic", "Åpne offentlig forhåndsvisning")}
               </span>
             </a>
           </div>

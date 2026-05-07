@@ -9,7 +9,7 @@ const SNOOZE_PRESETS: Array<{ label: string; hours: number | null }> = [
   { label: "4 timer", hours: 4 },
   { label: "24 timer", hours: 24 },
   { label: "7 dager", hours: 24 * 7 },
-  { label: t("ackDialog:ingenTidsfrist"), hours: null },
+  { label: "Ingen tidsfrist", hours: null },
 ];
 
 export function AckDialog({
@@ -59,7 +59,7 @@ export function AckDialog({
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             rows={3}
-            placeholder={t("ackDialog:fEksVarsletLeverandoerVenter")}
+            placeholder={"F.eks. Varslet leverandør, venter på svar"}
             style={{
               padding: 8, borderRadius: 3, background: "#0a1218",
               color: "#cde3ee", border: "1px solid #1f2d3d", fontSize: 12,
@@ -91,7 +91,7 @@ export function AckDialog({
         </div>
         {error ? (
           <div data-testid="text-ack-error" style={{ fontSize: 11, color: "#e0a3a3" }}>
-            {t("ackDialog:klarteIkkeAaLagre")}: {error}
+            {"Klarte ikke å lagre"}: {error}
           </div>
         ) : null}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -105,7 +105,7 @@ export function AckDialog({
               border: "1px solid #2d4a5e", background: "transparent", color: "#cde3ee",
               cursor: isPending ? "wait" : "pointer",
             }}
-          >{t("ackDialog:avbryt")}<//button>
+          >{"Avbryt"}</button>
           <button
             type="button"
             data-testid="button-ack-submit"

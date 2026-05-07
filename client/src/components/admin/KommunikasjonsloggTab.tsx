@@ -33,7 +33,7 @@ const TYPE_LABELS: Record<string, string> = {
   fraud_alert: "Svindelvarsel",
   order_pending: "Ordre mottatt",
   order_confirmation: "Ordrebekreftelse",
-  review_request: t("kommunikasjonsloggTab:anmeldelsesforespoersel"),
+  review_request: "Anmeldelsesforespørsel",
   article_review: "Artikkelgjennomgang",
   content_plan: "Innholdsplan",
   portal_alert: "Portalvarsel",
@@ -104,8 +104,8 @@ export function KommunikasjonsloggTab() {
       </div>
 
       <div className="grid grid-cols-5 gap-3">
-        <KpiCard label={t("kommunikasjonsloggTab:sendtTotalt")} value={stats?.totalSent ?? 0} icon={<CheckCircle className="w-4 h-4 text-emerald-400" />} />
-        <KpiCard label={t("kommunikasjonsloggTab:feiletTotalt")} value={stats?.totalFailed ?? 0} icon={<XCircle className="w-4 h-4 text-red-400" />} />
+        <KpiCard label={"Sendt totalt"} value={stats?.totalSent ?? 0} icon={<CheckCircle className="w-4 h-4 text-emerald-400" />} />
+        <KpiCard label={"Feilet totalt"} value={stats?.totalFailed ?? 0} icon={<XCircle className="w-4 h-4 text-red-400" />} />
         <KpiCard label="Feilrate" value={`${stats?.failureRate ?? 0}%`} icon={<XCircle className="w-4 h-4 text-orange-400" />} />
         <KpiCard label="Siste 24t" value={stats?.last24h ?? 0} icon={<Clock className="w-4 h-4 text-amber-400" />} />
         <KpiCard label="Siste 7 dager" value={stats?.last7d ?? 0} icon={<Mail className="w-4 h-4 text-blue-400" />} />
@@ -117,7 +117,7 @@ export function KommunikasjonsloggTab() {
           <input
             data-testid="input-comm-search"
             type="text"
-            placeholder={t("kommunikasjonsloggTab:soekMottakerEmne")}
+            placeholder={"Søk mottaker, emne..."}
             value={searchTerm}
             onChange={e => { setSearchTerm(e.target.value); setPage(0); }}
             className="w-full pl-8 pr-3 py-1.5 text-sm bg-stone-800 border border-stone-700 text-stone-200 placeholder:text-stone-500 focus:outline-none focus:border-stone-500"
@@ -342,7 +342,7 @@ function LogDetailModal({ log, isLoading, onClose }: { log?: CommunicationLog; i
                     srcDoc={log.htmlContent}
                     className="w-full h-[400px]"
                     sandbox="allow-same-origin"
-                    title={t("kommunikasjonsloggTab:ePostForhaandsvisning")}
+                    title={"E-post forhåndsvisning"}
                     data-testid="iframe-email-preview"
                   />
                 </div>

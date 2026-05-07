@@ -52,7 +52,7 @@ interface HealthResponse {
 const HEALTH_PILL: Record<FrontHealth["health"], { label: string; cls: string }> = {
   ok:      { label: "OK",       cls: "bg-emerald-100 text-emerald-800 border-emerald-300" },
   warn:    { label: "Treig",    cls: "bg-amber-100 text-amber-800 border-amber-300" },
-  crit:    { label: t("checkoutMigrasjon:doed"),      cls: "bg-red-100 text-red-800 border-red-300" },
+  crit:    { label: "Død",      cls: "bg-red-100 text-red-800 border-red-300" },
   unknown: { label: "Ukjent",   cls: "bg-stone-100 text-stone-700 border-stone-300" },
 };
 
@@ -61,7 +61,7 @@ function formatRel(iso: string | null): string {
   const ms = Date.now() - new Date(iso).getTime();
   if (!Number.isFinite(ms) || ms < 0) return "—";
   const min = Math.floor(ms / 60_000);
-  if (min < 1) return t("checkoutMigrasjon:akkuratNaa");
+  if (min < 1) return "akkurat nå";
   if (min < 60) return `${min} min siden`;
   const h = Math.floor(min / 60);
   if (h < 24) return `${h} t siden`;
@@ -88,8 +88,8 @@ export default function CheckoutMigrasjon() {
     },
     onSuccess: (_d, vars) => {
       toast({
-        title: vars.provider === "kustom" ? "Migrert til Kustom" : t("checkoutMigrasjon:rulletTilbakeTilVipps"),
-        description: t("checkoutMigrasjon:endringenTrerIKraftUmiddelbart"),
+        title: vars.provider === "kustom" ? "Migrert til Kustom" : "Rullet tilbake til Vipps",
+        description: "Endringen trer i kraft umiddelbart for nye checkout-økter.",
       });
       qc.invalidateQueries({ queryKey: ["/api/admin/checkout-migration/health"] });
     },
@@ -120,24 +120,24 @@ export default function CheckoutMigrasjon() {
           </h1>
           <p className="mt-1 text-[12px] text-stone-600 max-w-3xl">
             Vipps MobilePay solgte sitt Checkout-produkt til svenske Kustom i 2026. Eksisterende
-            {t("checkoutMigrasjon:vippsCheckoutFronterMaaFlyttes")}
-            {t("checkoutMigrasjon:avGangenOvervaakSisteVellykkede")}
+            {"Vipps Checkout-fronter må flyttes over før den gamle plattformen stenges. Bytt én front"}
+            {"av gangen, overvåk siste vellykkede transaksjon, og rull tilbake til Vipps via samme"}
             bryter hvis Kustom-flyten feiler. Vipps Recurring (abo-uttrekk) er <strong>ikke</strong>{" "}
-            {t("checkoutMigrasjon:beroertOgFortsetterParallelt")}
+            {"berørt og fortsetter parallelt."}
           </p>
         </header>
 
-        {health.isLoading && <LoadingPanel label={t("checkoutMigrasjon:lasterCheckoutStatus")} />}
+        {health.isLoading && <LoadingPanel label={"Laster checkout-status …"} />}
         {health.error && <ErrorBanner title="Kunne ikke hente status" detail={describeError(health.error)} />}
 
         {health.data && (
           <>
             <section className="grid grid-cols-2 gap-3 md:grid-cols-5">
               <SummaryTile label="Totalt fronter" value={health.data.summary.total} />
-              <SummaryTile label={t("checkoutMigrasjon:paaKustom")} value={health.data.summary.onKustom} tone="ok" testId="kpi-on-kustom" />
-              <SummaryTile label={t("checkoutMigrasjon:paaVippsCheckout")} value={health.data.summary.onVipps} tone="legacy" testId="kpi-on-vipps" />
+              <SummaryTile label={"På Kustom"} value={health.data.summary.onKustom} tone="ok" testId="kpi-on-kustom" />
+              <SummaryTile label={"På Vipps Checkout"} value={health.data.summary.onVipps} tone="legacy" testId="kpi-on-vipps" />
               <SummaryTile label="Treig (24-72t)" value={health.data.summary.warn} tone="warn" testId="kpi-warn" />
-              <SummaryTile label={t("checkoutMigrasjon:doed72t")} value={health.data.summary.crit} tone="crit" testId="kpi-crit" />
+              <SummaryTile label={"Død (72t+)"} value={health.data.summary.crit} tone="crit" testId="kpi-crit" />
             </section>
 
             <KustomWebhookPanel stat={health.data.summary.kustomWebhook} />
@@ -153,11 +153,11 @@ export default function CheckoutMigrasjon() {
                   <thead className="border-b border-stone-300 bg-stone-50 text-left text-[10px] uppercase tracking-wider text-stone-600">
                     <tr>
                       <th className="px-3 py-2">Front</th>
-                      <th className="px-3 py-2">{t("checkoutMigrasjon:leverandoer")}</th>
+                      <th className="px-3 py-2">{"Leverandør"}</th>
                       <th className="px-3 py-2">Helse</th>
                       <th className="px-3 py-2">Siste suksess</th>
                       <th className="px-3 py-2">Ordre 24t</th>
-                      <th className="px-3 py-2 text-right">{t("checkoutMigrasjon:byttLeverandoer")}</th>
+                      <th className="px-3 py-2 text-right">{"Bytt leverandør"}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -165,7 +165,7 @@ export default function CheckoutMigrasjon() {
                       const pill = HEALTH_PILL[f.health];
                       const totalRecent = f.recentOrders.reduce((acc, r) => acc + r.count, 0);
                       const target: CheckoutProvider = f.provider === "kustom" ? "vipps_checkout" : "kustom";
-                      const targetLabel = target === "kustom" ? "→ Kustom" : t("checkoutMigrasjon:tilbakeTilVipps");
+                      const targetLabel = target === "kustom" ? "→ Kustom" : "↶ Tilbake til Vipps";
                       return (
                         <tr key={f.id} className="border-b border-stone-200" data-testid={`row-front-${f.slug}`}>
                           <td className="px-3 py-2">
@@ -236,11 +236,11 @@ export default function CheckoutMigrasjon() {
             <footer className="border border-stone-300 bg-stone-50 p-3 text-[11px] text-stone-600">
               <div className="font-semibold text-stone-700">Roll-back-strategi</div>
               <div className="mt-1">
-                {t("checkoutMigrasjon:bryterenOverEndrerKun")} <code>fronts.checkout_provider</code>. {t("checkoutMigrasjon:nesteCheckoutOekt")}
+                {"Bryteren over endrer kun"} <code>fronts.checkout_provider</code>. {"Neste checkout-økt"}
                 plukker opp endringen via <code>resolveCheckoutProvider()</code> uten redeploy. Hvis
-                Kustom-flyten feiler under utrulling, klikk <em>{t("checkoutMigrasjon:tilbakeTilVipps2")}</em> — fronten
-                {t("checkoutMigrasjon:gaarUmiddelbartTilbakeTilLegacy")}
-                {t("checkoutMigrasjon:fullfoeresInnenQ32026For")}
+                Kustom-flyten feiler under utrulling, klikk <em>{"«Tilbake til Vipps»"}</em> — fronten
+                {"går umiddelbart tilbake til legacy Vipps Checkout-adapteren. Migrasjonen bør"}
+                {"fullføres innen Q3 2026 for å ha 1 kvartal buffer før den gamle plattformen stenges."}
               </div>
             </footer>
           </>

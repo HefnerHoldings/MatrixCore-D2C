@@ -196,14 +196,14 @@ export default function Feilrapport() {
     aiItems.push({
       tone: "kritisk",
       label: "DATAFEIL",
-      text: t("feilrapport:klarteIkkeAaHenteFeil"),
+      text: "Klarte ikke å hente feil-rapporten fra serveren.",
       sub: String((error as Error).message ?? error),
     });
   } else if (!isLoading && errors.length === 0) {
     aiItems.push({
       tone: "mulighet",
-      label: t("feilrapport:iNGENFeil"),
-      text: t("feilrapport:ingenAktiveFeilRegistrertI"),
+      label: "INGEN FEIL",
+      text: "Ingen aktive feil registrert i hentet vindu.",
       sub: "Dette inkluderer Woo-sync, webhook-leveringer og marketing-koblinger.",
     });
   } else {
@@ -212,7 +212,7 @@ export default function Feilrapport() {
         tone: "kritisk",
         label: "KRITISK",
         text: t("feilrapport:countskritiskKritiskeFeilKreverOppmerksomhet", { countskritisk: counts.kritisk }),
-        sub: t("feilrapport:authWebhookOgKoblingsFeil"),
+        sub: "Auth-, webhook- og koblings-feil vises øverst.",
       });
     }
     if (statsQ.data?.syncErrors24h && statsQ.data.syncErrors24h > 0) {
@@ -228,7 +228,7 @@ export default function Feilrapport() {
         tone: "advarsel",
         label: "OPPSUMMERING",
         text: t("feilrapport:countstotalFeilTotaltIngenKritiske", { countstotal: counts.total }),
-        sub: t("feilrapport:behandleVarslerIPrioritertRekkefoelge"),
+        sub: "Behandle varsler i prioritert rekkefølge for å unngå at de eskalerer.",
       });
     }
   }
@@ -245,9 +245,9 @@ export default function Feilrapport() {
       accent={accent}
     >
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">
-        <KpiCard accent={accent} label={t("feilrapport:fEILTotalt")} value={isLoading ? "…" : String(counts.total)} sub={t("feilrapport:alleAlvorlighetsgrader")} icon="!" />
+        <KpiCard accent={accent} label={"FEIL TOTALT"} value={isLoading ? "…" : String(counts.total)} sub={"alle alvorlighetsgrader"} icon="!" />
         <KpiCard accent={accent} label="KRITISKE" value={isLoading ? "…" : String(counts.kritisk)} sub="krever umiddelbar handling" deltaTone={counts.kritisk > 0 ? "down" : "up"} icon="!" />
-        <KpiCard accent={accent} label="VARSLER" value={isLoading ? "…" : String(counts.varsel)} sub={t("feilrapport:boerSjekkes")} icon="◔" />
+        <KpiCard accent={accent} label="VARSLER" value={isLoading ? "…" : String(counts.varsel)} sub={"bør sjekkes"} icon="◔" />
         <KpiCard accent={accent} label="INFO" value={isLoading ? "…" : String(counts.info)} sub="til orientering" icon="⊕" />
       </div>
 
@@ -289,26 +289,26 @@ export default function Feilrapport() {
               data-testid="btn-marker-lost"
               disabled={errors.length === 0}
             >
-              {t("feilrapport:mARKERValgteSomLoest")}
+              {"✓ MARKER VALGTE SOM LØST"}
             </button>
           </div>
         }
       >
         {isLoading && (
           <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading">
-            {t("feilrapport:lasterFeilRapport")}
+            {"Laster feil-rapport …"}
           </div>
         )}
         {!isLoading && error && (
           <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error">
-            <div className="font-semibold">{t("feilrapport:klarteIkkeHenteFeilRapport")}</div>
+            <div className="font-semibold">{"Klarte ikke hente feil-rapport"}</div>
             <div className="font-mono text-[11px] mt-1">{String((error as Error).message ?? error)}</div>
           </div>
         )}
         {!isLoading && !error && errors.length === 0 && (
           <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-feilrapport">
             <div className="text-[13px] font-semibold text-slate-700">Ingen feil registrert</div>
-            <div className="text-[12px] text-slate-500 mt-1">{t("feilrapport:naarEnSyncWebhookEller")}</div>
+            <div className="text-[12px] text-slate-500 mt-1">{"Når en sync, webhook eller kobling feiler, vises detaljene her."}</div>
             <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
           </div>
         )}
@@ -352,13 +352,13 @@ export default function Feilrapport() {
                             className={`text-[11px] ${accent.bg} text-white rounded px-2.5 py-1`}
                             data-testid={`btn-fix-${e.id}`}
                           >
-                            {t("feilrapport:forsoekPaaNytt")}
+                            {"↻ Forsøk på nytt"}
                           </button>
                           <button
                             className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
                             data-testid={`btn-marker-lost-${e.id}`}
                           >
-                            {t("feilrapport:markerSomLoest")}
+                            {"✓ Marker som løst"}
                           </button>
                           <button
                             className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"

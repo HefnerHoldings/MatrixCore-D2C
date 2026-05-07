@@ -127,7 +127,7 @@ export function AiCopilotWidget() {
         },
         ...r,
       ]);
-      toast({ title: t("aiCopilotWidget:handlingUtfoert"), description: data.message });
+      toast({ title: "Handling utført", description: data.message });
       setEditingId(null);
       setEditError(null);
       setPreview(null);
@@ -138,7 +138,7 @@ export function AiCopilotWidget() {
     },
     onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: t("aiCopilotWidget:klarteIkkeAaUtfoere"), description: msg, variant: "destructive" });
+      toast({ title: "Klarte ikke å utføre", description: msg, variant: "destructive" });
     },
     onSettled: () => setBusyId(null),
   });
@@ -155,7 +155,7 @@ export function AiCopilotWidget() {
     },
     onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: t("aiCopilotWidget:klarteIkkeAaAvvise"), description: msg, variant: "destructive" });
+      toast({ title: "Klarte ikke å avvise", description: msg, variant: "destructive" });
     },
     onSettled: () => setBusyId(null),
   });
@@ -175,7 +175,7 @@ export function AiCopilotWidget() {
     },
     onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: t("aiCopilotWidget:klarteIkkeAaReversere"), description: msg, variant: "destructive" });
+      toast({ title: "Klarte ikke å reversere", description: msg, variant: "destructive" });
     },
   });
 
@@ -319,7 +319,7 @@ export function AiCopilotWidget() {
           AI-COPILOT — FEIL
         </div>
         <div className="text-sm text-slate-700 mt-2">
-          {t("aiCopilotWidget:kunneIkkeHenteForslagProev")}
+          {"Kunne ikke hente forslag. Prøv å laste siden på nytt."}
         </div>
       </div>
     );
@@ -336,7 +336,7 @@ export function AiCopilotWidget() {
           AI-COPILOT — INGEN FORSLAG
         </div>
         <div className="text-sm text-slate-700 mt-1.5">
-          {t("aiCopilotWidget:altSerBraUtAkkurat")}
+          {"Alt ser bra ut akkurat nå. AI-en sjekker kontinuerlig og varsler så"}
           snart noe trenger oppmerksomhet.
         </div>
       </div>
@@ -474,7 +474,7 @@ export function AiCopilotWidget() {
                             : "bg-violet-50 text-violet-800"
                         }`}
                         data-testid={`text-preview-rowcount-${s.id}`}
-                        title={isZero ? t("aiCopilotWidget:vilIkkePaavirkeNoenRader") : undefined}
+                        title={isZero ? "Vil ikke påvirke noen rader" : undefined}
                       >
                         {isZero
                           ? "0 rader — ingen effekt"
@@ -492,7 +492,7 @@ export function AiCopilotWidget() {
                   className="text-[12px] bg-violet-600 hover:bg-violet-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
                   data-testid={`btn-execute-suggestion-${s.id}`}
                 >
-                  {t("aiCopilotWidget:utfoer")}
+                  {"Utfør"}
                 </button>
                 <button
                   type="button"
@@ -528,13 +528,13 @@ export function AiCopilotWidget() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-violet-700">
-              {t("aiCopilotWidget:eNDREFoerUtfoering")}
+              {"ENDRE FØR UTFØRING"}
             </div>
             <div className="text-sm font-semibold text-slate-900 mt-1 mb-2">
               {q.data?.suggestions.find((s) => s.id === editingId)?.title ?? "Forslag"}
             </div>
             <p className="text-[12px] text-slate-600 mb-3">
-              {t("aiCopilotWidget:duKanJustereFelteneUnder")}
+              {"Du kan justere feltene under før utføring. Bare felter som er"}
               eksplisitt markert som endringsbare for denne handlings-typen
               vises her — andre verdier kan ikke overstyres.
             </p>
@@ -543,8 +543,8 @@ export function AiCopilotWidget() {
                 className="text-[12px] text-slate-500 italic"
                 data-testid="text-edit-no-fields"
               >
-                {t("aiCopilotWidget:denneHandlingenHarIngenFelter")}
-                {t("aiCopilotWidget:utfoering")}
+                {"Denne handlingen har ingen felter som kan justeres før"}
+                {"utføring."}
               </div>
             ) : (
               <div className="space-y-3">
@@ -593,12 +593,12 @@ export function AiCopilotWidget() {
                 data-testid="text-preview-result"
               >
                 {previewing && <span>Beregner …</span>}
-                {!previewing && previewError && <span>{t("aiCopilotWidget:forhaandsvisningFeilet")}: {previewError}</span>}
+                {!previewing && previewError && <span>{"Forhåndsvisning feilet"}: {previewError}</span>}
                 {!previewing && preview && (
                   <div>
                     <div className="font-medium" data-testid="text-preview-count">
                       {preview.count === 0
-                        ? t("aiCopilotWidget:vilIkkePaavirkeNoenRader")
+                        ? "Vil ikke påvirke noen rader"
                         : t("aiCopilotWidget:vilPaavirkePreviewCountPreviewcount1radrade", { previewcount1radrade: preview.count === 1 ? "rad" : "rader" })}
                     </div>
                     {preview.warning && (
@@ -620,7 +620,7 @@ export function AiCopilotWidget() {
                 className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-1.5"
                 data-testid="btn-edit-cancel"
               >
-                {t("aiCopilotWidget:avbryt")}
+                {"Avbryt"}
               </button>
               <button
                 type="button"
@@ -629,7 +629,7 @@ export function AiCopilotWidget() {
                 className="text-[12px] border border-violet-300 text-violet-700 hover:bg-violet-50 rounded-md px-3 py-1.5 disabled:opacity-50"
                 data-testid="btn-edit-preview"
               >
-                {previewing ? "Beregner …" : t("aiCopilotWidget:forhaandsvis")}
+                {previewing ? "Beregner …" : "Forhåndsvis"}
               </button>
               <button
                 type="button"
@@ -638,7 +638,7 @@ export function AiCopilotWidget() {
                 className="text-[12px] bg-violet-600 hover:bg-violet-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
                 data-testid="btn-edit-confirm"
               >
-                {t("aiCopilotWidget:utfoerMedEndringer")}
+                {"Utfør med endringer"}
               </button>
             </div>
           </div>

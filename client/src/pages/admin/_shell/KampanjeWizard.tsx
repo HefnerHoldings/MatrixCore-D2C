@@ -22,16 +22,16 @@ function FadedParent() {
 
 type Kort = { id: string; ikon: string; tittel: string; sub: string; valgt: boolean };
 const kort: Kort[] = [
-  { id: "konv",   ikon: "◈", tittel: "Konvertering",       sub: t("kampanjeWizard:direkteSalgRoasMaalVipps"),     valgt: true  },
+  { id: "konv",   ikon: "◈", tittel: "Konvertering",       sub: "Direkte salg — ROAS-mål — Vipps-checkout",     valgt: true  },
   { id: "native", ikon: "◇", tittel: "Native Advertorial", sub: "Sponset historie i nettavis-stil",            valgt: false },
   { id: "edit",   ikon: "▤", tittel: "Editorial Review",   sub: "Anmeldelse fra anerkjent journalist",         valgt: false },
-  { id: "brand",  ikon: "★", tittel: "Brand Awareness",    sub: t("kampanjeWizard:synlighetRekkeviddeMerkevareLoeft"),     valgt: false },
+  { id: "brand",  ikon: "★", tittel: "Brand Awareness",    sub: "Synlighet — rekkevidde — merkevare-løft",     valgt: false },
 ];
 
 const info = [
-  { ikon: "◉", tittel: t("kampanjeWizard:tydeligKonverteringsMaal"),   tekst: t("kampanjeWizard:rOASMaal35xCpa") },
+  { ikon: "◉", tittel: "Tydelig konverterings-mål",   tekst: "ROAS-mål 3.5x — CPA-tak kr 480 — spores via Vipps + GA4." },
   { ikon: "⚙", tittel: "Auto-optimalisering",         tekst: "Algoritmen flytter budsjett mellom annonser hver 4 t." },
-  { ikon: "◐", tittel: t("kampanjeWizard:maalgruppePakkeFoelger"),      tekst: t("kampanjeWizard:vIPKunderLookalike1Blir") },
+  { ikon: "◐", tittel: "Målgruppe-pakke følger",      tekst: "VIP-kunder + Lookalike 1 % blir foreslått i steg 3." },
 ];
 
 export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
@@ -43,7 +43,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-3xl border border-slate-200 pointer-events-auto" data-testid="modal-kampanje-wizard">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
-              <div className="text-base font-semibold text-slate-900">{t("kampanjeWizard:nyKampanjeSteg1Av")}</div>
+              <div className="text-base font-semibold text-slate-900">{"Ny kampanje — Steg 1 av 4"}</div>
               <div className="text-[12px] text-slate-500 mt-0.5">Royal Tan — Kanal velges i steg 2</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
@@ -51,7 +51,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
 
           <div className="px-6 py-5 space-y-5">
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-3">{t("kampanjeWizard:velgKampanjeType")}</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-3">{"Velg kampanje-type"}</div>
               <div className="grid grid-cols-2 gap-3">
                 {kort.map((k) => (
                   <button
@@ -92,7 +92,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
               <span className="text-[11px] text-slate-500 ml-2">Steg 1 av 4</span>
             </div>
             <div className="flex gap-2">
-              <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">{t("kampanjeWizard:avbryt")}<//button>
+              <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">{"Avbryt"}</button>
               <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-neste">Neste →</button>
             </div>
           </div>

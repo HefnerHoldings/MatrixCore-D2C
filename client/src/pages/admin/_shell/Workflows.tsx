@@ -78,7 +78,7 @@ export default function Workflows() {
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Workflows"]}
       pageTitle="Workflows"
-      pageSubtitle={t("workflows:visuellWorkflowBuilderIpaasMotor")}
+      pageSubtitle={"Visuell workflow-builder (iPaaS-motor) — bygg automatiseringer på tvers av connectorer."}
       nav={matrixcoreNav("workflows")}
       accent={accent}
     >
@@ -99,7 +99,7 @@ export default function Workflows() {
               className="text-[12px] border border-stone-300 px-3 py-1.5 hover:bg-stone-50"
               data-testid="btn-open-runs"
             >
-              {t("workflows:kjoereHistorikk")}
+              {"Kjøre-historikk"}
             </button>
             <button
               type="button"
@@ -115,7 +115,7 @@ export default function Workflows() {
 
         <Card title="Workflows">
           {list.isLoading ? (
-            <LoadingPanel label={t("workflows:lasterWorkflows")} />
+            <LoadingPanel label={"Laster workflows…"} />
           ) : list.error ? (
             <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} />
           ) : rows.length === 0 ? (
@@ -169,7 +169,7 @@ export default function Workflows() {
                             }}
                             data-testid={`btn-edit-${wf.id}`}
                           >
-                            {t("workflows:rediger")}
+                            {"Rediger"}
                           </button>
                         </td>
                       </tr>

@@ -41,7 +41,7 @@ function statusTone(s: string): "ok" | "warn" | "crit" | "neutral" {
 function statusText(s: string): string {
   if (s === "active") return "Aktiv";
   if (s === "draft") return "Utkast";
-  if (s === "archived") return t("produkter:utgaatt");
+  if (s === "archived") return "Utgått";
   return s;
 }
 
@@ -97,10 +97,10 @@ export default function Produkter() {
   const visible = useMemo(() => sorted.slice(0, 8), [sorted]);
 
   const filterChips: { label: string; active?: boolean }[] = [
-    { label: t("produkter:alle"), active: true },
-    { label: t("produkter:aktive") },
+    { label: "Alle", active: true },
+    { label: "Aktive" },
     { label: "Utkast" },
-    { label: t("produkter:utgaatt") },
+    { label: "Utgått" },
   ];
 
   const recentlyUpdated = useMemo(() => {
@@ -124,7 +124,7 @@ export default function Produkter() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Produkter"]}
-      pageTitle={t("produkter:produkter")}
+      pageTitle={"Produkter"}
       pageSubtitle={stats ? `${stats.total} produkter i katalogen` : "Henter katalog…"}
       nav={nav}
       accent={accent}
@@ -136,17 +136,17 @@ export default function Produkter() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("produkter:produkter")}</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{"Produkter"}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {stats ? t("produkter:statsSummary", { total: stats.total, active: stats.active, draft: stats.draft, archived: stats.archived }) : t("produkter:henterStatistikk")}
+          {stats ? t("produkter:statsSummary", { total: stats.total, active: stats.active, draft: stats.draft, archived: stats.archived }) : "Henter statistikk…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label={t("produkter:produkter")} value={stats ? String(stats.total) : "—"} sub={t("produkter:iKatalogen")} delta={stats ? t("produkter:activePublisert", { count: stats.active }) : t("produkter:henter")} deltaTone={stats ? "up" : "neutral"} icon="▣" />
+        <KpiCard accent={accent} label={"Produkter"} value={stats ? String(stats.total) : "—"} sub={"i katalogen"} delta={stats ? t("produkter:activePublisert", { count: stats.active }) : "henter…"} deltaTone={stats ? "up" : "neutral"} icon="▣" />
         <KpiCard accent={accent} label="AKTIVE" value={stats ? String(stats.active) : "—"} sub="publisert" delta={stats && stats.total ? `${Math.round((stats.active / stats.total) * 100)}% av katalog` : ""} deltaTone="up" icon="●" />
-        <KpiCard accent={accent} label="UTKAST" value={stats ? String(stats.draft) : "—"} sub="venter publisering" delta={stats && stats.draft > 0 ? t("produkter:kreverOppfoelging") : "ingen utkast"} deltaTone={stats && stats.draft > 0 ? "neutral" : "up"} icon="✎" />
-        <KpiCard accent={accent} label={t("produkter:uTGaaTT")} value={stats ? String(stats.archived) : "—"} sub="ute av sortiment" delta={stats && stats.archived > 0 ? "arkivert" : "ingen arkiverte"} deltaTone="neutral" icon="◯" />
+        <KpiCard accent={accent} label="UTKAST" value={stats ? String(stats.draft) : "—"} sub="venter publisering" delta={stats && stats.draft > 0 ? "krever oppfølging" : "ingen utkast"} deltaTone={stats && stats.draft > 0 ? "neutral" : "up"} icon="✎" />
+        <KpiCard accent={accent} label={"UTGÅTT"} value={stats ? String(stats.archived) : "—"} sub="ute av sortiment" delta={stats && stats.archived > 0 ? "arkivert" : "ingen arkiverte"} deltaTone="neutral" icon="◯" />
       </div>
 
       <AiInsightRow
@@ -167,7 +167,7 @@ export default function Produkter() {
               <span className="mr-1.5">⌕</span>
               <input
                 className="outline-none w-40 placeholder:text-slate-400"
-                placeholder={t("produkter:soekNavnEllerSlug")}
+                placeholder={"Søk navn eller slug…"}
                 data-testid="input-sok-produkt"
               />
             </div>
@@ -262,7 +262,7 @@ export default function Produkter() {
       </Card>
 
       <Card title="Sist oppdatert" subtitle="5 nyeste endringer" className="col-span-12">
-        {recentlyUpdated.length === 0 && <StateNote testId="state-updated-empty">{t("produkter:ingenOppdateringerAaVise")}</StateNote>}
+        {recentlyUpdated.length === 0 && <StateNote testId="state-updated-empty">{"Ingen oppdateringer å vise."}</StateNote>}
         {recentlyUpdated.length > 0 && (
           <ul className="space-y-2.5">
             {recentlyUpdated.map((r, i) => (

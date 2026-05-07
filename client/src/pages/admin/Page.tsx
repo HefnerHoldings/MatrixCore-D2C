@@ -201,14 +201,14 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
           </p>
           <p className="mt-3 text-sm">
             «{featureKey}» {t("page:erIkkeSkruddPaa")}
-            {t("page:kontaktEnSuperadminForAa")}
+            {"Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet."}
           </p>
           <Link
             href="/admin"
             className="mt-4 inline-block rounded border border-slate-700 px-3 py-1.5 text-[12px] text-slate-200 hover:bg-slate-800"
             data-testid="link-back-admin"
           >
-            {t("page:tilbakeTilAdmin")}
+            {"↶ tilbake til admin"}
           </Link>
         </div>
       </div>
@@ -231,7 +231,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
             className="mt-4 inline-block rounded border border-slate-700 px-3 py-1.5 text-[12px] text-slate-200 hover:bg-slate-800"
             data-testid="link-back-admin"
           >
-            {t("page:tilbakeTilAdmin")}
+            {"↶ tilbake til admin"}
           </Link>
         </div>
       </div>
@@ -277,7 +277,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
           title={t("page:tilbakeTilAdminComponentname", { componentName: componentName })}
         >
           <span>↶</span>
-          <span>{t("page:tilbake")}</span>
+          <span>{"tilbake"}</span>
         </Link>
       )}
     </div>
@@ -307,7 +307,7 @@ export default function AdminPage() {
  */
 const LEGACY_COMPONENT_REDIRECTS: Record<string, string> = {
   TilfredshetsUndersokelse: "/admin/marked/tilfredshet",
-  TilfredshetsRapport: t("page:adminMarkedTilfredshetsRapport"),
+  TilfredshetsRapport: "/admin/marked/tilfredshets-rapport",
   UndersokelseBygger: "/admin/marked/undersokelser",
   UndersokelseStatus: "/admin/marked/und-status",
   GodkjenningsKo: "/admin/marked/godkjennings-ko",

@@ -165,14 +165,14 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
     <div data-testid="panel-fraud-tab" data-print-date={new Date().toLocaleString('nb-NO')}>
       {onBack && (
         <FullScreenHeader
-          title={t("fraudTab:svindelovervaaking")}
+          title={"Svindelovervåking"}
           icon={<ShieldAlert size={16} />}
           onBack={onBack}
         />
       )}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-2xl font-bold text-stone-900">{t("fraudTab:svindelovervaakingGodkjenningskoe")}</h2>
+          <h2 className="text-2xl font-bold text-stone-900">{"Svindelovervåking & Godkjenningskø"}</h2>
           <p className="text-stone-500 text-sm mt-1">Ordrer med svindelscore &gt;31 holdes automatisk for manuell gjennomgang</p>
         </div>
         <Button
@@ -189,31 +189,31 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="fraud-kpis">
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <Eye size={10} /> Venter godkjenning <InfoTooltip text=t("fraudTab:ordrerMedSvindelscoreOverTerskelen") size={10} />
+            <Eye size={10} /> Venter godkjenning <InfoTooltip text="Ordrer med svindelscore over terskelen som venter på manuell godkjenning." size={10} />
           </div>
           <p className={`text-xl font-bold mt-0.5 ${heldOrders.length > 0 ? "text-stone-500" : "text-stone-900"}`}>{heldOrders.length}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <ShoppingCart size={10} /> Holdt verdi <InfoTooltip text={t("fraudTab:samletOrdreverdiForOrdrerSom")} size={10} />
+            <ShoppingCart size={10} /> Holdt verdi <InfoTooltip text={"Samlet ordreverdi for ordrer som er holdt tilbake for svindelsjekk."} size={10} />
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{formatKr(totalHeldValue)}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <AlertTriangle size={10} /> Kritisk (≥31) <InfoTooltip text=t("fraudTab:ordrerMedSvindelscore31Eller") size={10} />
+            <AlertTriangle size={10} /> Kritisk (≥31) <InfoTooltip text="Ordrer med svindelscore 31 eller høyere." size={10} />
           </div>
           <p className={`text-xl font-bold mt-0.5 ${criticalOrders.length > 0 ? "text-stone-500" : "text-stone-900"}`}>{criticalOrders.length}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <Activity size={10} /> Gj.snitt score <InfoTooltip text=t("fraudTab:gjennomsnittligSvindelscoreForAlleHoeyri") size={10} />
+            <Activity size={10} /> Gj.snitt score <InfoTooltip text="Gjennomsnittlig svindelscore for alle høyrisiko-ordrer." size={10} />
           </div>
           <p className={`text-xl font-bold mt-0.5 ${getFraudScoreColor(avgScore).text}`}>{avgScore}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <ShieldAlert size={10} /> Aktive profiler <InfoTooltip text={t("fraudTab:antallAktiveSvindelprofilerSomBlokkerer")} size={10} />
+            <ShieldAlert size={10} /> Aktive profiler <InfoTooltip text={"Antall aktive svindelprofiler som blokkerer fremtidige ordrer."} size={10} />
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{activeProfiles}</p>
         </div>
@@ -262,9 +262,9 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
           </h3>
           <div className="flex border border-stone-200 divide-x divide-stone-200 print:hidden">
             {([
-              { key: "all" as const, label: t("fraudTab:alle") },
+              { key: "all" as const, label: "Alle" },
               { key: "pending" as const, label: `Venter (${heldOrders.length})` },
-              { key: "reviewed" as const, label: t("fraudTab:gjennomgaatt") },
+              { key: "reviewed" as const, label: "Gjennomgått" },
             ]).map(f => (
               <button
                 key={f.key}
@@ -394,7 +394,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
         </div>
         <div className="px-5 py-4">
           <p className="text-xs text-stone-500 mb-3">
-            {t("fraudTab:lastOppEnCsvFil")}
+            {"Last opp en CSV-fil med telefonnumre og/eller e-postadresser for å blokkere kjente svindlere."}
             Format: én verdi per linje (telefon eller e-post), eller kommaseparert.
           </p>
           <div className="flex items-center gap-3">
@@ -418,7 +418,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
           </div>
           {csvImportResult && (
             <div className="mt-3 p-3 bg-stone-50 border border-stone-200 text-xs text-stone-700" data-testid="csv-import-result">
-              <p className="font-semibold mb-1">{t("fraudTab:importFullfoert")}</p>
+              <p className="font-semibold mb-1">{"Import fullført"}</p>
               <p>Lagt til: {csvImportResult.added} profiler ({csvImportResult.phones} telefon, {csvImportResult.emails} e-post)</p>
               {csvImportResult.duplicates > 0 && <p>Duplikater ignorert: {csvImportResult.duplicates}</p>}
               {csvImportResult.invalidLines > 0 && <p>Ugyldige linjer: {csvImportResult.invalidLines}</p>}

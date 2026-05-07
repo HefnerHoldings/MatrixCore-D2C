@@ -223,7 +223,7 @@ export default function ReviewKo() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Svindel & risiko", t("reviewKo:reviewKoe")]}
+      pageCrumbs={["Nettbutikk", "Svindel & risiko", "Review-kø"]}
       pageTitle={t("reviews.queue.title")}
       pageSubtitle={t("reviews.queue.subtitle")}
       nav={nav}
@@ -232,14 +232,14 @@ export default function ReviewKo() {
       <HubTabs activeId="review" tabs={SVINDEL_HUB_TABS} />
       <div className="grid grid-cols-3 gap-4">
         <KpiCard
-          label={t("reviewKo:iKoe")}
+          label="I kø"
           value={String(filtersActive ? matchedTotal : totalInQueue || matchedTotal)}
           sub={filtersActive ? `av ${totalInQueue} totalt` : "venter manuell sjekk"}
           accent={ACCENTS.blue}
-          testId=t("reviewKo:kpiKoe")
+          testId="kpi-kø"
         />
-        <KpiCard label={t("reviewKo:hoeyRisiko")} value={String(stats.high)} sub="score ≥ 85" accent={ACCENTS.pink} testId=t("reviewKo:kpiHoey") />
-        <KpiCard label="Total verdi" value={formatNok(stats.sumOre / 100)} sub={t("reviewKo:ventendeBeloep")} accent={ACCENTS.violet} testId="kpi-verdi" />
+        <KpiCard label="Høy risiko" value={String(stats.high)} sub="score ≥ 85" accent={ACCENTS.pink} testId="kpi-høy" />
+        <KpiCard label="Total verdi" value={formatNok(stats.sumOre / 100)} sub="ventende beløp" accent={ACCENTS.violet} testId="kpi-verdi" />
       </div>
 
       {/* Task #326 — filter-chips for adferd-score og signatur-treff. */}
@@ -256,7 +256,7 @@ export default function ReviewKo() {
           data-testId="chip-high-score"
           aria-pressed={activeFilters.has("highScore")}
         >
-          {t("reviewKo:hoeyAdferd", { threshold: HIGH_SCORE_THRESHOLD })}
+          Høy adferd (≥{HIGH_SCORE_THRESHOLD})
           <span
             className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
               activeFilters.has("highScore") ? "bg-amber-800/40 text-white" : "bg-amber-100 text-amber-800"
@@ -299,8 +299,8 @@ export default function ReviewKo() {
         )}
         <span className="ml-auto text-[11px] text-slate-500" data-testId="text-match-summary">
           {filtersActive
-            ? `Viser ${matchedTotal} av ${totalInQueue}${matchedTotal > rows.length ? t("reviewKo:foerstRowslengthListet", { rowslength: rows.length }) : ""}`
-            : t("reviewKo:viserAlleTotalinqueuematchedtMatchedtotalrowsleng", { totalInQueuematchedT: totalInQueue || matchedTotal, matchedTotalrowsleng: matchedTotal > rows.length ? t("reviewKo:foerstRowslengthListet", { rowslength: rows.length  })}
+            ? `Viser ${matchedTotal} av ${totalInQueue}${matchedTotal > rows.length ? ` (først ${rows.length} listet)` : ""}`
+            : `Viser alle ${totalInQueue || matchedTotal}${matchedTotal > rows.length ? ` (først ${rows.length} listet)` : ""}`}
         </span>
       </div>
 
@@ -315,14 +315,14 @@ export default function ReviewKo() {
 
       <Card
         title="Ordre til manuell vurdering"
-        subtitle={filtersActive ? t("reviewKo:sortertPaaAdferdScoreSynkende") : t("reviewKo:sortertEldstFoerstHandleRaskt")}
+        subtitle={filtersActive ? "Sortert på adferd-score (synkende) — handle raskt." : "Sortert eldst først — handle raskt."}
         className="mt-4"
       >
         {loading ? (
-          <div className="text-[12px] text-slate-500 px-3 py-6" data-testId="state-laster">{t("reviewKo:lasterReviewKoe")}</div>
+          <div className="text-[12px] text-slate-500 px-3 py-6" data-testId="state-laster">Laster review-kø…</div>
         ) : rows.length === 0 ? (
           <div className="text-[12px] text-slate-500 px-3 py-6" data-testId="state-tom">
-            {t("reviewKo:ingenOrdrerVenterPaaReview")}
+            Ingen ordrer venter på review akkurat nå. ✓
           </div>
         ) : (
           <ul className="divide-y divide-slate-100">
@@ -440,10 +440,10 @@ export default function ReviewKo() {
                       />
                       <div className="flex justify-end mt-2 gap-1.5">
                         <button onClick={() => { setSelected(null); setRejectReason(""); }} className="text-[12px] border border-slate-200 rounded px-2 py-1" data-testId={`button-cancel-reject-${o.id}`}>
-                          {t("reviewKo:avbryt")}
+                          Avbryt
                         </button>
                         <button onClick={() => reject(o.id)} className="text-[12px] bg-rose-700 text-white rounded px-2.5 py-1 hover:bg-rose-800" data-testId={`button-confirm-reject-${o.id}`}>
-                          {t("reviewKo:bekreftAvvisning")}
+                          Bekreft avvisning
                         </button>
                       </div>
                     </div>

@@ -77,7 +77,7 @@ export function buildEmailNotificationPill(
     };
   }
   if (notif.status === "queued" || notif.status === "sending") {
-    return { label: t("emailFlow.pill.queued", t("emailNotificationPill:iKoe")), tone: "neutral" };
+    return { label: t("emailFlow.pill.queued", "I kø"), tone: "neutral" };
   }
   return { label: notif.status ?? t("emailFlow.pill.unknown", "Ukjent"), tone: "neutral" };
 }
@@ -101,7 +101,7 @@ export function EmailNotificationPill({
 }) {
   const { t } = useTranslation();
   const pill = buildEmailNotificationPill(notification, t as TFn);
-  const fallback = fallbackText ?? t("emailFlow.pill.notSentYet", t("emailNotificationPill:ikkeSendtEnnaa"));
+  const fallback = fallbackText ?? t("emailFlow.pill.notSentYet", "Ikke sendt ennå");
   if (!pill) {
     return (
       <span

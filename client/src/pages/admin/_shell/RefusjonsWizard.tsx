@@ -9,7 +9,7 @@ import { useAdminMe } from "@/hooks/useAdminMe";
 type RefundReasonCode = "duplicate" | "fraudulent" | "requested_by_customer" | "other";
 
 function mapArsakTilReason(arsak: string): RefundReasonCode | undefined {
-  if (!arsak || arsak === t("refusjonsWizard:velgAarsak")) return undefined;
+  if (!arsak || arsak === "Velg årsak") return undefined;
   if (arsak === "Ombestemt") return "requested_by_customer";
   return "other";
 }
@@ -73,15 +73,15 @@ function FadedParent() {
   );
 }
 
-const arsaker = [t("refusjonsWizard:velgAarsak"), "Defekt produkt", "Feilbestilling", "Ombestemt", "Allergi", "Feil farge", t("refusjonsWizard:feilStoerrelse"), "Annet"];
+const arsaker = ["Velg årsak", "Defekt produkt", "Feilbestilling", "Ombestemt", "Allergi", "Feil farge", "Feil størrelse", "Annet"];
 const ARSAK_I18N_KEYS: Record<string, string> = {
-  t("refusjonsWizard:velgAarsak"):      "refunds.wizard.reasons.choose",
+  "Velg årsak":      "refunds.wizard.reasons.choose",
   "Defekt produkt":  "refunds.wizard.reasons.defective",
   "Feilbestilling":  "refunds.wizard.reasons.wrongOrder",
   "Ombestemt":       "refunds.wizard.reasons.changedMind",
   "Allergi":         "refunds.wizard.reasons.allergy",
   "Feil farge":      "refunds.wizard.reasons.wrongColor",
-  t("refusjonsWizard:feilStoerrelse"):  "refunds.wizard.reasons.wrongSize",
+  "Feil størrelse":  "refunds.wizard.reasons.wrongSize",
   "Annet":           "refunds.wizard.reasons.other",
 };
 
@@ -192,7 +192,7 @@ const detaljerByRefusjon: Record<string, RefusjonDetalj> = {
       { id: "l1", navn: "Tan Eraser Mitt", maxAnt: 1, antall: "1", belop: "kr 290", valgt: true },
     ],
     refusjonSum: "kr 290",
-    arsakValgt: t("refusjonsWizard:feilStoerrelse"),
+    arsakValgt: "Feil størrelse",
     metodeValgt: "kreditt",
     steg: 3,
     kommentar: "Erstatningsprodukt sendt — kreditnota brukt.",
@@ -231,7 +231,7 @@ function fallbackDetalj(r: RefusjonRecord): RefusjonDetalj {
   return {
     linjer: [linje],
     refusjonSum: r.belop,
-    arsakValgt: r.arsak ?? t("refusjonsWizard:velgAarsak"),
+    arsakValgt: r.arsak ?? "Velg årsak",
     metodeValgt: "vipps",
     // Ekte ordrer har ingen lagret wizard-state — start på «klar til å bekrefte»
     // slik at admin kan trigge refusjonen direkte mot PSP-en.

@@ -106,7 +106,7 @@ export default function TilgangsLogg() {
         <Card title="Filter" subtitle="Begrens visning" className="col-span-3">
           <div className="space-y-4 text-sm">
             <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block" htmlFor="acc-search">{t("tilgangsLogg:soek")}</label>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block" htmlFor="acc-search">{"Søk"}</label>
               <input
                 id="acc-search"
                 type="text"
@@ -152,11 +152,11 @@ export default function TilgangsLogg() {
         </Card>
 
         <Card
-          title={t("tilgangsLogg:tilgangsStroem")}
+          title={"Tilgangs-strøm"}
           subtitle={access.isLoading ? "Laster …" : `${filtered.length} av ${counts.total} viste`}
           className="col-span-9"
         >
-          {access.isLoading && <LoadingPanel label={t("tilgangsLogg:lasterTilgangsLogg")} />}
+          {access.isLoading && <LoadingPanel label={"Laster tilgangs-logg …"} />}
           {!access.isLoading && filtered.length === 0 && <AdminEmptyState />}
           {!access.isLoading && filtered.length > 0 && (
             <ul className="divide-y divide-slate-100">

@@ -32,7 +32,7 @@ export function ProductionHealthDashboard() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-production-stats"] });
       queryClient.invalidateQueries({ queryKey: ["admin-content-plans"] });
-      toast({ title: t("contentPlanTabHealth:genereringStartetPaaNytt") });
+      toast({ title: "Generering startet på nytt" });
     },
     onError: (err: Error) => {
       toast({ title: "Feil ved ny generering", description: err.message, variant: "destructive" });
@@ -86,7 +86,7 @@ export function ProductionHealthDashboard() {
             {stats.weeklyTarget ? t("contentPlanTabHealth:avUkemaalStatsweeklytarget", { statsweeklyTarget: stats.weeklyTarget }) : "artikler generert"}
           </p>
           {stats.weeklyTarget && (stats.weeklyProgress ?? stats.generatedThisWeek) >= stats.weeklyTarget && (
-            <span className="inline-block mt-1 text-[10px] font-medium text-[#D4AF37] bg-stone-50 px-1.5 py-0.5">{t("contentPlanTabHealth:maalNaadd")}</span>
+            <span className="inline-block mt-1 text-[10px] font-medium text-[#D4AF37] bg-stone-50 px-1.5 py-0.5">{"Mål nådd"}</span>
           )}
         </div>
         <div className="bg-white border border-stone-200 p-4" data-testid="stat-image-rate">
@@ -119,7 +119,7 @@ export function ProductionHealthDashboard() {
               { label: "Godkjent", count: stats.approvedCount, color: "bg-[#D4AF37]" },
               { label: "Generert", count: stats.generatedCount, color: "bg-stone-500" },
               { label: "Feilet", count: stats.failedItems.length, color: "bg-stone-400" },
-              { label: t("contentPlanTabHealth:generererNaa"), count: stats.generatingCount, color: "bg-stone-300" },
+              { label: "Genererer nå", count: stats.generatingCount, color: "bg-stone-300" },
             ].map(({ label, count, color }) => (
               <div key={label} className="flex items-center gap-3">
                 <span className="text-xs text-stone-600 w-24 flex-shrink-0">{label}</span>
@@ -223,7 +223,7 @@ export function ProductionHealthDashboard() {
                   ) : (
                     <RotateCcw size={12} />
                   )}
-                  {t("contentPlanTabHealth:proevIgjen")}
+                  {"Prøv igjen"}
                 </button>
               </div>
             ))}
@@ -258,7 +258,7 @@ export function ProductionHealthDashboard() {
       <div className="bg-white border border-stone-200 p-4 flex items-center justify-between" data-testid="panel-scheduler-info">
         <div className="flex items-center gap-2">
           <Clock size={16} className="text-stone-400" />
-          <span className="text-sm text-stone-600">{t("contentPlanTabHealth:nestePlanlagtePipelineKjoering")}</span>
+          <span className="text-sm text-stone-600">{"Neste planlagte pipeline-kjøring"}</span>
         </div>
         <span className="text-sm font-medium text-stone-800" data-testid="text-next-scheduled-run">
           {stats.nextScheduledRun ? new Date(stats.nextScheduledRun).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }) : "–"}
@@ -269,7 +269,7 @@ export function ProductionHealthDashboard() {
         <div className="bg-white border border-stone-200 p-4 flex items-center gap-3" data-testid="panel-pipeline-healthy">
           <CheckCircle2 size={18} className="text-[#D4AF37] flex-shrink-0" />
           <div>
-            <p className="text-sm font-medium text-stone-800">{t("contentPlanTabHealth:pipenKjoererNormalt")}</p>
+            <p className="text-sm font-medium text-stone-800">{"Pipen kjører normalt"}</p>
             <p className="text-xs text-[#D4AF37]">Ingen feil eller aktive genereringer</p>
           </div>
         </div>

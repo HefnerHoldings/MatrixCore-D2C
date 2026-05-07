@@ -415,10 +415,10 @@ export default function GodkjenningsKo(): JSX.Element {
   const allChecked = !!detail && detail.row.checkQuality && detail.row.checkRepresentable && detail.row.checkRelevant;
 
   return (
-    <NerveShell title={t("godkjenningsKo:undersoekelserGodkjenningsKoe")} subtitle="Survey-tilbud — UGC + intervju + negativ-svar" accent={ACCENT} nav={markedNav("godkjennings-ko")}>
+    <NerveShell title={"Undersøkelser — Godkjennings-kø"} subtitle="Survey-tilbud — UGC + intervju + negativ-svar" accent={ACCENT} nav={markedNav("godkjennings-ko")}>
       <HubTabs activeId="godkjennings-ko" tabs={UNDERSOKELSER_HUB_TABS} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 16 }}>
-        <KpiCard label={t("godkjenningsKo:iKoePending")} value={String(rows.filter((r) => r.status === "pending").length)} accent={ACCENT} />
+        <KpiCard label={"I kø (pending)"} value={String(rows.filter((r) => r.status === "pending").length)} accent={ACCENT} />
         <KpiCard label="Over SLA (>7 d)" value={String(overSla)} accent={ACCENT} tone={overSla > 0 ? "warn" : "ok"} />
         <KpiCard label="Eldste forsinkelse" value={oldestOverdue > 0 ? `${oldestOverdue} d` : "—"} accent={ACCENT} />
       </div>
@@ -448,7 +448,7 @@ export default function GodkjenningsKo(): JSX.Element {
             data-testid={`button-filter-status-${s}`}
             onClick={() => setStatusFilter(s)}
             style={{ padding: "6px 12px", border: statusFilter === s ? "2px solid #111" : "1px solid #ccc", background: statusFilter === s ? "#fce7f3" : "white", borderRadius: 4 }}>
-            {s === "pending" ? "Venter" : s === "approved" ? (tab === "support" ? t("godkjenningsKo:loest") : "Godkjent") : "Avvist"}
+            {s === "pending" ? "Venter" : s === "approved" ? (tab === "support" ? "Løst" : "Godkjent") : "Avvist"}
           </button>
         ))}
         {/* Task #1603 — assignee-filter, kun for support-fanen. */}
@@ -456,7 +456,7 @@ export default function GodkjenningsKo(): JSX.Element {
           <>
             <span style={{ width: 1, background: "#e5e7eb", margin: "0 4px" }} />
             {([
-              { id: "all", label: t("godkjenningsKo:alle") },
+              { id: "all", label: "Alle" },
               { id: "unassigned", label: "Ikke tatt" },
               { id: "me", label: "Tatt av meg" },
             ] as const).map((f) => (
@@ -477,7 +477,7 @@ export default function GodkjenningsKo(): JSX.Element {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 16 }}>
         <Card title={t("godkjenningsKo:koeen", { rowslength: rows.length })}>
           {loading && <p>Laster …</p>}
-          {!loading && rows.length === 0 && <p>{t("godkjenningsKo:ingenElementerIDenneKoeen")}</p>}
+          {!loading && rows.length === 0 && <p>{"Ingen elementer i denne køen."}</p>}
           <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 600, overflowY: "auto" }}>
             {rows.map((r) => (
               <div
@@ -508,7 +508,7 @@ export default function GodkjenningsKo(): JSX.Element {
                   ) : r.status === "pending" ? (
                     <StatusPill tone="info">Venter</StatusPill>
                   ) : r.status === "approved" ? (
-                    <StatusPill tone="ok">{r.kind === "support_followup" ? t("godkjenningsKo:loest") : "Godkjent"}</StatusPill>
+                    <StatusPill tone="ok">{r.kind === "support_followup" ? "Løst" : "Godkjent"}</StatusPill>
                   ) : (
                     <StatusPill tone="neutral">Avvist</StatusPill>
                   )}
@@ -535,7 +535,7 @@ export default function GodkjenningsKo(): JSX.Element {
                     )}
                     {!r.acknowledgedAt && !r.assignee && r.firstOpenedAt && (
                       <span style={{ background: "#fef3c7", color: "#92400e", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-opened-${r.id}`}>
-                        {t("godkjenningsKo:aapnetIkkeKlikket")}
+                        {"Åpnet, ikke klikket"}
                       </span>
                     )}
                     {r.escalatedAt && (
@@ -582,7 +582,7 @@ export default function GodkjenningsKo(): JSX.Element {
                   <div style={{ fontWeight: 600, marginBottom: 6 }}>Aktivitets-logg</div>
                   {auditLoading[r.id] && <div>Laster …</div>}
                   {!auditLoading[r.id] && (auditCache[r.id]?.length ?? 0) === 0 && (
-                    <div style={{ color: "#64748b" }}>{t("godkjenningsKo:ingenOppfoeringerEnnaa")}</div>
+                    <div style={{ color: "#64748b" }}>{"Ingen oppføringer ennå."}</div>
                   )}
                   {(auditCache[r.id] ?? []).map((a) => (
                     <div
@@ -607,7 +607,7 @@ export default function GodkjenningsKo(): JSX.Element {
         </Card>
 
         <Card title="Detaljer">
-          {!detail && <p>{t("godkjenningsKo:velgEtElementFraKoeen")}</p>}
+          {!detail && <p>{"Velg et element fra køen."}</p>}
           {detail && (
             <div data-testid="panel-detail">
               <div style={{ marginBottom: 12, fontSize: "0.85rem", color: "#666" }}>
@@ -617,7 +617,7 @@ export default function GodkjenningsKo(): JSX.Element {
                     {detail.invitation?.customerEmail && (
                       <div data-testid="text-support-recipient">Kunde: {detail.invitation.customerEmail}</div>
                     )}
-                    {detail.survey?.title && <div>{t("godkjenningsKo:undersoekelse")}: {detail.survey.title}</div>}
+                    {detail.survey?.title && <div>{"Undersøkelse"}: {detail.survey.title}</div>}
                     {detail.response?.aiSentiment && (
                       <div>AI-sentiment: <strong>{detail.response.aiSentiment}</strong>{detail.response.aiBucket ? ` · ${detail.response.aiBucket}` : ""}</div>
                     )}
@@ -626,7 +626,7 @@ export default function GodkjenningsKo(): JSX.Element {
                 ) : detail.offer ? (
                   <>
                     <div>Type: <strong>{detail.offer.offerType}</strong></div>
-                    {detail.offer.rewardOre > 0 && <div>{t("godkjenningsKo:beloening")}: {Math.round(detail.offer.rewardOre / 100)} kr ({t("godkjenningsKo:gavekort")})</div>}
+                    {detail.offer.rewardOre > 0 && <div>{"Belønning"}: {Math.round(detail.offer.rewardOre / 100)} kr ({"gavekort"})</div>}
                     {detail.offer.customerEmail && <div>Kunde: {detail.offer.customerEmail}</div>}
                   </>
                 ) : <em>Ingen tilbuds-rad funnet (slettet?)</em>}
@@ -694,7 +694,7 @@ export default function GodkjenningsKo(): JSX.Element {
                     <div data-testid="text-sla-opened">
                       Åpnet: {detail.row.firstOpenedAt
                         ? <><strong>{detail.row.firstOpenedBy ?? "ukjent mottaker"}</strong> · {formatDate(detail.row.firstOpenedAt)}</>
-                        : <em>{t("godkjenningsKo:ingenAapningRegistrert")}</em>}
+                        : <em>{"ingen åpning registrert"}</em>}
                     </div>
                     <div data-testid="text-sla-clicked">
                       Klikket CTA: {detail.row.firstClickedAt
@@ -704,7 +704,7 @@ export default function GodkjenningsKo(): JSX.Element {
                     <div data-testid="text-sla-assignee">
                       Tildelt: {detail.row.assignee
                         ? <strong>{detail.row.assignee}</strong>
-                        : <em>{t("godkjenningsKo:ingenFoersteKlikkerOvertarSaken")}</em>}
+                        : <em>{"ingen — første klikker overtar saken automatisk"}</em>}
                     </div>
                     {detail.row.escalatedAt && (
                       <div style={{ color: "#991b1b" }} data-testid="text-sla-escalated">
@@ -742,7 +742,7 @@ export default function GodkjenningsKo(): JSX.Element {
 
                   {detail.communications.length > 0 && (
                     <div style={{ marginBottom: 10, padding: 10, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 6 }}>
-                      <div style={{ fontWeight: 600, marginBottom: 6 }}>{t("godkjenningsKo:kommunikasjonsTraad")}</div>
+                      <div style={{ fontWeight: 600, marginBottom: 6 }}>{"Kommunikasjons-tråd"}</div>
                       <div style={{ maxHeight: 240, overflowY: "auto", fontSize: "0.82rem" }}>
                         {detail.communications.map((c) => {
                           // Task #908 — skill inbound (kunde→oss) fra outbound
@@ -847,7 +847,7 @@ export default function GodkjenningsKo(): JSX.Element {
                           <select data-testid="select-template-type" value={replyTemplate}
                             onChange={(e) => setReplyTemplate(e.target.value)}
                             style={{ width: "100%", padding: 6, marginBottom: 8, border: "1px solid #ccc", borderRadius: 4 }}>
-                            <option value="survey_followup_negative">{t("godkjenningsKo:surveyFollowupNegativeStandardOppfoelgin")}</option>
+                            <option value="survey_followup_negative">{"survey_followup_negative — Standard oppfølging"}</option>
                             <option value="survey_thank_you_satisfaction">survey_thank_you_satisfaction — Takk for tilbakemelding</option>
                             <option value="portal_alert">portal_alert — Generelt portal-varsel</option>
                           </select>
@@ -902,11 +902,11 @@ export default function GodkjenningsKo(): JSX.Element {
                       {!resolveOpen ? (
                         <button type="button" data-testid="button-open-resolve" onClick={() => setResolveOpen(true)}
                           style={{ padding: "8px 16px", background: "#15803d", color: "white", border: "none", borderRadius: 4 }}>
-                          {t("godkjenningsKo:markerSomLoest")}
+                          {"Marker som løst"}
                         </button>
                       ) : (
                         <div data-testid="panel-resolve-form">
-                          <div style={{ fontWeight: 600, marginBottom: 6 }}>{t("godkjenningsKo:velgLukkingsAarsak")}</div>
+                          <div style={{ fontWeight: 600, marginBottom: 6 }}>{"Velg lukkings-årsak"}</div>
                           <select data-testid="select-resolve-reason" value={resolveReason}
                             onChange={(e) => setResolveReason(e.target.value)}
                             style={{ width: "100%", padding: 6, marginBottom: 8 }}>
@@ -925,7 +925,7 @@ export default function GodkjenningsKo(): JSX.Element {
                             </button>
                             <button type="button" data-testid="button-resolve-cancel" onClick={() => setResolveOpen(false)}
                               style={{ padding: "6px 14px", background: "white", border: "1px solid #ccc", borderRadius: 4 }}>
-                              {t("godkjenningsKo:avbryt")}
+                              {"Avbryt"}
                             </button>
                           </div>
                         </div>
@@ -938,7 +938,7 @@ export default function GodkjenningsKo(): JSX.Element {
               {/* UGC + intervju: 3-checklist + approve/reject. Skjules for support_followup. */}
               {detail.row.kind !== "support_followup" && detail.row.status === "pending" && (
                 <div style={{ marginBottom: 16, padding: 12, background: "#fafafa", borderRadius: 6 }}>
-                  <div style={{ fontWeight: 600, marginBottom: 8 }}>{t("godkjenningsKo:sjekklisteAlle3MaaVaere")}</div>
+                  <div style={{ fontWeight: 600, marginBottom: 8 }}>{"Sjekkliste — alle 3 må være krysset"}</div>
                   {([
                     { field: "quality", label: "Kvalitet (lyd/lys/skarphet)", value: detail.row.checkQuality },
                     { field: "representable", label: "Representerbart (egnet offentlig bruk)", value: detail.row.checkRepresentable },
@@ -975,7 +975,7 @@ export default function GodkjenningsKo(): JSX.Element {
                   </div>
                   {rejectOpen && (
                     <div style={{ marginTop: 12, padding: 12, border: "1px solid #fecaca", borderRadius: 6, background: "#fff" }} data-testid="panel-reject-form">
-                      <div style={{ fontWeight: 600, marginBottom: 6 }}>{t("godkjenningsKo:velgBegrunnelse")}</div>
+                      <div style={{ fontWeight: 600, marginBottom: 6 }}>{"Velg begrunnelse"}</div>
                       <select
                         data-testid="select-reject-reason"
                         value={rejectReason}
@@ -997,11 +997,11 @@ export default function GodkjenningsKo(): JSX.Element {
                       <div style={{ display: "flex", gap: 8 }}>
                         <button type="button" data-testid="button-reject-confirm" onClick={submitReject}
                           style={{ padding: "6px 14px", background: "#b91c1c", color: "white", border: "none", borderRadius: 4 }}>
-                          {t("godkjenningsKo:bekreftAvvisning")}
+                          {"Bekreft avvisning"}
                         </button>
                         <button type="button" data-testid="button-reject-cancel" onClick={() => setRejectOpen(false)}
                           style={{ padding: "6px 14px", background: "white", border: "1px solid #ccc", borderRadius: 4 }}>
-                          {t("godkjenningsKo:avbryt")}
+                          {"Avbryt"}
                         </button>
                       </div>
                     </div>
@@ -1028,7 +1028,7 @@ export default function GodkjenningsKo(): JSX.Element {
               <div style={{ marginTop: 16 }}>
                 <div style={{ fontWeight: 600, marginBottom: 6 }}>Aktivitet</div>
                 <div style={{ maxHeight: 200, overflowY: "auto", fontSize: "0.8rem", color: "#444" }}>
-                  {detail.audit.length === 0 && <div>{t("godkjenningsKo:ingenOppfoeringerEnnaa")}</div>}
+                  {detail.audit.length === 0 && <div>{"Ingen oppføringer ennå."}</div>}
                   {detail.audit.map((a) => (
                     <div key={a.id} style={{ borderBottom: "1px solid #f3f4f6", padding: "4px 0" }} data-testid={`audit-entry-${a.id}`}>
                       {formatDate(a.createdAt)} — <strong>{a.actorName ?? "ukjent"}</strong>{" "}

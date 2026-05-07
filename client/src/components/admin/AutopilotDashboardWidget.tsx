@@ -27,7 +27,7 @@ interface DashboardData {
   totalRunsCount: number;
 }
 
-const DAY_NAMES = [t("autopilotDashboardWidget:soen"), "Man", "Tir", "Ons", "Tor", "Fre", t("autopilotDashboardWidget:loer")];
+const DAY_NAMES = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
 interface AutopilotDashboardWidgetProps {
   onNavigate?: (tab: string, sub?: string) => void;
@@ -81,7 +81,7 @@ export function AutopilotDashboardWidget({ onNavigate }: AutopilotDashboardWidge
         <div className="flex items-center justify-between text-sm">
           <span className="text-stone-500 flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5" />
-            {t("autopilotDashboardWidget:nesteKjoering")}
+            {"Neste kjøring"}
           </span>
           <span className="text-stone-700 font-medium">
             {config.nextRunAt
@@ -95,7 +95,7 @@ export function AutopilotDashboardWidget({ onNavigate }: AutopilotDashboardWidge
             <div className="flex items-center justify-between text-sm">
               <span className="text-stone-500 flex items-center gap-1.5">
                 {lastRun.status === "completed" ? <CheckCircle2 className="w-3.5 h-3.5 text-[#D4AF37]" /> : <AlertTriangle className="w-3.5 h-3.5 text-stone-500" />}
-                {t("autopilotDashboardWidget:sisteKjoering")}
+                {"Siste kjøring"}
               </span>
               <span className="text-stone-600">
                 {new Date(lastRun.startedAt).toLocaleDateString("nb-NO", { day: "numeric", month: "short" })} — {totalGenerated} assets
@@ -137,7 +137,7 @@ export function AutopilotDashboardWidget({ onNavigate }: AutopilotDashboardWidge
           className="mt-4 w-full flex items-center justify-center gap-2 px-4 py-2 bg-stone-50 text-stone-600 rounded-none text-sm font-medium hover:bg-stone-100 transition"
           data-testid="button-goto-review"
         >
-          {t("autopilotDashboardWidget:gaaTilReviewKoe")}
+          {"Gå til review-kø"}
           <ArrowRight className="w-4 h-4" />
         </button>
       )}

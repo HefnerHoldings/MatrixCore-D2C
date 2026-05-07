@@ -12,7 +12,7 @@ function useStatusLabels() {
   return {
     green: t("articleHub.novelty.statusUnique", "Unik"),
     yellow: t("articleHub.novelty.statusYellow", "Noe likhet"),
-    red: t("articleHub.novelty.statusRed", t("qualityDashboardTab:hoeyLikhet")),
+    red: t("articleHub.novelty.statusRed", "Høy likhet"),
   } as Record<NoveltyStatus, string>;
 }
 
@@ -109,7 +109,7 @@ interface Props {
 const STATUS_LABEL: Record<NoveltyStatus, string> = {
   green: "Unik",
   yellow: "Noe likhet",
-  red: t("qualityDashboardTab:hoeyLikhet"),
+  red: "Høy likhet",
 };
 
 const STATUS_BADGE: Record<NoveltyStatus, string> = {
@@ -176,7 +176,7 @@ function NoveltyDistribution({
           <div className="text-[11px] text-amber-700/70 mt-0.5">{percentages.yellow} %</div>
         </div>
         <div className="border border-rose-200 bg-rose-50/40 p-3" data-testid="hub-cell-red">
-          <div className="text-[10px] tracking-[0.15em] uppercase text-rose-700 font-semibold">{t("qualityDashboardTab:hoeyLikhet")}</div>
+          <div className="text-[10px] tracking-[0.15em] uppercase text-rose-700 font-semibold">{"Høy likhet"}</div>
           <div className="text-xl font-semibold text-rose-700 mt-1 tabular-nums">{counts.red}</div>
           <div className="text-[11px] text-rose-700/70 mt-0.5">{percentages.red} %</div>
         </div>
@@ -316,10 +316,10 @@ function ArticleVsClusterCard({
       : direction === "worse"
         ? "Drar snittet opp (mindre unik)"
         : direction === "equal"
-          ? t("qualityDashboardTab:paaLinjeMedKlyngen")
+          ? "På linje med klyngen"
           : isLoading
             ? "Henter klynge-snitt…"
-            : t("qualityDashboardTab:ingenKlyngeDataAaSammenligne");
+            : "Ingen klynge-data å sammenligne mot";
 
   const articleStatus = article.status;
   const sameBucketPct = clusterTotal > 0 ? clusterPercentages[articleStatus] : 0;
@@ -425,8 +425,8 @@ function ArticleVsClusterCard({
 
       {clusterTotal > 0 && (
         <div className="text-[11px] text-stone-500 mt-3" data-testid="hub-article-bucket-share">
-          {t("qualityDashboardTab:artikkelenHavnerIBotten")} <span className="font-medium text-stone-700">{STATUS_LABEL[articleStatus]}</span>
-          {" "}— {sameBucketPct} % {t("qualityDashboardTab:avKlyngenErISammeBotte")}
+          {"Artikkelen havner i bøtten"} <span className="font-medium text-stone-700">{STATUS_LABEL[articleStatus]}</span>
+          {" "}— {sameBucketPct} % {"av klyngen er i samme bøtte."}
         </div>
       )}
     </div>
@@ -657,13 +657,13 @@ export function QualityDashboardTab({ articleId, articleClusterId, articleCatego
         <>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <KpiTile
-              label={t("qualityDashboardTab:groenneNovelty")}
+              label={"Grønne novelty"}
               value={noveltyTotal > 0 ? `${noveltyPct.green} %` : "—"}
               sub={`${noveltyCounts.green} av ${noveltyTotal} artikler`}
               testId="hub-kpi-green"
             />
             <KpiTile
-              label={t("qualityDashboardTab:roedeNovelty")}
+              label={"Røde novelty"}
               value={noveltyTotal > 0 ? `${noveltyPct.red} %` : "—"}
               sub={`${noveltyCounts.red} av ${noveltyTotal} artikler`}
               testId="hub-kpi-red"
@@ -671,7 +671,7 @@ export function QualityDashboardTab({ articleId, articleClusterId, articleCatego
             <KpiTile
               label="Auto-omskriving"
               value={autoRegenLabel}
-              sub={autoRegenPct !== null ? t("qualityDashboardTab:autoRegenPctVellykket", { pct: autoRegenPct }) : t("qualityDashboardTab:vellykkeedeForsok")}
+              sub={autoRegenPct !== null ? t("qualityDashboardTab:autoRegenPctVellykket", { pct: autoRegenPct }) : "vellykkede / forsøk"}
               testId="hub-kpi-autoregen"
             />
             <KpiTile
@@ -691,7 +691,7 @@ export function QualityDashboardTab({ articleId, articleClusterId, articleCatego
               <div className="py-8 text-center" data-testid="hub-empty-novelty">
                 <div className="text-sm text-stone-700 font-medium">Ingen artikler i dette vinduet.</div>
                 <div className="text-[12px] text-stone-500 mt-1">
-                  {t("qualityDashboardTab:noveltyRapporterGenereresNaarEn")}
+                  {"Novelty-rapporter genereres når en artikkel produseres eller oppdateres. Prøv å utvide tidsrommet"}
                   eller fjerne filtrene.
                 </div>
               </div>
@@ -711,8 +711,8 @@ export function QualityDashboardTab({ articleId, articleClusterId, articleCatego
               <div className="py-8 text-center" data-testid="hub-empty-widgets">
                 <div className="text-sm text-stone-700 font-medium">Ingen widget-forslag i dette vinduet.</div>
                 <div className="text-[12px] text-stone-500 mt-1">
-                  {t("qualityDashboardTab:widgetAnbefalerenForeslaarWidgetsEtter")}
-                  {t("qualityDashboardTab:pipelinenHarKjoert")}
+                  {"Widget-anbefaleren foreslår widgets etter hver artikkel-generering. Forslagene dukker opp her når"}
+                  {"pipelinen har kjørt."}
                 </div>
               </div>
             ) : (
@@ -881,7 +881,7 @@ function WidgetArticlesDrawer({
                 Ingen artikler i utvalget har dette widget-forslaget.
               </div>
               <div className="text-[12px] text-stone-500 mt-1">
-                {t("qualityDashboardTab:proevAaUtvideTidsrommetEller")}
+                {"Prøv å utvide tidsrommet eller fjerne filtrene i panelet bak."}
               </div>
             </div>
           )}
@@ -899,7 +899,7 @@ function WidgetArticlesDrawer({
                   const statusTone = a.injected
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : "bg-amber-50 text-amber-800 border-amber-200";
-                  const statusLabel = a.injected ? "Injisert" : t("qualityDashboardTab:foreslaatt");
+                  const statusLabel = a.injected ? "Injisert" : "Foreslått";
                   return (
                     <li
                       key={a.id}

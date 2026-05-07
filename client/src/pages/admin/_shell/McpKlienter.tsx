@@ -116,9 +116,9 @@ function McpKlienterPanel() {
     <>
       <div className="px-6 py-5 space-y-5" data-testid="panel-mcp-klienter">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <KpiCard label={t("mcpKlienter:aktiveAiKlienter")} value={String(totals.active)} accent={accent} testId="kpi-mcp-aktive" />
+          <KpiCard label={"Aktive AI-klienter"} value={String(totals.active)} accent={accent} testId="kpi-mcp-aktive" />
           <KpiCard label="Inaktive" value={String(totals.inactive)} accent={accent} testId="kpi-mcp-inaktive" />
-          <KpiCard label={t("mcpKlienter:verktoeyKallTotalt")} value={totals.totalCalls.toLocaleString("nb-NO")} accent={accent} testId="kpi-mcp-kall" />
+          <KpiCard label={"Verktøy-kall (totalt)"} value={totals.totalCalls.toLocaleString("nb-NO")} accent={accent} testId="kpi-mcp-kall" />
           <KpiCard label="Siste agent-kall" value={totals.lastCall ? formatRelative(totals.lastCall) : "—"} accent={accent} testId="kpi-mcp-siste" />
         </div>
 
@@ -152,7 +152,7 @@ function McpKlienterPanel() {
             </div>
           ) : rows.length === 0 ? (
             <div className="text-sm text-slate-500 py-8 text-center" data-testid="text-mcp-tom">
-              {t("mcpKlienter:ingenAiKlienterErKoblet")}
+              {"Ingen AI-klienter er koblet på ennå. Klikk «+ NY KLIENT» for å gi en ekstern agent (ChatGPT, Copilot, Gemini) tilgang til én front."}
             </div>
           ) : (
             <div className="overflow-x-auto -mx-3">
@@ -162,7 +162,7 @@ function McpKlienterPanel() {
                     <th className="text-left px-3 py-2 font-medium">Klient</th>
                     <th className="text-left px-3 py-2 font-medium">Front (tenant)</th>
                     <th className="text-left px-3 py-2 font-medium">Status</th>
-                    <th className="text-left px-3 py-2 font-medium">{t("mcpKlienter:noekkelHint")}</th>
+                    <th className="text-left px-3 py-2 font-medium">{"Nøkkel-hint"}</th>
                     <th className="text-left px-3 py-2 font-medium">Scopes</th>
                     <th className="text-right px-3 py-2 font-medium">Rate</th>
                     <th className="text-right px-3 py-2 font-medium">Kall</th>
@@ -198,7 +198,7 @@ function McpKlienterPanel() {
                           className={`text-[11px] ${accent.text} font-medium hover:underline`}
                           data-testid={`btn-mcp-open-${r.id}`}
                         >
-                          {t("mcpKlienter:aapne")}
+                          {"Åpne →"}
                         </button>
                       </td>
                     </tr>
@@ -307,7 +307,7 @@ function FrontCatalogCard({ fronts }: { fronts: FrontOption[] }) {
   return (
     <Card
       title="Front-katalog (MCP-tenant)"
-      subtitle={t("mcpKlienter:hvilkeProdukterErTilgjengeligePaa")}
+      subtitle={"Hvilke produkter er tilgjengelige på den valgte fronten. MCP-klienter kan kun gis allowlist mot produkter som ligger her."}
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -327,7 +327,7 @@ function FrontCatalogCard({ fronts }: { fronts: FrontOption[] }) {
           </label>
           <input
             type="text"
-            placeholder={t("mcpKlienter:filtrerProdukter")}
+            placeholder={"Filtrer produkter…"}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             className="text-sm border border-slate-300 rounded px-2 py-1.5 flex-1 min-w-[180px]"
@@ -342,7 +342,7 @@ function FrontCatalogCard({ fronts }: { fronts: FrontOption[] }) {
             className="text-[11px] font-mono tracking-wider px-3 py-1.5 border bg-slate-900 text-white border-slate-900 rounded disabled:opacity-40"
             data-testid="btn-front-catalog-save"
           >
-            {save.isPending ? t("mcpKlienter:lAGRER") : t("mcpKlienter:lAGRE")}
+            {save.isPending ? "LAGRER…" : "LAGRE"}
           </button>
           <button
             onClick={() => setDraft(new Set(allProducts.map((p) => p.id)))}
@@ -350,7 +350,7 @@ function FrontCatalogCard({ fronts }: { fronts: FrontOption[] }) {
             className="text-[11px] font-mono tracking-wider px-3 py-1.5 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             data-testid="btn-front-catalog-all"
           >
-            {t("mcpKlienter:vELGAlle")}
+            {"VELG ALLE"}
           </button>
           <button
             onClick={() => setDraft(new Set())}
@@ -368,9 +368,9 @@ function FrontCatalogCard({ fronts }: { fronts: FrontOption[] }) {
         ) : null}
         <div className="border border-slate-200 rounded max-h-72 overflow-y-auto p-2 text-[12px]" data-testid="list-front-catalog">
           {allProductsQ.isLoading ? (
-            <div className="text-slate-400 text-center py-4">{t("mcpKlienter:lasterProdukter")}</div>
+            <div className="text-slate-400 text-center py-4">{"Laster produkter…"}</div>
           ) : filtered.length === 0 ? (
-            <div className="text-slate-400 text-center py-4">{t("mcpKlienter:ingenProdukterMatcher")}</div>
+            <div className="text-slate-400 text-center py-4">{"Ingen produkter matcher."}</div>
           ) : (
             filtered.map((p) => {
               const checked = draft.has(p.id);
@@ -443,7 +443,7 @@ function CreateClientModal({ fronts, onClose, onCreated }: { fronts: FrontOption
       <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-5">
         <h2 className="text-base font-semibold text-slate-900 mb-3">Ny MCP-klient</h2>
         <p className="text-[12px] text-slate-600 mb-4">
-          {t("mcpKlienter:klientenBindesHardtTilN")}
+          {"Klienten bindes hardt til én front. Den kan kun se og handle på den fronten — aldri på andre."}
         </p>
         <div className="space-y-3">
           <label className="block">
@@ -495,9 +495,9 @@ function CreateClientModal({ fronts, onClose, onCreated }: { fronts: FrontOption
             </p>
             <div className="border border-slate-200 rounded max-h-40 overflow-y-auto p-2 text-[12px]" data-testid="list-mcp-products">
               {productsQ.isLoading ? (
-                <div className="text-slate-400 text-center py-2">{t("mcpKlienter:lasterProdukter")}</div>
+                <div className="text-slate-400 text-center py-2">{"Laster produkter…"}</div>
               ) : products.length === 0 ? (
-                <div className="text-slate-400 text-center py-2">{t("mcpKlienter:ingenAktiveProdukterFunnet")}</div>
+                <div className="text-slate-400 text-center py-2">{"Ingen aktive produkter funnet."}</div>
               ) : (
                 products.map((p) => (
                   <label key={p.id} className="flex items-center gap-2 py-0.5">
@@ -538,7 +538,7 @@ function CreateClientModal({ fronts, onClose, onCreated }: { fronts: FrontOption
             className="text-[11px] font-mono tracking-wider px-3 py-1.5 border border-slate-200 rounded text-slate-600 hover:bg-slate-50"
             data-testid="btn-mcp-cancel"
           >
-            {t("mcpKlienter:aVBRYT")}
+            {"AVBRYT"}
           </button>
           <button
             onClick={() => create.mutate()}
@@ -564,10 +564,10 @@ function RevealKeyModal({ apiKey, source, onClose }: { apiKey: string; source: "
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" data-testid="modal-mcp-reveal">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-lg p-5">
         <h2 className="text-base font-semibold text-slate-900 mb-2">
-          {source === "create" ? t("mcpKlienter:aPINoekkelOpprettet") : t("mcpKlienter:aPINoekkelRotert")}
+          {source === "create" ? "API-nøkkel opprettet" : "API-nøkkel rotert"}
         </h2>
         <p className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 mb-3">
-          {t("mcpKlienter:denneNoekkelenVisesKunN")}
+          {"Denne nøkkelen vises kun ÉN gang. Lagre den i klientens secret-store før du lukker dialogen."}
         </p>
         <div className="font-mono text-[12px] bg-slate-50 border border-slate-200 rounded p-3 break-all" data-testid="text-mcp-apikey">
           {apiKey}
@@ -663,7 +663,7 @@ function ClientDrawer({ clientId, onClose, onRevealKey }: { clientId: string; on
           <div className="grid grid-cols-2 gap-3 text-[12px]">
             <Field label="Front (tenant)" value={row.frontName ? `${row.frontName} (${row.frontSlug ?? row.frontId})` : row.frontId} />
             <Field label="Status" value={row.isActive ? "Aktiv" : "Inaktiv"} />
-            <Field label={t("mcpKlienter:noekkelHint")} value={row.apiKeyHint ? `mcp_…${row.apiKeyHint}` : "—"} />
+            <Field label={"Nøkkel-hint"} value={row.apiKeyHint ? `mcp_…${row.apiKeyHint}` : "—"} />
             <Field label="Hash-prefix" value={row.apiKeyHashPrefix ? `${row.apiKeyHashPrefix}…` : "—"} mono />
             <Field label="Rate-limit" value={`${row.rateLimitPerMin} kall/min`} />
             <Field label="Scopes" value={(row.scopes ?? []).join(", ") || "—"} />
@@ -679,7 +679,7 @@ function ClientDrawer({ clientId, onClose, onRevealKey }: { clientId: string; on
               className="text-[11px] font-mono tracking-wider px-3 py-1.5 border bg-slate-900 text-white border-slate-900 rounded disabled:opacity-50"
               data-testid="btn-mcp-rotate"
             >
-              {rotate.isPending ? "ROTERER…" : t("mcpKlienter:rOTERNoekkel")}
+              {rotate.isPending ? "ROTERER…" : "ROTER NØKKEL"}
             </button>
             <button
               onClick={() => toggleActive.mutate(!row.isActive)}
@@ -703,7 +703,7 @@ function ClientDrawer({ clientId, onClose, onRevealKey }: { clientId: string; on
               {productsQ.isLoading ? (
                 <div className="text-slate-400 text-center py-2">Laster…</div>
               ) : allProducts.length === 0 ? (
-                <div className="text-slate-400 text-center py-2">{t("mcpKlienter:ingenAktiveProdukterFunnet")}</div>
+                <div className="text-slate-400 text-center py-2">{"Ingen aktive produkter funnet."}</div>
               ) : (
                 allProducts.map((p) => {
                   const checked = row.allowedProductIds.includes(p.id);
@@ -779,7 +779,7 @@ function AllowlistTrimsCard({ clientId, allProducts }: { clientId: string; allPr
       <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-2">ALLOWLIST-TRIM HISTORIKK</div>
       <p className="text-[11px] text-slate-500 mb-2">
         SKUer som er fjernet fra klientens allowlist fordi fronten sin produktkatalog ble endret.
-        {t("mcpKlienter:brukDetteTilAaRevidere")}
+        {"Bruk dette til å revidere klient-oppsettet hvis et produkt plutselig forsvant."}
       </p>
       {q.isLoading ? (
         <div className="text-sm text-slate-500 py-4 text-center">Laster…</div>
@@ -847,12 +847,12 @@ function ActionLogCard({ clientFilter }: { clientFilter: string | null }) {
   const rows = q.data?.rows ?? [];
 
   return (
-    <Card title={clientFilter ? "Audit-logg (denne klienten)" : "Audit-logg — alle MCP-kall"} subtitle={t("mcpKlienter:deSiste100VerktoeyKallene")}>
+    <Card title={clientFilter ? "Audit-logg (denne klienten)" : "Audit-logg — alle MCP-kall"} subtitle={"De siste 100 verktøy-kallene mot /mcp."}>
       {q.isLoading ? (
         <div className="text-sm text-slate-500 py-6 text-center">Laster…</div>
       ) : rows.length === 0 ? (
         <div className="text-sm text-slate-500 py-6 text-center" data-testid="text-mcp-log-tom">
-          {t("mcpKlienter:ingenMcpKallRegistrertEnnaa")}
+          {"Ingen MCP-kall registrert ennå."}
         </div>
       ) : (
         <div className="overflow-x-auto -mx-3">
@@ -860,7 +860,7 @@ function ActionLogCard({ clientFilter }: { clientFilter: string | null }) {
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase bg-slate-50/60">
               <tr>
                 <th className="text-left px-3 py-2 font-medium">Tid</th>
-                <th className="text-left px-3 py-2 font-medium">{t("mcpKlienter:verktoey")}</th>
+                <th className="text-left px-3 py-2 font-medium">{"Verktøy"}</th>
                 <th className="text-left px-3 py-2 font-medium">Status</th>
                 <th className="text-left px-3 py-2 font-medium">Feilkode</th>
                 <th className="text-right px-3 py-2 font-medium">ms</th>
@@ -908,7 +908,7 @@ function DocsModal({ onClose }: { onClose: () => void }) {
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" data-testid="modal-mcp-docs">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-base font-semibold text-slate-900">{t("mcpKlienter:mCPEksperimentKoblePaaEn")}</h2>
+          <h2 className="text-base font-semibold text-slate-900">{"MCP-eksperiment — koble på en AI-klient"}</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700">✕</button>
         </div>
         <div className="space-y-4 text-[13px] text-slate-700 leading-relaxed">
@@ -920,20 +920,20 @@ Content-Type: application/json`}</pre>
           </section>
           <section>
             <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">2. PROTOKOLL</h3>
-            <p>{t("mcpKlienter:jSONRpc20Klienten")} <code className="font-mono">initialize</code>{t("mcpKlienter:saa")} <code className="font-mono">tools/list</code>, deretter <code className="font-mono">tools/call</code> {t("mcpKlienter:forHvertVerktoey")}</p>
+            <p>{"JSON-RPC 2.0. Klienten kjører først"} <code className="font-mono">initialize</code>{", så"} <code className="font-mono">tools/list</code>, deretter <code className="font-mono">tools/call</code> {"for hvert verktøy."}</p>
           </section>
           <section>
-            <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">{t("mcpKlienter:3Verktoey")}</h3>
+            <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">{"3. VERKTØY"}</h3>
             <ul className="list-disc pl-5 space-y-1">
-              <li><code className="font-mono">search_catalog(query, limit?)</code> {t("mcpKlienter:soekProdukter")}</li>
+              <li><code className="font-mono">search_catalog(query, limit?)</code> {"— søk produkter"}</li>
               <li><code className="font-mono">get_product(id_or_slug)</code> — produkt-detalj + lager</li>
               <li><code className="font-mono">add_to_cart(cart_id?, sku, quantity)</code> — legg i kurv</li>
               <li><code className="font-mono">get_cart(cart_id)</code> — vis kurv + total</li>
-              <li><code className="font-mono">checkout(cart_id, customer, accept_terms)</code> {t("mcpKlienter:fullfoerOgMottaWalletBetalings")}</li>
+              <li><code className="font-mono">checkout(cart_id, customer, accept_terms)</code> {"— fullfør og motta wallet-betalings-URL"}</li>
             </ul>
           </section>
           <section>
-            <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">{t("mcpKlienter:4EksempelKatalogsoek")}</h3>
+            <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">{"4. EKSEMPEL: KATALOGSØK"}</h3>
             <pre className="bg-slate-50 border border-slate-200 rounded p-3 font-mono text-[11px] overflow-x-auto">{`curl -X POST https://<host>/mcp \\
   -H "Authorization: Bearer mcp_<din-noekkel>" \\
   -H "Content-Type: application/json" \\
@@ -948,18 +948,18 @@ Content-Type: application/json`}</pre>
             <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">5. BETALING</h3>
             <p>
               <code className="font-mono">checkout</code> returnerer <code className="font-mono">payment_url</code> som
-              {t("mcpKlienter:kundenAapnerPaaMobilenFor")}
-              {t("mcpKlienter:ingenKortInputGjoeresI")}
+              {"kunden åpner på mobilen for å autentisere via Vipps / Apple Pay / Stripe Express."}
+              {"Ingen kort-input gjøres i agent-samtalen."}
             </p>
           </section>
           <section>
             <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">6. TENANT-ISOLASJON</h3>
             <p>
-              {t("mcpKlienter:hverApiNoekkelErBundet")}
+              {"Hver API-nøkkel er bundet til én front. Klienten ser automatisk hele frontens katalog"}
               (front_products) — admin trenger ikke vedlikeholde en egen liste. Hvis du vil begrense
               klienten til et utvalg (f.eks. en pilot-SKU) kan du sette en valgfri produkt-allowlist;
-              {t("mcpKlienter:klientenSerDaKunSnittet")}
-              {t("mcpKlienter:kurvenTilhoererRiktigKlientFront")}
+              {"klienten ser da kun snittet av fronten og allowlisten. Cart og checkout sjekker også at"}
+              {"kurven tilhører riktig klient/front før den brukes."}
             </p>
           </section>
         </div>

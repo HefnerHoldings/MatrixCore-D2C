@@ -70,11 +70,11 @@ export default function GavekortAdministrasjon() {
           lastAutoExpiryRun.trigger === "scheduler"
             ? "scheduler"
             : lastAutoExpiryRun.trigger === "liability_report"
-              ? t("gavekortAdministrasjon:manuellRapportAapning")
+              ? "manuell (rapport-åpning)"
               : "manuell";
         return  t("gavekortAdministrasjon:sistAutoUtloepWhenLastautoexpiryrun", { triggerLabel: triggerLabel });
       })()
-    : t("gavekortAdministrasjon:sistAutoUtloepIngenKjoering");
+    : "Sist auto-utløp: ingen kjøring registrert";
 
   return (
     <NerveShell
@@ -82,7 +82,7 @@ export default function GavekortAdministrasjon() {
       productName="Nettbutikk"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Gavekort-saldo"]}
       pageTitle="Gavekort-saldo"
-      pageSubtitle={t("gavekortAdministrasjon:multiFrontGavekortUtstedelseSaldo")}
+      pageSubtitle={"Multi-front gavekort: utstedelse, saldo, sperring og liability-rapport"}
       nav={nav}
       accent={accent}
       activeHub="nettbutikk"
@@ -97,12 +97,12 @@ export default function GavekortAdministrasjon() {
       <HubTabs activeId="gavekort-saldo" tabs={RABATT_HUB_TABS} />
       <div className="px-6 py-6 space-y-6" data-testid="page-gavekort-saldo">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card title={t("gavekortAdministrasjon:utestaaendeSaldo")} subtitle="Sum aktive + sperrede kort">
+          <Card title={"Utestående saldo"} subtitle="Sum aktive + sperrede kort">
             <div className="text-2xl font-semibold" data-testid="text-outstanding-total">
               {formatKr(totalOutstanding)}
             </div>
           </Card>
-          <Card title={t("gavekortAdministrasjon:antallKortIPortefoeljen")}>
+          <Card title={"Antall kort i porteføljen"}>
             <div className="text-2xl font-semibold" data-testid="text-card-total">
               {cardsQ.data?.total ?? 0}
             </div>
@@ -139,7 +139,7 @@ export default function GavekortAdministrasjon() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("gavekortAdministrasjon:soekPaaKodeGcXxxx")}
+              placeholder={"Søk på kode (GC-XXXX-...)"}
               className="text-[12px] border border-slate-300 rounded px-2 py-1 flex-1"
               data-testid="input-search-cards"
             />
@@ -217,9 +217,9 @@ export default function GavekortAdministrasjon() {
                           const v = prompt( t("gavekortAdministrasjon:refunderePaaKortCcodeKr", { ccode: c.code }));
                           if (!v) return;
                           const ore = Math.round(parseFloat(v) * 100);
-                          if (!Number.isFinite(ore) || ore <= 0) return alert(t("gavekortAdministrasjon:ugyldigBeloep"));
-                          const note = prompt(t("gavekortAdministrasjon:notatPaakrevdForRevisjonsSpor")) ?? "";
-                          if (!note.trim()) return alert(t("gavekortAdministrasjon:notatErPaakrevd"));
+                          if (!Number.isFinite(ore) || ore <= 0) return alert("Ugyldig beløp");
+                          const note = prompt("Notat (påkrevd for revisjons-spor):") ?? "";
+                          if (!note.trim()) return alert("Notat er påkrevd");
                           refundMut.mutate({ id: c.id, amountOre: ore, note: note.trim() });
                         }}
                         className="text-amber-700 hover:underline"
@@ -248,7 +248,7 @@ export default function GavekortAdministrasjon() {
                 <tr>
                   <th className="py-1">Tid</th>
                   <th>Type</th>
-                  <th>{t("gavekortAdministrasjon:beloep")}</th>
+                  <th>{"Beløp"}</th>
                   <th>Saldo etter</th>
                   <th>Notat</th>
                 </tr>
@@ -268,11 +268,11 @@ export default function GavekortAdministrasjon() {
             <div className="mt-3 flex gap-2">
               <button
                 onClick={() => {
-                  const v = prompt(t("gavekortAdministrasjon:justerSaldoMedOereKan"));
+                  const v = prompt("Juster saldo med (øre, kan være negativ):");
                   if (!v) return;
                   const delta = parseInt(v, 10);
                   if (!Number.isFinite(delta) || delta === 0) return alert("Ugyldig delta");
-                  const note = prompt(t("gavekortAdministrasjon:notatPaakrevdForRevisjonsSpor")) ?? "";
+                  const note = prompt("Notat (påkrevd for revisjons-spor):") ?? "";
                   adjustMut.mutate({ id: selectedId, deltaOre: delta, note });
                 }}
                 className="text-[11px] border border-slate-300 rounded px-2 py-1"
@@ -345,7 +345,7 @@ function ReminderReport({
 
   return (
     <Card
-      title={t("gavekortAdministrasjon:paaminnelsesRapport")}
+      title={"Påminnelses-rapport"}
       subtitle="Konvertering pr terskel: ble kortet faktisk brukt etter at vi sendte varselet?"
     >
       <div className="flex items-center gap-2 mb-3 text-[12px]">
@@ -371,7 +371,7 @@ function ReminderReport({
       {data?.economics && (
         <div className="text-[11px] text-slate-500 mb-2" data-testid="text-reminder-econ-config">
           Estimert e-post-kostnad: {fmtKr(data.economics.costPerEmailOre)} pr utsending
-          {t("gavekortAdministrasjon:resendProKostnad")}{" "}
+          {"(Resend Pro ≈ bash.0004 ≈ 0,44 øre). Justeres via system-innstillingen"}{" "}
           <code>gift_card_reminder_economics</code>.
         </div>
       )}
@@ -380,7 +380,7 @@ function ReminderReport({
         <div className="text-slate-500 text-[12px]" data-testid="text-reminder-loading">Laster…</div>
       ) : !data || data.byThreshold.length === 0 ? (
         <div className="text-slate-500 text-[12px]" data-testid="text-reminder-empty">
-          {t("gavekortAdministrasjon:ingenUtsendtePaaminnelserEnnaaTallene")}
+          {"Ingen utsendte påminnelser ennå. Tallene fylles ut etter hvert som scheduleren kjører."}
         </div>
       ) : (
         <>
@@ -391,9 +391,9 @@ function ReminderReport({
                   <th className="py-1">Terskel</th>
                   <th className="text-right">Sendt</th>
                   <th className="text-right">Levert</th>
-                  <th className="text-right">{t("gavekortAdministrasjon:aapnet")}</th>
-                  <th className="text-right">{t("gavekortAdministrasjon:aapneRate")}</th>
-                  <th className="text-right">{t("gavekortAdministrasjon:bruktFoerUtloep")}</th>
+                  <th className="text-right">{"Åpnet"}</th>
+                  <th className="text-right">{"Åpne-rate"}</th>
+                  <th className="text-right">{"Brukt før utløp"}</th>
                   <th className="text-right">Konvertering</th>
                   <th className="text-right">Bounced</th>
                   <th className="text-right">Kostnad</th>
@@ -461,7 +461,7 @@ function ReminderReport({
                     <th className="py-1">Front</th>
                     <th className="text-right">Terskel</th>
                     <th className="text-right">Sendt</th>
-                    <th className="text-right">{t("gavekortAdministrasjon:aapnet")}</th>
+                    <th className="text-right">{"Åpnet"}</th>
                     <th className="text-right">Brukt</th>
                     <th className="text-right">Konvertering</th>
                     <th className="text-right">Kostnad</th>
@@ -550,17 +550,17 @@ function IssueForm({
         e.preventDefault();
         const ore = Math.round(parseFloat(amountKr) * 100);
         if (!Number.isFinite(ore) || ore <= 0) {
-          alert(t("gavekortAdministrasjon:beloepMaaVaereStoerreEnn"));
+          alert("Beløp må være større enn 0");
           return;
         }
         if (scope === "fronts" && selectedFronts.length === 0) {
-          alert(t("gavekortAdministrasjon:velgMinstNFrontNaar"));
+          alert("Velg minst én front når scope = fronts");
           return;
         }
         let expiresIso: string | null = null;
         if (expiresAt) {
           const d = new Date(expiresAt);
-          if (Number.isNaN(d.getTime())) { alert(t("gavekortAdministrasjon:ugyldigUtloepsdato")); return; }
+          if (Number.isNaN(d.getTime())) { alert("Ugyldig utløpsdato"); return; }
           expiresIso = d.toISOString();
         }
         onSubmit({
@@ -577,7 +577,7 @@ function IssueForm({
       className="space-y-2 text-[12px]"
     >
       <label className="block">
-        <span className="text-slate-600">{t("gavekortAdministrasjon:beloepKr")}</span>
+        <span className="text-slate-600">{"Beløp (kr)"}</span>
         <input
           value={amountKr}
           onChange={(e) => setAmountKr(e.target.value)}
@@ -608,7 +608,7 @@ function IssueForm({
         />
       </label>
       <label className="block">
-        <span className="text-slate-600">{t("gavekortAdministrasjon:utloepsdatoValgfrittDefault12Mnd")}</span>
+        <span className="text-slate-600">{"Utløpsdato (valgfritt — default 12 mnd)"}</span>
         <input
           value={expiresAt}
           onChange={(e) => setExpiresAt(e.target.value)}
@@ -645,7 +645,7 @@ function IssueForm({
       </label>
       {scope === "fronts" && (
         <div data-testid="group-front-ids">
-          <span className="text-slate-600">{t("gavekortAdministrasjon:velgFronter")}</span>
+          <span className="text-slate-600">{"Velg fronter"}</span>
           <div className="border border-slate-300 rounded p-2 mt-1 max-h-32 overflow-y-auto space-y-1">
             {fronts.length === 0 ? (
               <div className="text-slate-500 text-[11px]">Ingen fronter tilgjengelige.</div>
@@ -677,7 +677,7 @@ function IssueForm({
         />
       </label>
       <div className="flex justify-end gap-2 pt-2">
-        <button type="button" onClick={onCancel} className="text-[12px] px-3 py-1 border border-slate-300 rounded" data-testid="button-cancel-issue">{t("gavekortAdministrasjon:avbryt")}<//button>
+        <button type="button" onClick={onCancel} className="text-[12px] px-3 py-1 border border-slate-300 rounded" data-testid="button-cancel-issue">{"Avbryt"}</button>
         <button type="submit" disabled={pending} className="text-[12px] px-3 py-1 bg-blue-600 text-white rounded disabled:opacity-50" data-testid="button-submit-issue">
           {pending ? "Utsteder…" : "Utsted"}
         </button>

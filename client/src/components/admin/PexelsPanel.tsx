@@ -246,7 +246,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={activeTab === "photo" ? t("pexelsPanel:soekEtterBilder") : t("pexelsPanel:soekEtterVideoer")}
+            placeholder={activeTab === "photo" ? "Søk etter bilder..." : "Søk etter videoer..."}
             className="pl-9 text-sm"
             data-testid="input-pexels-search"
           />
@@ -259,7 +259,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
             data-testid="select-pexels-orientation"
           >
             <option value="landscape">Liggende</option>
-            <option value="portrait">{t("pexelsPanel:staaende")}</option>
+            <option value="portrait">{"Stående"}</option>
             <option value="square">Kvadratisk</option>
           </select>
         )}
@@ -270,7 +270,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           className="bg-[#D4AF37] hover:bg-[#C4A030] text-white text-xs"
           data-testid="button-pexels-search"
         >
-          {isSearching ? <Loader2 size={14} className="animate-spin" /> : t("pexelsPanel:soek")}
+          {isSearching ? <Loader2 size={14} className="animate-spin" /> : "Søk"}
         </Button>
       </form>
 
@@ -285,7 +285,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           {isSearching ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 size={24} className="animate-spin text-stone-400" />
-              <span className="ml-2 text-sm text-stone-500">{t("pexelsPanel:soekerEtterBilder")}</span>
+              <span className="ml-2 text-sm text-stone-500">{"Søker etter bilder..."}</span>
             </div>
           ) : photos.length > 0 ? (
             <>
@@ -348,7 +348,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           ) : (
             <div className="flex flex-col items-center py-12 text-stone-400">
               <Camera size={32} className="mb-2" />
-              <p className="text-sm">{t("pexelsPanel:soekEtterGratisBilderFra")}</p>
+              <p className="text-sm">{"Søk etter gratis bilder fra Pexels"}</p>
             </div>
           )}
         </div>
@@ -359,7 +359,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           {isSearching ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 size={24} className="animate-spin text-stone-400" />
-              <span className="ml-2 text-sm text-stone-500">{t("pexelsPanel:soekerEtterVideoer")}</span>
+              <span className="ml-2 text-sm text-stone-500">{"Søker etter videoer..."}</span>
             </div>
           ) : videos.length > 0 ? (
             <>
@@ -428,7 +428,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
           ) : (
             <div className="flex flex-col items-center py-12 text-stone-400">
               <Film size={32} className="mb-2" />
-              <p className="text-sm">{t("pexelsPanel:soekEtterGratisVideoerFra")}</p>
+              <p className="text-sm">{"Søk etter gratis videoer fra Pexels"}</p>
             </div>
           )}
         </div>

@@ -93,11 +93,11 @@ function useFmtRelative() {
 function useKindLabels() {
   const { t } = useTranslation();
   const kindLabel: Record<AlertKind, string> = {
-    novelty_red_high: t("articleHub.alerts.kindLabel.novelty_red_high", t("qualityAlertsWidget:forMangeRoedeNoveltyRapporter")),
+    novelty_red_high: t("articleHub.alerts.kindLabel.novelty_red_high", "For mange røde novelty-rapporter"),
     auto_regen_low: t("articleHub.alerts.kindLabel.auto_regen_low", "Auto-omskriving lykkes sjelden"),
   };
   const kindShort: Record<AlertKind, string> = {
-    novelty_red_high: t("articleHub.alerts.kindShort.novelty_red_high", t("qualityAlertsWidget:roedeNovelty")),
+    novelty_red_high: t("articleHub.alerts.kindShort.novelty_red_high", "Røde novelty"),
     auto_regen_low: t("articleHub.alerts.kindShort.auto_regen_low", "Auto-omskriving"),
   };
   return { kindLabel, kindShort };
@@ -142,7 +142,7 @@ function CooldownBadge({ kind, info, now }: { kind: AlertKind; info: CooldownInf
           {t("articleHub.alerts.nextPossible", "Neste varsel mulig {{relative}} ({{when}})", { relative: fmtRelative(info.nextEligibleAt, now), when: fmtDateTime(info.nextEligibleAt) })}
         </div>
         <div className="text-[11px] text-amber-700/70 mt-0.5">
-          {t("articleHub.alerts.lastTriggered", t("qualityAlertsWidget:sistUtloestRelativeCooldownHours"), { relative: fmtRelative(info.lastTriggeredAt, now), hours: info.cooldownHours })}
+          {t("articleHub.alerts.lastTriggered", "Sist utløst {{relative}} · cooldown {{hours}} t", { relative: fmtRelative(info.lastTriggeredAt, now), hours: info.cooldownHours })}
         </div>
       </div>
     </div>
@@ -165,15 +165,15 @@ function validateThresholdForm(form: ThresholdFormState, t: (k: string, d: strin
   const errors: ThresholdFormErrors = {};
   const red = Number(form.redAlertPctPct);
   if (!Number.isFinite(red) || red < 0 || red > 100) {
-    errors.redAlertPctPct = t("articleHub.alerts.errors.pctRange", t("qualityAlertsWidget:maaVaere0100"));
+    errors.redAlertPctPct = t("articleHub.alerts.errors.pctRange", "Må være 0–100 %");
   }
   const floor = Number(form.autoRegenFloorPct);
   if (!Number.isFinite(floor) || floor < 0 || floor > 100) {
-    errors.autoRegenFloorPct = t("articleHub.alerts.errors.pctRange", t("qualityAlertsWidget:maaVaere0100"));
+    errors.autoRegenFloorPct = t("articleHub.alerts.errors.pctRange", "Må være 0–100 %");
   }
   const hours = Number(form.cooldownHours);
   if (!Number.isFinite(hours) || !Number.isInteger(hours) || hours < 1 || hours > 720) {
-    errors.cooldownHours = t("articleHub.alerts.errors.hoursRange", t("qualityAlertsWidget:maaVaereHeltall1720"));
+    errors.cooldownHours = t("articleHub.alerts.errors.hoursRange", "Må være heltall 1–720");
   }
   return errors;
 }
@@ -236,7 +236,7 @@ export function QualityAlertsWidget() {
             {t("articleHub.alerts.heading", "Kvalitets-varsler")}
           </h3>
           <p className="text-[12px] text-stone-500 mt-0.5">
-            {t("articleHub.alerts.subheading", t("qualityAlertsWidget:fraDenDagligeKvalitetsOvervaakeren"))}
+            {t("articleHub.alerts.subheading", "Fra den daglige kvalitets-overvåkeren. Tersklene under settes i pipeline-innstillingene.")}
           </p>
         </div>
         {alertsQ.isFetching && (
@@ -268,7 +268,7 @@ export function QualityAlertsWidget() {
                 data-testid="hub-quality-alerts-thresholds"
               >
                 <span>
-                  {t("articleHub.alerts.thresholds.red", t("qualityAlertsWidget:terskelRoede"))} <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.redAlertPct)}</span>
+                  {t("articleHub.alerts.thresholds.red", "Terskel røde:")} <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.redAlertPct)}</span>
                 </span>
                 <span>
                   {t("articleHub.alerts.thresholds.minAutoRegen", "Min auto-omskriving:")}{" "}
@@ -319,7 +319,7 @@ export function QualityAlertsWidget() {
               >
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <label className="block text-[11px] text-stone-700">
-                    <span className="block mb-1 font-medium">{t("articleHub.alerts.form.redLabel", t("qualityAlertsWidget:terskelRoede2"))}</span>
+                    <span className="block mb-1 font-medium">{t("articleHub.alerts.form.redLabel", "Terskel røde (%)")}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -375,7 +375,7 @@ export function QualityAlertsWidget() {
                 </div>
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <p className="text-[11px] text-stone-500">
-                    {t("articleHub.alerts.form.savesHint", t("qualityAlertsWidget:lagresTilPipelineInnstillingeneOg"))}
+                    {t("articleHub.alerts.form.savesHint", "Lagres til pipeline-innstillingene og påvirker scheduleren umiddelbart.")}
                   </p>
                   <div className="flex items-center gap-2">
                     <button
@@ -423,7 +423,7 @@ export function QualityAlertsWidget() {
               <BellOff size={20} className="mx-auto text-stone-400" />
               <div className="text-sm text-stone-700 font-medium mt-2">{t("articleHub.alerts.empty.title", "Ingen varsler enda.")}</div>
               <div className="text-[12px] text-stone-500 mt-1">
-                {t("articleHub.alerts.empty.body", t("qualityAlertsWidget:overvaakerenKjoererDagligOgVarsler"))}
+                {t("articleHub.alerts.empty.body", "Overvåkeren kjører daglig og varsler bare når en terskel passeres i siste 7 dager.")}
               </div>
             </div>
           ) : (
@@ -513,7 +513,7 @@ export function QualityAlertsWidget() {
                             disabled={ackMutation.isPending}
                             className="text-[11px] px-3 py-1.5 border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50"
                             data-testid={`button-ack-alert-${alert.id}`}
-                            title={t("articleHub.alerts.ackTitle", t("qualityAlertsWidget:markerSomHaandtertOgNullstill"))}
+                            title={t("articleHub.alerts.ackTitle", "Marker som håndtert og nullstill cooldown for denne varsel-typen")}
                           >
                             {ackMutation.isPending && ackMutation.variables === alert.id ? (
                               <span className="flex items-center gap-1">

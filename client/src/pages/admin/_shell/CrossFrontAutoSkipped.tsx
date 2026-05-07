@@ -66,7 +66,7 @@ function formatWhen(iso: string | null): string {
 function describeReason(reason: string | null): string {
   if (reason === "local_edits_since_last_push") return "Manuelt redigert siden forrige push";
   if (reason === "source_paused") return "Kilden var pauset";
-  if (!reason) return t("crossFrontAutoSkipped:ukjentAarsak");
+  if (!reason) return "Ukjent årsak";
   return reason;
 }
 
@@ -98,14 +98,14 @@ export default function CrossFrontAutoSkipped() {
       productName="Koblinger"
       pageCrumbs={["Koblinger", "Synk & feil", "Auto-sync hoppet over"]}
       pageTitle="Auto-sync hoppet over"
-      pageSubtitle={t("crossFrontAutoSkipped:kopierSomHarDrevetBort")}
+      pageSubtitle={"Kopier som har drevet bort fra kilden — auto-sync stoppet for å unngå datatap. Klikk en rad for å åpne kopien og re-pushe manuelt."}
       nav={koblingerNav("auto-sync-hoppet-over")}
       accent={accent}
       activeHub="koblinger"
     >
       <Card
         title="Filter"
-        subtitle={t("crossFrontAutoSkipped:velgTidsromOgFrontFor")}
+        subtitle={"Velg tidsrom og front for å snevre inn historikken."}
       >
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1" data-testid="filter-days">
@@ -174,7 +174,7 @@ export default function CrossFrontAutoSkipped() {
               className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1"
               data-testid="text-skipped-error"
             >
-              {t("crossFrontAutoSkipped:klarteIkkeAaHenteHistorikk")}
+              {"Klarte ikke å hente historikk."}
             </div>
           ) : rows.length === 0 ? (
             <div
@@ -193,8 +193,8 @@ export default function CrossFrontAutoSkipped() {
                     <th className="px-3 py-2 text-left font-medium">Kopi</th>
                     <th className="px-3 py-2 text-left font-medium">Kilde</th>
                     <th className="px-3 py-2 text-left font-medium">Front</th>
-                    <th className="px-3 py-2 text-left font-medium">{t("crossFrontAutoSkipped:aarsak")}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t("crossFrontAutoSkipped:aapne")}</th>
+                    <th className="px-3 py-2 text-left font-medium">{"Årsak"}</th>
+                    <th className="px-3 py-2 text-right font-medium">{"Åpne"}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -243,7 +243,7 @@ export default function CrossFrontAutoSkipped() {
                             className="text-[12px] text-amber-700 hover:text-amber-900 underline"
                             data-testid={`link-skipped-open-${r.id}`}
                           >
-                            {t("crossFrontAutoSkipped:aapneKopi")}
+                            {"Åpne kopi →"}
                           </Link>
                         ) : (
                           <span className="text-slate-400 text-[11px]">—</span>

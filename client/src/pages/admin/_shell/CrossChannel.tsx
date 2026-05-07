@@ -18,7 +18,7 @@ export default function CrossChannel() {
     <NerveShell
       hub="marked"
       title="Kryss-kanal-utsendelser"
-      subtitle={t("crossChannel:sendNMeldingPaaTvers")}
+      subtitle={"Send én melding på tvers av push, e-post og SMS"}
       nav={markedNav("kryss")}
       accent={accent}
     >
@@ -27,7 +27,7 @@ export default function CrossChannel() {
           <div className="grid grid-cols-3 gap-3 flex-1 mr-4">
             <KpiCard label="Utsendelser" value={String(rows.length)} hint="Totalt logget" />
             <KpiCard label="Mottakere" value={totalReached.toLocaleString("nb-NO")} hint="Sum sendt" tone="positive" />
-            <KpiCard label={t("crossChannel:aktive")} value={String(rows.filter((r) => r.status === "sending").length)} hint={t("crossChannel:paagaarNaa")} />
+            <KpiCard label={"Aktive"} value={String(rows.filter((r) => r.status === "sending").length)} hint={"Pågår nå"} />
           </div>
           <button
             onClick={() => setShowWizard(true)}

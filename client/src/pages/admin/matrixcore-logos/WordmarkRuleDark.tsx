@@ -12,7 +12,7 @@ export default function WordmarkRuleDark() {
         className="absolute left-6 top-1/2 -translate-y-1/2 text-[10px] uppercase font-mono text-white/30"
         style={{ letterSpacing: "0.3em" }}
       >
-        {t("wordmarkRuleDark:forMoerkBakgrunnTransparent")}
+        {"For mørk bakgrunn · Transparent"}
       </div>
 
       <WordmarkRule size={48} variant="dark" />
@@ -21,7 +21,7 @@ export default function WordmarkRuleDark() {
         className="absolute bottom-6 text-[9px] uppercase font-mono text-white/30"
         style={{ letterSpacing: "0.25em" }}
       >
-        {t("wordmarkRuleDark:wordmarkRuleMoerk")}
+        {"WordmarkRule · Mørk"}
       </div>
     </div>
   );

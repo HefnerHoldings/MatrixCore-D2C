@@ -24,8 +24,8 @@ export interface DriftColumn {
 }
 
 const STATUS_LABEL: Record<DriftJobStatus, string> = {
-  running: t("driftsKoTabell:kjoerer"),
-  queued: t("driftsKoTabell:iKoe"),
+  running: "Kjører",
+  queued: "I kø",
   succeeded: "OK",
   failed: "Feilet",
   cancelled: "Avbrutt",
@@ -131,7 +131,7 @@ export function DriftsKoTabell<T extends { id: string; status: DriftJobStatus }>
                   disabled={selectableFiltered.length === 0}
                   onChange={() => selection.onToggleAll(selectableFiltered)}
                   data-testid={`checkbox-select-all-${kind}`}
-                  aria-label={t("driftsKoTabell:velgAlle")}
+                  aria-label={"Velg alle"}
                 />
               </th>
             )}
@@ -184,7 +184,7 @@ export function DriftsKoTabell<T extends { id: string; status: DriftJobStatus }>
                       disabled={!canSelect}
                       onChange={() => selection.onToggle(row)}
                       data-testid={`checkbox-row-${kind}-${row.id}`}
-                      aria-label={canSelect ? t("driftsKoTabell:velgRad") : t("driftsKoTabell:kanIkkeVelges")}
+                      aria-label={canSelect ? "Velg rad" : "Kan ikke velges"}
                     />
                   </td>
                 )}

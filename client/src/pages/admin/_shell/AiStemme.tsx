@@ -65,7 +65,7 @@ function VoiceConfigEditor() {
     },
     onError: (err: unknown) => {
       toast({
-        title: t("aiStemme:kunneIkkeLagre"),
+        title: "Kunne ikke lagre",
         description: err instanceof Error ? err.message : "Ukjent feil",
         variant: "destructive",
       });
@@ -127,9 +127,9 @@ function VoiceConfigEditor() {
               </h2>
             </div>
             <p className="text-xs text-stone-500 mt-1.5 max-w-2xl">
-              {t("aiStemme:disseFelteneLeggesTilPaa")}
-              {t("aiStemme:somSendesTilOpenaiVed")}
-              {t("aiStemme:tommeForAaBrukeStandard")}
+              {"Disse feltene legges til på toppen av den hardkodede system-prompten"}
+              {"som sendes til OpenAI ved hver Kaptein-chat-melding. La feltene være"}
+              {"tomme for å bruke standard-oppførselen. Endringer er aktive umiddelbart."}
             </p>
           </div>
           {meta?.updatedAt && (
@@ -146,7 +146,7 @@ function VoiceConfigEditor() {
           <Field
             id="rolePersona"
             label="Rolle / persona"
-            description=t("aiStemme:overstyrerHvordanKapteinPresentererSeg")
+            description="Overstyrer hvordan Kaptein presenterer seg selv. Eks: 'Du er Maja, en uformell kreativ direktør med 15 års erfaring fra mediebyrå.'"
             value={form.rolePersona ?? ""}
             onChange={(v) => update("rolePersona", v)}
             rows={4}
@@ -155,7 +155,7 @@ function VoiceConfigEditor() {
           <Field
             id="brandVoice"
             label="Merkevarestemme"
-            description=t("aiStemme:toneVokabularOgStilSom")
+            description="Tone, vokabular og stil som passer merkevaren. Eks: 'Bruk korte setninger, unngå korporativ jargong, bruk humor sparsommelig.'"
             value={form.brandVoice ?? ""}
             onChange={(v) => update("brandVoice", v)}
             rows={5}
@@ -184,7 +184,7 @@ function VoiceConfigEditor() {
             ) : (
               <Save size={14} className="mr-2" />
             )}
-            {t("aiStemme:lagreAiStemme")}
+            {"Lagre AI-stemme"}
           </Button>
           <Button
             variant="outline"
@@ -202,7 +202,7 @@ function VoiceConfigEditor() {
             className="text-stone-500 ml-auto"
             data-testid="button-clear-voice"
           >
-            {t("aiStemme:toemAlleFelter")}
+            {"Tøm alle felter"}
           </Button>
         </div>
       </div>
@@ -221,7 +221,7 @@ function VoiceConfigEditor() {
       {data?.composedPrompt && (
         <details className="bg-stone-50 border border-stone-200" open data-testid="details-composed-prompt">
           <summary className="px-4 py-3 cursor-pointer text-xs font-medium text-stone-700 uppercase tracking-wide select-none">
-            {t("aiStemme:forhaandsvisningSammensattPromptSomSende")}
+            {"Forhåndsvisning: Sammensatt prompt som sendes til OpenAI"}
           </summary>
           <pre className="px-4 pb-4 text-[11px] text-stone-700 whitespace-pre-wrap font-mono leading-relaxed">
             {data.composedPrompt}
@@ -262,7 +262,7 @@ function Field({
         rows={rows}
         maxLength={2000}
         className="font-mono text-xs"
-        placeholder={t("aiStemme:tomBrukStandardOppfoersel")}
+        placeholder={"Tom (bruk standard-oppførsel)"}
         data-testid={testId}
       />
       <div className="text-[10px] text-stone-400 mt-1 text-right">
@@ -303,7 +303,7 @@ function VoiceHistoryPanel() {
     onSuccess: () => {
       toast({
         title: "Versjon gjenopprettet",
-        description: t("aiStemme:aIStemmeKonfigenErRullet"),
+        description: "AI-stemme-konfigen er rullet tilbake. Endringen gjelder umiddelbart.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/kaptein/voice-config"] });
       queryClient.invalidateQueries({
@@ -312,7 +312,7 @@ function VoiceHistoryPanel() {
     },
     onError: (err: unknown) => {
       toast({
-        title: t("aiStemme:kunneIkkeRulleTilbake"),
+        title: "Kunne ikke rulle tilbake",
         description: err instanceof Error ? err.message : "Ukjent feil",
         variant: "destructive",
       });
@@ -353,7 +353,7 @@ function VoiceHistoryPanel() {
           </h2>
           <p className="text-xs text-stone-500 mt-1.5 max-w-2xl">
             De siste {entries.length === 0 ? "10" : entries.length} lagrede versjonene av
-            {t("aiStemme:aIStemmeKonfigenKlikkLaquo")}
+            {"AI-stemme-konfigen. Klikk &laquo;Rull tilbake&raquo; for å gjenopprette en"}
             tidligere fungerende versjon — gjeldende verdi blir lagret som et nytt
             historikk-punkt slik at handlingen er reversibel.
           </p>
@@ -365,7 +365,7 @@ function VoiceHistoryPanel() {
           className="text-xs text-stone-500 italic py-6 text-center border border-dashed border-stone-200"
           data-testid="empty-voice-history"
         >
-          {t("aiStemme:ingenTidligereVersjonerRegistrertEnnaa")}
+          {"Ingen tidligere versjoner registrert ennå. Endre og lagre AI-stemmen for å"}
           bygge opp en historikk.
         </div>
       ) : (
@@ -424,7 +424,7 @@ function HistoryRow({
           ) : (
             <Undo2 size={12} className="mr-1.5" />
           )}
-          {t("aiStemme:rullTilbake")}
+          {"Rull tilbake"}
         </Button>
       </div>
       <dl className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">

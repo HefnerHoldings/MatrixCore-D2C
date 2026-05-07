@@ -25,13 +25,13 @@ interface KapteinChatProps {
 }
 
 const PLACEHOLDER_MAP: Record<string, string> = {
-  dashboard: t("kapteinChat:spoerOmYtelseTrenderEller"),
-  {t("kapteinChat:kampanjerTKapteinchatSpoeromkampanjeytel")}
-  analyse: t("kapteinChat:spoerOmTrafikkBesoekereEller"),
-  ordre: t("kapteinChat:spoerOmOrdrerOmsetningEller"),
-  innhold: t("kapteinChat:spoerOmInnholdsplanArtiklerEller"),
-  ytelse: t("kapteinChat:spoerOmInnholdsytelseRoiEller"),
-  drift: t("kapteinChat:spoerOmSystemstatusSynkEller"),
+  dashboard: "Spør om ytelse, trender eller neste steg...",
+  kampanjer: t("kapteinChat:spoerOmKampanjeytelseRoasEller"),
+  analyse: "Spør om trafikk, besøkere eller konverteringer...",
+  ordre: "Spør om ordrer, omsetning eller abonnenter...",
+  innhold: "Spør om innholdsplan, artikler eller SEO...",
+  ytelse: "Spør om innholdsytelse, ROI eller SEO-score...",
+  drift: "Spør om systemstatus, synk eller svindel...",
 };
 
 export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChatProps) {
@@ -226,7 +226,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
         <div className="border-b border-stone-200 bg-stone-50/50">
           <div className="px-4 py-2 flex items-center gap-1.5">
             <Bell size={12} className="text-[#D4AF37]" />
-            <span className="text-[11px] font-medium text-stone-700">{t("kapteinChat:paaminnelser")}</span>
+            <span className="text-[11px] font-medium text-stone-700">{"Påminnelser"}</span>
             <span className="text-[10px] text-stone-500">({pendingReminders.length})</span>
           </div>
           <div className="px-4 pb-2 space-y-1.5">
@@ -240,7 +240,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
                   <button
                     onClick={() => reminderMutation.mutate({ id: r.id, action: "complete" })}
                     className="p-0.5 text-[#D4AF37] hover:text-stone-700"
-                    title={t("kapteinChat:fullfoer")}
+                    title={"Fullfør"}
                     data-testid={`btn-reminder-complete-${r.id}`}
                   >
                     <CheckCircle2 size={14} />
@@ -266,10 +266,10 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
             <span className="text-3xl text-stone-300 block mb-3">◆</span>
             <p className="text-sm text-stone-500 mb-1">Kaptein</p>
             <p className="text-xs text-stone-400 max-w-[280px] mx-auto">
-              {t("kapteinChat:dinAiPartnerForMarkedsfoering")}
+              {"Din AI-partner for markedsføring, analyse og drift. Jeg kan navigere deg til riktig side, sette opp handlinger, og holde oversikt."}
             </p>
             <div className="mt-4 space-y-1.5">
-              {[t("kapteinChat:hvordanGaarDetMedKampanjene"), "Vis siste ordrestatistikk", t("kapteinChat:settOppPaaminnelseForRoas")].map((q) => (
+              {["Hvordan går det med kampanjene?", "Vis siste ordrestatistikk", "Sett opp påminnelse for ROAS-sjekk"].map((q) => (
                 <button
                   key={q}
                   onClick={() => { setInput(q); }}
@@ -345,7 +345,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
                         </div>
                       )}
                       {action.status === "approved" && (
-                        <p className="text-[11px] text-[#D4AF37] font-medium flex items-center gap-1"><Check size={12} /> {t("kapteinChat:utfoert")}</p>
+                        <p className="text-[11px] text-[#D4AF37] font-medium flex items-center gap-1"><Check size={12} /> {"Utført"}</p>
                       )}
                       {action.status === "rejected" && (
                         <p className="text-[11px] text-stone-400">Avbrutt</p>

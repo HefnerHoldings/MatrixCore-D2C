@@ -65,10 +65,10 @@ type PaletteGroup = { label: string; items: PaletteItem[] };
 const STATIC_PAGES: PaletteItem[] = [
   { id: "p-start",      label: "Hjemskjerm",          sub: "MatrixCore — rolle-tilpasset start", href: "/admin" },
   { id: "p-ordre",      label: "Ordre",               sub: "Nettbutikk", href: "/admin/nettbutikk/ordre" },
-  { id: t("kommandoPalett:pKunder"),     label: t("kommandoPalett:kunder"),              sub: "Nettbutikk", href: t("kommandoPalett:adminNettbutikkKunder") },
-  { id: "p-prod",       label: t("kommandoPalett:produkter"),           sub: "Nettbutikk", href: "/admin/nettbutikk/prod" },
+  { id: "p-kunder",     label: "Kunder",              sub: "Nettbutikk", href: "/admin/nettbutikk/kunder" },
+  { id: "p-prod",       label: "Produkter",           sub: "Nettbutikk", href: "/admin/nettbutikk/prod" },
   { id: "p-abo",        label: "Abonnement",          sub: "Nettbutikk", href: "/admin/nettbutikk/abo" },
-  { id: "p-kamp",       label: t("kommandoPalett:kampanjer"),           sub: t("kommandoPalett:markedsfoering"), href: "/admin/marked/kamp" },
+  { id: "p-kamp",       label: "Kampanjer",           sub: "Markedsføring", href: "/admin/marked/kamp" },
   { id: "p-art",        label: "Artikler",            sub: "Innhold & SEO", href: "/admin/innhold/art" },
   { id: "p-media",      label: "Mediebibliotek",      sub: "Innhold & SEO", href: "/admin/innhold/media" },
 ];
@@ -182,7 +182,7 @@ const ROUTE_LABELS: Record<string, string> = {
   "/admin": "Hjemskjerm",
   "/admin/nettbutikk": "Nettbutikk",
   "/admin/innhold": "Innhold & SEO",
-  "/admin/marked": t("kommandoPalett:markedsfoering"),
+  "/admin/marked": "Markedsføring",
   "/admin/koblinger": "Koblinger",
 };
 function labelForRoute(path: string): string {
@@ -207,8 +207,8 @@ function SortableFavRow({ id, children }: { id: string; children: React.ReactNod
       <button
         type="button"
         className="text-white/30 hover:text-white/70 cursor-grab active:cursor-grabbing px-1.5 select-none touch-none"
-        aria-label={t("kommandoPalett:draForAaEndreRekkefoelge")}
-        title={t("kommandoPalett:draForAaEndreRekkefoelge")}
+        aria-label={"Dra for å endre rekkefølge"}
+        title={"Dra for å endre rekkefølge"}
         data-testid={`drag-handle-fav-${id}`}
         {...attributes}
         {...listeners}
@@ -330,8 +330,8 @@ export default function KommandoPalett() {
       if (!ok) {
         setLocalFavOrder(previous);
         toast({
-          title: t("kommandoPalett:kunneIkkeLagreRekkefoelgen"),
-          description: t("kommandoPalett:favoritteneBleRulletTilbakeProev"),
+          title: "Kunne ikke lagre rekkefølgen",
+          description: "Favorittene ble rullet tilbake. Prøv igjen.",
           variant: "destructive",
         });
         return;
@@ -350,8 +350,8 @@ export default function KommandoPalett() {
 
   const quickActions: PaletteItem[] = useMemo(() => {
     const all: PaletteItem[] = [
-      { id: "act-ny-ordre",    label: t("kommandoPalett:nyOrdre"),            sub: "Manuell registrering", href: "/admin/nettbutikk/ordre?action=new", shortcut: "N" },
-      { id: "act-ny-kampanje", label: t("kommandoPalett:nyKampanje"),         sub: t("kommandoPalett:velgKanalOgBudsjett"), href: "/admin/marked/kamp?action=new" },
+      { id: "act-ny-ordre",    label: "Ny ordre",            sub: "Manuell registrering", href: "/admin/nettbutikk/ordre?action=new", shortcut: "N" },
+      { id: "act-ny-kampanje", label: "Ny kampanje",         sub: "Velg kanal og budsjett", href: "/admin/marked/kamp?action=new" },
       { id: "act-test-mail",   label: "Send test-e-post",    sub: "Bekreftelse til valgt mottaker", href: "/admin/marked/epost?action=test" },
       { id: "act-pause-front", label: "Pause front",         sub: "Sett aktiv front i vedlikehold", href: "/admin/matrixcore/fronts?action=pause" },
     ];
@@ -375,7 +375,7 @@ export default function KommandoPalett() {
       }
       if (recentRoutes.length > 0) {
         out.push({
-          label: t("kommandoPalett:nYLIGBesoekt"),
+          label: "NYLIG BESØKT",
           items: recentRoutes.slice(0, 10).map((path, i) => ({
             id: `recent-${i}`, label: labelForRoute(path), sub: path, href: path, favoriteKey: path,
           })),
@@ -398,9 +398,9 @@ export default function KommandoPalett() {
         }],
       });
     }
-    if (data?.customers?.length)     dyn.push({ label: t("kommandoPalett:kUNDER"),         items: data.customers.slice(0, 5).map(customerToItem) });
+    if (data?.customers?.length)     dyn.push({ label: "KUNDER",         items: data.customers.slice(0, 5).map(customerToItem) });
     if (data?.orders?.length)        dyn.push({ label: "ORDRER",         items: data.orders.slice(0, 5).map(orderToItem) });
-    if (data?.products?.length)      dyn.push({ label: t("kommandoPalett:pRODUKTER"),      items: data.products.slice(0, 5).map(productToItem) });
+    if (data?.products?.length)      dyn.push({ label: "PRODUKTER",      items: data.products.slice(0, 5).map(productToItem) });
     if (data?.subscriptions?.length) dyn.push({ label: "ABONNEMENT",     items: data.subscriptions.slice(0, 5).map(subscriptionToItem) });
     if (data?.signals?.length)       dyn.push({ label: "SMART-INBOX",    items: data.signals.slice(0, 5).map(signalToItem) });
     if (data?.articles?.length)      dyn.push({ label: "ARTIKLER",       items: data.articles.slice(0, 5).map(articleToItem) });
@@ -487,12 +487,12 @@ export default function KommandoPalett() {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onKey}
               autoFocus
-              placeholder={t("kommandoPalett:soekIKunderOrdrerProdukter")}
+              placeholder={"Søk i kunder, ordrer, produkter, abonnement, smart-inbox…"}
               className="flex-1 bg-transparent text-[14px] text-white placeholder-white/30 outline-none"
               data-testid="input-palette-query"
             />
             {isFetching && debounced.length >= 2 && (
-              <span className="text-[10px] text-white/40" data-testid="status-palette-loading">{t("kommandoPalett:soeker")}</span>
+              <span className="text-[10px] text-white/40" data-testid="status-palette-loading">{"søker…"}</span>
             )}
             <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/15 text-white/60">esc</kbd>
           </div>
@@ -526,7 +526,7 @@ export default function KommandoPalett() {
                     <span>{g.label}</span>
                     {isFavGroup && favorites.length > 1 && (
                       <span className="text-[9px] text-white/30 font-normal normal-case tracking-normal" data-testid="hint-fav-reorder">
-                        {t("kommandoPalett:draEllerBrukAltFor")}
+                        {"Dra eller bruk Alt+↑/↓ for å sortere"}
                       </span>
                     )}
                   </div>
@@ -549,7 +549,7 @@ export default function KommandoPalett() {
             )}
             {debounced.length === 0 && favorites.length === 0 && recentRoutes.length === 0 && (
               <div className="px-4 py-3 text-[10px] text-white/30" data-testid="hint-palette-empty">
-                {t("kommandoPalett:skrivMinst2TegnFor")}
+                {"Skriv minst 2 tegn for å søke. Stjernemerk sider for å samle dem under Favoritter."}
               </div>
             )}
           </div>

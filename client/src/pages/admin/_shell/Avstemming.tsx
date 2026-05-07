@@ -196,12 +196,12 @@ export default function Avstemming() {
       });
       if (!res.ok) {
         const j = await res.json().catch(() => null);
-        throw new Error(j?.error ?? t("avstemming:kunneIkkeLagre"));
+        throw new Error(j?.error ?? "Kunne ikke lagre");
       }
       setFeedback({ kind: "ok", msg: value ? "Bank-rad koblet til utbetaling." : "Bank-kobling fjernet." });
       await load();
     } catch (e) {
-      setFeedback({ kind: "err", msg: e instanceof Error ? e.message : t("avstemming:kunneIkkeLagre") });
+      setFeedback({ kind: "err", msg: e instanceof Error ? e.message : "Kunne ikke lagre" });
     }
   };
 
@@ -222,13 +222,13 @@ export default function Avstemming() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", t("avstemming:oekonomiDetaljer"), "Avstemming", "PSP-avstemming"]}
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Avstemming", "PSP-avstemming"]}
       pageTitle={t("accounting.reconciliation.title")}
       pageSubtitle={t("accounting.reconciliation.subtitle")}
       nav={nav}
       accent={accent}
     >
-      <HubTabs activeId="avstemming" tabs={OKONOMI_HUB_TABS} ariaLabel=t("avstemming:oekonomiDetaljerFaner") />
+      <HubTabs activeId="avstemming" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <HubTabs activeId="avstemming" tabs={AVSTEMMING_HUB_TABS} ariaLabel="Avstemmings-faner" />
       <div className="space-y-6">
         <div className="flex flex-wrap items-end gap-3" data-testid="filters-avstemming">
@@ -304,7 +304,7 @@ export default function Avstemming() {
             <div className="text-sm text-slate-400">Laster…</div>
           ) : daily.length === 0 ? (
             <div className="text-sm text-slate-500" data-testid="text-empty-daily">
-              {t("avstemming:ingenUtbetalingerRegistrertIPerioden")}
+              {"Ingen utbetalinger registrert i perioden. Trykk «Hent fra PSP» for å synke siste 30 dager."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -348,7 +348,7 @@ export default function Avstemming() {
           )}
         </Card>
 
-        <Card title="Utbetalinger" subtitle={t("avstemming:klikkEnRadForAa")}>
+        <Card title="Utbetalinger" subtitle={"Klikk en rad for å se underliggende transaksjons-linjer og koble til bank-rad."}>
           {loading ? (
             <div className="text-sm text-slate-400">Laster…</div>
           ) : payouts.length === 0 ? (
@@ -439,7 +439,7 @@ export default function Avstemming() {
                 className="px-3 py-1.5 text-sm rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30"
                 data-testid="button-save-bank-ref"
               >
-                {t("avstemming:lagreKobling")}
+                {"Lagre kobling"}
               </button>
               <button
                 type="button"
@@ -464,7 +464,7 @@ export default function Avstemming() {
                       <th className="text-left py-2 pr-4">Type</th>
                       <th className="text-left py-2 pr-4">Beskrivelse</th>
                       <th className="text-left py-2 pr-4">Ordre</th>
-                      <th className="text-right py-2 pr-4">{t("avstemming:beloep")}</th>
+                      <th className="text-right py-2 pr-4">{"Beløp"}</th>
                       <th className="text-right py-2 pr-4">Avgift</th>
                       <th className="text-right py-2 pr-4">Netto</th>
                     </tr>
@@ -514,7 +514,7 @@ function GiftCardLiabilityCard(): ReactElement {
   const total = rows.reduce((s, r) => s + Number(r.outstandingBalanceOre || 0), 0);
   const cards = rows.reduce((s, r) => s + Number(r.cardCount || 0), 0);
   return (
-    <Card title="Gavekort-forpliktelser" subtitle={t("avstemming:utestaaendeSaldoPerUtstedendeFront")}>
+    <Card title="Gavekort-forpliktelser" subtitle={"Utestående saldo per utstedende front (regnskaps-passiva)"}>
       <div className="flex items-center justify-between mb-3">
         <div className="text-2xl font-semibold" data-testid="text-gift-card-liability-total">
           {formatNok(total / 100)}
@@ -526,7 +526,7 @@ function GiftCardLiabilityCard(): ReactElement {
           rel="noreferrer"
           className="text-[12px] text-blue-600 hover:underline"
           data-testid="link-gift-card-liability-report"
-        >{t("avstemming:seRapport")}</a>
+        >{"Se rapport →"}</a>
       </div>
       {rows.length === 0 ? (
         <div className="text-[12px] text-slate-500" data-testid="text-gift-card-liability-empty">
@@ -535,7 +535,7 @@ function GiftCardLiabilityCard(): ReactElement {
       ) : (
         <table className="w-full text-[12px]">
           <thead className="text-left text-slate-500 border-b border-slate-200">
-            <tr><th className="py-1">Front</th><th className="text-right">Antall</th><th className="text-right">{t("avstemming:utestaaende")}</th></tr>
+            <tr><th className="py-1">Front</th><th className="text-right">Antall</th><th className="text-right">{"Utestående"}</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (

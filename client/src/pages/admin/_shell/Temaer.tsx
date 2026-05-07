@@ -97,7 +97,7 @@ export default function TemaerPage() {
       toast({ title: "Demo-data slettet", description: `Fjernet ${sum} rader fra ${Object.keys(removed).length} tabeller.` });
       qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
     },
-    onError: (err) => toast({ title: t("temaer:kunneIkkeToemmeDemoData"), description: describeError(err), variant: "destructive" }),
+    onError: (err) => toast({ title: "Kunne ikke tømme demo-data", description: describeError(err), variant: "destructive" }),
   });
 
   const reseed = useMutation({
@@ -140,7 +140,7 @@ export default function TemaerPage() {
 
   async function submitCopyDialog() {
     if (!copyDialog.slug || !copyDialog.name) {
-      toast({ title: t("temaer:slugOgNavnErPaakrevd"), variant: "destructive" });
+      toast({ title: "Slug og navn er påkrevd", variant: "destructive" });
       return;
     }
     setCopyDialog(d => ({ ...d, busy: true, log: [], error: null }));
@@ -190,7 +190,7 @@ export default function TemaerPage() {
       accent={accent}
       nav={matrixcoreNav("temaer")}
     >
-      {isLoading ? <LoadingPanel label={t("temaer:lasterFronter")} /> : null}
+      {isLoading ? <LoadingPanel label={"Laster fronter..."} /> : null}
       {isError ? <ErrorBanner detail={describeError(fronts.error)} /> : null}
 
       {!isLoading && !isError && rows.length === 0 ? (
@@ -212,7 +212,7 @@ export default function TemaerPage() {
               <div>
                 <div className="text-sm font-medium text-stone-900">Fronter ({rows.length})</div>
                 <div className="text-[11px] text-stone-500 mt-0.5">
-                  {t("temaer:hverRadErNStorefront")}
+                  {"Hver rad er én storefront-instans. Bruk knappene til høyre for trygg kopi og kontrakt-sjekk."}
                 </div>
               </div>
               <div className="flex gap-2">
@@ -232,7 +232,7 @@ export default function TemaerPage() {
                   className="border border-stone-300 bg-white text-stone-800 text-[12px] px-3 py-1.5 hover:bg-stone-50 disabled:opacity-50"
                   data-testid="button-cleanup-demo"
                 >
-                  {cleanup.isPending ? t("temaer:toemmer") : t("temaer:toemDemoData")}
+                  {cleanup.isPending ? "Tømmer..." : "Tøm demo-data"}
                 </button>
               </div>
             </div>
@@ -319,8 +319,8 @@ export default function TemaerPage() {
 
           <div className="border border-stone-200 bg-white px-5 py-4 text-[12px] text-stone-700">
             <div className="font-medium text-stone-900 mb-1">Slik bruker du «Lag kopi»</div>
-            <p>{t("temaer:knappenAapnerEnDialogDer")} <code className="bg-stone-100 px-1">POST /api/admin/fronts</code>{t("temaer:ogKjoererKontraktSmokeEn")}</p>
-            <p className="mt-2">{t("temaer:trengerDuAaGjoereDet")}</p>
+            <p>{"Knappen åpner en dialog der du velger slug og navn for den nye fronten. Server kopierer storefront-malen, oppretter front-raden via"} <code className="bg-stone-100 px-1">POST /api/admin/fronts</code>{", og kjører kontrakt-smoke-en. Ved feil rulles alt tilbake automatisk."}</p>
+            <p className="mt-2">{"Trenger du å gjøre det fra terminal i stedet? Kjør:"}</p>
             <pre className="mt-2 bg-stone-100 px-3 py-2 text-[12px] font-mono overflow-x-auto">npx tsx scripts/create-front.ts --slug=&lt;ny-slug&gt; --name=&quot;Nytt navn&quot;</pre>
           </div>
         </div>
@@ -375,7 +375,7 @@ export default function TemaerPage() {
                 />
               </label>
               <p className="text-[11px] text-stone-500">
-                {t("temaer:serverKopiererStorefrontMalenOppretter")}
+                {"Server kopierer storefront-malen, oppretter front-raden via API, skrur på alle storefront-features, og kjører kontrakt-smoke-en. Hvis smoke-en feiler rulles alt tilbake."}
               </p>
 
               {copyDialog.log.length > 0 ? (
@@ -398,7 +398,7 @@ export default function TemaerPage() {
                 className="border border-stone-300 bg-white text-stone-800 text-[12px] px-3 py-1.5 hover:bg-stone-50 disabled:opacity-50"
                 data-testid="button-copy-cancel"
               >
-                {t("temaer:avbryt")}
+                {"Avbryt"}
               </button>
               <button
                 type="button"

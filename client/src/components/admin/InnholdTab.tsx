@@ -156,7 +156,7 @@ export function InnholdTab({
       toast({ title: t("content.articleList.toasts.restored", "Artikkel gjenopprettet") });
     },
     onError: () => {
-      toast({ title: t("common.error", "Feil"), description: t("content.articleList.toasts.restoreFailed", t("innholdTab:kunneIkkeGjenoppretteArtikkelenProev")), variant: "destructive" });
+      toast({ title: t("common.error", "Feil"), description: t("content.articleList.toasts.restoreFailed", "Kunne ikke gjenopprette artikkelen. Prøv igjen."), variant: "destructive" });
     },
   });
 
@@ -170,14 +170,14 @@ export function InnholdTab({
       toast({ title: t("content.articleList.toasts.permDeleted", "Artikkel permanent slettet") });
     },
     onError: () => {
-      toast({ title: t("common.error", "Feil"), description: t("content.articleList.toasts.permDeleteFailed", t("innholdTab:kunneIkkeSletteArtikkelenPermanent")), variant: "destructive" });
+      toast({ title: t("common.error", "Feil"), description: t("content.articleList.toasts.permDeleteFailed", "Kunne ikke slette artikkelen permanent. Prøv igjen."), variant: "destructive" });
     },
   });
 
   const deleteArticleMutation = useMutation({
     mutationFn: (id: string) => apiRequest(`/api/articles/${id}`, { method: "DELETE" }),
     onError: () => {
-      toast({ title: t("common.error", "Feil"), description: t("content.articleList.toasts.deleteFailed", t("innholdTab:kunneIkkeSletteArtikkelenProev")), variant: "destructive" });
+      toast({ title: t("common.error", "Feil"), description: t("content.articleList.toasts.deleteFailed", "Kunne ikke slette artikkelen. Prøv igjen."), variant: "destructive" });
     },
     onSuccess: (_data, articleId) => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
@@ -278,7 +278,7 @@ export function InnholdTab({
       apiRequest<{ scored: number; total: number }>("/api/content-analytics/score-all", { method: "POST" }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
-      toast({ title: t("content.articleList.toasts.seoCompleted", t("innholdTab:sEOScoringFullfoert")), description: t("content.articleList.toasts.seoCompletedDesc", { scored: data.scored, total: data.total, defaultValue: "{{scored}} av {{total}} artikler ble scoret." }) });
+      toast({ title: t("content.articleList.toasts.seoCompleted", "SEO-scoring fullført"), description: t("content.articleList.toasts.seoCompletedDesc", { scored: data.scored, total: data.total, defaultValue: "{{scored}} av {{total}} artikler ble scoret." }) });
     },
     onError: (err: Error) => {
       toast({ title: t("content.articleList.toasts.seoFailed", "Feil ved SEO-scoring"), description: err.message, variant: "destructive" });
@@ -324,11 +324,11 @@ export function InnholdTab({
         credentials: "include",
         body: JSON.stringify({ keyword: aiNewKeyword.trim() }),
       });
-      if (!res.ok) throw new Error(t("content.articleList.toasts.previewError", t("innholdTab:kunneIkkeGenerereForhaandsvisning")));
+      if (!res.ok) throw new Error(t("content.articleList.toasts.previewError", "Kunne ikke generere forhåndsvisning"));
       const data = await res.json();
       setAiPreview(data);
     } catch (err: any) {
-      toast({ title: t("content.articleList.toasts.previewFailed", t("innholdTab:feilVedForhaandsvisning")), description: err.message, variant: "destructive" });
+      toast({ title: t("content.articleList.toasts.previewFailed", "Feil ved forhåndsvisning"), description: err.message, variant: "destructive" });
     } finally {
       setAiPreviewLoading(false);
     }
@@ -400,7 +400,7 @@ export function InnholdTab({
             data-testid="button-goto-produksjon"
           >
             <Zap size={13} />
-            {t("content.actions.goToProduction", t("innholdTab:gaaTilProduksjon"))}
+            {t("content.actions.goToProduction", "Gå til Produksjon")}
           </button>
         </div>
       </div>
@@ -519,7 +519,7 @@ export function InnholdTab({
             </DialogHeader>
             <div className="space-y-4">
               <p className="text-sm text-stone-600" data-testid="text-permanent-delete-message">
-                {t("content.permanentDelete.message", { title: confirmPermanentDelete.title, defaultValue: t("innholdTab:erDuSikkerPaaAt"){{title}}\" permanent? Denne handlingen kan ikke angres." })}
+                {t("content.permanentDelete.message", { title: confirmPermanentDelete.title, defaultValue: "Er du sikker på at du vil slette \"{{title}}\" permanent? Denne handlingen kan ikke angres." })}
               </p>
               <div className="flex gap-2 justify-end">
                 <Button

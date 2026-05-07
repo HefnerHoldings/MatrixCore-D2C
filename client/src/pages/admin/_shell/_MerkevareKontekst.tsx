@@ -65,13 +65,13 @@ export function MerkevareInfoBanner() {
       <Info size={16} className="text-[#D4AF37] mt-0.5 flex-shrink-0" />
       <div className="text-xs text-stone-700 leading-relaxed">
         <span className="font-medium text-stone-800">Merkevare-kontekst.</span>{" "}
-        {t("_merkevareKontekst:treSystemeStyrerAllAiGenering")}{" "}
+        {"Tre systemer styrer all AI-genering på plattformen."}{" "}
         <span className="font-medium">Brandbook</span> definerer det visuelle og
         verbale rammeverket.{" "}
         <span className="font-medium">AI-stemme</span> overstyrer Kaptein-chatens
         tone og rolle.{" "}
-        <span className="font-medium">Annonse-DNA</span> {t("_merkevareKontekst:materKreativeMonster")}
-        {t("_MerkevareKontekst:innIAnnonseOgKampanje")}
+        <span className="font-medium">Annonse-DNA</span> {"mater kreative mønstre"}
+        {"inn i annonse- og kampanje-generering. Endringer her påvirker hele"}
         plattformen — fra produkttekster og e-post-flows til ad creative-studio.
       </div>
     </div>
@@ -93,10 +93,10 @@ export function MerkevareCrossLinks({ currentSlug }: { currentSlug: MerkevareSlu
     >
       <div className="flex items-center gap-2 mb-3">
         <span className="text-[10px] uppercase tracking-wide text-stone-500 font-medium">
-          {t("_MerkevareKontekst:seOgsaa")}
+          {"Se også"}
         </span>
         <span className="text-[10px] text-stone-400">
-          {t("_MerkevareKontekst:disseInnstillingenePaavirkerOgsaaAi")}
+          {"— disse innstillingene påvirker også AI-output"}
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

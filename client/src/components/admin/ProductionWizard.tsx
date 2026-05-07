@@ -47,7 +47,7 @@ export function ProductionWizard({
     generationHour: 6,
     daysBeforePublish: 3,
     defaultTone: "informativ",
-    defaultAudience: t("productionWizard:norskeKvinner2555Aar"),
+    defaultAudience: "Norske kvinner 25-55 år",
     defaultLength: "medium",
     brandMentionLevel: "subtil",
     styleGuide: "",
@@ -192,7 +192,7 @@ export function ProductionWizard({
       update("articleTypeDistribution", { guide: 25, listicle: 20, pillar: 25, comparison: 15, faq: 10, news: 5 });
     }
     markWand(2);
-    toast({ title: "AI fylte inn strategi", description: t("productionWizard:toneLengdeMaalgruppeOgArtikkelfordeling") });
+    toast({ title: "AI fylte inn strategi", description: "Tone, lengde, målgruppe og artikkelfordeling satt." });
   }, [recs, update, markWand, toast]);
 
   const applyCategoriesWand = useCallback(() => {
@@ -210,7 +210,7 @@ export function ProductionWizard({
     update("pillarFrequency", recs.automation.recommendedPillarFrequency);
     update("researchFrequency", recs.automation.recommendedResearchFrequency);
     markWand(4);
-    toast({ title: t("productionWizard:aIFylteInnAutomatikkInnstillinger") });
+    toast({ title: "AI fylte inn automatikk-innstillinger" });
   }, [recs, update, markWand, toast]);
 
   const applyAllWands = useCallback(() => {
@@ -219,7 +219,7 @@ export function ProductionWizard({
     applyStrategyWand();
     applyCategoriesWand();
     applyAutomationWand();
-    toast({ title: "AI fylte alle steg", description: t("productionWizard:alleInnstillingerErSattBasert") });
+    toast({ title: "AI fylte alle steg", description: "Alle innstillinger er satt basert på data." });
   }, [applyKeywordsWand, applyScheduleWand, applyStrategyWand, applyCategoriesWand, applyAutomationWand, toast]);
 
   const categoryTotal = useMemo(
@@ -375,7 +375,7 @@ export function ProductionWizard({
                 <div className="text-center">
                   <div className="w-10 h-10 border-2 border-[#D4AF37] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
                   <p className="text-stone-700 text-sm font-medium">Analyserer systemdata...</p>
-                  <p className="text-stone-400 text-xs mt-1">{t("productionWizard:henterAnbefalingerFraAnalyticsSoekeord")}</p>
+                  <p className="text-stone-400 text-xs mt-1">{"Henter anbefalinger fra analytics, søkeord og konverteringsdata"}</p>
                 </div>
               </div>
             ) : (
@@ -400,7 +400,7 @@ export function ProductionWizard({
               data-testid="button-wizard-back"
             >
               <ChevronLeft size={14} />
-              {t("productionWizard:tilbake")}
+              {"Tilbake"}
             </button>
             <span className="text-[11px] text-stone-400 hidden sm:inline">
               Steg {step + 1} av {STEP_LABELS.length}

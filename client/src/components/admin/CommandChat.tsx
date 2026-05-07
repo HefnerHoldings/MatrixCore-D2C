@@ -52,7 +52,7 @@ interface CommandChatProps {
 const TOOL_LABELS: Record<string, string> = {
   navigate_to: "Navigering",
   get_kpis: "KPI-henting",
-  get_campaigns: t("commandChat:kampanjer"),
+  get_campaigns: "Kampanjer",
   get_segments: "Segmenter",
   get_orders: "Ordrer",
   get_content_status: "Innholdsstatus",
@@ -60,18 +60,18 @@ const TOOL_LABELS: Record<string, string> = {
   get_fraud_alerts: "Svindelvarsler",
   create_segment: "Opprett segment",
   plan_article: "Planlegg artikkel",
-  set_reminder: t("commandChat:paaminnelse"),
-  get_reminders: t("commandChat:paaminnelser"),
-  save_insight: t("commandChat:lagreInnsikt"),
-  search_knowledge: t("commandChat:soekKunnskap"),
+  set_reminder: "Påminnelse",
+  get_reminders: "Påminnelser",
+  save_insight: "Lagre innsikt",
+  search_knowledge: "Søk kunnskap",
   sync_woocommerce: "WooCommerce-synk",
   trigger_ai_analysis: "AI-analyse",
-  search_articles: t("commandChat:artikkelsoek"),
+  search_articles: "Artikkelsøk",
   get_article_detail: "Artikkeldetalj",
-  edit_article_content: t("commandChat:redigerArtikkel"),
+  edit_article_content: "Rediger artikkel",
   get_article_scores: "Artikkelscorer",
   get_analytics_summary: "Analyseoversikt",
-  get_pipeline_settings: t("commandChat:pipelineInnstillinger"),
+  get_pipeline_settings: "Pipeline-innstillinger",
   update_pipeline_settings: "Oppdater pipeline",
   create_content_plan_item: "Legg til i plan",
   trigger_pipeline_action: "Pipeline-handling",
@@ -79,17 +79,17 @@ const TOOL_LABELS: Record<string, string> = {
 };
 
 const QUICK_ACTIONS = [
-  { id: "status", label: "Gi meg status", icon: BarChart3, prompt: t("commandChat:giMegEnOppsummeringAv") },
-  { id: "content", label: "Innholdsplan", icon: FileText, prompt: t("commandChat:hvaBoerViPublisereNeste") },
-  { id: "seo", label: "SEO-sjekk", icon: Search, prompt: t("commandChat:hvilkeArtiklerTrengerSeoForbedring") },
-  { id: "research", label: "Konkurrentsjekk", icon: Globe, prompt: t("commandChat:soekPaaNettEtterHva") },
-  { id: "pipeline", label: "Pipeline-status", icon: Settings, prompt: t("commandChat:visGjeldendePipelineInnstillingerOg") },
+  { id: "status", label: "Gi meg status", icon: BarChart3, prompt: "Gi meg en oppsummering av nåværende status — ordrer, trafikk, innhold og eventuelt som trenger oppmerksomhet." },
+  { id: "content", label: "Innholdsplan", icon: FileText, prompt: "Hva bør vi publisere neste uke? Se på kalenderhull og foreslå artikler basert på strategi." },
+  { id: "seo", label: "SEO-sjekk", icon: Search, prompt: "Hvilke artikler trenger SEO-forbedring? Vis artikler med lav score og foreslå tiltak." },
+  { id: "research", label: "Konkurrentsjekk", icon: Globe, prompt: "Søk på nett etter hva konkurrenter innen betakaroten og kosttilskudd gjør. Gi meg innsikt." },
+  { id: "pipeline", label: "Pipeline-status", icon: Settings, prompt: "Vis gjeldende pipeline-innstillinger og foreslå eventuelle justeringer." },
 ];
 
 const ARTICLE_QUICK_ACTIONS = [
-  { id: "improve_seo", label: "Forbedre SEO", icon: Sparkles, prompt: t("commandChat:analyserArtikkelenOgForeslaaForbedringer") },
+  { id: "improve_seo", label: "Forbedre SEO", icon: Sparkles, prompt: "Analyser artikkelen og foreslå forbedringer for SEO. Inkluder konkrete endringer." },
   { id: "write_intro", label: "Skriv intro", icon: FileText, prompt: "Skriv en bedre innledning for artikkelen som fanger oppmerksomheten." },
-  { id: "headings", label: t("commandChat:foreslaaOverskrifter"), icon: MessageSquare, prompt: t("commandChat:foreslaaBedreH2OgH3") },
+  { id: "headings", label: "Foreslå overskrifter", icon: MessageSquare, prompt: "Foreslå bedre H2 og H3 overskrifter som er mer engasjerende og SEO-vennlige." },
   { id: "expand", label: "Utvid innhold", icon: FileText, prompt: "Utvid artikkelens innhold med mer dybde og detaljer." },
 ];
 
@@ -147,7 +147,7 @@ export function CommandChat({
   useEffect(() => {
     if (isOpen && !briefSentRef.current && messages.length === 0) {
       briefSentRef.current = true;
-      chatMutation.mutate(t("commandChat:giMegEnRaskOppsummering"));
+      chatMutation.mutate("Gi meg en rask oppsummering av status akkurat nå.");
     }
   }, [isOpen]);
 
@@ -319,7 +319,7 @@ export function CommandChat({
           onSend={handleSend}
           isPending={chatMutation.isPending}
           inputRef={inputRef}
-          placeholder={mode === "article" ? t("commandChat:spoerOmArtikkelen") : "Skriv melding..."}
+          placeholder={mode === "article" ? "Spør om artikkelen..." : "Skriv melding..."}
         />
       </div>
     );
@@ -435,7 +435,7 @@ function ChatHeader({
         <button
           onClick={() => { setShowTools(!showTools); setShowSessions(false); }}
           className={`p-1.5 transition-colors ${showTools ? "text-[#D4AF37]" : "text-stone-400 hover:text-stone-700"}`}
-          title={t("commandChat:verktoey")}
+          title={"Verktøy"}
           data-testid="button-command-tools"
         >
           <Wrench size={14} />
@@ -530,19 +530,19 @@ function ChatBody({
     const toolPrompts: Record<string, string> = {
       get_kpis: "Vis meg KPIer for de siste 30 dagene",
       get_campaigns: "Vis alle annonsekampanjer med status og ROAS",
-      get_segments: t("commandChat:visAlleMaalgruppeSegmenter"),
+      get_segments: "Vis alle målgruppe-segmenter",
       get_orders: "Vis ordrestatistikk for siste 30 dager",
-      get_content_status: t("commandChat:hvaErStatusPaaInnholdspipeline"),
+      get_content_status: "Hva er status på innholdspipeline?",
       get_tracking_health: "Sjekk sporings-helse og CAPI-status",
       get_fraud_alerts: "Er det noen svindelvarsler?",
-      search_articles: t("commandChat:soekEtterArtikler"),
+      search_articles: "Søk etter artikler",
       get_article_scores: "Vis SEO-scorer for publiserte artikler",
       get_analytics_summary: "Gi meg en analytisk oppsummering",
-      get_pipeline_settings: t("commandChat:visGjeldendePipelineInnstillinger"),
-      web_research: t("commandChat:gjoerEnNettresearchOmBetakaroten"),
-      search_knowledge: t("commandChat:soekIKunnskapsbasen"),
-      get_reminders: t("commandChat:visAktivePaaminnelser"),
-      trigger_ai_analysis: t("commandChat:kjoerEnAiStrategianalyse"),
+      get_pipeline_settings: "Vis gjeldende pipeline-innstillinger",
+      web_research: "Gjør en nettresearch om betakaroten og kosttilskudd",
+      search_knowledge: "Søk i kunnskapsbasen",
+      get_reminders: "Vis aktive påminnelser",
+      trigger_ai_analysis: "Kjør en AI-strategianalyse",
       sync_woocommerce: "Synkroniser WooCommerce",
     };
     return (
@@ -582,7 +582,7 @@ function ChatBody({
           <span className="text-3xl text-stone-300 block mb-3">◆</span>
           <p className="text-sm text-stone-500 mb-1">Kommandosentral</p>
           <p className="text-xs text-stone-400 max-w-[280px] mx-auto">
-            {t("commandChat:dinAiPartnerForSeo")}
+            {"Din AI-partner for SEO, salg, branding og strategi. Jeg har tilgang til hele systemet og kan utføre handlinger for deg."}
           </p>
         </div>
       )}
@@ -687,7 +687,7 @@ function ChatBody({
                     data-testid={`btn-navigate-${nav.tab}`}
                   >
                     <ArrowRight size={12} />
-                    {t("commandChat:gaaTil")} {nav.tab}{nav.expandedView ? ` → ${nav.expandedView}` : ""}
+                    {"Gå til"} {nav.tab}{nav.expandedView ? ` → ${nav.expandedView}` : ""}
                   </button>
                 ))}
               </div>
@@ -713,7 +713,7 @@ function ChatBody({
                           className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#D4AF37] text-black hover:bg-[#C4A030] transition-colors"
                           data-testid={`button-approve-${i}-${ai}`}
                         >
-                          <Check size={12} /> {t("commandChat:utfoer")}
+                          <Check size={12} /> {"Utfør"}
                         </button>
                         <button
                           onClick={() => onConfirmAction(i, ai, false)}
@@ -725,7 +725,7 @@ function ChatBody({
                       </div>
                     )}
                     {action.status === "approved" && (
-                      <p className="text-[11px] text-stone-500 font-medium flex items-center gap-1"><Check size={12} /> {t("commandChat:utfoert")}</p>
+                      <p className="text-[11px] text-stone-500 font-medium flex items-center gap-1"><Check size={12} /> {"Utført"}</p>
                     )}
                     {action.status === "rejected" && (
                       <p className="text-[11px] text-stone-500">Avbrutt</p>

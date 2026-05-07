@@ -160,8 +160,8 @@ export function ModelStatusSection({ model, features, retrainMutation }: ModelSt
         ) : (
           <div className="text-center py-8 text-stone-400">
             <Brain size={28} className="mx-auto mb-2 opacity-50" />
-            <p className="text-sm">{t("audiences.model.empty", t("audiencesTabSections:ingenTrentModellEnnaa"))}</p>
-            <p className="text-[11px] mt-1">{t("audiences.model.emptyHint", t("audiencesTabSections:klikkReTrenModellFor"))}</p>
+            <p className="text-sm">{t("audiences.model.empty", "Ingen trent modell ennå")}</p>
+            <p className="text-[11px] mt-1">{t("audiences.model.emptyHint", "Klikk «Re-tren modell» for å starte")}</p>
           </div>
         )}
       </div>
@@ -183,7 +183,7 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
       {clusters.length === 0 ? (
         <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-none">
           <Layers size={32} className="mx-auto text-stone-400 mb-3" />
-          <p className="text-sm text-stone-500">{t("audiences.clusters.empty", t("audiencesTabSections:ingenKlustereOppdagetEnnaa"))}</p>
+          <p className="text-sm text-stone-500">{t("audiences.clusters.empty", "Ingen klustere oppdaget ennå")}</p>
           <p className="text-[11px] text-stone-400 mt-1">{t("audiences.clusters.emptyHint", "Klustere oppdages automatisk ved modell-trening")}</p>
         </div>
       ) : (
@@ -211,7 +211,7 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2 mt-3">
-                  <MiniStat label={t("audiences.clusters.size", t("audiencesTabSections:stoerrelse"))} value={c.size?.toLocaleString("nb-NO") || "0"} />
+                  <MiniStat label={t("audiences.clusters.size", "Størrelse")} value={c.size?.toLocaleString("nb-NO") || "0"} />
                   <MiniStat label={t("audiences.clusters.convRate", "Konv.rate")} value={c.conversionRate ? `${(c.conversionRate * 100).toFixed(1)}%` : "–"} />
                   <MiniStat label={t("audiences.clusters.avgProb", "Gj.snitt sannsynlighet")} value={c.avgConversionProbability ? `${(c.avgConversionProbability * 100).toFixed(0)}%` : "–"} />
                   <MiniStat label={t("audiences.clusters.dominant", "Vanligste mangel")} value={hypothesisCategoryLabels[c.dominantHypothesis] || c.dominantHypothesis || "–"} />
@@ -322,7 +322,7 @@ export function HypothesisSection({ performance, matrix, timeline }: HypothesisS
             </table>
           </div>
         ) : (
-          <EmptyState icon={Target} text={t("audiences.hypotheses.empty", t("audiencesTabSections:ingenHypotesedataEnnaa"))} subtext={t("audiences.hypotheses.emptyHint", "Hypoteser genereres automatisk ved dropout-analyse")} />
+          <EmptyState icon={Target} text={t("audiences.hypotheses.empty", "Ingen hypotesedata ennå")} subtext={t("audiences.hypotheses.emptyHint", "Hypoteser genereres automatisk ved dropout-analyse")} />
         )}
       </div>
 

@@ -63,8 +63,8 @@ export interface LandingBlock {
 type SegmentKey = "anonymous" | "returning" | "subscriber";
 
 const SEGMENT_TABS: Array<{ key: SegmentKey; label: string; helper: string }> = [
-  { key: "anonymous", label: "Standard", helper: t("landingBlocksEditor:visesTilAlleNyeUtlogga") },
-  { key: "returning", label: "Returnerende", helper: t("landingBlocksEditor:visesTilKunderSomHar") },
+  { key: "anonymous", label: "Standard", helper: "Vises til alle nye / utlogga besøkende. Påkrevd." },
+  { key: "returning", label: "Returnerende", helper: "Vises til kunder som har handlet før. Tom = bruk Standard." },
   { key: "subscriber", label: "Abonnent", helper: "Vises til aktive abonnenter. Tom = bruk Standard." },
 ];
 
@@ -120,10 +120,10 @@ const BLOCK_SPECS: BlockSpec[] = [
       { key: "title", label: "Tittel", kind: "text", placeholder: "Bli abonnent i dag" },
       { key: "subtitle", label: "Undertittel", kind: "text" },
       { key: "priceText", label: "Pris-tekst", kind: "text", placeholder: "299 kr" },
-      { key: "cycleText", label: "Syklus-tekst", kind: "text", placeholder: t("landingBlocksEditor:hverMaaned") },
-      { key: "ctaLabel", label: "CTA-tekst", kind: "text", placeholder: t("landingBlocksEditor:bestillNaa") },
+      { key: "cycleText", label: "Syklus-tekst", kind: "text", placeholder: "hver måned" },
+      { key: "ctaLabel", label: "CTA-tekst", kind: "text", placeholder: "Bestill nå" },
       { key: "ctaHref", label: "CTA-lenke", kind: "text", placeholder: "/bestill" },
-      { key: "terms", label: t("landingBlocksEditor:vilkaarLitenSkrift"), kind: "textarea" },
+      { key: "terms", label: "Vilkår (liten skrift)", kind: "textarea" },
     ],
   },
   {
@@ -147,7 +147,7 @@ const BLOCK_SPECS: BlockSpec[] = [
   {
     kind: "testimonials",
     label: "Anmeldelser",
-    description: t("landingBlocksEditor:sitatKortFraKunder"),
+    description: "Sitat-kort fra kunder",
     fields: [
       { key: "heading", label: "Overskrift", kind: "text" },
       {
@@ -164,17 +164,17 @@ const BLOCK_SPECS: BlockSpec[] = [
   },
   {
     kind: "faq",
-    label: t("landingBlocksEditor:ofteStilteSpoersmaal"),
-    description: t("landingBlocksEditor:spoersmaalOgSvarIUtfellbare"),
+    label: "Ofte stilte spørsmål",
+    description: "Spørsmål og svar i utfellbare bokser",
     fields: [
       { key: "heading", label: "Overskrift", kind: "text" },
       {
         key: "items",
-        label: t("landingBlocksEditor:spoersmaal"),
+        label: "Spørsmål",
         kind: "items",
-        itemAddLabel: t("landingBlocksEditor:nyttSpoersmaal"),
+        itemAddLabel: "+ Nytt spørsmål",
         itemFields: [
-          { key: "question", label: t("landingBlocksEditor:spoersmaal"), kind: "text" },
+          { key: "question", label: "Spørsmål", kind: "text" },
           { key: "answer", label: "Svar", kind: "textarea" },
         ],
       },
@@ -186,8 +186,8 @@ const BLOCK_SPECS: BlockSpec[] = [
     description: "Sentrert blokk med knapp",
     fields: [
       { key: "heading", label: "Overskrift", kind: "text" },
-      { key: "body", label: t("landingBlocksEditor:broedtekst"), kind: "textarea" },
-      { key: "ctaLabel", label: "Knapp-tekst", kind: "text", placeholder: t("landingBlocksEditor:bestillNaa") },
+      { key: "body", label: "Brødtekst", kind: "textarea" },
+      { key: "ctaLabel", label: "Knapp-tekst", kind: "text", placeholder: "Bestill nå" },
       { key: "ctaHref", label: "Knapp-lenke", kind: "text", placeholder: "/bestill" },
     ],
   },
@@ -197,13 +197,13 @@ const BLOCK_SPECS: BlockSpec[] = [
     description: "Overskrift + en eller flere paragrafer",
     fields: [
       { key: "heading", label: "Overskrift", kind: "text" },
-      { key: "body", label: t("landingBlocksEditor:broedtekst"), kind: "textarea", hint: t("landingBlocksEditor:brukTommeLinjerForAa") },
+      { key: "body", label: "Brødtekst", kind: "textarea", hint: "Bruk tomme linjer for å skille paragrafer" },
     ],
   },
   {
     kind: "image",
     label: "Bilde",
-    description: t("landingBlocksEditor:etBildePaaTversAv"),
+    description: "Et bilde på tvers av siden",
     fields: [
       { key: "url", label: "Bilde", kind: "image" },
       { key: "alt", label: "Alt-tekst", kind: "text", hint: "Beskriv bildet for skjermlesere" },
@@ -392,7 +392,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
         <div>
           <div className="text-sm font-semibold text-slate-800">Landings-blokker</div>
           <div className="text-[11px] text-slate-500">
-            {t("landingBlocksEditor:byggLandingssiden")}
+            {"Bygg landingssiden visuelt. Dra blokker for å omrokere. Tom liste = auto-bygd hero fra kampanjen."}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -404,7 +404,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
             disabled={save.isPending || blocksQ.isLoading || !dirty}
             data-testid="button-blocks-save"
           >
-            {save.isPending ? t("landingBlocksEditor:lagrer") : t("landingBlocksEditor:lagreBlokker")}
+            {save.isPending ? "Lagrer…" : "Lagre blokker"}
           </button>
         </div>
       </div>
@@ -434,7 +434,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
 
             {draft.length === 0 && (
               <div className="text-xs text-slate-500 px-3 py-6 border border-dashed border-slate-200 rounded text-center" data-testid="text-no-blocks">
-                {t("landingBlocksEditor:ingenBlokkerEndaLeggTil")}
+                {"Ingen blokker enda. Legg til en for å bygge siden."}
               </div>
             )}
 
@@ -470,7 +470,7 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
           <div className="col-span-5">
             <div className="sticky top-2">
               <div className="flex items-center justify-between mb-1">
-                <div className="text-[11px] uppercase tracking-wide text-slate-500">{t("landingBlocksEditor:forhaandsvisning")}</div>
+                <div className="text-[11px] uppercase tracking-wide text-slate-500">{"Forhåndsvisning"}</div>
                 <div className="flex gap-1 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid="tabs-preview-segment">
                   {SEGMENT_TABS.map((t) => {
                     const isActive = previewSegment === t.key;
@@ -584,7 +584,7 @@ function BlockRow({
           {...sortable.attributes}
           {...sortable.listeners}
           className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 px-1"
-          aria-label={t("landingBlocksEditor:draForAaFlytte")}
+          aria-label={"Dra for å flytte"}
           data-testid={`handle-block-${block._key}`}
         >
           ⋮⋮
@@ -612,7 +612,7 @@ function BlockRow({
           onClick={onRemove}
           data-testid={`button-remove-block-${block._key}`}
         >
-          {t("landingBlocksEditor:slett")}
+          {"Slett"}
         </button>
       </div>
       {open && spec && (
@@ -648,7 +648,7 @@ function BlockRow({
                 onClick={clearOverlay}
                 data-testid={`button-clear-segment-${block._key}-${segment}`}
               >
-                {t("landingBlocksEditor:toemOverstyring")}
+                {"Tøm overstyring"}
               </button>
             )}
           </div>
@@ -764,7 +764,7 @@ function ItemsEditor({
               <div className="flex items-center gap-1">
                 <button type="button" className="text-[11px] text-slate-500 hover:text-slate-800 px-1" onClick={() => move(idx, -1)} disabled={idx === 0} data-testid={`button-item-up-${field.key}-${idx}`}>↑</button>
                 <button type="button" className="text-[11px] text-slate-500 hover:text-slate-800 px-1" onClick={() => move(idx, 1)} disabled={idx === items.length - 1} data-testid={`button-item-down-${field.key}-${idx}`}>↓</button>
-                <button type="button" className="text-[11px] text-rose-600 hover:bg-rose-50 px-1.5 rounded" onClick={() => removeAt(idx)} data-testid={`button-item-remove-${field.key}-${idx}`}>{t("landingBlocksEditor:slett")}</button>
+                <button type="button" className="text-[11px] text-rose-600 hover:bg-rose-50 px-1.5 rounded" onClick={() => removeAt(idx)} data-testid={`button-item-remove-${field.key}-${idx}`}>{"Slett"}</button>
               </div>
             </div>
             <div className="space-y-1.5">
@@ -985,7 +985,7 @@ function PreviewBlock({ block, index, segment }: { block: DraftBlock; index: num
         <section className="mb-3 pb-3 border-b border-slate-100 text-center" data-testid={`preview-block-cta-${index}`}>
           {asString(p.heading) && <h2 className="text-sm font-semibold text-slate-800">{asString(p.heading)}</h2>}
           {asString(p.body) && <p className="text-xs text-slate-500 mt-1">{asString(p.body)}</p>}
-          <button className="mt-2 text-xs bg-slate-900 text-white rounded px-3 py-1.5">{asString(p.ctaLabel) || t("landingBlocksEditor:bestillNaa")}</button>
+          <button className="mt-2 text-xs bg-slate-900 text-white rounded px-3 py-1.5">{asString(p.ctaLabel) || "Bestill nå"}</button>
         </section>
       );
     }

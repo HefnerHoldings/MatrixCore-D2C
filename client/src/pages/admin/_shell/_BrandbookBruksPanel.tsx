@@ -43,8 +43,8 @@ export function BrandbookBruksPanel() {
       </div>
       <p className="text-xs text-stone-500 mb-4 max-w-2xl">
         Disse flatene leser tone, brand-rules og merkevarestemme fra
-        {t("_BrandbookBruksPanel:brandbookEnTellingeneErLive")}
-        {t("_BrandbookBruksPanel:umiddelbartEffektPaaAlleAktive")}
+        {"brandbook-en. Tellingene er live fra databasen — endringer her får"}
+        {"umiddelbart effekt på alle aktive flater."}
       </p>
 
       {isLoading ? (

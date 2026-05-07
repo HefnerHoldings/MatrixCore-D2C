@@ -172,15 +172,15 @@ export default function BlokkGalleri() {
       </div>
 
       <Card
-        title={t("blokkGalleri:soekOgFilter")}
-        subtitle={t("blokkGalleri:filtrerPaaBlokkNavnVariant")}
+        title={"Søk og filter"}
+        subtitle={"Filtrer på blokk-navn, variant eller status. Klikk en thumbnail for å åpne i full størrelse."}
       >
         <div className="flex flex-wrap items-center gap-3">
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("blokkGalleri:soekEtterBlokkEllerVariant")}
+            placeholder={"Søk etter blokk eller variant…"}
             className="flex-1 min-w-[220px] text-[12px] border border-slate-200 rounded px-2 py-1.5"
             data-testid="input-search-blocks"
           />
@@ -217,7 +217,7 @@ export default function BlokkGalleri() {
       </Card>
 
       {grouped.length === 0 ? (
-        <Card title="Ingen treff" subtitle={t("blokkGalleri:justerSoekEllerFilterFor")}>
+        <Card title="Ingen treff" subtitle={"Juster søk eller filter for å se flere preview-ruter."}>
           <div className="text-[12px] text-slate-500" data-testid="state-no-results">
             Ingen blokker matcher gjeldende filter.
           </div>
@@ -249,7 +249,7 @@ export default function BlokkGalleri() {
                       rel="noopener noreferrer"
                       className="block bg-slate-50 hover:bg-slate-100 transition-colors"
                       data-testid={`link-preview-${entry.path.replace(/\//g, "-")}`}
-                      title={t("blokkGalleri:aapnePreviewINyFane")}
+                      title={"Åpne preview i ny fane"}
                     >
                       <iframe
                         src={url}

@@ -82,7 +82,7 @@ function statusTone(status: string): "ok" | "warn" | "crit" {
 
 function statusLabel(status: string): string {
   switch (status) {
-    case "succeeded": return t("klarnaBetalinger:fullfoert");
+    case "succeeded": return "● fullført";
     case "paid": return "● betalt";
     case "refunded": return "↩ refundert";
     case "partially_refunded": return "↩ delvis refundert";
@@ -103,7 +103,7 @@ const KLARNA_REGIONS = [
 
 const KLARNA_PRODUCTS = [
   { id: "pay_now", label: "Pay now (kort/giro)" },
-  { id: "pay_later", label: t("klarnaBetalinger:payLaterFaktura") },
+  { id: "pay_later", label: "Pay later (faktura)" },
   { id: "pay_over_time", label: "Pay over time (delbetaling)" },
 ];
 
@@ -204,15 +204,15 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
   if (providersQ.error) {
     aiItems.push({ tone: "kritisk", label: "DATAFEIL", text: "Klarte ikke hente Klarna-konfigurasjoner.", sub: String(providersQ.error) });
   } else if (providers.length === 0) {
-    aiItems.push({ tone: "advarsel", label: t("klarnaBetalinger:iNGENKonfig"), text: t("klarnaBetalinger:ingenKlarnaKontoErKonfigurert"), sub: "Opprett MID i Klarna Merchant Portal og legg inn API-credentials her." });
+    aiItems.push({ tone: "advarsel", label: "INGEN KONFIG", text: "Ingen Klarna-konto er konfigurert.", sub: "Opprett MID i Klarna Merchant Portal og legg inn API-credentials her." });
   } else if (totals.live === 0) {
-    aiItems.push({ tone: "advarsel", label: "KUN TEST", text: t("klarnaBetalinger:alleKlarnaKontoerErI"), sub: t("klarnaBetalinger:byttTilLiveRegionFoer") });
+    aiItems.push({ tone: "advarsel", label: "KUN TEST", text: "Alle Klarna-kontoer er i playground.", sub: "Bytt til live-region før lansering." });
   } else {
-    aiItems.push({ tone: "mulighet", label: "AKTIV", text: t("klarnaBetalinger:totalsLiveLiveKontoerTarImotKlarna", { count: totals.live }), sub: t("klarnaBetalinger:huskKlarnaHarIkkeRecurring") });
+    aiItems.push({ tone: "mulighet", label: "AKTIV", text: t("klarnaBetalinger:totalsLiveLiveKontoerTarImotKlarna", { count: totals.live }), sub: "Husk: Klarna har ikke recurring — abonnement må kjøre via Stripe eller Vipps." });
   }
   if (payments.some((p) => p.status === "failed" || p.status === "psp_failed")) {
     const n = payments.filter((p) => p.status === "failed" || p.status === "psp_failed").length;
-    aiItems.push({ tone: "kritisk", label: "AVSLAG", text: t("klarnaBetalinger:nAvslaatteKlarnaBestillingN1er", { n1er: n === 1 ? "" : "er" }), sub: t("klarnaBetalinger:sjekkFraudStatusMestVanlig") });
+    aiItems.push({ tone: "kritisk", label: "AVSLAG", text: t("klarnaBetalinger:nAvslaatteKlarnaBestillingN1er", { n1er: n === 1 ? "" : "er" }), sub: "Sjekk fraud_status; mest vanlig årsak er fraud-rejection." });
   }
 
   return (
@@ -232,16 +232,16 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE KONTOER" value={String(totals.aktive)} sub={`av ${totals.total} konfigurerte`} icon="◈" />
         <KpiCard accent={accent} label="LIVE-MODUS" value={String(totals.live)} sub={totals.live === 0 ? "kun playground" : "tar imot ekte ordre"} icon="$" deltaTone={totals.live > 0 ? "up" : "down"} />
-        <KpiCard accent={accent} label={t("klarnaBetalinger:fULLFoeRTE")} value={String(totals.ok)} sub="siste 50 ordre" icon="●" />
+        <KpiCard accent={accent} label={"FULLFØRTE"} value={String(totals.ok)} sub="siste 50 ordre" icon="●" />
         <KpiCard accent={accent} label="OMSETNING (NOK)" value={formatNok(totals.totalNok)} sub="netto etter refusjon" icon="↗" />
       </div>
 
       {aiItems.length > 0 && <AiInsightRow items={aiItems} />}
 
       {showForm && (
-        <Card title={form.id ? t("klarnaBetalinger:redigerKlarnaKonto") : "Ny Klarna-konto"} className="col-span-12">
+        <Card title={form.id ? "Rediger Klarna-konto" : "Ny Klarna-konto"} className="col-span-12">
           <div className="grid grid-cols-2 gap-4">
-            <Field label={t("klarnaBetalinger:frontLaStaaTomFor")}>
+            <Field label={"Front (la stå tom for fallback)"}>
               <select
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm"
                 value={form.frontId}
@@ -297,7 +297,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
                 data-testid="input-username"
               />
             </Field>
-            <Field label={`Password ${form.id ? t("klarnaBetalinger:laStaaTomForAaBeholde") : ""}`}>
+            <Field label={`Password ${form.id ? "— la stå tom for å beholde" : ""}`}>
               <input
                 type="password"
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm font-mono"
@@ -307,7 +307,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
                 data-testid="input-password"
               />
             </Field>
-            <Field label={`Webhook-token (Bearer) ${form.id ? t("klarnaBetalinger:laStaaTomForAaBeholde") : ""}`}>
+            <Field label={`Webhook-token (Bearer) ${form.id ? "— la stå tom for å beholde" : ""}`}>
               <input
                 type="password"
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm font-mono"
@@ -326,7 +326,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
                 data-testid="input-markets"
               />
             </Field>
-            <Field label={t("klarnaBetalinger:aktiverteProdukter")}>
+            <Field label={"Aktiverte produkter"}>
               <div className="flex flex-wrap gap-2">
                 {KLARNA_PRODUCTS.map((p) => {
                   const enabled = form.enabledProducts.includes(p.id);
@@ -369,14 +369,14 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
               className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
               onClick={() => { setShowForm(false); setForm(EMPTY_FORM); }}
               data-testid="btn-cancel"
-            >{t("klarnaBetalinger:avbryt")}</button>
+            >{"AVBRYT"}</button>
             <button
               type="button"
               className={`px-3 py-1.5 text-xs ${accent.bg} text-white rounded-md font-mono tracking-wider`}
               onClick={() => upsertM.mutate(form)}
               disabled={upsertM.isPending}
               data-testid="btn-save-provider"
-            >{upsertM.isPending ? t("klarnaBetalinger:lAGRER") : t("klarnaBetalinger:lAGRE")}</button>
+            >{upsertM.isPending ? "LAGRER…" : "LAGRE"}</button>
           </div>
         </Card>
       )}
@@ -384,14 +384,14 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Klarna-kontoer"
-          subtitle={providers.length === 0 ? t("klarnaBetalinger:ingenKontoerKonfigurertEnnaa") : t("klarnaBetalinger:providersLengthKontoer", { count: providers.length })}
+          subtitle={providers.length === 0 ? "Ingen kontoer konfigurert ennå." : t("klarnaBetalinger:providersLengthKontoer", { count: providers.length })}
           className="col-span-12"
         >
           {providersQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster …</div>}
           {!providersQ.isLoading && providers.length === 0 && (
             <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-providers">
               <div className="text-[13px] font-semibold text-slate-700">Ingen Klarna-kontoer</div>
-              <div className="text-[12px] text-slate-500 mt-1">{t("klarnaBetalinger:leggTilEnKontoFor")}</div>
+              <div className="text-[12px] text-slate-500 mt-1">{"Legg til en konto for å aktivere Klarna i checkout."}</div>
             </div>
           )}
           {providers.length > 0 && (
@@ -404,7 +404,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
                     <th className="text-left py-2 font-medium">Region</th>
                     <th className="text-left py-2 font-medium">Username</th>
                     <th className="text-left py-2 font-medium">Password</th>
-                    <th className="text-left py-2 font-medium">{t("klarnaBetalinger:produkter")}</th>
+                    <th className="text-left py-2 font-medium">{"Produkter"}</th>
                     <th className="text-left py-2 font-medium">Markeder</th>
                     <th className="text-left py-2 font-medium">Status</th>
                     <th className="text-right py-2 font-medium">Handling</th>
@@ -452,7 +452,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
                               setShowForm(true);
                             }}
                             data-testid={`btn-edit-${p.id}`}
-                          >{t("klarnaBetalinger:rediger")}<//button>
+                          >{"Rediger"}</button>
                           <button
                             className="text-[11px] text-rose-600 font-medium hover:underline"
                             onClick={() => {
@@ -461,7 +461,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
                               }
                             }}
                             data-testid={`btn-delete-${p.id}`}
-                          >{t("klarnaBetalinger:slett")}<//button>
+                          >{"Slett"}</button>
                         </td>
                       </tr>
                     );
@@ -480,8 +480,8 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
           {paymentsQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster transaksjoner …</div>}
           {!paymentsQ.isLoading && payments.length === 0 && (
             <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-payments">
-              <div className="text-[13px] font-semibold text-slate-700">{t("klarnaBetalinger:ingenKlarnaTransaksjonerEnnaa")}</div>
-              <div className="text-[12px] text-slate-500 mt-1">{t("klarnaBetalinger:ordreDukkerOppHerEtter")}</div>
+              <div className="text-[13px] font-semibold text-slate-700">{"Ingen Klarna-transaksjoner ennå"}</div>
+              <div className="text-[12px] text-slate-500 mt-1">{"Ordre dukker opp her etter første vellykkede Klarna-checkout."}</div>
             </div>
           )}
           {payments.length > 0 && (
@@ -492,7 +492,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
                     <th className="text-left py-2 font-medium">Dato</th>
                     <th className="text-left py-2 font-medium">Klarna order_id</th>
                     <th className="text-left py-2 font-medium">Ordre</th>
-                    <th className="text-right py-2 font-medium">{t("klarnaBetalinger:beloep")}</th>
+                    <th className="text-right py-2 font-medium">{"Beløp"}</th>
                     <th className="text-right py-2 font-medium">Refundert</th>
                     <th className="text-left py-2 font-medium">Status</th>
                     <th className="text-left py-2 font-medium">Feil</th>

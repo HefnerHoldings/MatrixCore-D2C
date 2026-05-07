@@ -54,7 +54,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
     setPasteError(null);
     const parsed = parseVariantsFromText(pasteText);
     if (parsed.length === 0) {
-      setPasteError(t("campaignAnalysisTabWizard:kunneIkkeGjenkjenneNoenVarianter"));
+      setPasteError("Kunne ikke gjenkjenne noen varianter. Støttede formater: (1) overskrift + URL per variant, adskilt med tom linje, eller (2) label:verdi-par med overskrift/utm_id per variant.");
       return;
     }
     setForm(f => ({ ...f, variants: parsed }));
@@ -160,7 +160,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
           <ArrowLeft size={16} />
         </button>
         <div>
-          <h2 className="text-base font-bold text-stone-900">{t("campaignAnalysisTabWizard:nyKampanje")}</h2>
+          <h2 className="text-base font-bold text-stone-900">{"Ny kampanje"}</h2>
           <p className="text-xs text-stone-400">Steg {step} av 3</p>
         </div>
       </div>
@@ -176,7 +176,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
         ))}
         <span className="ml-2 text-xs text-stone-500">
           {step === 1 && "Kampanjeinfo"}
-          {step === 2 && t("campaignAnalysisTabWizard:maal")}
+          {step === 2 && "Mål"}
           {step === 3 && "Annonsvarianter"}
         </span>
       </div>
@@ -231,7 +231,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
         {step === 2 && (
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-2">{t("campaignAnalysisTabWizard:kampanjemaal")}</label>
+              <label className="block text-xs font-medium text-stone-700 mb-2">{"Kampanjemål"}</label>
               <div className="flex flex-wrap gap-2">
                 {GOAL_TYPE_OPTIONS.map((g) => (
                   <button
@@ -247,7 +247,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">{t("campaignAnalysisTabWizard:maalverdi")}</label>
+              <label className="block text-xs font-medium text-stone-700 mb-1">{"Målverdi"}</label>
               <input
                 type="number"
                 value={form.goalValue}
@@ -287,8 +287,8 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
             {pasteMode ? (
               <div className="space-y-3">
                 <div className="bg-stone-50 border border-stone-200 p-3 text-[10px] text-stone-500 space-y-1">
-                  <p className="font-medium text-stone-700">{t("campaignAnalysisTabWizard:formatLimInn")}</p>
-                  <pre className="whitespace-pre-wrap font-mono text-[10px] text-stone-500">{t("campaignAnalysisTabWizard:formatEksempel")}{`
+                  <p className="font-medium text-stone-700">{"Format — lim inn ett avsnitt per variant:"}</p>
+                  <pre className="whitespace-pre-wrap font-mono text-[10px] text-stone-500">{"Overskrift: Få naturlig gyllen hud fra innsiden\nutm_id: variant-a\nLandingsside: /bestill\n\nOverskrift: Beta-karoten — din hemmelige skjønnhetshemmelighet\nutm_id: variant-b\nLandingsside: /bestill"}{`
 utm_id: bilde1-vg
 utm_content: tekst1-royaltan
 Tekst: Royal Tan betakaroten gir deg...
@@ -298,7 +298,7 @@ Overskrift: Din sommer-hemmelighet
 utm_id: bilde2-vg
 utm_content: tekst2-royaltan
 Tekst: 8 uker til et nytt skinn...`}</pre>
-                  <p className="text-stone-400">{t("campaignAnalysisTabWizard:noekkelordSomStoettesOverskriftTekst")}</p>
+                  <p className="text-stone-400">{"Nøkkelord som støttes: Overskrift, Tekst, utm_id, utm_content, Bilde, Landingsside"}</p>
                 </div>
                 <textarea
                   value={pasteText}
@@ -341,7 +341,7 @@ Tekst: 8 uker til et nytt skinn...`}</pre>
                       type="text"
                       value={v.headline}
                       onChange={e => updateVariant(i, "headline", e.target.value)}
-                      placeholder={t("campaignAnalysisTabWizard:fEksFaaNaturligGyllen")}
+                      placeholder={"F.eks. Få naturlig gyllen hud fra innsiden"}
                       className="w-full border border-stone-200 px-3 py-2 text-xs bg-white focus:outline-none focus:border-[#D4AF37]"
                       data-testid={`input-variant-headline-${i}`}
                     />
@@ -404,7 +404,7 @@ Tekst: 8 uker til et nytt skinn...`}</pre>
                   </div>
                   {v.headline && (v.utmId || v.utmContent) && (
                     <div className="mt-2 p-2 bg-white border border-stone-200">
-                      <p className="text-[10px] text-stone-400 mb-1">{t("campaignAnalysisTabWizard:uTMUrlForhaandsvisning")}</p>
+                      <p className="text-[10px] text-stone-400 mb-1">{"UTM-URL (forhåndsvisning):"}</p>
                       <p className="text-[10px] text-stone-600 font-mono break-all">
                         {buildUtmUrl(v.landingPageUrl || "https://betakaroten.plus", form.platform, v.utmId, v.utmContent || `rt-${v.label.toLowerCase()}-preview`, form.name)}
                       </p>
@@ -448,7 +448,7 @@ Tekst: 8 uker til et nytt skinn...`}</pre>
           className="flex items-center gap-1.5 text-xs font-medium px-4 py-2 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           data-testid="button-wizard-next"
         >
-          {step < 3 ? "Neste" : (saveMutation.isPending ? t("campaignAnalysisTabWizard:lagrer") : "Opprett kampanje")}
+          {step < 3 ? "Neste" : (saveMutation.isPending ? "Lagrer..." : "Opprett kampanje")}
           {step < 3 && <ChevronRight size={14} />}
         </button>
       </div>

@@ -185,7 +185,7 @@ export function SeoTab({ article }: { article: ArticleData }) {
             <p className="text-[10px] text-stone-400 mt-0.5">{t("articleHub.seoTab.chars", "{{count}} tegn", { count: article.metaDescription?.length || 0 })}</p>
           </div>
           <div>
-            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">{t("articleHub.seoTab.keywords", t("hubTabs:noekkelord"))}</dt>
+            <dt className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">{t("articleHub.seoTab.keywords", "Nøkkelord")}</dt>
             <dd className="text-sm text-stone-800" data-testid="text-keywords">{article.keywords || "—"}</dd>
           </div>
           <div>
@@ -397,7 +397,7 @@ export function VariantsTab({
         </div>
         <div className="p-4 space-y-3">
           {variants.length === 0 && !isGenerating && (
-            <p className="text-sm text-stone-400">{t("articleHub.variantsTab.empty", t("hubTabs:ingenVarianterGenerertEnnaaKlikk"))}</p>
+            <p className="text-sm text-stone-400">{t("articleHub.variantsTab.empty", "Ingen varianter generert ennå. Klikk «Generer varianter» for å lage 2-3 versjoner.")}</p>
           )}
           {variants.map((v, idx) => (
             <div key={idx} className="border border-stone-200" data-testid={`variant-${idx}`}>

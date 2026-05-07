@@ -156,15 +156,15 @@ export function Tjenester() {
       nav={useKoblingerNav("tjenester")}
       accent={accent}
     >
-      {isLoading && <LoadingPanel label={t("tjenester:henterTjenesteStatus")} />}
+      {isLoading && <LoadingPanel label={"Henter tjeneste-status …"} />}
       {error && <ErrorBanner title="Kunne ikke hente tjeneste-status" message={describeError(error)} onRetry={() => servicesQ.refetch()} />}
 
       {summary && (
         <div className="grid grid-cols-12 gap-3 mb-4" data-testid="grid-services-kpi">
           <div className="col-span-12 md:col-span-3"><KpiCard accent={accent}           label="TOTALT"      value={String(summary.total)}     sub="kjernetjenester"     icon="◉" testId="kpi-total" /></div>
-          <div className="col-span-12 md:col-span-3"><KpiCard accent={ACCENTS.emerald} label="TILKOBLET"   value={String(summary.connected)} sub={t("tjenester:aktive")}              icon="●" testId="kpi-connected" /></div>
-          <div className="col-span-12 md:col-span-3"><KpiCard accent={ACCENTS.amber}   label="IKKE KOBLET" value={String(summary.missing)}   sub={t("tjenester:venterPaaOppsett")}   icon="○" testId="kpi-missing" /></div>
-          <div className="col-span-12 md:col-span-3"><KpiCard accent={ACCENTS.pink}    label={t("tjenester:fEIL")}        value={String(summary.error)}     sub={t("tjenester:kreverOppfoelging")}   icon="!" testId="kpi-error" /></div>
+          <div className="col-span-12 md:col-span-3"><KpiCard accent={ACCENTS.emerald} label="TILKOBLET"   value={String(summary.connected)} sub={"aktive"}              icon="●" testId="kpi-connected" /></div>
+          <div className="col-span-12 md:col-span-3"><KpiCard accent={ACCENTS.amber}   label="IKKE KOBLET" value={String(summary.missing)}   sub={"venter på oppsett"}   icon="○" testId="kpi-missing" /></div>
+          <div className="col-span-12 md:col-span-3"><KpiCard accent={ACCENTS.pink}    label={"FEIL"}        value={String(summary.error)}     sub={"krever oppfølging"}   icon="!" testId="kpi-error" /></div>
         </div>
       )}
 
@@ -286,19 +286,19 @@ export function Tjenester() {
       )}
 
       <div className="mt-6">
-        <Card title="Hvordan virker dette?" subtitle={t("tjenester:treMaaterAaKobleOpp")} className="col-span-12">
+        <Card title="Hvordan virker dette?" subtitle={"Tre måter å koble opp tjenester på"} className="col-span-12">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-700">
             <div className="border border-slate-200 p-3">
               <div className="text-[10px] uppercase tracking-wider text-cyan-700 font-semibold mb-1">Replit-konnektor</div>
-              <p>{t("tjenester:forTwilioResendOpenaiOg")}</p>
+              <p>{"For Twilio, Resend, OpenAI og Object Storage. Du logger inn én gang i workspace sitt Connectors-panel — credentials hentes automatisk og fornyes ved utløp. Ingen API-keys å håndtere selv."}</p>
             </div>
             <div className="border border-slate-200 p-3">
               <div className="text-[10px] uppercase tracking-wider text-cyan-700 font-semibold mb-1">Hemmelighet (env)</div>
-              <p>{t("tjenester:forAnthropicClaudeLimInn")}</p>
+              <p>{"For Anthropic Claude. Lim inn API-keyen i Secrets-panelet i workspace med riktig variabelnavn. Krever restart av appen for å aktiveres."}</p>
             </div>
             <div className="border border-slate-200 p-3">
               <div className="text-[10px] uppercase tracking-wider text-cyan-700 font-semibold mb-1">Lagret per front</div>
-              <p>{t("tjenester:forStripeVippsOgKlarna")}</p>
+              <p>{"For Stripe, Vipps og Klarna. Hver front kan ha egne credentials (multi-tenant). Konfigureres i admin-skjemaet for hver leverandør, ikke som global hemmelighet."}</p>
             </div>
           </div>
         </Card>

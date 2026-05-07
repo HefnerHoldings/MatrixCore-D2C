@@ -50,7 +50,7 @@ export function CannibalizationPanel() {
             <TrendingDown size={16} className="text-stone-700" />
             <div>
               <p className="text-sm font-semibold text-[#1C1C1C]">Kannibaliseringsrapport</p>
-              <p className="text-xs text-stone-500 mt-0.5">{t("cannibalizationPanel:soekeordDerOrganiskAlleredeDominerer")}</p>
+              <p className="text-xs text-stone-500 mt-0.5">{"Søkeord der organisk allerede dominerer og betalte annonser kan kuttes"}</p>
             </div>
           </div>
           <button
@@ -62,7 +62,7 @@ export function CannibalizationPanel() {
             {runMutation.isPending ? (
               <><Loader2 size={12} className="animate-spin mr-1" />Analyserer...</>
             ) : (
-              <><RefreshCw size={12} className="mr-1" />{t("cannibalizationPanel:kjoerAnalyse")}</>
+              <><RefreshCw size={12} className="mr-1" />{"Kjør analyse"}</>
             )}
           </button>
         </div>
@@ -75,7 +75,7 @@ export function CannibalizationPanel() {
           <>
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div className="border border-stone-100 p-3">
-                <p className="text-xs text-stone-500">{t("cannibalizationPanel:kannibaliserteSoekeord")}</p>
+                <p className="text-xs text-stone-500">{"Kannibaliserte søkeord"}</p>
                 <p className="text-lg font-semibold text-[#1C1C1C]" data-testid="text-cannibalized-count">
                   {data.cannibalized}
                 </p>
@@ -85,13 +85,13 @@ export function CannibalizationPanel() {
                 <p className="text-lg font-semibold text-stone-500" data-testid="text-potential-savings">
                   {formatKr(data.totalPotentialSavings)}
                 </p>
-                <p className="text-[10px] text-stone-400">{t("cannibalizationPanel:perMaaned")}</p>
+                <p className="text-[10px] text-stone-400">{"per måned"}</p>
               </div>
             </div>
 
             {openReports.length > 0 && (
               <div>
-                <p className="text-xs font-medium text-stone-600 mb-2">{t("cannibalizationPanel:aapneFunn")}</p>
+                <p className="text-xs font-medium text-stone-600 mb-2">{"Åpne funn:"}</p>
                 <div className="space-y-2 max-h-64 overflow-y-auto">
                   {openReports.map((report) => (
                     <div key={report.id} className="border border-stone-100 p-3" data-testid={`card-cannibalization-${report.id}`}>
@@ -121,7 +121,7 @@ export function CannibalizationPanel() {
           <div className="text-center py-6">
             <TrendingDown size={24} className="mx-auto text-stone-300 mb-2" />
             <p className="text-xs text-stone-500">Ingen kannibaliseringsdata</p>
-            <p className="text-[10px] text-stone-400 mt-1">{t("cannibalizationPanel:kjoerEnAnalyseForAa")}</p>
+            <p className="text-[10px] text-stone-400 mt-1">{"Kjør en analyse for å finne overlapp mellom organisk og betalt trafikk"}</p>
           </div>
         )}
       </div>

@@ -29,7 +29,7 @@ const TERMS: Term[] = [
     category: "Salg",
     definition:
       "En registrert ordre i admin uavhengig av betalingsstatus. Inkluderer mottatte, til vurdering, betalte, sendte, leverte, kansellerte og refunderte.",
-    example: t("begreperTab:tabellenOrdersViserAlleBestillinger"),
+    example: "Tabellen 'orders' viser alle bestillinger.",
   },
   {
     id: "salg",
@@ -37,7 +37,7 @@ const TERMS: Term[] = [
     category: "Salg",
     definition:
       "En bestilling som er bekreftet betalt (status Betalt, Sendt eller Levert). Det er bare salg som teller mot omsetning.",
-    example: t("begreperTab:naarWoocommerceReturnererStatusProcessin"),
+    example: "Når WooCommerce returnerer status 'processing', blir bestillingen til et salg.",
   },
   {
     id: "sporet-konvertering",
@@ -104,8 +104,8 @@ const TERMS: Term[] = [
     definition: METRIC_DEFINITIONS.salgAntall,
   },
   {
-    id: t("begreperTab:bestillingerAntall"),
-    term: t("begreperTab:antallBestillinger"),
+    id: "bestillinger-antall",
+    term: "Antall bestillinger",
     category: "KPI",
     definition: METRIC_DEFINITIONS.bestillingerAntall,
   },
@@ -185,7 +185,7 @@ const TERMS: Term[] = [
     id: `pending-${key}`,
     term: `Pending conversion: ${label}`,
     category: "Tracking-status",
-    definition: t("begreperTab:statusForSporeteKonverteringerSom"),
+    definition: "Status for sporete konverteringer som venter på Meta CAPI / Google EC.",
     example: `Database-verdi: ${key}`,
   })),
   // Funnel-steg
@@ -193,7 +193,7 @@ const TERMS: Term[] = [
     id: `funnel-${key}`,
     term: `Funnel-steg: ${label}`,
     category: "Funnel",
-    definition: t("begreperTab:brukerhendelseIKonverteringstraktenSendesSom"),
+    definition: "Brukerhendelse i konverteringstrakten. Sendes som funnel_event.",
     example: `Database-verdi: ${key}`,
   })),
 ];
@@ -266,7 +266,7 @@ export function BegreperTab() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("begreperTab:soekIBegreper")}
+            placeholder={"Søk i begreper..."}
             className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-stone-200 focus:outline-none focus:border-[#D4AF37] rounded"
             data-testid="input-search-begreper"
           />
@@ -293,7 +293,7 @@ export function BegreperTab() {
       <div className="space-y-6">
         {grouped.length === 0 && (
           <div className="text-center py-12 text-sm text-stone-400" data-testid="text-empty-results">
-            {t("begreperTab:ingenBegreperMatcherSoeket")}
+            {"Ingen begreper matcher søket."}
           </div>
         )}
         {grouped.map(([category, terms]) => (

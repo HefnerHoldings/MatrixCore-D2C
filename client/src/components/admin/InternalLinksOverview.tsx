@@ -47,7 +47,7 @@ function SuggestButton({ articleId }: { articleId: string }) {
         data-testid={`button-suggest-links-${articleId}`}
       >
         {suggestMutation.isPending ? <RefreshCw size={10} className="animate-spin" /> : <Sparkles size={10} />}
-        {t("internalLinksOverview:foreslaa")}
+        {"Foreslå"}
       </button>
       {suggestMutation.isError && (
         <p className="text-xs text-stone-500 mt-1">{(suggestMutation.error as Error)?.message || "Feil"}</p>
@@ -134,7 +134,7 @@ export function InternalLinksOverview() {
         </div>
         <div className="bg-white p-3 text-center">
           <div className="text-xl font-bold text-stone-900" data-testid="text-avg-outgoing">{data.averageOutgoing}</div>
-          <div className="text-xs text-stone-500">{t("internalLinksOverview:snittUtgaaende")}</div>
+          <div className="text-xs text-stone-500">{"Snitt utgående"}</div>
         </div>
         <div className="bg-white p-3 text-center">
           <div className="text-xl font-bold text-stone-900" data-testid="text-avg-incoming">{data.averageIncoming}</div>
@@ -180,7 +180,7 @@ export function InternalLinksOverview() {
         <div className="border border-stone-200 bg-stone-50">
           <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
             <ArrowDown size={14} className="text-stone-500" />
-            <span className="text-sm font-medium text-stone-600">{t("internalLinksOverview:faerrestInnkommendeLenkerTopp10")}</span>
+            <span className="text-sm font-medium text-stone-600">{"Færrest innkommende lenker (topp 10)"}</span>
           </div>
           <div className="divide-y divide-orange-100">
             {data.fewestIncoming.map(page => (

@@ -186,7 +186,7 @@ function Sidebar({
           )}
           {node.kind === "betingelse" && (
             <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase">{t("epostFlowBygger:vilkaar")}</label>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase">{"Vilkår"}</label>
               <input
                 type="text"
                 value={String(node.config.expression ?? "")}
@@ -269,7 +269,7 @@ function Sidebar({
           )}
         </div>
       ) : (
-        <div className="pt-3 border-t border-slate-200 text-[12px] text-slate-500">{t("epostFlowBygger:velgEnBlokkForAa")}</div>
+        <div className="pt-3 border-t border-slate-200 text-[12px] text-slate-500">{"Velg en blokk for å redigere."}</div>
       )}
     </aside>
   );
@@ -394,7 +394,7 @@ export default function EpostFlowBygger() {
             className="text-sm text-slate-600 hover:text-slate-900"
             data-testid="btn-tilbake-flows"
           >
-            {t("epostFlowBygger:tilbake")}
+            {"Tilbake"}
           </button>
           <input
             type="text"
@@ -415,7 +415,7 @@ export default function EpostFlowBygger() {
           >
             <option value="manual">Manuell trigger</option>
             <option value="subscriber.created">Ny abonnent</option>
-            <option value="order.completed">{t("epostFlowBygger:ordreFullfoert")}</option>
+            <option value="order.completed">{"Ordre fullført"}</option>
             <option value="order.delivered">Ordre levert</option>
             <option value="cart.abandoned">Forlatt handlekurv</option>
             <option value="subscription.cancelled">Abonnement kansellert (win-back)</option>
@@ -430,7 +430,7 @@ export default function EpostFlowBygger() {
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
             data-testid="btn-lagre-flow"
           >
-            {busy === "save" ? t("epostFlowBygger:lagrer") : t("epostFlowBygger:lagreUtkast")}
+            {busy === "save" ? "Lagrer …" : "Lagre utkast"}
           </button>
           <button
             disabled={!!busy}
@@ -476,7 +476,7 @@ export default function EpostFlowBygger() {
             ))}
             {definition.nodes.length === 0 && (
               <div className="text-sm text-slate-500 border border-dashed border-slate-300 rounded-md px-6 py-12">
-                {t("epostFlowBygger:ingenBlokkerEndaLeggTil")}
+                {"Ingen blokker enda — legg til via panelet til høyre."}
               </div>
             )}
           </div>

@@ -69,7 +69,7 @@ function MethodCard({ row, frontId }: { row: BnplConfigRow; frontId: string }) {
       <div className="space-y-3 text-sm" data-testid={`card-bnpl-${row.method}`}>
         {stub && (
           <div className="text-xs px-2 py-1 bg-amber-50 border border-amber-200 rounded text-amber-800" data-testid={`note-stub-${row.method}`}>
-            {t("delbetalingOgSenere:stubVippsHarIkkeAapnet")}
+            {"Stub — Vipps har ikke åpnet «Senere» for vår merchant ennå. Kall mot adapteren returnerer 501."}
           </div>
         )}
         <label className="flex items-center gap-2">
@@ -86,7 +86,7 @@ function MethodCard({ row, frontId }: { row: BnplConfigRow; frontId: string }) {
           <label className="text-xs">Min. antall linjer
             <input type="number" min={0} className="w-full border rounded px-2 py-1" value={minOrderLines} onChange={(e) => setMinOrderLines(Number(e.target.value))} data-testid={`input-lines-${row.method}`} />
           </label>
-          <label className="text-xs">{t("delbetalingOgSenere:avbetalingsmaaneder")}
+          <label className="text-xs">{"Avbetalingsmåneder"}
             <input type="number" min={0} max={60} className="w-full border rounded px-2 py-1" value={installmentMonths} onChange={(e) => setInstallmentMonths(Number(e.target.value))} data-testid={`input-months-${row.method}`} />
           </label>
         </div>
@@ -95,7 +95,7 @@ function MethodCard({ row, frontId }: { row: BnplConfigRow; frontId: string }) {
         </label>
         <div className="flex items-center gap-3">
           <button type="button" onClick={() => save.mutate()} disabled={save.isPending} className="px-3 py-1.5 rounded bg-slate-900 text-white text-xs disabled:opacity-50" data-testid={`button-save-${row.method}`}>
-            {save.isPending ? t("delbetalingOgSenere:lagrer") : t("delbetalingOgSenere:lagre")}
+            {save.isPending ? "Lagrer…" : "Lagre"}
           </button>
           {msg && <span className="text-xs text-slate-600" data-testid={`text-save-msg-${row.method}`}>{msg}</span>}
           {row.updatedAt && <span className="text-[11px] text-slate-400">Oppdatert {new Date(row.updatedAt).toLocaleString("nb-NO")}</span>}
@@ -154,18 +154,18 @@ export default function DelbetalingOgSenere() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", t("delbetalingOgSenere:oekonomiDetaljer"), "Delbetaling og senere"]}
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Delbetaling og senere"]}
       pageTitle="Delbetaling og senere"
       pageSubtitle="Per-front BNPL: Klarna pay_later/pay_over_time + Vipps Senere (stub)"
       nav={nettbutikkNav("okonomi-detaljer")}
       accent={accent}
     >
-      <HubTabs activeId="bnpl" tabs={OKONOMI_HUB_TABS} ariaLabel=t("delbetalingOgSenere:oekonomiDetaljerFaner") />
+      <HubTabs activeId="bnpl" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <div data-testid="page-bnpl" className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <KpiCard accent={accent} label="AKTIVE METODER" value={String(enabledCount)} sub={`${configs.length} totalt`} testId="kpi-bnpl-enabled" />
           <KpiCard accent={accent} label="KLARNA (7d)" value={puls ? String(klarnaTotal) : "—"} sub={puls ? nokFromMinor(klarnaTotalMinor) : ""} testId="kpi-bnpl-klarna" />
-          <KpiCard accent={accent} label="VIPPS SENERE (7d)" value={pulsSenereRow ? String(pulsSenereRow.count) : "—"} sub={pulsSenereRow ? nokFromMinor(pulsSenereRow.totalMinor) : t("delbetalingOgSenere:ingenOrdreEnnaa")} testId="kpi-bnpl-vipps-senere" />
+          <KpiCard accent={accent} label="VIPPS SENERE (7d)" value={pulsSenereRow ? String(pulsSenereRow.count) : "—"} sub={pulsSenereRow ? nokFromMinor(pulsSenereRow.totalMinor) : "ingen ordre ennå"} testId="kpi-bnpl-vipps-senere" />
         </div>
 
         {puls && (
@@ -205,7 +205,7 @@ export default function DelbetalingOgSenere() {
           </Card>
         )}
 
-        {!frontId && <div className="text-sm text-slate-500" data-testid="text-no-front">{t("delbetalingOgSenere:velgEnFrontForAa")}</div>}
+        {!frontId && <div className="text-sm text-slate-500" data-testid="text-no-front">{"Velg en front for å konfigurere BNPL."}</div>}
         {frontId && cfgQ.isLoading && <div className="text-sm text-slate-500">Henter konfig…</div>}
         {frontId && cfgQ.data && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="grid-bnpl-methods">
@@ -226,7 +226,7 @@ export default function DelbetalingOgSenere() {
               ))}
             </ul>
           ) : (
-            <div className="text-xs text-slate-500" data-testid="text-audit-empty">{t("delbetalingOgSenere:ingenEndringerEnnaa")}</div>
+            <div className="text-xs text-slate-500" data-testid="text-audit-empty">{"Ingen endringer ennå."}</div>
           )}
         </Card>
       </div>

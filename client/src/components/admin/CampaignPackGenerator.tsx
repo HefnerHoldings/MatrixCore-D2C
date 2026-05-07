@@ -167,8 +167,8 @@ function PlatformCopyCard({ copy }: { copy: PackPlatformCopy }) {
 export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [brief, setBrief] = useState<PackBrief>({
-    productFocus: t("campaignPackGenerator:royalTanErEtNorsk"),
-    targetAudience: t("campaignPackGenerator:norskeKvinner2555Aar"),
+    productFocus: "Royal Tan er et norsk premium betakarotentilskudd med betakaroten (20mg), kollagen (300mg), vitamin C, E, sink og biotin. Gir naturlig gyllen glød innenfra.",
+    targetAudience: "Norske kvinner 25–55 år som ønsker naturlig solbrun glød uten sol/solarium",
     campaignGoal: "",
     seasonOrSituation: "",
     platforms: ["facebook", "vg", "google", "tiktok"],
@@ -272,7 +272,7 @@ export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">{t("campaignPackGenerator:maalgruppe")}</label>
+              <label className="block text-xs font-medium text-stone-700 mb-1">{"Målgruppe"}</label>
               <input
                 value={brief.targetAudience}
                 onChange={(e) => setBrief({ ...brief, targetAudience: e.target.value })}
@@ -281,11 +281,11 @@ export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">{t("campaignPackGenerator:kampanjemaal")}</label>
+              <label className="block text-xs font-medium text-stone-700 mb-1">{"Kampanjemål"}</label>
               <input
                 value={brief.campaignGoal}
                 onChange={(e) => setBrief({ ...brief, campaignGoal: e.target.value })}
-                placeholder={t("campaignPackGenerator:fEksSommerkampanjeOekeSalg")}
+                placeholder={"F.eks. Sommerkampanje — øke salg 40%"}
                 className="w-full border border-stone-200 px-3 py-2 text-sm focus:outline-none focus:border-[#D4AF37]"
                 data-testid="input-pack-goal"
               />
@@ -346,7 +346,7 @@ export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
               <span className="text-sm font-medium text-stone-700">Genererer kampanjepakke...</span>
             </div>
             <ProgressBar progress={statusData.progress} message={statusData.statusMessage} />
-            <p className="text-[10px] text-stone-400 text-center">{t("campaignPackGenerator:detteKanTa25")}</p>
+            <p className="text-[10px] text-stone-400 text-center">{"Dette kan ta 2–5 minutter. Du kan la vinduet stå åpent."}</p>
           </div>
         )}
 
@@ -358,7 +358,7 @@ export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
               className="px-4 py-2 text-xs font-medium border border-stone-200 hover:bg-stone-50 transition-colors"
               data-testid="button-retry-pack"
             >
-              {t("campaignPackGenerator:proevIgjen")}
+              {"Prøv igjen"}
             </button>
           </div>
         )}
@@ -489,7 +489,7 @@ export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
             )}
 
             <div className="border border-stone-200 p-4">
-              <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{t("campaignPackGenerator:lagreTilKampanje")}</h4>
+              <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{"Lagre til kampanje"}</h4>
               <div className="flex items-center gap-2 mb-3">
                 <select
                   value={saveCampaignId}
@@ -497,7 +497,7 @@ export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
                   className="flex-1 text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
                   data-testid="select-save-campaign"
                 >
-                  <option value="">{t("campaignPackGenerator:opprettNyKampanje")}</option>
+                  <option value="">{"Opprett ny kampanje"}</option>
                   {campaigns.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
@@ -509,7 +509,7 @@ export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
                   data-testid="button-save-pack"
                 >
                   {saveMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                  {t("campaignPackGenerator:lagre")}
+                  {"Lagre"}
                 </button>
               </div>
               {saveMutation.isSuccess && (

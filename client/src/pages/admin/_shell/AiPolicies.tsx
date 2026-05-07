@@ -72,7 +72,7 @@ export default function AiPolicies() {
       id: "chat-assistent",
       bruksomrade: "Chat-assistent (live)",
       modell: primary,
-      begrensninger: [t("aiPolicies:fallbackTilSekundaerLeverandoerVed")],
+      begrensninger: ["Fallback til sekundær leverandør ved feil"],
     });
     return rows;
   }, [status, config]);
@@ -87,8 +87,8 @@ export default function AiPolicies() {
   if (status?.lastError) {
     aiInsights.push({
       tone: "kritisk",
-      label: t("aiPolicies:aIFeil"),
-      text: t("aiPolicies:sisteAiKallReturnerteEn"),
+      label: "AI-FEIL",
+      text: "Siste AI-kall returnerte en feil",
       sub: status.lastError,
     });
   }
@@ -96,8 +96,8 @@ export default function AiPolicies() {
     aiInsights.push({
       tone: "advarsel",
       label: "ANTHROPIC NEDE",
-      text: t("aiPolicies:anthropicLeverandoerenErIkkeTilgjengelig"),
-      sub: t("aiPolicies:systemetFallerTilbakeTilOpenai"),
+      text: "Anthropic-leverandøren er ikke tilgjengelig",
+      sub: "Systemet faller tilbake til OpenAI inntil Anthropic er klar igjen.",
     });
   }
   if (status?.fallbackCount && status.fallbackCount > 0) {
@@ -105,7 +105,7 @@ export default function AiPolicies() {
       tone: "mulighet",
       label: "FALLBACK BRUKT",
       text: `${status.fallbackCount} fallback-kall registrert`,
-      sub: t("aiPolicies:sjekkHvorforPrimaerLeverandoerFeiler"),
+      sub: "Sjekk hvorfor primær-leverandør feiler.",
     });
   }
 
@@ -169,9 +169,9 @@ export default function AiPolicies() {
         <div className="grid grid-cols-4 gap-4">
           <KpiCard
             accent={accent}
-            label={t("aiPolicies:aKTIVLeverandoer")}
+            label={"AKTIV LEVERANDØR"}
             value={provider.isLoading ? "…" : status ? providerLabel(status.activeProvider) : "—"}
-            sub={t("aiPolicies:primaerAiModell")}
+            sub={"primær AI-modell"}
             icon="◇"
           />
           <KpiCard
@@ -191,7 +191,7 @@ export default function AiPolicies() {
           />
           <KpiCard
             accent={accent}
-            label={t("aiPolicies:sISTEFeil")}
+            label={"SISTE FEIL"}
             value={status?.lastError ? "Feil" : "Ingen"}
             sub={status?.lastError ? "se detaljer under" : "alle kall OK"}
             deltaTone={status?.lastError ? "down" : "up"}
@@ -203,7 +203,7 @@ export default function AiPolicies() {
 
         <div className="grid grid-cols-12 gap-4">
           <Card title="Policies" subtitle={`${policies.length} avledet fra autopilot + AI-status`} className="col-span-12">
-            {provider.isLoading && <LoadingPanel label={t("aiPolicies:lasterPolicies")} />}
+            {provider.isLoading && <LoadingPanel label={"Laster policies …"} />}
             {!provider.isLoading && policies.length === 0 && (
               <AdminEmptyState />
             )}
@@ -234,7 +234,7 @@ export default function AiPolicies() {
             )}
           </Card>
 
-          <Card title={t("aiPolicies:leverandoerStatus")} subtitle="Helse for AI-providere" className="col-span-12">
+          <Card title={"Leverandør-status"} subtitle="Helse for AI-providere" className="col-span-12">
             {provider.isLoading && <LoadingPanel label="Sjekker status …" />}
             {status && (
               <ul className="divide-y divide-slate-100">
@@ -250,7 +250,7 @@ export default function AiPolicies() {
                 <li className="py-3 flex items-center justify-between" data-testid="status-active">
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-slate-800">Aktiv ruter</div>
-                    <div className="text-[11px] text-slate-500">{t("aiPolicies:velgerLeverandoerPerForespoersel")}</div>
+                    <div className="text-[11px] text-slate-500">{"Velger leverandør per forespørsel"}</div>
                   </div>
                   <StatusPill tone="info">{providerLabel(status.activeProvider)}</StatusPill>
                 </li>
@@ -265,17 +265,17 @@ export default function AiPolicies() {
 
           <div className="col-span-12">
             <MockDataDisclaimer accent={accent}>
-              {t("aiPolicies:sikkerhetsReglerUnderPiiRedaksjon")}
+              {"Sikkerhets-regler under (PII-redaksjon, prompt-injeksjon-deteksjon, audit, allowlist) er foreslåtte standard-policies og ikke koblet til en backend-tabell ennå."}
             </MockDataDisclaimer>
           </div>
 
           <Card title="Sikkerhets-regler" subtitle="Anbefalte globale regler" className="col-span-12">
             <ul className="divide-y divide-slate-100">
               {[
-                { navn: "PII-redaksjon", beskrivelse: t("aiPolicies:maskererEPostTelefonOg") },
-                { navn: "Sjekk for prompt-injeksjon", beskrivelse: t("aiPolicies:heuristiskAiBasertSjekkAv") },
-                { navn: "Audit-logg av alle prompt + respons", beskrivelse: t("aiPolicies:lagrerKomplettSporJustRbart") },
-                { navn: "Blokker eksterne lekkasjer", beskrivelse: t("aiPolicies:hindrerAtAiModellKaller") },
+                { navn: "PII-redaksjon", beskrivelse: "Maskerer e-post, telefon og personnr i prompts før de sendes til modell." },
+                { navn: "Sjekk for prompt-injeksjon", beskrivelse: "Heuristisk + AI-basert sjekk av input mot kjente injeksjons-mønstre." },
+                { navn: "Audit-logg av alle prompt + respons", beskrivelse: "Lagrer komplett spor (justérbart i innstillinger)." },
+                { navn: "Blokker eksterne lekkasjer", beskrivelse: "Hindrer at AI-modell kaller ukjente domener (URL-allowlist håndheves)." },
               ].map((s, i) => (
                 <li key={i} className="py-3 flex items-start gap-4" data-testid={`security-row-${i}`}>
                   <div className="flex-1 min-w-0">

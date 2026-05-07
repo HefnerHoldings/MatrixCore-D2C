@@ -29,16 +29,16 @@ const DEFAULT_ACCENT: NerveAccent = ACCENTS.pink;
 
 const STATUS_LABELS: Record<RenderJobStatus, { label: string; tone: "ok" | "warn" | "crit" | "info" | "neutral" }> = {
   pending: { label: "Venter", tone: "info" },
-  processing: { label: t("studioRenderKo:kjoerer"), tone: "warn" },
-  completed: { label: t("studioRenderKo:fullfoert"), tone: "ok" },
+  processing: { label: "Kjører", tone: "warn" },
+  completed: { label: "Fullført", tone: "ok" },
   failed: { label: "Feilet", tone: "crit" },
   cancelled: { label: "Avbrutt", tone: "neutral" },
 };
 
 const STATUS_OPTIONS: { value: RenderJobStatus; label: string }[] = [
   { value: "pending", label: "Venter" },
-  { value: "processing", label: t("studioRenderKo:kjoerer") },
-  { value: "completed", label: t("studioRenderKo:fullfoert") },
+  { value: "processing", label: "Kjører" },
+  { value: "completed", label: "Fullført" },
   { value: "failed", label: "Feilet" },
   { value: "cancelled", label: "Avbrutt" },
 ];
@@ -134,7 +134,7 @@ export function StudioRenderKoContent({
       { id: job.id },
       {
         onSuccess: () => {
-          toast({ title: t("studioRenderKo:renderJobbStartetPaaNytt"), description: t("studioRenderKo:jobbShortidjobidErLagtI", { shortIdjobid: shortId(job.id) }) });
+          toast({ title: "Render-jobb startet på nytt", description: t("studioRenderKo:jobbShortidjobidErLagtI", { shortIdjobid: shortId(job.id) }) });
           if (openJob?.id === job.id) setOpenJob(null);
         },
         onError: (err) => toast({ title: "Retry feilet", description: err.message, variant: "destructive" }),
@@ -149,7 +149,7 @@ export function StudioRenderKoContent({
         onSuccess: () => {
           toast({ title: "Jobb avbrutt", description: `Jobb ${shortId(job.id)} er flagget som avbrutt.` });
         },
-        onError: (err) => toast({ title: t("studioRenderKo:avbrytFeilet"), description: err.message, variant: "destructive" }),
+        onError: (err) => toast({ title: "Avbryt feilet", description: err.message, variant: "destructive" }),
       },
     );
   };
@@ -176,7 +176,7 @@ export function StudioRenderKoContent({
       <div className="space-y-5">
         {showHeader && (
         <div>
-          <div className="text-[22px] font-semibold text-slate-900">{t("studioRenderKo:renderKoe")}</div>
+          <div className="text-[22px] font-semibold text-slate-900">{"Render-kø"}</div>
           <div className="text-sm text-slate-500 mt-0.5" data-testid="text-render-queue-summary">
             {isLoading && "Henter render-jobber …"}
             {isError && "Kunne ikke hente render-status."}
@@ -192,9 +192,9 @@ export function StudioRenderKoContent({
         <div className="grid grid-cols-4 gap-4">
           <KpiCard
             accent={accent}
-            label={t("studioRenderKo:aKTIVENaa")}
+            label={"AKTIVE NÅ"}
             value={queueData ? String(queueData.active) : isError ? "—" : "…"}
-            sub={queueData ? t("studioRenderKo:processingKjoererIBakgrunn", { count: queueData.processing }) : t("studioRenderKo:henter")}
+            sub={queueData ? t("studioRenderKo:processingKjoererIBakgrunn", { count: queueData.processing }) : "henter …"}
             delta={queueData && queueData.active > 0 ? "live" : "rolig"}
             deltaTone={queueData && queueData.active > 0 ? "up" : "neutral"}
             icon="↻"
@@ -203,14 +203,14 @@ export function StudioRenderKoContent({
             accent={accent}
             label="VENTER"
             value={queueData ? String(queueData.pending) : isError ? "—" : "…"}
-            sub={queueData ? t("studioRenderKo:queueDepthIInternKoe", { count: queueData.queueDepth }) : t("studioRenderKo:henter")}
-            delta={queueData && queueData.pending > 0 ? t("studioRenderKo:iKoe") : "tom"}
+            sub={queueData ? t("studioRenderKo:queueDepthIInternKoe", { count: queueData.queueDepth }) : "henter …"}
+            delta={queueData && queueData.pending > 0 ? "i kø" : "tom"}
             deltaTone="neutral"
             icon="⌛"
           />
           <KpiCard
             accent={accent}
-            label={t("studioRenderKo:fULLFoeRT24T")}
+            label={"FULLFØRT 24 T"}
             value={queueData ? String(queueData.completed24h) : isError ? "—" : "…"}
             sub="siste 24 timer"
             delta="ok"
@@ -226,7 +226,7 @@ export function StudioRenderKoContent({
               soft: queueData && queueData.failed24h > 0 ? "bg-rose-50" : accent.soft,
               ring: queueData && queueData.failed24h > 0 ? "ring-rose-500" : accent.ring,
             }}
-            label={t("studioRenderKo:fEILET24T")}
+            label={"FEILET 24 T"}
             value={queueData ? String(queueData.failed24h) : isError ? "—" : "…"}
             sub="siste 24 timer"
             delta={queueData && queueData.failed24h > 0 ? "advarsel" : "ok"}
@@ -235,7 +235,7 @@ export function StudioRenderKoContent({
           />
         </div>
 
-        <Card title="Filter" subtitle={t("studioRenderKo:begrensListenTilStatusMal")}>
+        <Card title="Filter" subtitle={"Begrens listen til status, mal eller kampanje"}>
           <div className="flex flex-wrap items-end gap-4">
             <div className="flex-1 min-w-[260px]">
               <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1.5">Status</label>
@@ -283,11 +283,11 @@ export function StudioRenderKoContent({
               </select>
             </div>
             <div className="min-w-[220px]">
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1.5">{t("studioRenderKo:kampanje")}</label>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1.5">{"Kampanje"}</label>
               <input
                 value={campaignFilter}
                 onChange={(e) => setCampaignFilter(e.target.value)}
-                placeholder={t("studioRenderKo:soekEtterKampanjeNavn")}
+                placeholder={"Søk etter kampanje-navn …"}
                 className="w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-pink-500"
                 data-testid="input-filter-campaign"
               />
@@ -319,7 +319,7 @@ export function StudioRenderKoContent({
           {jobsQ.isSuccess && filteredJobs.length === 0 && (
             <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-render-jobs-empty">
               {allJobs.length === 0
-                ? t("studioRenderKo:ingenRenderJobberRegistrertEnnaa")
+                ? "Ingen render-jobber registrert ennå."
                 : "Ingen jobber matcher filtrene."}
             </div>
           )}
@@ -332,7 +332,7 @@ export function StudioRenderKoContent({
                     <th className="py-2 pr-3 font-medium">Mal</th>
                     <th className="py-2 pr-3 font-medium">Format</th>
                     <th className="py-2 pr-3 font-medium">Status</th>
-                    <th className="py-2 pr-3 font-medium">{t("studioRenderKo:kampanje")}</th>
+                    <th className="py-2 pr-3 font-medium">{"Kampanje"}</th>
                     <th className="py-2 pr-3 font-medium">Opprettet</th>
                     <th className="py-2 pr-3 font-medium">Varighet</th>
                     <th className="py-2 pr-0 font-medium text-right">Handlinger</th>
@@ -389,7 +389,7 @@ export function StudioRenderKoContent({
                               }`}
                               data-testid={`btn-preview-${idx}`}
                             >
-                              {t("studioRenderKo:forhaandsvis")}
+                              {"Forhåndsvis"}
                             </button>
                             <button
                               onClick={() => canRetry && handleRetry(job)}
@@ -401,7 +401,7 @@ export function StudioRenderKoContent({
                               }`}
                               data-testid={`btn-retry-${idx}`}
                             >
-                              {t("studioRenderKo:startPaaNytt")}
+                              {"Start på nytt"}
                             </button>
                             <button
                               onClick={() => canCancel && handleCancel(job)}
@@ -413,7 +413,7 @@ export function StudioRenderKoContent({
                               }`}
                               data-testid={`btn-cancel-${idx}`}
                             >
-                              {t("studioRenderKo:avbryt")}
+                              {"Avbryt"}
                             </button>
                             <button
                               onClick={() => canDelete && handleDelete(job)}
@@ -425,7 +425,7 @@ export function StudioRenderKoContent({
                               }`}
                               data-testid={`btn-delete-${idx}`}
                             >
-                              {t("studioRenderKo:slett")}
+                              {"Slett"}
                             </button>
                           </div>
                         </td>
@@ -473,9 +473,9 @@ export default function StudioRenderKo() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={[t("studioRenderKo:markedsfoering"), t("studioRenderKo:studioRenderKoe")]}
-      pageTitle={t("studioRenderKo:studioRenderKoe")}
-      pageSubtitle={t("studioRenderKo:liveOversiktOverAlleVideo")}
+      pageCrumbs={["Markedsføring", "Studio render-kø"]}
+      pageTitle={"Studio render-kø"}
+      pageSubtitle={"Live oversikt over alle video-render-jobber"}
       nav={markedNav("studio-ko")}
       accent={DEFAULT_ACCENT}
       headerActions={
@@ -575,7 +575,7 @@ function JobDetailDrawer({
               <div className="text-slate-800">{formatTimestamp(job.updatedAt)}</div>
             </div>
             <div className="col-span-2">
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-0.5">{t("studioRenderKo:kampanje")}</div>
+              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-0.5">{"Kampanje"}</div>
               {campaign ? (
                 <a
                   href={`/admin/marked/kamp?campaign=${encodeURIComponent(campaign.id)}`}
@@ -587,7 +587,7 @@ function JobDetailDrawer({
               ) : job.campaignId ? (
                 <span className="text-slate-500 font-mono text-[11px]">{job.campaignId}</span>
               ) : (
-                <span className="text-slate-400">{t("studioRenderKo:ikkeKnyttetTilKampanje")}</span>
+                <span className="text-slate-400">{"— ikke knyttet til kampanje"}</span>
               )}
             </div>
           </section>
@@ -631,7 +631,7 @@ function JobDetailDrawer({
               className="text-[12px] px-3 py-1.5 rounded border border-slate-200 hover:bg-slate-50 text-slate-700"
               data-testid="btn-drawer-preview"
             >
-              {t("studioRenderKo:forhaandsvis")}
+              {"Forhåndsvis"}
             </button>
           )}
           {canRetry && (
@@ -641,7 +641,7 @@ function JobDetailDrawer({
               className={`text-[12px] px-3 py-1.5 rounded ${accent.bg} text-white disabled:opacity-50`}
               data-testid="btn-drawer-retry"
             >
-              {retrying ? "Starter …" : t("studioRenderKo:startPaaNytt")}
+              {retrying ? "Starter …" : "Start på nytt"}
             </button>
           )}
           {canCancel && (
@@ -651,7 +651,7 @@ function JobDetailDrawer({
               className="text-[12px] px-3 py-1.5 rounded border border-amber-200 text-amber-700 hover:bg-amber-50 disabled:opacity-50"
               data-testid="btn-drawer-cancel"
             >
-              {cancelling ? t("studioRenderKo:avbryter") : t("studioRenderKo:avbryt")}
+              {cancelling ? "Avbryter …" : "Avbryt"}
             </button>
           )}
           {canDelete && (
@@ -661,7 +661,7 @@ function JobDetailDrawer({
               className="text-[12px] px-3 py-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
               data-testid="btn-drawer-delete"
             >
-              {deleting ? t("studioRenderKo:sletter") : t("studioRenderKo:slett")}
+              {deleting ? "Sletter …" : "Slett"}
             </button>
           )}
         </div>
@@ -677,7 +677,7 @@ function PreviewModal({ url, onClose }: { url: string; onClose: () => void }) {
       <div className="absolute inset-0 bg-black/70" onClick={onClose} data-testid="backdrop-render-preview" />
       <div className="relative bg-black rounded-lg shadow-2xl max-w-3xl w-[92vw] max-h-[90vh] overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2 bg-slate-900 text-slate-200">
-          <span className="text-[12px] font-mono truncate">{t("studioRenderKo:forhaandsvisning")}</span>
+          <span className="text-[12px] font-mono truncate">{"Forhåndsvisning"}</span>
           <button
             onClick={onClose}
             className="text-[12px] px-2 py-0.5 rounded hover:bg-slate-700"

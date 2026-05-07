@@ -124,7 +124,7 @@ export function RefreshedArticlesSection() {
 
   const statusBadge = (status: string, reviewStatus: string | null) => {
     if (reviewStatus === "pending_review") {
-      return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-stone-50 text-stone-600">{t("contentAnalyticsTabCharts:venterPaaGodkjenning")}</span>;
+      return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-stone-50 text-stone-600">{"Venter på godkjenning"}</span>;
     }
     if (status === "published") {
       return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-stone-50 text-stone-700">Publisert</span>;
@@ -148,7 +148,7 @@ export function RefreshedArticlesSection() {
         ) : !refreshedArticles || refreshedArticles.length === 0 ? (
           <div className="text-center py-6">
             <RotateCcw size={24} className="mx-auto text-stone-400 mb-2" />
-            <p className="text-sm text-stone-500">{t("contentAnalyticsTabCharts:ingenArtiklerErOppdatertEnnaa")}</p>
+            <p className="text-sm text-stone-500">{"Ingen artikler er oppdatert ennå"}</p>
             <p className="text-xs text-stone-400 mt-1">Systemet oppdaterer automatisk svake artikler ukentlig</p>
           </div>
         ) : (

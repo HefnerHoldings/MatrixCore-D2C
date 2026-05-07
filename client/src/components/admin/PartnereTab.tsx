@@ -219,7 +219,7 @@ export function PartnereTab() {
           data-testid="form-partner"
         >
           <h3 className="text-xs font-bold text-stone-700">
-            {editingId ? t("partnereTab:redigerPartner") : "Opprett ny partner"}
+            {editingId ? "Rediger partner" : "Opprett ny partner"}
           </h3>
 
           {error && (
@@ -255,7 +255,7 @@ export function PartnereTab() {
             </div>
             <div>
               <label className="block text-[10px] font-medium text-stone-500 mb-1">
-                Passord {editingId && t("partnereTab:laTomtForAaBeholde")}
+                Passord {editingId && "(la tomt for å beholde)"}
               </label>
               <input
                 type="password"
@@ -304,7 +304,7 @@ export function PartnereTab() {
                 )}
               </select>
               <p className="text-[9px] text-stone-400 mt-1">
-                {t("partnereTab:brukesTilAaOppdageFeil")}
+                {"Brukes til å oppdage feil tenant-pålogging i partnerportalen."}
               </p>
             </div>
           </div>
@@ -337,7 +337,7 @@ export function PartnereTab() {
               data-testid="button-cancel-partner"
             >
               <X size={12} />
-              {t("partnereTab:avbryt")}
+              {"Avbryt"}
             </button>
           </div>
         </form>
@@ -355,8 +355,8 @@ export function PartnereTab() {
       ) : partnerList.length === 0 ? (
         <div className="bg-white border border-stone-200 rounded-none p-8 text-center">
           <Handshake size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-600 font-medium">{t("partnereTab:ingenPartnereEnnaa")}</p>
-          <p className="text-xs text-stone-400 mt-1">{t("partnereTab:opprettEnPartnerForAa")}</p>
+          <p className="text-sm text-stone-600 font-medium">{"Ingen partnere ennå"}</p>
+          <p className="text-xs text-stone-400 mt-1">{"Opprett en partner for å gi dem tilgang til KPI-dashboardet."}</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -418,7 +418,7 @@ export function PartnereTab() {
                 <button
                   onClick={() => startEdit(p)}
                   className="p-1.5 text-stone-400 hover:text-stone-600 hover:bg-stone-50 rounded"
-                  title={t("partnereTab:rediger")}
+                  title={"Rediger"}
                   data-testid={`button-edit-${p.id}`}
                 >
                   <Edit2 size={12} />
@@ -430,7 +430,7 @@ export function PartnereTab() {
                     }
                   }}
                   className="p-1.5 text-stone-400 hover:text-stone-500 hover:bg-stone-50 rounded"
-                  title={t("partnereTab:slett")}
+                  title={"Slett"}
                   data-testid={`button-delete-${p.id}`}
                 >
                   <Trash2 size={12} />

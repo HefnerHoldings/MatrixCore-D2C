@@ -15,7 +15,6 @@ import { Plus, Edit, Trash2, Tag, ChevronRight } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
-import { useTranslation } from "react-i18next";
 interface Category {
   id: string;
   name: string;
@@ -101,7 +100,7 @@ export function CategoriesTab() {
       <div className="grid lg:grid-cols-2 gap-8">
         <div className="bg-white border border-stone-200 p-6">
           <h3 className="font-medium text-[#1C1C1C] mb-4">
-            {editingCategory ? t("categoriesTab:redigerKategori") : "Ny kategori"}
+            {editingCategory ? "Rediger kategori" : "Ny kategori"}
           </h3>
           
           <div className="space-y-4">
@@ -114,7 +113,7 @@ export function CategoriesTab() {
                     setEditingCategory({ ...editingCategory, name: e.target.value });
                   } else {
                     setNewCategoryName(e.target.value);
-                    setNewCategorySlug(e.target.value.toLowerCase().replace(/\s+/g, "-t("categoriesTab:replaceAZ09Aeoeaa")t("categoriesTab:replaceAeG")aet("categoriesTab:replaceOeG")ot("categoriesTab:replaceAaG")a"));
+                    setNewCategorySlug(e.target.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-æøå]/gi, "").replace(/æ/g, "ae").replace(/ø/g, "o").replace(/å/g, "a"));
                   }
                 }}
                 placeholder="f.eks. Hudpleie"
@@ -153,7 +152,7 @@ export function CategoriesTab() {
                 className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
                 data-testid="select-category-parent"
               >
-                <option value="">{t("categoriesTab:ingenToppnivaa")}</option>
+                <option value="">Ingen (toppnivå)</option>
                 {categories?.filter(c => !editingCategory || c.id !== editingCategory.id).map(c => (
                   <option key={c.id} value={c.id}>
                     {c.parentId ? "— " : ""}{c.name}
@@ -183,14 +182,14 @@ export function CategoriesTab() {
             {editingCategory && (
               <>
                 <div className="border-t border-stone-200 pt-4 mt-4">
-                  <h4 className="font-medium text-stone-700 mb-3">{t("categoriesTab:sEOInnstillinger")}</h4>
+                  <h4 className="font-medium text-stone-700 mb-3">SEO-innstillinger</h4>
                   <div className="space-y-3">
                     <div>
                       <label className="block text-sm font-medium text-stone-700 mb-1">SEO-tittel</label>
                       <Input
                         value={editingCategory.metaTitle || ""}
                         onChange={(e) => setEditingCategory({ ...editingCategory, metaTitle: e.target.value })}
-                        placeholder={t("categoriesTab:tilpassetTittelForSoekemotorer")}
+                        placeholder="Tilpasset tittel for søkemotorer"
                         data-testid="input-category-meta-title"
                       />
                     </div>
@@ -199,7 +198,7 @@ export function CategoriesTab() {
                       <Textarea
                         value={editingCategory.metaDescription || ""}
                         onChange={(e) => setEditingCategory({ ...editingCategory, metaDescription: e.target.value })}
-                        placeholder={t("categoriesTab:beskrivelseForSoekemotorer150160")}
+                        placeholder="Beskrivelse for søkemotorer (150-160 tegn)"
                         className="h-20"
                         data-testid="input-category-meta-description"
                       />
@@ -241,7 +240,7 @@ export function CategoriesTab() {
                     <Textarea
                       value={editingCategory.content || ""}
                       onChange={(e) => setEditingCategory({ ...editingCategory, content: e.target.value })}
-                      placeholder={t("categoriesTab:pUtfyllendeBeskrivelseAvKategorien")}
+                      placeholder="<p>Utfyllende beskrivelse av kategorien som vises øverst på kategorisiden...</p>"
                       className="h-32 font-mono text-xs"
                       data-testid="input-category-content"
                     />
@@ -272,14 +271,14 @@ export function CategoriesTab() {
                     className="flex-1 bg-[#D4AF37] hover:bg-[#C4A030] text-black"
                     data-testid="button-update-category"
                   >
-                    {t("categoriesTab:lagreEndringer")}
+                    Lagre endringer
                   </Button>
                   <Button
                     onClick={() => setEditingCategory(null)}
                     variant="outline"
                     data-testid="button-cancel-edit-category"
                   >
-                    {t("categoriesTab:avbryt")}
+                    Avbryt
                   </Button>
                 </>
               ) : (
@@ -294,7 +293,7 @@ export function CategoriesTab() {
                   data-testid="button-create-category"
                 >
                   <Plus size={18} />
-                  {t("categoriesTab:opprettKategori")}
+                  Opprett kategori
                 </Button>
               )}
             </div>
@@ -339,7 +338,7 @@ export function CategoriesTab() {
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm(t("categoriesTab:erDuSikkerPaaAt"))) {
+                            if (confirm("Er du sikker på at du vil slette denne kategorien?")) {
                               deleteCategoryMutation.mutate(category.id);
                             }
                           }}
@@ -366,7 +365,7 @@ export function CategoriesTab() {
               })()}
             </div>
           ) : (
-            <p className="text-stone-500">{t("categoriesTab:ingenKategorierOpprettetEnnaa")}</p>
+            <p className="text-stone-500">Ingen kategorier opprettet ennå.</p>
           )}
         </div>
       </div>

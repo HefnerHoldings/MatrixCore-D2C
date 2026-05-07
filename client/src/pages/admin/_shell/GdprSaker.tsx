@@ -44,7 +44,7 @@ const statusLabel: Record<string, string> = {
   pending: "Mottatt",
   in_progress: "Under arbeid",
   completed: "Ferdig",
-  cancelled: t("gdprSaker:trukketTilbake"),
+  cancelled: "Trukket tilbake",
   rejected: "Avvist",
 };
 
@@ -128,7 +128,7 @@ export default function GdprSaker() {
     >
       <HubTabs activeId="gdpr" tabs={ORG_HUB_TABS} />
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="UBEHANDLEDE" value={String(pending.length)} sub={t("gdprSaker:venterPaaBehandling")} delta={t("gdprSaker:requestsLengthTotalt", { count: requests.length })} deltaTone="neutral" icon="⏳" />
+        <KpiCard accent={accent} label="UBEHANDLEDE" value={String(pending.length)} sub={"venter på behandling"} delta={t("gdprSaker:requestsLengthTotalt", { count: requests.length })} deltaTone="neutral" icon="⏳" />
         <KpiCard accent={accent} label="OVER SLA" value={String(overdue.length)} sub="30-dagers frist passert" delta={overdue.length > 0 ? "kritisk" : "ok"} deltaTone={overdue.length > 0 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label="EKSPORTER" value={String(exports.length)} sub="ned-lasting av data" delta={`${exports.filter((r) => r.dsar.status === "completed").length} ferdig`} deltaTone="neutral" icon="↓" />
         <KpiCard accent={accent} label="SLETTINGER" value={String(deletes.length)} sub="anonymisering" delta={`${deletes.filter((r) => r.dsar.status === "completed").length} ferdig`} deltaTone="neutral" icon="✕" />
@@ -158,7 +158,7 @@ export default function GdprSaker() {
                   <tr key={d.id} className="border-b border-slate-50 last:border-0" data-testid={`row-dsar-${d.id}`}>
                     <td className="py-2.5 text-[11px] text-slate-500" data-testid={`text-dsar-requested-${d.id}`}>{new Date(d.requestedAt).toLocaleDateString("nb-NO")}</td>
                     <td className="text-slate-800 text-[13px]" data-testid={`text-dsar-customer-${d.id}`}>{navn}</td>
-                    <td><StatusPill tone={d.kind === "delete" ? "crit" : "info"}>{d.kind === "delete" ? t("gdprSaker:slett") : "Eksporter"}</StatusPill></td>
+                    <td><StatusPill tone={d.kind === "delete" ? "crit" : "info"}>{d.kind === "delete" ? "Slett" : "Eksporter"}</StatusPill></td>
                     <td><StatusPill tone={statusTone[d.status] ?? "neutral"}>{statusLabel[d.status] ?? d.status}</StatusPill></td>
                     <td className="text-[12px]" data-testid={`text-dsar-sla-${d.id}`}>
                       {d.status === "completed" || d.status === "cancelled" || d.status === "rejected"
@@ -170,7 +170,7 @@ export default function GdprSaker() {
                             : <span className="text-slate-600">{left} dager igjen</span>}
                     </td>
                     <td className="text-right">
-                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} onClick={() => { setSelectedId(d.id); setAdminNote(d.adminNote ?? ""); setRejectReason(d.rejectReason ?? ""); }} data-testid={`btn-open-dsar-${d.id}`}>{t("gdprSaker:aapne")}</button>
+                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} onClick={() => { setSelectedId(d.id); setAdminNote(d.adminNote ?? ""); setRejectReason(d.rejectReason ?? ""); }} data-testid={`btn-open-dsar-${d.id}`}>{"Åpne →"}</button>
                     </td>
                   </tr>
                 );
@@ -243,7 +243,7 @@ export default function GdprSaker() {
                 </>
               )}
               <Button variant="outline" onClick={() => actionMut.mutate({ id: selected.dsar.id, action: "note", adminNote })} disabled={actionMut.isPending} data-testid="btn-save-note">
-                {t("gdprSaker:lagreNotat")}
+                {"Lagre notat"}
               </Button>
               <Button variant="ghost" onClick={() => setSelectedId(null)} data-testid="btn-close-detail">
                 Lukk

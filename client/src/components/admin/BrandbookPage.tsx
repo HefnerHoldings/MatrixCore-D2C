@@ -33,16 +33,16 @@ interface ScrapedResult {
 
 const SECTION_CONFIG = [
   { key: "identity", label: "Merkevare-DNA", icon: Crown, desc: "Misjon, verdier, posisjonering, arketyp" },
-  { key: "distinctive_assets", label: "Distinctive Brand Assets", icon: Sparkles, desc: t("brandbookPage:logoFargerLyderMoenstreMed") },
+  { key: "distinctive_assets", label: "Distinctive Brand Assets", icon: Sparkles, desc: "Logo, farger, lyder, mønstre — med Fame/Uniqueness-grid" },
   { key: "color_system", label: "Fargesystem", icon: Palette, desc: "Merkevarefarger + konverteringsfarger med WCAG" },
-  { key: "typography", label: "Typografi", icon: Type, desc: t("brandbookPage:overskriftBroedtekstCtaMedHierarki") },
+  { key: "typography", label: "Typografi", icon: Type, desc: "Overskrift, brødtekst, CTA med hierarki" },
   { key: "visual_style", label: "Visuell stil", icon: Eye, desc: "Foto, illustrasjon, ikon-retningslinjer" },
   { key: "brand_voice", label: "Merkevare-stemme", icon: MessageSquare, desc: "Tonekort per kanal, ordbruk, grammatikk" },
-  { key: "content_framework", label: "Innholdsrammeverk", icon: Layers, desc: t("brandbookPage:verdiforslagNoekkelbudskapSlagord") },
+  { key: "content_framework", label: "Innholdsrammeverk", icon: Layers, desc: "Verdiforslag, nøkkelbudskap, slagord" },
   { key: "creative_matrix", label: "Kreativ-matrise", icon: Zap, desc: "Hook × Vinkel × Format × Persona" },
   { key: "fatigue_prevention", label: "Fatigue-forebygging", icon: Shield, desc: "Refresh-kadence, frekvensgrenser" },
   { key: "platform_guidelines", label: "Plattformretningslinjer", icon: Monitor, desc: "Per kanal med safe zones og format" },
-  { key: "audience_definitions", label: t("brandbookPage:maalgrupperIcp"), icon: Users, desc: t("brandbookPage:demografiPsykografiKjoepstriggere") },
+  { key: "audience_definitions", label: "Målgrupper (ICP)", icon: Users, desc: "Demografi, psykografi, kjøpstriggere" },
 ];
 
 function ColorSwatch({ hex, name, usage }: { hex: string; name: string; usage?: string }) {
@@ -148,7 +148,7 @@ function DistinctiveAssetsSection({ data }: { data: any }) {
               <div key={i} className="flex items-center gap-3 p-2 border border-stone-100">
                 <span className="text-xs text-stone-700 flex-1">{asset.asset}</span>
                 <div className="flex gap-4">
-                  <ScoreBar label={t("brandbookPage:beroemmelse")} score={asset.fame_score} />
+                  <ScoreBar label={"Berømmelse"} score={asset.fame_score} />
                   <ScoreBar label="Unikhet" score={asset.uniqueness_score} />
                 </div>
               </div>
@@ -164,7 +164,7 @@ function DistinctiveAssetsSection({ data }: { data: any }) {
       )}
       {data.patterns_textures && (
         <div className="bg-white border border-stone-200 p-4">
-          <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{t("brandbookPage:moenstreTeksturer")}</div>
+          <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{"Mønstre & Teksturer"}</div>
           <p className="text-xs text-stone-700">{data.patterns_textures}</p>
         </div>
       )}
@@ -238,7 +238,7 @@ function TypographySection({ data }: { data: any }) {
         )}
         {data.body_font && (
           <div className="bg-white border border-stone-200 p-4">
-            <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-2">{t("brandbookPage:broedtekst")}</div>
+            <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-2">{"Brødtekst"}</div>
             <p className="text-lg text-stone-800">{data.body_font.family}</p>
             <p className="text-[10px] text-stone-500 mt-1">Vekter: {data.body_font.weights?.join(", ")}</p>
             <p className="text-[10px] text-stone-400">{data.body_font.usage}</p>
@@ -346,8 +346,8 @@ function BrandVoiceSection({ data }: { data: any }) {
           <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-3">Tone-spekter</div>
           <div className="space-y-3">
             <ToneSpectrum label="Formalitet" value={data.tone_spectrum.formal_casual} leftLabel="Formelt" rightLabel="Avslappet" />
-            <ToneSpectrum label={t("brandbookPage:serioesitet")} value={data.tone_spectrum.serious_playful} leftLabel=t("brandbookPage:serioest") rightLabel="Lekent" />
-            <ToneSpectrum label="Respekt" value={data.tone_spectrum.respectful_irreverent} leftLabel="Respektfullt" rightLabel=t("brandbookPage:uaerboedig") />
+            <ToneSpectrum label={"Seriøsitet"} value={data.tone_spectrum.serious_playful} leftLabel="Seriøst" rightLabel="Lekent" />
+            <ToneSpectrum label="Respekt" value={data.tone_spectrum.respectful_irreverent} leftLabel="Respektfullt" rightLabel="Uærbødig" />
             <ToneSpectrum label="Entusiasme" value={data.tone_spectrum.matter_of_fact_enthusiastic} leftLabel="Saklig" rightLabel="Entusiastisk" />
           </div>
         </div>
@@ -410,7 +410,7 @@ function ContentFrameworkSection({ data }: { data: any }) {
       </div>
       {data.key_messages && (
         <div className="bg-white border border-stone-200 p-4">
-          <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-2">{t("brandbookPage:noekkelbudskap")}</div>
+          <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-2">{"Nøkkelbudskap"}</div>
           <div className="space-y-2">
             {data.key_messages.map((msg: string, i: number) => (
               <div key={i} className="flex items-start gap-2 text-xs text-stone-700">
@@ -696,7 +696,7 @@ function AudienceSection({ data }: { data: any }) {
             )}
             {icp.purchase_triggers && (
               <div>
-                <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{t("brandbookPage:kjoepstriggere")}</div>
+                <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{"Kjøpstriggere"}</div>
                 <ul className="space-y-0.5">
                   {icp.purchase_triggers.map((t: string, j: number) => (
                     <li key={j} className="text-[10px] text-stone-600">• {t}</li>
@@ -706,7 +706,7 @@ function AudienceSection({ data }: { data: any }) {
             )}
           </div>
           <div className="mt-3 pt-2 border-t border-stone-100">
-            <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{t("brandbookPage:budskapsTilnaerming")}</div>
+            <div className="text-[10px] text-stone-400 uppercase tracking-wide mb-1">{"Budskaps-tilnærming"}</div>
             <p className="text-xs text-stone-700">{icp.messaging_approach}</p>
           </div>
           {icp.preferred_channels && (
@@ -723,7 +723,7 @@ function AudienceSection({ data }: { data: any }) {
 }
 
 function renderSection(key: string, data: any) {
-  if (!data?.value) return <p className="text-xs text-stone-400 italic">{t("brandbookPage:ingenDataEnnaaKlikkGenerer")}</p>;
+  if (!data?.value) return <p className="text-xs text-stone-400 italic">{"Ingen data ennå. Klikk «Generer Brandbook» for å auto-fylle."}</p>;
   const val = data.value;
   switch (key) {
     case "identity": return <IdentitySection data={val} />;
@@ -747,16 +747,16 @@ export default function BrandbookPage() {
   const queryClient = useQueryClient();
   const SECTION_LABELS: Record<string, { label: string; desc: string }> = {
     identity: { label: t("content.brandbook.sections.identity.label", "Merkevare-DNA"), desc: t("content.brandbook.sections.identity.desc", "Misjon, verdier, posisjonering, arketyp") },
-    distinctive_assets: { label: t("content.brandbook.sections.distinctive_assets.label", "Distinctive Brand Assets"), desc: t("content.brandbook.sections.distinctive_assets.desc", t("brandbookPage:logoFargerLyderMoenstreMed")) },
+    distinctive_assets: { label: t("content.brandbook.sections.distinctive_assets.label", "Distinctive Brand Assets"), desc: t("content.brandbook.sections.distinctive_assets.desc", "Logo, farger, lyder, mønstre — med Fame/Uniqueness-grid") },
     color_system: { label: t("content.brandbook.sections.color_system.label", "Fargesystem"), desc: t("content.brandbook.sections.color_system.desc", "Merkevarefarger + konverteringsfarger med WCAG") },
-    typography: { label: t("content.brandbook.sections.typography.label", "Typografi"), desc: t("content.brandbook.sections.typography.desc", t("brandbookPage:overskriftBroedtekstCtaMedHierarki")) },
+    typography: { label: t("content.brandbook.sections.typography.label", "Typografi"), desc: t("content.brandbook.sections.typography.desc", "Overskrift, brødtekst, CTA med hierarki") },
     visual_style: { label: t("content.brandbook.sections.visual_style.label", "Visuell stil"), desc: t("content.brandbook.sections.visual_style.desc", "Foto, illustrasjon, ikon-retningslinjer") },
     brand_voice: { label: t("content.brandbook.sections.brand_voice.label", "Merkevare-stemme"), desc: t("content.brandbook.sections.brand_voice.desc", "Tonekort per kanal, ordbruk, grammatikk") },
-    content_framework: { label: t("content.brandbook.sections.content_framework.label", "Innholdsrammeverk"), desc: t("content.brandbook.sections.content_framework.desc", t("brandbookPage:verdiforslagNoekkelbudskapSlagord")) },
+    content_framework: { label: t("content.brandbook.sections.content_framework.label", "Innholdsrammeverk"), desc: t("content.brandbook.sections.content_framework.desc", "Verdiforslag, nøkkelbudskap, slagord") },
     creative_matrix: { label: t("content.brandbook.sections.creative_matrix.label", "Kreativ-matrise"), desc: t("content.brandbook.sections.creative_matrix.desc", "Hook × Vinkel × Format × Persona") },
     fatigue_prevention: { label: t("content.brandbook.sections.fatigue_prevention.label", "Fatigue-forebygging"), desc: t("content.brandbook.sections.fatigue_prevention.desc", "Refresh-kadence, frekvensgrenser") },
     platform_guidelines: { label: t("content.brandbook.sections.platform_guidelines.label", "Plattformretningslinjer"), desc: t("content.brandbook.sections.platform_guidelines.desc", "Per kanal med safe zones og format") },
-    audience_definitions: { label: t("content.brandbook.sections.audience_definitions.label", t("brandbookPage:maalgrupperIcp")), desc: t("content.brandbook.sections.audience_definitions.desc", t("brandbookPage:demografiPsykografiKjoepstriggere")) },
+    audience_definitions: { label: t("content.brandbook.sections.audience_definitions.label", "Målgrupper (ICP)"), desc: t("content.brandbook.sections.audience_definitions.desc", "Demografi, psykografi, kjøpstriggere") },
   };
   const localizedSections = SECTION_CONFIG.map(s => ({ ...s, label: SECTION_LABELS[s.key]?.label ?? s.label, desc: SECTION_LABELS[s.key]?.desc ?? s.desc }));
   const [activeSection, setActiveSection] = useState("identity");
@@ -782,7 +782,7 @@ export default function BrandbookPage() {
       const result = await apiRequest("/api/brandbook/scrape", { method: "POST" });
       setScrapeResult(result);
       toast({
-        title: t("content.brandbook.toasts.scrapeDoneTitle", t("brandbookPage:scrapingFullfoert")),
+        title: t("content.brandbook.toasts.scrapeDoneTitle", "Scraping fullført"),
         description: t("content.brandbook.toasts.scrapeDoneDesc", "{{pages}} sider analysert. {{colors}} farger, {{fonts}} fonter funnet.", { pages: result.pagesScraped, colors: result.extractedData.colors.length, fonts: result.extractedData.fonts.length }),
       });
     } catch (err) {
@@ -795,8 +795,8 @@ export default function BrandbookPage() {
   const handleGenerate = async () => {
     if (!selectedBrandbook || !scrapeResult) {
       toast({
-        title: t("content.brandbook.toasts.scrapeFirstTitle", t("brandbookPage:scrapeFoerst")),
-        description: t("content.brandbook.toasts.scrapeFirstDesc", t("brandbookPage:duMaaScrapeNettsidenFoerst")),
+        title: t("content.brandbook.toasts.scrapeFirstTitle", "Scrape først"),
+        description: t("content.brandbook.toasts.scrapeFirstDesc", "Du må scrape nettsiden først."),
         variant: "destructive",
       });
       return;
@@ -832,7 +832,7 @@ export default function BrandbookPage() {
       if (!selectedBrandbook) {
         toast({
           title: t("content.brandbook.toasts.noBrandbookTitle", "Ingen brandbook"),
-          description: t("content.brandbook.toasts.noBrandbookDesc", t("brandbookPage:opprettEnBrandbookFoerstUnder")),
+          description: t("content.brandbook.toasts.noBrandbookDesc", "Opprett en brandbook først under Kreativ Intelligens > Produktprofiler."),
           variant: "destructive",
         });
         return;
@@ -898,7 +898,7 @@ export default function BrandbookPage() {
         <div className="mb-4 bg-white border border-[#D4AF37]/30 p-3">
           <div className="flex items-center gap-2 mb-2">
             <Check size={14} className="text-[#D4AF37]" />
-            <span className="text-xs font-medium text-stone-700">{t("content.brandbook.scrapeBanner", t("brandbookPage:scrapingFullfoertCountSider"), { count: scrapeResult.pagesScraped })}</span>
+            <span className="text-xs font-medium text-stone-700">{t("content.brandbook.scrapeBanner", "Scraping fullført — {{count}} sider", { count: scrapeResult.pagesScraped })}</span>
           </div>
           <div className="grid grid-cols-4 gap-3 text-[10px]">
             <div>
@@ -943,8 +943,8 @@ export default function BrandbookPage() {
       {!selectedBrandbook ? (
         <div className="bg-white border border-stone-200 p-8 text-center">
           <BookOpen size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500">{t("content.brandbook.empty.title", t("brandbookPage:ingenBrandbookOpprettetEnnaa"))}</p>
-          <p className="text-xs text-stone-400 mt-1">{t("content.brandbook.empty.hint", t("brandbookPage:gaaTilKreativIntelligensProduktprofiler"))}</p>
+          <p className="text-sm text-stone-500">{t("content.brandbook.empty.title", "Ingen brandbook opprettet ennå.")}</p>
+          <p className="text-xs text-stone-400 mt-1">{t("content.brandbook.empty.hint", "Gå til Kreativ Intelligens → Produktprofiler og kjør «Seed Royal Tan» for å opprette en.")}</p>
         </div>
       ) : isLoading ? (
         <div className="flex items-center justify-center py-12"><Loader2 size={20} className="animate-spin text-stone-400" /></div>

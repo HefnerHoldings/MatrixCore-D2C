@@ -266,9 +266,9 @@ type BlockKind = "hero" | "text" | "product" | "usp" | "cta";
 type SegmentKey = "anonymous" | "returning" | "subscriber";
 
 const SEGMENT_TABS: Array<{ key: SegmentKey; label: string; helper: string }> = [
-  { key: "anonymous",  label: "Standard",      helper: t("landingsBygger:visesTilAlleNyeUtlogga") },
-  { key: "returning",  label: "Returnerende",  helper: t("landingsBygger:visesTilKunderSomHar") },
-  { key: "subscriber", label: "Abonnent",      helper: t("landingsBygger:visesTilAktiveAbonnenterFaller") },
+  { key: "anonymous",  label: "Standard",      helper: "Vises til alle nye / utlogga besøkende. Påkrevd." },
+  { key: "returning",  label: "Returnerende",  helper: "Vises til kunder som har handlet før. Faller tilbake til Standard hvis tom." },
+  { key: "subscriber", label: "Abonnent",      helper: "Vises til aktive abonnenter. Faller tilbake til Standard hvis tom." },
 ];
 
 type FieldType = "text" | "textarea" | "color";
@@ -285,7 +285,7 @@ const FIELDS_BY_KIND: Record<BlockKind, FieldDef[]> = {
   ],
   text: [
     { key: "heading", label: "Overskrift" },
-    { key: "body",    label: t("landingsBygger:broedtekst"), type: "textarea" },
+    { key: "body",    label: "Brødtekst", type: "textarea" },
   ],
   product: [
     { key: "heading",  label: "Produkt-tittel" },
@@ -312,13 +312,13 @@ const KIND_DEFAULTS: Record<BlockKind, Record<string, string>> = {
     title: "Ny hero-tittel",
     subtitle: "Beskriv tilbudet kort.",
     image: "",
-    ctaLabel: t("landingsBygger:bestillNaa"),
+    ctaLabel: "Bestill nå",
     ctaHref: "/bestill",
     bg: "#F5E6C8",
   },
   text: {
     heading: "Ny tekst-blokk",
-    body: t("landingsBygger:skrivInnBroedtekstHer"),
+    body: "Skriv inn brødtekst her.",
   },
   product: {
     heading: "Produkt-tittel",
@@ -333,7 +333,7 @@ const KIND_DEFAULTS: Record<BlockKind, Record<string, string>> = {
     item3: "USP 3",
   },
   cta: {
-    heading: t("landingsBygger:klarForAaStarte"),
+    heading: "Klar for å starte?",
     ctaLabel: "Kom i gang",
     ctaHref: "/bestill",
     bg: "#1F2937",
@@ -658,8 +658,8 @@ export default function LandingsBygger() {
   const canvasSubtitle = pageQ.isSuccess
     ? sections.length > 0
       ? t("landingsBygger:sectionslengthBlokkerKlikkForAa", { sectionslength: sections.length })
-      : t("landingsBygger:ingenBlokkerEnnaa")
-    : t("landingsBygger:velgEnLandingsside");
+      : "Ingen blokker ennå"
+    : "Velg en landingsside";
 
   return (
     <NerveShell
@@ -668,12 +668,12 @@ export default function LandingsBygger() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Landingsside-bygger"]}
       pageTitle="Landingsside-bygger"
-      pageSubtitle={t("landingsBygger:draOgSlippByggerFor")}
+      pageSubtitle={"Dra-og-slipp-bygger for kampanje-sider — med AI-utfylling og A/B-tester"}
       nav={innholdNav("lp")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-preview-lp">{t("landingsBygger:forhaandsvis")}</button>
+          <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-preview-lp">{"◎ Forhåndsvis"}</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-publish-lp">→ Publiser</button>
         </>
       }
@@ -691,8 +691,8 @@ export default function LandingsBygger() {
         {[
           { slug: "blank",       label: "Start fra blank",    bg: "bg-white border-2 border-dashed border-violet-300",          icon: "⊕", text: "Tom side",              textColor: "text-violet-600" },
           { slug: "produkt",     label: "Produkt-lansering",  bg: "bg-gradient-to-br from-amber-200 to-orange-400",             icon: "★", text: "Self-Tan Mousse Light", textColor: "text-white" },
-          { slug: "sesong",      label: t("landingsBygger:sesongKampanje"),    bg: "bg-gradient-to-br from-cyan-300 to-blue-500",                icon: "◎", text: "Sommer 2026",           textColor: "text-white" },
-          { slug: "webinar",     label: t("landingsBygger:webinarPaamelding"),  bg: "bg-gradient-to-br from-emerald-300 to-emerald-600",          icon: "▤", text: "Live event",            textColor: "text-white" },
+          { slug: "sesong",      label: "Sesong-kampanje",    bg: "bg-gradient-to-br from-cyan-300 to-blue-500",                icon: "◎", text: "Sommer 2026",           textColor: "text-white" },
+          { slug: "webinar",     label: "Webinar-påmelding",  bg: "bg-gradient-to-br from-emerald-300 to-emerald-600",          icon: "▤", text: "Live event",            textColor: "text-white" },
           { slug: "blackfriday", label: "Black Friday",       bg: "bg-gradient-to-br from-slate-800 to-slate-950",              icon: "%", text: "BF Edition",            textColor: "text-amber-300" },
         ].map((m) => (
           <button
@@ -712,7 +712,7 @@ export default function LandingsBygger() {
       </div>
 
       <Card
-        title={t("landingsBygger:paagaaendeUtkast")}
+        title={"Pågående utkast"}
         subtitle={pagesQ.isSuccess ? `${draftsCount} sider under arbeid` : "Henter sider…"}
         action={
           <div className="flex items-center gap-2">
@@ -801,7 +801,7 @@ export default function LandingsBygger() {
         {pagesQ.isLoading && <StateNote testId="state-lp-loading">Henter landingssider…</StateNote>}
         {pagesQ.isError && <StateNote testId="state-lp-error">Kunne ikke hente landingssider: {String((pagesQ.error as Error).message)}</StateNote>}
         {pagesQ.isSuccess && drafts.length === 0 && (
-          <StateNote testId="state-lp-empty">{t("landingsBygger:ingenLandingssiderIDatabasenEnnaa")}</StateNote>
+          <StateNote testId="state-lp-empty">{"Ingen landingssider i databasen ennå."}</StateNote>
         )}
         {pagesQ.isSuccess && drafts.length > 0 && (
           <table className="w-full text-sm">
@@ -914,8 +914,8 @@ export default function LandingsBygger() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "AI-FORSLAG",   text: t("landingsBygger:quizBlokkenKonverterer32x"), sub: t("landingsBygger:vurderAaErstatteBildeTekst"), onClick: goto("abtest"), testId: "ai-lp-0" },
-          { tone: "advarsel", label: "MOBIL-SJEKK", text: t("landingsBygger:toppBannerBlokkenEr1"), sub: t("landingsBygger:reduserBildehoeydeEllerFlyttCta"), onClick: goto("rapport"), testId: "ai-lp-1" },
+          { tone: "mulighet", label: "AI-FORSLAG",   text: "Quiz-blokken konverterer 3,2x bedre enn statisk-tekst på sammenliknbare LP", sub: "Vurder å erstatte «Bilde + tekst» med en quiz-modul — estimert +1,4 pp konvertering.", onClick: goto("abtest"), testId: "ai-lp-0" },
+          { tone: "advarsel", label: "MOBIL-SJEKK", text: "Topp-banner-blokken er 1 240 px høy på mobil — over 100 % viewport-høyde", sub: "Reduser bildehøyde eller flytt CTA over folden for å unngå at brukere bouncer.", onClick: goto("rapport"), testId: "ai-lp-1" },
         ]}
       />
 
@@ -937,7 +937,7 @@ export default function LandingsBygger() {
 
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Blokk-bibliotek" subtitle={t("landingsBygger:klikkForAaLeggeTil")} className="col-span-3">
+        <Card title="Blokk-bibliotek" subtitle={"Klikk for å legge til på siden"} className="col-span-3">
           {blocksQ.isLoading && <StateNote testId="state-blocks-loading">Henter blokk-typer…</StateNote>}
           {blocksQ.isError && <StateNote testId="state-blocks-error">Kunne ikke hente blokk-typer.</StateNote>}
           {blocksQ.isSuccess && bibliotek.length === 0 && (
@@ -956,7 +956,7 @@ export default function LandingsBygger() {
                       disabled={disabled}
                       className="w-full flex items-start gap-2 px-2 py-2 rounded border border-slate-200 hover:border-violet-300 hover:bg-violet-50/40 cursor-pointer transition text-left disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-slate-200 disabled:hover:bg-transparent"
                       data-testid={`block-library-${b.kind}`}
-                      title={supported ? t("landingsBygger:leggTilPaaSiden") : t("landingsBygger:ikkeStoettetIBuilderenEnnaa")}
+                      title={supported ? "Legg til på siden" : "Ikke støttet i builderen ennå"}
                     >
                       <span className="text-slate-400 text-[12px] font-mono pt-0.5 select-none" aria-hidden="true">+</span>
                       <div className="w-7 h-7 rounded bg-slate-100 grid place-items-center text-slate-600 text-[14px] shrink-0">{b.icon}</div>
@@ -997,7 +997,7 @@ export default function LandingsBygger() {
               className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:opacity-60"
               data-testid="select-canvas-page"
             >
-              {all.length === 0 && <option>{t("landingsBygger:ingenSiderEnnaa")}</option>}
+              {all.length === 0 && <option>{"Ingen sider ennå"}</option>}
               {all.map((p) => (
                 <option key={p.id} value={p.id} data-testid={`option-canvas-page-${p.id}`}>
                   {p.title} · /{p.slug}{p.status !== "published" ? ` (${p.status})` : ""}
@@ -1016,7 +1016,7 @@ export default function LandingsBygger() {
 
           {showAddPicker && pageQ.isSuccess && (
             <div className="mb-3 p-2 border border-violet-200 bg-violet-50/40 rounded" data-testid="picker-add-block">
-              <div className="text-[10px] uppercase font-mono text-slate-500 mb-1.5">{t("landingsBygger:velgBlokkType")}</div>
+              <div className="text-[10px] uppercase font-mono text-slate-500 mb-1.5">{"Velg blokk-type"}</div>
               <div className="flex flex-wrap gap-1.5">
                 {KNOWN_KINDS.map((k) => {
                   const def = libByKind.get(k);
@@ -1040,7 +1040,7 @@ export default function LandingsBygger() {
 
           {pageQ.isSuccess && sections.length === 0 && (
             <StateNote testId="state-canvas-empty">
-              {t("landingsBygger:sidenHarIngenBlokkerEnnaa")}
+              {"Siden har ingen blokker ennå. Bruk «+ LEGG TIL BLOKK» eller klikk på blokk-biblioteket til venstre."}
             </StateNote>
           )}
 
@@ -1103,7 +1103,7 @@ export default function LandingsBygger() {
                           className="w-7 h-7 rounded border border-rose-200 grid place-items-center text-rose-500 hover:bg-rose-50 disabled:opacity-50"
                           disabled={updateSections.isPending}
                           data-testid={`btn-section-delete-${i}`}
-                          aria-label={t("landingsBygger:slettBlokk")}
+                          aria-label={"Slett blokk"}
                         >
                           !
                         </button>
@@ -1116,7 +1116,7 @@ export default function LandingsBygger() {
           )}
         </Card>
 
-        <Card title={t("landingsBygger:innstillinger")} subtitle={selectedSection ? "Side + valgt blokk" : t("landingsBygger:velgEnBlokk")} className="col-span-3">
+        <Card title={"Innstillinger"} subtitle={selectedSection ? "Side + valgt blokk" : "Velg en blokk"} className="col-span-3">
           <div className="space-y-5 text-sm">
             <PageSettingsEditor
               pageId={pageId}
@@ -1136,7 +1136,7 @@ export default function LandingsBygger() {
             ) : (
               <div className="border-t border-slate-100 pt-4">
                 <StateNote testId="state-no-section-selected">
-                  {t("landingsBygger:ingenBlokkValgtLeggTil")}
+                  {"Ingen blokk valgt. Legg til en blokk i kanvaset for å redigere segment-varianter."}
                 </StateNote>
               </div>
             )}
@@ -1170,8 +1170,8 @@ const DEFAULT_MATCH_RULES: MatchRule[] = [
     utmSource: "facebook",
     utmMedium: "paid_social",
     utmCampaign: "betakaroten-q2",
-    heroOverride: t("landingsBygger:faaBrunGloedUtenSol"),
-    ctaOverride: t("landingsBygger:proevFoerstePakke1Kr"),
+    heroOverride: "Få brun glød uten sol — start abonnementet",
+    ctaOverride: "Prøv første pakke 1 kr",
   },
   {
     id: "rule-google-search",
@@ -1179,7 +1179,7 @@ const DEFAULT_MATCH_RULES: MatchRule[] = [
     utmMedium: "cpc",
     utmCampaign: "selvbruning",
     heroOverride: "Selvbruning som faktisk holder",
-    ctaOverride: t("landingsBygger:seProevepakken"),
+    ctaOverride: "Se prøvepakken",
   },
 ];
 
@@ -1277,7 +1277,7 @@ function PageSettingsEditor({
       queryClient.setQueryData<CampaignPageDetail>(pageQueryKey, updated);
       queryClient.invalidateQueries({ queryKey: ["/api/campaign-pages"] });
       setDirty(false);
-      toast({ title: t("landingsBygger:sideInnstillingerLagret") });
+      toast({ title: "Side-innstillinger lagret" });
     },
     onError: (err) => {
       const errStatus = (err as { status?: number }).status;
@@ -1285,9 +1285,9 @@ function PageSettingsEditor({
       const isSlugConflict = errStatus === 409 || errCode === "SLUG_TAKEN";
       const msg = err instanceof Error ? err.message : String(err);
       toast({
-        title: isSlugConflict ? "Slug er allerede i bruk" : t("landingsBygger:kunneIkkeLagreSideInnstillinger"),
+        title: isSlugConflict ? "Slug er allerede i bruk" : "Kunne ikke lagre side-innstillinger",
         description: isSlugConflict
-          ? t("landingsBygger:velgEnAnnenSlugDenne")
+          ? "Velg en annen slug — denne er allerede koblet til en annen landingsside."
           : msg,
         variant: "destructive",
       });
@@ -1309,7 +1309,7 @@ function PageSettingsEditor({
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">{t("landingsBygger:sideInnstillinger")}</div>
+        <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">{"Side-innstillinger"}</div>
         {dirty && <span className="text-[10px] text-amber-600" data-testid="text-page-settings-dirty">Ulagrede endringer</span>}
       </div>
       <div className="space-y-2.5">
@@ -1324,7 +1324,7 @@ function PageSettingsEditor({
             data-testid="input-page-title"
           />
           {titleEmpty && (
-            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-title-empty">{t("landingsBygger:tittelKanIkkeVaereTom")}</span>
+            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-title-empty">{"Tittel kan ikke være tom."}</span>
           )}
         </label>
         <label className="block" data-testid="field-slug">
@@ -1342,11 +1342,11 @@ function PageSettingsEditor({
           </div>
           {slugInvalid && (
             <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-slug-invalid">
-              {t("landingsBygger:brukKunSmaaBokstaverA")}
+              {"Bruk kun små bokstaver (a–z), tall og bindestrek."}
             </span>
           )}
           {slugEmpty && (
-            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-slug-empty">{t("landingsBygger:slugKanIkkeVaereTom")}</span>
+            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-slug-empty">{"Slug kan ikke være tom."}</span>
           )}
         </label>
         <label className="block" data-testid="field-title-tag">
@@ -1404,7 +1404,7 @@ function PageSettingsEditor({
             className="text-[11px] bg-violet-600 text-white rounded px-2.5 py-1.5 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed"
             data-testid="btn-save-page-settings"
           >
-            {save.isPending ? t("landingsBygger:lagrer") : t("landingsBygger:lagre")}
+            {save.isPending ? "Lagrer…" : "Lagre"}
           </button>
           <button
             type="button"
@@ -1469,11 +1469,11 @@ function BlockSegmentEditor({
 
   const save = useMutation({
     mutationFn: async () => {
-      if (!pageQ.isSuccess || !pageQ.data) throw new Error(t("landingsBygger:kanIkkeLagreFoerSiden"));
+      if (!pageQ.isSuccess || !pageQ.data) throw new Error("Kan ikke lagre før siden er hentet.");
       if (!supported) throw new Error("Ukjent blokk-type kan ikke redigeres her.");
       const existing: CampaignPageSection[] = (pageQ.data.sections ?? []) as CampaignPageSection[];
       const idx = existing.findIndex((s) => s.id === section.id);
-      if (idx < 0) throw new Error(t("landingsBygger:fantIkkeBlokkenPaaSiden"));
+      if (idx < 0) throw new Error("Fant ikke blokken på siden.");
       const overrides: { returning?: Record<string, unknown>; subscriber?: Record<string, unknown> } = {};
       if (!isVariantEmpty(variants.returning)) overrides.returning = { ...variants.returning };
       if (!isVariantEmpty(variants.subscriber)) overrides.subscriber = { ...variants.subscriber };
@@ -1506,7 +1506,7 @@ function BlockSegmentEditor({
     },
     onError: (err) => {
       toast({
-        title: t("landingsBygger:kunneIkkeLagreBlokkVarianter"),
+        title: "Kunne ikke lagre blokk-varianter",
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -1520,7 +1520,7 @@ function BlockSegmentEditor({
           {section.type}-blokk
         </div>
         <StateNote testId={`note-block-unsupported-${section.id}`}>
-          {t("landingsBygger:denneBlokkTypenHarIkke")}
+          {"Denne blokk-typen har ikke et redigerings-skjema her ennå."}
         </StateNote>
       </div>
     );
@@ -1556,7 +1556,7 @@ function BlockSegmentEditor({
 
       {isFallback && (
         <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid={`note-block-fallback-${section.id}`}>
-          {t("landingsBygger:tomVariantBesoekereIDette")}
+          {"Tom variant — besøkere i dette segmentet vil se «Standard»-varianten. Lagres som fravær av overstyring."}
         </div>
       )}
 
@@ -1615,7 +1615,7 @@ function BlockSegmentEditor({
           className={`text-[12px] ${accent.bg} text-white rounded px-3 py-1.5 disabled:opacity-50`}
           data-testid={`button-block-save-${section.id}`}
         >
-          {save.isPending ? t("landingsBygger:lagrer") : t("landingsBygger:lagreBlokkVarianter")}
+          {save.isPending ? "Lagrer…" : "Lagre blokk-varianter"}
         </button>
       </div>
     </div>
@@ -1670,7 +1670,7 @@ function MessageMatchSection() {
             Annonse-tilpasning
             {savedAt !== null && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid="text-match-saved">lagret</span>}
           </div>
-          <div className="text-[11px] text-slate-500">{t("landingsBygger:matchHeroCtaMotUtm")}</div>
+          <div className="text-[11px] text-slate-500">{"Match hero/CTA mot UTM fra kampanjen som sendte besøkeren hit."}</div>
         </div>
         <button
           type="button"
@@ -1684,7 +1684,7 @@ function MessageMatchSection() {
       <div className="space-y-2">
         {rules.length === 0 && (
           <div className="text-[11px] text-slate-400 italic" data-testid="text-match-empty">
-            {t("landingsBygger:ingenReglerEnnaaAlleBesoekende")}
+            {"Ingen regler ennå — alle besøkende ser standard hero."}
           </div>
         )}
         {rules.map((rule, idx) => (
@@ -1701,7 +1701,7 @@ function MessageMatchSection() {
                 className="text-[10px] text-slate-400 hover:text-rose-600"
                 data-testid={`button-remove-match-${rule.id}`}
               >
-                {t("landingsBygger:slett")}
+                {"Slett"}
               </button>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -1880,13 +1880,13 @@ function SegmentReportCard({
 
   return (
     <Card
-      title={t("landingsBygger:segmentRapport")}
+      title={"Segment-rapport"}
       subtitle={pages.length === 0
-        ? t("landingsBygger:ingenLandingssiderEnnaa")
+        ? "Ingen landingssider ennå."
         : `Trafikk og varianter pr kunde-segment (${pages.length} sider)`}
     >
-      {isLoading && <StateNote testId="state-segment-report-loading">{t("landingsBygger:henterSegmentRapport")}</StateNote>}
-      {isError && <StateNote testId="state-segment-report-error">{t("landingsBygger:kunneIkkeHenteSegmentRapport")}</StateNote>}
+      {isLoading && <StateNote testId="state-segment-report-loading">{"Henter segment-rapport…"}</StateNote>}
+      {isError && <StateNote testId="state-segment-report-error">{"Kunne ikke hente segment-rapport for en eller flere sider."}</StateNote>}
 
       {pages.length > 0 && (
         <>
@@ -1914,7 +1914,7 @@ function SegmentReportCard({
               <div className="text-[11px] text-slate-500">
                 {conversionAttribution.total > 0
                   ? t("landingsBygger:mathroundconversionAUtmLandingsSidePaa", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
-                  : t("landingsBygger:utmLandingsSidePaaCheckout")}
+                  : "utm/landings-side på checkout"}
               </div>
             </div>
             <div data-testid="segment-report-attribution-indirect">
@@ -2005,7 +2005,7 @@ function SegmentReportCard({
               {visibleRows.length === 0 && onlySignificant && (
                 <tr data-testid="row-segment-report-empty-significant">
                   <td colSpan={6} className="py-4 text-center text-[12px] text-slate-400 italic">
-                    {t("landingsBygger:ingenSiderHarSignifikanteSegment")}
+                    {"Ingen sider har signifikante segment-utslag ennå."}
                   </td>
                 </tr>
               )}
@@ -2019,7 +2019,7 @@ function SegmentReportCard({
                         <div>{p.title}</div>
                         <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
                       </td>
-                      <td colSpan={5} className="py-2.5 text-[11px] text-slate-400 italic text-right">{t("landingsBygger:venterPaaData")}</td>
+                      <td colSpan={5} className="py-2.5 text-[11px] text-slate-400 italic text-right">{"venter på data…"}</td>
                     </tr>
                   );
                 }
@@ -2137,8 +2137,8 @@ function SegmentReportCard({
           </table>
 
           <div className="text-[11px] text-slate-500 mt-2" data-testid="text-segment-report-help">
-            <span className="text-emerald-600">{t("landingsBygger:groenn")}</span> = minst én seksjon har en variant for segmentet.
-            <span className="text-amber-600 ml-2">{t("landingsBygger:gul")}</span> = {t("landingsBygger:ingenVariantKonfigurert")}
+            <span className="text-emerald-600">{"Grønn"}</span> = minst én seksjon har en variant for segmentet.
+            <span className="text-amber-600 ml-2">{"Gul"}</span> = {"ingen variant konfigurert (besøkere får Standard)."}
             <span className="ml-2 text-slate-400">Trend = views (heltrukket) + CVR % (stiplet) pr dag siste 30 dager (anonyme · returnerende · abonnenter).</span>
           </div>
         </>
@@ -2183,7 +2183,7 @@ function ArchivedSegmentTrendCard({ pages }: { pages: CampaignPage[] }) {
     <Card
       title="Arkiv-trend"
       subtitle={archived.length === 0
-        ? t("landingsBygger:ingenArkiverteLandingssiderEnnaa")
+        ? "Ingen arkiverte landingssider ennå."
         : `Trafikk pr segment for arkiverte sider (${visibleArchived.length}${archived.length > ARCHIVED_LIMIT ? ` av ${archived.length}` : ""})`}
       action={
         <label className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500" data-testid="field-archived-trend-window">
@@ -2203,7 +2203,7 @@ function ArchivedSegmentTrendCard({ pages }: { pages: CampaignPage[] }) {
       }
     >
       {archived.length === 0 ? (
-        <StateNote testId="state-archived-trend-empty">{t("landingsBygger:ingenSiderErArkivertNaar")}</StateNote>
+        <StateNote testId="state-archived-trend-empty">{"Ingen sider er arkivert. Når du arkiverer en variant vises trenden her."}</StateNote>
       ) : (
         <>
           {isLoading && <StateNote testId="state-archived-trend-loading">Henter arkiv-trend…</StateNote>}
@@ -2234,7 +2234,7 @@ function ArchivedSegmentTrendCard({ pages }: { pages: CampaignPage[] }) {
                       {r ? (
                         <SegmentTrendSparklines pageId={p.id} trend={r.trend} />
                       ) : (
-                        <span className="text-[11px] text-slate-300 italic">{t("landingsBygger:venterPaaData")}</span>
+                        <span className="text-[11px] text-slate-300 italic">{"venter på data…"}</span>
                       )}
                     </td>
                   </tr>
@@ -2390,7 +2390,7 @@ function SignificanceThresholdField({
           className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40 disabled:cursor-not-allowed"
           data-testid="btn-save-significance-threshold"
         >
-          {t("landingsBygger:lagre")}
+          {"Lagre"}
         </button>
       )}
       {isSuperadmin && hasFrontOverride && (

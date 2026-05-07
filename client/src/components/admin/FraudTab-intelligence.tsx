@@ -81,7 +81,7 @@ export function WooCustomerHistoryCard({ phone, orderId }: { phone: string; orde
           <p className="text-sm font-medium text-stone-800">{history.totalWooOrders}</p>
         </div>
         <div>
-          <p className="text-[10px] text-stone-400 uppercase">{t("fraudTabIntelligence:fullfoerte")}</p>
+          <p className="text-[10px] text-stone-400 uppercase">{"Fullførte"}</p>
           <p className="text-sm font-medium text-stone-700">{history.completedOrders}</p>
         </div>
         <div>
@@ -165,7 +165,7 @@ export function CustomerIntelligencePanel() {
   const riskDistribution = stats ? [
     { label: "Lav", count: stats.lowRisk, pct: totalSynced > 0 ? Math.round((stats.lowRisk / totalSynced) * 100) : 0, color: "bg-[#D4AF37]" },
     { label: "Medium", count: stats.mediumRisk, pct: totalSynced > 0 ? Math.round((stats.mediumRisk / totalSynced) * 100) : 0, color: "bg-stone-400" },
-    { label: t("fraudTabIntelligence:hoey"), count: stats.highRisk, pct: totalSynced > 0 ? Math.round((stats.highRisk / totalSynced) * 100) : 0, color: "bg-stone-500" },
+    { label: "Høy", count: stats.highRisk, pct: totalSynced > 0 ? Math.round((stats.highRisk / totalSynced) * 100) : 0, color: "bg-stone-500" },
     { label: "Kritisk", count: stats.criticalRisk, pct: totalSynced > 0 ? Math.round((stats.criticalRisk / totalSynced) * 100) : 0, color: "bg-stone-500" },
   ] : [];
 
@@ -202,7 +202,7 @@ export function CustomerIntelligencePanel() {
 
       {syncMutation.isSuccess && (
         <div className="px-5 py-2 bg-stone-50 border-b border-stone-200 text-xs text-stone-700" data-testid="sync-success-message">
-          {(syncMutation.data as { message?: string } | undefined)?.message || t("fraudTabIntelligence:synkroniseringFullfoert")}
+          {(syncMutation.data as { message?: string } | undefined)?.message || "Synkronisering fullført"}
         </div>
       )}
 
@@ -270,7 +270,7 @@ export function CustomerIntelligencePanel() {
             className={`px-2 py-0.5 text-xs font-medium transition-colors ${riskFilter === f ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-50 border border-stone-200"}`}
             data-testid={`ci-filter-${f}`}
           >
-            {f === "all" ? "Alle" : f === "critical" ? "Kritisk" : f === "high" ? t("fraudTabIntelligence:hoey") : f === "medium" ? "Medium" : "Lav"}
+            {f === "all" ? "Alle" : f === "critical" ? "Kritisk" : f === "high" ? "Høy" : f === "medium" ? "Medium" : "Lav"}
           </button>
         ))}
       </div>
@@ -281,7 +281,7 @@ export function CustomerIntelligencePanel() {
             <tr className="border-b border-stone-200 bg-stone-50">
               <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kunde</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordrer</th>
-              <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("fraudTabIntelligence:fullfoert")}</th>
+              <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{"Fullført"}</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kansellert</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Rate</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Refundert</th>
@@ -346,7 +346,7 @@ export function CustomerIntelligencePanel() {
                               <p className="text-xs font-medium text-stone-800">{formatKr(c.totalSpent)}</p>
                             </div>
                             <div>
-                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">{t("fraudTabIntelligence:foersteOrdre")}</p>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">{"Første ordre"}</p>
                               <p className="text-xs text-stone-700 flex items-center gap-1"><Calendar size={10} /> {c.firstOrderDate ? formatShortDate(c.firstOrderDate) : "—"}</p>
                             </div>
                             <div>
@@ -421,8 +421,8 @@ export function CustomerIntelligencePanel() {
               <tr>
                 <td colSpan={9} className="py-12 text-center text-stone-500">
                   <Database size={32} className="mx-auto text-stone-300 mb-2" />
-                  <p>{t("fraudTabIntelligence:ingenKundedataSynkronisertEnnaa")}</p>
-                  <p className="text-xs mt-1">{t("fraudTabIntelligence:klikkFullSynkForAa")}</p>
+                  <p>{"Ingen kundedata synkronisert ennå"}</p>
+                  <p className="text-xs mt-1">{"Klikk «Full synk» for å hente historikk fra royaltan.no"}</p>
                 </td>
               </tr>
             )}

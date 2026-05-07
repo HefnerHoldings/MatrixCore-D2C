@@ -33,7 +33,7 @@ export function ConnectorHealthIcon({ connectorId, health, open, onToggle, error
       <span
         data-testid={`badge-mapping-health-${connectorId}`}
         data-health-tone="unknown"
-        title={t("connectorHealthIcon:klarteIkkeAaHenteHelse")}
+        title={"Klarte ikke å hente helse-status. Prøver igjen automatisk."}
         style={{
           fontSize: 11, padding: "2px 8px", borderRadius: 10,
           border: `1px solid ${style.border}`, background: style.bg, color: style.fg,
@@ -96,7 +96,7 @@ export function ConnectorHealthDetails({ connectorId, health }: {
       }}
     >
       <div style={{ fontSize: 11, opacity: 0.75 }}>
-        {t("connectorHealthIcon:disseMappingRegleneTrefferUnder")}
+        {"Disse mapping-reglene treffer under terskelen og må sees over:"}
       </div>
       {health.alerts.map((a) => {
         const sourceLabel = a.sourcePath ?? "(slettet regel)";
@@ -125,7 +125,7 @@ export function ConnectorHealthDetails({ connectorId, health }: {
               {" "}({a.hits}/{a.evaluated} webhooks) · terskel {(a.threshold * 100).toFixed(0)}% · event-type: {eventLabel}
               {a.isActive === false ? " · regel deaktivert" : ""}
             </div>
-            <div style={{ fontSize: 10, opacity: 0.6 }}>{t("connectorHealthIcon:utloest")} {triggeredLabel}</div>
+            <div style={{ fontSize: 10, opacity: 0.6 }}>{"Utløst"} {triggeredLabel}</div>
           </div>
         );
       })}

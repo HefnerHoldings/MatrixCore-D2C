@@ -5,13 +5,13 @@ import { useTranslation } from "react-i18next";
 type SalgSection = "oversikt" | "ordreliste" | "kunder" | "utm" | "svindel";
 
 const sectionMap: Record<string, SalgSection> = {
-  {t("salgSeksjon:oversiktTSalgseksjonOversikt")}
-  {t("salgSeksjon:salgTSalgseksjonOversikt")}
+  oversikt: t("salgSeksjon:oversikt"),
+  salg: t("salgSeksjon:oversikt"),
   ordreliste: "ordreliste",
   ordre: "ordreliste",
   orders: "ordreliste",
-  kunder: t("salgSeksjon:kunder"),
-  customers: t("salgSeksjon:kunder"),
+  kunder: "kunder",
+  customers: "kunder",
   utm: "utm",
   attribution: "utm",
   svindel: "svindel",
@@ -19,9 +19,9 @@ const sectionMap: Record<string, SalgSection> = {
 };
 
 const ordreTabSectionMap: Record<SalgSection, string> = {
-  {t("salgSeksjon:oversiktSalg")}
+  oversikt: "salg",
   ordreliste: "ordre",
-  kunder: t("salgSeksjon:kunder"),
+  kunder: "kunder",
   utm: "utm",
   svindel: "svindel",
 };
@@ -34,8 +34,8 @@ interface SalgSeksjonProps {
 
 export function SalgSeksjon({ initialSection, initialSearch, onNavigate }: SalgSeksjonProps) {
   const resolveSection = (s?: string): SalgSection => {
-    {t("salgSeksjon:ifSReturnOversikt")}
-    {t("salgSeksjon:returnSectionmapSTSalgseksjon")}
+    if (!s) return "oversikt";
+    return sectionMap[s] ?? t("salgSeksjon:oversikt");
   };
 
   const [activeSection, setActiveSection] = useState<SalgSection>(resolveSection(initialSection));

@@ -147,7 +147,7 @@ export function ConversionTrackingSection() {
 
       <div className="p-3 bg-stone-50 border border-stone-200">
         <p className="text-xs text-stone-600">
-          {t("adsManager.platform.conversion.explanation", t("adPlatformSection:slikFungererDetKonverteringerSendes"))}
+          {t("adsManager.platform.conversion.explanation", "Slik fungerer det: Konverteringer sendes til Google Ads og Meta først etter at ordren er bekreftet i WooCommerce (processing/completed). Ordrer som flagges av svindelsystemet blokkeres automatisk fra å sende konverteringssignaler, slik at annonseplattformene kun optimerer mot ekte kunder.")}
         </p>
       </div>
     </div>
@@ -275,8 +275,8 @@ export function PlatformConnectionsSection() {
                 {t("adsManager.platform.developerTokenHelp", "Google Ads API krever en Developer Token fra din MCC-konto. Slik henter du den:")}
               </p>
               <ol className="text-xs text-stone-600 mt-1 list-decimal list-inside space-y-0.5">
-                <li>{t("adsManager.platform.step1", t("adPlatformSection:loggInnPaaGoogleAds"))}</li>
-                <li>{t("adsManager.platform.step2", t("adPlatformSection:klikkVerktoeyOgInnstillingerApi"))}</li>
+                <li>{t("adsManager.platform.step1", "Logg inn på Google Ads med MCC-kontoen")}</li>
+                <li>{t("adsManager.platform.step2", "Klikk Verktøy og innstillinger > API-senter")}</li>
                 <li>{t("adsManager.platform.step3", "Kopier Developer Token (Test eller Production)")}</li>
                 <li>{t("adsManager.platform.step4", "Legg den til som hemmelighet: GOOGLE_ADS_DEVELOPER_TOKEN")}</li>
               </ol>
@@ -292,7 +292,7 @@ export function PlatformConnectionsSection() {
             <p className="text-sm font-semibold text-stone-900">{t("adsManager.platform.selectGoogleAccount", "Velg Google Ads-konto")}</p>
           </div>
           <p className="text-xs text-stone-700 mb-3">
-            {t("adsManager.platform.oauthDone", t("adPlatformSection:oAuthErFullfoertVelgHvilken"))}
+            {t("adsManager.platform.oauthDone", "OAuth er fullført. Velg hvilken Google Ads-konto du vil synkronisere data fra:")}
           </p>
 
           {accountsLoading ? (
@@ -311,7 +311,7 @@ export function PlatformConnectionsSection() {
                 className="text-xs mt-2"
                 data-testid="button-retry-accounts"
               >
-                <RefreshCw className="w-3 h-3 mr-1" /> {t("adsManager.platform.tryAgain", t("adPlatformSection:proevIgjen"))}
+                <RefreshCw className="w-3 h-3 mr-1" /> {t("adsManager.platform.tryAgain", "Prøv igjen")}
               </Button>
             </div>
           ) : accountsData?.accounts && accountsData.accounts.length > 0 ? (
@@ -387,7 +387,7 @@ export function PlatformConnectionsSection() {
                 className="text-xs mt-2"
                 data-testid="button-retry-accounts"
               >
-                <RefreshCw className="w-3 h-3 mr-1" /> {t("adsManager.platform.tryAgain", t("adPlatformSection:proevIgjen"))}
+                <RefreshCw className="w-3 h-3 mr-1" /> {t("adsManager.platform.tryAgain", "Prøv igjen")}
               </Button>
             </div>
           )}
@@ -407,7 +407,7 @@ export function PlatformConnectionsSection() {
                   {isGoogleConnected && googleConn?.accountId
                     ? (googleConn.accountName || googleConn.accountId)
                     : isGooglePendingAccount
-                    {t("adPlatformSection:tAdsmanagerPlatformSelectaccountVelg")}
+                    ? t("adsManager.platform.selectAccount", "Velg konto…")
                     : t("adsManager.platform.notConnected", "Ikke tilkoblet")}
                 </p>
               </div>
@@ -418,7 +418,7 @@ export function PlatformConnectionsSection() {
               </span>
             ) : isGooglePendingAccount ? (
               <span className="flex items-center gap-1 text-xs font-medium text-stone-500">
-                <Clock className="w-3 h-3" /> {t("adsManager.platform.waitingAccount", t("adPlatformSection:venterPaaKonto"))}
+                <Clock className="w-3 h-3" /> {t("adsManager.platform.waitingAccount", "Venter på konto")}
               </span>
             ) : (
               <span className="flex items-center gap-1 text-xs font-medium text-stone-400">
@@ -548,7 +548,7 @@ export function PlatformConnectionsSection() {
           data-testid="button-sync-now"
         >
           {syncNow.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
-          {t("adsManager.actions.syncNow", t("adPlatformSection:synkroniserNaa"))}
+          {t("adsManager.actions.syncNow", "Synkroniser nå")}
         </Button>
       </div>
     </div>

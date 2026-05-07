@@ -232,7 +232,7 @@ function ActionBlock({ label, description }: { label: string; description?: stri
         {description && <p className="text-xs text-stone-500 mt-0.5">{description}</p>}
       </div>
       <button className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-xs font-semibold hover:bg-[#b8941f] transition-colors" data-testid="button-action-execute">
-        {t("reportBuilder:utfoer")} <ArrowRight size={12} />
+        {"Utfør"} <ArrowRight size={12} />
       </button>
     </div>
   );
@@ -313,13 +313,13 @@ function ToolFeed({ events }: { events: ToolEvent[] }) {
   const TOOL_LABELS: Record<string, string> = {
     report_get_kpis: "Henter KPIer",
     report_get_orders: "Henter ordredata",
-    report_get_customers: t("reportBuilder:analysererKunder"),
+    report_get_customers: "Analyserer kunder",
     report_get_traffic: "Henter trafikkdata",
     report_get_funnel: "Analyserer konverteringstunnel",
     report_get_content_performance: "Henter innholdsytelse",
     report_get_ad_performance: "Henter annonsekampanjer",
-    report_get_gsc_data: t("reportBuilder:henterSoekedata"),
-    report_web_research: t("reportBuilder:soekerPaaNettet"),
+    report_get_gsc_data: "Henter søkedata",
+    report_web_research: "Søker på nettet",
     report_get_customer_intelligence: "Analyserer kundeintelligens",
   };
 
@@ -328,7 +328,7 @@ function ToolFeed({ events }: { events: ToolEvent[] }) {
   return (
     <div className="bg-stone-50 border border-stone-200 p-3 mb-4" data-testid="panel-tool-feed">
       <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-        <Wrench size={11} /> {t("reportBuilder:verktoyBrukt")}
+        <Wrench size={11} /> {"Verktøy brukt"}
       </p>
       <div className="space-y-1">
         {events.map((e, i) => (
@@ -399,7 +399,7 @@ function GeneratingView({ prompt, toolEvents, blocks, isComplete, reportId, onVi
         {isComplete && <CheckCircle size={18} className="text-[#D4AF37]" />}
         <div>
           <p className="text-sm font-semibold text-stone-800">
-            {isComplete ? t("reportBuilder:rapportFerdig") : t("reportBuilder:generererRapport")}
+            {isComplete ? "Rapport ferdig" : "Genererer rapport..."}
           </p>
           <p className="text-xs text-stone-500 italic">"{prompt}"</p>
         </div>
@@ -439,8 +439,8 @@ function ReportList({ reports: reportList, onSelect, onDelete }: { reports: Repo
         <div className="w-16 h-16 bg-stone-100 flex items-center justify-center mb-4">
           <FileText size={24} className="text-stone-400" />
         </div>
-        <p className="text-sm font-medium text-stone-600 mb-1">{t("reportBuilder:ingenRapporterEnnaa")}</p>
-        <p className="text-xs text-stone-500 max-w-[280px]">{t("reportBuilder:skrivEnForespoerselOvenforFor")}</p>
+        <p className="text-sm font-medium text-stone-600 mb-1">{"Ingen rapporter ennå"}</p>
+        <p className="text-xs text-stone-500 max-w-[280px]">{"Skriv en forespørsel ovenfor for å generere din første AI-rapport"}</p>
       </div>
     );
   }
@@ -541,7 +541,7 @@ export function ReportBuilder() {
       }
 
       const reader = response.body?.getReader();
-      if (!reader) throw new Error(t("reportBuilder:ingenResponsStroem"));
+      if (!reader) throw new Error("Ingen respons-strøm");
 
       const decoder = new TextDecoder();
       let buffer = "";
@@ -625,8 +625,8 @@ export function ReportBuilder() {
 
   const SUGGESTIONS = [
     "Ukentlig salgsrapport med trender",
-    t("reportBuilder:analyserKundefrafallSiste3Maaneder"),
-    t("reportBuilder:trafikkanalyseHvorKommerBesoekendeFra"),
+    "Analyser kundefrafall siste 3 måneder",
+    "Trafikkanalyse: hvor kommer besøkende fra?",
     "Innholdsytelse — hvilke artikler konverterer best?",
     "Annonsekampanjer — ROAS og CPA-analyse",
     "Konverteringstunnel — hvor mister vi kunder?",
@@ -640,14 +640,14 @@ export function ReportBuilder() {
             <Sparkles size={18} className="text-[#D4AF37]" />
             Rapportverkstedet
           </h2>
-          <p className="text-sm text-stone-500">{t("reportBuilder:aIGenererteTilpassedeRapporterMed")}</p>
+          <p className="text-sm text-stone-500">{"AI-genererte tilpassede rapporter med ekte data"}</p>
         </div>
       </div>
 
       {view === "list" && (
         <>
           <form onSubmit={handleSubmit} className="bg-white border border-stone-200 p-4" data-testid="form-new-report">
-            <label className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2 block">{t("reportBuilder:nyRapport")}</label>
+            <label className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2 block">{"Ny rapport"}</label>
             <div className="flex gap-2">
               <textarea
                 ref={inputRef}
@@ -691,7 +691,7 @@ export function ReportBuilder() {
           {isLoading ? (
             <div className="py-12 text-center">
               <Loader2 size={20} className="animate-spin text-stone-400 mx-auto" />
-              <p className="text-xs text-stone-400 mt-2">{t("reportBuilder:lasterRapporter")}</p>
+              <p className="text-xs text-stone-400 mt-2">{"Laster rapporter..."}</p>
             </div>
           ) : (
             <ReportList

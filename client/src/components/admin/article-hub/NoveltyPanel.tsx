@@ -23,7 +23,7 @@ export function NoveltyPanel({ articleId }: NoveltyPanelProps) {
   const STATUS_LABEL: Record<NoveltyStatus, string> = {
     green: t("articleHub.novelty.statusUnique", "Unik"),
     yellow: t("articleHub.novelty.statusYellow", "Noe likhet"),
-    red: t("articleHub.novelty.statusRed", t("noveltyPanel:hoeyLikhet")),
+    red: t("articleHub.novelty.statusRed", "Høy likhet"),
   };
 
   const WIDGET_LABEL: Record<string, string> = {
@@ -42,11 +42,11 @@ export function NoveltyPanel({ articleId }: NoveltyPanelProps) {
   };
 
   const POSITION_LABEL: Record<string, string> = {
-    "before-first-h2": t("articleHub.novelty.positions.before-first-h2", t("noveltyPanel:foerFoersteH2")),
-    "after-first-h2": t("articleHub.novelty.positions.after-first-h2", t("noveltyPanel:etterFoersteH2")),
-    "before-h2-index": t("articleHub.novelty.positions.before-h2-index", t("noveltyPanel:foerValgtH2")),
+    "before-first-h2": t("articleHub.novelty.positions.before-first-h2", "før første H2"),
+    "after-first-h2": t("articleHub.novelty.positions.after-first-h2", "etter første H2"),
+    "before-h2-index": t("articleHub.novelty.positions.before-h2-index", "før valgt H2"),
     "after-h2-index": t("articleHub.novelty.positions.after-h2-index", "etter valgt H2"),
-    "end-of-article": t("articleHub.novelty.positions.end-of-article", t("noveltyPanel:paaSlutten")),
+    "end-of-article": t("articleHub.novelty.positions.end-of-article", "på slutten"),
   };
 
   const noveltyQuery = useQuery<NoveltyReport>({
@@ -76,15 +76,15 @@ export function NoveltyPanel({ articleId }: NoveltyPanelProps) {
       body: JSON.stringify({
         target: segment,
         instruction: segment === "intro"
-          ? t("articleHub.novelty.introInstruction", t("noveltyPanel:skrivOmIntroenForAa"))
-          : t("articleHub.novelty.conclusionInstruction", t("noveltyPanel:skrivOmKonklusjonenForAa")),
+          ? t("articleHub.novelty.introInstruction", "Skriv om introen for å gjøre den unik. Den ligner mye på tidligere artikler — bytt vinkel, hook eller åpningspåstand.")
+          : t("articleHub.novelty.conclusionInstruction", "Skriv om konklusjonen for å gjøre den unik. Den ligner mye på tidligere artikler — endre takeaway eller call-to-action."),
       }),
       headers: { "Content-Type": "application/json" },
     }),
     onSuccess: (_data, segment) => {
       toast({
         title: segment === "intro" ? t("articleHub.novelty.introRewritten", "Intro skrevet om") : t("articleHub.novelty.conclusionRewritten", "Konklusjon skrevet om"),
-        description: t("articleHub.novelty.rewriteHint", t("noveltyPanel:lastInnEditorenPaaNytt")),
+        description: t("articleHub.novelty.rewriteHint", "Last inn editoren på nytt for å se den oppdaterte teksten."),
       });
       queryClient.invalidateQueries({ queryKey: ["article-novelty", articleId] });
       queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
@@ -99,7 +99,7 @@ export function NoveltyPanel({ articleId }: NoveltyPanelProps) {
       headers: { "Content-Type": "application/json" },
     }),
     onSuccess: () => {
-      toast({ title: t("articleHub.novelty.widgetInjected", "Widget satt inn"), description: t("articleHub.novelty.widgetInjectedHint", t("noveltyPanel:lastInnEditorenPaaNytt2")) });
+      toast({ title: t("articleHub.novelty.widgetInjected", "Widget satt inn"), description: t("articleHub.novelty.widgetInjectedHint", "Last inn editoren på nytt for å se den") });
       queryClient.invalidateQueries({ queryKey: ["article-widget-suggestions", articleId] });
       queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
     },
@@ -193,14 +193,14 @@ export function NoveltyPanel({ articleId }: NoveltyPanelProps) {
 
             {novelty.autoRegenAttempted && (
               <div className="text-[10px] text-stone-500 italic" data-testid="text-auto-regen">
-                {t("articleHub.novelty.autoRegen", t("noveltyPanel:introKonklusjonBleAutomatiskSkrevet"))}
+                {t("articleHub.novelty.autoRegen", "Intro/konklusjon ble automatisk skrevet om for å øke unikheten.")}
               </div>
             )}
 
             {novelty.nearestNeighbors.length > 0 && (
               <details className="text-[11px]">
                 <summary className="cursor-pointer text-stone-500 hover:text-stone-900">
-                  {t("articleHub.novelty.nearestArticles", t("noveltyPanel:countNaermesteArtikler"), { count: novelty.nearestNeighbors.length })}
+                  {t("articleHub.novelty.nearestArticles", "{{count}} nærmeste artikler", { count: novelty.nearestNeighbors.length })}
                 </summary>
                 <ul className="mt-1.5 space-y-1">
                   {novelty.nearestNeighbors.map((n) => (
@@ -215,7 +215,7 @@ export function NoveltyPanel({ articleId }: NoveltyPanelProps) {
           </div>
         ) : (
           <div className="text-[11px] text-stone-500" data-testid="text-novelty-empty">
-            {t("articleHub.novelty.empty", t("noveltyPanel:ingenNoveltyRapportEnnaa"))}
+            {t("articleHub.novelty.empty", "Ingen novelty-rapport ennå.")}
           </div>
         )}
 
@@ -256,7 +256,7 @@ export function NoveltyPanel({ articleId }: NoveltyPanelProps) {
                       className="mt-1 inline-flex items-center gap-1 text-[10px] text-stone-700 hover:text-stone-900 disabled:opacity-50"
                       data-testid={`button-inject-widget-${i}`}
                     >
-                      <Plus size={10} /> {t("articleHub.novelty.insertNow", t("noveltyPanel:settInnNaa"))}
+                      <Plus size={10} /> {t("articleHub.novelty.insertNow", "Sett inn nå")}
                     </button>
                   )}
                 </li>

@@ -125,7 +125,7 @@ export const IMAGE_STYLES = [
 export const PRODUCT_ANGLES = [
   { value: "front", label: "Forfra" },
   { value: "angle", label: "Vinkel" },
-  { value: "closeup", label: t("kreativtVerkstedTabTypes:naerbilde") },
+  { value: "closeup", label: "Nærbilde" },
   { value: "context", label: "I kontekst" },
 ];
 
@@ -162,7 +162,7 @@ export function getAngleEmoji(type: string): string {
   const map: Record<string, string> = {
     "Vitenskaplig": "🔬",
     "Sosial bevis": "👥",
-    t("kreativtVerkstedTabTypes:problemLoesning"): "💡",
+    "Problem-løsning": "💡",
     "Tidspress": "⏰",
     "UGC": "📱",
     "Emosjonell": "❤️",

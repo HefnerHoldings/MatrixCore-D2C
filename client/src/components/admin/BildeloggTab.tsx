@@ -22,7 +22,7 @@ interface ImageLogEntry {
 const MOTIF_LABELS: Record<string, string> = {
   strand_kyst: "Strand/kyst",
   basseng_spa: "Basseng/spa",
-  aktiv_utendors: t("bildeloggTab:aktivUtendoers"),
+  aktiv_utendors: "Aktiv utendørs",
   mat_ingredienser: "Mat/ingredienser",
   livsstil_venner: "Livsstil/venner",
   morgenrutine_bad: "Morgenrutine/bad",
@@ -91,7 +91,7 @@ export function BildeloggTab({ articles, onArticleClick }: BildeloggTabProps) {
             Bildelogg
           </h2>
           <p className="text-sm text-stone-500 mt-1">
-            {t("bildeloggTab:oversiktOverGenererteArtikkelbilderMetod")}
+            {"Oversikt over genererte artikkelbilder — metode, motivkategori og beskrivelse."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -165,7 +165,7 @@ export function BildeloggTab({ articles, onArticleClick }: BildeloggTabProps) {
               className="text-xs text-stone-600 bg-stone-50 border border-stone-200 px-3 py-2"
               data-testid="bildelogg-error"
             >
-              {t("bildeloggTab:kunneIkkeHenteBildeloggenProev")}
+              {"Kunne ikke hente bildeloggen. Prøv å oppdatere igjen."}
             </div>
           )}
 

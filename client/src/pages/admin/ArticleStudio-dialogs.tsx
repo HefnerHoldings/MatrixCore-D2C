@@ -232,7 +232,7 @@ export function ScheduleDialog({
           <div>
             <Label>{t("articleStudio.dialogs.schedule.unpublishAtLabel", "Automatisk avpublisering (valgfritt)")}</Label>
             <Input type="datetime-local" value={unpublishAt} onChange={(e) => setUnpublishAt(e.target.value)} min={scheduledAt || new Date().toISOString().slice(0, 16)} data-testid="input-unpublish-at" />
-            <p className="text-xs text-stone-500 mt-1">{t("articleStudio.dialogs.schedule.unpublishHelp", t("articleStudioDialogs:artikkelenArkiveresAutomatiskPaaDette"))}</p>
+            <p className="text-xs text-stone-500 mt-1">{t("articleStudio.dialogs.schedule.unpublishHelp", "Artikkelen arkiveres automatisk på dette tidspunktet")}</p>
           </div>
         </div>
         <DialogFooter>
@@ -256,7 +256,7 @@ export function KeyboardHelpDialog({ open, onOpenChange }: { open: boolean; onOp
       { keys: "Ctrl + U", label: t("articleStudio.dialogs.keyboard.shortcuts.underline", "Understreking") },
       { keys: "Ctrl + K", label: t("articleStudio.dialogs.keyboard.shortcuts.insertLink", "Sett inn lenke") },
       { keys: "Ctrl + Z", label: t("articleStudio.dialogs.keyboard.shortcuts.undo", "Angre") },
-      { keys: "Ctrl + Y", label: t("articleStudio.dialogs.keyboard.shortcuts.redo", t("articleStudioDialogs:gjoerOm")) },
+      { keys: "Ctrl + Y", label: t("articleStudio.dialogs.keyboard.shortcuts.redo", "Gjør om") },
     ]},
     { id: "headings", label: t("articleStudio.dialogs.keyboard.groups.headings", "Overskrifter"), shortcuts: [
       { keys: "Ctrl + Shift + 1", label: t("articleStudio.dialogs.keyboard.shortcuts.h1", "Overskrift 1") },
@@ -264,7 +264,7 @@ export function KeyboardHelpDialog({ open, onOpenChange }: { open: boolean; onOp
       { keys: "Ctrl + Shift + 3", label: t("articleStudio.dialogs.keyboard.shortcuts.h3", "Overskrift 3") },
     ]},
     { id: "blocks", label: t("articleStudio.dialogs.keyboard.groups.blocks", "Blokker"), shortcuts: [
-      { keys: "/", label: t("articleStudio.dialogs.keyboard.shortcuts.slashMenu", t("articleStudioDialogs:aapneSlashMeny")) },
+      { keys: "/", label: t("articleStudio.dialogs.keyboard.shortcuts.slashMenu", "Åpne slash-meny") },
       { keys: "Ctrl + Shift + 8", label: t("articleStudio.dialogs.keyboard.shortcuts.bulletList", "Punktliste") },
       { keys: "Ctrl + Shift + 9", label: t("articleStudio.dialogs.keyboard.shortcuts.orderedList", "Nummerert liste") },
       { keys: "Ctrl + Shift + B", label: t("articleStudio.dialogs.keyboard.shortcuts.blockquote", "Sitat") },
@@ -319,7 +319,7 @@ export function DeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{t("articleStudio.dialogs.delete.title", "Slette artikkel?")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("articleStudio.dialogs.delete.description", t("articleStudioDialogs:erDuSikkerPaaAt"))}
+            {t("articleStudio.dialogs.delete.description", "Er du sikker på at du vil slette denne artikkelen? Denne handlingen kan ikke angres.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

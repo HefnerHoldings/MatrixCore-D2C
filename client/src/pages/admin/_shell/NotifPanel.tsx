@@ -38,7 +38,7 @@ const TYPE_META: Record<
   { label: string; tone: "kritisk" | "advarsel" | "info"; icon: string }
 > = {
   fraud_flag: { label: "Svindel-flagg", tone: "kritisk", icon: "!" },
-  woo_error: { label: t("notifPanel:wooCommerceFeil"), tone: "kritisk", icon: "×" },
+  woo_error: { label: "WooCommerce-feil", tone: "kritisk", icon: "×" },
   pipeline_stop: { label: "Pipeline stoppet", tone: "kritisk", icon: "■" },
   ai_credit_exhausted: { label: "AI-kreditt tomt", tone: "kritisk", icon: "$" },
   ai_service_error: { label: "AI-tjenestefeil", tone: "kritisk", icon: "×" },
@@ -55,8 +55,8 @@ const TYPE_META: Record<
   article_review: { label: "Artikkel til gjennomgang", tone: "advarsel", icon: "✎" },
   ad_data_reminder: { label: "Annonse-data", tone: "advarsel", icon: "i" },
   ai_visibility_alert: { label: "AI-synlighet", tone: "advarsel", icon: "i" },
-  goal_reached: { label: t("notifPanel:maalNaadd"), tone: "info", icon: "✓" },
-  campaign_draft_ready: { label: t("notifPanel:kampanjeKlar"), tone: "info", icon: "✓" },
+  goal_reached: { label: "Mål nådd", tone: "info", icon: "✓" },
+  campaign_draft_ready: { label: "Kampanje klar", tone: "info", icon: "✓" },
 };
 
 const FALLBACK_META = { label: "Varsel", tone: "info" as const, icon: "•" };
@@ -86,9 +86,9 @@ function formatRelative(iso: string): string {
   const then = new Date(iso).getTime();
   if (!Number.isFinite(then)) return "";
   const diffMs = Date.now() - then;
-  if (diffMs < 0) return t("notifPanel:naa");
+  if (diffMs < 0) return "nå";
   const sec = Math.floor(diffMs / 1000);
-  if (sec < 45) return t("notifPanel:naa");
+  if (sec < 45) return "nå";
   const min = Math.floor(sec / 60);
   if (min < 60) return `${min} min siden`;
   const hr = Math.floor(min / 60);
@@ -253,7 +253,7 @@ export function NotifPanel({
               className="mt-2 text-[11px] text-slate-500 underline hover:text-slate-800"
               onClick={() => list.refetch()}
             >
-              {t("notifPanel:proevPaaNytt")}
+              {"Prøv på nytt"}
             </button>
           </div>
         )}
@@ -264,7 +264,7 @@ export function NotifPanel({
             </div>
             <div className="text-[12px] text-slate-700 font-medium">Alt er ajour</div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {t("notifPanel:ingenUlestAktivitetAkkuratNaa")}
+              {"Ingen ulest aktivitet akkurat nå."}
             </div>
           </div>
         )}
@@ -312,7 +312,7 @@ export function NotifPanel({
                         {n.link && (
                           <>
                             <span>·</span>
-                            <span className="text-slate-500">{t("notifPanel:aapne")}</span>
+                            <span className="text-slate-500">{"åpne →"}</span>
                           </>
                         )}
                       </span>

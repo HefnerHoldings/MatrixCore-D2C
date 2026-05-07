@@ -55,7 +55,7 @@ export function InboxSignalInfoButton({ signal }: { signal: InboxSignalInfoData 
     <div ref={wrapRef} className="relative inline-block">
       <button
         type="button"
-        aria-label={t("inboxSignalInfo:visKildeInfo")}
+        aria-label={"Vis kilde-info"}
         title="Vis kilde-info"
         onClick={(e) => {
           e.stopPropagation();
@@ -97,7 +97,7 @@ export function InboxSignalInfoButton({ signal }: { signal: InboxSignalInfoData 
                 className="ml-2 inline-block text-[11px] font-mono text-blue-600 hover:underline"
                 data-testid={`link-signal-suggestion-${signal.id}`}
               >
-                {t("inboxSignalInfo:aapneForslag")}
+                {"Åpne forslag →"}
               </a>
             </div>
           ) : (

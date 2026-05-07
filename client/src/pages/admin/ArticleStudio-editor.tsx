@@ -80,7 +80,7 @@ export function LeftPanel({
               data-testid="tab-patterns"
             >
               <LayoutTemplate size={12} />
-              {t("articleStudio.editor.tabs.patterns", t("articleStudioEditor:moenstre"))}
+              {t("articleStudio.editor.tabs.patterns", "Mønstre")}
             </button>
           </div>
           <div className="p-2 overflow-y-auto flex-1">
@@ -135,7 +135,7 @@ export function LeftPanel({
 
             {leftPanelTab === "patterns" && (
               <div className="space-y-1.5">
-                <p className="text-[10px] text-stone-400 px-1 mb-2">{t("articleStudio.editor.patternsHelp", t("articleStudioEditor:klikkForAaSetteInn"))}</p>
+                <p className="text-[10px] text-stone-400 px-1 mb-2">{t("articleStudio.editor.patternsHelp", "Klikk for å sette inn ferdige seksjoner")}</p>
                 {blockPatterns.map((pattern) => (
                   <button
                     key={pattern.id}
@@ -143,7 +143,7 @@ export function LeftPanel({
                       const ed = editorRef.current?.getEditor();
                       if (ed) {
                         ed.chain().focus().insertContent(pattern.content).run();
-                        toast({ title: t("articleStudio.editor.patternInserted", t("articleStudioEditor:moensterSattInn")), description: pattern.label });
+                        toast({ title: t("articleStudio.editor.patternInserted", "Mønster satt inn"), description: pattern.label });
                       }
                     }}
                     className="w-full flex items-start gap-2.5 p-2.5 rounded-none hover:bg-stone-50 text-left transition-colors border border-transparent hover:border-stone-200 group"
@@ -241,7 +241,7 @@ export function CenterEditor({
                     className="text-4xl font-serif font-bold text-[#1C1C1C] cursor-text hover:bg-stone-50 rounded-none px-3 -mx-3 py-2 transition-colors leading-tight"
                     onClick={() => setEditingField("title")}
                   >
-                    {title || <span className="text-stone-500">{t("articleStudio.editor.titleClickHint", t("articleStudioEditor:klikkForAaSkriveTittel"))}</span>}
+                    {title || <span className="text-stone-500">{t("articleStudio.editor.titleClickHint", "Klikk for å skrive tittel...")}</span>}
                   </h1>
                 )}
               </div>
@@ -273,7 +273,7 @@ export function CenterEditor({
                     className="text-xl text-stone-600 cursor-text hover:bg-stone-50 rounded-none px-3 -mx-3 py-2 transition-colors leading-relaxed font-serif italic"
                     onClick={() => setEditingField("excerpt")}
                   >
-                    {excerpt || <span className="text-stone-500 not-italic">{t("articleStudio.editor.excerptClickHint", t("articleStudioEditor:klikkForAaSkriveIngress"))}</span>}
+                    {excerpt || <span className="text-stone-500 not-italic">{t("articleStudio.editor.excerptClickHint", "Klikk for å skrive ingress...")}</span>}
                   </p>
                 )}
               </div>
@@ -317,7 +317,7 @@ export function CenterEditor({
                       onClick={() => setShowImageModal(true)}
                     >
                       <Image size={28} className="text-stone-500 mb-2" />
-                      <span className="text-sm text-stone-500">{t("articleStudio.editor.addFeaturedImage", t("articleStudioEditor:klikkForAaLeggeTil"))}</span>
+                      <span className="text-sm text-stone-500">{t("articleStudio.editor.addFeaturedImage", "Klikk for å legge til hovedbilde")}</span>
                     </div>
                     {articleId && (
                       <Button
@@ -344,7 +344,7 @@ export function CenterEditor({
                   ref={editorRef}
                   content={content}
                   onChange={handleContentChange}
-                  placeholder={t("articleStudio.editor.contentPlaceholder", t("articleStudioEditor:begynnAaSkriveArtikkelinnholdHer"))}
+                  placeholder={t("articleStudio.editor.contentPlaceholder", "Begynn å skrive artikkelinnhold her... Bruk / for blokk-meny")}
                   inline={true}
                   articleId={articleId}
                 />

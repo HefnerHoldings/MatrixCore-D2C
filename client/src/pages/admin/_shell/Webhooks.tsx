@@ -161,15 +161,15 @@ function WebhooksPanelBody({
     aiItems.push({
       tone: "kritisk",
       label: "DATAFEIL",
-      text: t("webhooks:klarteIkkeAaHenteWebhook"),
+      text: "Klarte ikke å hente webhook-listen fra serveren.",
       sub: errorMessage,
     });
   } else if (rows.length === 0 && !isLoading) {
     aiItems.push({
       tone: "advarsel",
-      label: t("webhooks:iNGENWebhooks"),
-      text: t("webhooks:ingenWebhookEndepunkterErKonfigurert"),
-      sub: t("webhooks:opprettEtEndepunktForAa"),
+      label: "INGEN WEBHOOKS",
+      text: "Ingen webhook-endepunkter er konfigurert ennå.",
+      sub: "Opprett et endepunkt for å motta sanntids-events fra koblede plattformer.",
     });
   } else {
     if (totals.feilede > 0) {
@@ -185,14 +185,14 @@ function WebhooksPanelBody({
         tone: "kritisk",
         label: "NEDE",
         text: t("webhooks:statsBucketsdownWebhookStatsbucketsdown1ErNede", { statsBucketsdown: statsBuckets.down, statsBucketsdown1_er: statsBuckets.down === 1 ? " er" : "s er" }),
-        sub: t("webhooks:backoffErAktivtUndersoekOg"),
+        sub: "Backoff er aktivt — undersøk og reaktiver manuelt når årsaken er løst.",
       });
     }
     if (aiItems.length === 0) {
       aiItems.push({
         tone: "mulighet",
-        label: t("webhooks:aLTGroent"),
-        text: t("webhooks:alleAktiveWebhooksSvarerNormalt"),
+        label: "ALT GRØNT",
+        text: "Alle aktive webhooks svarer normalt.",
         sub: "Ingen feilede leveringer registrert i kontrollintervallet.",
       });
     }
@@ -203,7 +203,7 @@ function WebhooksPanelBody({
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE WEBHOOKS"   value={aktiveValue} sub={`av ${webhooksTotal ?? rows.length} totalt`} icon="⊕" />
         <KpiCard accent={accent} label="PLATTFORMER"        value={platformValue} sub="unike domener" icon="≡" />
-        <KpiCard accent={accent} label={t("webhooks:mEDFeil")}           value={feiledeValue} sub="failureCount > 0" deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label={"MED FEIL"}           value={feiledeValue} sub="failureCount > 0" deltaTone="down" icon="!" />
         <KpiCard accent={accent} label="LIVE STATUS"        value={liveValue}    sub={statsBuckets ? `${statsBuckets.warn} treg · ${statsBuckets.down} nede` : "fra integrasjons-stats"} icon="↻" />
       </div>
 
@@ -211,7 +211,7 @@ function WebhooksPanelBody({
         <AiInsightRow
           items={
             statsError && aiItems.length === 0
-              ? [{ tone: "kritisk", label: "DATAFEIL", text: t("webhooks:klarteIkkeAaHenteIntegrasjons"), sub: statsError }]
+              ? [{ tone: "kritisk", label: "DATAFEIL", text: "Klarte ikke å hente integrasjons-statistikk.", sub: statsError }]
               : aiItems
           }
         />
@@ -346,7 +346,7 @@ function RecentDeliveriesCard({ webhookId, webhookName }: { webhookId: string; w
         {!dq.isLoading && !dq.error && deliveries.length === 0 && (
           <EmptyState
             title="Ingen leveringer registrert"
-            body=t("webhooks:naarDetteEndepunktetTriggesVil")
+            body="Når dette endepunktet trigges vil leveranse-historikk dukke opp her."
             testId="empty-deliveries"
           />
         )}
@@ -359,7 +359,7 @@ function RecentDeliveriesCard({ webhookId, webhookName }: { webhookId: string; w
                   <div className="col-span-2 text-[11px] font-mono text-slate-500 tabular-nums">{formatRelative(d.createdAt)}</div>
                   <div className="col-span-4 min-w-0">
                     <div className="text-[12px] font-medium text-slate-800 truncate">{d.event}</div>
-                    <div className="text-[10px] font-mono text-slate-500 truncate">{t("webhooks:forsoek")}: {d.attemptCount}</div>
+                    <div className="text-[10px] font-mono text-slate-500 truncate">{"forsøk"}: {d.attemptCount}</div>
                   </div>
                   <div className="col-span-2">
                     <StatusPill tone={tone}>

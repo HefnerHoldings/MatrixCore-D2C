@@ -40,7 +40,7 @@ const RULE_LABELS: Record<string, string> = {
   honeypot_filled: "Honeypot-felt fylt ut",
   webdriver_detected: "Automatisert nettleser",
   submit_too_fast: "Submit gikk for raskt",
-  submit_retry_storm: t("behaviorScoreWhyPopover:mangeSubmitForsoek"),
+  submit_retry_storm: "Mange submit-forsøk",
   many_paste_events: "Lim-inn av data",
   zero_corrections: "Ingen tastefeil",
   linear_mouse_path: "Mistenkelig rett musbevegelse",
@@ -98,7 +98,7 @@ function buildSignals(breakdown: ScoreBreakdown): DisplaySignal[] {
   if (supervisedScore >= 30) {
     signals.push({
       key: "supervised",
-      label: t("behaviorScoreWhyPopover:mLModellenFlaggetMoensteret"),
+      label: "ML-modellen flagget mønsteret",
       weight: Math.round(supervisedScore * w.supervised),
       detail: `Supervisert score ${supervisedScore}/100`,
       kind: "supervised",
@@ -153,7 +153,7 @@ export function BehaviorScoreWhyPopover({
         // Ikke cache "ikke funnet" — la neste åpning prøve på nytt i tilfelle
         // profilen ble persistert i mellomtiden (scheduler kjører kontinuerlig).
         setBreakdown(null);
-        setError(t("behaviorScoreWhyPopover:fantIngenAdferdsProfilFor"));
+        setError("Fant ingen adferds-profil for besøkende.");
       } else {
         setBreakdown(profile.last_score_breakdown ?? null);
         setLoadedFor(visitorId);

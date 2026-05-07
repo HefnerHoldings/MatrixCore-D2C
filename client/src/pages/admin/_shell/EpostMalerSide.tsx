@@ -20,7 +20,7 @@ export default function EpostMalerSide() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "E-postmaler"]}
       pageTitle="E-postmaler"
-      pageSubtitle={t("epostMalerSide:redigerTransaksjonsOgVarselE")}
+      pageSubtitle={"Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning"}
       nav={matrixcoreNav("innst")}
       accent={accent}
     >

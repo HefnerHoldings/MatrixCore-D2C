@@ -41,7 +41,7 @@ function gradientFor(idx: number) {
 }
 
 function statusFromVariant(v: AdVariant | undefined): { tone: "ok" | "warn" | "crit"; label: string } {
-  if (!v) return { tone: "warn", label: t("annonser:ingenYtelse") };
+  if (!v) return { tone: "warn", label: "Ingen ytelse" };
   if (v.status === "paused" || v.status === "stopped") return { tone: "crit", label: "Pauset" };
   const ctr = v.ctr ?? 0;
   if (ctr < 1 && (v.impressions ?? 0) > 1000) return { tone: "warn", label: "Slitt" };
@@ -145,9 +145,9 @@ export default function Annonser() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={[t("annonser:markedsfoering"), "Annonser"]}
+      pageCrumbs={["Markedsføring", "Annonser"]}
       pageTitle="Annonser"
-      pageSubtitle={t("annonser:annonseBibliotekPaaTversAv")}
+      pageSubtitle={"Annonse-bibliotek på tvers av plattformer"}
       nav={markedNav("ann")}
       accent={accent}
       headerActions={
@@ -172,13 +172,13 @@ export default function Annonser() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label={t("annonser:aKTIVEKreative")}
+        <KpiCard accent={accent} label={"AKTIVE KREATIVE"}
           value={isReady ? String(enriched.length) : isError ? "—" : "…"}
           sub={isReady ? `${tilgjPlatformer.length} plattformer` : "henter …"}
           delta={isError ? "feil" : "live"} deltaTone={isError ? "down" : "up"} icon="★" />
         <KpiCard accent={accent} label="SLITER (CTR < 1,5 %)"
           value={isReady ? String(totals.sliterAntall) : isError ? "—" : "…"}
-          sub={t("annonser:trengerNyVariant")}
+          sub={"trenger ny variant"}
           delta={isError ? "feil" : "live"} deltaTone={totals.sliterAntall > 0 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label="GJ.SNITT-CTR"
           value={isReady ? `${totals.ctr.toFixed(2)} %` : isError ? "—" : "…"}
@@ -193,13 +193,13 @@ export default function Annonser() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? t("annonser:sliterAntallAnnonserHarCtrUnder", { count: totals.sliterAntall }) : t("annonser:ingenAnnonserMedKritiskLavCtr"), sub: totals.sliterAntall > 0 ? t("annonser:genererNyeVarianter") : t("annonser:fortsettAaOvaarvaake") },
-            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? t("annonser:toppRoasCreativeNameHarRoas", { name: toppRoas[0].creative.name, roas: toppRoas[0].roas.toFixed(1) }) : t("annonser:ingenRoasDataRegistrertEnnaa"), sub: toppRoas[0] ? t("annonser:toppRoasTotalsRevenueKrInntekt", { revenue: formatNok(toppRoas[0].totals.revenue), spend: formatNok(toppRoas[0].totals.spend) }) : t("annonser:soergForAtKonverteringsPixelErAktiv") },
+            { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? t("annonser:sliterAntallAnnonserHarCtrUnder", { count: totals.sliterAntall }) : "Ingen annonser med kritisk lav CTR akkurat nå", sub: totals.sliterAntall > 0 ? "Generer nye varianter via AI-creative-studio." : "Fortsett å overvåke frekvens og frekvens-tretthet." },
+            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? t("annonser:toppRoasCreativeNameHarRoas", { name: toppRoas[0].creative.name, roas: toppRoas[0].roas.toFixed(1) }) : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? t("annonser:toppRoasTotalsRevenueKrInntekt", { revenue: formatNok(toppRoas[0].totals.revenue), spend: formatNok(toppRoas[0].totals.spend) }) : "Sørg for at konverterings-pixel er aktiv." },
           ]}
         />
       ) : (
         <div className="text-[12px] text-slate-500" data-testid="text-ads-insights-pending">
-          {isError ? "Insights ikke tilgjengelig — annonse-data feilet." : t("annonser:insightsVenterPaaAnnonseData")}
+          {isError ? "Insights ikke tilgjengelig — annonse-data feilet." : "Insights venter på annonse-data …"}
         </div>
       )}
 
@@ -213,7 +213,7 @@ export default function Annonser() {
             <div className="relative">
               <input
                 type="text"
-                placeholder={t("annonser:soekAnnonser")}
+                placeholder={"Søk annonser…"}
                 className="text-[12px] border border-slate-200 rounded-md pl-7 pr-3 py-1.5 w-48 focus:outline-none focus:ring-1 focus:ring-pink-500"
                 data-testid="input-search-creatives"
               />
@@ -313,7 +313,7 @@ export default function Annonser() {
           {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
           {isReady && (
             toppRoas.length === 0 ? (
-              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-toppads-empty">{t("annonser:ingenRoasDataEnnaa")}</div>
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-toppads-empty">{"Ingen ROAS-data ennå."}</div>
             ) : (
               <>
                 <Bars
@@ -333,7 +333,7 @@ export default function Annonser() {
         </Card>
 
         <Card
-          title={t("annonser:sliterBoerByttes")}
+          title={"Sliter — bør byttes"}
           subtitle="Lav CTR eller pauset"
           className="col-span-5"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-replace-all">Bytt alle →</button>}
@@ -342,7 +342,7 @@ export default function Annonser() {
           {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
           {isReady && (
             sliterende.length === 0 ? (
-              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-trotte-empty">{t("annonser:ingenSlitneAnnonserAkkuratNaa")}</div>
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-trotte-empty">{"Ingen slitne annonser akkurat nå."}</div>
             ) : (
               <ul className="divide-y divide-slate-100">
                 {sliterende.map((e, i) => (

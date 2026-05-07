@@ -190,12 +190,12 @@ export default function Fakturaer() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-2 py-1 border border-slate-200 rounded text-sm"
           >
-            <option value="">{t("fakturaer:tAdminpagesFakturaerAllstatuses")}</option>
-            <option value="issued">{t("fakturaer:tAdminpagesFakturaerStatusissued")}</option>
-            <option value="overdue">{t("fakturaer:tAdminpagesFakturaerStatusoverdue")}</option>
-            <option value="paid">{t("fakturaer:tAdminpagesFakturaerStatuspaid")}</option>
-            <option value="credited">{t("fakturaer:tAdminpagesFakturaerStatuscredited")}</option>
-            <option value="cancelled">{t("fakturaer:tAdminpagesFakturaerStatuscancelled")}</option>
+            <option value="">{"{t(\"adminPages.fakturaer.allStatuses\")}"}</option>
+            <option value="issued">{"{t(\"adminPages.fakturaer.statusIssued\")}"}</option>
+            <option value="overdue">{"{t(\"adminPages.fakturaer.statusOverdue\")}"}</option>
+            <option value="paid">{"{t(\"adminPages.fakturaer.statusPaid\")}"}</option>
+            <option value="credited">{"{t(\"adminPages.fakturaer.statusCredited\")}"}</option>
+            <option value="cancelled">{"{t(\"adminPages.fakturaer.statusCancelled\")}"}</option>
           </select>
           <select
             data-testid="select-kind-filter"
@@ -203,10 +203,10 @@ export default function Fakturaer() {
             onChange={(e) => setKindFilter(e.target.value)}
             className="px-2 py-1 border border-slate-200 rounded text-sm"
           >
-            <option value="">{t("fakturaer:tAdminpagesFakturaerAlltypes")}</option>
-            <option value="standard">{t("fakturaer:tAdminpagesFakturaerTypestandard")}</option>
-            <option value="manual">{t("fakturaer:tAdminpagesFakturaerTypemanual")}</option>
-            <option value="renewal">{t("fakturaer:tAdminpagesFakturaerTyperenewal")}</option>
+            <option value="">{"{t(\"adminPages.fakturaer.allTypes\")}"}</option>
+            <option value="standard">{"{t(\"adminPages.fakturaer.typeStandard\")}"}</option>
+            <option value="manual">{"{t(\"adminPages.fakturaer.typeManual\")}"}</option>
+            <option value="renewal">{"{t(\"adminPages.fakturaer.typeRenewal\")}"}</option>
           </select>
           <button
             data-testid="chip-filter-b2b"

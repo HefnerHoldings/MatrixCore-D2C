@@ -31,10 +31,10 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
   const [step, setStep] = useState<Step>(1);
 
   const [angleForm, setAngleForm] = useState<AngleFormState>({
-    productContext: t("adCreativeStudioTab:royalTanErEtNorsk"),
-    targetAudience: t("adCreativeStudioTab:norskeKvinner2555Aar"),
+    productContext: "Royal Tan er et norsk premium betakarotentilskudd med betakaroten (20mg), kollagen (300mg), vitamin C, E, sink og biotin. Gir naturlig gyllen glød innenfra.",
+    targetAudience: "Norske kvinner 25–55 år som ønsker naturlig solbrun glød uten sol/solarium",
     seasonOrSituation: "",
-    campaignGoal: t("adCreativeStudioTab:oekeSalgOgMerkevarebevissthet"),
+    campaignGoal: "Øke salg og merkevarebevissthet",
   });
   const [angles, setAngles] = useState<AdAngle[]>([]);
   const [selectedAngle, setSelectedAngle] = useState<AdAngle | null>(null);
@@ -42,7 +42,7 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
   const [anglesError, setAnglesError] = useState("");
 
   const [selectedPlatform, setSelectedPlatform] = useState<Platform>("facebook");
-  const [copyObjective, setCopyObjective] = useState(t("adCreativeStudioTab:oekeSalgAvRoyalTan"));
+  const [copyObjective, setCopyObjective] = useState("Øke salg av Royal Tan");
   const [copyVariants, setCopyVariants] = useState<GeneratedVariant[]>([]);
   const [selectedVariant, setSelectedVariant] = useState<PlatformCopyData | null>(null);
   const [copyLoading, setCopyLoading] = useState(false);

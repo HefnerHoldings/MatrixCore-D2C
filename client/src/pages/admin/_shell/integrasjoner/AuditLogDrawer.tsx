@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 // uten å bli oversvømt av f.eks. webhook_received-rader. Verdiene sendes som
 // pipe-separert ?action= til serveren.
 const AUDIT_FILTER_GROUPS: { value: string; label: string; actions: string[] }[] = [
-  { value: "all", label: t("auditLogDrawer:alleHendelser"), actions: [] },
+  { value: "all", label: "Alle hendelser", actions: [] },
   {
     value: "secrets",
     label: "Hemmeligheter",
@@ -91,7 +91,7 @@ export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
             </div>
             <div data-testid={`text-audit-summary-${connectorId}`} style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>
               {total === 0
-                ? t("auditLogDrawer:ingenAuditHendelserEnnaa")
+                ? "Ingen audit-hendelser ennå"
                 : `Viser ${showFrom}–${showTo} av ${total}`}
             </div>
           </div>
@@ -122,7 +122,7 @@ export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
         </div>
 
         <div style={{ flex: 1, overflow: "auto", padding: "12px 18px" }}>
-          {auditQ.isLoading ? <LoadingPanel label={t("auditLogDrawer:lasterHistorikk")} /> : null}
+          {auditQ.isLoading ? <LoadingPanel label={"Laster historikk…"} /> : null}
           {auditQ.isError ? <ErrorBanner detail="Kunne ikke laste audit-loggen." /> : null}
 
           {!auditQ.isLoading && items.length === 0 ? (

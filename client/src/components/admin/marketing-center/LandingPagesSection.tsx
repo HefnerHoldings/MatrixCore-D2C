@@ -36,8 +36,8 @@ export function LandingPagesSection({ days, includeAdmin = false }: { days: numb
     return (
       <div className="text-center py-12" data-testid="empty-landing-pages">
         <Globe size={24} className="text-stone-400 mx-auto mb-3" />
-        <p className="text-sm text-stone-600 font-medium">{t("landingPagesSection:ingenLandingssideDataEnnaa")}</p>
-        <p className="text-xs text-stone-500 mt-1">{t("landingPagesSection:konverteringsdataVilVisesHerNaar")}</p>
+        <p className="text-sm text-stone-600 font-medium">{"Ingen landingsside-data ennå"}</p>
+        <p className="text-xs text-stone-500 mt-1">{"Konverteringsdata vil vises her når besøkende begynner å konvertere"}</p>
       </div>
     );
   }
@@ -50,7 +50,7 @@ export function LandingPagesSection({ days, includeAdmin = false }: { days: numb
             <tr className="border-b border-stone-200 text-stone-500">
               <th className="text-left py-3 px-3 font-medium"></th>
               <th className="text-left py-3 px-3 font-medium">Landingsside</th>
-              <th className="text-right py-3 px-3 font-medium">{t("landingPagesSection:besoek")}</th>
+              <th className="text-right py-3 px-3 font-medium">{"Besøk"}</th>
               <th className="text-right py-3 px-3 font-medium">Konv.</th>
               <th className="text-right py-3 px-3 font-medium">CR</th>
               <th className="text-right py-3 px-3 font-medium">Omsetning</th>

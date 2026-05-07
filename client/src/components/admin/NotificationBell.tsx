@@ -18,18 +18,18 @@ const TYPE_CONFIG: Record<string, { icon: typeof Bell; color: string; label: str
   fraud_flag: { icon: ShieldAlert, color: "text-stone-500", label: "Svindel", actionText: "Se ordre" },
   woo_error: { icon: AlertTriangle, color: "text-stone-400", label: "WooCommerce", actionText: "Se detaljer" },
   order_approval: { icon: AlertTriangle, color: "text-stone-500", label: "Ordre", actionText: "Se ordre" },
-  article_review: { icon: FileText, color: "text-[#D4AF37]", label: "Artikkel", actionText: t("notificationBell:gjennomgaa") },
-  goal_reached: { icon: Target, color: "text-[#D4AF37]", label: t("notificationBell:maal"), actionText: "Se detaljer" },
+  article_review: { icon: FileText, color: "text-[#D4AF37]", label: "Artikkel", actionText: "Gjennomgå" },
+  goal_reached: { icon: Target, color: "text-[#D4AF37]", label: "Mål", actionText: "Se detaljer" },
   pipeline_stop: { icon: XCircle, color: "text-stone-400", label: "Pipeline", actionText: "Se detaljer" },
   ai_credit_exhausted: { icon: Zap, color: "text-red-400", label: "AI-kreditter", actionText: "Se drift" },
   ai_service_error: { icon: Cpu, color: "text-orange-400", label: "AI-tjeneste", actionText: "Se drift" },
-  campaign_draft_ready: { icon: Megaphone, color: "text-[#D4AF37]", label: t("notificationBell:kampanje"), actionText: "Se utkast" },
+  campaign_draft_ready: { icon: Megaphone, color: "text-[#D4AF37]", label: "Kampanje", actionText: "Se utkast" },
 };
 
 function timeAgo(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return t("notificationBell:naa");
+  if (mins < 1) return "nå";
   if (mins < 60) return `${mins}m siden`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}t siden`;
@@ -197,7 +197,7 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
           <div className="overflow-y-auto flex-1" style={{ scrollbarWidth: "thin" }}>
             {(!notifications || notifications.length === 0) ? (
               <div className="p-8 text-center text-stone-500 text-xs">
-                {t("notificationBell:ingenVarslerEnnaa")}
+                {"Ingen varsler ennå"}
               </div>
             ) : (
               notifications.map((notif) => {

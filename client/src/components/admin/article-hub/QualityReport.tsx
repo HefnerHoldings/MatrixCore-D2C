@@ -94,7 +94,7 @@ export function QualityReport({ articleId, result, isRunning, onRun, onFixed }: 
         `/api/admin/article-hub/${articleId}/fix-segment`,
         {
           method: "POST",
-          body: JSON.stringify({ weakness, target, instruction: t("articleHub.qualityReport.fixInstruction", t("qualityReport:fiksFoelgendeSvakhetWeakness"), { weakness }) }),
+          body: JSON.stringify({ weakness, target, instruction: t("articleHub.qualityReport.fixInstruction", "Fiks følgende svakhet: {{weakness}}", { weakness }) }),
           headers: { "Content-Type": "application/json" },
         }
       );
@@ -124,13 +124,13 @@ export function QualityReport({ articleId, result, isRunning, onRun, onFixed }: 
           className="text-[11px] px-2.5 py-1 bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-50 transition-colors"
           data-testid="button-run-critic"
         >
-          {isRunning ? t("articleHub.qualityReport.running", t("qualityReport:kjoerer")) : result ? t("articleHub.qualityReport.rerun", t("qualityReport:kjoerPaaNytt")) : t("articleHub.qualityReport.run", t("qualityReport:kjoerAnalyse"))}
+          {isRunning ? t("articleHub.qualityReport.running", "Kjører...") : result ? t("articleHub.qualityReport.rerun", "Kjør på nytt") : t("articleHub.qualityReport.run", "Kjør analyse")}
         </button>
       </div>
 
       {!result && !isRunning && (
         <div className="px-4 py-6 text-center text-stone-400 text-xs" data-testid="text-critic-empty">
-          {t("articleHub.qualityReport.empty", t("qualityReport:klikkKjoerAnalyseForAa"))}
+          {t("articleHub.qualityReport.empty", "Klikk «Kjør analyse» for å se kvalitetsrapport")}
         </div>
       )}
 

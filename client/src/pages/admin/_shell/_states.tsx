@@ -3,7 +3,6 @@ import type { NerveAccent } from "./_shell";
 import { EmptyState, type EmptyStateProps } from "@/components/admin/EmptyState";
 import { getEmptyState } from "@/lib/admin-empty-states";
 
-import { useTranslation } from "react-i18next";
 /**
  * Task #638 — Lar AdminEmptyState slå opp riktig oppføring i
  * `ADMIN_EMPTY_STATES` automatisk basert på hvilken admin-side som er aktiv,
@@ -16,7 +15,7 @@ export function useAdminPageName(): string | null {
   return useContext(AdminPageNameContext);
 }
 
-export function LoadingPanel({ label={t("_states:laster")} }: { label?: string }) {
+export function LoadingPanel({ label = "Laster…" }: { label?: string }) {
   return (
     <div
       className="rounded-lg border border-slate-200 bg-white p-6 text-center text-[12px] text-slate-500"
@@ -63,7 +62,7 @@ export function ErrorBanner({
             className="text-[11px] border border-rose-300 rounded-md px-2.5 py-1 hover:bg-rose-100"
             data-testid="btn-retry"
           >
-            {t("_states:proevPaaNytt")}
+            Prøv på nytt
           </button>
         )}
       </div>
@@ -72,7 +71,7 @@ export function ErrorBanner({
 }
 
 export function EmptyPanel({
-  title = t("_states:ingenDataAaVise"),
+  title = "Ingen data å vise",
   detail,
   testId = "state-empty",
 }: {

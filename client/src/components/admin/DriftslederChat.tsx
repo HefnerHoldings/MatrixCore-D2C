@@ -239,7 +239,7 @@ export function DriftslederChat() {
             <Activity size={32} className="text-stone-300 mx-auto mb-3" />
             <p className="text-sm text-stone-500 mb-1">Driftsleder</p>
             <p className="text-xs text-stone-400 max-w-[280px] mx-auto">
-              {t("driftslederChat:spoerMegOmInnholdsplanleggingStrategi")}
+              {"Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg."}
             </p>
           </div>
         )}

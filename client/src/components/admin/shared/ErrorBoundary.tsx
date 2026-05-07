@@ -54,7 +54,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             data-testid="button-error-reset"
           >
             <RefreshCw size={12} />
-            {i18n.t("common.tryAgain", t("errorBoundary:proevIgjen"))}
+            {i18n.t("common.tryAgain", "Prøv igjen")}
           </button>
         </div>
       );

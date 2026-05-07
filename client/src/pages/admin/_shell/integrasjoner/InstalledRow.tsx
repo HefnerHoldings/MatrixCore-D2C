@@ -42,7 +42,7 @@ export function InstalledRow({ row, isSelected, onSelect, health, healthError }:
         const f = r.report.failedFields;
         const scanned = r.report.scannedRows;
         if (scanned === 0) {
-          setFeedback({ ok: true, text: t("installedRow:ingenLegacyRaderFunnetFor") });
+          setFeedback({ ok: true, text: "Ingen legacy-rader funnet for denne integrasjonen — den er allerede ren." });
         } else if (f > 0) {
           setFeedback({ ok: false, text: t("installedRow:mMigrertAAlleredeI", { m: m, a: a, f: f })});
         } else {
@@ -103,7 +103,7 @@ export function InstalledRow({ row, isSelected, onSelect, health, healthError }:
         {showVaultEmpty ? (
           <span
             data-testid={`badge-vault-empty-${row.id}`}
-            title={t("installedRow:ingenPaakrevdeHemmeligheterForDenne")}
+            title={"Ingen påkrevde hemmeligheter for denne connectoren."}
             style={{
               fontSize: 11, padding: "2px 8px", borderRadius: 10,
               border: "1px solid #2d4a5e", background: "#0a1218", color: "#8aa3b3",
@@ -131,7 +131,7 @@ export function InstalledRow({ row, isSelected, onSelect, health, healthError }:
                 border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee",
                 cursor: migrateM.isPending ? "wait" : "pointer",
               }}
-            >{migrateM.isPending ? "Migrerer…" : t("installedRow:migrerNaa")}</button>
+            >{migrateM.isPending ? "Migrerer…" : "Migrer nå"}</button>
           </>
         ) : null}
 
@@ -149,7 +149,7 @@ export function InstalledRow({ row, isSelected, onSelect, health, healthError }:
           type="button"
           data-testid={`button-audit-log-${row.id}`}
           onClick={(e) => { e.stopPropagation(); setAuditOpen(true); }}
-          title={t("installedRow:visAuditTidslinjeHvemGjorde")}
+          title={"Vis audit-tidslinje (hvem gjorde hva og når)"}
           style={{
             padding: "4px 10px", borderRadius: 4, fontSize: 12,
             border: "1px solid #2d4a5e", background: "#0a1218", color: "#cde3ee",

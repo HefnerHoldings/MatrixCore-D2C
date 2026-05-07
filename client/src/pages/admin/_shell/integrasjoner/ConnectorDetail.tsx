@@ -151,7 +151,7 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
             onClick={() => saveConfigM.mutate()}
             disabled={saveConfigM.isPending}
             style={{ marginTop: 8, padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
-          >{t("connectorDetail:lagreKonfig")}</button>
+          >{"Lagre konfig"}</button>
         </div>
 
         {/* Secrets */}
@@ -177,7 +177,7 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
                     if (v) saveSecretM.mutate({ key: f.key, value: v }, { onSuccess: () => setSecretDrafts((d) => ({ ...d, [f.key]: "" })) });
                   }}
                   style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
-                >{t("connectorDetail:lagre")}<//button>
+                >{"Lagre"}</button>
               </div>
             );
           })}
@@ -408,7 +408,7 @@ function ConnectorInboxSection({
                         <div>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
                             <div style={{ fontSize: 11, opacity: 0.6 }}>
-                              {t("connectorDetail:raaPayload")} {it.externalEventId ? `(external_event_id: ${it.externalEventId})` : ""}
+                              {"Rå payload"} {it.externalEventId ? `(external_event_id: ${it.externalEventId})` : ""}
                             </div>
                             <button
                               type="button"
@@ -461,7 +461,7 @@ function ConnectorInboxSection({
           hasActiveFilter ? (
             <span data-testid="text-connector-inbox-no-match" style={{ opacity: 0.6 }}>Ingen rader matcher valgte filter.</span>
           ) : (
-            <span data-testid="text-connector-inbox-empty" style={{ opacity: 0.6 }}>{t("connectorDetail:ingenMottatteEventsEnnaa")}</span>
+            <span data-testid="text-connector-inbox-empty" style={{ opacity: 0.6 }}>{"Ingen mottatte events ennå."}</span>
           )
         ) : null}
         {hasNextPage ? (

@@ -27,14 +27,14 @@ export function OverviewSection({ onOpenWizard, currentPhase, intelligence, fixi
           <div className="flex items-center justify-between">
             <div>
               <h4 className="text-sm font-semibold text-stone-900">Produksjonsveiviser</h4>
-              <p className="text-xs text-stone-500 mt-0.5">{t("contentSettingsTabSections:konfigurerAlleInnstillingerMedAi")}</p>
+              <p className="text-xs text-stone-500 mt-0.5">{"Konfigurer alle innstillinger med AI-anbefalinger basert på dine data"}</p>
             </div>
             <button
               onClick={onOpenWizard}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-white text-xs font-semibold hover:bg-[#C4A030] transition-colors"
               data-testid="button-strategy-wizard"
             >
-              {t("contentSettingsTabSections:aapneVeiviser")}
+              {"Åpne veiviser"}
             </button>
           </div>
         </div>
@@ -196,7 +196,7 @@ export function TemplatesSection() {
       <div>
         <h3 className="text-lg font-serif text-[#1C1C1C] mb-1">Intent-baserte artikkelmaler</h3>
         <p className="text-sm text-stone-500 mb-4">
-          {t("contentSettingsTabSections:systemetVelgerAutomatiskMalBasert")}
+          {"Systemet velger automatisk mal basert på søkeintensjon og gjeldende fase. Malene sikrer konsistent kvalitet og optimal CTA-plassering."}
         </p>
       </div>
 
@@ -233,13 +233,13 @@ export function TemplatesSection() {
         <div className="grid md:grid-cols-3 gap-4 text-xs">
           <div>
             <p className="font-semibold text-stone-600 mb-1">MOFU (Fase 1)</p>
-            <p className="text-stone-600">{t("contentSettingsTabSections:sammenligning40ProblemLoesning40")}</p>
+            <p className="text-stone-600">{"Sammenligning: 40% · Problem→Løsning: 40%"}</p>
             <p className="text-stone-600">Dybdeguide: 10% · E-E-A-T: 10%</p>
           </div>
           <div>
             <p className="font-semibold text-stone-700 mb-1">TOFU (Fase 2)</p>
             <p className="text-stone-600">Dybdeguide: 40% · E-E-A-T: 25%</p>
-            <p className="text-stone-600">{t("contentSettingsTabSections:problemLoesning20Sammenligning15")}</p>
+            <p className="text-stone-600">{"Problem→Løsning: 20% · Sammenligning: 15%"}</p>
           </div>
           <div>
             <p className="font-semibold text-stone-700 mb-1">Datadrevet (Fase 3)</p>
@@ -291,7 +291,7 @@ export function ScheduleSection({
         </div>
 
         <div>
-          <label className="text-sm font-medium text-stone-700 block mb-1.5">{t("contentSettingsTabSections:dagerFoerPubliseringForGenerering")}</label>
+          <label className="text-sm font-medium text-stone-700 block mb-1.5">{"Dager før publisering for generering"}</label>
           <input
             type="number"
             min={1}
@@ -345,7 +345,7 @@ export function ScheduleSection({
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm font-medium text-stone-700">Auto-godkjenn nye planforslag</p>
-            <p className="text-xs text-stone-500 mt-0.5">{t("contentSettingsTabSections:nyePlanElementerOpprettesDirekte")}</p>
+            <p className="text-xs text-stone-500 mt-0.5">{"Nye plan-elementer opprettes direkte som godkjent og går rett til generering"}</p>
           </div>
           <button
             type="button"

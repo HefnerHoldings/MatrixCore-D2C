@@ -21,11 +21,11 @@ interface AdPreviewMockupProps {
 function useCtaLabels() {
   const { t } = useTranslation();
   const CTA_LABELS: Record<string, string> = {
-    SHOP_NOW: t("adsManager.preview.cta.shopNow", t("adPreviewMockup:kjoepNaa")),
+    SHOP_NOW: t("adsManager.preview.cta.shopNow", "Kjøp nå"),
     LEARN_MORE: t("adsManager.preview.cta.learnMore", "Les mer"),
     SIGN_UP: t("adsManager.preview.cta.signUp", "Registrer deg"),
-    ORDER_NOW: t("adsManager.preview.cta.orderNow", t("adPreviewMockup:bestillNaa")),
-    GET_OFFER: t("adsManager.preview.cta.getOffer", t("adPreviewMockup:faaTilbud")),
+    ORDER_NOW: t("adsManager.preview.cta.orderNow", "Bestill nå"),
+    GET_OFFER: t("adsManager.preview.cta.getOffer", "Få tilbud"),
   };
   return CTA_LABELS;
 }
@@ -78,7 +78,7 @@ function FacebookPreview({ data }: { data: AdPreviewData }) {
         </div>
       </div>
       <p className="px-3 pb-2 text-xs text-stone-700 leading-relaxed">
-        {data.primaryText || t("adsManager.preview.primaryTextDefault", t("adPreviewMockup:primaertekstVisesHer"))}
+        {data.primaryText || t("adsManager.preview.primaryTextDefault", "Primærtekst vises her.")}
       </p>
       {data.imageUrl ? (
         <img src={data.imageUrl} alt={t("adsManager.preview.ad", "Annonse")} className="w-full h-48 object-cover" />
@@ -94,7 +94,7 @@ function FacebookPreview({ data }: { data: AdPreviewData }) {
           <p className="text-[10px] text-stone-500">{data.description || t("adsManager.preview.descFallback", "Beskrivelse")}</p>
         </div>
         <button className="px-3 py-1.5 bg-stone-100 text-stone-700 text-xs font-semibold whitespace-nowrap border border-stone-200">
-          {CTA_LABELS[data.callToAction || ""] || data.callToAction || t("adsManager.preview.buy", t("adPreviewMockup:kjoepNaa"))}
+          {CTA_LABELS[data.callToAction || ""] || data.callToAction || t("adsManager.preview.buy", "Kjøp nå")}
         </button>
       </div>
     </div>
@@ -146,7 +146,7 @@ function InstagramPreview({ data }: { data: AdPreviewData }) {
           <p className="text-white/70 text-[9px] mb-2">{data.description}</p>
         )}
         <button className="w-full py-2 bg-white text-black text-[10px] font-bold flex items-center justify-center gap-1">
-          {CTA_LABELS[data.callToAction || ""] || t("adsManager.preview.shopNow", t("adPreviewMockup:handleNaa"))}
+          {CTA_LABELS[data.callToAction || ""] || t("adsManager.preview.shopNow", "Handle nå")}
           <span className="text-[8px]">↑</span>
         </button>
         <p className="text-white/40 text-[8px] text-center mt-1">{t("adsManager.preview.swipeUp", "Sveip opp")}</p>
@@ -186,7 +186,7 @@ function TikTokPreview({ data }: { data: AdPreviewData }) {
           {data.primaryText || t("adsManager.preview.textOverlay", "Tekst-overlay her")}
         </p>
         <button className="w-full py-1 bg-[#FE2C55] text-white text-[9px] font-bold">
-          {CTA_LABELS[data.callToAction || ""] || t("adsManager.preview.shopNow", t("adPreviewMockup:handleNaa"))}
+          {CTA_LABELS[data.callToAction || ""] || t("adsManager.preview.shopNow", "Handle nå")}
         </button>
       </div>
     </div>

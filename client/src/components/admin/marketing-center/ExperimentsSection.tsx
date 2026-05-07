@@ -29,7 +29,7 @@ function statusBadge(status: string) {
   const config: Record<string, { label: string; bg: string; text: string }> = {
     planned: { label: "Planlagt", bg: "bg-stone-100", text: "text-stone-600" },
     active: { label: "Aktiv", bg: "bg-stone-50", text: "text-stone-700" },
-    completed: { label: t("experimentsSection:fullfoert"), bg: "bg-stone-100", text: "text-stone-600" },
+    completed: { label: "Fullført", bg: "bg-stone-100", text: "text-stone-600" },
     archived: { label: "Arkivert", bg: "bg-stone-100", text: "text-stone-500" },
   };
   const c = config[status] || { label: status, bg: "bg-stone-100", text: "text-stone-600" };
@@ -47,7 +47,7 @@ function insightTypeBadge(type: string) {
     loser: { label: "Taper", bg: "bg-stone-50", text: "text-stone-500", icon: XCircle },
     anomaly: { label: "Anomali", bg: "bg-stone-50", text: "text-stone-600", icon: AlertTriangle },
     opportunity: { label: "Mulighet", bg: "bg-stone-100", text: "text-stone-600", icon: Lightbulb },
-    learning: { label: t("experimentsSection:laering"), bg: "bg-stone-50", text: "text-stone-700", icon: BookOpen },
+    learning: { label: "Læring", bg: "bg-stone-50", text: "text-stone-700", icon: BookOpen },
   };
   const c = config[type] || { label: type, bg: "bg-stone-100", text: "text-stone-600", icon: Zap };
   const Icon = c.icon;
@@ -145,7 +145,7 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
 
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-px bg-stone-200 border border-stone-200" data-testid="panel-experiment-kpis">
         {[
-          { label: t("experimentsSection:besoek"), value: fmt(totalVisits) },
+          { label: "Besøk", value: fmt(totalVisits) },
           { label: "Konv.", value: fmt(totalConversions) },
           { label: "CR", value: `${overallCR}%` },
           { label: "Kostnad", value: formatKr(totalSpend) },
@@ -163,7 +163,7 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
       {goalProgress !== null && exp.goalMetric && exp.goalTarget && (
         <div className="bg-stone-50 border border-stone-200 p-4 rounded" data-testid="panel-goal-progress">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-medium text-stone-700">{t("experimentsSection:maal")}: {exp.goalDescription || goalMetricLabel(exp.goalMetric)}</span>
+            <span className="text-xs font-medium text-stone-700">{"Mål"}: {exp.goalDescription || goalMetricLabel(exp.goalMetric)}</span>
             <span className="text-xs text-stone-500">{goalMetricLabel(exp.goalMetric)} {exp.goalTarget}</span>
           </div>
           <div className="w-full bg-stone-200 rounded-full h-2">
@@ -173,7 +173,7 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
               data-testid="progress-goal"
             />
           </div>
-          <p className="text-[10px] text-stone-500 mt-1">{goalProgress.toFixed(0)}% {t("experimentsSection:avMaal")}</p>
+          <p className="text-[10px] text-stone-500 mt-1">{goalProgress.toFixed(0)}% {"av mål"}</p>
         </div>
       )}
 
@@ -202,7 +202,7 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
                   <th className="text-left py-2 px-2 font-medium">Landingsside</th>
                   <th className="text-left py-2 px-2 font-medium">Plattform</th>
                   <th className="text-left py-2 px-2 font-medium">Annonsetype</th>
-                  <th className="text-right py-2 px-2 font-medium">{t("experimentsSection:besoek")}</th>
+                  <th className="text-right py-2 px-2 font-medium">{"Besøk"}</th>
                   <th className="text-right py-2 px-2 font-medium">Konv.</th>
                   <th className="text-right py-2 px-2 font-medium">CR</th>
                   <th className="text-right py-2 px-2 font-medium">Kostnad</th>
@@ -323,8 +323,8 @@ export function ExperimentsSection() {
     return (
       <div className="text-center py-16" data-testid="empty-experiments">
         <FlaskConical size={24} className="text-stone-400 mx-auto mb-3" />
-        <p className="text-sm text-stone-600 font-medium">{t("experimentsSection:ingenEksperimenterOpprettetEnnaa")}</p>
-        <p className="text-xs text-stone-500 mt-1">{t("experimentsSection:eksperimenterKanOpprettesManueltEller")}</p>
+        <p className="text-sm text-stone-600 font-medium">{"Ingen eksperimenter opprettet ennå"}</p>
+        <p className="text-xs text-stone-500 mt-1">{"Eksperimenter kan opprettes manuelt eller foreslås av AI-strategen. Aktivering skjer via Matrix."}</p>
       </div>
     );
   }
@@ -342,7 +342,7 @@ export function ExperimentsSection() {
       <div className="flex items-center gap-3 text-[11px] text-stone-500">
         {countByStatus.active && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 bg-stone-500 rounded-full animate-pulse" />{countByStatus.active} aktive</span>}
         {countByStatus.planned && <span>{countByStatus.planned} planlagt</span>}
-        {countByStatus.completed && <span>{countByStatus.completed} {t("experimentsSection:fullfoert")}</span>}
+        {countByStatus.completed && <span>{countByStatus.completed} {"Fullført"}</span>}
         {countByStatus.archived && <span>{countByStatus.archived} arkivert</span>}
       </div>
 
@@ -375,14 +375,14 @@ export function ExperimentsSection() {
                 {!exp.approvedBy && exp.status === "planned" && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-50 text-stone-500">
                     <Clock size={10} />
-                    {t("experimentsSection:venterPaaMatrix")}
+                    {"Venter på Matrix"}
                   </span>
                 )}
               </div>
               <div className="flex items-center gap-3 text-[10px] text-stone-500">
                 {exp.description && <span className="truncate max-w-[300px]">{exp.description}</span>}
                 {exp.platforms && exp.platforms.length > 0 && <span>{exp.platforms.join(", ")}</span>}
-                {exp.goalMetric && <span>{t("experimentsSection:maal")}: {goalMetricLabel(exp.goalMetric)}</span>}
+                {exp.goalMetric && <span>{"Mål"}: {goalMetricLabel(exp.goalMetric)}</span>}
                 <span>{new Date(exp.createdAt).toLocaleDateString("nb-NO")}</span>
               </div>
             </div>

@@ -74,7 +74,7 @@ export function ApiNokkelDetaljDrawerOverlay({ onClose, record }: { onClose: () 
 
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("apiNokkelDetaljDrawer:maskertNoekkel")}</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{"Maskert nøkkel"}</div>
             <div className="text-[12px] font-mono text-slate-700 bg-slate-50 border border-slate-100 rounded-md p-2.5" data-testid="text-nokkel-masked">{r.masked}</div>
           </section>
 
@@ -108,7 +108,7 @@ export function ApiNokkelDetaljDrawerOverlay({ onClose, record }: { onClose: () 
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-rose-600" data-testid="btn-revoke-nokkel">Tilbakekall</button>
-          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-roter-nokkel">{t("apiNokkelDetaljDrawer:roterNaa")}</button>
+          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-roter-nokkel">{"↻ Roter nå"}</button>
         </div>
       </div>
     </div>

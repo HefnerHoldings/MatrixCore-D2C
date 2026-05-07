@@ -124,7 +124,7 @@ export default function NetworkAdmin() {
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Multi-front", "Nettverk-admin"]}
       pageTitle="Nettverk-admin"
-      pageSubtitle={t("networkAdmin:oversiktOverAlleFronterKpier")}
+      pageSubtitle={"Oversikt over alle fronter — KPIer, helse og sist-innlogget per front"}
       nav={matrixcoreNav("network")}
       accent={accent}
     >
@@ -132,7 +132,7 @@ export default function NetworkAdmin() {
         <Card>
           <div className="px-4 py-6 text-center" data-testid="text-network-no-access">
             <div className="text-[12px] text-zinc-300 font-medium mb-1">Kun for super-admin</div>
-            <div className="text-[11px] text-zinc-500">{t("networkAdmin:duMaaHaSuperAdmin")}</div>
+            <div className="text-[11px] text-zinc-500">{"Du må ha super-admin-rolle for å se nettverks-oversikten."}</div>
           </div>
         </Card>
       )}
@@ -143,7 +143,7 @@ export default function NetworkAdmin() {
             <KpiCard label="Fronter totalt" value={String(totals.fronts)} sub={`${totals.ok} sunne · ${totals.warn} ettersyn · ${totals.down} inaktive`} accent={accent} />
             <KpiCard label="Ordre siste 30 dager" value={formatNok(totals.orders)} sub={ t("networkAdmin:formatNoktotalsfailuFeilet", { formatNoktotalsfailu: formatNok(totals.failures) })} accent={accent} />
             <KpiCard label="Omsetning 30 dager" value={`${formatNok(totals.revenue)} kr`} sub="Brutto orderValue" accent={accent} />
-            <KpiCard label={t("networkAdmin:aktiveAbonnementer")} value={String(totals.subscriptions)} sub={t("networkAdmin:totalsdisputesAapneDisputer", { totalsdisputes: totals.disputes })} accent={accent} />
+            <KpiCard label={"Aktive abonnementer"} value={String(totals.subscriptions)} sub={t("networkAdmin:totalsdisputesAapneDisputer", { totalsdisputes: totals.disputes })} accent={accent} />
           </div>
 
           <Card>
@@ -178,7 +178,7 @@ export default function NetworkAdmin() {
                       <th className="text-left px-3 py-2">Helse</th>
                       <th className="text-right px-3 py-2">Ordre 30d</th>
                       <th className="text-right px-3 py-2">Omsetning 30d</th>
-                      <th className="text-right px-3 py-2">{t("networkAdmin:kunder")}</th>
+                      <th className="text-right px-3 py-2">{"Kunder"}</th>
                       <th className="text-right px-3 py-2">Admins</th>
                       <th className="text-left px-3 py-2">Sist innlogget</th>
                       <th className="text-right px-3 py-2">Handling</th>

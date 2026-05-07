@@ -44,7 +44,7 @@ function fmtRel(d: string | null): string {
   if (!d) return "—";
   const diff = Date.now() - new Date(d).getTime();
   const min = Math.floor(diff / 60000);
-  if (min < 1) return t("fraudSignatures:naa");
+  if (min < 1) return "nå";
   if (min < 60) return `${min} min siden`;
   const hr = Math.floor(min / 60);
   if (hr < 24) return `${hr} t siden`;
@@ -166,14 +166,14 @@ export default function FraudSignatures() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel & risiko", "Signaturer"]}
       pageTitle="Adferds-signaturer"
-      pageSubtitle={t("fraudSignatures:aktiveKandidaterOgPensjonerteMoenstre")}
+      pageSubtitle={"Aktive, kandidater og pensjonerte mønstre — bekreft eller pensjoner for å justere stoppkraft."}
       nav={nav}
       accent={accent}
     >
       <HubTabs activeId="fraud-signatures" tabs={SVINDEL_HUB_TABS} />
       <div className="space-y-4" data-testid="page-fraud-signatures">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <KpiCard accent={accent} label={t("fraudSignatures:aktiveSignaturer")} value={String(stats.active)} testId="kpi-sig-active" />
+          <KpiCard accent={accent} label={"Aktive signaturer"} value={String(stats.active)} testId="kpi-sig-active" />
           <KpiCard accent={accent} label="Kandidater" value={String(stats.candidate)} testId="kpi-sig-candidate" />
           <KpiCard accent={accent} label="Pensjonerte" value={String(stats.retired)} testId="kpi-sig-retired" />
           <KpiCard accent={accent} label="Total svindel-treff" value={String(stats.totalHits)} testId="kpi-sig-hits" />
@@ -223,7 +223,7 @@ export default function FraudSignatures() {
                 className="ml-auto px-3 py-1.5 text-[13px] rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
                 data-testid="button-run-promotion"
               >
-                {promoting ? t("fraudSignatures:kjoerer") : t("fraudSignatures:kjoerPromoteringNaa")}
+                {promoting ? "Kjører…" : "Kjør promotering nå"}
               </button>
               <div className="text-[12px] text-slate-500">{loading ? "Laster…" : `${signatures.length} signaturer`}</div>
             </div>
@@ -286,7 +286,7 @@ export default function FraudSignatures() {
                               className="px-2 py-1 text-[12px] rounded bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50"
                               data-testid={`button-activate-${s.id}`}
                             >
-                              {t("fraudSignatures:bekreftSvindel")}
+                              {"Bekreft svindel"}
                             </button>
                           )}
                           {s.status !== "retired" && (
@@ -385,7 +385,7 @@ function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }
   const submitBulk = async () => {
     if (!bulkModal) return;
     if (bulkModal.reason.trim().length === 0) {
-      setFeedback({ kind: "err", msg: t("fraudSignatures:begrunnelseErPaakrevd") });
+      setFeedback({ kind: "err", msg: "Begrunnelse er påkrevd." });
       return;
     }
     const ids = Array.from(selected);
@@ -463,7 +463,7 @@ function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }
           className="ml-auto px-3 py-1.5 text-[13px] rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
           data-testid="button-auto-promote"
         >
-          {promote.isPending ? t("fraudSignatures:kjoerer") : t("fraudSignatures:autoPromoteForhaandsvis")}
+          {promote.isPending ? "Kjører…" : "Auto-promote (forhåndsvis)"}
         </button>
         <div className="text-[12px] text-slate-500" data-testid="text-pending-count">
           {isLoading ? "Laster…" : `${signatures.length} kandidater`}
@@ -508,7 +508,7 @@ function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }
               className="px-3 py-1 text-[12px] rounded border border-slate-200 hover:bg-white"
               data-testid="button-bulk-clear"
             >
-              {t("fraudSignatures:toemValg")}
+              {"Tøm valg"}
             </button>
           </div>
         </div>
@@ -523,7 +523,7 @@ function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }
                   type="checkbox"
                   checked={allSelected}
                   onChange={toggleAll}
-                  aria-label={t("fraudSignatures:velgAlle")}
+                  aria-label={"Velg alle"}
                   data-testid="checkbox-select-all"
                 />
               </th>
@@ -531,7 +531,7 @@ function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }
               <th className="py-2 pr-3">Observasjoner</th>
               <th className="py-2 pr-3">Svindel-treff</th>
               <th className="py-2 pr-3">Presisjon</th>
-              <th className="py-2 pr-3">{t("fraudSignatures:foerstSett")}</th>
+              <th className="py-2 pr-3">{"Først sett"}</th>
               <th className="py-2 pr-3">Sist sett</th>
               <th className="py-2"></th>
             </tr>
@@ -705,7 +705,7 @@ function BulkActionModal({ action, count, reason, onChangeReason, onCancel, onCo
 }) {
   const title = action === "confirm" ? `Godkjenn ${count} signaturer` : `Avvis ${count} signaturer`;
   const body = action === "confirm"
-    ? t("fraudSignatures:disseSignatureneFlyttesTilStatus")
+    ? "Disse signaturene flyttes til status «aktiv» og vil begynne å stoppe nye treff. Begrunnelsen logges i analyst_labels."
     : "Disse signaturene pensjoneres og vil ikke lenger stoppe nye treff. Begrunnelsen logges i analyst_labels.";
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4" data-testid="modal-bulk">
@@ -727,7 +727,7 @@ function BulkActionModal({ action, count, reason, onChangeReason, onCancel, onCo
             className="px-3 py-1.5 text-[13px] rounded border border-slate-200 hover:bg-slate-50"
             data-testid="button-bulk-cancel"
           >
-            {t("fraudSignatures:avbryt")}
+            {"Avbryt"}
           </button>
           <button
             type="button"
@@ -736,7 +736,7 @@ function BulkActionModal({ action, count, reason, onChangeReason, onCancel, onCo
             className={`px-3 py-1.5 text-[13px] rounded text-white disabled:opacity-50 ${action === "confirm" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"}`}
             data-testid="button-bulk-submit"
           >
-            {submitting ? t("fraudSignatures:lagrer") : action === "confirm" ? t("fraudSignatures:bekreftGodkjenning") : t("fraudSignatures:bekreftAvvisning")}
+            {submitting ? "Lagrer…" : action === "confirm" ? "Bekreft godkjenning" : "Bekreft avvisning"}
           </button>
         </div>
       </div>
@@ -757,7 +757,7 @@ function AutoPromotePreviewModal({ items, promoted, retired, candidates, submitt
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4" data-testid="modal-promote-preview">
       <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full p-5">
         <h3 className="text-[15px] font-semibold text-slate-900 mb-1" data-testid="text-preview-title">
-          {t("fraudSignatures:forhaandsvisningAvAutoPromotering")}
+          {"Forhåndsvisning av auto-promotering"}
         </h3>
         <p className="text-[13px] text-slate-600 mb-3">
           Jobben vil promotere <span className="font-semibold">{promoted}</span> signatur(er) til aktiv,
@@ -813,7 +813,7 @@ function AutoPromotePreviewModal({ items, promoted, retired, candidates, submitt
             className="px-3 py-1.5 text-[13px] rounded border border-slate-200 hover:bg-slate-50"
             data-testid="button-preview-cancel"
           >
-            {t("fraudSignatures:avbryt")}
+            {"Avbryt"}
           </button>
           <button
             type="button"
@@ -822,7 +822,7 @@ function AutoPromotePreviewModal({ items, promoted, retired, candidates, submitt
             className="px-3 py-1.5 text-[13px] rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
             data-testid="button-preview-confirm"
           >
-            {submitting ? t("fraudSignatures:kjoerer") : t("fraudSignatures:kjoerForEkte")}
+            {submitting ? "Kjører…" : "Kjør for ekte"}
           </button>
         </div>
       </div>

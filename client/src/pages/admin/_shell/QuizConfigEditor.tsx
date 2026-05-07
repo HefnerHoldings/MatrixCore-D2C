@@ -71,13 +71,13 @@ type ConfigDraft = { enabled: boolean; quizzes: QuizDraft[] };
 const DEFAULT_QUIZ: QuizDraft = {
   slug: "skintype",
   title: "Finn riktig produkt",
-  intro: t("quizConfigEditor:svarPaa3KorteSpoersmaal"),
+  intro: "Svar på 3 korte spørsmål så foreslår vi det som passer best for deg.",
   questions: [
     {
       id: "skin-type",
       prompt: "Hva slags hudtype har du?",
       options: [
-        { value: "dry", label: t("quizConfigEditor:toerr") },
+        { value: "dry", label: "Tørr" },
         { value: "normal", label: "Normal" },
         { value: "oily", label: "Fet" },
       ],
@@ -406,7 +406,7 @@ export function QuizConfigEditor() {
   return (
     <Card
       title="Produkt-quiz"
-      subtitle={t("quizConfigEditor:definerQuizSpoersmaaleneOgHvilket")}
+      subtitle={"Definer quiz-spørsmålene og hvilket produkt som anbefales basert på svarene. Førstemann-vinner-regler — første treff brukes."}
       accent={accent}
     >
       <div className="space-y-4" data-testid="block-quiz-config">
@@ -417,7 +417,7 @@ export function QuizConfigEditor() {
             checked={draft.enabled}
             onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
           />
-          <span>{t("quizConfigEditor:slaaPaaProduktQuiz")}</span>
+          <span>{"Slå på produkt-quiz"}</span>
         </label>
 
         <div className="flex flex-wrap gap-2 items-center border-b pb-2">
@@ -486,16 +486,16 @@ export function QuizConfigEditor() {
 
             <div className="border rounded p-3 space-y-3">
               <div className="flex items-center justify-between">
-                <h4 className="text-[13px] font-semibold">{t("quizConfigEditor:spoersmaal")} ({active.questions.length})</h4>
+                <h4 className="text-[13px] font-semibold">{"+ Spørsmål"} ({active.questions.length})</h4>
                 <Button type="button" data-testid="button-add-question" size="sm" variant="outline" onClick={addQuestion}>
-                  {t("quizConfigEditor:spoersmaal")}
+                  {"+ Spørsmål"}
                 </Button>
               </div>
               {active.questions.map((q, qIdx) => (
                 <div key={qIdx} className="border rounded p-2 space-y-2 bg-slate-50" data-testid={`block-question-${qIdx}`}>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <Label className="text-[11px]">{t("quizConfigEditor:spoersmaalId")}</Label>
+                      <Label className="text-[11px]">{"Spørsmål-ID"}</Label>
                       <Input
                         data-testid={`input-question-id-${qIdx}`}
                         value={q.id}
@@ -510,11 +510,11 @@ export function QuizConfigEditor() {
                         variant="outline"
                         onClick={() => removeQuestion(qIdx)}
                       >
-                        {t("quizConfigEditor:fjernSpoersmaal")}
+                        {"Fjern spørsmål"}
                       </Button>
                     </div>
                     <div className="col-span-2">
-                      <Label className="text-[11px]">{t("quizConfigEditor:spoersmaalsTekst")}</Label>
+                      <Label className="text-[11px]">{"Spørsmåls-tekst"}</Label>
                       <Input
                         data-testid={`input-question-prompt-${qIdx}`}
                         value={q.prompt}
@@ -574,7 +574,7 @@ export function QuizConfigEditor() {
                 </Button>
               </div>
               <p className="text-[11px] text-slate-500">
-                {t("quizConfigEditor:foersteRegelBeskrivelse")}
+                {"Første regel der ALLE betingelser matcher vinner. Tom betingelses-liste = fallback. Hvis ingen treffer brukes default-produkt."}
               </p>
               {active.results.map((r, rIdx) => (
                 <div key={rIdx} className="border rounded p-2 space-y-2 bg-slate-50" data-testid={`block-rule-${rIdx}`}>
@@ -618,7 +618,7 @@ export function QuizConfigEditor() {
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-[11px]">{t("quizConfigEditor:betingelserAlleMaaVaereSanne")}</Label>
+                    <Label className="text-[11px]">{"Betingelser (alle må være sanne)"}</Label>
                     {r.when.map((c, cIdx) => {
                       const q = active.questions.find((qu) => qu.id === c.questionId);
                       return (
@@ -629,7 +629,7 @@ export function QuizConfigEditor() {
                             value={c.questionId}
                             onChange={(e) => updateCondition(rIdx, cIdx, { questionId: e.target.value, value: "" })}
                           >
-                            <option value="">{t("quizConfigEditor:velgSpoersmaal")}</option>
+                            <option value="">{"— velg spørsmål —"}</option>
                             {active.questions.map((qu) => (
                               <option key={qu.id} value={qu.id}>{qu.id} — {qu.prompt.slice(0, 30)}</option>
                             ))}
@@ -640,7 +640,7 @@ export function QuizConfigEditor() {
                             value={c.value}
                             onChange={(e) => updateCondition(rIdx, cIdx, { value: e.target.value })}
                           >
-                            <option value="">{t("quizConfigEditor:velgSvar")}</option>
+                            <option value="">{"— velg svar —"}</option>
                             {q?.options.map((o) => (
                               <option key={o.value} value={o.value}>{o.label} ({o.value})</option>
                             ))}
@@ -689,7 +689,7 @@ export function QuizConfigEditor() {
                             onChange={(e) => updateDiscount(rIdx, { kind: e.target.value as DiscountDraft["kind"] })}
                           >
                             <option value="percent">Prosent</option>
-                            <option value="fixed_ore">{t("quizConfigEditor:fastBeloepOere")}</option>
+                            <option value="fixed_ore">{"Fast beløp (øre)"}</option>
                             <option value="free_shipping">Gratis frakt</option>
                           </select>
                         </div>
@@ -699,7 +699,7 @@ export function QuizConfigEditor() {
                               ? "Verdi (%)"
                               : r.discount.kind === "free_shipping"
                                 ? "Verdi (ignoreres)"
-                                : t("quizConfigEditor:verdiOere")}
+                                : "Verdi (øre)"}
                           </Label>
                           <Input
                             data-testid={`input-rule-discount-value-${rIdx}`}
@@ -750,7 +750,7 @@ export function QuizConfigEditor() {
                             </Button>
                           </div>
                           <p className="text-[10px] text-muted-foreground mb-2">
-                            {t("quizConfigEditor:trenger2VarianterForAa")}
+                            {"Trenger ≥2 varianter for å aktivere fordeling. Vekt avgjør sannsynlighet"}
                             (deterministisk per session-token).
                           </p>
                           {r.discount.variants.map((v, vIdx) => (
@@ -760,7 +760,7 @@ export function QuizConfigEditor() {
                               data-testid={`row-variant-${rIdx}-${vIdx}`}
                             >
                               <div className="col-span-3">
-                                <Label className="text-[10px]">{t("quizConfigEditor:noekkel")}</Label>
+                                <Label className="text-[10px]">{"Nøkkel"}</Label>
                                 <Input
                                   className="h-8 text-[11px]"
                                   data-testid={`input-variant-key-${rIdx}-${vIdx}`}
@@ -788,7 +788,7 @@ export function QuizConfigEditor() {
                                   onChange={(e) => updateVariant(rIdx, vIdx, { kind: e.target.value as DiscountKind })}
                                 >
                                   <option value="percent">%</option>
-                                  <option value="fixed_ore">{t("quizConfigEditor:oere")}</option>
+                                  <option value="fixed_ore">{"øre"}</option>
                                   <option value="free_shipping">frakt</option>
                                 </select>
                               </div>
@@ -858,17 +858,17 @@ export function QuizConfigEditor() {
                 size="sm"
                 onClick={() => removeQuiz(activeIdx)}
               >
-                {t("quizConfigEditor:slettDenneQuizen")}
+                {"Slett denne quizen"}
               </Button>
               <Button data-testid="button-save-quiz" onClick={save} disabled={saving}>
-                {saving ? t("quizConfigEditor:lagrer") : t("quizConfigEditor:lagreQuizKonfig")}
+                {saving ? "Lagrer …" : "Lagre quiz-konfig"}
               </Button>
             </div>
           </div>
         )}
 
         {!active && (
-          <p className="text-[12px] text-slate-500">{t("quizConfigEditor:ingenQuizDefinertTrykkNy")}</p>
+          <p className="text-[12px] text-slate-500">{"Ingen quiz definert. Trykk «+ Ny quiz» for å starte."}</p>
         )}
       </div>
     </Card>

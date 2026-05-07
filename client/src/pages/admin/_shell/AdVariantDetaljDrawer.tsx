@@ -35,10 +35,10 @@ const standardRecord: AdVariantRecord = {
   id: "0",
   plattform: "Meta",
   grad: "from-amber-200 to-orange-400",
-  overlay: t("adVariantDetaljDrawer:faaDenPerfekteSommerglod"),
-  headline: t("adVariantDetaljDrawer:sommerklarHudPaa4Timer"),
+  overlay: "Få den perfekte sommerglod",
+  headline: "Sommerklar hud på 4 timer",
   beskrivelse: "Self-Tan Mousse Light gir naturlig bronse uten flekker — testet av norske influensere.",
-  cta: t("adVariantDetaljDrawer:handleNaa"),
+  cta: "Handle nå",
   score: 9.2,
 };
 

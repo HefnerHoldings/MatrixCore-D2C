@@ -22,7 +22,6 @@ import {
   useSystemStats,
 } from "@/hooks/useAdminApi";
 
-import { useTranslation } from "react-i18next";
 type HealthState = "ok" | "warn" | "crit" | "info" | "neutral";
 type HubTileKey = Exclude<HubKey, "matrixcore">;
 
@@ -31,7 +30,7 @@ const accent = ACCENTS.cyan;
 const HUB_META: Record<HubTileKey, { name: string; tag: string; color: string; soft: string }> = {
   nettbutikk: { name: "Nettbutikk",     tag: "Daglig drift av e-handel",      color: "#2563EB", soft: "bg-blue-50" },
   innhold:    { name: "Innhold & SEO",  tag: "Skap, planlegg, optimaliser",   color: "#7C3AED", soft: "bg-violet-50" },
-  marked:     { name: t("matrixCorePanel:markedsfoering"),  tag: t("matrixCorePanel:driftTrafikkMaalAlt"),        color: "#DB2777", soft: "bg-pink-50" },
+  marked:     { name: "Markedsføring",  tag: "Drift trafikk, mål alt",        color: "#DB2777", soft: "bg-pink-50" },
   koblinger:  { name: "Koblinger",      tag: "Koble til, bygg landingssider", color: "#059669", soft: "bg-emerald-50" },
 };
 
@@ -149,7 +148,7 @@ export default function MatrixCorePanel() {
           tone: "neutral",
         },
         {
-          label: t("matrixCorePanel:aaPNEOrdre"),
+          label: "ÅPNE ORDRE",
           value: orderStats.data ? String(orderStats.data.pendingOrders) : "—",
           sub: orderStats.data && orderStats.data.failedOrders > 0 ? `${orderStats.data.failedOrders} feilede` : "venter behandling",
           trend: orderStats.data ? `kr ${formatOreAsKr(orderStats.data.pendingRevenue)} i pipeline` : "",
@@ -172,7 +171,7 @@ export default function MatrixCorePanel() {
           tone: "neutral",
         },
         {
-          label: t("matrixCorePanel:iReviewKoe"),
+          label: "I REVIEW-KØ",
           value: contentStats.data ? String(contentStats.data.needsReview + contentStats.data.queued) : "—",
           sub: contentStats.data ? `${contentStats.data.needsReview} trenger gjennomgang` : "",
           trend: contentStats.data?.lastPublished?.title
@@ -190,7 +189,7 @@ export default function MatrixCorePanel() {
       id: "marked",
       stats: [
         {
-          label: t("matrixCorePanel:aKTIVEKampanjer"),
+          label: "AKTIVE KAMPANJER",
           value: marketingStats.data ? String(marketingStats.data.activeCampaigns) : "—",
           sub: marketingStats.data ? `${marketingStats.data.activeEmailFlows} e-post-flows` : "",
           trend: marketingStats.data ? `ROAS ${marketingStats.data.roas.toFixed(1)}x` : "",
@@ -213,7 +212,7 @@ export default function MatrixCorePanel() {
       id: "koblinger",
       stats: [
         {
-          label: t("matrixCorePanel:aKTIVEKoblinger"),
+          label: "AKTIVE KOBLINGER",
           value: integrations.data ? `${integrationsLive}/${integrationsTotal}` : "—",
           sub: integrations.data ? `${integrations.data.statusCounts.warn ?? 0} advarsler` : "",
           trend: integrations.data
@@ -227,7 +226,7 @@ export default function MatrixCorePanel() {
               : "up",
         },
         {
-          label: t("matrixCorePanel:wEBHOOKSAktive"),
+          label: "WEBHOOKS AKTIVE",
           value: integrations.data ? `${integrations.data.webhooksActive}/${integrations.data.webhooksTotal}` : "—",
           sub: integrations.data ? `${integrations.data.syncErrors24h} sync-feil 24t` : "",
           trend: integrations.data?.lastSync?.startedAt
@@ -257,7 +256,7 @@ export default function MatrixCorePanel() {
       tone: top.severity === "out" ? "kritisk" : "advarsel",
       label: `${top.severity === "out" ? "KRITISK" : "ADVARSEL"} · NETTBUTIKK`,
       text: `${top.productName} — ${top.severity === "out" ? "tom på lager" : `${top.stock} stk igjen (terskel ${top.threshold})`}`,
-      sub: t("matrixCorePanel:vurderInnkjoepEllerPauseI"),
+      sub: `Vurder innkjøp eller pause i markedsføring til lager er fylt.`,
       hubKey: "nettbutikk",
       testId: "ai-insight-inventory",
     });
@@ -266,8 +265,8 @@ export default function MatrixCorePanel() {
     aiInsights.push({
       tone: marketingStats.data.roas >= 4 ? "mulighet" : "advarsel",
       label: marketingStats.data.roas >= 4 ? "MULIGHET · MARKED" : "ADVARSEL · MARKED",
-      text: t("matrixCorePanel:snittRoasErMarketingstatsData", { marketingStatsdataac: marketingStats.data.activeCampaigns }),
-      sub: t("matrixCorePanel:marketingStatsDataTotalconversionsKonverteringerPa", { formatNokmarketingSt: formatNok(marketingStats.data.totalSpend30d) }),
+      text: `Snitt-ROAS er ${marketingStats.data.roas.toFixed(1)}x på ${marketingStats.data.activeCampaigns} aktive kampanjer`,
+      sub: `${marketingStats.data.totalConversions} konverteringer på kr ${formatNok(marketingStats.data.totalSpend30d)} brukt siste 30 d.`,
       hubKey: "marked",
       testId: "ai-insight-marketing-roas",
     });
@@ -277,7 +276,7 @@ export default function MatrixCorePanel() {
       tone: "kritisk",
       label: "KRITISK · KOBLINGER",
       text: `${integrations.data.statusCounts.down} integrasjon(er) nede`,
-      sub: t("matrixCorePanel:integrationsdatasyncSyncFeilSiste24", { integrationsdatasync: integrations.data.syncErrors24h }),
+      sub: `${integrations.data.syncErrors24h} sync-feil siste 24 t — feilsøk i Koblinger-hub.`,
       hubKey: "koblinger",
       testId: "ai-insight-integrations-down",
     });
@@ -286,7 +285,7 @@ export default function MatrixCorePanel() {
       tone: "advarsel",
       label: "ADVARSEL · KOBLINGER",
       text: `${integrations.data.statusCounts.warn} integrasjon(er) gir advarsel`,
-      sub: t("matrixCorePanel:integrationsdatasyncSyncFeil24T", { integrationsdatasync: integrations.data.syncErrors24h }),
+      sub: `${integrations.data.syncErrors24h} sync-feil 24 t. Vurder re-autentisering.`,
       hubKey: "koblinger",
       testId: "ai-insight-integrations-warn",
     });
@@ -319,14 +318,14 @@ export default function MatrixCorePanel() {
 
   const quickActions: { label: string; icon: string; color: string; hub: HubTileKey; hubLabel: string }[] = [
     { label: "Generer artikkel",   icon: "✎", color: "#7C3AED", hub: "innhold",    hubLabel: "Innhold & SEO" },
-    { label: t("matrixCorePanel:nyKampanje"),        icon: "◎", color: "#DB2777", hub: "marked",     hubLabel: t("matrixCorePanel:markedsfoering") },
+    { label: "Ny kampanje",        icon: "◎", color: "#DB2777", hub: "marked",     hubLabel: "Markedsføring" },
     { label: "Koble butikk",       icon: "⊕", color: "#059669", hub: "koblinger",  hubLabel: "Koblinger" },
     { label: "Bygg landingsside",  icon: "▦", color: "#059669", hub: "koblinger",  hubLabel: "Koblinger" },
-    { label: t("matrixCorePanel:eksporterRapport"),  icon: "↓", color: "#2563EB", hub: "nettbutikk", hubLabel: "Nettbutikk" },
+    { label: "Eksporter rapport",  icon: "↓", color: "#2563EB", hub: "nettbutikk", hubLabel: "Nettbutikk" },
   ];
 
   const subtitle = systemStats.data
-    ? t("matrixCorePanel:statusFraAlle4Hubs", { systemStatsdataunrea: systemStats.data.unreadNotifications, systemStatsdataaudit: systemStats.data.auditEvents24h })
+    ? `Status fra alle 4 hubs · ${systemStats.data.unreadNotifications} uleste varsler · ${systemStats.data.auditEvents24h} hendelser 24t`
     : "Status fra alle 4 hubs — sanntid";
 
   return (
@@ -369,7 +368,7 @@ export default function MatrixCorePanel() {
         <div className="flex items-center justify-between mb-3">
           <div>
             <div className="text-[11px] tracking-[0.2em] text-slate-500 font-mono uppercase">Hubs</div>
-            <div className="text-base font-semibold text-slate-800">{t("matrixCorePanel:velgPerspektivAlleDelerSamme")}</div>
+            <div className="text-base font-semibold text-slate-800">Velg perspektiv — alle deler samme datalag</div>
           </div>
           <div className="text-[11px] text-slate-400 font-mono">SOURCE · ALLE KILDER</div>
         </div>
@@ -440,7 +439,7 @@ export default function MatrixCorePanel() {
 
       {aiInsights.length > 0 && (
         <AiInsightRow
-          title={t("matrixCorePanel:aIInnsiktPaaTversAv")}
+          title="AI-innsikt på tvers av hubs"
           updated="OPPDATERT NETTOPP"
           items={aiInsights.map((it) => ({
             tone: it.tone,
@@ -454,10 +453,10 @@ export default function MatrixCorePanel() {
       )}
 
       <div className="grid grid-cols-3 gap-4">
-        <Card title={t("matrixCorePanel:aktivitetPaaTvers")} subtitle="Siste hendelser" className="col-span-2"
+        <Card title="Aktivitet på tvers" subtitle="Siste hendelser" className="col-span-2"
           action={<button className={`text-[11px] ${accent.text} font-mono`} onClick={handleNav("aktivitet")} data-testid="btn-all-activity">SE ALL LOGG →</button>}
         >
-          {activity.isLoading && <LoadingPanel label={t("matrixCorePanel:lasterAktivitet")} />}
+          {activity.isLoading && <LoadingPanel label="Laster aktivitet …" />}
           {activity.error && (
             <ErrorBanner
               title="Kunne ikke hente aktivitet"
@@ -719,7 +718,7 @@ export function RolloutGapCard() {
             <span className="tabular-nums" data-testid="text-rollout-gap-count">
               {gaps.length}
             </span>{" "}
-            {gaps.length === 1 ? "funksjon mangler" : "funksjoner manglert("matrixCorePanel:paaMinstNAvTotalfronts") "}
+            {gaps.length === 1 ? "funksjon mangler" : "funksjoner mangler"} på minst én av {totalFronts}{" "}
             {totalFronts === 1 ? "front" : "fronter"}
           </div>
           <div
@@ -749,7 +748,7 @@ export function RolloutGapCard() {
             className="text-[11px] text-slate-500 truncate mt-0.5"
             data-testid="text-rollout-gap-first"
           >
-            {t("matrixCorePanel:foerstUt")}: {first.label}
+            Først ut: {first.label}
             {first.severity === "required" && (
               <span
                 className="ml-1.5 inline-flex items-center rounded border border-rose-200 bg-rose-50 px-1 py-0 text-[10px] font-semibold uppercase tracking-wider text-rose-700"
@@ -774,7 +773,7 @@ export function RolloutGapCard() {
                 Valgfri
               </span>
             )}
-            {" t("matrixCorePanel:manglerPaaFirstMissing") "}
+            {" "}— mangler på {first.missing}{" "}
             {first.missing === 1 ? "front" : "fronter"}
           </div>
         </div>

@@ -66,7 +66,7 @@ export function EpostForhaandsvisningModalOverlay({ onClose, segmentId }: EpostF
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-4xl border border-slate-200 pointer-events-auto" data-testid="modal-epost-forhandsvisning">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
-              <div className="text-base font-semibold text-slate-900">{t("epostForhaandsvisningModal:forhaandsvisningVelkomstmailFlowSteg2")}</div>
+              <div className="text-base font-semibold text-slate-900">{"Forhåndsvisning: Velkomstmail-flow / Steg 2"}</div>
               <div className="text-[12px] text-slate-500 mt-0.5" data-testid="text-segment-info">
                 {companyName} — <span data-testid="text-mottaker-antall">{tellerLabel}</span> matcher segmentet «{segmentNavn}»
               </div>
@@ -103,12 +103,12 @@ export function EpostForhaandsvisningModalOverlay({ onClose, segmentId }: EpostF
               <div className="px-6 py-6">
                 <div className="text-[15px] font-semibold text-slate-900" data-testid="text-greeting">{greeting}</div>
                 <p className="text-[13px] text-slate-700 leading-relaxed mt-3">
-                  {t("epostForhaandsvisningModal:tusenTakkForAtDu")}
-                  {t("epostForhaandsvisningModal:jevnVarmBronseUtenSol")}
+                  {"Tusen takk for at du har meldt deg på! Vi laget denne serien for at du skal kunne få en"}
+                  {"jevn, varm bronse uten sol — formulert i Norge, testet på nordisk hud."}
                 </p>
                 <p className="text-[13px] text-slate-700 leading-relaxed mt-3">
-                  {t("epostForhaandsvisningModal:somVelkomstFaarDu")} <span className="font-semibold text-slate-900">15 % {t("epostForhaandsvisningModal:rabatt")}</span> {t("epostForhaandsvisningModal:paaDin")}
-                  {t("epostForhaandsvisningModal:foersteFlaske")} <span className="font-mono bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded">VELKOMMEN15</span> {t("epostForhaandsvisningModal:iKassen")}
+                  {"Som velkomst får du"} <span className="font-semibold text-slate-900">15 % {"rabatt"}</span> {"på din"}
+                  {"første flaske. Bare bruk koden"} <span className="font-mono bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded">VELKOMMEN15</span> {"i kassen."}
                 </p>
 
                 <div className="grid grid-cols-2 gap-3 mt-5">
@@ -126,7 +126,7 @@ export function EpostForhaandsvisningModalOverlay({ onClose, segmentId }: EpostF
 
                 <div className="mt-6 text-center">
                   <button className="inline-block bg-zinc-900 text-amber-100 text-[13px] font-semibold tracking-wide px-6 py-2.5 rounded" data-testid="btn-cta-bestill">
-                    {t("epostForhaandsvisningModal:bestillFoersteFlaske")}
+                    {"Bestill første flaske →"}
                   </button>
                 </div>
 
@@ -139,7 +139,7 @@ export function EpostForhaandsvisningModalOverlay({ onClose, segmentId }: EpostF
               <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 text-[10px] text-slate-500 leading-relaxed text-center">
                 <div data-testid="text-org-footer">{companyName}{adressLinje ? ` — ${adressLinje}` : ""} — org.nr {orgNumber}</div>
                 <div className="mt-1.5">
-                  {t("epostForhaandsvisningModal:duFaarDenneEposten")} <a className="underline" data-testid="link-avmelding">{t("epostForhaandsvisningModal:meldAv")}</a>.
+                  {"Du får denne e-posten fordi du meldte deg på vårt nyhetsbrev."} <a className="underline" data-testid="link-avmelding">{"Meld av"}</a>.
                 </div>
               </div>
             </div>

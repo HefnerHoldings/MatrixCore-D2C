@@ -36,15 +36,15 @@ const sectionMap: Record<string, InnholdSection> = {
   pages: "sider",
   bildelogg: "bildelogg",
   "image-log": "bildelogg",
-  autopilot: t("innholdSeksjon:autopilotOversikt"),
-  produksjon: t("innholdSeksjon:autopilotOversikt"),
-  pipeline: t("innholdSeksjon:autopilotOversikt"),
-  generate: t("innholdSeksjon:autopilotOversikt"),
-  t("innholdSeksjon:autopilotOversikt"): t("innholdSeksjon:autopilotOversikt"),
+  autopilot: "autopilot-oversikt",
+  produksjon: "autopilot-oversikt",
+  pipeline: "autopilot-oversikt",
+  generate: "autopilot-oversikt",
+  "autopilot-oversikt": "autopilot-oversikt",
   sokeord: "autopilot-sokeord",
   "autopilot-sokeord": "autopilot-sokeord",
-  "ai-minne": t("innholdSeksjon:autopilotInnstillinger"),
-  t("innholdSeksjon:autopilotInnstillinger"): t("innholdSeksjon:autopilotInnstillinger"),
+  "ai-minne": "autopilot-innstillinger",
+  "autopilot-innstillinger": "autopilot-innstillinger",
   resultater: "autopilot-resultater",
   "autopilot-resultater": "autopilot-resultater",
   "autopilot-review": "autopilot-review",
@@ -53,9 +53,9 @@ const sectionMap: Record<string, InnholdSection> = {
 };
 
 const autopilotSubsection: Partial<Record<InnholdSection, string>> = {
-  "autopilot-oversikt": t("innholdSeksjon:oversikt"),
+  "autopilot-oversikt": "oversikt",
   "autopilot-sokeord": "sokeord",
-  "autopilot-innstillinger": t("innholdSeksjon:innstillinger"),
+  "autopilot-innstillinger": "innstillinger",
   "autopilot-resultater": "resultater",
 };
 

@@ -45,7 +45,7 @@ export function Step1Brief({
             type="text"
             value={brief.targetAudience}
             onChange={(e) => setBrief(p => ({ ...p, targetAudience: e.target.value }))}
-            placeholder={t("kreativtVerkstedTabSteps:fEksKvinner2555")}
+            placeholder={"f.eks. Kvinner 25–55 som ønsker naturlig glød"}
             className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
             data-testid="input-target-audience"
           />

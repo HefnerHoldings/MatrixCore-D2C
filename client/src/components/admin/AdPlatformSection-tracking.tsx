@@ -40,22 +40,22 @@ function useEventTooltips() {
   const { t } = useTranslation();
   return {
     facebook: {
-      "PageView": t("adsManager.platform.tracking.eventTooltips.facebook.PageView", t("adPlatformSectionTracking:fyresVedHvertSidebesoekGrunnleggende")),
-      "ViewContent": t("adsManager.platform.tracking.eventTooltips.facebook.ViewContent", t("adPlatformSectionTracking:fyresNaarBrukerSerProduktinnhold")),
-      "InitiateCheckout": t("adsManager.platform.tracking.eventTooltips.facebook.InitiateCheckout", t("adPlatformSectionTracking:fyresNaarBestillingsskjemaVisesSignal")),
-      "AddPaymentInfo": t("adsManager.platform.tracking.eventTooltips.facebook.AddPaymentInfo", t("adPlatformSectionTracking:fyresNaarBetalingsinfoSendesSterkt")),
+      "PageView": t("adsManager.platform.tracking.eventTooltips.facebook.PageView", "Fyres ved hvert sidebesøk. Grunnleggende for retargeting og publikumsbygging i Meta"),
+      "ViewContent": t("adsManager.platform.tracking.eventTooltips.facebook.ViewContent", "Fyres når bruker ser produktinnhold. Brukes til å bygge interessebaserte publikum"),
+      "InitiateCheckout": t("adsManager.platform.tracking.eventTooltips.facebook.InitiateCheckout", "Fyres når bestillingsskjema vises. Signal for kjøpsintensjon"),
+      "AddPaymentInfo": t("adsManager.platform.tracking.eventTooltips.facebook.AddPaymentInfo", "Fyres når betalingsinfo sendes. Sterkt kjøpsintensjon-signal"),
       "Purchase": t("adsManager.platform.tracking.eventTooltips.facebook.Purchase", "Konverteringsevent. Fyres etter bekreftet ordre fra WooCommerce"),
       "Lead": t("adsManager.platform.tracking.eventTooltips.facebook.Lead", "Fyres ved nyhetsbrev-registrering. Brukes for lead-optimering"),
       "Subscribe": t("adsManager.platform.tracking.eventTooltips.facebook.Subscribe", "Abonnement-event. Fyres ved abonnementsbekreftelse"),
     } as Record<string, string>,
     google: {
       "conversion (Purchase)": t("adsManager.platform.tracking.eventTooltips.google.conversion_Purchase", "Server-side konvertering via Enhanced Conversions. Sendes med brukerdata etter WooCommerce-bekreftelse"),
-      "view_item": t("adsManager.platform.tracking.eventTooltips.google.view_item", t("adPlatformSectionTracking:fyresPaaProduktsiderTeknologiVirkestoffe")),
-      "begin_checkout": t("adsManager.platform.tracking.eventTooltips.google.begin_checkout", t("adPlatformSectionTracking:fyresNaarBestillingsskjemaetVisesViktig")),
-      "add_payment_info": t("adsManager.platform.tracking.eventTooltips.google.add_payment_info", t("adPlatformSectionTracking:fyresNaarBrukerSenderBetalingsinfo")),
-      "generate_lead": t("adsManager.platform.tracking.eventTooltips.google.generate_lead", t("adPlatformSectionTracking:fyresVedNyhetsbrevPaameldingBrukes")),
-      "scroll (>25%)": t("adsManager.platform.tracking.eventTooltips.google.scroll_gt25", t("adPlatformSectionTracking:engagementSignalFyresNaarBruker")),
-      "cta_click": t("adsManager.platform.tracking.eventTooltips.google.cta_click", t("adPlatformSectionTracking:fyresNaarBrukerKlikkerEn")),
+      "view_item": t("adsManager.platform.tracking.eventTooltips.google.view_item", "Fyres på produktsider (/, /teknologi, /virkestoffer) — ikke på /bestill. Gir Google informasjon om produktinteresse"),
+      "begin_checkout": t("adsManager.platform.tracking.eventTooltips.google.begin_checkout", "Fyres når bestillingsskjemaet vises. Viktig funnel-signal for Google Ads Smart Bidding"),
+      "add_payment_info": t("adsManager.platform.tracking.eventTooltips.google.add_payment_info", "Fyres når bruker sender betalingsinfo. Sterkt kjøpssignal for budoptimering"),
+      "generate_lead": t("adsManager.platform.tracking.eventTooltips.google.generate_lead", "Fyres ved nyhetsbrev-påmelding. Brukes for lead-baserte kampanjer"),
+      "scroll (>25%)": t("adsManager.platform.tracking.eventTooltips.google.scroll_gt25", "Engagement-signal. Fyres når bruker scroller mer enn 25% av siden"),
+      "cta_click": t("adsManager.platform.tracking.eventTooltips.google.cta_click", "Fyres når bruker klikker en CTA-knapp. Engagement-signal for annonsekvalitet"),
       "page_view (GA4)": t("adsManager.platform.tracking.eventTooltips.google.page_view_GA4", "Standard GA4 sidevisning med page_type parameter for segmentering"),
     } as Record<string, string>,
   };
@@ -82,8 +82,8 @@ function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "
       <table className="w-full text-xs">
         <thead>
           <tr className="bg-stone-50 border-b border-stone-200">
-            <th className="text-left px-3 py-2 font-semibold text-stone-600 cursor-help" title={t("adsManager.platform.tracking.tooltips.columnEvent", t("adPlatformSectionTracking:navnetPaaTrackingEventetSom"))}>{t("adsManager.platform.tracking.columns.event", "Event")}</th>
-            <th className="text-center px-2 py-2 font-semibold text-stone-600 w-14 cursor-help" title={t("adsManager.platform.tracking.tooltips.columnStatus", t("adPlatformSectionTracking:groennFyrtSiste24Timer"))}>{t("adsManager.platform.tracking.columns.status", "Status")}</th>
+            <th className="text-left px-3 py-2 font-semibold text-stone-600 cursor-help" title={t("adsManager.platform.tracking.tooltips.columnEvent", "Navnet på tracking-eventet som sendes til plattformen")}>{t("adsManager.platform.tracking.columns.event", "Event")}</th>
+            <th className="text-center px-2 py-2 font-semibold text-stone-600 w-14 cursor-help" title={t("adsManager.platform.tracking.tooltips.columnStatus", "Grønn = fyrt siste 24 timer. Gul = fyrt siste 7 dager men ikke siste 24t. Rød = aldri fyrt. Blå = klient-side event (logges ikke server-side)")}>{t("adsManager.platform.tracking.columns.status", "Status")}</th>
             <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title={t("adsManager.platform.tracking.tooltips.columnH24", "Antall vellykkede events sendt de siste 24 timene")}>{t("adsManager.platform.tracking.columns.h24", "24t")}</th>
             <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title={t("adsManager.platform.tracking.tooltips.columnD7", "Antall vellykkede events sendt de siste 7 dagene")}>{t("adsManager.platform.tracking.columns.d7", "7d")}</th>
             <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title={t("adsManager.platform.tracking.tooltips.columnErrors", "Antall feilede eller blokkerte events siste 24 timer (inkl. svindelblokkering)")}>{t("adsManager.platform.tracking.columns.errors", "Feil")}</th>
@@ -189,7 +189,7 @@ export function TrackingHealthSection() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
-        <div className="bg-white p-3 cursor-help" title={t("adsManager.platform.tracking.tooltips.googleTagConfig", t("adPlatformSectionTracking:googleAnalytics4MaaleId"))}>
+        <div className="bg-white p-3 cursor-help" title={t("adsManager.platform.tracking.tooltips.googleTagConfig", "Google Analytics 4 måle-ID. Brukes for GA4 page_view, scroll og engagement-events fra nettleseren")}>
           <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.tracking.googleTag", "Google Tag")}</p>
           <div className="flex items-center gap-1 mt-1">
             {config.googleTagId ? <CheckCircle className="w-3 h-3 text-[#D4AF37]" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}

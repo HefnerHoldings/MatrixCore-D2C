@@ -118,9 +118,9 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
 
     if (primaryKeyword) {
       score += 10;
-      checks.push({ label: t("pageStudio.seo.checks.keywordSet", t("pageStudio:soekeordDefinert")), passed: true });
+      checks.push({ label: t("pageStudio.seo.checks.keywordSet", "Søkeord definert"), passed: true });
     } else {
-      checks.push({ label: t("pageStudio.seo.checks.keywordMissing", t("pageStudio:manglerSoekeord")), passed: false });
+      checks.push({ label: t("pageStudio.seo.checks.keywordMissing", "Mangler søkeord"), passed: false });
     }
 
     if (ogTitle) {
@@ -472,7 +472,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                       ref={editorRef}
                       content={content}
                       onChange={handleContentChange}
-                      placeholder={t("pageStudio.editor.placeholder", t("pageStudio:begynnAaSkriveSideinnholdHer"))}
+                      placeholder={t("pageStudio.editor.placeholder", "Begynn å skrive sideinnhold her... Bruk / for blokk-meny")}
                       inline={true}
                     />
                   </div>
@@ -494,7 +494,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
               <div className="flex border-b border-stone-200 shrink-0">
                 {([
                   { id: "seo" as RightTab, label: t("pageStudio.tabs.seo", "SEO"), icon: BarChart3 },
-                  { id: t("pageStudio:innstillinger") as RightTab, label: t("pageStudio.tabs.settings", "Innstillinger"), icon: Settings },
+                  { id: "innstillinger" as RightTab, label: t("pageStudio.tabs.settings", "Innstillinger"), icon: Settings },
                 ]).map((tab) => {
                   const Icon = tab.icon;
                   return (
@@ -553,7 +553,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                     </div>
 
                     <div className="border-t border-stone-100">
-                      <SectionHeader id="seo-keywords" label={t("pageStudio.seo.keywords", t("pageStudio:noekkelord"))} icon={Tag} />
+                      <SectionHeader id="seo-keywords" label={t("pageStudio.seo.keywords", "Nøkkelord")} icon={Tag} />
                       {!(collapsedSections["seo-keywords"]) && (
                         <div className="pb-3">
                           {keywordList.length > 0 ? (
@@ -574,7 +574,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                               );
                             })
                           ) : (
-                            <p className="text-xs text-stone-500">{t("pageStudio.seo.keywordsEmpty", t("pageStudio:leggTilNoekkelordIInnstillinger"))}</p>
+                            <p className="text-xs text-stone-500">{t("pageStudio.seo.keywordsEmpty", "Legg til nøkkelord i Innstillinger-fanen")}</p>
                           )}
                         </div>
                       )}
@@ -660,7 +660,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                             <Input
                               value={metaTitle}
                               onChange={(e) => { setMetaTitle(e.target.value); markUnsaved(); }}
-                              placeholder={t("pageStudio.meta.metaTitlePlaceholder", t("pageStudio:sidetittelForSoekemotorer"))}
+                              placeholder={t("pageStudio.meta.metaTitlePlaceholder", "Sidetittel for søkemotorer")}
                               className="text-xs h-8"
                               data-testid="input-meta-title"
                             />
@@ -682,15 +682,15 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                             />
                           </div>
                           <div>
-                            <Label className="text-xs text-stone-500 block mb-1">{t("pageStudio.meta.keywords", t("pageStudio:soekeord"))}</Label>
+                            <Label className="text-xs text-stone-500 block mb-1">{t("pageStudio.meta.keywords", "Søkeord")}</Label>
                             <Input
                               value={keywords}
                               onChange={(e) => { setKeywords(e.target.value); markUnsaved(); }}
-                              placeholder={t("pageStudio.meta.keywordsPlaceholder", t("pageStudio:soekeord1Soekeord2Soekeord3"))}
+                              placeholder={t("pageStudio.meta.keywordsPlaceholder", "søkeord1, søkeord2, søkeord3")}
                               className="text-xs h-8"
                               data-testid="input-keywords"
                             />
-                            <p className="text-[10px] text-stone-500 mt-0.5">{t("pageStudio.meta.keywordsHelp", t("pageStudio:kommaseparerteSoekeord"))}</p>
+                            <p className="text-[10px] text-stone-500 mt-0.5">{t("pageStudio.meta.keywordsHelp", "Kommaseparerte søkeord")}</p>
                           </div>
                         </div>
                       )}
@@ -720,7 +720,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                             <Input
                               value={ogTitle}
                               onChange={(e) => { setOgTitle(e.target.value); markUnsaved(); }}
-                              placeholder={t("pageStudio.og.ogTitlePlaceholder", t("pageStudio:tittelForDelingPaaSosiale"))}
+                              placeholder={t("pageStudio.og.ogTitlePlaceholder", "Tittel for deling på sosiale medier")}
                               className="text-xs h-8"
                               data-testid="input-og-title"
                             />
@@ -751,7 +751,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                     </div>
 
                     <div className="border-t border-stone-100">
-                      <SectionHeader id="google-preview" label={t("pageStudio.googlePreview.title", t("pageStudio:googleForhaandsvisning"))} icon={Eye} />
+                      <SectionHeader id="google-preview" label={t("pageStudio.googlePreview.title", "Google-forhåndsvisning")} icon={Eye} />
                       {!(collapsedSections["google-preview"]) && (
                         <div className="pb-3">
                           <div className="bg-white border border-stone-200 p-3">

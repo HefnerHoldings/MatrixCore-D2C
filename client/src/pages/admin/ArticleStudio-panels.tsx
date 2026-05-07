@@ -177,7 +177,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
         </div>
 
         <div className="border-t border-stone-100">
-          <SH id="seo-keywords" label={t("articleStudio.panels.sections.keywords", t("articleStudioPanels:noekkelord"))} icon={Tag} />
+          <SH id="seo-keywords" label={t("articleStudio.panels.sections.keywords", "Nøkkelord")} icon={Tag} />
           {!(collapsedSections["seo-keywords"]) && (
             <div className="pb-3">
               {keywordList.length > 0 ? (
@@ -198,7 +198,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                   );
                 })
               ) : (
-                <p className="text-xs text-stone-500">{t("articleStudio.panels.keywordsEmpty", t("articleStudioPanels:leggTilNoekkelordIMeta"))}</p>
+                <p className="text-xs text-stone-500">{t("articleStudio.panels.keywordsEmpty", "Legg til nøkkelord i Meta-fanen")}</p>
               )}
             </div>
           )}
@@ -226,7 +226,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                   data-testid="button-suggest-links"
                 >
                   {isLoadingLinks ? <RefreshCw size={10} className="mr-1 animate-spin" /> : <Search size={10} className="mr-1" />}
-                  {t("articleStudio.panels.suggest", t("articleStudioPanels:foreslaa"))}
+                  {t("articleStudio.panels.suggest", "Foreslå")}
                 </Button>
                 <Button 
                   variant="outline" 
@@ -242,7 +242,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
               </div>
               {linkSuggestions.length > 0 && (
                 <div className="space-y-1 mt-2">
-                  <p className="text-[10px] text-stone-400 mb-1">{t("articleStudio.panels.linkInsertHint", t("articleStudioPanels:klikkForAaSetteInn"))}</p>
+                  <p className="text-[10px] text-stone-400 mb-1">{t("articleStudio.panels.linkInsertHint", "Klikk + for å sette inn i editoren")}</p>
                   {linkSuggestions.map((link, i) => (
                     <div key={i} className="text-xs p-1.5 bg-stone-50 rounded">
                       <div className="flex items-center justify-between">
@@ -259,7 +259,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                           <button 
                             onClick={() => window.open(link.url, "_blank")} 
                             className="text-stone-400 hover:text-stone-600"
-                            title={t("articleStudio.panels.openArticle", t("articleStudioPanels:aapneArtikkel"))}
+                            title={t("articleStudio.panels.openArticle", "Åpne artikkel")}
                           >
                             <ExternalLink size={10} />
                           </button>
@@ -377,7 +377,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                   value={metaDescription}
                   onChange={(e) => setMetaDescription(e.target.value)}
                   className="text-xs min-h-[50px] mt-1"
-                  placeholder={t("articleStudioPanels:beskrivelseForSoekemotorer")}
+                  placeholder={"Beskrivelse for søkemotorer..."}
                   data-testid="input-meta-description"
                 />
                 <p className="text-[10px] text-stone-500 mt-0.5">{metaDescription.length}/160</p>
@@ -386,7 +386,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                 <Label className="text-xs text-stone-500">Kategori</Label>
                 <Select value={categoryId} onValueChange={setCategoryId}>
                   <SelectTrigger className="h-8 text-xs mt-1" data-testid="select-category">
-                    <SelectValue placeholder={t("articleStudioPanels:velgKategori")} />
+                    <SelectValue placeholder={"Velg kategori"} />
                   </SelectTrigger>
                   <SelectContent>
                     {categories.map((cat) => (
@@ -396,7 +396,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs text-stone-500">{t("articleStudioPanels:noekkelord")}</Label>
+                <Label className="text-xs text-stone-500">{"Nøkkelord"}</Label>
                 <Input 
                   value={keywords}
                   onChange={(e) => setKeywords(e.target.value)}
@@ -428,7 +428,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
               <Textarea
                 value={aiImagePrompt}
                 onChange={(e) => setAiImagePrompt(e.target.value)}
-                placeholder={t("articleStudioPanels:beskrivBildetDuOensker")}
+                placeholder={"Beskriv bildet du ønsker..."}
                 className="text-xs min-h-[40px]"
                 data-testid="input-ai-image-prompt"
               />
@@ -485,8 +485,8 @@ export function RightPanelContent(props: RightPanelContentProps) {
                     <AlertCircle size={10} className="inline mr-0.5" />
                     {noIndex && noFollow 
                       ? "Ikke indeksert, lenker ikke fulgt."
-                      : noIndex ? t("articleStudioPanels:ikkeVistISoekeresultater")
-                      : t("articleStudioPanels:lenkerIkkeFulgtAvSoekemotorer")
+                      : noIndex ? "Ikke vist i søkeresultater."
+                      : "Lenker ikke fulgt av søkemotorer."
                     }
                   </div>
                 )}
@@ -530,7 +530,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                 </div>
               </div>
 
-              <h4 className="text-xs font-medium text-stone-600 mb-2 mt-3">{t("articleStudioPanels:forhaandsvisning")}</h4>
+              <h4 className="text-xs font-medium text-stone-600 mb-2 mt-3">{"Forhåndsvisning"}</h4>
               <div className="border rounded-none overflow-hidden">
                 {(ogImage || featuredImageUrl) && (
                   <img src={ogImage || featuredImageUrl || ""} alt="Preview" className="w-full h-28 object-cover" />
@@ -563,7 +563,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                     </div>
                   ))
                 ) : (
-                  <p className="text-xs text-stone-500">{t("articleStudioPanels:ingenVersjonerEnnaa")}</p>
+                  <p className="text-xs text-stone-500">{"Ingen versjoner ennå"}</p>
                 )}
               </div>
             )}

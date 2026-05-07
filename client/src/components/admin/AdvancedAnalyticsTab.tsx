@@ -16,8 +16,7 @@ import {
   PieChart, Pie, Cell, AreaChart, Area, CartesianGrid, Legend,
 } from "recharts";
 
-import { useTranslation } from "react-i18next";
-const dayNames = [t("advancedAnalyticsTab:soen"), "Man", "Tir", "Ons", "Tor", "Fre", t("advancedAnalyticsTab:loer")];
+const dayNames = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
 const CHART_COLORS = ["#D4AF37", "#78716c", "#1C1C1C", "#a8a29e", "#d6d3d1", "#57534e"];
 const GEO_COLORS = ["#D4AF37", "#B8941F", "#9A7B12", "#78716c", "#57534e"];
@@ -80,12 +79,12 @@ function EmptySection({ text }: { text: string }) {
 }
 
 function ErrorSection() {
-  return <p className="text-sm text-stone-400 text-center py-6">{t("advancedAnalyticsTab:kunneIkkeLasteDataProev")}</p>;
+  return <p className="text-sm text-stone-400 text-center py-6">Kunne ikke laste data. Prøv igjen senere.</p>;
 }
 
 function DonutChart({ data, centerLabel }: { data: { name: string; value: number }[]; centerLabel?: string }) {
   const total = data.reduce((s, d) => s + d.value, 0);
-  if (total === 0) return <EmptySection text={t("advancedAnalyticsTab:ingenData")} />;
+  if (total === 0) return <EmptySection text="Ingen data" />;
 
   return (
     <div className="flex items-center gap-4">
@@ -120,7 +119,7 @@ function DonutChart({ data, centerLabel }: { data: { name: string; value: number
 }
 
 function NorwayGeoMap({ points }: { points: { city: string; lat: number; lon: number; visitors: number; sessions: number }[] }) {
-  if (points.length === 0) return <EmptySection text={t("advancedAnalyticsTab:ingenGeografiskDataMedKoordinater")} />;
+  if (points.length === 0) return <EmptySection text="Ingen geografisk data med koordinater" />;
 
   const minLat = 57.5, maxLat = 71.5, minLon = 4, maxLon = 31;
   const width = 260, height = 340;
@@ -276,7 +275,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
 
-        <SectionCard title="Trafikkilder" subtitle={t("advancedAnalyticsTab:fordelingAvBesoekendeEtterKilde")} icon={BarChart3} tooltip=t("advancedAnalyticsTab:viserHvorBesoekendeKommerFra")>
+        <SectionCard title="Trafikkilder" subtitle="Fordeling av besøkende etter kilde" icon={BarChart3} tooltip="Viser hvor besøkende kommer fra.">
           {demoLoading ? (
             <div className="h-48 bg-stone-50 animate-pulse" />
           ) : demoError ? (
@@ -290,30 +289,30 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                     <XAxis type="number" tick={{ fontSize: 10, fill: "#78716c" }} />
                     <YAxis type="category" dataKey="source" width={70} tick={{ fontSize: 10, fill: "#78716c" }} />
                     <RTooltip content={<CustomTooltip />} />
-                    <Bar dataKey="visitors" name=t("advancedAnalyticsTab:besoekende") fill="#D4AF37" radius={[0, 2, 2, 0]} />
+                    <Bar dataKey="visitors" name="Besøkende" fill="#D4AF37" radius={[0, 2, 2, 0]} />
                     <Bar dataKey="orders" name="Ordre" fill="#1C1C1C" radius={[0, 2, 2, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
               <MiniTable
-                headers={["Kilde", t("advancedAnalyticsTab:besoekende"), "Sesjoner", "Ordre", "Omsetning"]}
+                headers={["Kilde", "Besøkende", "Sesjoner", "Ordre", "Omsetning"]}
                 rows={demographics.trafficSources.slice(0, 6).map((t: any) => [
                   t.source, fmt(t.visitors), fmt(t.sessions), t.orders, formatKr(t.revenue)
                 ])}
               />
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenTrafikkdataEnnaa") />
+            <EmptySection text="Ingen trafikkdata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title="Geografisk fordeling" subtitle={t("advancedAnalyticsTab:besoekendePaaKartet")} icon={Globe} tooltip=t("advancedAnalyticsTab:viserHvorBesoekendeOgKunder")>
+        <SectionCard title="Geografisk fordeling" subtitle="Besøkende på kartet" icon={Globe} tooltip="Viser hvor besøkende og kunder befinner seg geografisk.">
           {geoLoading || demoLoading ? (
             <div className="h-48 bg-stone-50 animate-pulse" />
           ) : geoError && demoError ? (
             <ErrorSection />
           ) : !geo?.regions?.length && !demographics?.geoPoints?.length ? (
-            <EmptySection text=t("advancedAnalyticsTab:ingenGeografiskDataEnnaa") />
+            <EmptySection text="Ingen geografisk data ennå" />
           ) : (
             <div className="flex flex-col lg:flex-row gap-4">
               <NorwayGeoMap points={demographics?.geoPoints || []} />
@@ -322,7 +321,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                   <>
                     <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Topp byer</p>
                     <MiniTable
-                      headers={["By", t("advancedAnalyticsTab:besoekende"), "Sesjoner"]}
+                      headers={["By", "Besøkende", "Sesjoner"]}
                       rows={geo.regions.slice(0, 8).map((r: any) => [
                         r.city, fmt(r.visitors), fmt(r.sessions)
                       ])}
@@ -340,14 +339,14 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                     )}
                   </>
                 ) : (
-                  <EmptySection text=t("advancedAnalyticsTab:ingenGeografiskDataEnnaa") />
+                  <EmptySection text="Ingen geografisk data ennå" />
                 )}
               </div>
             </div>
           )}
         </SectionCard>
 
-        <SectionCard title="Enheter og plattformer" subtitle="Mobil, nettbrett og desktop" icon={Monitor} tooltip=t("advancedAnalyticsTab:fordelingAvBesoekendePaaEnhetstyper")>
+        <SectionCard title="Enheter og plattformer" subtitle="Mobil, nettbrett og desktop" icon={Monitor} tooltip="Fordeling av besøkende på enhetstyper, operativsystemer og nettlesere.">
           {demoLoading ? (
             <div className="h-48 bg-stone-50 animate-pulse" />
           ) : demoError ? (
@@ -388,7 +387,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
           )}
         </SectionCard>
 
-        <SectionCard title="Aktivitet per time" subtitle={t("advancedAnalyticsTab:naarErBesoekendeMestAktive")} icon={Activity} tooltip=t("advancedAnalyticsTab:viserSidevisningerFordeltPaaKlokkeslett")>
+        <SectionCard title="Aktivitet per time" subtitle="Når er besøkende mest aktive" icon={Activity} tooltip="Viser sidevisninger fordelt på klokkeslett for å finne optimale publiseringstidspunkter.">
           {demoLoading ? (
             <div className="h-48 bg-stone-50 animate-pulse" />
           ) : demoError ? (
@@ -406,11 +405,11 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               </ResponsiveContainer>
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenAktivitetsdataEnnaa") />
+            <EmptySection text="Ingen aktivitetsdata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title="Kohorte-analyse" subtitle="Sesjoner per uke og kilde" icon={BarChart3} tooltip=t("advancedAnalyticsTab:gruppererBesoekendeEtterUkeOg")>
+        <SectionCard title="Kohorte-analyse" subtitle="Sesjoner per uke og kilde" icon={BarChart3} tooltip="Grupperer besøkende etter uke og kilde for å vise trender over tid.">
           {cohortsLoading ? (
             <div className="h-48 bg-stone-50 animate-pulse" />
           ) : cohortsError ? (
@@ -434,18 +433,18 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                 </div>
               )}
               <MiniTable
-                headers={["Uke", "Kilde", "Sesjoner", t("advancedAnalyticsTab:besoekende"), "Ordre", "Konv.rate"]}
+                headers={["Uke", "Kilde", "Sesjoner", "Besøkende", "Ordre", "Konv.rate"]}
                 rows={cohorts.cohorts.slice(0, 12).map((c: any) => [
                   c.week, c.source, fmt(c.sessions), fmt(c.visitors), c.orders, `${c.conversionRate}%`
                 ])}
               />
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenKohortedataEnnaa") />
+            <EmptySection text="Ingen kohortedata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title="Multi-touch attribusjon" subtitle={t("advancedAnalyticsTab:foersteOgSisteBeroeringspunkt")} icon={GitBranch} tooltip=t("advancedAnalyticsTab:sammenlignerFoersteOgSisteTrafikkilde")>
+        <SectionCard title="Multi-touch attribusjon" subtitle="Første og siste berøringspunkt" icon={GitBranch} tooltip="Sammenligner første og siste trafikkilde før kjøp.">
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse" />
           ) : attrError ? (
@@ -454,7 +453,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
             <div className="space-y-4">
               {attribution.firstTouch?.length > 0 && (
                 <div>
-                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">{t("advancedAnalyticsTab:foersteBeroering")}</p>
+                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Første berøring</p>
                   <div style={{ height: 120 }}>
                     <ResponsiveContainer>
                       <BarChart data={attribution.firstTouch} layout="vertical">
@@ -469,7 +468,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               )}
               {attribution.lastTouch?.length > 0 && (
                 <div className="pt-3 border-t border-stone-200">
-                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">{t("advancedAnalyticsTab:sisteBeroering")}</p>
+                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Siste berøring</p>
                   <MiniTable
                     headers={["Kilde", "Ordre", "Omsetning"]}
                     rows={attribution.lastTouch.map((l: any) => [
@@ -480,11 +479,11 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               )}
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenAttribusjonsdataEnnaa") />
+            <EmptySection text="Ingen attribusjonsdata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title={t("advancedAnalyticsTab:tidTilKjoep")} subtitle={t("advancedAnalyticsTab:tidFraFoersteBesoekTil")} icon={Clock} tooltip=t("advancedAnalyticsTab:hvorLangTidDetTar")>
+        <SectionCard title="Tid til kjøp" subtitle="Tid fra første besøk til ordre" icon={Clock} tooltip="Hvor lang tid det tar fra første besøk til kunden kjøper.">
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse" />
           ) : attrError ? (
@@ -503,11 +502,11 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               })}
             />
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenKonverteringstiddataEnnaa") />
+            <EmptySection text="Ingen konverteringstiddata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title="Returrate per kanal" subtitle={t("advancedAnalyticsTab:besoekendeSomKommerTilbake")} icon={Repeat} tooltip=t("advancedAnalyticsTab:andelBesoekendeFraHverKilde")>
+        <SectionCard title="Returrate per kanal" subtitle="Besøkende som kommer tilbake" icon={Repeat} tooltip="Andel besøkende fra hver kilde som returnerer.">
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse" />
           ) : attrError ? (
@@ -527,11 +526,11 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               ))}
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenReturratedataEnnaa") />
+            <EmptySection text="Ingen returratedata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title="Atferdsanalyse" subtitle={t("advancedAnalyticsTab:tidPaaSideOgCta")} icon={TrendingUp} tooltip=t("advancedAnalyticsTab:analyseAvBrukeratferdTidPaa")>
+        <SectionCard title="Atferdsanalyse" subtitle="Tid på side og CTA-klikk" icon={TrendingUp} tooltip="Analyse av brukeratferd: tid på side, klikk og forskjeller mellom kjøpere og ikke-kjøpere.">
           {behaviorLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse" />
           ) : behaviorError ? (
@@ -540,12 +539,12 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
             <div className="space-y-4">
               {behavior.timeOnPage?.length > 0 && (
                 <div>
-                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">{t("advancedAnalyticsTab:tidPaaSideKjoepereVs")}</p>
+                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Tid på side — kjøpere vs. andre (sek)</p>
                   <div style={{ height: 180 }}>
                     <ResponsiveContainer>
                       <BarChart data={behavior.timeOnPage.slice(0, 6).map((t: any) => ({
                         page: t.page.length > 20 ? t.page.slice(0, 20) + "…" : t.page,
-                        {t("advancedAnalyticsTab:kjoepereMathRoundTConverteravg")}
+                        Kjøpere: Math.round(t.converterAvg / 1000),
                         Andre: Math.round(t.nonConverterAvg / 1000),
                       }))}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
@@ -553,7 +552,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                         <YAxis tick={{ fontSize: 10, fill: "#78716c" }} />
                         <RTooltip content={<CustomTooltip />} />
                         <Legend wrapperStyle={{ fontSize: 11 }} />
-                        <Bar dataKey=t("advancedAnalyticsTab:kjoepere") fill="#D4AF37" radius={[2, 2, 0, 0]} />
+                        <Bar dataKey="Kjøpere" fill="#D4AF37" radius={[2, 2, 0, 0]} />
                         <Bar dataKey="Andre" fill="#d6d3d1" radius={[2, 2, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
@@ -573,11 +572,11 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               )}
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenAtferdsdataEnnaa") />
+            <EmptySection text="Ingen atferdsdata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title={t("advancedAnalyticsTab:retensjonOgGjenkjoep")} subtitle={t("advancedAnalyticsTab:kundelojalitetOgGjenkjoepsmoenstre")} icon={Users} tooltip=t("advancedAnalyticsTab:gjenkjoepsrateSnittDagerMellomOrdrer")>
+        <SectionCard title="Retensjon og gjenkjøp" subtitle="Kundelojalitet og gjenkjøpsmønstre" icon={Users} tooltip="Gjenkjøpsrate, snitt dager mellom ordrer og månedlig retensjon.">
           {retentionLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse" />
           ) : retentionError ? (
@@ -586,8 +585,8 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
             <div className="space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  { label: t("advancedAnalyticsTab:kunderTotalt"), value: fmt(retention.summary?.totalCustomers || 0) },
-                  { label: t("advancedAnalyticsTab:gjenkjoep"), value: `${retention.summary?.repeatRate || 0}%` },
+                  { label: "Kunder totalt", value: fmt(retention.summary?.totalCustomers || 0) },
+                  { label: "Gjenkjøp", value: `${retention.summary?.repeatRate || 0}%` },
                   { label: "Snitt ordre/kunde", value: retention.summary?.avgOrdersPerCustomer || 0 },
                   { label: "Dager mellom", value: retention.summary?.avgDaysBetweenOrders || "–" },
                 ].map((kpi, i) => (
@@ -600,7 +599,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
 
               {retention.monthlyRetention?.length > 0 && (
                 <div>
-                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">{t("advancedAnalyticsTab:maanedligRetensjon")}</p>
+                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Månedlig retensjon</p>
                   <div style={{ height: 160 }}>
                     <ResponsiveContainer>
                       <BarChart data={retention.monthlyRetention}>
@@ -619,7 +618,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
 
               {retention.topCustomers?.length > 0 && (
                 <div className="pt-3 border-t border-stone-200">
-                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">{t("advancedAnalyticsTab:toppKunder")}</p>
+                  <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Topp kunder</p>
                   <MiniTable
                     headers={["Telefon", "Ordre", "Omsetning", "Dager mellom"]}
                     rows={retention.topCustomers.map((c: any) => [
@@ -630,11 +629,11 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               )}
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenRetensjonsdataEnnaa") />
+            <EmptySection text="Ingen retensjonsdata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title={t("advancedAnalyticsTab:sesongmoenstre")} subtitle={t("advancedAnalyticsTab:naarKundeneHandlerDagTime")} icon={CalendarDays} tooltip=t("advancedAnalyticsTab:heatmapOverOrdreFordeltPaa") className="xl:col-span-2">
+        <SectionCard title="Sesongmønstre" subtitle="Når kundene handler (dag × time)" icon={CalendarDays} tooltip="Heatmap over ordre fordelt på ukedag og klokkeslett." className="xl:col-span-2">
           {retentionLoading ? (
             <div className="h-48 bg-stone-50 animate-pulse" />
           ) : retentionError ? (
@@ -685,7 +684,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                 </div>
               </div>
               <div className="flex items-center justify-center gap-2 mt-3">
-                <span className="text-[9px] text-stone-400">{t("advancedAnalyticsTab:faerre")}</span>
+                <span className="text-[9px] text-stone-400">Færre</span>
                 {[0.1, 0.25, 0.5, 0.75, 1].map((i) => (
                   <div key={i} className="w-3 h-3" style={{ backgroundColor: i > 0.5 ? `rgba(212, 175, 55, ${0.3 + i * 0.7})` : `rgba(168, 162, 158, ${0.15 + i * 0.5})` }} />
                 ))}
@@ -693,11 +692,11 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               </div>
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenSesongdataEnnaa") />
+            <EmptySection text="Ingen sesongdata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title="RFM-segmentering" subtitle={t("advancedAnalyticsTab:kundesegmenterBasertPaaRfmAnalyse")} icon={Brain} tooltip=t("advancedAnalyticsTab:recencyFrequencyMonetarySegmentererKunde")>
+        <SectionCard title="RFM-segmentering" subtitle="Kundesegmenter basert på RFM-analyse" icon={Brain} tooltip="Recency, Frequency, Monetary – segmenterer kunder etter kjøpshistorikk.">
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse" />
           ) : intelError ? (
@@ -733,11 +732,11 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               </div>
             </div>
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenRfmDataEnnaa") />
+            <EmptySection text="Ingen RFM-data ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title="Lookalike-profiler" subtitle={t("advancedAnalyticsTab:fellesnevnereBlantKjoepere")} icon={Users} tooltip=t("advancedAnalyticsTab:identifisererFellestrekkBlantKjoepereFor")>
+        <SectionCard title="Lookalike-profiler" subtitle="Fellesnevnere blant kjøpere" icon={Users} tooltip="Identifiserer fellestrekk blant kjøpere for bedre målretting.">
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse" />
           ) : intelError ? (
@@ -750,7 +749,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               ])}
             />
           ) : (
-            <EmptySection text=t("advancedAnalyticsTab:ingenLookalikeDataEnnaa") />
+            <EmptySection text="Ingen lookalike-data ennå" />
           )}
         </SectionCard>
       </div>

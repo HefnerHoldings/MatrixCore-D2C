@@ -60,7 +60,7 @@ export function TrackingTimeline({
   testIdPrefix = "tracking-timeline",
 }: TrackingTimelineProps) {
   const { t } = useTranslation();
-  const resolvedEmptyMessage = emptyMessage ?? t("shared.trackingTimeline.emptyMessage", t("trackingTimeline:ingenSporingsU00adhendelserEnnaaVi"));
+  const resolvedEmptyMessage = emptyMessage ?? t("shared.trackingTimeline.emptyMessage", "Ingen sporings\\u00adhendelser ennå. Vi henter status fra fraktselskapet hver halvtime.");
 
   if (!events || events.length === 0) {
     return (

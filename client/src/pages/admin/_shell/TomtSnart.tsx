@@ -61,7 +61,7 @@ function statusLabel(status: string): string {
     case "sent": return "Sendt";
     case "skipped": return "Hoppet over";
     case "used": return "Brukt";
-    case "expired": return t("tomtSnart:utloept");
+    case "expired": return "Utløpt";
     default: return status;
   }
 }
@@ -127,7 +127,7 @@ function PredictionTable({ rows, onAction }: {
                 onClick={() => onAction(r.id, "send")}
                 data-testid={`button-send-now-${r.id}`}
               >
-                {t("tomtSnart:sendNaa")}
+                {"Send nå"}
               </button>
               <button
                 type="button"
@@ -216,15 +216,15 @@ export default function TomtSnart() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lager", "Tomt-snart-prognose"]}
       pageTitle="Tomt-snart-prognose"
-      pageSubtitle={t("tomtSnart:proaktivePaaminnelserMedFerdigHandlekurv")}
+      pageSubtitle={"Proaktive påminnelser med ferdig handlekurv-lenke før kunden går tom."}
       nav={nav}
       accent={accent}
     >
       <HubTabs activeId="tomt-snart" tabs={LAGER_HUB_TABS} />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-        <KpiCard accent={accent} label={t("tomtSnart:totaltIKoe")} value={String(summary.total)} testId="kpi-total" />
+        <KpiCard accent={accent} label={"Totalt i kø"} value={String(summary.total)} testId="kpi-total" />
         <KpiCard accent={accent} label="0–7 dager" value={String(summary.due)} testId="kpi-due" />
-        <KpiCard accent={accent} label={t("tomtSnart:sendt")} value={String(summary.sent)} testId="kpi-sent" />
+        <KpiCard accent={accent} label={"Sendt"} value={String(summary.sent)} testId="kpi-sent" />
         <KpiCard accent={accent} label="Brukt" value={String(summary.used)} testId="kpi-used" />
       </div>
 
@@ -233,7 +233,7 @@ export default function TomtSnart() {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={t("tomtSnart:soekPaaKundeEllerProdukt")}
+          placeholder={"Søk på kunde eller produkt"}
           className="px-3 py-1.5 text-sm border rounded w-64"
           data-testid="input-search"
         />
@@ -260,7 +260,7 @@ export default function TomtSnart() {
           <option value="sent">Sendt</option>
           <option value="skipped">Hoppet over</option>
           <option value="used">Brukt</option>
-          <option value="expired">{t("tomtSnart:utloept")}</option>
+          <option value="expired">{"Utløpt"}</option>
         </select>
         {(search || windowFilter !== "all" || statusFilter !== "all") && (
           <button

@@ -165,13 +165,13 @@ export function FailurePayloadModal({
         </div>
 
         <div style={{ padding: 16, overflow: "auto", display: "grid", gap: 12 }}>
-          {inboxQ.isLoading ? <LoadingPanel label={t("failurePayloadModal:henterFullPayload")} /> : null}
+          {inboxQ.isLoading ? <LoadingPanel label={"Henter full payload…"} /> : null}
           {inboxQ.isError ? <ErrorBanner detail="Kunne ikke laste inbox-rad." /> : null}
 
           {payload !== null ? (
             <>
               <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 8, alignItems: "start" }}>
-                <div style={{ fontSize: 12, opacity: 0.7 }}>{t("failurePayloadModal:naavaerendeSourcepath")}</div>
+                <div style={{ fontSize: 12, opacity: 0.7 }}>{"Nåværende sourcePath"}</div>
                 <code data-testid="text-current-source-path" style={{ fontSize: 12 }}>{mapping.sourcePath}</code>
 
                 <div style={{ fontSize: 12, opacity: 0.7 }}>Valgt ny sourcePath</div>
@@ -207,7 +207,7 @@ export function FailurePayloadModal({
 
               <div>
                 <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 4 }}>
-                  {t("failurePayloadModal:fullPayloadKlikkITreet")}
+                  {"Full payload — klikk i treet for å bygge sti"}
                 </div>
                 <div
                   data-testid="failure-json-tree"
@@ -264,7 +264,7 @@ export function FailurePayloadModal({
               cursor: pathChanged ? "pointer" : "not-allowed", opacity: pathChanged ? 1 : 0.5,
             }}
           >
-            {createM.isPending ? t("failurePayloadModal:lagrer") : t("failurePayloadModal:lagreSomNyMapping")}
+            {createM.isPending ? "Lagrer…" : "Lagre som ny mapping"}
           </button>
         </div>
       </div>

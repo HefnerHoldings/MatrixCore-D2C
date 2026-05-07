@@ -16,7 +16,7 @@ const accent = ACCENTS.pink;
 const nav = markedNav("affiliates");
 
 const STATUS_LABEL: Record<string, string> = {
-  open: t("affiliates:aapen"),
+  open: "Åpen",
   included: "Inkludert",
   paid: "Utbetalt",
   void: "Annullert",
@@ -105,9 +105,9 @@ export default function Affiliates() {
       <div className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <KpiCard accent={accent} label="Partnere" value={String(partners.length)} testId="kpi-affiliate-partners" />
-          <KpiCard accent={accent} label={t("affiliates:aapenKommisjonMaaned")} value={fromOreToNok(totalsAll.open)} testId="kpi-affiliate-open" />
+          <KpiCard accent={accent} label={"Åpen kommisjon (måned)"} value={fromOreToNok(totalsAll.open)} testId="kpi-affiliate-open" />
           <KpiCard accent={accent} label="Inkludert i utbetaling" value={fromOreToNok(totalsAll.included)} testId="kpi-affiliate-included" />
-          <KpiCard accent={accent} label={t("affiliates:utbetaltMaaned")} value={fromOreToNok(totalsAll.paid)} testId="kpi-affiliate-paid" />
+          <KpiCard accent={accent} label={"Utbetalt (måned)"} value={fromOreToNok(totalsAll.paid)} testId="kpi-affiliate-paid" />
         </div>
 
         <Card title="Partnere">
@@ -159,7 +159,7 @@ export default function Affiliates() {
                           onClick={() => setSelectedPartner(p.id)}
                           data-testid={`button-select-partner-${p.id}`}
                         >
-                          {isActive ? "Valgt" : t("affiliates:velg")}
+                          {isActive ? "Valgt" : "Velg"}
                         </button>
                       </td>
                     </tr>
@@ -244,7 +244,7 @@ function PartnerConfigCard({ partner, onSaved }: { partner: AffiliatePartnerWith
       toast({ title: "Lagret", description: `Provisjon og utbetalings-info for ${partner.name} er oppdatert.` });
       onSaved();
     },
-    onError: (e: Error) => toast({ title: t("affiliates:kunneIkkeLagre"), description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Kunne ikke lagre", description: e.message, variant: "destructive" }),
   });
 
   return (
@@ -271,9 +271,9 @@ function PartnerConfigCard({ partner, onSaved }: { partner: AffiliatePartnerWith
             className="mt-1 w-full text-sm border border-stone-200 rounded-md px-3 py-2"
             data-testid="select-payout-kind"
           >
-            <option value="company">{t("affiliates:selskapFakturaMotOrgNr")}</option>
+            <option value="company">{"Selskap (faktura mot org.nr)"}</option>
             <option value="individual">Privat (personnr)</option>
-            <option value="external">{t("affiliates:eksternFakturaSenderSelv")}</option>
+            <option value="external">{"Ekstern faktura (sender selv)"}</option>
           </select>
         </div>
         <div>
@@ -340,7 +340,7 @@ function PartnerConfigCard({ partner, onSaved }: { partner: AffiliatePartnerWith
           className="text-sm bg-pink-700 hover:bg-pink-800 disabled:bg-stone-300 text-white px-4 py-2 rounded-md"
           data-testid="button-save-config"
         >
-          {save.isPending ? t("affiliates:lagrer") : t("affiliates:lagreKonfig")}
+          {save.isPending ? "Lagrer…" : "Lagre konfig"}
         </button>
       </div>
     </Card>
@@ -376,7 +376,7 @@ function CommissionsCard({
       setNotes("");
       onPayoutCreated();
     },
-    onError: (e: Error) => toast({ title: t("affiliates:kunneIkkeOppretteUtbetaling"), description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Kunne ikke opprette utbetaling", description: e.message, variant: "destructive" }),
   });
   const openCount = rows.filter((r) => r.status === "open").length;
 
@@ -482,16 +482,16 @@ function PayoutsCard({ partnerId, rows, loading, onChanged }: { partnerId: strin
               <th className="text-left py-2 px-3">Periode</th>
               <th className="text-left py-2 px-3">Mottaker</th>
               <th className="text-left py-2 px-3">Type</th>
-              <th className="text-left py-2 px-3">{t("affiliates:faktura")}</th>
+              <th className="text-left py-2 px-3">{"Faktura"}</th>
               <th className="text-right py-2 px-3">Antall</th>
-              <th className="text-right py-2 px-3">{t("affiliates:beloep")}</th>
+              <th className="text-right py-2 px-3">{"Beløp"}</th>
               <th className="text-left py-2 px-3">Status</th>
               <th className="text-left py-2 px-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
             {loading && <tr><td colSpan={8} className="py-6 text-center text-xs text-stone-500" data-testid="text-payouts-loading">Laster…</td></tr>}
-            {!loading && rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-xs text-stone-500" data-testid="text-no-payouts">{t("affiliates:ingenUtbetalingerEnnaa")}</td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-xs text-stone-500" data-testid="text-no-payouts">{"Ingen utbetalinger ennå."}</td></tr>}
             {rows.map((p) => (
               <tr key={p.id} data-testid={`row-payout-${p.id}`}>
                 <td className="py-2 px-3 text-xs">{p.periodYearMonth}</td>

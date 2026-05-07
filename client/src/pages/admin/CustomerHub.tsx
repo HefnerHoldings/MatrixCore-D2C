@@ -806,7 +806,7 @@ function WithdrawConsentDialog({
             className="rounded-none"
             data-testid="button-cancel-withdraw"
           >
-            {t("customerHub:avbryt")}
+            {"Avbryt"}
           </Button>
           <Button
             type="button"
@@ -815,7 +815,7 @@ function WithdrawConsentDialog({
             className="rounded-none"
             data-testid="button-confirm-withdraw"
           >
-            {save.isPending ? t("customerHub:lagrer") : t("customerHub:lagreEndring")}
+            {save.isPending ? "Lagrer…" : "Lagre endring"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { HubTabs, OKONOMI_HUB_TABS } from "./HubTabs";
 
-import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 // Task #1661 — MVA per land er nå en fane under "Økonomi-detaljer" i sidebar.
 const nav = nettbutikkNav("okonomi-detaljer");
@@ -113,7 +112,7 @@ export default function MvaLand() {
     if (!newCode.trim() || !newName.trim() || !newRate.trim()) return;
     const ratePct = Number(newRate);
     if (!Number.isFinite(ratePct) || ratePct < 0 || ratePct > 100) {
-      setFeedback({ kind: "err", msg: t("mvaLand:satsMaaVaere0100") });
+      setFeedback({ kind: "err", msg: "Sats må være 0–100" });
       return;
     }
     const r = await fetch("/api/admin/sales/vat-countries", {
@@ -152,13 +151,13 @@ export default function MvaLand() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", t("mvaLand:oekonomiDetaljer"), "MVA per land"]}
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "MVA per land"]}
       pageTitle="MVA per land"
       pageSubtitle="EU-OSS / IOSS-oppsett (Task #451)"
       nav={nav}
       accent={accent}
     >
-      <HubTabs activeId="mva-land" tabs={OKONOMI_HUB_TABS} ariaLabel=t("mvaLand:oekonomiDetaljerFaner") />
+      <HubTabs activeId="mva-land" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label="Antall land" value={String(rows.length)} accent={accent} testId="kpi-country-count" />
         <KpiCard label="EU-land" value={String(stats.eu)} accent={accent} testId="kpi-eu-count" />
@@ -166,7 +165,7 @@ export default function MvaLand() {
         <KpiCard label="IOSS-merket" value={String(stats.ioss)} accent={accent} testId="kpi-ioss-count" />
       </div>
 
-      <Card title="Legg til land" subtitle={t("mvaLand:opprettNyLandsats")} className="mb-4">
+      <Card title="Legg til land" subtitle="Opprett ny landsats" className="mb-4">
         <div className="grid grid-cols-12 gap-2 items-center">
           <input data-testid="input-new-code" placeholder="ISO-kode (DE, SE…)" value={newCode} onChange={(e) => setNewCode(e.target.value)} className="col-span-2 px-2 py-1.5 border border-slate-200 rounded text-sm" />
           <input data-testid="input-new-name" placeholder="Navn" value={newName} onChange={(e) => setNewName(e.target.value)} className="col-span-3 px-2 py-1.5 border border-slate-200 rounded text-sm" />
@@ -183,13 +182,13 @@ export default function MvaLand() {
           <button data-testid="button-create-country" onClick={onCreate} className="col-span-1 text-sm bg-blue-600 text-white rounded py-1.5">+</button>
         </div>
         <div className="mt-2 text-[11px] text-slate-500">
-          {t("mvaLand:vanligeEuKoder")}: {COMMON_EU.join(", ")}.
+          Vanlige EU-koder du kan ønske å legge inn: {COMMON_EU.join(", ")}.
         </div>
       </Card>
 
       <Card title="Land + sats" subtitle={loading ? "Laster…" : `${filtered.length} rader`}>
         <div className="flex gap-2 mb-3">
-          <input data-testid="input-search" placeholder={t("mvaLand:soekLandKode")} value={search} onChange={(e) => setSearch(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded text-sm flex-1" />
+          <input data-testid="input-search" placeholder="Søk land/kode" value={search} onChange={(e) => setSearch(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded text-sm flex-1" />
           <button data-testid="button-oss-export" onClick={onExportOss} className="text-sm border border-slate-200 rounded px-3 py-1.5 hover:bg-slate-50">OSS-eksport (CSV)</button>
         </div>
         <div className="overflow-x-auto">
@@ -246,14 +245,14 @@ export default function MvaLand() {
                     </td>
                     <td className="px-2 text-right">
                       {dirty && (
-                        <button data-testid={`button-save-${r.countryCode}`} onClick={() =>{t("mvaLand:voidOnsaveRCountrycodeClassname")}</button>
+                        <button data-testid={`button-save-${r.countryCode}`} onClick={() => void onSave(r.countryCode)} className="text-[11px] bg-green-600 text-white rounded px-2 py-0.5">Lagre</button>
                       )}
                     </td>
                   </tr>
                 );
               })}
               {filtered.length === 0 && !loading && (
-                <tr><td colSpan={6} className="text-center py-6 text-slate-400 text-xs">{t("mvaLand:ingenLandBrukSkjemaetOver")}</td></tr>
+                <tr><td colSpan={6} className="text-center py-6 text-slate-400 text-xs">Ingen land. Bruk skjemaet over for å legge til.</td></tr>
               )}
             </tbody>
           </table>

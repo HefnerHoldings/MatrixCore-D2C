@@ -30,13 +30,13 @@ const PERIOD_OPTIONS: { key: PeriodKey; label: string; days: number }[] = [
 ];
 
 const STATUS_LABEL: Record<string, string> = {
-  completed: t("nettbutikkRapport:fullfoert"),
+  completed: "Fullført",
   pending: "Venter",
   processing: "Behandles",
   cancelled: "Kansellert",
   failed: "Feilet",
   refunded: "Refundert",
-  on_hold: t("nettbutikkRapport:paaVent"),
+  on_hold: "På vent",
 };
 const STATUS_TONE: Record<string, "ok" | "warn" | "crit" | "info" | "neutral"> = {
   completed: "ok",
@@ -65,7 +65,7 @@ function pct(n: number): string {
 const FUNNEL_STEPS: { key: "views" | "carts" | "purchases"; label: string; color: string; soft: string }[] = [
   { key: "views",     label: "Visninger",  color: "#3b82f6", soft: "#dbeafe" },
   { key: "carts",     label: "Handlekurv", color: "#6366f1", soft: "#e0e7ff" },
-  { key: "purchases", label: t("nettbutikkRapport:kjoep"),       color: "#10b981", soft: "#d1fae5" },
+  { key: "purchases", label: "Kjøp",       color: "#10b981", soft: "#d1fae5" },
 ];
 
 function FunnelDiagram({
@@ -83,7 +83,7 @@ function FunnelDiagram({
       fromVal: views, toVal: carts,
     },
     {
-      from: "Kurv", to: t("nettbutikkRapport:kjoep"),
+      from: "Kurv", to: "Kjøp",
       fromVal: carts, toVal: purchases,
     },
   ];
@@ -223,7 +223,7 @@ function ExportModal({
       <div className="flex-1 bg-black/40" onClick={onClose} data-testid="overlay-export-backdrop" />
       <div className="w-[460px] bg-white shadow-2xl p-6 overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold text-slate-900">{t("nettbutikkRapport:eksporterRapport")}</h2>
+          <h2 className="text-lg font-semibold text-slate-900">{"Eksporter rapport"}</h2>
           <button onClick={onClose} className="text-slate-500" data-testid="btn-close-export">✕</button>
         </div>
         <div className="text-[12px] text-slate-500 mb-4">
@@ -257,7 +257,7 @@ function ExportModal({
             <div className="space-y-1.5">
               <label className="flex items-center gap-2 text-[12px] text-slate-700">
                 <input type="checkbox" checked={includeProducts} onChange={(e) => setIncludeProducts(e.target.checked)} data-testid="check-products" />
-                {t("nettbutikkRapport:toppProdukter")}
+                {"Topp-produkter"}
               </label>
               <label className="flex items-center gap-2 text-[12px] text-slate-700">
                 <input type="checkbox" checked={includeChannels} onChange={(e) => setIncludeChannels(e.target.checked)} data-testid="check-channels" />
@@ -265,13 +265,13 @@ function ExportModal({
               </label>
               <label className="flex items-center gap-2 text-[12px] text-slate-700">
                 <input type="checkbox" checked={includeCustomers} onChange={(e) => setIncludeCustomers(e.target.checked)} data-testid="check-customers" />
-                {t("nettbutikkRapport:toppKunder")}
+                {"Topp-kunder"}
               </label>
             </div>
           </div>
 
           <div>
-            <label className="text-[11px] tracking-wider uppercase text-slate-500">{t("nettbutikkRapport:sendPaaEPostValgfritt")}</label>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">{"Send på e-post (valgfritt)"}</label>
             <input
               value={recipients}
               onChange={(e) => setRecipients(e.target.value)}
@@ -289,7 +289,7 @@ function ExportModal({
 
           <div className="flex justify-end gap-2 pt-4 border-t">
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="btn-cancel-export">
-              {t("nettbutikkRapport:avbryt")}
+              {"Avbryt"}
             </button>
             <button
               disabled={busy}
@@ -390,7 +390,7 @@ export default function NettbutikkRapport() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rapporter"]}
-      pageTitle={t("nettbutikkRapport:salgsRapport")}
+      pageTitle={"Salgs-rapport"}
       pageSubtitle={`${periodDef.label} · oppdatert i sanntid mot ordre-databasen`}
       nav={nettbutikkNav("rapport")}
       accent={accent}
@@ -411,7 +411,7 @@ export default function NettbutikkRapport() {
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 text-slate-600 hover:bg-slate-50"
             data-testid="btn-open-builder"
           >
-            {t("nettbutikkRapport:rapportBygger")}
+            {"Rapport-bygger"}
           </button>
           <button
             onClick={() => setExportOpen(true)}
@@ -450,7 +450,7 @@ export default function NettbutikkRapport() {
         />
         <KpiCard
           accent={accent}
-          label={t("nettbutikkRapport:fullfoeringsgrad")}
+          label={"Fullføringsgrad"}
           value={`${completionRate.toFixed(1)} %`}
           sub={stats ? `${stats.cancelledOrders} kansellert · ${stats.failedOrders} feilet` : "Henter…"}
           delta={refundShare > 5 ? `${refundShare.toFixed(1)} % kanselleringer` : undefined}
@@ -469,7 +469,7 @@ export default function NettbutikkRapport() {
             text: revTrendPct != null
               ? `Omsetning ${revTrendPct >= 0 ? "opp" : "ned"} ${Math.abs(revTrendPct).toFixed(1)} % mot forrige periode`
               : "Henter trend-data…",
-            sub: t("nettbutikkRapport:sammenliknetMedForegaaendePeriodePaa"),
+            sub: "Sammenliknet med foregående periode på samme antall måneder.",
           },
           {
             tone: refundShare > 5 ? "kritisk" : "mulighet",
@@ -504,7 +504,7 @@ export default function NettbutikkRapport() {
             <div className="flex items-center gap-4 mt-3 text-[11px] text-slate-500">
               <span className="flex items-center gap-1.5">
                 <span className="inline-block w-3 h-0.5 rounded" style={{ background: accent.hex }} />
-                {t("nettbutikkRapport:iAar")}
+                {"I år"}
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="inline-block w-3 h-0.5 rounded bg-slate-300" />
@@ -626,8 +626,8 @@ export default function NettbutikkRapport() {
         )}
         {funnelQ.isSuccess && (funnelQ.data?.rows.length ?? 0) === 0 && (
           <StateNote testId="state-funnel-empty">
-            {t("nettbutikkRapport:ingenProduktvisningerRegistrertEnnaaI")}
-            {t("nettbutikkRapport:naarBesoekendeAapnerProduktsiderPaa")}
+            {"Ingen produktvisninger registrert ennå i valgt periode. Tallene fylles"}
+            {"når besøkende åpner produktsider på fronten (storefront `view_item`)."}
           </StateNote>
         )}
         {funnelQ.data && funnelQ.data.rows.length > 0 && (
@@ -653,7 +653,7 @@ export default function NettbutikkRapport() {
               />
               <KpiCard
                 accent={accent}
-                label={t("nettbutikkRapport:kjoep")}
+                label={"Kjøp"}
                 value={funnelQ.data.totalPurchases.toLocaleString("nb-NO")}
                 sub={
                   funnelQ.data.totalAddToCarts > 0
@@ -676,10 +676,10 @@ export default function NettbutikkRapport() {
                     <th className="text-left pl-4 w-[220px]">Trakt</th>
                     <th className="text-right">Visninger</th>
                     <th className="text-right">Handlekurv</th>
-                    <th className="text-right">{t("nettbutikkRapport:kjoep")}</th>
+                    <th className="text-right">{"Kjøp"}</th>
                     <th className="text-right">Visning → kurv</th>
-                    <th className="text-right">{t("nettbutikkRapport:kurvKjoep")}</th>
-                    <th className="text-right">{t("nettbutikkRapport:visningKjoep")}</th>
+                    <th className="text-right">{"Kurv → kjøp"}</th>
+                    <th className="text-right">{"Visning → kjøp"}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -732,7 +732,7 @@ export default function NettbutikkRapport() {
             </div>
             <p className="text-[11px] text-slate-400 mt-3">
               Visninger og handlekurv-events kommer fra storefront-tracking
-              (<code>view_item</code>, <code>add_to_cart</code>). {t("nettbutikkRapport:kjoepAggregeres")}
+              (<code>view_item</code>, <code>add_to_cart</code>). {"Kjøp aggregeres fra ordrelinjer og ekskluderer kansellerte/refunderte ordrer."}
             </p>
           </>
         )}
@@ -753,8 +753,8 @@ export default function NettbutikkRapport() {
         )}
         {scrollQ.isSuccess && (scrollQ.data?.rows.length ?? 0) === 0 && (
           <StateNote testId="state-scroll-empty">
-            {t("nettbutikkRapport:ingenScrollEventsRegistrertEnnaa")}
-            {t("nettbutikkRapport:etterHvertSomBesoekendeRuller")}
+            {"Ingen scroll-events registrert ennå i valgt periode. Tallene fylles"}
+            {"etter hvert som besøkende ruller forbi 50 % og 90 % av en"}
             produkt-side (storefront <code>view_item_scroll</code>).
           </StateNote>
         )}
@@ -770,7 +770,7 @@ export default function NettbutikkRapport() {
               />
               <KpiCard
                 accent={accent}
-                label={t("nettbutikkRapport:naadde50")}
+                label={"Nådde 50 %"}
                 value={scrollQ.data.totalScroll50.toLocaleString("nb-NO")}
                 sub={
                   scrollQ.data.totalViews > 0
@@ -781,7 +781,7 @@ export default function NettbutikkRapport() {
               />
               <KpiCard
                 accent={accent}
-                label={t("nettbutikkRapport:naadde90")}
+                label={"Nådde 90 %"}
                 value={scrollQ.data.totalScroll90.toLocaleString("nb-NO")}
                 sub={
                   scrollQ.data.totalViews > 0
@@ -850,7 +850,7 @@ export default function NettbutikkRapport() {
             </div>
             <p className="text-[11px] text-slate-400 mt-3">
               Scroll-events kommer fra storefront (<code>view_item_scroll</code>) og
-              {t("nettbutikkRapport:fyresMaksimaltNGangPer")}
+              {"fyres maksimalt én gang per terskel per produkt-besøk."}
               Tallene oppdateres automatisk hvert minutt.
             </p>
           </>
@@ -860,7 +860,7 @@ export default function NettbutikkRapport() {
       <div className="grid grid-cols-12 gap-4">
         {/* Topp-produkter */}
         <Card
-          title={t("nettbutikkRapport:toppProdukter")}
+          title={"Topp-produkter"}
           subtitle={t("nettbutikkRapport:mestSolgteProdukterToprangelabel", { topRangeLabel: topRangeLabel })}
           className="col-span-12 lg:col-span-7"
           action={
@@ -869,14 +869,14 @@ export default function NettbutikkRapport() {
               className="text-[11px] text-slate-500 hover:text-slate-800"
               data-testid="btn-all-products"
             >
-              {t("nettbutikkRapport:alleProdukter")}
+              {"Alle produkter →"}
             </button>
           }
         >
-          {topQ.isLoading && <StateNote testId="state-top-loading">{t("nettbutikkRapport:henterToppProdukter")}</StateNote>}
+          {topQ.isLoading && <StateNote testId="state-top-loading">{"Henter topp-produkter…"}</StateNote>}
           {topQ.isError && <StateNote testId="state-top-error" tone="warn">Feil: {(topQ.error as Error).message}</StateNote>}
           {topQ.isSuccess && topProducts.length === 0 && (
-            <StateNote testId="state-top-empty">{t("nettbutikkRapport:ingenProdukterSolgtIValgtPeriode")}</StateNote>
+            <StateNote testId="state-top-empty">{"Ingen produkter solgt i valgt periode."}</StateNote>
           )}
           {topProducts.length > 0 && (
             <table className="w-full text-sm">
@@ -920,7 +920,7 @@ export default function NettbutikkRapport() {
 
         {/* Topp-kunder */}
         <Card
-          title={t("nettbutikkRapport:toppKunder")}
+          title={"Topp-kunder"}
           subtitle={custStatsQ.data ? `${custStatsQ.data.champions} kjernekunder · ${custStatsQ.data.atRisk} i risiko · totalt levetidsbidrag` : "Henter…"}
           className="col-span-12 lg:col-span-5"
           action={
@@ -929,11 +929,11 @@ export default function NettbutikkRapport() {
               className="text-[11px] text-slate-500 hover:text-slate-800"
               data-testid="btn-all-customers"
             >
-              {t("nettbutikkRapport:alleKunder")}
+              {"Alle kunder →"}
             </button>
           }
         >
-          {customersQ.isLoading && <StateNote testId="state-cust-loading">{t("nettbutikkRapport:henterKunder")}</StateNote>}
+          {customersQ.isLoading && <StateNote testId="state-cust-loading">{"Henter kunder…"}</StateNote>}
           {customersQ.isError && <StateNote testId="state-cust-error" tone="warn">Feil: {(customersQ.error as Error).message}</StateNote>}
           {customersQ.isSuccess && topCustomers.length === 0 && (
             <StateNote testId="state-cust-empty">Ingen kunde-data tilgjengelig.</StateNote>

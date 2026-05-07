@@ -43,7 +43,7 @@ export function MappingHealthBadge({
       <span
         data-testid={`text-mapping-health-${mappingId}`}
         style={{ ...baseStyle, color: "#9bb0c0", borderColor: "#2d3d4f", background: "#101820" }}
-        title={t("mappingHealthBadge:ingenWebhooksMedMatchendeEvent")}
+        title={"Ingen webhooks med matchende event-type i utvalget — ikke nok data til å vurdere drift-helse."}
       >
         ingen data
       </span>
@@ -59,7 +59,7 @@ export function MappingHealthBadge({
   const tooltipParts: string[] = [
     `${health.hits} av ${health.evaluated} webhooks ga en verdi (${pct}%).`,
   ];
-  if (isWarn) tooltipParts.push(t("mappingHealthBadge:under50SjekkOmSourcepath"));
+  if (isWarn) tooltipParts.push("⚠ Under 50% — sjekk om sourcePath er ute av synk med leverandørens payload.");
   if (health.failureExample) {
     const fe = health.failureExample;
     tooltipParts.push("");
@@ -72,7 +72,7 @@ export function MappingHealthBadge({
     );
     tooltipParts.push(`  payload: ${fe.payloadPreview}`);
     tooltipParts.push("");
-    tooltipParts.push(t("mappingHealthBadge:klikkForAaAapneFull"));
+    tooltipParts.push("Klikk for å åpne full payload-debugger.");
   }
 
   const inboxId = health.failureExample?.inboxId;

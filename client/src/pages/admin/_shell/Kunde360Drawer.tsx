@@ -643,7 +643,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
   const sendNotat = async () => {
     const tekst = notatTekst.trim();
     if (!tekst || state.status !== "ready") return;
-    const nyttNotat: Hendelse = { ikon: "✎", tekst, tid: t("kunde360Drawer:akkuratNaa") };
+    const nyttNotat: Hendelse = { ikon: "✎", tekst, tid: "akkurat nå" };
     const tidligereEkstra = optimistiskEkstra;
     setOptimistiskEkstra([nyttNotat, ...tidligereEkstra]);
     setNotatBekreft(null);

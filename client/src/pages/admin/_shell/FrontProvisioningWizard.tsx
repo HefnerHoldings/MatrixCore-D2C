@@ -307,7 +307,7 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
               onSubmit={async () => {
                 setError(null);
                 if (!frontId) {
-                  if (!companyForm.name.trim()) { setError(t("frontProvisioningWizard:navnErPaakrevd")); return; }
+                  if (!companyForm.name.trim()) { setError("Navn er påkrevd."); return; }
                   createMut.mutate();
                 } else {
                   await patchMut.mutateAsync({
@@ -461,7 +461,7 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
             Steg {stepIndex + 1} / {STEPS.length}
           </div>
           <div className="text-[11px] text-slate-500">
-            {frontId ? <span className="font-mono">id: {frontId.slice(0, 8)}…</span> : t("frontProvisioningWizard:ikkeOpprettetEnnaa")}
+            {frontId ? <span className="font-mono">id: {frontId.slice(0, 8)}…</span> : "ikke opprettet ennå"}
           </div>
         </footer>
       </div>
@@ -487,7 +487,7 @@ function CompanyStep(props: {
   return (
     <div className="space-y-4">
       <p className="text-[12px] text-slate-500">
-        {t("frontProvisioningWizard:startMedNavnetPaaFronten")}
+        {"Start med navnet på fronten din (synlig i admin og som branding-tittel) og en kort slug"}
         (brukt i URL-er internt).
       </p>
       <Field label="Navn">
@@ -541,7 +541,7 @@ function CompanyStep(props: {
           className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
           data-testid="btn-step-company-submit"
         >
-          {existing ? t("frontProvisioningWizard:lagreFortsett") : saving ? "Oppretter …" : "Opprett front & fortsett"}
+          {existing ? "Lagre & fortsett" : saving ? "Oppretter …" : "Opprett front & fortsett"}
         </button>
       </div>
     </div>
@@ -589,7 +589,7 @@ function AutoDnsBanner() {
             onClick={() => void status.refetch()}
             className="underline hover:text-slate-900"
             data-testid="btn-auto-dns-retry"
-          >{t("frontProvisioningWizard:proevIgjen")}</button>
+          >{"Prøv igjen"}</button>
         </span>
       </div>
     );
@@ -613,7 +613,7 @@ function AutoDnsBanner() {
         data-testid="banner-auto-dns-active"
       >
         <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-        <span><strong>Auto-DNS aktiv ({label})</strong> {t("frontProvisioningWizard:partnerSubdomenerOpprettesAutomatiskNaar")}</span>
+        <span><strong>Auto-DNS aktiv ({label})</strong> {"— partner-subdomener opprettes automatisk når du lager en ny front."}</span>
       </div>
     );
   }
@@ -623,7 +623,7 @@ function AutoDnsBanner() {
       data-testid="banner-auto-dns-manual"
     >
       <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-amber-500" />
-      <span><strong>Manuell DNS</strong> — sett <code className="font-mono">DNS_PROVIDER</code> {t("frontProvisioningWizard:forAaAktivereAutoOpprettelse")}</span>
+      <span><strong>Manuell DNS</strong> — sett <code className="font-mono">DNS_PROVIDER</code> {"for å aktivere auto-opprettelse av partner-subdomener."}</span>
     </div>
   );
 }
@@ -654,7 +654,7 @@ function DnsProvisioningPanel({ frontId, entry }: DnsProvisioningPanelProps) {
     status === "skipped" ? "Hoppet over" :
     status === "failed" ? "Feilet" :
     status === "mismatch" ? "CNAME peker feil" :
-    t("frontProvisioningWizard:ikkeKjoert");
+    "Ikke kjørt";
 
   const toneClass =
     tone === "success" ? "bg-emerald-50 border-emerald-200 text-emerald-800" :
@@ -699,7 +699,7 @@ function DnsProvisioningPanel({ frontId, entry }: DnsProvisioningPanelProps) {
             )}
             {!status && (
               <div className="mt-0.5 opacity-80">
-                {t("frontProvisioningWizard:ingenAutoDnsKjoeringRegistrert")}
+                {"Ingen auto-DNS-kjøring registrert for denne fronten ennå."}
               </div>
             )}
           </div>
@@ -711,7 +711,7 @@ function DnsProvisioningPanel({ frontId, entry }: DnsProvisioningPanelProps) {
           className="text-[11px] bg-slate-800 text-white rounded px-2 py-1 hover:bg-slate-900 disabled:opacity-40 shrink-0"
           data-testid="btn-dns-provision-retry"
         >
-          {retry.isPending ? t("frontProvisioningWizard:proever") : t("frontProvisioningWizard:proevPaaNytt")}
+          {retry.isPending ? "Prøver …" : "Prøv på nytt"}
         </button>
       </div>
       {retry.isError && (
@@ -889,16 +889,16 @@ function DomainStep(props: {
         : countdown !== null
           ? `Neste sjekk om ${countdown}s · ${elapsedSec}s siden start`
           : t("frontProvisioningWizard:venterPaaNesteSjekkElapsedsec", { elapsedSec: elapsedSec });
-      return { tone: "pending", label: t("frontProvisioningWizard:venterPaaDns"), sublabel: sub };
+      return { tone: "pending", label: "Venter på DNS", sublabel: sub };
     }
     if (!verifyResult) return { tone: "neutral", label: "Ikke verifisert" };
     if (verifyResult.status === "verified") {
       return { tone: "verified", label: "Verifisert", sublabel: verifiedDomain ?? undefined };
     }
     if (verifyResult.status === "pending") {
-      return { tone: "pending", label: t("frontProvisioningWizard:venterPaaDns"), sublabel: verifyResult.reason };
+      return { tone: "pending", label: "Venter på DNS", sublabel: verifyResult.reason };
     }
-    return { tone: "failed", label: t("frontProvisioningWizard:feilSjekkRecords"), sublabel: verifyResult.reason };
+    return { tone: "failed", label: "Feil — sjekk records", sublabel: verifyResult.reason };
   })();
 
   const badgeClass =
@@ -912,7 +912,7 @@ function DomainStep(props: {
       <p className="text-[12px] text-slate-500">
         Kunde-domenet er nettsiden brukerne dine treffer. Admin-domenet er valgfritt og lar deg
         gi en hvit-merket admin-URL (f.eks. <code>admin.dittfirma.no</code>).
-        {t("frontProvisioningWizard:etterAtDuHarLagt")}
+        {"Etter at du har lagt inn CNAME/A-recorden hos domene-leverandøren, sjekker vi automatisk"}
         med jevne mellomrom (5–60 sekunder) til DNS er ferdig propagert.
       </p>
 
@@ -994,7 +994,7 @@ function DomainStep(props: {
                   className="text-[11px] bg-amber-700 text-white rounded px-2 py-1 hover:bg-amber-800 disabled:opacity-40"
                   data-testid="btn-verify-now"
                 >
-                  {t("frontProvisioningWizard:verifiserNaa")}
+                  {"Verifiser nå"}
                 </button>
                 <button
                   type="button"
@@ -1055,9 +1055,9 @@ function DesignStep(props: {
   return (
     <div className="space-y-4">
       <p className="text-[12px] text-slate-500">
-        {t("frontProvisioningWizard:primaerfargenBrukesPaaKnapperLenker")}
+        {"Primærfargen brukes på knapper, lenker og branding-aksenter — både i butikken og i hvit-merket admin."}
       </p>
-      <Field label={t("frontProvisioningWizard:primaerfarge")}>
+      <Field label={"Primærfarge"}>
         <div className="flex items-center gap-2">
           <input type="color" value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)}
             className="w-12 h-9 rounded border border-slate-200" data-testid="input-primary-color" />
@@ -1082,7 +1082,7 @@ function DesignStep(props: {
 
       {logoUrl && (
         <div className="border border-slate-200 rounded p-3 bg-slate-50">
-          <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-2">{t("frontProvisioningWizard:forhaandsvisning")}</div>
+          <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-2">{"Forhåndsvisning"}</div>
           <div className="flex items-center gap-3">
             <img src={logoUrl} alt="" className="h-8" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
             <span className="text-sm font-medium" style={{ color: primaryColor }}>{front.name}</span>
@@ -1117,7 +1117,7 @@ function PaymentsStep(props: {
         Velg hvilke betalingsmetoder denne fronten skal tilby. Tom liste = arver default.
       </p>
       {active.length === 0 ? (
-        <div className="text-[12px] text-slate-500 py-2">{t("frontProvisioningWizard:ingenAktiveBetalingsmetoderSettDem")}</div>
+        <div className="text-[12px] text-slate-500 py-2">{"Ingen aktive betalingsmetoder — sett dem opp i bakside-wizarden først."}</div>
       ) : (
         <div className="grid grid-cols-2 gap-2">
           {active.map((m) => (
@@ -1151,8 +1151,8 @@ function MailStep(props: {
   return (
     <div className="space-y-4">
       <p className="text-[12px] text-slate-500">
-        {t("frontProvisioningWizard:velgHvilkenAvsenderProfilE")}
-        {t("frontProvisioningWizard:ogPaaminnelserSmsAvsenderEr")}
+        {"Velg hvilken avsender-profil (e-post) som skal brukes når denne fronten sender ordrebekreftelser"}
+        {"og påminnelser. SMS-avsender er valgfri og brukes til transaksjonelle SMS-er"}
         (f.eks. "pakken er klar til henting").
       </p>
       <Field label="E-post avsender-profil">
@@ -1174,8 +1174,8 @@ function MailStep(props: {
           data-testid="input-sms-sender"
         />
         <p className="text-[11px] text-slate-500 mt-1">
-          {t("frontProvisioningWizard:norskeSendereMaaEntenVaere")}
-          {t("frontProvisioningWizard:ellerEtInnkjoeptNummerI")}
+          {"Norske sendere må enten være forhåndsregistrert (alfanumerisk, maks 11 tegn)"}
+          {"eller et innkjøpt nummer i Twilio-konsollen."}
         </p>
       </Field>
       <StepFooter
@@ -1208,7 +1208,7 @@ function AccountingStep(props: {
   return (
     <div className="space-y-4">
       <p className="text-[12px] text-slate-500">
-        {t("frontProvisioningWizard:velgEventueltRegnskapssystemDuVil")}
+        {"Velg eventuelt regnskapssystem du vil koble til. Selve OAuth-flyten gjøres senere fra"}
         Regnskap-modulen — her registrerer vi bare valget.
       </p>
       <Field label="Regnskapssystem">
@@ -1234,11 +1234,11 @@ function AccountingStep(props: {
             data-testid="checkbox-create-inventory"
           />
           <span className="text-[12px] text-slate-700">
-            <span className="font-medium">{t("frontProvisioningWizard:opprettStandardlagerForDenneFronten")}</span>
+            <span className="font-medium">{"Opprett standardlager for denne fronten"}</span>
             <span className="block text-slate-500 mt-0.5">
               Lager opprettes med <code className="bg-slate-100 px-1 rounded">front_id</code> satt
-              {t("frontProvisioningWizard:tilDenneFrontenSaaLavt")}
-              {t("frontProvisioningWizard:istedenforAaArvesTilDefault")}
+              {"til denne fronten, så lavt-lager-varsler i nattrapporten splittes på riktig partner"}
+              {"istedenfor å arves til default-fronten."}
             </span>
           </span>
         </label>
@@ -1276,7 +1276,7 @@ function AccountingStep(props: {
           className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-2"
           data-testid="btn-step-accounting-skip"
         >
-          {t("frontProvisioningWizard:hoppOverFullfoer")}
+          {"Hopp over & fullfør"}
         </button>
         <button
           type="button"
@@ -1285,7 +1285,7 @@ function AccountingStep(props: {
           className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
           data-testid="btn-step-accounting-finish"
         >
-          {saving ? "Aktiverer …" : t("frontProvisioningWizard:fullfoerAktiverFront")}
+          {saving ? "Aktiverer …" : "Fullfør & aktiver front"}
         </button>
       </div>
     </div>
@@ -1493,10 +1493,10 @@ function ImportStep(props: {
   return (
     <div className="space-y-4">
       <p className="text-[12px] text-slate-500">
-        {t("frontProvisioningWizard:hvisDuAlleredeHarEn")}
-        {t("frontProvisioningWizard:produkterKategorierKunderOgOrdrer")}
-        {t("frontProvisioningWizard:ogKanFoelgesIDrift")}
-        {t("frontProvisioningWizard:atReImportOppdatererI")}
+        {"Hvis du allerede har en butikk på WooCommerce eller Shopify, kan vi importere"}
+        {"produkter, kategorier, kunder og ordrer direkte. Importen kjører i bakgrunnen"}
+        {"og kan følges i drift-konsollen. Importerte rader får en kilde-merkelapp slik"}
+        {"at re-import oppdaterer i stedet for å duplisere."}
       </p>
       <div className="text-[11px] bg-amber-50 border border-amber-200 rounded p-2 text-amber-800">
         Bare front-eieren (eller superadmin) kan starte en import. Andre admin-roller
@@ -1596,7 +1596,7 @@ function ImportStep(props: {
           className="text-[12px] bg-cyan-600 text-white rounded px-3 py-1.5 hover:bg-cyan-700 disabled:opacity-40"
           data-testid="btn-import-preview"
         >
-          {busy === "preview" ? t("frontProvisioningWizard:henterForhaandsvisning") : t("frontProvisioningWizard:testOgForhaandsvis")}
+          {busy === "preview" ? "Henter forhåndsvisning …" : "Test og forhåndsvis"}
         </button>
         {testMsg && (
           <div className="text-[11px] text-slate-700 ml-2" data-testid="text-import-status">{testMsg}</div>
@@ -1607,9 +1607,9 @@ function ImportStep(props: {
         <div className="border border-slate-200 rounded p-3 bg-slate-50">
           <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-2">Funnet i kilde-butikken</div>
           <div className="grid grid-cols-4 gap-3 text-center text-sm">
-            <ScopeCounter label={t("frontProvisioningWizard:produkter")} count={preview.products} on={scope.products} onToggle={(v) => setScope((p) => ({ ...p, products: v }))} testId="check-import-scope-products" />
+            <ScopeCounter label={"Produkter"} count={preview.products} on={scope.products} onToggle={(v) => setScope((p) => ({ ...p, products: v }))} testId="check-import-scope-products" />
             <ScopeCounter label="Kategorier" count={preview.categories} on={scope.categories} onToggle={(v) => setScope((p) => ({ ...p, categories: v }))} testId="check-import-scope-categories" />
-            <ScopeCounter label={t("frontProvisioningWizard:kunder")} count={preview.customers} on={scope.customers} onToggle={(v) => setScope((p) => ({ ...p, customers: v }))} testId="check-import-scope-customers" />
+            <ScopeCounter label={"Kunder"} count={preview.customers} on={scope.customers} onToggle={(v) => setScope((p) => ({ ...p, customers: v }))} testId="check-import-scope-customers" />
             <ScopeCounter label="Ordrer" count={preview.orders} on={scope.orders} onToggle={(v) => setScope((p) => ({ ...p, orders: v }))} testId="check-import-scope-orders" />
           </div>
           <div className="mt-3 flex justify-end">
@@ -1643,7 +1643,7 @@ function ImportStep(props: {
           className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
           data-testid="btn-step-import-continue"
         >
-          {t("frontProvisioningWizard:fortsettUtenAaVente")}
+          {"Fortsett uten å vente"}
         </button>
       </div>
     </div>
@@ -1710,9 +1710,9 @@ function ImportJobView(props: {
       )}
 
       <div className="grid grid-cols-4 gap-2 text-center text-xs">
-        <Stat label={t("frontProvisioningWizard:produkter")} ok={job.progress.productsImported} fail={job.progress.productsFailed} />
+        <Stat label={"Produkter"} ok={job.progress.productsImported} fail={job.progress.productsFailed} />
         <Stat label="Kategorier" ok={job.progress.categoriesImported} fail={job.progress.categoriesFailed} />
-        <Stat label={t("frontProvisioningWizard:kunder")} ok={job.progress.customersImported} fail={job.progress.customersFailed} />
+        <Stat label={"Kunder"} ok={job.progress.customersImported} fail={job.progress.customersFailed} />
         <Stat label="Ordrer" ok={job.progress.ordersImported} fail={job.progress.ordersFailed} />
       </div>
 
@@ -1747,7 +1747,7 @@ function ImportJobView(props: {
             className="text-[12px] bg-amber-600 text-white rounded px-3 py-1.5 hover:bg-amber-700"
             data-testid="btn-import-retry"
           >
-            {t("frontProvisioningWizard:proevPaaNytt")}
+            {"Prøv på nytt"}
           </button>
         )}
         {(job.status === "running" || job.status === "pending") && (
@@ -1757,7 +1757,7 @@ function ImportJobView(props: {
             className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-1.5"
             data-testid="btn-import-cancel"
           >
-            {t("frontProvisioningWizard:avbryt")}
+            {"Avbryt"}
           </button>
         )}
         <button
@@ -1776,7 +1776,7 @@ function ImportJobView(props: {
           className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
           data-testid="btn-import-continue"
         >
-          {job.status === "succeeded" ? "Ferdig — fortsett" : t("frontProvisioningWizard:fortsettImportenKjoererIBakgrunnen")}
+          {job.status === "succeeded" ? "Ferdig — fortsett" : "Fortsett (importen kjører i bakgrunnen)"}
         </button>
       </div>
     </div>
@@ -1827,7 +1827,7 @@ function StepFooter(props: { canSkip: boolean; disabled: boolean; onSkip: () => 
         className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
         data-testid="btn-step-continue"
       >
-        {t("frontProvisioningWizard:lagreFortsett")}
+        {"Lagre & fortsett"}
       </button>
     </div>
   );

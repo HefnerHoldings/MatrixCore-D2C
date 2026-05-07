@@ -39,7 +39,7 @@ const TYPE_CHIP: Record<DiscountCodeRow["discountType"], string> = {
 function statusFor(r: DiscountCodeRow): { label: string; tone: string } {
   const now = Date.now();
   if (!r.isActive) return { label: "Pauset", tone: "text-amber-600" };
-  if (r.expiresAt && new Date(r.expiresAt).getTime() < now) return { label: t("rabattKodeDetaljDrawer:utloept"), tone: "text-slate-500" };
+  if (r.expiresAt && new Date(r.expiresAt).getTime() < now) return { label: "Utløpt", tone: "text-slate-500" };
   if (r.startsAt && new Date(r.startsAt).getTime() > now) return { label: "Planlagt", tone: "text-blue-600" };
   return { label: "Aktiv", tone: "text-emerald-600" };
 }
@@ -117,7 +117,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
                 <span className={`text-[11px] font-medium px-2 py-0.5 rounded ${TYPE_CHIP[record.discountType]}`}>{TYPE_LABEL[record.discountType]}</span>
               </div>
               <div className={`text-[12px] mt-1 ${status.tone}`} data-testid="text-rabatt-status">
-                {status.label} · {t("rabattKodeDetaljDrawer:utloeper")} {formatDate(record.expiresAt)}
+                {status.label} · {"utløper"} {formatDate(record.expiresAt)}
               </div>
               {record.description && (
                 <div className="text-[12px] text-slate-500 mt-1" data-testid="text-rabatt-beskrivelse">{record.description}</div>
@@ -161,7 +161,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
                 <div className="text-[14px] text-slate-700">{record.stackable ? "Ja" : "Nei"}</div>
               </div>
               <div>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("rabattKodeDetaljDrawer:maalgruppe")}</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{"Målgruppe"}</div>
                 <div className="text-[14px] text-slate-700">{record.audience ?? "—"}</div>
               </div>
             </section>
@@ -192,7 +192,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
               className="text-sm border border-rose-200 text-rose-700 rounded-md px-3 py-1.5 hover:bg-rose-50 disabled:opacity-50"
               data-testid="btn-slett-rabatt"
             >
-              {deleteMutation.isPending ? t("rabattKodeDetaljDrawer:sletter") : t("rabattKodeDetaljDrawer:slett")}
+              {deleteMutation.isPending ? "Sletter …" : "Slett"}
             </button>
             <div className="flex gap-2">
               <button
@@ -210,7 +210,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
                 className="text-sm bg-blue-600 text-white rounded-md px-3 py-1.5 hover:bg-blue-700"
                 data-testid="btn-rediger-rabatt"
               >
-                {t("rabattKodeDetaljDrawer:redigerKode")}
+                {"Rediger kode"}
               </button>
             </div>
           </div>

@@ -147,7 +147,7 @@ function CtaBlockSection({ content }: { content: Record<string, unknown> }) {
           className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-10 py-4 text-lg rounded-full"
           data-testid="button-cta-block"
         >
-          {content.ctaText as string || t("pages.campaignPreview.ctaDefault", t("campaignPagePreview:bestillNaa"))}
+          {content.ctaText as string || t("pages.campaignPreview.ctaDefault", "Bestill nå")}
           <ArrowRight className="ml-2 w-5 h-5" />
         </Button>
       </div>
@@ -169,7 +169,7 @@ function FaqSection({ content }: { content: Record<string, unknown> }) {
   return (
     <section className="py-16 bg-white" data-testid="section-faq">
       <div className="container mx-auto px-4 max-w-3xl">
-        <h2 className="text-2xl font-serif text-[#1C1C1C] text-center mb-10">{t("pages.campaignPreview.faqHeading", t("campaignPagePreview:ofteStilteSpoersmaal"))}</h2>
+        <h2 className="text-2xl font-serif text-[#1C1C1C] text-center mb-10">{t("pages.campaignPreview.faqHeading", "Ofte stilte spørsmål")}</h2>
         <div className="space-y-4">
           {items.map((item, i) => (
             <details key={i} className="border border-stone-200 rounded-lg" data-testid={`faq-${i}`}>
@@ -191,7 +191,7 @@ function MagazineHeaderSection({ content }: { content: Record<string, unknown> }
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-stone-200" data-testid="section-magazine-header">
       <div className="bg-stone-100 text-center py-1">
-        <span className="text-[10px] text-stone-400 uppercase tracking-widest">{content.sponsorLabel as string || t("pages.campaignPreview.sponsorLabel", t("campaignPagePreview:annonsoerinnhold"))}</span>
+        <span className="text-[10px] text-stone-400 uppercase tracking-widest">{content.sponsorLabel as string || t("pages.campaignPreview.sponsorLabel", "Annonsørinnhold")}</span>
       </div>
       <div className="max-w-3xl mx-auto px-4 py-3 text-center">
         <h2 className="text-lg font-bold tracking-[0.3em] uppercase text-[#1C1C1C] font-serif" data-testid="text-publication-name">
@@ -315,7 +315,7 @@ function ArticleCtaSection({ content }: { content: Record<string, unknown> }) {
         className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-8 py-3 rounded-full w-full"
         data-testid="button-article-cta"
       >
-        {content.ctaText as string || t("pages.campaignPreview.ctaDefault", t("campaignPagePreview:bestillNaa"))}
+        {content.ctaText as string || t("pages.campaignPreview.ctaDefault", "Bestill nå")}
       </Button>
     </div>
   );
@@ -462,7 +462,7 @@ function ConclusionSection({ content }: { content: Record<string, unknown> }) {
         <p className="text-stone-700 leading-relaxed mb-4">{content.text as string}</p>
         {content.verdict && (
           <div className="bg-[#D4AF37]/10 rounded-lg p-4 border border-[#D4AF37]/20">
-            <p className="font-bold text-[#1C1C1C]">{t("pages.campaignPreview.verdictLabel", t("campaignPagePreview:vaarDomVerdict"), { verdict: content.verdict as string })}</p>
+            <p className="font-bold text-[#1C1C1C]">{t("pages.campaignPreview.verdictLabel", "Vår dom: {{verdict}}", { verdict: content.verdict as string })}</p>
           </div>
         )}
       </div>
@@ -483,7 +483,7 @@ function ReviewCtaSection({ content }: { content: Record<string, unknown> }) {
           className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-10 py-4 text-lg rounded-full"
           data-testid="button-review-cta"
         >
-          {content.ctaText as string || t("pages.campaignPreview.ctaDefault", t("campaignPagePreview:bestillNaa"))}
+          {content.ctaText as string || t("pages.campaignPreview.ctaDefault", "Bestill nå")}
         </Button>
       </div>
     </section>

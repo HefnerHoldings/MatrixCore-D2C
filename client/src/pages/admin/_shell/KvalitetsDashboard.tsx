@@ -154,7 +154,7 @@ function buildDrilldownCsv(
 function buildTimeseriesCsv(
   buckets: { date: string; green: number; yellow: number; red: number }[],
 ): string {
-  const header = ["dato", t("kvalitetsDashboard:groenn"), "gul", t("kvalitetsDashboard:roed"), "total"].map(csvEscape).join(",");
+  const header = ["dato", "grønn", "gul", "rød", "total"].map(csvEscape).join(",");
   const body = buckets.map((b) => [
     b.date,
     b.green,
@@ -292,7 +292,7 @@ function NoveltyBar({ percentages, counts }: { percentages: { green: number; yel
           <div className="text-[11px] text-amber-700/70 mt-0.5">{percentages.yellow} %</div>
         </div>
         <div className="border border-rose-100 bg-rose-50/40 rounded-md p-3" data-testid="cell-red">
-          <div className="text-[10px] tracking-[0.15em] uppercase text-rose-700 font-semibold">{t("kvalitetsDashboard:hoeyLikhet")}</div>
+          <div className="text-[10px] tracking-[0.15em] uppercase text-rose-700 font-semibold">{"Høy likhet"}</div>
           <div className="text-xl font-semibold text-rose-700 mt-1 tabular-nums">{counts.red}</div>
           <div className="text-[11px] text-rose-700/70 mt-0.5">{percentages.red} %</div>
         </div>
@@ -399,7 +399,7 @@ export default function KvalitetsDashboard() {
           : "border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-violet-700 hover:border-violet-200"
       }`}
       data-testid="button-download-timeseries-csv"
-      title={timeseriesDownloadDisabled ? t("kvalitetsDashboard:ingenDataAaLasteNed") : "Last ned tidsserien som CSV"}
+      title={timeseriesDownloadDisabled ? "Ingen data å laste ned" : "Last ned tidsserien som CSV"}
     >
       ↓ Last ned CSV
     </button>
@@ -424,7 +424,7 @@ export default function KvalitetsDashboard() {
           : "border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-violet-700 hover:border-violet-200"
       }`}
       data-testid="button-download-timeseries-csv"
-      title={timeseriesDownloadDisabled ? t("kvalitetsDashboard:ingenDataAaLasteNed") : "Last ned tidsserien som CSV"}
+      title={timeseriesDownloadDisabled ? "Ingen data å laste ned" : "Last ned tidsserien som CSV"}
     >
       ↓ Last ned CSV
     </button>
@@ -454,7 +454,7 @@ export default function KvalitetsDashboard() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Kvalitets-dashboard"]}
       pageTitle="Kvalitets-dashboard"
-      pageSubtitle={t("kvalitetsDashboard:noveltyStatusOgWidgetForeslag")}
+      pageSubtitle={"Novelty-status og widget-foreslag på tvers av artikler"}
       nav={innholdNav("kvalitet")}
       accent={accent}
       headerActions={headerActions}
@@ -470,7 +470,7 @@ export default function KvalitetsDashboard() {
         </div>
       </div>
 
-      <Card title="Filter" subtitle={t("kvalitetsDashboard:begrensMaalingenTilEnBestemt")}>
+      <Card title="Filter" subtitle={"Begrens målingen til en bestemt klynge eller kategori."}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label className="block">
             <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500 mb-1">Klynge</div>
@@ -514,7 +514,7 @@ export default function KvalitetsDashboard() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <KpiCard
           accent={accent}
-          label={t("kvalitetsDashboard:gRoeNNENovelty")}
+          label={"GRØNNE NOVELTY"}
           value={statsQ.isSuccess ? greenLabel : "—"}
           sub={`${noveltyCounts.green} av ${noveltyTotal} artikler`}
           icon="✓"
@@ -522,7 +522,7 @@ export default function KvalitetsDashboard() {
         />
         <KpiCard
           accent={accent}
-          label={t("kvalitetsDashboard:roeDENovelty")}
+          label={"RØDE NOVELTY"}
           value={statsQ.isSuccess ? redLabel : "—"}
           sub={`${noveltyCounts.red} av ${noveltyTotal} artikler`}
           icon="!"
@@ -532,7 +532,7 @@ export default function KvalitetsDashboard() {
           accent={accent}
           label="AUTO-OMSKRIVING"
           value={statsQ.isSuccess ? autoRegenLabel : "—"}
-          sub={t("kvalitetsDashboard:vellykkedeForsoek")}
+          sub={"vellykkede / forsøk"}
           icon="↻"
           testId="kpi-autoregen"
         />
@@ -555,9 +555,9 @@ export default function KvalitetsDashboard() {
         {statsQ.isError && <StateNote testId="state-novelty-error" tone="warn">Kunne ikke hente novelty-data: {(statsQ.error as Error).message}</StateNote>}
         {statsQ.isSuccess && noveltyTotal === 0 && (
           <div className="py-8 text-center" data-testid="empty-novelty">
-            <div className="text-sm text-slate-700 font-medium">{t("kvalitetsDashboard:ingenNoveltyRapporterEnnaa")}</div>
+            <div className="text-sm text-slate-700 font-medium">{"Ingen novelty-rapporter ennå."}</div>
             <div className="text-[12px] text-slate-500 mt-1">
-              {t("kvalitetsDashboard:noveltyRapporterGenereresAutomatiskNaar")}
+              {"Novelty-rapporter genereres automatisk når en ny artikkel produseres. Prøv å utvide tidsrommet eller fjerne filtrene."}
             </div>
           </div>
         )}
@@ -584,7 +584,7 @@ export default function KvalitetsDashboard() {
         )}
         {statsQ.isSuccess && !bucketsHaveData && (
           <div className="py-8 text-center" data-testid="empty-timeseries">
-            <div className="text-sm text-slate-700 font-medium">{t("kvalitetsDashboard:ingenRapporterIValgtPeriode")}</div>
+            <div className="text-sm text-slate-700 font-medium">{"Ingen rapporter i valgt periode."}</div>
             <div className="text-[12px] text-slate-500 mt-1">
               {t("kvalitetsDashboard:ingenRapporterBeskrivelse", { days })}
             </div>
@@ -637,7 +637,7 @@ export default function KvalitetsDashboard() {
                 />
                 <Bar dataKey="green" name="Unik" stackId="novelty" fill="#10b981" radius={[0, 0, 0, 0]} />
                 <Bar dataKey="yellow" name="Noe likhet" stackId="novelty" fill="#f59e0b" />
-                <Bar dataKey="red" name=t("kvalitetsDashboard:hoeyLikhet") stackId="novelty" fill="#f43f5e" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="red" name="Høy likhet" stackId="novelty" fill="#f43f5e" radius={[3, 3, 0, 0]} />
                 {/* Task #664 — vertikal markørlinje for hver dag pipelineSettings
                     ble endret. ReferenceLine på en kategorisk X-akse plasseres
                     direkte på datoens tick. Tooltip viser hvilken innstilling
@@ -677,9 +677,9 @@ export default function KvalitetsDashboard() {
         {statsQ.isError && <StateNote testId="state-widget-error" tone="warn">Kunne ikke hente widget-data.</StateNote>}
         {statsQ.isSuccess && widgetTopTypes.length === 0 && (
           <div className="py-8 text-center" data-testid="empty-widgets">
-            <div className="text-sm text-slate-700 font-medium">{t("kvalitetsDashboard:ingenWidgetForslagEnnaa")}</div>
+            <div className="text-sm text-slate-700 font-medium">{"Ingen widget-forslag ennå."}</div>
             <div className="text-[12px] text-slate-500 mt-1">
-              {t("kvalitetsDashboard:widgetAnbefalerenForeslaarWidgetsEtter")}
+              {"Widget-anbefaleren foreslår widgets etter hver artikkel-generering. Forslagene dukker opp her når pipelinen har kjørt."}
             </div>
           </div>
         )}
@@ -756,9 +756,9 @@ export default function KvalitetsDashboard() {
                         return (
                         <>
                           <div className="mb-2 grid grid-cols-1 sm:grid-cols-3 gap-2" data-testid={`drilldown-filters-${t.widgetType}`}>
-                            <div className="inline-flex rounded-md border border-slate-200 overflow-hidden text-[11px]" role="group" aria-label={t("kvalitetsDashboard:filtrerPaaInjisert")}>
+                            <div className="inline-flex rounded-md border border-slate-200 overflow-hidden text-[11px]" role="group" aria-label={"Filtrer på injisert"}>
                               {(["all", "injected", "suggested"] as const).map((opt) => {
-                                const lbl = opt === "all" ? "Alle" : opt === "injected" ? "Injisert" : t("kvalitetsDashboard:foreslaatt");
+                                const lbl = opt === "all" ? "Alle" : opt === "injected" ? "Injisert" : "Foreslått";
                                 const active = drilldownInjected === opt;
                                 return (
                                   <button
@@ -778,7 +778,7 @@ export default function KvalitetsDashboard() {
                               onChange={(e) => setDrilldownStatus(e.target.value)}
                               className="text-[11px] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-violet-500 bg-white"
                               data-testid={`select-drilldown-status-${t.widgetType}`}
-                              aria-label={t("kvalitetsDashboard:filtrerPaaStatus")}
+                              aria-label={"Filtrer på status"}
                             >
                               <option value="all">Alle statuser</option>
                               {statusOptions.map((s) => (
@@ -789,10 +789,10 @@ export default function KvalitetsDashboard() {
                               type="search"
                               value={drilldownSearch}
                               onChange={(e) => setDrilldownSearch(e.target.value)}
-                              placeholder={t("kvalitetsDashboard:soekITittel")}
+                              placeholder={"Søk i tittel…"}
                               className="text-[11px] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-violet-500 bg-white"
                               data-testid={`input-drilldown-search-${t.widgetType}`}
-                              aria-label={t("kvalitetsDashboard:soekITittel2")}
+                              aria-label={"Søk i tittel"}
                             />
                           </div>
                           <div className="flex items-center justify-between mb-1.5 gap-3">
@@ -856,7 +856,7 @@ export default function KvalitetsDashboard() {
                           )}
                           {filteredArticles.length === 0 && (
                             <div className="text-[11px] text-slate-500 py-2" data-testid={`empty-drilldown-filtered-${t.widgetType}`}>
-                              {t("kvalitetsDashboard:ingenArtiklerMatchetFilteretProev")}
+                              {"Ingen artikler matchet filteret. Prøv å nullstille filtrene."}
                             </div>
                           )}
                           {filteredArticles.length > 0 && (
@@ -887,7 +887,7 @@ export default function KvalitetsDashboard() {
                                   {a.injected ? (
                                     <StatusPill tone="ok">Injisert</StatusPill>
                                   ) : (
-                                    <StatusPill tone="neutral">{t("kvalitetsDashboard:foreslaatt")}</StatusPill>
+                                    <StatusPill tone="neutral">{"Foreslått"}</StatusPill>
                                   )}
                                 </div>
                               </li>

@@ -131,7 +131,7 @@ export function IntelligenceDashboard() {
             Creative Intelligence
           </h2>
           <p className="text-sm text-stone-500 mt-1">
-            {t("intelligenceDashboard:analyseLaeringsloopOgPlaybookOppdatering")}
+            {"Analyse, læringsloop og playbook-oppdateringer"}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -141,7 +141,7 @@ export function IntelligenceDashboard() {
             onChange={(e) => setSelectedCampaignId(e.target.value)}
             data-testid="select-campaign-analysis"
           >
-            <option value="">{t("intelligenceDashboard:velgKampanje")}</option>
+            <option value="">{"Velg kampanje..."}</option>
             {campaigns?.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
@@ -157,7 +157,7 @@ export function IntelligenceDashboard() {
             ) : (
               <Play className="w-3.5 h-3.5" />
             )}
-            {t("intelligenceDashboard:kjoerAnalyse")}
+            {"Kjør Analyse"}
           </button>
         </div>
       </div>
@@ -176,17 +176,17 @@ export function IntelligenceDashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <PatternCard
-          title={t("intelligenceDashboard:vinnendeMoenstre")}
+          title={"Vinnende mønstre"}
           icon={<TrendingUp className="w-4 h-4 text-[#D4AF37]" />}
           patterns={analysis?.winningPatterns || []}
-          emptyText=t("intelligenceDashboard:ingenVinnendeMoenstreFunnetEnnaa")
+          emptyText="Ingen vinnende mønstre funnet ennå"
           colorClass="text-stone-700 bg-stone-50"
         />
         <PatternCard
-          title={t("intelligenceDashboard:tapendeMoenstre")}
+          title={"Tapende mønstre"}
           icon={<TrendingDown className="w-4 h-4 text-stone-500" />}
           patterns={analysis?.losingPatterns || []}
-          emptyText=t("intelligenceDashboard:ingenTapendeMoenstreOppdaget")
+          emptyText="Ingen tapende mønstre oppdaget"
           colorClass="text-stone-600 bg-stone-50"
         />
       </div>
@@ -202,7 +202,7 @@ export function IntelligenceDashboard() {
             data={analysis.ctaPerformance}
           />
           <PerformanceTable
-            title={t("intelligenceDashboard:visueltMoenster")}
+            title={"Visuelt mønster"}
             data={analysis.visualPatternPerformance}
           />
         </div>
@@ -212,7 +212,7 @@ export function IntelligenceDashboard() {
         <div className="border border-stone-200 p-4" data-testid="next-test-recommendations">
           <h3 className="text-sm font-semibold text-stone-800 flex items-center gap-2 mb-3">
             <Lightbulb className="w-4 h-4 text-stone-400" />
-            {t("intelligenceDashboard:nesteTesterAaKjoere")}
+            {"Neste tester å kjøre"}
           </h3>
           <div className="space-y-2">
             {analysis.nextTestRecommendations.map((rec, i) => (
@@ -456,17 +456,17 @@ function PriorityBadge({ priority }: { priority: string }) {
   return (
     <span className={`flex items-center gap-1 text-xs px-2 py-0.5 ${styles[priority] || styles.low}`}>
       {icons[priority] || icons.low}
-      {priority === "high" ? t("intelligenceDashboard:hoey") : priority === "medium" ? "Middels" : "Lav"}
+      {priority === "high" ? "Høy" : priority === "medium" ? "Middels" : "Lav"}
     </span>
   );
 }
 
 function StatusBadge({ status }: { status: string }) {
   if (status === "completed") {
-    return <span className="text-[#D4AF37] text-xs flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {t("intelligenceDashboard:fullfoert")}</span>;
+    return <span className="text-[#D4AF37] text-xs flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {"Fullført"}</span>;
   }
   if (status === "running") {
-    return <span className="text-stone-600 text-xs flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> {t("intelligenceDashboard:kjoerer")}</span>;
+    return <span className="text-stone-600 text-xs flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> {"Kjører"}</span>;
   }
   if (status === "failed") {
     return <span className="text-stone-500 text-xs flex items-center gap-1"><AlertTriangle className="w-3 h-3" /> Feilet</span>;

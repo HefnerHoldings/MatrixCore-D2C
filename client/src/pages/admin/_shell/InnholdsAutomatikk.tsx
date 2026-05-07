@@ -59,7 +59,7 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
       <div className="flex-1 bg-black/40" onClick={onClose} />
       <div className="w-[460px] bg-white shadow-2xl p-6 overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">{editing ? t("innholdsAutomatikk:redigerPipeline") : "Ny pipeline"}</h2>
+          <h2 className="text-lg font-semibold">{editing ? "Rediger pipeline" : "Ny pipeline"}</h2>
           <button onClick={onClose} className="text-slate-500" data-testid="btn-close-pipeline-drawer">✕</button>
         </div>
         <div className="space-y-4">
@@ -89,7 +89,7 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
           </label>
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{t("innholdsAutomatikk:avbryt")}<//button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{"Avbryt"}</button>
             <button
               disabled={!name.trim() || !trigger.trim() || saving}
               onClick={async () => {
@@ -103,7 +103,7 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
               }}
               className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
               data-testid="btn-save-pipeline"
-            >{saving ? t("innholdsAutomatikk:lagrer") : editing ? t("innholdsAutomatikk:lagre") : "Opprett pipeline"}</button>
+            >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett pipeline"}</button>
           </div>
         </div>
       </div>
@@ -150,7 +150,7 @@ export default function InnholdsAutomatikk() {
       activeHub="innhold" brand="Royal Tan" productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Innholds-automatikk"]}
       pageTitle="Innholds-automatikk"
-      pageSubtitle={t("innholdsAutomatikk:aIPipelinesFraTriggerTil")}
+      pageSubtitle={"AI-pipelines fra trigger til publisert — kalender, kø og kvalitetsporten"}
       nav={innholdNav("auto")} accent={accent}
       headerActions={
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-pipeline">+ Ny pipeline</button>
@@ -166,10 +166,10 @@ export default function InnholdsAutomatikk() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label={t("innholdsAutomatikk:aIForslagIKoe")}    value={sugQ.isSuccess ? String(queue.length) : "—"} sub={t("innholdsAutomatikk:basertPaaSisteAnalyse")} icon="↻" />
-        <KpiCard accent={accent} label={t("innholdsAutomatikk:pLANLAGTEKjoeringer")} value={sugQ.isSuccess ? String(sugData?.scheduleRunIds.length ?? 0) : "—"} sub={t("innholdsAutomatikk:paavirketAvForslagene")} icon="◎" />
+        <KpiCard accent={accent} label={"AI-FORSLAG I KØ"}    value={sugQ.isSuccess ? String(queue.length) : "—"} sub={"basert på siste analyse"} icon="↻" />
+        <KpiCard accent={accent} label={"PLANLAGTE KJØRINGER"} value={sugQ.isSuccess ? String(sugData?.scheduleRunIds.length ?? 0) : "—"} sub={"påvirket av forslagene"} icon="◎" />
         <KpiCard accent={accent} label="AKTIVE PIPELINES"   value={pipelinesQ.isSuccess ? String(activeCount) : "—"} sub={`av totalt ${total}`} icon="✓" />
-        <KpiCard accent={accent} label={t("innholdsAutomatikk:gODKJENNINGSKoe")}    value={pipelinesQ.isSuccess ? String(pipelines.reduce((s, p) => s + p.runCount7d, 0)) : "—"} sub={t("innholdsAutomatikk:kjoeringer7d")} icon="!" />
+        <KpiCard accent={accent} label={"GODKJENNINGS-KØ"}    value={pipelinesQ.isSuccess ? String(pipelines.reduce((s, p) => s + p.runCount7d, 0)) : "—"} sub={"kjøringer 7d"} icon="!" />
       </div>
 
       {sugQ.isSuccess && queue.length > 0 && (
@@ -177,7 +177,7 @@ export default function InnholdsAutomatikk() {
           items={queue.slice(0, 3).map((s, i) => ({
             tone: i === 0 ? "mulighet" : i === 1 ? "advarsel" : "mulighet",
             label: suggestionChannel(s.type).toUpperCase(),
-            text: s.label, sub: s.autoChecked ? t("innholdsAutomatikk:aIAnbefalerAaAktivereAutomatisk") : "Krever manuell godkjenning.",
+            text: s.label, sub: s.autoChecked ? "AI anbefaler å aktivere automatisk." : "Krever manuell godkjenning.",
             onClick: goto("art"), testId: `ai-auto-${i}`,
           }))}
         />
@@ -186,7 +186,7 @@ export default function InnholdsAutomatikk() {
       <Card title="Aktive pipelines" subtitle={pipelinesQ.isSuccess ? `${total} totalt` : "—"}
         action={
           <div className="flex items-center gap-2">
-            <input type="text" placeholder={t("innholdsAutomatikk:soekPipeline")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            <input type="text" placeholder={"Søk pipeline…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-violet-500" data-testid="input-search-pipelines" />
           </div>
         }
@@ -195,9 +195,9 @@ export default function InnholdsAutomatikk() {
         {pipelinesQ.isError && <StateNote testId="state-pipe-error" tone="warn">Feil: {(pipelinesQ.error as Error).message}</StateNote>}
         {pipelinesQ.isSuccess && pipelines.length === 0 && (
           <div className="py-10 text-center" data-testid="empty-pipelines">
-            <div className="text-sm text-slate-700 font-medium">{t("innholdsAutomatikk:ingenPipelinesEnnaa")}</div>
-            <div className="text-[12px] text-slate-500 mt-1 mb-3">{t("innholdsAutomatikk:opprettDinFoersteAutomatikkPipeline")}</div>
-            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-pipeline">{t("innholdsAutomatikk:opprettDinFoerstePipeline")}</button>
+            <div className="text-sm text-slate-700 font-medium">{"Ingen pipelines ennå."}</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">{"Opprett din første automatikk-pipeline for å starte AI-genereringen."}</div>
+            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-pipeline">{"Opprett din første pipeline"}</button>
           </div>
         )}
         {pipelines.length > 0 && (
@@ -206,7 +206,7 @@ export default function InnholdsAutomatikk() {
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
                   <th className="text-left py-2">Pipeline</th><th className="text-left">Trigger</th><th className="text-left">Modell</th>
-                  <th className="text-center">Auto-pub.</th><th className="text-right">{t("innholdsAutomatikk:kjoert7d")}</th><th className="text-right">Godkjent</th>
+                  <th className="text-center">Auto-pub.</th><th className="text-right">{"Kjørt 7d"}</th><th className="text-right">Godkjent</th>
                   <th className="text-left pl-2">Status</th><th className="text-right pr-2">Handling</th>
                 </tr>
               </thead>
@@ -240,8 +240,8 @@ export default function InnholdsAutomatikk() {
                       })()}
                     </td>
                     <td className="text-right pr-2 space-x-2">
-                      <button onClick={() => { setEditing(p); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-pipeline-${i}`}>{t("innholdsAutomatikk:rediger")}</button>
-                      <button onClick={() => onDelete(p)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-pipeline-${i}`}>{t("innholdsAutomatikk:slett")}</button>
+                      <button onClick={() => { setEditing(p); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-pipeline-${i}`}>{"Rediger"}</button>
+                      <button onClick={() => onDelete(p)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-pipeline-${i}`}>{"Slett"}</button>
                     </td>
                   </tr>
                 ))}
@@ -258,11 +258,11 @@ export default function InnholdsAutomatikk() {
         )}
       </Card>
 
-      <Card title={t("innholdsAutomatikk:aIForslagIKoeen")} subtitle={sugQ.isSuccess ? t("innholdsAutomatikk:queueLengthForslagFraSisteAnalyse", { count: queue.length }) : t("innholdsAutomatikk:henter")}
-        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-queue">{t("innholdsAutomatikk:seHeleKoeen")}</button>}>
+      <Card title={"AI-forslag i køen"} subtitle={sugQ.isSuccess ? t("innholdsAutomatikk:queueLengthForslagFraSisteAnalyse", { count: queue.length }) : "Henter…"}
+        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-queue">{"Se hele køen →"}</button>}>
         {sugQ.isLoading && <StateNote testId="state-queue-loading">Henter AI-forslag…</StateNote>}
         {sugQ.isError && <StateNote testId="state-queue-error">Kunne ikke hente forslag: {String((sugQ.error as Error).message)}</StateNote>}
-        {sugQ.isSuccess && queue.length === 0 && <StateNote testId="state-queue-empty">{t("innholdsAutomatikk:ingenAiForslagForOeyeblikket")}</StateNote>}
+        {sugQ.isSuccess && queue.length === 0 && <StateNote testId="state-queue-empty">{"Ingen AI-forslag for øyeblikket — alt er på skinner."}</StateNote>}
         {sugQ.isSuccess && queue.length > 0 && (
           <ul className="divide-y divide-slate-100">
             {queue.map((k, i) => (
@@ -274,7 +274,7 @@ export default function InnholdsAutomatikk() {
                   </div>
                   <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${accent.soft} ${accent.text} shrink-0`}>{suggestionChannel(k.type)}</span>
                 </div>
-                <div className="text-[10px] text-slate-500">{k.autoChecked ? t("innholdsAutomatikk:foreslaasAktivert") : "Krever godkjenning"}</div>
+                <div className="text-[10px] text-slate-500">{k.autoChecked ? "Foreslås aktivert" : "Krever godkjenning"}</div>
               </li>
             ))}
           </ul>

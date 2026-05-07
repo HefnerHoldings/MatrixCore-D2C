@@ -53,7 +53,7 @@ interface ForecastSnapshot {
 }
 
 const MODEL_LABELS: Record<string, string> = {
-  "regression-v1": t("inntektsPrognose:lineaerRegresjon"),
+  "regression-v1": "Lineær regresjon",
   "holt-winters-v1": "Holt-Winters",
 };
 
@@ -105,7 +105,7 @@ function BandChart({ actual, forecastP10, forecastP50, forecastP90, forecastSub,
   const aN = actual.length;
   const fN = forecastP50.length;
   const total = aN + fN;
-  if (total === 0) return <div className="text-sm text-slate-400">{t("inntektsPrognose:ingenDataAaVise")}</div>;
+  if (total === 0) return <div className="text-sm text-slate-400">{"Ingen data å vise."}</div>;
 
   const fcLow = forecastP10.map((v, i) => v + (forecastSub[i] ?? 0));
   const fcMid = forecastP50.map((v, i) => v + (forecastSub[i] ?? 0));
@@ -255,7 +255,7 @@ export default function InntektsPrognose() {
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Inntekts-prognose"]}
       pageTitle="Inntekts-prognose 30/60/90 dager"
-      pageSubtitle={t("inntektsPrognose:forventetOmsetningMedKonfidensBaand")}
+      pageSubtitle={"Forventet omsetning med konfidens-bånd (P10/P50/P90), oppdatert nattlig. Engangs-salg + abonnement-MRR + annonse-drevet."}
       nav={matrixcoreNav("inntekts-prognose")}
       accent={accent}
       activeHub="matrixcore"
@@ -282,7 +282,7 @@ export default function InntektsPrognose() {
           disabled={regenerateMutation.isPending}
           className="px-3 py-1.5 rounded-md border border-slate-200 bg-white text-sm text-slate-700 hover:border-slate-300 disabled:opacity-50"
         >
-          {regenerateMutation.isPending ? "Bygger…" : t("inntektsPrognose:byggPaaNytt")}
+          {regenerateMutation.isPending ? "Bygger…" : "Bygg på nytt"}
         </button>
         <a
           data-testid="link-csv"
@@ -301,9 +301,9 @@ export default function InntektsPrognose() {
       )}
 
       {!snapshotQ.isLoading && !snap && (
-        <Card title={t("inntektsPrognose:ingenSnapshotEnnaa")}>
+        <Card title={"Ingen snapshot ennå"}>
           <p className="text-sm text-slate-600" data-testid="text-empty-state">
-            {snapshotQ.data?.message ?? t("inntektsPrognose:ingenPrognoseTilgjengeligTrykkBygg")}
+            {snapshotQ.data?.message ?? "Ingen prognose tilgjengelig. Trykk \\\"Bygg på nytt\\\" for å generere første snapshot."}
           </p>
         </Card>
       )}
@@ -363,7 +363,7 @@ export default function InntektsPrognose() {
               <div className="mt-2 flex flex-wrap gap-4 text-[11px] text-slate-500">
                 <span>━ Faktisk omsetning (siste 90 dager)</span>
                 <span style={{ color: ACCENT_HEX }}>┄ P50 prognose</span>
-                <span style={{ color: ACCENT_HEX, opacity: 0.7 }}>{t("inntektsPrognose:p10P90KonfidensBaand")}</span>
+                <span style={{ color: ACCENT_HEX, opacity: 0.7 }}>{"▮ P10–P90 konfidens-bånd"}</span>
               </div>
             </div>
             {/* Task #846 — Sentiment-tids-trend som sekundær akse: lar oss
@@ -378,7 +378,7 @@ export default function InntektsPrognose() {
             <Card title="A/B-sammenligning av prognose-modeller" className="mb-4">
               <div data-testid="ab-comparison">
                 <p className="text-xs text-slate-500 mb-3">
-                  {t("inntektsPrognose:vinnerVelgesAutomatiskPerFront")}
+                  {"Vinner velges automatisk per front basert på MAPE (Mean Absolute Percentage Error)"}
                   over siste {snap.modelComparison.window} dagers backtest. Lavere MAPE er bedre.
                 </p>
                 <table className="w-full text-sm border-collapse">
@@ -442,7 +442,7 @@ export default function InntektsPrognose() {
               <div data-testid="panel-accuracy">
                 <div className="flex flex-wrap items-center gap-3 mb-3 text-sm">
                   <StatusPill tone={accuracyQ.data.summary.insidePercent >= 70 ? "ok" : accuracyQ.data.summary.insidePercent >= 40 ? "warn" : "crit"}>
-                    {accuracyQ.data.summary.inside}/{accuracyQ.data.summary.total} {t("inntektsPrognose:innenforBandet")}
+                    {accuracyQ.data.summary.inside}/{accuracyQ.data.summary.total} {"innenfor båndet"}
                   </StatusPill>
                   <span className="text-slate-600" data-testid="text-accuracy-percent">
                     Treff-% (P10–P90): <strong>{accuracyQ.data.summary.insidePercent}%</strong>
@@ -493,13 +493,13 @@ export default function InntektsPrognose() {
                         );
                       })}
                       {accuracyQ.data.accuracy.length === 0 && (
-                        <tr><td colSpan={6} className="py-2 text-slate-500" data-testid="text-accuracy-empty">{t("inntektsPrognose:ingenHistoriskeDagerAaVurdere")}</td></tr>
+                        <tr><td colSpan={6} className="py-2 text-slate-500" data-testid="text-accuracy-empty">{"Ingen historiske dager å vurdere ennå."}</td></tr>
                       )}
                     </tbody>
                   </table>
                 </div>
                 <p className="mt-2 text-[11px] text-slate-400">
-                  {t("inntektsPrognose:sammenlignerFaktiskOmsetningPerDag")}
+                  {"Sammenligner faktisk omsetning per dag mot P10/P50/P90 fra det nyeste snapshotet generert før dagen. Driftskø-varsel utløses automatisk hvis tre dager på rad faller utenfor båndet."}
                 </p>
               </div>
             )}
@@ -513,7 +513,7 @@ export default function InntektsPrognose() {
               <SplitBar value={split.adDriven} max={splitMax} color="#f59e0b" label="Annonse-drevet" testId="split-addriven" />
             </div>
             <p className="mt-3 text-[11px] text-slate-400">
-              {t("inntektsPrognose:annonseDrevetErIdentifisertVia")}
+              {"Annonse-drevet er identifisert via UTM-medium (cpc/paid/paid_social/ppc/display) eller Google/Meta click-id på ordren."}
             </p>
           </Card>
 
@@ -563,12 +563,12 @@ export default function InntektsPrognose() {
                   )}
                 </ul>
                 {snap.aiProvider && (
-                  <div className="mt-3 text-[10px] text-slate-400" data-testid="text-ai-provider">{t("inntektsPrognose:leverandoer")}: {snap.aiProvider}</div>
+                  <div className="mt-3 text-[10px] text-slate-400" data-testid="text-ai-provider">{"Leverandør"}: {snap.aiProvider}</div>
                 )}
               </Card>
             </div>
             <div className="col-span-5">
-              <Card title={t("inntektsPrognose:sendRapportPaaEPost")}>
+              <Card title={"Send rapport på e-post"}>
                 <div className="space-y-2">
                   <input
                     type="email"
@@ -584,7 +584,7 @@ export default function InntektsPrognose() {
                     data-testid="button-send-email"
                     className="w-full px-3 py-2 rounded-md bg-slate-900 text-white text-sm disabled:opacity-50"
                   >
-                    {emailMutation.isPending ? "Sender…" : t("inntektsPrognose:sendRapport")}
+                    {emailMutation.isPending ? "Sender…" : "Send rapport"}
                   </button>
                   {emailMutation.isSuccess && <p className="text-xs text-emerald-600" data-testid="text-email-success">E-post sendt.</p>}
                   {emailMutation.isError && <p className="text-xs text-rose-600" data-testid="text-email-error">Kunne ikke sende e-post.</p>}
@@ -621,7 +621,7 @@ function SentimentSecondaryAxis() {
   return (
     <div className="mt-3 pt-3 border-t border-slate-100" data-testid="sentiment-secondary-axis">
       <div className="flex justify-between items-baseline mb-1">
-        <div className="text-[11px] uppercase tracking-wide text-slate-500">{t("inntektsPrognose:sentimentTrendSekundaerAkse")}</div>
+        <div className="text-[11px] uppercase tracking-wide text-slate-500">{"Sentiment-trend (sekundær akse)"}</div>
         <div className="text-[11px] text-slate-500">
           siste: <span className="font-mono tabular-nums" data-testid="text-sentiment-last">{last.score.toFixed(2)}</span> ({last.count} svar)
         </div>

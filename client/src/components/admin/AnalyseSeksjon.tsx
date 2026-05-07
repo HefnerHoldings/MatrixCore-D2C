@@ -21,10 +21,10 @@ const sectionMap: Record<string, AnalyseSection> = {
   innholdsytelse: "innholdsytelse",
   ytelse: "innholdsytelse",
   "content-analytics": "innholdsytelse",
-  t("analyseSeksjon:seoRapport"): t("analyseSeksjon:seoRapport"),
-  "seo-report": t("analyseSeksjon:seoRapport"),
-  t("analyseSeksjon:llmRapport"): t("analyseSeksjon:llmRapport"),
-  "llm-report": t("analyseSeksjon:llmRapport"),
+  "seo-rapport": "seo-rapport",
+  "seo-report": "seo-rapport",
+  "llm-rapport": "llm-rapport",
+  "llm-report": "llm-rapport",
   "ai-synlighet": "ai-synlighet",
   "ai-visibility": "ai-synlighet",
   besokere: "besokere",
@@ -33,8 +33,8 @@ const sectionMap: Record<string, AnalyseSection> = {
   tracking: "sporing",
   anmeldelser: "anmeldelser",
   reviews: "anmeldelser",
-  {t("analyseSeksjon:rapporterTAnalyseseksjonRapporter")}
-  {t("analyseSeksjon:reportsTAnalyseseksjonRapporter")}
+  rapporter: t("analyseSeksjon:rapporter"),
+  reports: t("analyseSeksjon:rapporter"),
 };
 
 interface AnalyseSeksjonProps {

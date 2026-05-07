@@ -53,7 +53,7 @@ export function SeoScoreBar({ score, onScore, isScoring }: { score: number | nul
             ) : (
               <Wand2 size={10} />
             )}
-            {isScoring ? "Scorer..." : t("innholdTabHelpers:scoreNaa")}
+            {isScoring ? "Scorer..." : "Score nå"}
           </button>
         )}
       </div>
@@ -101,7 +101,7 @@ export function getArticleWarnings(article: Article): ArticleWarning[] {
   const warnings: ArticleWarning[] = [];
   if (!article.featuredImageUrl) warnings.push({ type: "image", label: "Mangler bilde" });
   if (!article.metaDescription || (article.metaDescription && article.metaDescription.length < 80)) warnings.push({ type: "meta", label: "Mangler metabeskrivelse" });
-  if (!article.keywords || article.keywords.split(",").filter(k => k.trim()).length < 2) warnings.push({ type: "keywords", label: t("innholdTabHelpers:manglerSoekeord") });
+  if (!article.keywords || article.keywords.split(",").filter(k => k.trim()).length < 2) warnings.push({ type: "keywords", label: "Mangler søkeord" });
   if ((article.seoScore ?? 0) < 40 && article.seoScore !== null) warnings.push({ type: "seo", label: "Lav SEO" });
   return warnings;
 }
@@ -160,7 +160,7 @@ export function ActionMenu({
           {canEdit && (
             <button onClick={() => { onEdit(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-edit-${article.id}`}>
               <Edit size={14} className="text-stone-400" />
-              {t("innholdTabHelpers:redigerArtikkel")}
+              {"Rediger artikkel"}
             </button>
           )}
           <button onClick={() => { onReview(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-review-${article.id}`}>
@@ -178,7 +178,7 @@ export function ActionMenu({
           </button>
           <a href={`/${article.slug}`} target="_blank" className="flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors" data-testid={`action-view-${article.id}`}>
             <ExternalLink size={14} className="text-stone-400" />
-            {t("innholdTabHelpers:sePaaNettside")}
+            {"Se på nettside"}
           </a>
           {canEdit && (
             <>
@@ -212,7 +212,7 @@ export function ActionMenu({
               <div className="border-t border-stone-100 my-1" />
               <button
                 onClick={() => {
-                  if (confirm(t("innholdTabHelpers:erDuSikkerPaaAt"))) {
+                  if (confirm("Er du sikker på at du vil slette denne artikkelen?")) {
                     onDelete();
                     setOpen(false);
                   }
@@ -221,7 +221,7 @@ export function ActionMenu({
                 data-testid={`action-delete-${article.id}`}
               >
                 <Trash2 size={14} />
-                {t("innholdTabHelpers:slettArtikkel")}
+                {"Slett artikkel"}
               </button>
             </>
           )}
@@ -295,7 +295,7 @@ export function AiNewArticleDialog({
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="text-sm font-medium text-stone-700 block mb-1.5">{t("innholdTabHelpers:soekefraseEmne")}</label>
+                <label className="text-sm font-medium text-stone-700 block mb-1.5">{"Søkefrase / emne"}</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -313,7 +313,7 @@ export function AiNewArticleDialog({
                     data-testid="button-ai-preview"
                   >
                     {previewLoading ? <RefreshCw size={14} className="animate-spin" /> : <Eye size={14} />}
-                    {t("innholdTabHelpers:forhaandsvis")}
+                    {"Forhåndsvis"}
                   </button>
                 </div>
               </div>
@@ -324,7 +324,7 @@ export function AiNewArticleDialog({
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder={t("innholdTabHelpers:fEksFokuserPaaEldre")}
+                  placeholder={"f.eks. 'fokuser på eldre kvinner' eller 'inkluder studier'"}
                   className="w-full px-3 py-2 text-sm border border-stone-200 focus:outline-none focus:border-[#D4AF37]"
                   data-testid="input-ai-notes"
                 />
@@ -345,7 +345,7 @@ export function AiNewArticleDialog({
                   data-testid="panel-ai-preview"
                 >
                   <div>
-                    <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">{t("innholdTabHelpers:foreslaattTittel")}</p>
+                    <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">{"Foreslått tittel"}</p>
                     <p className="text-sm font-medium text-stone-900" data-testid="text-ai-preview-title">{preview.title}</p>
                   </div>
                   <div>
@@ -416,14 +416,14 @@ export function AiNewArticleDialog({
                     data-testid="button-ai-open-studio"
                   >
                     <Edit size={14} />
-                    {t("innholdTabHelpers:redigerIArticlestudio")}
+                    {"Rediger i ArticleStudio"}
                   </button>
                   <button
                     onClick={onResetFullPreview}
                     className="px-4 py-2.5 text-sm font-medium text-stone-600 border border-stone-300 hover:bg-stone-50 transition-colors"
                     data-testid="button-ai-back-to-outline"
                   >
-                    {t("innholdTabHelpers:tilbake")}
+                    {"Tilbake"}
                   </button>
                 </>
               ) : preview ? (
@@ -452,7 +452,7 @@ export function AiNewArticleDialog({
                     className="px-4 py-2.5 text-sm font-medium text-stone-600 border border-stone-300 hover:bg-stone-50 transition-colors disabled:opacity-50"
                     data-testid="button-ai-new-preview"
                   >
-                    {t("innholdTabHelpers:nyForhaandsvisning")}
+                    {"Ny forhåndsvisning"}
                   </button>
                 </>
               ) : (
@@ -461,7 +461,7 @@ export function AiNewArticleDialog({
                   className="px-4 py-2.5 text-sm font-medium text-stone-600 border border-stone-300 hover:bg-stone-50 transition-colors"
                   data-testid="button-ai-cancel"
                 >
-                  {t("innholdTabHelpers:avbryt")}
+                  {"Avbryt"}
                 </button>
               )}
             </div>

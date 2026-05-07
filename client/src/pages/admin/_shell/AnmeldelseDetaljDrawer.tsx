@@ -44,9 +44,9 @@ const standardRecord: AnmeldelseRecord = {
 };
 
 const aiCheckTone: Record<AnmeldelseRecord["ai"], { bg: string; fg: string; reason: string }> = {
-  "Ren":      { bg: "bg-emerald-50", fg: "text-emerald-700", reason: t("anmeldelseDetaljDrawer:ingenKjenteRisikoOrdSentiment") },
-  "Sjekk":    { bg: "bg-amber-50",   fg: "text-amber-700",   reason: t("anmeldelseDetaljDrawer:inneholderProduktKritikkSomKrever") },
-  "Banneord": { bg: "bg-rose-50",    fg: "text-rose-700",    reason: t("anmeldelseDetaljDrawer:inneholderBanneordEllerUpassendeSpraak") },
+  "Ren":      { bg: "bg-emerald-50", fg: "text-emerald-700", reason: "Ingen kjente risiko-ord. Sentiment positiv (0,92). Verifisert kjøp." },
+  "Sjekk":    { bg: "bg-amber-50",   fg: "text-amber-700",   reason: "Inneholder produkt-kritikk som krever oppmerksomhet før publisering." },
+  "Banneord": { bg: "bg-rose-50",    fg: "text-rose-700",    reason: "Inneholder banneord eller upassende språk. Anbefales avvist." },
 };
 
 function fullSideUrl(r: AnmeldelseRecord) {

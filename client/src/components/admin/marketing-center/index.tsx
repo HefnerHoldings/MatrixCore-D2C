@@ -33,7 +33,7 @@ import { useTranslation } from "react-i18next";
 type SubSection = "oversikt" | "landingssider" | "eksperimenter" | "annonsetest" | "artikler" | "budsjett" | "ai-strateg" | "kunnskapsbase";
 
 const subNavItems: { id: SubSection; label: string; icon: any }[] = [
-  { id: t("index:oversikt"), label: t("index:oversikt2"), icon: BarChart3 },
+  { id: "oversikt", label: "Oversikt", icon: BarChart3 },
   { id: "landingssider", label: "Landingssider", icon: Globe },
   { id: "eksperimenter", label: "Eksperimenter", icon: FlaskConical },
   { id: "annonsetest", label: "Annonsetest", icon: Target },
@@ -59,20 +59,20 @@ export function MarketingCenterTab({ onBack }: MarketingCenterTabProps = {}) {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-0" data-testid="marketing-center-tab">
       {onBack && (
         <FullScreenHeader
-          title={t("index:markedsfoeringsSenter")}
+          title={"MarkedsføringsSenter"}
           icon={<Brain size={16} />}
           onBack={onBack}
         />
       )}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
         <div>
-          <h2 className="text-xl font-bold text-stone-900 tracking-tight" data-testid="text-mc-title">{t("index:markedsfoeringsSenter")}</h2>
-          <p className="text-xs text-stone-500 mt-0.5">{t("index:helhetligOversiktOverMarkedsfoeringEkspe")}</p>
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight" data-testid="text-mc-title">{"MarkedsføringsSenter"}</h2>
+          <p className="text-xs text-stone-500 mt-0.5">{"Helhetlig oversikt over markedsføring, eksperimenter og AI-strategi"}</p>
         </div>
         <div className="flex items-center gap-3">
           <div
             className="flex items-center gap-2 px-3 h-9 border border-stone-300 bg-stone-50 rounded-md"
-            title={t("index:naarAvslaattFiltrererViBort")}
+            title={"Når avslått filtrerer vi bort sesjoner merket som admin slik at intern browsing ikke teller med."}
           >
             <Switch
               id="mc-include-admin"

@@ -26,9 +26,9 @@ const hendelser = [
 ];
 
 const retryAlternativer = [
-  t("webhookSkaperModal:3ForsoekEksponentieltAnbefalt"),
-  t("webhookSkaperModal:5ForsoekEksponentielt"),
-  t("webhookSkaperModal:10ForsoekLineaert"),
+  "3 forsøk — eksponentielt (anbefalt)",
+  "5 forsøk — eksponentielt",
+  "10 forsøk — lineært",
   "Ingen retry",
 ];
 
@@ -113,8 +113,8 @@ export function WebhookSkaperModalOverlay({ onClose }: { onClose: () => void }) 
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">{t("webhookSkaperModal:avbryt")}<//button>
-            <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lagre-webhook">{t("webhookSkaperModal:lagreWebhook")}</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">{"Avbryt"}</button>
+            <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lagre-webhook">{"Lagre webhook"}</button>
           </div>
         </div>
       </div>

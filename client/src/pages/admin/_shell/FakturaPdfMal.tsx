@@ -19,7 +19,6 @@ import {
 } from "./FakturaDetaljDrawer";
 import { useOrgSettings, type InvoiceRecipient } from "@/hooks/useAdminApi";
 
-import { useTranslation } from "react-i18next";
 type FakturaMottaker = { navn: string; epost: string; type: "Faktura" | "Kvittering"; paa: boolean };
 
 function readFakturaNrFromSearch(search: string): string {
@@ -268,7 +267,7 @@ function SendEpostModal({
     }
     const liste = byggMottakerListe();
     if (liste.length === 0) {
-      setStatus({ kind: "validering", melding: t("fakturaPdfMal:velgMinstNMottaker") });
+      setStatus({ kind: "validering", melding: "Velg minst én mottaker." });
       return;
     }
     void kjorSekvens(liste.map((m) => ({ ...m, status: "ventende" as const })), !fortsettVedFeil);
@@ -342,7 +341,7 @@ function SendEpostModal({
         >
           <div className="px-5 py-4 border-b border-slate-200">
             <div id="send-epost-tittel" className="text-base font-semibold text-slate-900">
-              {t("fakturaPdfMal:sendFakturaViaEPost")}
+              Send faktura via e-post
             </div>
             <div className="text-[12px] text-slate-500 mt-0.5">
               Faktura <span className="font-mono" data-testid="text-modal-faktura-nr">{fakturaNr}</span> sendes som PDF-vedlegg.
@@ -361,7 +360,7 @@ function SendEpostModal({
                     onChange={() => toggleValgt(KUNDE_ID)}
                     className="mt-1 accent-cyan-600"
                     data-testid="checkbox-mottaker-kunde"
-                    aria-label={ t("fakturaPdfMal:velgKundeMottakernavn", { mottakerNavn: mottakerNavn })}
+                    aria-label={`Velg kunde ${mottakerNavn}`}
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -391,7 +390,7 @@ function SendEpostModal({
                       data-testid="input-mottaker-epost"
                       aria-invalid={status.kind === "validering" && kundeValgt && !kundeEpostGyldig}
                     />
-                    <div className="text-[10px] text-slate-500 mt-1">{t("fakturaPdfMal:duKanOverstyreAdressenFoer")}</div>
+                    <div className="text-[10px] text-slate-500 mt-1">Du kan overstyre adressen før utsending.</div>
                   </div>
                 </li>
 
@@ -411,7 +410,7 @@ function SendEpostModal({
                         onChange={() => toggleValgt(id)}
                         className="accent-cyan-600"
                         data-testid={`checkbox-mottaker-intern-${i}`}
-                        aria-label={ t("fakturaPdfMal:velgMnavn", { mnavn: m.navn })}
+                        aria-label={`Velg ${m.navn}`}
                       />
                       <div className="flex-1 min-w-0">
                         <div className="text-[13px] text-slate-900 truncate">{m.navn}</div>
@@ -438,8 +437,8 @@ function SendEpostModal({
                 <span className="font-medium text-slate-900">Hopp over feil og fortsett</span>
                 <span className="block text-slate-500 text-[11px] mt-0.5">
                   {fortsettVedFeil
-                    ? t("fakturaPdfMal:sekvensenKjoererVidereSelvOm")
-                    : t("fakturaPdfMal:sekvensenStopperVedFoersteFeil")}
+                    ? "Sekvensen kjører videre selv om noen mottakere feiler. Feilede samles i en oppsummering."
+                    : "Sekvensen stopper ved første feil slik at du kan rette opp før resten sendes."}
                 </span>
               </label>
             </div>
@@ -483,7 +482,7 @@ function SendEpostModal({
                     data-testid="text-sekvens-oppsummering"
                     role="status"
                   >
-                    {t("fakturaPdfMal:sekvensFullfoertMedFeil")}{" "}
+                    Sekvens fullført med feil.{" "}
                     <span className="font-semibold text-emerald-700" data-testid="text-oppsummering-sendt">
                       {sendtAntallVisning} sendt
                     </span>
@@ -491,7 +490,7 @@ function SendEpostModal({
                     <span className="font-semibold text-rose-700" data-testid="text-oppsummering-feilet">
                       {feiletAntallVisning} feilet
                     </span>
-                    {t("fakturaPdfMal:trykkProevPaaNyttFor")}
+                    . Trykk «Prøv på nytt» for å sende på nytt til de feilede.
                   </div>
                 )}
                 <div className="mt-2 h-1.5 bg-slate-200 rounded-full overflow-hidden">
@@ -534,7 +533,7 @@ function SendEpostModal({
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
               data-testid="btn-avbryt-send"
             >
-              {erFerdigMedFeil ? "Lukk" : t("fakturaPdfMal:avbryt")}
+              {erFerdigMedFeil ? "Lukk" : "Avbryt"}
             </button>
             {harFeil || erFerdigMedFeil ? (
               <button
@@ -545,8 +544,8 @@ function SendEpostModal({
               >
                 <span aria-hidden>↻</span>{" "}
                 {erFerdigMedFeil
-                  ? t("fakturaPdfMal:proevPaaNyttFeiletantallvisning", { feiletAntallVisning: feiletAntallVisning })
-                  : t("fakturaPdfMal:proevPaaNytt")}
+                  ? `Prøv på nytt (${feiletAntallVisning})`
+                  : "Prøv på nytt"}
               </button>
             ) : (
               <button
@@ -584,7 +583,7 @@ function HendelserPanel({ hendelser }: { hendelser: FakturaHendelse[] }) {
     <div className="max-w-[680px] mx-auto mt-4 bg-white rounded-md border border-slate-200 shadow-sm" data-testid="panel-hendelser">
       <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
         <div className="text-[11px] tracking-wider text-slate-500 uppercase">Hendelser</div>
-        <div className="text-[10px] text-slate-400 tabular-numst("fakturaPdfMal:hendelserLengthOppfoeringHendelserLength")" : "er"}</div>
+        <div className="text-[10px] text-slate-400 tabular-nums">{hendelser.length} oppføring{hendelser.length === 1 ? "" : "er"}</div>
       </div>
       <ul className="divide-y divide-slate-100">
         {hendelser.map((h, i) => {
@@ -651,8 +650,8 @@ function SuksessToast({
   const tittel = ingenSendt
     ? "Faktura ikke sendt"
     : harFeil
-      {t("fakturaPdfMal:fakturaDelvisSendt")}
-      {t("fakturaPdfMal:fakturaSendt")}
+      ? "Faktura delvis sendt"
+      : "Faktura sendt";
   return (
     <div
       className={`fixed right-6 bottom-6 z-[70] flex items-stretch gap-3 bg-white rounded-lg shadow-xl border w-[380px] overflow-hidden ${accentBorder}`}
@@ -884,11 +883,11 @@ async function lastNedFakturaPdf(opts: {
   doc.setTextColor(...slate700);
   doc.text("Takk for at du bruker MatrixCore", pageW / 2, y, { align: "center" });
   doc.setTextColor(...slate500);
-  doc.text(t("fakturaPdfMal:spoersmaalFakturaMatrixcoreNo"), pageW / 2, y + 4.5, { align: "center" });
+  doc.text("Spørsmål: faktura@matrixcore.no", pageW / 2, y + 4.5, { align: "center" });
   doc.setFont("courier", "normal");
   doc.text("matrixcore.no", pageW / 2, y + 9, { align: "center" });
 
-  doc.save( t("fakturaPdfMal:fakturaOptsfakturanrPdf", { optsfakturaNr: opts.fakturaNr }));
+  doc.save(`Faktura-${opts.fakturaNr}.pdf`);
 }
 
 export default function FakturaPdfMal() {
@@ -971,14 +970,14 @@ export default function FakturaPdfMal() {
   function handleMottakerSendt(m: SendMottaker) {
     appendHendelse(fakturaNr, {
       type: "epost-sendt",
-      tekst: m.navn ? `Sendt til ${m.navn} (${m.epost})` : t("fakturaPdfMal:sendtTilMepost", { mepost: m.epost }),
+      tekst: m.navn ? `Sendt til ${m.navn} (${m.epost})` : `Sendt til ${m.epost}`,
     });
   }
 
   function handleMottakerFeilet(m: SendMottaker, feilmelding: string) {
     appendHendelse(fakturaNr, {
       type: "epost-feilet",
-      tekst: m.navn ? `Feilet: ${m.navn} (${m.epost})` : t("fakturaPdfMal:feiletMepost", { mepost: m.epost }),
+      tekst: m.navn ? `Feilet: ${m.navn} (${m.epost})` : `Feilet: ${m.epost}`,
       feilmelding,
     });
   }
@@ -1046,10 +1045,10 @@ export default function FakturaPdfMal() {
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[28px] font-light text-slate-900 tracking-widest">{t("fakturaPdfMal:fAKTURA")}</div>
+            <div className="text-[28px] font-light text-slate-900 tracking-widest">FAKTURA</div>
             <table className="text-[11px] text-slate-700 mt-2 ml-auto">
               <tbody>
-                <tr><td className="text-slate-500 pr-3 text-left">{t("fakturaPdfMal:fakturaNr")}</td><td className="font-mono tabular-nums" data-testid="text-faktura-nr">{fakturaNr}</td></tr>
+                <tr><td className="text-slate-500 pr-3 text-left">Faktura-nr</td><td className="font-mono tabular-nums" data-testid="text-faktura-nr">{fakturaNr}</td></tr>
                 <tr><td className="text-slate-500 pr-3 text-left">Periode</td><td className="font-mono tabular-nums" data-testid="text-faktura-periode">{record.periode}</td></tr>
                 <tr><td className="text-slate-500 pr-3 text-left">Fakturadato</td><td className="font-mono tabular-nums" data-testid="text-faktura-dato">{fakturaDato}</td></tr>
                 <tr><td className="text-slate-500 pr-3 text-left">Forfallsdato</td><td className="font-mono tabular-nums" data-testid="text-faktura-forfall">{record.forfall}</td></tr>
@@ -1121,7 +1120,7 @@ export default function FakturaPdfMal() {
 
         <div className="mt-12 text-center text-[11px] text-slate-500 leading-relaxed">
           <div className="text-slate-700">Takk for at du bruker MatrixCore <span aria-hidden>★</span></div>
-          <div className="mt-1">{t("fakturaPdfMal:spoersmaalFakturaMatrixcoreNo")}</div>
+          <div className="mt-1">Spørsmål: faktura@matrixcore.no</div>
           <div className="font-mono mt-0.5">matrixcore.no</div>
         </div>
       </div>

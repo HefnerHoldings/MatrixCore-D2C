@@ -151,9 +151,9 @@ function shortId(id: string): string {
 type ScheduleKind = "blueprint" | "rapport" | "sms" | "annet";
 const SCHEDULE_KIND_META: Record<ScheduleKind, { label: string; icon: typeof FileText; color: string }> = {
   blueprint: { label: "Artikkel", icon: FileText, color: "text-violet-700 bg-violet-100" },
-  rapport:   { label: t("driftsko:rapport"),  icon: BarChart3, color: "text-blue-700 bg-blue-100" },
+  rapport:   { label: "Rapport",  icon: BarChart3, color: "text-blue-700 bg-blue-100" },
   sms:       { label: "SMS-flow", icon: Mail,      color: "text-pink-700 bg-pink-100" },
-  annet:     { label: t("driftsko:kjoering"),  icon: ListChecks, color: "text-stone-700 bg-stone-200" },
+  annet:     { label: "Kjøring",  icon: ListChecks, color: "text-stone-700 bg-stone-200" },
 };
 
 function detectScheduleKind(row: ScheduleRunRow): ScheduleKind {
@@ -172,7 +172,7 @@ function scheduleTitle(row: ScheduleRunRow): string {
   const snap = row.settingsSnapshot ?? null;
   const snapTitle = typeof snap?.title === "string" ? snap.title : null;
   if (snapTitle) return snapTitle;
-  const modeLbl = row.mode ? row.mode.charAt(0).toUpperCase() + row.mode.slice(1) : t("driftsko:kjoering");
+  const modeLbl = row.mode ? row.mode.charAt(0).toUpperCase() + row.mode.slice(1) : "Kjøring";
   return `${modeLbl} · ${shortId(row.id)}`;
 }
 
@@ -225,7 +225,7 @@ function sourceKind(row: SourceHealthSummaryRow): string {
 // VIDEO_COLUMNS er fjernet — Video-fanen rendres av <StudioRenderKoContent />
 // som har sin egen tabell-definisjon. Vi beholder kun schedule/sync-kolonner.
 const SCHEDULE_COLUMNS: DriftColumn[] = [
-  { key: "type",     label: t("driftsko:kjoering") },
+  { key: "type",     label: "Kjøring" },
   { key: "status",   label: "Status",     w: "w-[110px]" },
   { key: "created",  label: "Opprettet",  w: "w-[140px]" },
   { key: "duration", label: "Varighet",   w: "w-[100px]" },
@@ -243,9 +243,9 @@ const SYNC_COLUMNS: DriftColumn[] = [
 ];
 
 const STATUS_FILTERS: { id: DriftJobStatus | "all"; label: string }[] = [
-  { id: "all",       label: t("driftsko:alle") },
-  { id: "running",   label: t("driftsko:kjoerer") },
-  { id: "queued",    label: t("driftsko:iKoe") },
+  { id: "all",       label: "Alle" },
+  { id: "running",   label: "Kjører" },
+  { id: "queued",    label: "I kø" },
   { id: "failed",    label: "Feilet" },
   { id: "succeeded", label: "OK" },
   { id: "cancelled", label: "Avbrutt" },
@@ -423,7 +423,7 @@ export default function Driftsko() {
         raw: r,
         name: sourceLabel(r),
         kind: sourceKind(r),
-        lastCheck: r.lastRunAt ? formatRelative(r.lastRunAt) : t("driftsko:ikkeKjoert"),
+        lastCheck: r.lastRunAt ? formatRelative(r.lastRunAt) : "ikke kjørt",
         items: r.consecutiveErrors > 0
           ? t("driftsko:rconsecutiveErrorsFeilPaaRad", { rconsecutiveErrors: r.consecutiveErrors })
           : "OK",
@@ -463,7 +463,7 @@ export default function Driftsko() {
 
   useEffect(() => { setTickSec(0); }, [hasActive]);
 
-  const lastRefreshLabel = tickSec === 0 ? t("driftsko:akkuratNaa") : t("driftsko:forSekundSiden", { sec: tickSec % 60 });
+  const lastRefreshLabel = tickSec === 0 ? "akkurat nå" : t("driftsko:forSekundSiden", { sec: tickSec % 60 });
 
   function switchTab(next: TabId) {
     setTab(next);
@@ -511,7 +511,7 @@ export default function Driftsko() {
     retrySchedule.mutate(
       { id: row.raw.id },
       {
-        onSuccess: () => toast({ title: t("driftsko:kjoeringLagtIKoePaa"), description: shortId(row.raw.id) }),
+        onSuccess: () => toast({ title: "Kjøring lagt i kø på nytt", description: shortId(row.raw.id) }),
         onError: (err) => toast({ title: "Retry feilet", description: err.message, variant: "destructive" }),
       },
     );
@@ -535,7 +535,7 @@ export default function Driftsko() {
         { id: row.id },
         {
           onSuccess: () => {
-            toast({ title: t("driftsko:kjoeringAvbrutt"), description: shortId(row.id) });
+            toast({ title: "Kjøring avbrutt", description: shortId(row.id) });
             setSelectedScheduleIds((prev) => {
               if (!prev.has(row.id)) return prev;
               const next = new Set(prev);
@@ -545,7 +545,7 @@ export default function Driftsko() {
             setOpenSchedule((cur) => (cur && cur.id === row.id ? null : cur));
           },
           onError: (err) =>
-            toast({ title: t("driftsko:avbrytFeilet"), description: err.message, variant: "destructive" }),
+            toast({ title: "Avbryt feilet", description: err.message, variant: "destructive" }),
           onSettled: () => setCancelConfirm(null),
         },
       );
@@ -567,7 +567,7 @@ export default function Driftsko() {
             setSelectedScheduleIds(new Set());
           },
           onError: (err) =>
-            toast({ title: t("driftsko:bulkAvbrytFeilet"), description: err.message, variant: "destructive" }),
+            toast({ title: "Bulk-avbryt feilet", description: err.message, variant: "destructive" }),
           onSettled: () => setCancelConfirm(null),
         },
       );
@@ -611,13 +611,13 @@ export default function Driftsko() {
       const res = await adminModulesApi.testSourceHealthNow(row.raw.sourceId);
       toast({
         title: `Helse-sjekk: ${res.status.toUpperCase()}`,
-        description: res.note || t("driftsko:sjekkFullfoert"),
+        description: res.note || "Sjekk fullført",
         variant: res.status === "crit" ? "destructive" : "default",
       });
       sourcesQ.refetch();
     } catch (err) {
       toast({
-        title: t("driftsko:kunneIkkeKjoereSjekk"),
+        title: "Kunne ikke kjøre sjekk",
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -674,7 +674,7 @@ export default function Driftsko() {
           <ActionBtn
             onClick={() => requestCancelSingle(r)}
             icon={<Ban className="w-3 h-3" />}
-            label={t("driftsko:avbryt")}
+            label={"Avbryt"}
             testId={`btn-cancel-schedule-${r.id}`}
             disabled={cancelSchedule.isPending || cancelScheduleBulk.isPending}
             intent="danger"
@@ -722,7 +722,7 @@ export default function Driftsko() {
                 ? <RefreshCw className="w-3 h-3 animate-spin" />
                 : <Play className="w-3 h-3" />
             }
-            label={healthCheckRunning === row.id ? t("driftsko:kjoerer2") : t("driftsko:kjoerSjekkNaa")}
+            label={healthCheckRunning === row.id ? "Kjører…" : "Kjør sjekk nå"}
             testId={`btn-check-source-${row.raw.sourceId}`}
             disabled={healthCheckRunning === row.id}
           />
@@ -749,7 +749,7 @@ export default function Driftsko() {
           aktiv). Når køen er tom stopper alt — i tråd med Task #429-kravet. */}
       <div
         className="flex items-center gap-1.5 px-2.5 py-1.5 bg-stone-50 border border-stone-200"
-        title={t("driftsko:aktiveVideoInnholdsOgSynk")}
+        title={"Aktive video-, innholds- og synk-jobber refetches hvert 5. sek; helsesjekker hvert minutt. Når køen er tom stopper polling automatisk."}
         data-testid="status-live"
       >
         <span className={`w-1.5 h-1.5 rounded-full ${hasActive ? "bg-green-500 animate-pulse" : "bg-stone-400"}`} />
@@ -773,7 +773,7 @@ export default function Driftsko() {
         onClick={refreshAll}
         data-testid="button-refresh-now"
       >
-        <RefreshCw className="w-3 h-3" /> {t("driftsko:oppdaterNaa")}
+        <RefreshCw className="w-3 h-3" /> {"Oppdater nå"}
       </button>
     </div>
   );
@@ -783,9 +783,9 @@ export default function Driftsko() {
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["MatrixCore", t("driftsko:driftskoe")]}
-      pageTitle={t("driftsko:driftskoe")}
-      pageSubtitle={t("driftsko:alleBakgrunnsJobberPaaEtt")}
+      pageCrumbs={["MatrixCore", "Driftskø"]}
+      pageTitle={"Driftskø"}
+      pageSubtitle={"Alle bakgrunns-jobber på ett sted — video-render, innholds-kjøringer og integrasjons-synk."}
       nav={matrixcoreNav("driftsko")}
       accent={accent}
       headerActions={headerActions}
@@ -795,7 +795,7 @@ export default function Driftsko() {
         <div className="grid grid-cols-4 gap-3">
           <div className="bg-stone-900 text-stone-100 px-3 py-2.5 flex items-center justify-between" data-testid="kpi-active">
             <div>
-              <div className="text-[9px] uppercase tracking-wider" style={{ color: GOLD }}>{t("driftsko:aktiveNaa")}</div>
+              <div className="text-[9px] uppercase tracking-wider" style={{ color: GOLD }}>{"Aktive nå"}</div>
               <div className="text-lg font-semibold tabular-nums">{totalActive}</div>
             </div>
             <Sparkles className="w-4 h-4" style={{ color: GOLD }} />
@@ -812,7 +812,7 @@ export default function Driftsko() {
           </div>
           <div className="bg-white border border-stone-200 px-3 py-2.5 flex items-center justify-between" data-testid="kpi-schedule">
             <div>
-              <div className="text-[9px] uppercase tracking-wider text-stone-500">{t("driftsko:innholdRapporter")}</div>
+              <div className="text-[9px] uppercase tracking-wider text-stone-500">{"Innhold & rapporter"}</div>
               <div className="text-lg font-semibold tabular-nums text-stone-900">
                 {counts.schedule.active}
                 <span className="text-[10px] text-stone-400 ml-1 font-normal">/ {counts.schedule.total}</span>
@@ -844,7 +844,7 @@ export default function Driftsko() {
           <div className="flex">
             {([
               { id: "video"    as TabId, label: "Video",                 icon: Film,       count: counts.video },
-              { id: "schedule" as TabId, label: t("driftsko:innholdRapporter"),   icon: ListChecks, count: counts.schedule },
+              { id: "schedule" as TabId, label: "Innhold & rapporter",   icon: ListChecks, count: counts.schedule },
               { id: "sync"     as TabId, label: "Synk & integrasjoner", icon: Plug,       count: counts.sync },
             ]).map((t) => {
               const Icon = t.icon;
@@ -916,7 +916,7 @@ export default function Driftsko() {
           >
             <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
             <span>
-              <strong>{counts.sync.failed} {t("driftsko:integrasjonerErIKritiskStatus")}</strong> — {t("driftsko:sjekKoblingerOgKjoer")}
+              <strong>{counts.sync.failed} {"integrasjon(er) er i kritisk status"}</strong> — {"sjekk koblinger og kjør sjekk på nytt."}
             </span>
           </div>
         )}
@@ -927,7 +927,7 @@ export default function Driftsko() {
           >
             <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
             <span>
-              <strong>{counts.schedule.failed} {t("driftsko:kjoeringerFeilet")}</strong> — {t("driftsko:brukRetryForAALeggeDemIKoe")}
+              <strong>{counts.schedule.failed} {"kjøring(er) feilet"}</strong> — {"bruk «Retry» for å legge dem i kø igjen."}
             </span>
           </div>
         )}
@@ -954,7 +954,7 @@ export default function Driftsko() {
                   <span className="font-semibold tabular-nums" data-testid="text-bulk-count">
                     {selectedScheduleIds.size}
                   </span>
-                  <span>{t("driftsko:kjoeringErValgt")}</span>
+                  <span>{"kjøring(er) valgt"}</span>
                 </div>
                 <div className="flex items-center gap-1">
                   <button
@@ -974,7 +974,7 @@ export default function Driftsko() {
                     disabled={cancelScheduleBulk.isPending}
                   >
                     <Ban className="w-3 h-3" />
-                    {cancelScheduleBulk.isPending ? t("driftsko:avbryter") : t("driftsko:avbrytValgte")}
+                    {cancelScheduleBulk.isPending ? "Avbryter…" : "Avbryt valgte"}
                   </button>
                 </div>
               </div>
@@ -987,10 +987,10 @@ export default function Driftsko() {
               render={renderScheduleRow}
               emptyHint={
                 scheduleQ.isLoading
-                  ? t("driftsko:lasterKjoeringer")
+                  ? "Laster kjøringer…"
                   : scheduleQ.isError
-                    ? t("driftsko:klarteIkkeHenteKjoeringer")
-                    : t("driftsko:ingenKjoeringerMatcherFilteret")
+                    ? "Klarte ikke hente kjøringer."
+                    : "Ingen kjøringer matcher filteret."
               }
               apiPath="/api/admin/schedule-runs"
               selection={scheduleSelection}
@@ -1019,7 +1019,7 @@ export default function Driftsko() {
         <div className="flex items-center justify-between text-[10px] text-stone-500 pt-1">
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5">
-              <Zap className="w-3 h-3" /> {t("driftsko:aktiveJobberRefetchesHvert5Sek")}
+              <Zap className="w-3 h-3" /> {"Aktive jobber refetches hvert 5. sek; helse-sjekker hvert minutt — alt slutter når køen er tom"}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-3 h-3 text-green-600" /> Live data fra{" "}
@@ -1041,7 +1041,7 @@ export default function Driftsko() {
               { id: openSchedule.id },
               {
                 onSuccess: () => {
-                  toast({ title: t("driftsko:kjoeringLagtIKoePaa"), description: shortId(openSchedule.id) });
+                  toast({ title: "Kjøring lagt i kø på nytt", description: shortId(openSchedule.id) });
                   setOpenSchedule(null);
                 },
                 onError: (err) => toast({ title: "Retry feilet", description: err.message, variant: "destructive" }),
@@ -1069,18 +1069,18 @@ export default function Driftsko() {
             <AlertDialogTitle>
               {cancelConfirm?.kind === "bulk"
                 ? t("driftsko:avbrytCancelconfirmidslengKjoeringEr", { cancelConfirmidsleng: cancelConfirm.ids.length })
-                : t("driftsko:avbrytKjoering")}
+                : "Avbryt kjøring?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {cancelConfirm?.kind === "bulk" ? (
                 <>
-                  {t("driftsko:duErIFerdMedAAAvbryte")} <strong>{cancelConfirm.ids.length}</strong> {t("driftsko:kjoeringer")}.
-                  {t("driftsko:kjoeringerSomAlleredeErFullfoert")}
+                  {"Du er i ferd med å avbryte"} <strong>{cancelConfirm.ids.length}</strong> {"kjøring(er)."}.
+                  {"Kjøringer som allerede er fullført eller feilet blir hoppet over. Denne handlingen"}
                   kan ikke angres.
                 </>
               ) : cancelConfirm?.kind === "single" ? (
                 <>
-                  {t("driftsko:avbryterKjoeringen")} <span className="font-mono">{shortId(cancelConfirm.row.id)}</span>
+                  {"Avbryter kjøringen"} <span className="font-mono">{shortId(cancelConfirm.row.id)}</span>
                   {cancelConfirm.row.articleTitle ? ` (${cancelConfirm.row.articleTitle})` : ""}.
                   Denne handlingen kan ikke angres.
                 </>
@@ -1102,7 +1102,7 @@ export default function Driftsko() {
             >
               {cancelSchedule.isPending || cancelScheduleBulk.isPending
                 ? "Avbryter…"
-                : t("driftsko:jaAvbryt")}
+                : "Ja, avbryt"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1160,7 +1160,7 @@ function ScheduleDetailDrawer({
             <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 ${k.color} text-[9px] font-medium uppercase tracking-wider`}>
               <Icon className="w-2.5 h-2.5" /> {k.label}
             </span>
-            <h2 className="text-[14px] font-semibold text-stone-900">{t("driftsko:kjoering")}</h2>
+            <h2 className="text-[14px] font-semibold text-stone-900">{"Kjøring"}</h2>
           </div>
           <div className="flex items-center gap-2">
             {outputUrl && (
@@ -1170,7 +1170,7 @@ function ScheduleDetailDrawer({
                 className="text-[11px] px-2 py-1 bg-stone-900 text-white hover:bg-stone-800 inline-flex items-center gap-1.5"
                 data-testid="btn-drawer-open-output"
               >
-                <ExternalLink className="w-3 h-3" /> {t("driftsko:aapneResultat")}
+                <ExternalLink className="w-3 h-3" /> {"Åpne resultat"}
               </button>
             )}
             <button
@@ -1250,7 +1250,7 @@ function ScheduleDetailDrawer({
               className="text-[11px] px-3 py-1.5 bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 inline-flex items-center gap-1.5"
               data-testid="btn-drawer-retry"
             >
-              <RotateCcw className="w-3 h-3" /> {retrying ? "Sender…" : t("driftsko:proevPaaNytt")}
+              <RotateCcw className="w-3 h-3" /> {retrying ? "Sender…" : "Prøv på nytt"}
             </button>
           )}
           {canCancel && (
@@ -1261,7 +1261,7 @@ function ScheduleDetailDrawer({
               className="text-[11px] px-3 py-1.5 bg-red-600 text-white hover:bg-red-500 disabled:opacity-50 inline-flex items-center gap-1.5"
               data-testid="btn-drawer-cancel"
             >
-              <Ban className="w-3 h-3" /> {cancelling ? "Avbryter…" : t("driftsko:avbrytKjoering2")}
+              <Ban className="w-3 h-3" /> {cancelling ? "Avbryter…" : "Avbryt kjøring"}
             </button>
           )}
           <button
@@ -1294,7 +1294,7 @@ function ScheduleRunHistorySection({
   return (
     <div data-testid="section-schedule-history">
       <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-2">
-        {t("driftsko:historikkSisteKjoeringer")}
+        {"Historikk · siste kjøringer"}
       </div>
       {loading && (
         <div className="text-[11px] text-stone-500" data-testid="status-history-loading">
@@ -1351,7 +1351,7 @@ function ScheduleRunHistorySection({
                     className="text-[10px] px-2 py-1 border border-stone-200 hover:bg-stone-100 inline-flex items-center gap-1 shrink-0"
                     data-testid={`btn-history-open-${row.id}`}
                   >
-                    <ExternalLink className="w-3 h-3" /> {t("driftsko:aapne")}
+                    <ExternalLink className="w-3 h-3" /> {"Åpne"}
                   </button>
                 ) : (
                   <span
@@ -1412,11 +1412,11 @@ function ConsentDuplicateGuardWidget() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QUERY_KEY });
-      toast({ title: "Skann startet", description: t("driftsko:consentDuplikatVaktenKjoerteNaa") });
+      toast({ title: "Skann startet", description: "Consent-duplikat-vakten kjørte nå." });
     },
     onError: (err: unknown) => {
       toast({
-        title: t("driftsko:klarteIkkeKjoereSkann"),
+        title: "Klarte ikke kjøre skann",
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -1424,7 +1424,7 @@ function ConsentDuplicateGuardWidget() {
   });
 
   const status = statusQ.data?.status;
-  const lastRunLabel = status?.lastRunAt ? formatRelative(status.lastRunAt) : t("driftsko:aldriKjoert");
+  const lastRunLabel = status?.lastRunAt ? formatRelative(status.lastRunAt) : "aldri kjørt";
   const totalGroups = status?.totalGroups ?? 0;
   const totalExtraRows = status?.totalExtraRows ?? 0;
   const isHealthy = !!status?.lastRunAt && totalGroups === 0;
@@ -1434,7 +1434,7 @@ function ConsentDuplicateGuardWidget() {
     : isHealthy
       ? "bg-green-500"
       : "bg-red-500";
-  const stateLabel = isUnknown ? "Ukjent" : isHealthy ? t("driftsko:groenn") : "Brudd oppdaget";
+  const stateLabel = isUnknown ? "Ukjent" : isHealthy ? "Grønn" : "Brudd oppdaget";
   const stateCls = isUnknown
     ? "text-stone-600"
     : isHealthy
@@ -1458,11 +1458,11 @@ function ConsentDuplicateGuardWidget() {
             </span>
           </div>
           <div className="text-[10px] text-stone-500 mt-0.5 truncate">
-            {t("driftsko:sistKjoert")} <span data-testid="text-consent-guard-last-run">{lastRunLabel}</span>
+            {"Sist kjørt:"} <span data-testid="text-consent-guard-last-run">{lastRunLabel}</span>
             <span className="mx-1.5 text-stone-300">·</span>
             Neste planlagt: {nextDueLabel}
             <span className="mx-1.5 text-stone-300">·</span>
-            {t("driftsko:sjekkenKjoeresHverTime")}
+            {"Sjekken kjøres hver time"}
           </div>
         </div>
       </div>
@@ -1491,7 +1491,7 @@ function ConsentDuplicateGuardWidget() {
           ) : (
             <Play className="w-3 h-3" />
           )}
-          {runMut.isPending ? t("driftsko:kjoerer2") : t("driftsko:kjoerSkannNaa")}
+          {runMut.isPending ? "Kjører…" : "Kjør skann nå"}
         </button>
       </div>
     </div>

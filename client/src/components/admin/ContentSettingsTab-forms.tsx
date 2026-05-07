@@ -57,12 +57,12 @@ export function ContentSection({
         </div>
 
         <div>
-          <label className="text-sm font-medium text-stone-700 block mb-1.5">{t("contentSettingsTabForms:standardMaalgruppe")}</label>
+          <label className="text-sm font-medium text-stone-700 block mb-1.5">{"Standard målgruppe"}</label>
           <input
             type="text"
             value={defaultAudience}
             onChange={(e) => setDefaultAudience(e.target.value)}
-            placeholder={t("contentSettingsTabForms:norskeKvinner2555Aar")}
+            placeholder={"Norske kvinner 25-55 år"}
             className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-default-audience"
           />
@@ -83,7 +83,7 @@ export function ContentSection({
         </div>
 
         <div>
-          <label className="text-sm font-medium text-stone-700 block mb-1.5">{t("contentSettingsTabForms:merkevarenivaa")}</label>
+          <label className="text-sm font-medium text-stone-700 block mb-1.5">{"Merkevarenivå"}</label>
           <select
             value={brandMentionLevel}
             onChange={(e) => setBrandMentionLevel(e.target.value)}
@@ -114,12 +114,12 @@ export function ContentSection({
 
       <div className="mt-6">
         <label className="text-sm font-medium text-stone-700 block mb-1.5">Bildestil-direktiv</label>
-        <p className="text-xs text-stone-500 mb-2">{t("contentSettingsTabForms:detteDirektivetLeggesTilAlle")}</p>
+        <p className="text-xs text-stone-500 mb-2">{"Dette direktivet legges til alle AI-bildeprompts. Bruk det til å styre utseende, stil og estetikk for genererte bilder."}</p>
         <textarea
           value={imageStyleDirective}
           onChange={(e) => setImageStyleDirective(e.target.value)}
           rows={4}
-          placeholder={t("contentSettingsTabForms:fEksNordiskUtseendeMed")}
+          placeholder={"F.eks: Nordisk utseende med lyst hår, lys hud. Skandinavisk estetikk."}
           className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full resize-y"
           data-testid="textarea-image-style-directive"
         />
@@ -133,7 +133,7 @@ export function ContentSection({
               <span className="text-[10px] uppercase tracking-wider text-[#D4AF37] border border-[#D4AF37]/40 px-1.5 py-0.5">Pilot</span>
             </div>
             <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-              {t("contentSettingsTabForms:genererFlereBildevarianterPerH2")}
+              {"Generer flere bildevarianter per H2-seksjon, automatisk vurdert på relevans, brand-fit og autentisitet. Sjekker også similaritet mot tidligere publiserte bilder. Bruk «Regenerer alle» i Bilder-panelet på hver artikkel for å teste på pilot-artikler."}
             </p>
           </div>
           <button
@@ -230,7 +230,7 @@ export function CategoriesSection({ categories, categoryDistribution, updateCate
       <p className="text-sm text-stone-500 mb-4">Angi hvor stor andel av artiklene som skal fordeles til hver kategori.</p>
 
       {categories.length === 0 ? (
-        <p className="text-sm text-stone-500 italic">{t("contentSettingsTabForms:ingenKategorierFunnetOpprettKategorier")}</p>
+        <p className="text-sm text-stone-500 italic">{"Ingen kategorier funnet. Opprett kategorier først."}</p>
       ) : (
         <div className="space-y-4">
           {categories.map((cat) => (
@@ -348,7 +348,7 @@ export function StyleguideSection({ styleGuide, setStyleGuide }: StyleguideSecti
         value={styleGuide}
         onChange={(e) => setStyleGuide(e.target.value)}
         rows={10}
-        placeholder={t("contentSettingsTabForms:skrivDinRedaksjonelleStilguideHer")}
+        placeholder={"Skriv din redaksjonelle stilguide her. Inkluder: Tone of voice, ordvalg, merkevareregler, EFSA-kompatible helsepåstander, strukturkrav..."}
         className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full resize-y"
         data-testid="textarea-style-guide"
       />
@@ -370,22 +370,22 @@ interface FocusSectionProps {
 export function FocusSection({ focusKeywords, setFocusKeywords, focusTopics, setFocusTopics, onNavigate }: FocusSectionProps) {
   return (
     <div data-testid="section-focus">
-      <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">{t("contentSettingsTabForms:fokusomraader")}</h3>
+      <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">{"Fokusområder"}</h3>
       <p className="text-sm text-stone-500 mb-4">
-        {t("contentSettingsTabForms:definerKjerneordHer")}{" "}
+        {"Definer kjerneord her. For detaljert søkeordadministrasjon, bruk"}{" "}
         <button
           onClick={() => onNavigate?.("content-plans")}
           className="text-[#D4AF37] hover:underline font-medium"
           data-testid="link-focus-to-plans"
         >
-          {t("contentSettingsTabForms:planerSoekeord")}
+          {"Planer & Søkeord"}
         </button>.
       </p>
 
       <div className="space-y-6">
         <div>
           <label className="text-sm font-medium text-stone-700 block mb-1.5">Kjerneord (Pillar) — kommaseparert</label>
-          <p className="text-xs text-stone-500 mb-2">{t("contentSettingsTabForms:disseErDineViktigsteSoekeord")}</p>
+          <p className="text-xs text-stone-500 mb-2">{"Disse er dine viktigste søkeord som systemet kontinuerlig produserer innhold for"}</p>
           <input
             type="text"
             value={focusKeywords}
@@ -435,24 +435,24 @@ export function ResearchSection({
 }: ResearchSectionProps) {
   return (
     <div data-testid="section-research">
-      <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">{t("contentSettingsTabForms:researchNoekkelordStrategi")}</h3>
+      <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">{"Research & Nøkkelord-strategi"}</h3>
       <p className="text-sm text-stone-500 mb-6">
-        {t("contentSettingsTabForms:systemetHarToSpor")} <strong>Kjerneord (Pillar)</strong> {t("contentSettingsTabForms:produsererArtiklerForDineViktigste")} <strong>Research</strong> {t("contentSettingsTabForms:automatiskOppdagerNyeMuligheter")}
-        {" "}{t("contentSettingsTabForms:seOppdagedeSoekeordI")}
+        {"Systemet har to spor for innholdsproduksjon:"} <strong>Kjerneord (Pillar)</strong> {"produserer artikler for dine viktigste søkeord, mens"} <strong>Research</strong> {"automatisk oppdager nye muligheter med høyt potensial og lav konkurranse."}
+        {" "}{"}Se oppdagede søkeord i{"}
         <button
           onClick={() => onNavigate?.("content-plans")}
           className="text-[#D4AF37] hover:underline font-medium"
           data-testid="link-research-to-plans"
         >
-          {t("contentSettingsTabForms:planerSoekeord")}
+          {"Planer & Søkeord"}
         </button>.
       </p>
 
       <div className="space-y-6">
         <div className="flex items-center justify-between p-4 bg-stone-50 rounded-none border border-stone-200">
           <div>
-            <label className="text-sm font-medium text-stone-700 block">{t("contentSettingsTabForms:aktiverAutomatiskNoekkelordResearch")}</label>
-            <p className="text-xs text-stone-500 mt-0.5">{t("contentSettingsTabForms:systemetVilAutomatiskOppdageNye")}</p>
+            <label className="text-sm font-medium text-stone-700 block">{"Aktiver automatisk nøkkelord-research"}</label>
+            <p className="text-xs text-stone-500 mt-0.5">{"Systemet vil automatisk oppdage nye søkeord-muligheter og lage artikler basert på dem"}</p>
           </div>
           <button
             onClick={() => setResearchEnabled(!researchEnabled)}
@@ -472,7 +472,7 @@ export function ResearchSection({
         <div className="grid md:grid-cols-2 gap-6">
           <div>
             <label className="text-sm font-medium text-stone-700 block mb-1.5">Kjerneord-artikler per uke</label>
-            <p className="text-xs text-stone-500 mb-2">{t("contentSettingsTabForms:antallArtiklerBasertPaaDine")}</p>
+            <p className="text-xs text-stone-500 mb-2">{"Antall artikler basert på dine kjerneord (pillar-søkeord)"}</p>
             <input
               type="number"
               min={0}
@@ -486,7 +486,7 @@ export function ResearchSection({
 
           <div>
             <label className="text-sm font-medium text-stone-700 block mb-1.5">Research-artikler per uke</label>
-            <p className="text-xs text-stone-500 mb-2">{t("contentSettingsTabForms:antallArtiklerBasertPaaAutomatisk")}</p>
+            <p className="text-xs text-stone-500 mb-2">{"Antall artikler basert på automatisk oppdagede søkeord"}</p>
             <input
               type="number"
               min={0}
@@ -507,7 +507,7 @@ export function ResearchSection({
               <p className="text-xs text-stone-500 mt-0.5">
                 {settings?.lastResearchRunAt
                   ? `Siste research: ${new Date(settings.lastResearchRunAt).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`
-                  : t("contentSettingsTabForms:ingenResearchKjoertEnnaa")}
+                  : "Ingen research kjørt ennå"}
                 {autopilotStatus?.discoveredKeywordsCount != null && (
                   <> · {t("contentSettingsTabForms:discoveredKeywordsCountOppdagedeNoekkelord", { count: autopilotStatus.discoveredKeywordsCount })}</>
                 )}
@@ -519,11 +519,11 @@ export function ResearchSection({
               className="px-4 py-2 text-sm font-medium bg-[#1C1C1C] text-white rounded-none hover:bg-stone-800 disabled:opacity-50 transition-colors"
               data-testid="button-run-research"
             >
-              {runResearchMutation.isPending ? t("contentSettingsTabForms:soeker") : t("contentSettingsTabForms:kjoerResearchNaa")}
+              {runResearchMutation.isPending ? "Søker..." : "Kjør research nå"}
             </button>
           </div>
           {!focusKeywords && (
-            <p className="text-xs text-stone-500 mt-2">{t("contentSettingsTabForms:leggInnKjerneordUnderFokusomraader")}</p>
+            <p className="text-xs text-stone-500 mt-2">{"Legg inn kjerneord under «Fokusområder» for å kunne kjøre research"}</p>
           )}
         </div>
       </div>
@@ -544,7 +544,7 @@ export function AutotuningSection({ currentPhase, tuningLog }: AutotuningSection
       <div>
         <h3 className="text-lg font-serif text-[#1C1C1C] mb-1">Auto-tuning</h3>
         <p className="text-sm text-stone-500 mb-4">
-          {t("contentSettingsTabForms:ukentligAutomatiskJusteringAvInnholdsstr")}
+          {"Ukentlig automatisk justering av innholdsstrategi basert på ytelsesdata. Aktiveres i Fase 3 (datadrevet) eller manuelt."}
         </p>
       </div>
 
@@ -554,7 +554,7 @@ export function AutotuningSection({ currentPhase, tuningLog }: AutotuningSection
             <p className="text-sm font-medium text-stone-800">Auto-tuning status</p>
             <p className="text-xs text-stone-500 mt-0.5">
               {currentPhase === "data_driven" || currentPhase === "optimizing"
-                ? t("contentSettingsTabForms:aktivSystemetJustererAutomatiskBasert")
+                ? "Aktiv — systemet justerer automatisk basert på data"
                 : t("contentSettingsTabForms:tilgjengeligIFase3Naavaerende", { phaseInfoname: phaseInfo.name })}
             </p>
           </div>
@@ -573,8 +573,8 @@ export function AutotuningSection({ currentPhase, tuningLog }: AutotuningSection
         {tuningLog.length === 0 ? (
           <div className="text-center py-8 text-stone-400">
             <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="mx-auto mb-2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            <p className="text-sm">{t("contentSettingsTabForms:ingenJusteringerEnnaa")}</p>
-            <p className="text-xs mt-1">{t("contentSettingsTabForms:autoTuningLoggenVisesHer")}</p>
+            <p className="text-sm">{"Ingen justeringer ennå"}</p>
+            <p className="text-xs mt-1">{"Auto-tuning-loggen vises her når systemet gjør justeringer"}</p>
           </div>
         ) : (
           <div className="space-y-3">

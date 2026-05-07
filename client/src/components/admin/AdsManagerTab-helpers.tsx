@@ -30,7 +30,7 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
 export function StatusBadge({ status }: { status: string }) {
   const labels: Record<string, string> = {
     draft: "Utkast", active: "Aktiv", paused: "Pauset",
-    completed: t("adsManagerTabHelpers:fullfoert"), archived: "Arkivert", winner: "Vinner", loser: "Taper",
+    completed: "Fullført", archived: "Arkivert", winner: "Vinner", loser: "Taper",
   };
   return (
     <span className={`px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[status] || "bg-stone-100 text-stone-600"}`}>

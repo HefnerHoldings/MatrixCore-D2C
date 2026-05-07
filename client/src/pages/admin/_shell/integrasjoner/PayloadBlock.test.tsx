@@ -13,7 +13,6 @@ import {
 
 import { PayloadBlock } from "./PayloadBlock";
 
-import { useTranslation } from "react-i18next";
 function makeBigPayload(): { items: Array<{ id: number; blob: string }>; marker: string } {
   // ~120 kB stringified — godt over 50 kB-terskelen.
   const items = Array.from({ length: 1500 }, (_, i) => ({
@@ -47,7 +46,7 @@ describe("<PayloadBlock />", () => {
     vi.restoreAllMocks();
   });
 
-  it(t("payloadBlock.test:rendrerHelePayloadenUtenTrunkering"), () => {
+  it("rendrer hele payloaden uten trunkering", () => {
     render(<PayloadBlock value={{ id: 1, name: "lite" }} testId="t1" label="Liten" />);
     const pre = screen.getByTestId("pre-t1");
     expect(pre.textContent).toContain('"name": "lite"');

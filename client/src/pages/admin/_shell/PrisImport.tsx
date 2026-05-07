@@ -125,7 +125,7 @@ export default function PrisImport() {
     >
       <HubTabs activeId="pris-import" tabs={LAGER_HUB_TABS} />
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="HISTORIKK" value={String(history.length)} sub={t("prisImport:alleImporter")} delta="" deltaTone="neutral" icon="≡" />
+        <KpiCard accent={accent} label="HISTORIKK" value={String(history.length)} sub={"alle importer"} delta="" deltaTone="neutral" icon="≡" />
         <KpiCard
           accent={accent}
           label="SISTE AKTIVERT"
@@ -135,7 +135,7 @@ export default function PrisImport() {
           deltaTone="up"
           icon="✓"
         />
-        <KpiCard accent={accent} label={t("prisImport:previewNaa")} value={preview ? String(preview.rowsChanged) : "—"} sub={preview ? t("prisImport:avPreviewRowsTotalRader", { total: preview.rowsTotal }) : t("prisImport:ingenAktiv")} delta="" deltaTone="neutral" icon="◔" />
+        <KpiCard accent={accent} label={"PREVIEW NÅ"} value={preview ? String(preview.rowsChanged) : "—"} sub={preview ? t("prisImport:avPreviewRowsTotalRader", { total: preview.rowsTotal }) : "ingen aktiv"} delta="" deltaTone="neutral" icon="◔" />
         <KpiCard accent={accent} label="STATUS" value={previewMut.isPending ? "Leser..." : applyMut.isPending ? "Aktiverer..." : preview ? "Klar" : "Inaktiv"} sub="bulk-pris-flyt" delta="" deltaTone="neutral" icon="◉" />
       </div>
 
@@ -208,7 +208,7 @@ export default function PrisImport() {
         </Card>
       )}
 
-      <Card title="Tidligere importer" subtitle={history.length ? t("prisImport:historyLengthHistoriskeKjoeringer", { count: history.length }) : t("prisImport:ingenHistorikk")} className="col-span-12">
+      <Card title="Tidligere importer" subtitle={history.length ? t("prisImport:historyLengthHistoriskeKjoeringer", { count: history.length }) : "Ingen historikk"} className="col-span-12">
         {historyQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-history-loading">Henter…</div>}
         {!historyQ.isLoading && history.length === 0 && (
           <AdminEmptyState />

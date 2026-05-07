@@ -13,7 +13,7 @@ export default function SmsMalerSide() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "SMS-maler"]}
       pageTitle="SMS-maler"
-      pageSubtitle={t("smsMalerSide:redigerTransaksjonsSmsErFrakt")}
+      pageSubtitle={"Rediger transaksjons-SMS-er (frakt, retur, sporing) — endringer brukes ved neste utsending."}
       nav={matrixcoreNav("sms-maler")}
       accent={accent}
     >

@@ -31,8 +31,8 @@ export type MalgruppeSegmentRecord = {
 
 const standardRecord: MalgruppeSegmentRecord = {
   id: "0",
-  navn: t("malgruppeSegmentDetaljDrawer:vIPKunder"),
-  regel: t("malgruppeSegmentDetaljDrawer:kjoept5GangerOgOrdresum"),
+  navn: "VIP-kunder",
+  regel: "kjøpt > 5 ganger og ordresum > kr 10 000",
   antall: 412,
   plattformer: ["M", "G", "K"],
   sist: "for 8 min",
@@ -81,8 +81,8 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-edit-segment">{t("malgruppeSegmentDetaljDrawer:redigerRegel")}</button>
-          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-sync-segment">{t("malgruppeSegmentDetaljDrawer:syncNaa")}</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-edit-segment">{"Rediger regel"}</button>
+          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-sync-segment">{"↻ Sync nå"}</button>
         </div>
       </div>
     </div>

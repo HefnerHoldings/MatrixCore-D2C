@@ -45,7 +45,6 @@ import {
   type StorefrontEscalationContact,
 } from "@shared/schema/fronts";
 
-import { useTranslation } from "react-i18next";
 interface DraftEscalationContact {
   id: string;
   name: string;
@@ -175,7 +174,7 @@ function formatRelative(iso: string | null): string {
   const then = new Date(iso).getTime();
   if (!Number.isFinite(then)) return "—";
   const diff = Date.now() - then;
-  if (diff < 0) return t("storefrontDeploy:naa");
+  if (diff < 0) return "nå";
   const sec = Math.floor(diff / 1000);
   if (sec < 60) return `${sec} sek siden`;
   const min = Math.floor(sec / 60);
@@ -185,9 +184,9 @@ function formatRelative(iso: string | null): string {
   const d = Math.floor(hr / 24);
   if (d < 30) return `${d} ${d === 1 ? "dag" : "dager"} siden`;
   const mo = Math.floor(d / 30);
-  if (mo < 12) return t("storefrontDeploy:moMaanedSiden", { count: mo });
+  if (mo < 12) return `${mo} ${mo === 1 ? "måned" : "måneder"} siden`;
   const yr = Math.floor(mo / 12);
-  return t("storefrontDeploy:yrAarSiden", { count: yr });
+  return `${yr} ${yr === 1 ? "år" : "år"} siden`;
 }
 
 // Task #913 — labels + ikon-tone for restart-events i tidslinjen.
@@ -260,21 +259,21 @@ function extractRestartDetails(
   if (a === "restart_completed") {
     pollOutcome =
       pollAttempts != null
-        ? t("storefrontDeploy:verifisertPollattemptsForsoekPollmsnullpollmsMs", { pollMsnullpollMs: pollMs != null ? `, ${pollMs }) : ""})`
+        ? `Verifisert (${pollAttempts} forsøk${pollMs != null ? `, ${pollMs}ms` : ""})`
         : "Verifisert";
   } else if (a === "restart_failed") {
     if (phase === "hook") {
-      pollOutcome = t("storefrontDeploy:avbruttFoerPolling");
+      pollOutcome = "Avbrutt før polling";
     } else if (phase === "poll") {
       pollOutcome =
         pollAttempts != null
-          ? t("storefrontDeploy:timeoutEtterPollattemptsForsoekPollmsnullpollms", { pollMsnullpollMs: pollMs != null ? ` (${pollMs }) : ""}`
+          ? `Timeout etter ${pollAttempts} forsøk${pollMs != null ? ` (${pollMs}ms)` : ""}`
           : "Timeout";
     } else {
       pollOutcome = "Feilet";
     }
   } else if (a === "restart_triggered") {
-    pollOutcome = t("storefrontDeploy:venterPaaHealthz");
+    pollOutcome = "Venter på /healthz";
   } else if (a === "confirm_restart") {
     pollOutcome = "Bekreftet manuelt";
   }
@@ -336,7 +335,7 @@ function StorefrontDeployPanel() {
     onSuccess: () => {
       toast({
         title: "Konfig lagret",
-        description: t("storefrontDeploy:storefrontProsessenMaaRestartesFoer"),
+        description: "Storefront-prosessen må restartes før endringen får effekt.",
       });
       setAdminBaseUrl(null);
       setFrontSlug(null);
@@ -345,7 +344,7 @@ function StorefrontDeployPanel() {
     },
     onError: (err: unknown) => {
       toast({
-        title: t("storefrontDeploy:kunneIkkeLagre"),
+        title: "Kunne ikke lagre",
         description: err instanceof Error ? err.message : "Ukjent feil",
         variant: "destructive",
       });
@@ -361,7 +360,7 @@ function StorefrontDeployPanel() {
     onSuccess: (result) => {
       setTestResult(result);
       if (result.ok) {
-        toast({ title: "Tilkobling OK", description: t("storefrontDeploy:resultStatusPaaResultmsMs", { resultms: result.ms }) });
+        toast({ title: "Tilkobling OK", description: `${result.status} på ${result.ms}ms` });
       } else {
         toast({
           title: "Test feilet",
@@ -420,7 +419,7 @@ function StorefrontDeployPanel() {
     },
     onError: (err: unknown) => {
       toast({
-        title: t("storefrontDeploy:kunneIkkeLagre"),
+        title: "Kunne ikke lagre",
         description: err instanceof Error ? err.message : "Ukjent feil",
         variant: "destructive",
       });
@@ -449,7 +448,7 @@ function StorefrontDeployPanel() {
     },
     onError: (err: unknown) => {
       toast({
-        title: t("storefrontDeploy:kunneIkkeKjoereLiveSjekk"),
+        title: "Kunne ikke kjøre live-sjekk",
         description: err instanceof Error ? err.message : "Ukjent feil",
         variant: "destructive",
       });
@@ -463,7 +462,7 @@ function StorefrontDeployPanel() {
         { method: "POST", body: JSON.stringify({}) },
       ),
     onSuccess: () => {
-      toast({ title: "Restart bekreftet", description: t("storefrontDeploy:storefrontKjoererNaaMotNy") });
+      toast({ title: "Restart bekreftet", description: "Storefront kjører nå mot ny admin-URL." });
       setShowRestartConfirm(false);
       qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
     },
@@ -489,15 +488,15 @@ function StorefrontDeployPanel() {
       if (result.ok) {
         toast({
           title: "Storefront restartet",
-          description: t("storefrontDeploy:verifisertViaHealthzEtterResultpollattempts", { resultpollattempts: result.poll?.attempts ?? "?" }),
+          description: `Verifisert via /healthz etter ${result.poll?.attempts ?? "?"} forsøk.`,
         });
         setShowRestartConfirm(false);
         qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
       } else if (result.phase === "poll") {
         toast({
-          title: t("storefrontDeploy:restartTriggetVenterPaaFronten"),
+          title: "Restart trigget — venter på fronten",
           description:
-            result.poll?.lastError ?? t("storefrontDeploy:storefrontRakkIkkeAaSpeile"),
+            result.poll?.lastError ?? "Storefront rakk ikke å speile ny config før timeout.",
           variant: "destructive",
         });
         qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
@@ -558,11 +557,11 @@ function StorefrontDeployPanel() {
           <div className="flex-1">
             <div className="text-sm font-semibold text-amber-900">Restart kreves</div>
             <p className="text-xs text-amber-800 mt-1">
-              {t("storefrontDeploy:duHarLagretEnNy")}
-              {t("storefrontDeploy:nyttFoerEndringenFaarEffekt")}
+              Du har lagret en ny admin-URL, men storefront-prosessen må startes på
+              nytt før endringen får effekt.
               {data.restartHook.configured
-                ? t("storefrontDeploy:trykkU201crestartNU00e5U201d")
-                : t("storefrontDeploy:restartDeploymentenManueltOgBekreft")}
+                ? " Trykk \u201cRestart n\u00e5\u201d for at admin skal trigge deploy-hooken og verifisere via /healthz, eller bekreft selv hvis du har gjort det manuelt."
+                : " Restart deploymenten manuelt og bekreft under når storefront-en er oppe igjen."}
             </p>
             <div className="flex items-center gap-2 mt-3 flex-wrap">
               {data.restartHook.configured && (
@@ -581,7 +580,7 @@ function StorefrontDeployPanel() {
                   ) : (
                     <Zap size={14} className="mr-2" />
                   )}
-                  {restartMutation.isPending ? "Restarter…" : t("storefrontDeploy:restartNaa")}
+                  {restartMutation.isPending ? "Restarter…" : "Restart nå"}
                 </Button>
               )}
               <Button
@@ -595,7 +594,7 @@ function StorefrontDeployPanel() {
                 }
                 data-testid="button-open-restart-confirm"
               >
-                {t("storefrontDeploy:bekreftRestartUtfoert")}
+                Bekreft restart utført
               </Button>
               <Button
                 size="sm"
@@ -609,7 +608,7 @@ function StorefrontDeployPanel() {
                 ) : (
                   <RefreshCw size={14} className="mr-2" />
                 )}
-                {t("storefrontDeploy:sjekkLiveStatusPaaNytt")}
+                Sjekk live-status på nytt
               </Button>
             </div>
             {!data.restartHook.configured && (
@@ -620,8 +619,8 @@ function StorefrontDeployPanel() {
                 <Info size={12} className="text-amber-700 mt-0.5" />
                 <div>
                   Sett <code className="font-mono">STOREFRONT_RESTART_HOOK_URL</code> (og evt.{" "}
-                  <code className="font-mono">STOREFRONT_RESTART_HOOK_TOKEN</code>) {t("storefrontDeploy:paaAdminServeren")}
-                  {t("storefrontDeploy:serverenForAaAktivereRestart")}
+                  <code className="font-mono">STOREFRONT_RESTART_HOOK_TOKEN</code>) på admin-
+                  serveren for å aktivere "Restart nå"-knappen — uten den må drift restarte
                   storefront-deploymenten manuelt og bekrefte her. Se drift-guiden{" "}
                   <a
                     href="/docs/architecture/15-storefront-restart-hook.md"
@@ -653,9 +652,9 @@ function StorefrontDeployPanel() {
                     <AlertCircle size={14} className="text-red-700" />
                   )}
                   {restartResult.ok
-                    ? t("storefrontDeploy:storefrontRestartetOgVerifisertRestartresult", { restartResultpolltot: restartResult.poll?.totalMs ?? 0 })
+                    ? `Storefront restartet og verifisert (${restartResult.poll?.attempts ?? "?"} polling-forsøk, ${restartResult.poll?.totalMs ?? 0}ms)`
                     : restartResult.phase === "poll"
-                      ? t("storefrontDeploy:restartHookOkMenHealthz")
+                      ? "Restart-hook OK, men /healthz speilet ikke ny config før timeout"
                       : "Restart-hook feilet"}
                 </div>
                 {restartResult.hook && (
@@ -680,7 +679,7 @@ function StorefrontDeployPanel() {
         subtitle={
           data.env.STOREFRONT_PUBLIC_URL
             ? `Probet ${data.env.STOREFRONT_PUBLIC_URL}`
-            : t("storefrontDeploy:sTOREFRONTPublicUrlErIkke")
+            : "STOREFRONT_PUBLIC_URL er ikke satt på server — kan ikke probe live"
         }
         action={
           <Button
@@ -704,7 +703,7 @@ function StorefrontDeployPanel() {
             <Info size={14} className="text-stone-400 mt-0.5" />
             <div>
               Sett env-variabelen <code className="font-mono text-stone-700">STOREFRONT_PUBLIC_URL</code>{" "}
-              {t("storefrontDeploy:paaAdminServerenForAa")}
+              på admin-serveren for å aktivere live-probing av storefront-prosessen.
             </div>
           </div>
         ) : !live ? (
@@ -803,7 +802,7 @@ function StorefrontDeployPanel() {
             subtitle={
               noUrl
                 ? "STOREFRONT_PUBLIC_URL er ikke satt — bakgrunnsjobben er deaktivert."
-                : t("storefrontDeploy:pingerDataenvstorefrontPuHealthzHvert", { dataenvSTOREFRONT_PU: data.env.STOREFRONT_PUBLIC_URL, effintervalMinutes: eff.intervalMinutes, efffailureThreshold: eff.failureThreshold })
+                : `Pinger ${data.env.STOREFRONT_PUBLIC_URL}/healthz hvert ${eff.intervalMinutes}. min. Varsler drift etter ${eff.failureThreshold} mislykkede sjekker på rad.`
             }
             action={
               <Button
@@ -818,7 +817,7 @@ function StorefrontDeployPanel() {
                 ) : (
                   <HeartPulse size={14} className="mr-2" />
                 )}
-                {t("storefrontDeploy:sjekkNaa")}
+                Sjekk nå
               </Button>
             }
           >
@@ -827,16 +826,16 @@ function StorefrontDeployPanel() {
                 {!eff.enabled ? (
                   <StatusPill tone="warn">Deaktivert</StatusPill>
                 ) : isDown ? (
-                  <StatusPill tone="crit">{t("storefrontDeploy:storefrontNede", { failures })}</StatusPill>
+                  <StatusPill tone="crit">Storefront nede ({failures} feil på rad)</StatusPill>
                 ) : health.lastProbeAt == null ? (
-                  <StatusPill tone="warn">{t("storefrontDeploy:ikkeProbetEnnaa")}</StatusPill>
+                  <StatusPill tone="warn">Ikke probet ennå</StatusPill>
                 ) : health.lastProbeOk ? (
                   <StatusPill tone="ok">OK</StatusPill>
                 ) : (
                   <StatusPill tone="warn">{failures} feil — under terskel</StatusPill>
                 )}
                 {eff.envOverrides.enabled && (
-                  <StatusPill tone="warn">{t("storefrontDeploy:avPaaStyrtAvEnv")}</StatusPill>
+                  <StatusPill tone="warn">Av/på styrt av env</StatusPill>
                 )}
               </div>
 
@@ -873,7 +872,7 @@ function StorefrontDeployPanel() {
                   {health.lastSuccessAt ? formatTime(health.lastSuccessAt) : <span className="text-stone-400">Aldri</span>}
                 </dd>
 
-                <dt className="text-stone-500">{t("storefrontDeploy:mislykkedeSjekkerPaaRad")}</dt>
+                <dt className="text-stone-500">Mislykkede sjekker på rad</dt>
                 <dd className="text-stone-800 font-mono" data-testid="text-health-consecutive">
                   {failures} / {eff.failureThreshold}
                 </dd>
@@ -926,7 +925,7 @@ function StorefrontDeployPanel() {
                         </div>
                         <div className="text-[11px] text-stone-500 mt-0.5">
                           {w.total === 0 ? (
-                            t("storefrontDeploy:ingenProberEnnaa")
+                            "Ingen prober ennå"
                           ) : (
                             <>
                               {w.ok}/{w.total} OK
@@ -944,7 +943,7 @@ function StorefrontDeployPanel() {
                 <div>
                   <div className="text-[11px] text-stone-500 mb-1">
                     Tidslinje — siste {data.probes.length} prober
-                    {data.probes.length === 0 && t("storefrontDeploy:ingenHistorikkEnnaa")}
+                    {data.probes.length === 0 && " (ingen historikk ennå)"}
                   </div>
                   <div
                     className="flex items-end gap-[2px] h-6 border border-stone-200 bg-white px-1 py-0.5"
@@ -952,7 +951,7 @@ function StorefrontDeployPanel() {
                   >
                     {data.probes.length === 0 ? (
                       <div className="text-[10px] text-stone-400 self-center px-2">
-                        {t("storefrontDeploy:tidslinjenFyllesEtterHvertSom")}
+                        Tidslinjen fylles etter hvert som bakgrunnsjobben kjører.
                       </div>
                     ) : (
                       // Eldste til venstre, nyeste til høyre — derfor reversert.
@@ -990,7 +989,7 @@ function StorefrontDeployPanel() {
                       >
                         <thead>
                           <tr className="text-left text-stone-500 border-b border-stone-200">
-                            <th className="py-1 pr-3 font-medium">{t("storefrontDeploy:naar")}</th>
+                            <th className="py-1 pr-3 font-medium">Når</th>
                             <th className="py-1 pr-3 font-medium">Status</th>
                             <th className="py-1 pr-3 font-medium">HTTP</th>
                             <th className="py-1 pr-3 font-medium">ms</th>
@@ -1033,7 +1032,7 @@ function StorefrontDeployPanel() {
               </div>
 
               <div className="border-t border-stone-100 pt-4 space-y-3">
-                <div className="text-xs font-medium text-stone-700">{t("storefrontDeploy:innstillinger")}</div>
+                <div className="text-xs font-medium text-stone-700">Innstillinger</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="flex items-center gap-2 text-xs text-stone-700">
                     <input
@@ -1071,7 +1070,7 @@ function StorefrontDeployPanel() {
                       htmlFor="healthThreshold"
                       className="block text-[11px] font-medium text-stone-700 mb-1"
                     >
-                      {t("storefrontDeploy:terskelFeilPaaRad")}
+                      Terskel (feil på rad)
                       {eff.envOverrides.failureThreshold && (
                         <span className="ml-1 text-amber-700">(env overstyrer)</span>
                       )}
@@ -1123,7 +1122,7 @@ function StorefrontDeployPanel() {
                     ) : (
                       <Save size={14} className="mr-2" />
                     )}
-                    {t("storefrontDeploy:lagre")}
+                    Lagre
                   </Button>
                   {dirtyHealth && (
                     <Button
@@ -1154,8 +1153,8 @@ function StorefrontDeployPanel() {
                       Eskalerings-mottakere
                     </div>
                     <p className="text-[11px] text-stone-500 mt-0.5">
-                      {t("storefrontDeploy:faarSmsOgEllerE")}
-                      {t("storefrontDeploy:closingMeldingNaarDenSvarer")}
+                      Får SMS og/eller e-post når storefronten krysser feil-terskelen, og en
+                      closing-melding når den svarer igjen. Hver rad må ha minst e-post eller
                       telefon. Logges i kommunikasjons-historikken.
                     </p>
                   </div>
@@ -1166,7 +1165,7 @@ function StorefrontDeployPanel() {
                     className="text-[11px] text-stone-500 border border-dashed border-stone-200 p-3 bg-stone-50"
                     data-testid="text-no-escalation-contacts"
                   >
-                    {t("storefrontDeploy:ingenMottakereKonfigurertDriftFaar")}
+                    Ingen mottakere konfigurert. Drift får ikke SMS/e-post — kun varsel i
                     admin-innboksen.
                   </div>
                 ) : (
@@ -1259,7 +1258,7 @@ function StorefrontDeployPanel() {
                   </Button>
                   {!escalationValid && (
                     <span className="text-[11px] text-red-700" data-testid="text-escalation-invalid">
-                      {t("storefrontDeploy:hverMottakerMaaHaMinst")}
+                      Hver mottaker må ha minst e-post eller telefon.
                     </span>
                   )}
                 </div>
@@ -1305,7 +1304,7 @@ function StorefrontDeployPanel() {
           >
             <Info size={12} className="text-stone-400 mt-0.5" />
             <div>
-              {t("storefrontDeploy:envVariablerErSattPaa")}
+              Env-variabler er satt på storefront-prosessen (
               {data.env.STOREFRONT_ADMIN_BASE_URL && (
                 <code className="font-mono">STOREFRONT_ADMIN_BASE_URL</code>
               )}
@@ -1321,7 +1320,7 @@ function StorefrontDeployPanel() {
 
       <Card
         title="Endre konfig"
-        subtitle={t("storefrontDeploy:lagreNyAdminUrlEller")}
+        subtitle="Lagre ny admin-URL eller front-slug. Test først, deretter lagre — deretter restart deploymenten."
       >
         <div className="space-y-4">
           <div>
@@ -1368,7 +1367,8 @@ function StorefrontDeployPanel() {
               Dist-dir override <span className="text-stone-400">(valgfri)</span>
             </label>
             <p className="text-[11px] text-stone-500 mb-2">
-              {t("storefrontDeploy:overrideAvStorefrontDistDir")}
+              Override av <code className="font-mono">STOREFRONT_DIST_DIR</code>. La stå tom for å
+              bruke default ("dist/storefront-royal-tan").
             </p>
             <Input
               id="distDir"
@@ -1454,7 +1454,7 @@ function StorefrontDeployPanel() {
               ) : (
                 <Save size={14} className="mr-2" />
               )}
-              {t("storefrontDeploy:lagreKonfig")}
+              Lagre konfig
             </Button>
             {dirty && (
               <Button
@@ -1502,7 +1502,7 @@ function StorefrontDeployPanel() {
       >
         {data.restartEvents.length === 0 ? (
           <div className="text-xs text-stone-500" data-testid="text-no-restart-events">
-            {t("storefrontDeploy:ingenRestartHendelserLoggetEnnaa")}
+            Ingen restart-hendelser logget ennå.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1512,7 +1512,7 @@ function StorefrontDeployPanel() {
             >
               <thead>
                 <tr className="text-left text-stone-500 border-b border-stone-200">
-                  <th className="py-2 pr-3 font-medium">{t("storefrontDeploy:naar")}</th>
+                  <th className="py-2 pr-3 font-medium">Når</th>
                   <th className="py-2 pr-3 font-medium">Hendelse</th>
                   <th className="py-2 pr-3 font-medium">Av</th>
                   <th className="py-2 pr-3 font-medium">Hook</th>
@@ -1619,14 +1619,14 @@ function StorefrontDeployPanel() {
       >
         {data.events.length === 0 ? (
           <div className="text-xs text-stone-500" data-testid="text-no-events">
-            {t("storefrontDeploy:ingenEndringerLoggetEnnaa")}
+            Ingen endringer logget ennå.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs" data-testid="table-events">
               <thead>
                 <tr className="text-left text-stone-500 border-b border-stone-200">
-                  <th className="py-2 pr-3 font-medium">{t("storefrontDeploy:naar")}</th>
+                  <th className="py-2 pr-3 font-medium">Når</th>
                   <th className="py-2 pr-3 font-medium">Av</th>
                   <th className="py-2 pr-3 font-medium">Handling</th>
                   <th className="py-2 font-medium">Detaljer</th>
@@ -1679,8 +1679,8 @@ function StorefrontDeployPanel() {
                 <h3 className="text-sm font-semibold text-stone-900">Restart storefront</h3>
                 <p className="text-xs text-stone-600 mt-1">
                   {data.restartHook.configured
-                    ? t("storefrontDeploy:trykkU201crestartNU00e5U201d2")
-                    : t("storefrontDeploy:restartHookErIkkeKonfigurert")}
+                    ? "Trykk \u201cRestart n\u00e5\u201d for at admin skal kalle deploy-hooken og polle /healthz til den speiler ny config. Eller bekreft selv hvis du har restartet manuelt."
+                    : "Restart-hook er ikke konfigurert p\u00e5 admin-serveren. Restart storefront-deploymenten manuelt og bekreft her n\u00e5r den er oppe igjen."}
                 </p>
               </div>
             </div>
@@ -1706,7 +1706,7 @@ function StorefrontDeployPanel() {
                 data-testid="text-restart-progress"
               >
                 <Loader2 size={12} className="animate-spin" />
-                {t("storefrontDeploy:triggerRestartHookOgVenter")}
+                Trigger restart-hook og venter på at /healthz speiler ny config…
               </div>
             )}
             <div className="flex items-center justify-end gap-2 flex-wrap">
@@ -1716,7 +1716,7 @@ function StorefrontDeployPanel() {
                 disabled={confirmRestartMutation.isPending || restartMutation.isPending}
                 data-testid="button-cancel-restart"
               >
-                {t("storefrontDeploy:avbryt")}
+                Avbryt
               </Button>
               {data.restartHook.configured && (
                 <Button
@@ -1733,7 +1733,7 @@ function StorefrontDeployPanel() {
                   ) : (
                     <Zap size={14} className="mr-2" />
                   )}
-                  {restartMutation.isPending ? "Restarter…" : t("storefrontDeploy:restartNaa")}
+                  {restartMutation.isPending ? "Restarter…" : "Restart nå"}
                 </Button>
               )}
               <Button
@@ -1752,7 +1752,7 @@ function StorefrontDeployPanel() {
                 ) : (
                   <CheckCircle2 size={14} className="mr-2" />
                 )}
-                {data.restartHook.configured ? t("storefrontDeploy:restartErUtfoertManuelt") : t("storefrontDeploy:jaRestartErUtfoert")}
+                {data.restartHook.configured ? "Restart er utført manuelt" : "Ja, restart er utført"}
               </Button>
             </div>
           </div>
@@ -1806,7 +1806,7 @@ function trendIndicator(hourly: number[]): { label: string; tone: "down" | "up" 
   const half = Math.floor(hourly.length / 2);
   const first = hourly.slice(0, half).reduce((a, b) => a + b, 0);
   const second = hourly.slice(half).reduce((a, b) => a + b, 0);
-  if (first === 0 && second === 0) return { label: t("storefrontDeploy:ingenTrafikk"), tone: "flat" };
+  if (first === 0 && second === 0) return { label: "ingen trafikk", tone: "flat" };
   if (second < first) return { label: "trender ned ↓", tone: "down" };
   if (second > first) return { label: "trender opp ↑", tone: "up" };
   return { label: "stabil →", tone: "flat" };
@@ -1859,7 +1859,7 @@ function LegacyForwardsPanel() {
         >
           <Info size={14} className="text-stone-400 mt-0.5" />
           <div>
-            {t("storefrontDeploy:ingenV1KallHarGaatt")}
+            Ingen v1-kall har gått gjennom legacy-koden siden prosess-start. Det er
             et godt tegn — sunset av legacy-stien kan vurderes.
           </div>
         </div>
@@ -1933,7 +1933,7 @@ export default function StorefrontDeploy() {
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Multi-front", "Storefront-deploy"]}
       pageTitle="Storefront deployment-konfig"
-      pageSubtitle={t("storefrontDeploy:endreStorefrontensAdminUrlOg")}
+      pageSubtitle="Endre storefrontens admin-URL og front-slug uten å SSH-e inn"
       nav={matrixcoreNav("storefront-deploy")}
       accent={accent}
     >

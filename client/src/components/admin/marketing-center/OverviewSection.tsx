@@ -77,7 +77,7 @@ export function OverviewSection({ days, includeAdmin = false }: { days: number; 
       iconColor: "text-[#D4AF37]",
     },
     {
-      label: t("overviewSection:besoekende"),
+      label: "Besøkende",
       value: fmt(kpis.visitors.current),
       trend: kpis.visitors.trend,
       icon: Users,
@@ -146,14 +146,14 @@ export function OverviewSection({ days, includeAdmin = false }: { days: number; 
         >
           <Shield size={14} className="flex-shrink-0 text-amber-700" />
           <span className="font-medium">
-            {adminTraffic.excludeAdmin ? t("overviewSection:kunReellTrafikk") : t("overviewSection:inklAdminTrafikk")}
+            {adminTraffic.excludeAdmin ? "Kun reell trafikk:" : "Inkl. admin-trafikk:"}
           </span>
           <span data-testid="text-mc-real-visitors">
-            {fmt(adminTraffic.realVisitors)} {t("overviewSection:reelleBesoekende")}
+            {fmt(adminTraffic.realVisitors)} {"reelle besøkende"}
           </span>
           <span className="text-stone-400">·</span>
           <span data-testid="text-mc-admin-visitors">
-            {fmt(adminTraffic.adminVisitors)} {t("overviewSection:adminBesoekende")}
+            {fmt(adminTraffic.adminVisitors)} {"admin-besøkende"}
           </span>
           <span className="text-stone-400">·</span>
           <span data-testid="text-mc-total-visitors-incl-admin">

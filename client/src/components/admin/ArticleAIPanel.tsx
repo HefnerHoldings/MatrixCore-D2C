@@ -86,7 +86,7 @@ function getPriorityBadge(priority: "high" | "medium" | "low") {
 function PriorityLabel({ priority }: { priority: "high" | "medium" | "low" }) {
   const { t } = useTranslation();
   const labels: Record<string, string> = {
-    high: t("articleHub.aiPanel.priority.high", t("articleAIPanel:hoey")),
+    high: t("articleHub.aiPanel.priority.high", "Høy"),
     medium: t("articleHub.aiPanel.priority.medium", "Middels"),
     low: t("articleHub.aiPanel.priority.low", "Lav"),
   };
@@ -196,7 +196,7 @@ export function ArticleAIPanel({
 
   const handleApplySuggestion = async (suggestion: AuditSuggestion) => {
     if (!articleId) {
-      toast({ title: t("articleHub.aiPanel.saveFirst", t("articleAIPanel:lagreFoerst")), description: t("articleHub.aiPanel.saveFirstDesc", t("articleAIPanel:artikkelenMaaLagresFoerAi")), variant: "destructive" });
+      toast({ title: t("articleHub.aiPanel.saveFirst", "Lagre først"), description: t("articleHub.aiPanel.saveFirstDesc", "Artikkelen må lagres før AI kan gjøre endringer."), variant: "destructive" });
       return;
     }
 
@@ -217,9 +217,9 @@ export function ArticleAIPanel({
       queryClient.invalidateQueries({ queryKey: [`/api/articles/${articleId}/versions`] });
       queryClient.invalidateQueries({ queryKey: [`/api/ai/article-changes/${articleId}`] });
 
-      toast({ title: t("articleHub.aiPanel.suggestionApplied", t("articleAIPanel:forslagUtfoert")), description: suggestion.description });
+      toast({ title: t("articleHub.aiPanel.suggestionApplied", "Forslag utført"), description: suggestion.description });
     } catch {
-      toast({ title: t("articleHub.aiPanel.applyError", "Feil"), description: t("articleHub.aiPanel.applyErrorDesc", t("articleAIPanel:kunneIkkeUtfoereForslaget")), variant: "destructive" });
+      toast({ title: t("articleHub.aiPanel.applyError", "Feil"), description: t("articleHub.aiPanel.applyErrorDesc", "Kunne ikke utføre forslaget."), variant: "destructive" });
     } finally {
       setApplyingId(null);
     }
@@ -233,7 +233,7 @@ export function ArticleAIPanel({
       .filter(s => !appliedSuggestions.has(s.id));
 
     if (pendingSuggestions.length === 0) {
-      toast({ title: t("articleHub.aiPanel.noSuggestions", "Ingen forslag"), description: t("articleHub.aiPanel.noSuggestionsDesc", t("articleAIPanel:alleForslagErAlleredeUtfoert")) });
+      toast({ title: t("articleHub.aiPanel.noSuggestions", "Ingen forslag"), description: t("articleHub.aiPanel.noSuggestionsDesc", "Alle forslag er allerede utført.") });
       return;
     }
 
@@ -261,7 +261,7 @@ export function ArticleAIPanel({
 
       toast({
         title: t("articleHub.aiPanel.batchDone", "Batch-optimalisering ferdig"),
-        description: t("articleHub.aiPanel.batchDoneDesc", t("articleAIPanel:appliedForbedringerUtfoertFailedFeilet"), { applied: result.applied || 0, failed: result.failed || 0 }),
+        description: t("articleHub.aiPanel.batchDoneDesc", "{{applied}} forbedringer utført, {{failed}} feilet.", { applied: result.applied || 0, failed: result.failed || 0 }),
       });
     } catch {
       toast({ title: t("articleHub.aiPanel.applyError", "Feil"), description: t("articleHub.aiPanel.batchError", "Batch-optimalisering feilet."), variant: "destructive" });
@@ -329,7 +329,7 @@ export function ArticleAIPanel({
 
       {!auditResult && !isAnalyzing && (
         <p className="text-xs text-stone-500 text-center py-6">
-          {t("articleHub.aiPanel.noResultHint", t("articleAIPanel:klikkAnalyserArtikkelForAa"))}
+          {t("articleHub.aiPanel.noResultHint", "Klikk \\\"Analyser artikkel\\\" for å få AI-drevne forbedringsforslag.")}
         </p>
       )}
 
@@ -393,7 +393,7 @@ export function ArticleAIPanel({
                                 data-testid={`button-accept-suggestion-${suggestion.id}`}
                               >
                                 {isApplying ? (
-                                  <><Loader2 size={10} className="mr-1 animate-spin" /> {t("articleHub.aiPanel.applying", t("articleAIPanel:utfoerer"))}</>
+                                  <><Loader2 size={10} className="mr-1 animate-spin" /> {t("articleHub.aiPanel.applying", "Utfører...")}</>
                                 ) : (
                                   <><Check size={10} className="mr-1" /> {t("articleHub.aiPanel.accept", "Aksepter")}</>
                                 )}
@@ -402,7 +402,7 @@ export function ArticleAIPanel({
                             {isApplied && (
                               <div className="flex items-center gap-1 text-[10px] text-[#D4AF37] mt-1">
                                 <Check size={10} />
-                                {t("articleHub.aiPanel.done", t("articleAIPanel:utfoert"))}
+                                {t("articleHub.aiPanel.done", "Utført")}
                               </div>
                             )}
                           </div>
@@ -463,7 +463,7 @@ export function ArticleAIPanel({
 
           {versions.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[10px] text-stone-500 mb-1">{t("articleHub.aiPanel.versionHistory", t("articleAIPanel:versjonshistorikkKlikkForAaGjenopprette"))}</p>
+              <p className="text-[10px] text-stone-500 mb-1">{t("articleHub.aiPanel.versionHistory", "Versjonshistorikk (klikk for å gjenopprette)")}</p>
               {versions.slice(0, 10).map(version => (
                 <div
                   key={version.id}

@@ -153,8 +153,8 @@ function SortableTile({
     },
     onError: (err) => {
       toast({
-        title: t("productImagesPanel:kunneIkkeForeslaaAltTekst"),
-        description: err.message || t("productImagesPanel:proevIgjenOmLittEller"),
+        title: "Kunne ikke foreslå alt-tekst",
+        description: err.message || "Prøv igjen om litt eller skriv den selv.",
         variant: "destructive",
       });
     },
@@ -213,7 +213,7 @@ function SortableTile({
         {...attributes}
         {...listeners}
         className={`absolute inset-0 ${disabled || busy ? "cursor-wait" : "cursor-grab active:cursor-grabbing"}`}
-        aria-label={t("productImagesPanel:draForAaEndreRekkefoelgen")}
+        aria-label={"Dra for å endre rekkefølgen"}
       >
         <img
           src={image.url}
@@ -228,7 +228,7 @@ function SortableTile({
           className="absolute top-1 left-1 text-[9px] uppercase tracking-wider bg-amber-500 text-white rounded px-1.5 py-0.5 font-semibold pointer-events-none"
           data-testid={`badge-primary-${image.id}`}
         >
-          {t("productImagesPanel:primaer2")}
+          {"Primær"}
         </span>
       )}
       {/* Task #1617 — spinner mens AI lager auto-forslag for alt-tekst. */}
@@ -291,7 +291,7 @@ function SortableTile({
             className="text-[10px] bg-white/95 hover:bg-amber-50 text-slate-800 border border-slate-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
             data-testid={`button-set-primary-${image.id}`}
           >
-            {t("productImagesPanel:settPrimaer")}
+            {"Sett primær"}
           </button>
         )}
         <button
@@ -306,7 +306,7 @@ function SortableTile({
           className="text-[10px] bg-white/95 hover:bg-sky-50 text-slate-800 border border-slate-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
           data-testid={`button-edit-alt-${image.id}`}
         >
-          {t("productImagesPanel:redigerAlt")}
+          {"Rediger alt"}
         </button>
         {isSpin && (
           <button
@@ -336,7 +336,7 @@ function SortableTile({
           className="text-[10px] bg-white/95 hover:bg-rose-50 text-rose-700 border border-rose-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
           data-testid={`button-delete-image-${image.id}`}
         >
-          {t("productImagesPanel:slett")}
+          {"Slett"}
         </button>
       </div>
       {editingAlt && (
@@ -353,7 +353,7 @@ function SortableTile({
             value={draftAlt}
             onChange={(e) => setDraftAlt(e.target.value)}
             maxLength={500}
-            placeholder={t("productImagesPanel:beskrivBildetForSkjermlesereOg")}
+            placeholder={"Beskriv bildet for skjermlesere og søkemotorer …"}
             disabled={savingAlt}
             className="flex-1 text-[11px] border border-slate-300 rounded p-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-60"
             data-testid={`input-alt-${image.id}`}
@@ -372,9 +372,9 @@ function SortableTile({
                 disabled={savingAlt || suggestMutation.isPending}
                 className="text-[10px] bg-white hover:bg-violet-50 text-violet-700 border border-violet-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
                 data-testid={`button-suggest-alt-${image.id}`}
-                title={t("productImagesPanel:foreslaaAltTekstMedAi")}
+                title={"Foreslå alt-tekst med AI"}
               >
-                {suggestMutation.isPending ? "Tenker …" : t("productImagesPanel:foreslaa")}
+                {suggestMutation.isPending ? "Tenker …" : "Foreslå"}
               </button>
               <button
                 type="button"
@@ -386,7 +386,7 @@ function SortableTile({
                 className="text-[10px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
                 data-testid={`button-cancel-alt-${image.id}`}
               >
-                {t("productImagesPanel:avbryt")}
+                {"Avbryt"}
               </button>
               <button
                 type="button"
@@ -403,7 +403,7 @@ function SortableTile({
                 className="text-[10px] bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
                 data-testid={`button-save-alt-${image.id}`}
               >
-                {savingAlt ? t("productImagesPanel:lagrer") : t("productImagesPanel:lagre")}
+                {savingAlt ? "Lagrer …" : "Lagre"}
               </button>
             </div>
           </div>
@@ -433,7 +433,7 @@ function SortableTile({
             data-testid={`input-frame-count-${image.id}`}
           />
           <p className="text-[9px] text-slate-500 leading-snug">
-            {t("productImagesPanel:frameCountHjelp")}
+            {"Tom = utled fra sprite-størrelsen (kvadratiske frames antas). Sett et heltall mellom 1 og 360 for ikke-kvadratiske rigger."}
           </p>
           <div className="flex items-center justify-end gap-1">
             <button
@@ -446,7 +446,7 @@ function SortableTile({
               className="text-[10px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
               data-testid={`button-cancel-frame-count-${image.id}`}
             >
-              {t("productImagesPanel:avbryt")}
+              {"Avbryt"}
             </button>
             <button
               type="button"
@@ -458,7 +458,7 @@ function SortableTile({
                   if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 360) {
                     toast({
                       title: "Ugyldig antall frames",
-                      description: t("productImagesPanel:skrivEtHeltallMellom1"),
+                      description: "Skriv et heltall mellom 1 og 360, eller la feltet stå tomt for å utlede.",
                       variant: "destructive",
                     });
                     return;
@@ -477,7 +477,7 @@ function SortableTile({
               className="text-[10px] bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
               data-testid={`button-save-frame-count-${image.id}`}
             >
-              {savingFrames ? t("productImagesPanel:lagrer") : t("productImagesPanel:lagre")}
+              {savingFrames ? "Lagrer …" : "Lagre"}
             </button>
           </div>
         </div>
@@ -560,13 +560,13 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     },
     onSuccess: (data) => {
       queryClient.setQueryData<ListResponse>(queryKey, { images: data.images });
-      toast({ title: t("productImagesPanel:rekkefolgenLagret"), description: t("productImagesPanel:bilderOppdatert", { count: data.updated }) });
+      toast({ title: "Rekkefølgen er lagret", description: t("productImagesPanel:bilderOppdatert", { count: data.updated }) });
     },
     onError: (err) => {
       setLocalOrder(serverImages);
       toast({
-        title: t("productImagesPanel:kunneIkkeLagreRekkefoelgen"),
-        description: err.message || t("productImagesPanel:ukjentFeilProevIgjen"),
+        title: "Kunne ikke lagre rekkefølgen",
+        description: err.message || "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
       queryClient.invalidateQueries({ queryKey });
@@ -597,13 +597,13 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
         setLocalOrder(ctx.previous.images);
       }
       toast({
-        title: t("productImagesPanel:kunneIkkeSettePrimaerbilde"),
-        description: err.message || t("productImagesPanel:ukjentFeilProevIgjen"),
+        title: "Kunne ikke sette primærbilde",
+        description: err.message || "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
     },
     onSuccess: () => {
-      toast({ title: t("productImagesPanel:primaerbildeOppdatert") });
+      toast({ title: "Primærbilde oppdatert" });
       queryClient.invalidateQueries({ queryKey });
     },
   });
@@ -637,7 +637,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       }
       toast({
         title: "Kunne ikke slette bilde",
-        description: err.message || t("productImagesPanel:ukjentFeilProevIgjen"),
+        description: err.message || "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
     },
@@ -679,8 +679,8 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
         setLocalOrder(ctx.previous.images);
       }
       toast({
-        title: t("productImagesPanel:kunneIkkeLagreAltTekst"),
-        description: err.message || t("productImagesPanel:ukjentFeilProevIgjen"),
+        title: "Kunne ikke lagre alt-tekst",
+        description: err.message || "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
     },
@@ -718,7 +718,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     onError: (err) => {
       toast({
         title: "Kunne ikke registrere bilde",
-        description: err.message || t("productImagesPanel:ukjentFeilProevIgjen"),
+        description: err.message || "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
     },
@@ -821,7 +821,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     setBatchAlt({ total: missing.length, done, failed, running: false });
     queryClient.invalidateQueries({ queryKey });
     toast({
-      title: t("productImagesPanel:altTekstBatchFullfoert"),
+      title: "Alt-tekst-batch fullført",
       description:
         `${done} oppdatert${failed > 0 ? `, ${failed} feilet` : ""} av ${missing.length} bilder.`,
       variant: failed > 0 && done === 0 ? "destructive" : undefined,
@@ -841,7 +841,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     onError: (err) => {
       toast({
         title: "Opplasting feilet",
-        description: err.message || t("productImagesPanel:ukjentFeilProevIgjen"),
+        description: err.message || "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
     },
@@ -853,8 +853,8 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
       toast({
-        title: t("productImagesPanel:filtypenStoettesIkke"),
-        description: t("productImagesPanel:velgEnBildefilPngJpg"),
+        title: "Filtypen støttes ikke",
+        description: "Velg en bildefil (PNG, JPG, WebP …).",
         variant: "destructive",
       });
       return;
@@ -914,7 +914,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       setUsageDialog(null);
       toast({
         title: "Kunne ikke sjekke bruk",
-        description: err instanceof Error ? err.message : t("productImagesPanel:ukjentFeilProevIgjen"),
+        description: err instanceof Error ? err.message : "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
     }
@@ -959,7 +959,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       setUsageDialog(null);
       toast({
         title: "Kunne ikke hente bruk",
-        description: err instanceof Error ? err.message : t("productImagesPanel:ukjentFeilProevIgjen"),
+        description: err instanceof Error ? err.message : "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
     }
@@ -1018,8 +1018,8 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
         setLocalOrder(ctx.previous.images);
       }
       toast({
-        title: t("productImagesPanel:kunneIkkeLagreAntallFrames"),
-        description: err.message || t("productImagesPanel:ukjentFeilProevIgjen"),
+        title: "Kunne ikke lagre antall frames",
+        description: err.message || "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
     },
@@ -1122,7 +1122,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
         </div>
         <div className="flex items-center gap-2">
           <div className="text-[10px] text-slate-400" data-testid="text-product-images-hint">
-            {isSavingReorder ? t("productImagesPanel:lagrerRekkefoelge") : t("productImagesPanel:draForAaEndreRekkefoelgen")}
+            {isSavingReorder ? "Lagrer rekkefølge…" : "Dra for å endre rekkefølgen"}
           </div>
           {/* Task #1689 — batch-generer alt-tekst for bilder som mangler. */}
           {(missingAltCount > 0 || isBatchRunning) && (
@@ -1132,7 +1132,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
               disabled={isBatchRunning || missingAltCount === 0}
               className="text-[11px] bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 rounded px-2 py-1 font-medium"
               data-testid="button-generate-missing-alts"
-              title={t("productImagesPanel:brukAiForAaForeslaa")}
+              title={"Bruk AI for å foreslå og lagre alt-tekst for alle bilder som mangler den"}
             >
               {isBatchRunning
                 ? `Genererer ${batchAlt!.done + batchAlt!.failed}/${batchAlt!.total}…`
@@ -1177,7 +1177,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
           className="text-[12px] text-slate-500 border border-dashed border-slate-200 rounded-md p-4 text-center"
           data-testid="text-product-images-empty"
         >
-          {t("productImagesPanel:ingenBilderLastetOppEnnaa")}
+          {"Ingen bilder lastet opp ennå. Klikk «Last opp bilde» for å legge til det første."}
         </div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -1224,7 +1224,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                     : "Bildet er ikke i bruk"
                   : usageDialog && usageDialog.usages.length > 0
                     ? `Bildet er i bruk ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
-                    : t("productImagesPanel:slettBilde")}
+                    : "Slett bilde?"}
             </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="text-sm text-slate-600">
@@ -1241,7 +1241,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                     <div>
                       {usageDialog.mode === "view"
                         ? "Disse artiklene/sidene bruker bildet:"
-                        : t("productImagesPanel:disseArtikleneSideneBrukerBildet")}
+                        : "Disse artiklene/sidene bruker bildet. Velg et erstatningsbilde under for å bytte alle referansene automatisk, eller la feltet stå tomt for å slette uten erstatning (referansene blir da døde lenker)."}
                     </div>
                     {usageDialog.mode === "delete" && (() => {
                       const others = localOrder.filter((img) => img.id !== usageDialog.imageId);
@@ -1251,7 +1251,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                             className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5"
                             data-testid="text-no-replacement-options"
                           >
-                            {t("productImagesPanel:detFinnesIngenAndreProduktbilder")}
+                            {"Det finnes ingen andre produktbilder å bytte referansene til."}
                           </div>
                         );
                       }
@@ -1274,11 +1274,11 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                             className="flex-1 text-[12px] border border-slate-300 rounded px-2 py-1 bg-white"
                             data-testid="select-replace-image"
                           >
-                            <option value="">{t("productImagesPanel:ingenErstatningLaReferanseneBli")}</option>
+                            <option value="">{"— Ingen erstatning (la referansene bli døde) —"}</option>
                             {others.map((img, idx) => (
                               <option key={img.id} value={img.id}>
                                 Bilde #{idx + 1}
-                                {img.isPrimary ? t("productImagesPanel:primaer") : ""}
+                                {img.isPrimary ? " (primær)" : ""}
                                 {img.alt ? ` — ${img.alt}` : ""}
                               </option>
                             ))}
@@ -1312,7 +1312,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                               className="text-[11px] text-amber-700 hover:underline shrink-0"
                               data-testid={`link-usage-${u.entityType}-${u.entityId}`}
                             >
-                              {t("productImagesPanel:aapne")}
+                              {"Åpne →"}
                             </a>
                           )}
                         </li>
@@ -1325,7 +1325,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="button-cancel-delete-image">
-              {usageDialog?.mode === "view" ? "Lukk" : t("productImagesPanel:avbryt")}
+              {usageDialog?.mode === "view" ? "Lukk" : "Avbryt"}
             </AlertDialogCancel>
             {usageDialog?.mode !== "view" && (
               <AlertDialogAction
@@ -1340,9 +1340,9 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
               >
                 {usageDialog && usageDialog.usages.length > 0
                   ? usageDialog.replaceWithImageId
-                    ? t("productImagesPanel:byttOgSlett")
-                    : t("productImagesPanel:slettLikevel")
-                  : t("productImagesPanel:slettBilde2")}
+                    ? "Bytt og slett"
+                    : "Slett likevel"
+                  : "Slett bilde"}
               </AlertDialogAction>
             )}
           </AlertDialogFooter>

@@ -52,8 +52,8 @@ export function SearchTermsSection() {
   return (
     <div className="space-y-4" data-testid="search-terms-section">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-stone-900">{t("adsManager.platform.performance.searchTermsTitle", t("adPlatformSectionPerformance:soekeordrapportGoogleAds"))}</h3>
-        <span className="text-xs text-stone-500">{t("adsManager.platform.performance.searchTermsCount", t("adPlatformSectionPerformance:countSoekeordSiste30Dager"), { count: terms.length })}</span>
+        <h3 className="text-sm font-semibold text-stone-900">{t("adsManager.platform.performance.searchTermsTitle", "Søkeordrapport (Google Ads)")}</h3>
+        <span className="text-xs text-stone-500">{t("adsManager.platform.performance.searchTermsCount", "{{count}} søkeord siste 30 dager", { count: terms.length })}</span>
       </div>
 
       {wastedCount > 0 && (
@@ -61,10 +61,10 @@ export function SearchTermsSection() {
           <AlertTriangle className="w-4 h-4 text-stone-500 mt-0.5 flex-shrink-0" />
           <div>
             <p className="text-sm font-medium text-stone-600">
-              {t("adsManager.platform.performance.wastedKeywords", t("adPlatformSectionPerformance:countBortkastedeSoekeordSpendKr"), { count: wastedCount, spend: wastedSpend.toLocaleString("nb-NO") })}
+              {t("adsManager.platform.performance.wastedKeywords", "{{count}} bortkastede søkeord ({{spend}} kr)", { count: wastedCount, spend: wastedSpend.toLocaleString("nb-NO") })}
             </p>
             <p className="text-xs text-stone-500 mt-0.5">
-              {t("adsManager.platform.performance.wastedHelp", t("adPlatformSectionPerformance:soekeordMed500KrSpend"))}
+              {t("adsManager.platform.performance.wastedHelp", "Søkeord med >500 kr spend og 0 konverteringer. Vurder å legge dem til som negative søkeord.")}
             </p>
           </div>
         </div>
@@ -115,8 +115,8 @@ export function SearchTermsSection() {
           <Search className="w-8 h-8 mx-auto text-stone-300 mb-2" />
           <p className="text-sm text-stone-500">
             {terms.length === 0
-              ? t("adsManager.platform.performance.noTerms", t("adPlatformSectionPerformance:ingenSoekeorddataEnnaaKobleTil"))
-              : t("adsManager.platform.performance.noMatch", t("adPlatformSectionPerformance:ingenSoekeordMatcherFilteret"))}
+              ? t("adsManager.platform.performance.noTerms", "Ingen søkeorddata ennå. Koble til Google Ads og vent på sync.")
+              : t("adsManager.platform.performance.noMatch", "Ingen søkeord matcher filteret.")}
           </p>
         </div>
       ) : (
@@ -124,7 +124,7 @@ export function SearchTermsSection() {
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200">
-                <th className="text-left px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.term", t("adPlatformSectionPerformance:soekeord"))}</th>
+                <th className="text-left px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.term", "Søkeord")}</th>
                 <th className="text-right px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.impressions", "Visninger")}</th>
                 <th className="text-right px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.clicks", "Klikk")}</th>
                 <th className="text-right px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.ctr", "CTR")}</th>
@@ -226,7 +226,7 @@ export function AdPerformanceSection() {
         <div className="text-center py-6">
           <Eye className="w-8 h-8 mx-auto text-stone-300 mb-2" />
           <p className="text-sm text-stone-500">
-            {t("adsManager.platform.performance.noAdData", t("adPlatformSectionPerformance:ingenAnnonsedataEnnaaKobleTil"))}
+            {t("adsManager.platform.performance.noAdData", "Ingen annonsedata ennå. Koble til en plattform og vent på sync.")}
           </p>
         </div>
       ) : (
@@ -351,7 +351,7 @@ export function AdPerformanceSection() {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <p className="text-xs font-semibold text-stone-700 mb-1">{t("adsManager.platform.performance.winnerPatterns", t("adPlatformSectionPerformance:vinnermoenstre"))}</p>
+                      <p className="text-xs font-semibold text-stone-700 mb-1">{t("adsManager.platform.performance.winnerPatterns", "Vinnermønstre:")}</p>
                       <ul className="space-y-1">
                         {report.winnerPatterns?.map((p, i) => (
                           <li key={i} className="text-xs text-stone-600 flex items-start gap-1">
@@ -361,7 +361,7 @@ export function AdPerformanceSection() {
                       </ul>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-stone-600 mb-1">{t("adsManager.platform.performance.loserPatterns", t("adPlatformSectionPerformance:tapermoenstre"))}</p>
+                      <p className="text-xs font-semibold text-stone-600 mb-1">{t("adsManager.platform.performance.loserPatterns", "Tapermønstre:")}</p>
                       <ul className="space-y-1">
                         {report.loserPatterns?.map((p, i) => (
                           <li key={i} className="text-xs text-stone-600 flex items-start gap-1">
@@ -374,7 +374,7 @@ export function AdPerformanceSection() {
 
                   {report.suggestions?.length > 0 && (
                     <div>
-                      <p className="text-xs font-semibold text-stone-700 mb-2">{t("adsManager.platform.performance.suggestions", t("adPlatformSectionPerformance:foreslaatteNyeAnnonser"))}</p>
+                      <p className="text-xs font-semibold text-stone-700 mb-2">{t("adsManager.platform.performance.suggestions", "Foreslåtte nye annonser:")}</p>
                       <div className="space-y-2">
                         {report.suggestions.map((s, i) => (
                           <div key={i} className="p-3 rounded-none bg-white border border-stone-100">

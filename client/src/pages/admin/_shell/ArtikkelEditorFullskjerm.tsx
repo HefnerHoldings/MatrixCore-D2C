@@ -50,50 +50,50 @@ const standardRecord: ArtikkelRecord = {
 };
 
 const standardAvsnitt = [
-  t("artikkelEditorFullskjerm:selfTanMousseLightEr"),
-  t("artikkelEditorFullskjerm:slikFinnerDuRiktigSjattering"),
-  t("artikkelEditorFullskjerm:viAnbefalerAlltidAaStarte"),
+  "Self-Tan Mousse Light er bygget for nordisk hud — den lyseste sjatteringen i Royal Tan-serien. Mange tror at jo mørkere produkt, jo bedre resultat. Sannheten er det motsatte: starter du med Light, bygger du fargen i kontrollerte lag og unngår striper og oransje toner.",
+  "Slik finner du riktig sjattering: kjenner du på huden din etter en uke i sola? Hvis den blir rosa først, er du Type I–II — og bør holde deg til Light. Blir den brun raskt, er du Type III–IV, og kan trygt gå opp til Bronze Glow Drops eller Express Bronze Tan.",
+  "Vi anbefaler alltid å starte med en testflekk på innsiden av albuen 4 timer før første full påføring. Da ser du både hvordan fargen utvikler seg og om huden tåler formuleringen — selv om Royal Tan er parfymefri og dermatologisk testet.",
 ];
 
 const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   "0": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:selfTanHandlerIkkeOm"),
-      t("artikkelEditorFullskjerm:lysHudTypeIIi"),
-      t("artikkelEditorFullskjerm:mediumOgMoerkHudIii"),
-      t("artikkelEditorFullskjerm:uansettTypeToerketHudStriper"),
+      "Self-tan handler ikke om mørkest mulig farge — det handler om riktig sjattering for din hudtype. Royal Tan deler hudtoner inn i fire grupper: lys nordisk (I), medium nordisk (II), olivenmedium (III) og mørk (IV).",
+      "Lys hud (Type I–II) bør starte med Self-Tan Mousse Light eller Express Bronze Tan i lyseste sjattering. Bygg fargen over to-tre dager — én pumpe pr. ben, halv pumpe pr. arm.",
+      "Medium og mørk hud (III–IV) tåler Bronze Glow Drops dråpe-i-krem og kan også bruke Express Bronze Tan i mellom- eller mørk sjattering. Husk å eksfoliere før påføring og holde knokler og ankler mer fuktige.",
+      "Uansett type: tørket hud = striper. Bruk After-Sun Balm 12 timer før selvbruning.",
     ],
     kvalitetScore: 92, kvalitetTone: "ok",  kvalitetTekst: "Utmerket kvalitet",
     svakheter: [
-      { tittel: t("artikkelEditorFullskjerm:vurderAaLeggeTilIntern"), sub: "Lenk til /produkter/express-bronze-tan",  alvor: "info"     },
-      { tittel: t("artikkelEditorFullskjerm:toppResultatPaaLesetid"),        sub: "Gjennomsnitt 4 min 12 s — over snittet",   alvor: "ok"       },
+      { tittel: "Vurder å legge til intern lenke", sub: "Lenk til /produkter/express-bronze-tan",  alvor: "info"     },
+      { tittel: "Topp-resultat på lesetid",        sub: "Gjennomsnitt 4 min 12 s — over snittet",   alvor: "ok"       },
     ],
-    sistLagret: t("artikkelEditorFullskjerm:iGaar1804"),
+    sistLagret: "i går 18:04",
   },
   "1": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:sPF50StopperDVitaminProduksjonen"),
-      t("artikkelEditorFullskjerm:myte1Spf50HindrerD"),
-      t("artikkelEditorFullskjerm:myte2MineralfilterFoelesTjukt"),
-      t("artikkelEditorFullskjerm:myte3DuTrengerIkke"),
+      "«SPF50 stopper D-vitamin-produksjonen» og «mineralfilter er bare for barn» — dette er to av de vanligste mytene vi hører i butikken. Forskningen sier noe annet.",
+      "Myte 1: SPF50 hindrer D-vitamin. Faktum: studier fra Mayo Clinic (2024) viser at vanlig bruk gir kun 3–5 % reduksjon. Solskinn på underarmer 10 minutter pr. dag er nok til normal D-vitamin-syntese.",
+      "Myte 2: Mineralfilter føles tjukt og hvitt. Faktum: nye micronized zinc-formuleringer (som SPF50 Mineral fra 2025) etterlater ingen hvit film og passer både hverdag og strand.",
+      "Myte 3: Du trenger ikke ny SPF til høsten. Faktum: UV-A trenger gjennom skyer hele året — og SPF taper effekt etter 12 mnd.",
     ],
     kvalitetScore: 88, kvalitetTone: "ok",  kvalitetTekst: "God kvalitet",
     svakheter: [
-      { tittel: "Manglende kildehenvisning",         sub: t("artikkelEditorFullskjerm:mayoClinicStudienBoerLenkes"),   alvor: "advarsel" },
+      { tittel: "Manglende kildehenvisning",         sub: "Mayo Clinic-studien bør lenkes med URL",   alvor: "advarsel" },
       { tittel: "H2-struktur er sterk",              sub: "3 myter = 3 H2-overskrifter — bra for SEO", alvor: "ok"      },
     ],
     sistLagret: "for 2 dager 09:48",
   },
   "2": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:aIUtkastBronzeGlowDrops"),
-      t("artikkelEditorFullskjerm:aIUtkastBruksanvisning24"),
-      t("artikkelEditorFullskjerm:aIUtkastResultatSeesEtter"),
+      "[AI-utkast] Bronze Glow Drops er en konsentrert dråpe-formulering som blandes inn i din vanlige fuktighetskrem.",
+      "[AI-utkast] Bruksanvisning: 2–4 dråper i én pumpe krem, masser inn jevnt over ansiktet. Vask hender umiddelbart.",
+      "[AI-utkast] Resultat sees etter 3–4 timer og varer i 4–6 dager. Bygg gradvis ved å øke dråpe-mengde dag for dag.",
       "! Trenger menneskelig review: faktasjekk at «4–6 dager» stemmer med produktdata-arkene fra labb.",
     ],
     kvalitetScore: 64, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
     svakheter: [
-      { tittel: "AI-utkast — ikke faktasjekket", sub: t("artikkelEditorFullskjerm:verifisertMotLabbDataFoer"),   alvor: "advarsel" },
+      { tittel: "AI-utkast — ikke faktasjekket", sub: "Verifisert mot labb-data før publisering",   alvor: "advarsel" },
       { tittel: "Mangler intern lenke",          sub: "Lenk til /produkter/bronze-glow-drops",      alvor: "advarsel" },
       { tittel: "Bilde-alt mangler helt",        sub: "Hero-bildet har ingen alt-tekst",            alvor: "advarsel" },
       { tittel: "Meta-beskrivelse mangler",      sub: "Skriv 140–160 tegn som lokker til klikk",    alvor: "info"     },
@@ -102,10 +102,10 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "3": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:etterEnLangDagI"),
-      t("artikkelEditorFullskjerm:ritual1KjoeligDusjFoerst"),
-      t("artikkelEditorFullskjerm:ritual2AfterSunBalm"),
-      t("artikkelEditorFullskjerm:ritual3HverTredjeDag"),
+      "Etter en lang dag i sola — eller etter selvbruning — er huden tørrere enn normalt. Det er da brunfargen forsvinner raskest, ikke under solen.",
+      "Ritual 1: Kjølig dusj først. Varmt vann åpner porene og trekker ut fukt. 60 sekunder kjølig avslutning lukker porene og bevarer fargen.",
+      "Ritual 2: After-Sun Balm i tjukt lag på underarmer, skuldre og ben. Aloe vera + panthenol fukter inn i 12 timer.",
+      "Ritual 3: Hver tredje dag — bytt ut After-Sun Balm med Tan Maintainer Drops for å forlenge fargen 5–7 ekstra dager.",
     ],
     kvalitetScore: 90, kvalitetTone: "ok",  kvalitetTekst: "Utmerket kvalitet",
     svakheter: [
@@ -116,100 +116,100 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "4": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:utkastSolskinOilOgTinted"),
-      t("artikkelEditorFullskjerm:utkastSolskinOilTynnGlir"),
+      "[Utkast] Solskin Oil og Tinted Moisturizer er begge populære, men løser ulike behov.",
+      "[Utkast] Solskin Oil: tynn, glir lett, gir glød — ideelt for kveldsbruk eller etter dusj.",
       "[Utkast] Tinted Moisturizer: dekkende, fuktig, jevner ut hudtonen — bedre som dagskrem under makeup.",
     ],
-    kvalitetScore: 58, kvalitetTone: "warn", kvalitetTekst: t("artikkelEditorFullskjerm:trengerFullfoering"),
+    kvalitetScore: 58, kvalitetTone: "warn", kvalitetTekst: "Trenger fullføring",
     svakheter: [
       { tittel: "Avsnittene er for korte",         sub: "Skriv ut hver fordel — minst 80 ord pr. avsnitt", alvor: "advarsel" },
-      { tittel: "Mangler sammenligningstabell",    sub: t("artikkelEditorFullskjerm:gir18GjennomlesningstidPaaDen"), alvor: "info" },
-      { tittel: "Mangler prisinfo",                sub: t("artikkelEditorFullskjerm:notertIUtkastLeggInn"),  alvor: "info" },
-      { tittel: "Tittel kan A/B-testes",           sub: t("artikkelEditorFullskjerm:foreslaaVariantSolskinOilEller"), alvor: "info" },
+      { tittel: "Mangler sammenligningstabell",    sub: "Gir +18 % gjennomlesningstid på den slags artikler", alvor: "info" },
+      { tittel: "Mangler prisinfo",                sub: "Notert i utkast — legg inn pris før publisering",  alvor: "info" },
+      { tittel: "Tittel kan A/B-testes",           sub: "Foreslå variant: «Solskin Oil eller Tinted Moisturizer — hva passer din hud»", alvor: "info" },
     ],
     sistLagret: "for 6 t",
   },
   "5": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:planlagtPubliseres03Mai2026"),
-      t("artikkelEditorFullskjerm:heroBudskapByggFargenSlik"),
-      t("artikkelEditorFullskjerm:tilbudKjoep2BronzeGlow"),
+      "[Planlagt — publiseres 03 mai 2026] Sommer-kampanjen «Bronze Glow 2026» går live samtidig med produkt-relansering.",
+      "Hero-budskap: «Bygg fargen — slik proffene gjør det.»",
+      "Tilbud: kjøp 2 Bronze Glow Drops, få After-Sun Balm 50 ml gratis. Gjelder t.o.m. 31 mai.",
       "Ressurser: hero-bilde levert av studio 28 apr, video-snutt klar 30 apr.",
     ],
     kvalitetScore: 78, kvalitetTone: "ok",  kvalitetTekst: "Klar for review",
     svakheter: [
-      { tittel: "Bilde-bekreftelse mangler",   sub: t("artikkelEditorFullskjerm:heroBildeMaaGodkjennesAv"), alvor: "advarsel" },
-      { tittel: t("artikkelEditorFullskjerm:velgRabattKode"),            sub: t("artikkelEditorFullskjerm:foreslaattBronze2026"),                            alvor: "info"     },
+      { tittel: "Bilde-bekreftelse mangler",   sub: "Hero-bilde må godkjennes av Marius senest 02 mai", alvor: "advarsel" },
+      { tittel: "Velg rabatt-kode",            sub: "Foreslått: BRONZE2026",                            alvor: "info"     },
     ],
-    sistLagret: t("artikkelEditorFullskjerm:iGaar1630"),
+    sistLagret: "i går 16:30",
   },
   "6": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:aIUtkastSelfTanMousse"),
+      "[AI-utkast] Self-Tan Mousse Light gir naturlig glød og bygges trygt opp dag for dag.",
       "[AI-utkast] Aktive ingredienser: DHA 4 %, aloe vera, vitamin E.",
-      t("artikkelEditorFullskjerm:aIUtkastPaafoeringBrukTan"),
+      "[AI-utkast] Påføring: bruk Tan Application Mitt for jevn dekning. Vent 4 timer før dusj.",
       "! Trenger menneskelig review: faktasjekk DHA-prosent mot ferdig produkt.",
     ],
     kvalitetScore: 70, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
     svakheter: [
       { tittel: "AI-utkast — ikke faktasjekket", sub: "Verifiser DHA-prosent mot labb-spec",     alvor: "advarsel" },
-      { tittel: "Mangler ingredienser-liste",     sub: t("artikkelEditorFullskjerm:iNCIListeSkalVaereKomplett"), alvor: "advarsel" },
+      { tittel: "Mangler ingredienser-liste",     sub: "INCI-liste skal være komplett iht. forskrift", alvor: "advarsel" },
     ],
     sistLagret: "for 8 t",
   },
   "7": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:striperISelvbruningErNesten"),
-      t("artikkelEditorFullskjerm:steg1EksfoliR12"),
-      t("artikkelEditorFullskjerm:steg2FuktPunktOmraadene"),
-      t("artikkelEditorFullskjerm:steg3PaafoerILange"),
+      "Striper i selvbruning er nesten alltid forårsaket av tørr hud, ikke produktet. Slik unngår du dem.",
+      "Steg 1: Eksfoliér 12 timer før — gi huden tid til å roe seg. Bruk Tan Eraser Mitt på albuer, knær og ankler.",
+      "Steg 2: Fukt punkt-områdene rett før påføring — knokler, ankler, knehaser. Det beskytter mot opptak av for mye DHA.",
+      "Steg 3: Påfør i lange, runde bevegelser med Tan Application Mitt — aldri rette linjer.",
       "Steg 4: Ikke dusj i minst 4 timer. Selv vann eller svette i denne perioden gir striper.",
     ],
     kvalitetScore: 91, kvalitetTone: "ok",  kvalitetTekst: "Utmerket kvalitet",
     svakheter: [
-      { tittel: "Vurder video-tutorial",         sub: t("artikkelEditorFullskjerm:stegForStegPaafoeringOeker"), alvor: "info" },
+      { tittel: "Vurder video-tutorial",         sub: "Steg-for-steg påføring — øker konvertering 22 %", alvor: "info" },
     ],
     sistLagret: "for 5 dager",
   },
   "8": {
     avsnitt: [
       "After-Sun Balm er mer enn etter-sol-pleie — det er den viktigste delen av en god brunfarge-rutine.",
-      t("artikkelEditorFullskjerm:kliniskTestetMedDermatologTone"),
+      "Klinisk testet med dermatolog Tone Engh: 14 dagers studie viste 38 % økt fuktighetsnivå hos deltakere som brukte balmen daglig.",
       "Aktive: aloe vera 12 %, panthenol 5 %, allantoin og vitamin E. Parfymefri og hypoallergen.",
-      t("artikkelEditorFullskjerm:brukPaafoerRasktEtterDusj"),
+      "Bruk: påfør raskt etter dusj mens huden fortsatt er fuktig. To pumper pr. arm, fire pr. ben.",
     ],
     kvalitetScore: 87, kvalitetTone: "ok",  kvalitetTekst: "God kvalitet",
     svakheter: [
-      { tittel: t("artikkelEditorFullskjerm:vurderAaLenkeTilStudie"),  sub: t("artikkelEditorFullskjerm:byggerTillitHosLesereSom"), alvor: "info"     },
-      { tittel: "Bilde-alt for kort",              sub: t("artikkelEditorFullskjerm:balmErBare4Tegn"),         alvor: "advarsel" },
+      { tittel: "Vurder å lenke til studie-PDF",  sub: "Bygger tillit hos lesere som søker «klinisk testet»", alvor: "info"     },
+      { tittel: "Bilde-alt for kort",              sub: "«balm» er bare 4 tegn — bør være 10–14 tegn",         alvor: "advarsel" },
     ],
     sistLagret: "for 6 dager",
   },
   "9": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:utkastMineralfilterSinkTitaniumVirker"),
+      "[Utkast] Mineralfilter (sink, titanium) virker fysisk — de reflekterer UV-stråling.",
       "[Utkast] Kjemiske filtre absorberer UV og omdanner til varme.",
       "[Utkast] Mineralfilter er trygt for korallrev, gravide og barn fra 6 mnd.",
     ],
-    kvalitetScore: 60, kvalitetTone: "warn", kvalitetTekst: t("artikkelEditorFullskjerm:trengerFullfoering"),
+    kvalitetScore: 60, kvalitetTone: "warn", kvalitetTekst: "Trenger fullføring",
     svakheter: [
       { tittel: "For kort innhold",        sub: "Mindre enn 250 ord — minimum 600 for SEO-konkurransedyktighet", alvor: "advarsel" },
       { tittel: "Mangler kilder",          sub: "Lenk til EWG og koralrev-studier",                              alvor: "advarsel" },
       { tittel: "Mangler bilde",           sub: "Legg inn bilde av micronized zinc",                             alvor: "advarsel" },
-      { tittel: "Mangler forskningskilder", sub: t("artikkelEditorFullskjerm:notertIUtkastFyllInn"),        alvor: "info"     },
+      { tittel: "Mangler forskningskilder", sub: "Notert i utkast — fyll inn referanser før publisering",        alvor: "info"     },
     ],
     sistLagret: "i dag 09:18",
   },
   "10": {
     avsnitt: [
       "[AI-generert, publisert] En komplett guide til hud, sol og selvbruning — fra mai til september.",
-      t("artikkelEditorFullskjerm:maiForberedelseEksfolieringFuktOg"),
+      "Mai: forberedelse — eksfoliering, fukt og første lag selvbruning. Bygg fargen i lave doser.",
       "Juni–juli: vedlikehold — SPF50 daglig, After-Sun Balm hver kveld, Bronze Glow Drops 2x i uka.",
-      t("artikkelEditorFullskjerm:augustSeptemberUtfasingLaHuden"),
+      "August–september: utfasing — la huden roe seg, gjør comeback med Tan Maintainer Drops.",
     ],
     kvalitetScore: 83, kvalitetTone: "ok",  kvalitetTekst: "God kvalitet",
     svakheter: [
-      { tittel: t("artikkelEditorFullskjerm:vurderAaOppdatereFor2026"),     sub: "Artikkel ble publisert i 2025 — datoer kan justeres", alvor: "info"     },
+      { tittel: "Vurder å oppdatere for 2026",     sub: "Artikkel ble publisert i 2025 — datoer kan justeres", alvor: "info"     },
       { tittel: "Topp-konvertering 5,8 %",          sub: "Over snittet — ikke endre struktur",                  alvor: "ok"       },
     ],
     sistLagret: "for 7 dager",
@@ -217,26 +217,26 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   "11": {
     avsnitt: [
       "[Til review] Tinted Moisturizer er hverdagskremen som dekker, fukter og gir farge.",
-      t("artikkelEditorFullskjerm:tilReviewByggFargenLett"),
+      "[Til review] Bygg fargen lett ved å applisere før solkrem — eller alene som «no-makeup makeup».",
       "[Til review] Tre nyanser: Light, Medium, Bronze. Velg ett trinn lysere enn naturlig hudtone for jevn dekning.",
     ],
     kvalitetScore: 72, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
     svakheter: [
-      { tittel: t("artikkelEditorFullskjerm:avklarMaalgruppe"),           sub: t("artikkelEditorFullskjerm:erArtikkelenForNybegynnereEller"),   alvor: "info"     },
+      { tittel: "Avklar målgruppe",           sub: "Er artikkelen for nybegynnere eller eksisterende kunder?",   alvor: "info"     },
       { tittel: "Foto-eksempler mangler",     sub: "Vis nyanseskala i ekte lys",                                  alvor: "advarsel" },
-      { tittel: "Mangler CTA",                 sub: t("artikkelEditorFullskjerm:leggTilSkjoennhetsraadCtaMot"),          alvor: "info"     },
+      { tittel: "Mangler CTA",                 sub: "Legg til skjønnhetsråd-CTA mot Bronze Glow Drops",          alvor: "info"     },
     ],
     sistLagret: "for 12 t",
   },
   "ny-artikkel": {
     avsnitt: [
-      t("artikkelEditorFullskjerm:begynnAaSkriveEllerBruk"),
-      t("artikkelEditorFullskjerm:tipsLeggTilEnH2"),
+      "Begynn å skrive eller bruk AI-assistent for å generere et utkast basert på tittelen.",
+      "Tips: legg til en H2 før du skriver første avsnitt — det styrker SEO-strukturen.",
     ],
-    kvalitetScore: 0, kvalitetTone: "low", kvalitetTekst: t("artikkelEditorFullskjerm:ikkeAnalysertEnnaa"),
+    kvalitetScore: 0, kvalitetTone: "low", kvalitetTekst: "Ikke analysert ennå",
     svakheter: [
-      { tittel: t("artikkelEditorFullskjerm:ingenTittelEnnaa"),      sub: t("artikkelEditorFullskjerm:skrivEnTittelFoerKvalitets"),   alvor: "info"     },
-      { tittel: "Tom artikkel",           sub: t("artikkelEditorFullskjerm:aIVenterPaaMinst100"),       alvor: "info"     },
+      { tittel: "Ingen tittel ennå",      sub: "Skriv en tittel før Kvalitets-AI kan kjøre",   alvor: "info"     },
+      { tittel: "Tom artikkel",           sub: "AI venter på minst 100 ord for analyse",       alvor: "info"     },
     ],
     sistLagret: "lagrer automatisk",
   },
@@ -407,7 +407,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       meta: { tid },
     });
     if (!ok) {
-      setLagringsFeil(t("artikkelEditorFullskjerm:kunneIkkeLagreUtkastPaa"));
+      setLagringsFeil("Kunne ikke lagre utkast på server — endringer er kun i minnet.");
       return;
     }
     const tidligere = loadJSON<ArtikkelHistorikkEntry[]>(historikkNokkel, []);
@@ -467,7 +467,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       <header className="h-14 bg-white border-b border-slate-200 flex items-center px-4 gap-4">
         <button onClick={onClose} className="text-sm text-slate-600 hover:text-slate-900 flex items-center gap-2" data-testid="btn-tilbake">
           <span className="inline-block rotate-180 text-base">→</span>
-          <span>{t("artikkelEditorFullskjerm:tilbakeTilArtikler")}</span>
+          <span>{"Tilbake til Artikler"}</span>
         </button>
         <div className="flex-1 flex items-center gap-3 max-w-3xl">
           <input
@@ -505,7 +505,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
           data-testid="banner-demo-innhold"
         >
           <span aria-hidden className="text-base leading-none">⚠</span>
-          <span><span className="font-semibold">Demo-innhold</span> {t("artikkelEditorFullskjerm:ikkeForPubliseringAapneEn")}</span>
+          <span><span className="font-semibold">Demo-innhold</span> {"— ikke for publisering. Åpne en ekte artikkel for å redigere produksjonsdata."}</span>
         </div>
       )}
 
@@ -576,7 +576,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Svakheter</div>
             {detalj.svakheter.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-svakheter-tom">
-                {t("artikkelEditorFullskjerm:ingenSvakheterFunnetPaaDenne")}
+                {"Ingen svakheter funnet på denne artikkelen."}
               </div>
             ) : (
               <ul className="space-y-2">
@@ -604,8 +604,8 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       <footer className="h-14 bg-white border-t border-slate-200 flex items-center justify-between px-4">
         <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? innloggetNavn}</div>
         <div className="flex items-center gap-2">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">{t("artikkelEditorFullskjerm:forhaandsvis")}</button>
-          <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">{t("artikkelEditorFullskjerm:lagreUtkast")}</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">{"Forhåndsvis"}</button>
+          <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">{"Lagre utkast"}</button>
           <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-publiser">Publiser</button>
         </div>
       </footer>

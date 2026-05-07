@@ -178,7 +178,7 @@ const GALLERY_CATEGORIES: Record<string, { label: string; subCategories: string[
   studio: { label: "Studio", subCategories: ["pack-shot", "flatlay", "beauty", "annet"] },
   lifestyle: { label: "Lifestyle", subCategories: ["in-use", "morgen", "sol", "strand", "trening", "annet"] },
   rendered: { label: "Rendered", subCategories: ["ai-generert", "mockup", "annet"] },
-  logo: { label: "Logo", subCategories: [t("kreativIntelligensTab:primaer"), t("kreativIntelligensTab:sekundaer"), "ikon", "annet"] },
+  logo: { label: "Logo", subCategories: ["primær", "sekundær", "ikon", "annet"] },
   graphic: { label: "Grafikk", subCategories: ["social", "banner", "print", "annet"] },
   video: { label: "Video", subCategories: ["produkt", "testimonial", "how-to", "stories", "annet"] },
   other: { label: "Annet", subCategories: [] },
@@ -240,7 +240,7 @@ export default function KreativIntelligensTab({ initialSection }: KreativIntelli
       {overview && (
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
           {[
-            { label: t("kreativIntelligensTab:produkter"), value: overview.products, icon: Package },
+            { label: "Produkter", value: overview.products, icon: Package },
             { label: "Profiler", value: overview.profiles, icon: Target },
             { label: "Brandbooks", value: overview.brandbooks, icon: BookOpen },
             { label: "Kreativ DNA", value: overview.creativeDna, icon: Dna },
@@ -376,7 +376,7 @@ function ResearchSection() {
       if (scan.status === "failed") {
         toast({ title: "Skanning mislyktes", description: scan.error || "Noe gikk galt under skanningen", variant: "destructive" });
       } else {
-        toast({ title: t("kreativIntelligensTab:skanningFullfoert") });
+        toast({ title: "Skanning fullført" });
       }
     },
     onError: () => toast({ title: "Feil", description: "Skanningen feilet", variant: "destructive" }),
@@ -387,9 +387,9 @@ function ResearchSection() {
       apiRequest("/api/creative-intelligence/research/apply-to-brandbook", { method: "POST", body: JSON.stringify(data), headers: { "Content-Type": "application/json" } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ci-brand-rules"] });
-      toast({ title: t("kreativIntelligensTab:reglerOverfoertTilBrandbook") });
+      toast({ title: "Regler overført til brandbook" });
     },
-    onError: () => toast({ title: "Feil", description: t("kreativIntelligensTab:kunneIkkeOverfoereRegler"), variant: "destructive" }),
+    onError: () => toast({ title: "Feil", description: "Kunne ikke overføre regler", variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
@@ -432,7 +432,7 @@ function ResearchSection() {
             className="text-xs px-2 py-2 border border-stone-200 focus:border-[#D4AF37] focus:outline-none"
             data-testid="select-research-product"
           >
-            <option value="">{t("kreativIntelligensTab:alleProdukter")}</option>
+            <option value="">{"Alle produkter"}</option>
             {products.map(p => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
@@ -465,8 +465,8 @@ function ResearchSection() {
       ) : scans.length === 0 ? (
         <div className="bg-white border border-stone-200 p-8 text-center">
           <Search size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500">{t("kreativIntelligensTab:ingenSkanningerUtfoertEnnaa")}</p>
-          <p className="text-xs text-stone-400 mt-1">{t("kreativIntelligensTab:skrivInnDomenetDittOg")}</p>
+          <p className="text-sm text-stone-500">{"Ingen skanninger utført ennå."}</p>
+          <p className="text-xs text-stone-400 mt-1">{"Skriv inn domenet ditt og trykk «Start skanning» for å bygge en automatisk brandprofil."}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
@@ -529,7 +529,7 @@ function ResearchSection() {
                         data-testid="button-apply-to-brandbook"
                       >
                         {applyMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <ArrowRight size={10} />}
-                        {t("kreativIntelligensTab:overfoerTilBrandbook")}
+                        {"Overfør til Brandbook"}
                       </button>
                     )}
                     <button
@@ -624,7 +624,7 @@ function ResearchSection() {
                   <div className="bg-white border border-stone-200 p-8 text-center">
                     <MessageSquare size={32} className="mx-auto text-stone-300 mb-3" />
                     <p className="text-sm text-stone-500">
-                      {selectedScan.status === "completed" ? "Ingen brand voice-analyse tilgjengelig." : t("kreativIntelligensTab:skanningenPaagaar")}
+                      {selectedScan.status === "completed" ? "Ingen brand voice-analyse tilgjengelig." : "Skanningen pågår..."}
                     </p>
                   </div>
                 )}
@@ -632,7 +632,7 @@ function ResearchSection() {
             ) : (
               <div className="bg-white border border-stone-200 p-8 text-center">
                 <Globe size={32} className="mx-auto text-stone-300 mb-3" />
-                <p className="text-sm text-stone-500">{t("kreativIntelligensTab:velgEnSkanningForAa")}</p>
+                <p className="text-sm text-stone-500">{"Velg en skanning for å se resultater."}</p>
               </div>
             )}
           </div>
@@ -662,7 +662,7 @@ function BrandVoiceDisplay({ analysis }: { analysis: NonNullable<ResearchScan["b
               <p className="text-xs text-stone-600">{analysis.emotionalTone}</p>
             </div>
             <div>
-              <span className="text-[10px] text-stone-400 uppercase">{t("kreativIntelligensTab:maalgruppeUtledet")}</span>
+              <span className="text-[10px] text-stone-400 uppercase">{"Målgruppe (utledet)"}</span>
               <p className="text-xs text-stone-600">{analysis.targetAudienceInferred}</p>
             </div>
           </div>
@@ -710,7 +710,7 @@ function BrandVoiceDisplay({ analysis }: { analysis: NonNullable<ResearchScan["b
           </div>
         </div>
         <div className="bg-white border border-stone-200 p-4">
-          <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide block mb-2">{t("kreativIntelligensTab:unngaaOrd")}</span>
+          <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide block mb-2">{"Unngå-ord"}</span>
           <div className="flex flex-wrap gap-1">
             {analysis.avoidWords.map((w, i) => (
               <span key={i} className="text-xs px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200">{w}</span>
@@ -721,7 +721,7 @@ function BrandVoiceDisplay({ analysis }: { analysis: NonNullable<ResearchScan["b
 
       {analysis.keyMessages.length > 0 && (
         <div className="bg-white border border-stone-200 p-4">
-          <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide block mb-2">{t("kreativIntelligensTab:noekkelbudskap")}</span>
+          <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide block mb-2">{"Nøkkelbudskap"}</span>
           <div className="space-y-1">
             {analysis.keyMessages.map((m, i) => (
               <div key={i} className="flex items-start gap-2">
@@ -797,7 +797,7 @@ function GallerySection() {
       apiRequest(`/api/creative-intelligence/gallery/${id}/analyze`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
-      toast({ title: t("kreativIntelligensTab:aIAnalyseFullfoert") });
+      toast({ title: "AI-analyse fullført" });
     },
     onError: () => toast({ title: "Feil", description: "AI-analyse feilet", variant: "destructive" }),
   });
@@ -835,7 +835,7 @@ function GallerySection() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
       setSelectedAssets(new Set());
-      toast({ title: t("kreativIntelligensTab:bulkOppdateringFullfoert") });
+      toast({ title: "Bulk-oppdatering fullført" });
     },
   });
 
@@ -956,7 +956,7 @@ function GallerySection() {
             <div>
               <span className="text-[10px] text-stone-500 uppercase">Underkategori</span>
               <select value={uploadData.subCategory} onChange={(e) => setUploadData({ ...uploadData, subCategory: e.target.value })} className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="select-asset-subcategory">
-                <option value="">{t("kreativIntelligensTab:velg")}</option>
+                <option value="">{"Velg..."}</option>
                 {(GALLERY_CATEGORIES[uploadData.category]?.subCategories || []).map(sub => (
                   <option key={sub} value={sub}>{sub}</option>
                 ))}
@@ -987,7 +987,7 @@ function GallerySection() {
             >
               {addMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />} Lagre
             </button>
-            <button onClick={() => setShowUploadForm(false)} className="text-xs text-stone-500 hover:text-stone-700" data-testid="button-cancel-asset">{t("kreativIntelligensTab:avbryt")}<//button>
+            <button onClick={() => setShowUploadForm(false)} className="text-xs text-stone-500 hover:text-stone-700" data-testid="button-cancel-asset">{"Avbryt"}</button>
           </div>
         </div>
       )}
@@ -995,7 +995,7 @@ function GallerySection() {
       <div className="flex items-center gap-3 mb-4">
         <div className="flex-1 relative">
           <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-stone-400" />
-          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={t("kreativIntelligensTab:soekIAssetsNavnTagger")} className="w-full pl-7 pr-3 py-1.5 text-xs border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-gallery-search" />
+          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={"Søk i assets (navn, tagger)..."} className="w-full pl-7 pr-3 py-1.5 text-xs border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-gallery-search" />
         </div>
         <button onClick={() => setShowFilters(!showFilters)} className={`flex items-center gap-1 px-3 py-1.5 text-xs border transition-colors ${showFilters ? "border-[#D4AF37] bg-[#D4AF37]/10" : "border-stone-200 bg-white"}`} data-testid="button-toggle-filters">
           <SlidersHorizontal size={12} /> Filter
@@ -1031,8 +1031,8 @@ function GallerySection() {
         <div className="bg-[#D4AF37]/10 border border-[#D4AF37] p-2 mb-4 flex items-center gap-3" data-testid="bulk-actions">
           <span className="text-xs font-medium text-stone-700">{selectedAssets.size} valgt</span>
           <button onClick={() => bulkUpdateMutation.mutate({ ids: Array.from(selectedAssets), data: { approved: true } })} className="text-xs px-2 py-1 bg-[#D4AF37] text-white hover:bg-[#C4A030]" data-testid="bulk-approve"><CheckCircle size={10} className="inline mr-1" />Godkjenn</button>
-          <button onClick={() => bulkDeleteMutation.mutate(Array.from(selectedAssets))} className="text-xs px-2 py-1 bg-stone-500 text-white hover:bg-stone-600" data-testid="bulk-delete"><Trash2 size={10} className="inline mr-1" />{t("kreativIntelligensTab:slett")}<//button>
-          <button onClick={() => setSelectedAssets(new Set())} className="text-xs text-stone-500 hover:text-stone-700">{t("kreativIntelligensTab:avbryt")}<//button>
+          <button onClick={() => bulkDeleteMutation.mutate(Array.from(selectedAssets))} className="text-xs px-2 py-1 bg-stone-500 text-white hover:bg-stone-600" data-testid="bulk-delete"><Trash2 size={10} className="inline mr-1" />{"Slett"}</button>
+          <button onClick={() => setSelectedAssets(new Set())} className="text-xs text-stone-500 hover:text-stone-700">{"Avbryt"}</button>
         </div>
       )}
 
@@ -1075,7 +1075,7 @@ function GallerySection() {
             <div className="flex items-center gap-2">
               <button onClick={selectAll} className="text-xs text-stone-400 hover:text-stone-600 flex items-center gap-1" data-testid="select-all">
                 {selectedAssets.size === filteredAssets.length && filteredAssets.length > 0 ? <CheckSquare size={12} /> : <Square size={12} />}
-                {selectedAssets.size === filteredAssets.length && filteredAssets.length > 0 ? "Fjern alle" : t("kreativIntelligensTab:velgAlle")}
+                {selectedAssets.size === filteredAssets.length && filteredAssets.length > 0 ? "Fjern alle" : "Velg alle"}
               </button>
               <span className="text-[10px] text-stone-400">{filteredAssets.length} assets</span>
             </div>
@@ -1219,7 +1219,7 @@ function GallerySection() {
                     <div><span className="text-stone-400">Dimensjoner:</span> {previewAsset.width}×{previewAsset.height}</div>
                   )}
                   {previewAsset.fileSize && (
-                    <div><span className="text-stone-400">{t("kreativIntelligensTab:stoerrelse")}</span> {(previewAsset.fileSize / 1024).toFixed(0)} KB</div>
+                    <div><span className="text-stone-400">{"Størrelse:"}</span> {(previewAsset.fileSize / 1024).toFixed(0)} KB</div>
                   )}
                   {previewAsset.mimeType && (
                     <div><span className="text-stone-400">Format:</span> {previewAsset.mimeType}</div>
@@ -1269,7 +1269,7 @@ function GallerySection() {
                       ))}
                     </div>
                   ) : (
-                    <p className="text-[10px] text-stone-400 mt-1">{t("kreativIntelligensTab:tilordneEtProduktForAa")}</p>
+                    <p className="text-[10px] text-stone-400 mt-1">{"Tilordne et produkt for å sette kanonisk referanse"}</p>
                   )}
                 </div>
 
@@ -1280,7 +1280,7 @@ function GallerySection() {
                       <button onClick={() => { applySuggestionsMutation.mutate(previewAsset.id); }} className="text-[10px] px-2 py-0.5 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030]" data-testid="apply-suggestions">Bruk forslag</button>
                     </div>
                     {previewAsset.aiAnalysis.description && <p className="text-xs text-stone-600 mb-2">{previewAsset.aiAnalysis.description}</p>}
-                    {previewAsset.aiAnalysis.suggestedCategory && <div className="text-[10px] text-stone-500">{t("kreativIntelligensTab:foreslaattKategori")} <span className="font-medium text-stone-700">{previewAsset.aiAnalysis.suggestedCategory} / {previewAsset.aiAnalysis.suggestedSubCategory}</span></div>}
+                    {previewAsset.aiAnalysis.suggestedCategory && <div className="text-[10px] text-stone-500">{"Foreslått kategori:"} <span className="font-medium text-stone-700">{previewAsset.aiAnalysis.suggestedCategory} / {previewAsset.aiAnalysis.suggestedSubCategory}</span></div>}
                     {previewAsset.aiAnalysis.objectsDetected && previewAsset.aiAnalysis.objectsDetected.length > 0 && (
                       <div className="mt-1"><span className="text-[10px] text-stone-500">Objekter: </span><span className="text-[10px] text-stone-600">{previewAsset.aiAnalysis.objectsDetected.join(", ")}</span></div>
                     )}
@@ -1291,9 +1291,9 @@ function GallerySection() {
                     )}
                     {previewAsset.aiAnalysis.qualityDetails && (
                       <div className="mt-2 text-[10px] text-stone-500 space-y-0.5">
-                        <div>{t("kreativIntelligensTab:opplosning")}: {previewAsset.aiAnalysis.qualityDetails.resolution}</div>
-                        <div>{t("kreativIntelligensTab:skarphet")}: {previewAsset.aiAnalysis.qualityDetails.sharpness}</div>
-                        <div>{t("kreativIntelligensTab:komposisjon")}: {previewAsset.aiAnalysis.qualityDetails.composition}</div>
+                        <div>{"Oppløsning"}: {previewAsset.aiAnalysis.qualityDetails.resolution}</div>
+                        <div>{"Skarphet"}: {previewAsset.aiAnalysis.qualityDetails.sharpness}</div>
+                        <div>{"Komposisjon"}: {previewAsset.aiAnalysis.qualityDetails.composition}</div>
                       </div>
                     )}
                   </div>
@@ -1304,7 +1304,7 @@ function GallerySection() {
                     <CheckCircle size={10} /> {previewAsset.approved ? "Godkjent" : "Godkjenn"}
                   </button>
                   <button onClick={() => { if (!previewAsset.aiAnalysis) analyzeMutation.mutate(previewAsset.id); }} className="flex items-center gap-1 text-xs px-3 py-1.5 border border-stone-200 text-stone-500 hover:border-[#D4AF37]" data-testid="run-ai-analysis">
-                    <Sparkles size={10} /> {previewAsset.aiAnalysis ? "Analysert" : t("kreativIntelligensTab:kjoerAiAnalyse")}
+                    <Sparkles size={10} /> {previewAsset.aiAnalysis ? "Analysert" : "Kjør AI-analyse"}
                   </button>
                   <button onClick={() => { deleteMutation.mutate(previewAsset.id); setPreviewAsset(null); }} className="flex items-center gap-1 text-xs px-3 py-1.5 border border-stone-200 text-stone-500 hover:bg-stone-50" data-testid="delete-from-preview">
                     <Trash2 size={10} /> Slett
@@ -1343,7 +1343,7 @@ function ProductProfilesSection() {
       queryClient.invalidateQueries({ queryKey: ["creative-intelligence-overview"] });
       toast({ title: "Royal Tan-profil opprettet" });
     },
-    onError: () => toast({ title: "Feil", description: t("kreativIntelligensTab:kunneIkkeOppretteProfil"), variant: "destructive" }),
+    onError: () => toast({ title: "Feil", description: "Kunne ikke opprette profil", variant: "destructive" }),
   });
 
   const updateProfileMutation = useMutation({
@@ -1395,9 +1395,9 @@ function ProductProfilesSection() {
       ) : products.length === 0 ? (
         <div className="bg-white border border-stone-200 p-8 text-center">
           <Package size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500 mb-3">{t("kreativIntelligensTab:ingenProdukterRegistrertEnnaa")}</p>
+          <p className="text-sm text-stone-500 mb-3">{"Ingen produkter registrert ennå."}</p>
           <button onClick={() => seedMutation.mutate()} className="text-xs text-[#D4AF37] hover:underline" data-testid="button-seed-empty">
-            {t("kreativIntelligensTab:opprettRoyalTanProfilAutomatisk")}
+            {"Opprett Royal Tan-profil automatisk"}
           </button>
         </div>
       ) : (
@@ -1435,11 +1435,11 @@ function ProductProfilesSection() {
                 <p className="text-sm text-stone-700 mt-1">{selectedProfile.summary || "—"}</p>
                 <div className="grid grid-cols-2 gap-4">
                   <ListSection title="USPer" items={selectedProfile.usps || []} color="emerald" />
-                  <ListSection title={t("kreativIntelligensTab:godkjentePaastander")} items={selectedProfile.allowedClaims || []} color="stone" />
-                  <ListSection title={t("kreativIntelligensTab:forbudtePaastander")} items={selectedProfile.forbiddenClaims || []} color="red" />
-                  <ListSection title={t("kreativIntelligensTab:maalgrupper")} items={selectedProfile.audiences || []} color="stone" />
+                  <ListSection title={"Godkjente påstander"} items={selectedProfile.allowedClaims || []} color="stone" />
+                  <ListSection title={"Forbudte påstander"} items={selectedProfile.forbiddenClaims || []} color="red" />
+                  <ListSection title={"Målgrupper"} items={selectedProfile.audiences || []} color="stone" />
                   <ListSection title="Innvendinger" items={selectedProfile.objections || []} color="amber" />
-                  <ListSection title={t("kreativIntelligensTab:kjoepsdrivere")} items={selectedProfile.purchaseDrivers || []} color="stone" />
+                  <ListSection title={"Kjøpsdrivere"} items={selectedProfile.purchaseDrivers || []} color="stone" />
                 </div>
                 {selectedProfile.ingredients && selectedProfile.ingredients.length > 0 && (
                   <div>
@@ -1455,7 +1455,7 @@ function ProductProfilesSection() {
             ) : selectedProfile && editing ? (
               <div className="bg-white border border-[#D4AF37] p-4 space-y-4" data-testid="profile-edit-form">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide">{t("kreativIntelligensTab:redigerProfil")}</span>
+                  <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide">{"Rediger profil"}</span>
                   <div className="flex items-center gap-2">
                     <button onClick={() => setEditing(false)} className="flex items-center gap-1 px-2 py-1 text-xs text-stone-500 hover:text-stone-700 border border-stone-200" data-testid="button-cancel-edit">
                       <X size={10} /> Avbryt
@@ -1467,7 +1467,7 @@ function ProductProfilesSection() {
                       data-testid="button-save-profile"
                     >
                       {updateProfileMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}
-                      {t("kreativIntelligensTab:lagre")}
+                      {"Lagre"}
                     </button>
                   </div>
                 </div>
@@ -1477,11 +1477,11 @@ function ProductProfilesSection() {
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <EditableListField label="USPer" items={editData.usps || []} onChange={(v) => setEditData({ ...editData, usps: v })} />
-                  <EditableListField label={t("kreativIntelligensTab:godkjentePaastander")} items={editData.allowedClaims || []} onChange={(v) => setEditData({ ...editData, allowedClaims: v })} />
-                  <EditableListField label={t("kreativIntelligensTab:forbudtePaastander")} items={editData.forbiddenClaims || []} onChange={(v) => setEditData({ ...editData, forbiddenClaims: v })} />
-                  <EditableListField label={t("kreativIntelligensTab:maalgrupper")} items={editData.audiences || []} onChange={(v) => setEditData({ ...editData, audiences: v })} />
+                  <EditableListField label={"Godkjente påstander"} items={editData.allowedClaims || []} onChange={(v) => setEditData({ ...editData, allowedClaims: v })} />
+                  <EditableListField label={"Forbudte påstander"} items={editData.forbiddenClaims || []} onChange={(v) => setEditData({ ...editData, forbiddenClaims: v })} />
+                  <EditableListField label={"Målgrupper"} items={editData.audiences || []} onChange={(v) => setEditData({ ...editData, audiences: v })} />
                   <EditableListField label="Innvendinger" items={editData.objections || []} onChange={(v) => setEditData({ ...editData, objections: v })} />
-                  <EditableListField label={t("kreativIntelligensTab:kjoepsdrivere")} items={editData.purchaseDrivers || []} onChange={(v) => setEditData({ ...editData, purchaseDrivers: v })} />
+                  <EditableListField label={"Kjøpsdrivere"} items={editData.purchaseDrivers || []} onChange={(v) => setEditData({ ...editData, purchaseDrivers: v })} />
                 </div>
                 <div>
                   <span className="text-xs text-stone-500 uppercase tracking-wide">Visuell prioritet</span>
@@ -1494,7 +1494,7 @@ function ProductProfilesSection() {
               </div>
             ) : (
               <div className="bg-white border border-stone-200 p-8 text-center">
-                <p className="text-sm text-stone-500">{t("kreativIntelligensTab:velgEtProduktForAa")}</p>
+                <p className="text-sm text-stone-500">{"Velg et produkt for å se profilen."}</p>
               </div>
             )}
           </div>
@@ -1653,8 +1653,8 @@ function BrandbookSection() {
       ) : bbooks.length === 0 ? (
         <div className="bg-white border border-stone-200 p-8 text-center">
           <BookOpen size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500">{t("kreativIntelligensTab:ingenBrandbookOpprettetEnnaa")}</p>
-          <p className="text-xs text-stone-400 mt-1">{t("kreativIntelligensTab:brukSeedRoyalTanI")}</p>
+          <p className="text-sm text-stone-500">{"Ingen brandbook opprettet ennå."}</p>
+          <p className="text-xs text-stone-400 mt-1">{"Bruk «Seed Royal Tan» i Produktprofiler eller «Research» for å generere en automatisk."}</p>
         </div>
       ) : (
         <div>
@@ -1724,9 +1724,9 @@ function BrandbookSection() {
                   data-testid="button-save-rule"
                 >
                   {addRuleMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}
-                  {t("kreativIntelligensTab:lagreRegel")}
+                  {"Lagre regel"}
                 </button>
-                <button onClick={() => setAddingRule(false)} className="text-xs text-stone-500 hover:text-stone-700" data-testid="button-cancel-rule">{t("kreativIntelligensTab:avbryt")}<//button>
+                <button onClick={() => setAddingRule(false)} className="text-xs text-stone-500 hover:text-stone-700" data-testid="button-cancel-rule">{"Avbryt"}</button>
               </div>
             </div>
           )}
@@ -1775,7 +1775,7 @@ function BrandbookSection() {
 function formatRuleType(type: string): string {
   const labels: Record<string, string> = {
     tone_words: "Toneord",
-    avoid_words: t("kreativIntelligensTab:unngaaOrd"),
+    avoid_words: "Unngå-ord",
     voice: "Stemme",
     color_palette: "Fargepalett",
     image_style: "Bildestil",
@@ -1785,8 +1785,8 @@ function formatRuleType(type: string): string {
     placement: "Plassering",
     color_rules: "Fargeregler",
     visual_style: "Visuell stil",
-    key_messages: t("kreativIntelligensTab:noekkelbudskap"),
-    target_audience: t("kreativIntelligensTab:maalgruppe"),
+    key_messages: "Nøkkelbudskap",
+    target_audience: "Målgruppe",
   };
   return labels[type] || type.replace(/_/g, " ");
 }
@@ -1808,8 +1808,8 @@ export function CreativeDnaSection() {
       ) : dnaItems.length === 0 ? (
         <div className="bg-white border border-stone-200 p-8 text-center">
           <Dna size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500">{t("kreativIntelligensTab:ingenKreativDnaOppfoeringerEnnaa")}</p>
-          <p className="text-xs text-stone-400 mt-1">{t("kreativIntelligensTab:dNAKlassifiseringerOpprettesAutomatiskNa")}</p>
+          <p className="text-sm text-stone-500">{"Ingen kreativ DNA-oppføringer ennå."}</p>
+          <p className="text-xs text-stone-400 mt-1">{"DNA-klassifiseringer opprettes automatisk når annonser genereres."}</p>
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -1874,8 +1874,8 @@ function PlaybookSection() {
       ) : playbooks.length === 0 ? (
         <div className="bg-white border border-stone-200 p-8 text-center">
           <Trophy size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500">{t("kreativIntelligensTab:ingenPlaybookDataEnnaa")}</p>
-          <p className="text-xs text-stone-400 mt-1">{t("kreativIntelligensTab:playbooksFyllesAutomatiskAvAnalyseengine")}</p>
+          <p className="text-sm text-stone-500">{"Ingen playbook-data ennå."}</p>
+          <p className="text-xs text-stone-400 mt-1">{"Playbooks fylles automatisk av analyseenginen basert på annonseytelse."}</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -1885,7 +1885,7 @@ function PlaybookSection() {
               <div className="grid grid-cols-2 gap-4">
                 {pb.winningPatterns.length > 0 && (
                   <div>
-                    <span className="text-xs text-stone-500 uppercase tracking-wide">{t("kreativIntelligensTab:vinnendeMoenstre")}</span>
+                    <span className="text-xs text-stone-500 uppercase tracking-wide">{"Vinnende mønstre"}</span>
                     <div className="mt-1 space-y-1">
                       {pb.winningPatterns.map((p, i) => (
                         <div key={i} className="text-xs px-2 py-1 bg-stone-50 text-stone-700 border border-stone-200">{p.pattern} (score: {p.score})</div>
@@ -1895,7 +1895,7 @@ function PlaybookSection() {
                 )}
                 {pb.losingPatterns.length > 0 && (
                   <div>
-                    <span className="text-xs text-stone-500 uppercase tracking-wide">{t("kreativIntelligensTab:tapendeMoenstre")}</span>
+                    <span className="text-xs text-stone-500 uppercase tracking-wide">{"Tapende mønstre"}</span>
                     <div className="mt-1 space-y-1">
                       {pb.losingPatterns.map((p, i) => (
                         <div key={i} className="text-xs px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200">{p.pattern} (score: {p.score})</div>
@@ -1982,7 +1982,7 @@ function StrategyBriefsSection() {
             <div>
               <span className="text-[10px] text-stone-500 uppercase">Produkt</span>
               <select value={genForm.productId} onChange={(e) => setGenForm({ ...genForm, productId: e.target.value })} className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="select-brief-product">
-                <option value="">{t("kreativIntelligensTab:velgProdukt")}</option>
+                <option value="">{"Velg produkt..."}</option>
                 {ciProducts.map(p => (<option key={p.id} value={p.id}>{p.name}</option>))}
               </select>
             </div>
@@ -1996,11 +1996,11 @@ function StrategyBriefsSection() {
             </div>
           </div>
           <div>
-            <span className="text-[10px] text-stone-500 uppercase">{t("kreativIntelligensTab:maal")}</span>
-            <input type="text" value={genForm.goal} onChange={(e) => setGenForm({ ...genForm, goal: e.target.value })} placeholder={t("kreativIntelligensTab:fEksOekeMerkekjennskapBlant")} className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-brief-goal" />
+            <span className="text-[10px] text-stone-500 uppercase">{"Mål"}</span>
+            <input type="text" value={genForm.goal} onChange={(e) => setGenForm({ ...genForm, goal: e.target.value })} placeholder={"f.eks. Øke merkekjennskap blant kvinner 25-45"} className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-brief-goal" />
           </div>
           <div>
-            <span className="text-[10px] text-stone-500 uppercase">{t("kreativIntelligensTab:maalgruppeValgfritt")}</span>
+            <span className="text-[10px] text-stone-500 uppercase">{"Målgruppe (valgfritt)"}</span>
             <input type="text" value={genForm.targetAudience} onChange={(e) => setGenForm({ ...genForm, targetAudience: e.target.value })} placeholder="f.eks. Kvinner 25-45 interessert i hudpleie" className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-brief-audience" />
           </div>
           <div className="flex items-center gap-2">
@@ -2013,7 +2013,7 @@ function StrategyBriefsSection() {
               {generateMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Sparkles size={10} />}
               Generer
             </button>
-            <button onClick={() => setShowGenerator(false)} className="text-xs text-stone-500 hover:text-stone-700" data-testid="button-cancel-generate">{t("kreativIntelligensTab:avbryt")}<//button>
+            <button onClick={() => setShowGenerator(false)} className="text-xs text-stone-500 hover:text-stone-700" data-testid="button-cancel-generate">{"Avbryt"}</button>
           </div>
         </div>
       )}
@@ -2023,8 +2023,8 @@ function StrategyBriefsSection() {
       ) : briefs.length === 0 ? (
         <div className="bg-white border border-stone-200 p-8 text-center">
           <Lightbulb size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500">{t("kreativIntelligensTab:ingenStrategibriefsOpprettetEnnaa")}</p>
-          <p className="text-xs text-stone-400 mt-1">{t("kreativIntelligensTab:klikkGenererBriefForAa")}</p>
+          <p className="text-sm text-stone-500">{"Ingen strategibriefs opprettet ennå."}</p>
+          <p className="text-xs text-stone-400 mt-1">{"Klikk «Generer brief» for å opprette en basert på produktprofiler og brandbook-regler."}</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -2045,11 +2045,11 @@ function StrategyBriefsSection() {
               </button>
               {expandedId === brief.id && (
                 <div className="px-3 pb-3 border-t border-stone-100 pt-3 space-y-3" data-testid={`brief-detail-${brief.id}`}>
-                  {brief.primaryHook && (<div><span className="text-xs text-stone-500 uppercase tracking-wide">{t("kreativIntelligensTab:primaerHook")}</span><p className="text-sm text-stone-700 mt-0.5">{brief.primaryHook}</p></div>)}
-                  {brief.targetAudience && (<div><span className="text-xs text-stone-500 uppercase tracking-wide">{t("kreativIntelligensTab:maalgruppe")}</span><p className="text-sm text-stone-700 mt-0.5">{brief.targetAudience}</p></div>)}
+                  {brief.primaryHook && (<div><span className="text-xs text-stone-500 uppercase tracking-wide">{"Primær hook"}</span><p className="text-sm text-stone-700 mt-0.5">{brief.primaryHook}</p></div>)}
+                  {brief.targetAudience && (<div><span className="text-xs text-stone-500 uppercase tracking-wide">{"Målgruppe"}</span><p className="text-sm text-stone-700 mt-0.5">{brief.targetAudience}</p></div>)}
                   {brief.toneDirective && (<div><span className="text-xs text-stone-500 uppercase tracking-wide">Tone</span><p className="text-sm text-stone-700 mt-0.5">{brief.toneDirective}</p></div>)}
                   <div className="grid grid-cols-3 gap-3">
-                    {brief.secondaryHooks.length > 0 && (<div><span className="text-[10px] text-stone-500 uppercase">{t("kreativIntelligensTab:sekundaereHooks")}</span><div className="mt-1 space-y-0.5">{brief.secondaryHooks.map((h, i) => (<div key={i} className="text-xs px-2 py-0.5 bg-stone-50 text-stone-600 border border-stone-200">{h}</div>))}</div></div>)}
+                    {brief.secondaryHooks.length > 0 && (<div><span className="text-[10px] text-stone-500 uppercase">{"Sekundære hooks"}</span><div className="mt-1 space-y-0.5">{brief.secondaryHooks.map((h, i) => (<div key={i} className="text-xs px-2 py-0.5 bg-stone-50 text-stone-600 border border-stone-200">{h}</div>))}</div></div>)}
                     {brief.testVariables.length > 0 && (<div><span className="text-[10px] text-stone-500 uppercase">Testvariabler</span><div className="mt-1 space-y-0.5">{brief.testVariables.map((v, i) => (<div key={i} className="text-xs px-2 py-0.5 bg-stone-50 text-stone-600 border border-stone-200">{v}</div>))}</div></div>)}
                     {brief.recommendedFormats.length > 0 && (<div><span className="text-[10px] text-stone-500 uppercase">Formater</span><div className="mt-1 space-y-0.5">{brief.recommendedFormats.map((f, i) => (<div key={i} className="text-xs px-2 py-0.5 bg-stone-50 text-stone-600 border border-stone-200">{f}</div>))}</div></div>)}
                   </div>

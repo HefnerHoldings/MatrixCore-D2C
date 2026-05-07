@@ -132,7 +132,7 @@ export function StudioOverview() {
 
   const handleSaveCampaign = async () => {
     if (!newCampaignName.trim()) {
-      setSaveError(t("adCreativeStudioTabOverview:kampanjenavnErPaakrevd"));
+      setSaveError("Kampanjenavn er påkrevd.");
       return;
     }
     setSaveStatus("saving");
@@ -186,7 +186,7 @@ export function StudioOverview() {
       setTimeout(() => setSaveStatus("idle"), 3000);
     } catch (e) {
       setSaveStatus("error");
-      setSaveError(e instanceof Error ? e.message : t("adCreativeStudioTabOverview:lagringFeiletProevIgjen"));
+      setSaveError(e instanceof Error ? e.message : "Lagring feilet. Prøv igjen.");
     }
   };
 
@@ -239,7 +239,7 @@ export function StudioOverview() {
               const d = (n: number) => { const x = new Date(today); x.setDate(today.getDate() - n); return x; };
               const presets = [
                 { label: "I dag", from: fmt(today), to: fmt(today) },
-                { label: t("adCreativeStudioTabOverview:iGaar"), from: fmt(d(1)), to: fmt(d(1)) },
+                { label: "I går", from: fmt(d(1)), to: fmt(d(1)) },
                 { label: "Denne uken", from: fmt((() => { const x = new Date(today); x.setDate(today.getDate() - ((today.getDay() + 6) % 7)); return x; })()), to: fmt(today) },
                 { label: "Denne mnd.", from: fmt(new Date(today.getFullYear(), today.getMonth(), 1)), to: fmt(today) },
                 { label: "7 dager", from: fmt(d(6)), to: fmt(today) },
@@ -329,12 +329,12 @@ export function StudioOverview() {
 
           <div className="mb-4">
             <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Lim inn varianter</label>
-            <p className="text-[10px] text-stone-400 mb-2">{t("adCreativeStudioTabOverview:formatOverskriftPaaLinje1")}</p>
+            <p className="text-[10px] text-stone-400 mb-2">{"Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk."}</p>
             <textarea
               value={pasteText}
               onChange={e => handlePasteChange(e.target.value)}
               rows={6}
-              placeholder={ t("adCreativeStudioTabOverview:startNaaRaskSommerfargeSterkere")}
+              placeholder={ "Start nå: Rask sommerfarge, sterkere hår og negler\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\\n\\nRaskt dyp farge med 20mg betakaroten + vitaminer\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg"}
               className="w-full text-xs font-mono border border-stone-200 px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300"
               data-testid="textarea-paste-variants"
             />
@@ -416,7 +416,7 @@ export function StudioOverview() {
               className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
               data-testid="button-cancel-new-campaign"
             >
-              {t("adCreativeStudioTabOverview:avbryt")}
+              {"Avbryt"}
             </button>
           </div>
         </div>
@@ -430,10 +430,10 @@ export function StudioOverview() {
 
       <div className="grid grid-cols-3 md:grid-cols-6 gap-px bg-stone-200 border border-stone-200 mb-6">
         {[
-          { label: t("adCreativeStudioTabOverview:kampanjer"), value: String(fullCampaigns.length), icon: <BarChart3 size={13} /> },
+          { label: "Kampanjer", value: String(fullCampaigns.length), icon: <BarChart3 size={13} /> },
           { label: "Klikk", value: totalClicks.toLocaleString("nb-NO"), icon: <MousePointerClick size={13} /> },
           { label: "Legg i kurv", value: totalCheckoutStarts.toLocaleString("nb-NO"), icon: <ShoppingCart size={13} /> },
-          { label: t("adCreativeStudioTabOverview:kjoep"), value: String(totalPurchases), icon: <Target size={13} /> },
+          { label: "Kjøp", value: String(totalPurchases), icon: <Target size={13} /> },
           { label: "Omsetning", value: totalRevenue > 0 ? `${totalRevenue.toLocaleString("nb-NO")} kr` : "–", icon: <TrendingUp size={13} /> },
           { label: "CPA", value: globalCPA > 0 ? `${globalCPA} kr` : "–", icon: <DollarSign size={13} /> },
         ].map(kpi => (
@@ -453,8 +453,8 @@ export function StudioOverview() {
       {fullCampaigns.length === 0 ? (
         <div className="border border-stone-200 bg-white p-10 text-center">
           <BarChart3 size={36} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm font-medium text-stone-700 mb-1">{t("adCreative.overview.noCampaigns", t("adCreativeStudioTabOverview:ingenKampanjerEnnaa"))}</p>
-          <p className="text-xs text-stone-400 mb-4">{t("adCreative.overview.noCampaignsHint", t("adCreativeStudioTabOverview:opprettEnKampanjeDirekteHer"))}</p>
+          <p className="text-sm font-medium text-stone-700 mb-1">{t("adCreative.overview.noCampaigns", "Ingen kampanjer ennå")}</p>
+          <p className="text-xs text-stone-400 mb-4">{t("adCreative.overview.noCampaignsHint", "Opprett en kampanje direkte her for å starte tracking")}</p>
           <button
             onClick={() => setShowNewCampaign(true)}
             className="text-xs px-3 py-2 bg-[#D4AF37] text-[#1C1C1C] font-medium hover:bg-[#C4A030] transition-colors"
@@ -494,7 +494,7 @@ export function StudioOverview() {
                           { icon: <MousePointerClick size={10} />, val: totalClicks > 0 ? totalClicks.toLocaleString("nb-NO") : "–", tip: "Klikk" },
                           { icon: <Percent size={10} />, val: `${ctr}%`, tip: "CTR" },
                           { icon: <ShoppingCart size={10} />, val: checkoutStart > 0 ? String(checkoutStart) : "–", tip: "Kurv" },
-                          { icon: <Target size={10} />, val: purchases > 0 ? String(purchases) : "–", tip: t("adCreativeStudioTabOverview:kjoep") },
+                          { icon: <Target size={10} />, val: purchases > 0 ? String(purchases) : "–", tip: "Kjøp" },
                           { icon: <TrendingUp size={10} />, val: c.totalRevenue > 0 ? `${c.totalRevenue.toLocaleString("nb-NO")} kr` : "–", tip: "Omsetn." },
                           { icon: <DollarSign size={10} />, val: cpa > 0 ? `${cpa} kr` : "–", tip: "CPA" },
                         ].map(m => (
@@ -520,7 +520,7 @@ export function StudioOverview() {
                       { label: "Imp.", val: totalImpressions, color: "bg-stone-300" },
                       { label: "Klikk", val: totalClicks, color: "bg-stone-500" },
                       { label: "Kurv", val: checkoutStart, color: "bg-[#D4AF37]" },
-                      { label: t("adCreativeStudioTabOverview:kjoep"), val: purchases, color: "bg-[#D4AF37]" },
+                      { label: "Kjøp", val: purchases, color: "bg-[#D4AF37]" },
                     ].map((f, fi, arr) => (
                       <div key={f.label} className="flex items-center gap-1">
                         <div className="relative h-2 overflow-hidden" style={{ width: `${Math.max(12, Math.round((f.val / funnelMax) * 80))}px` }}>

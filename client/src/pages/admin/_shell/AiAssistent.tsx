@@ -23,9 +23,9 @@ const HUB_CRUMB: Record<HubName, string> = {
 
 const quickPrompts = [
   "Vis topp-5 produkter siste 7 dager",
-  t("aiAssistent:hvilkeAnnonserBoerPausesI"),
+  "Hvilke annonser bør pauses i dag?",
   "Generer ukesrapport til styret",
-  t("aiAssistent:finnKunderSomIkkeHar"),
+  "Finn kunder som ikke har kjøpt på 60 dager",
   "Hvor mye CO2 har vi spart med samleforsendelser?",
 ];
 
@@ -64,7 +64,7 @@ export default function AiAssistent() {
         tone: "advarsel",
         label: "LAV ENGASJEMENT",
         text: `Bare ${engagementRate}% av samtalene engasjerer brukeren`,
-        sub: t("aiAssistent:vurderEnklereAapningsSpoersmaalEller"),
+        sub: "Vurder enklere åpnings-spørsmål eller bedre forventnings-styring.",
       });
     }
     if (conversionRate > 0) {
@@ -92,12 +92,12 @@ export default function AiAssistent() {
       productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
       pageCrumbs={[HUB_CRUMB[hub], "AI-assistent"]}
       pageTitle="AI-assistent"
-      pageSubtitle={t("aiAssistent:spoerOmHvaSomHelst")}
+      pageSubtitle={"Spør om hva som helst — assistenten har tilgang til hubs-data"}
       nav={navForHub(hub, "ai")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-clear-conversation">{t("aiAssistent:toemSamtale")}</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-clear-conversation">{"↻ Tøm samtale"}</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-conversation">+ Ny samtale</button>
         </>
       }
@@ -122,7 +122,7 @@ export default function AiAssistent() {
         </div>
       </div>
 
-      {stats.isLoading && <LoadingPanel label={t("aiAssistent:lasterAiStatistikk")} />}
+      {stats.isLoading && <LoadingPanel label={"Laster AI-statistikk …"} />}
 
       {!stats.isLoading && (
         <div className="grid grid-cols-4 gap-4">
@@ -136,19 +136,19 @@ export default function AiAssistent() {
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <MockDataDisclaimer accent={accent}>
-        {t("aiAssistent:samtaleTraadeneUnderErEksempel")}
+        {"Samtale-trådene under er eksempel-innhold. Statistikken over (samtaler, engasjement, konvertering) hentes fra ekte chat-data."}
       </MockDataDisclaimer>
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-8 rounded-lg border border-slate-200 bg-gradient-to-br from-cyan-50 to-white p-6">
-          <div className="text-[20px] font-semibold text-slate-900">{t("aiAssistent:hvaVilDuSpoerreOm")}</div>
-          <div className="text-[12px] text-slate-500 mt-0.5">{t("aiAssistent:velgEtForslagEllerSkriv")}</div>
+          <div className="text-[20px] font-semibold text-slate-900">{"Hva vil du spørre om?"}</div>
+          <div className="text-[12px] text-slate-500 mt-0.5">{"Velg et forslag — eller skriv ditt eget under"}</div>
           <div className="grid grid-cols-3 gap-2 mt-4">
             {[
-              t("aiAssistent:hvorforFaltSalgetIGaar"),
+              "Hvorfor falt salget i går?",
               "Lag en sommer-bronze kampanje",
               "Vis konkurrent-bevegelse i SEO siste uke",
-              t("aiAssistent:hvilkeKunderBoerJegVinne"),
+              "Hvilke kunder bør jeg vinne tilbake?",
               "Oppsummer alle varsler fra i dag",
               "Generer artikkel-utkast om vinter-tan",
             ].map((p, i) => (
@@ -164,17 +164,17 @@ export default function AiAssistent() {
           <div className="mt-5 bg-white border border-slate-200 rounded-lg p-2 flex items-center gap-2">
             <input
               type="text"
-              placeholder={t("aiAssistent:spoerOmHvaSomHelst2")}
+              placeholder={"Spør om hva som helst — Ctrl K"}
               className="flex-1 text-sm bg-transparent outline-none placeholder:text-slate-400 px-2"
               data-testid="input-ask"
-              aria-label={t("aiAssistent:spoerAiAssistenten")}
+              aria-label={"Spør AI-assistenten"}
             />
             <span className="text-[10px] font-mono text-slate-400 border border-slate-200 rounded px-1.5 py-0.5">Ctrl K</span>
             <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-send-prompt">Send →</button>
           </div>
         </div>
 
-        <Card title={t("aiAssistent:hurtigSpoersmaal")} subtitle={t("aiAssistent:klikkForAaSende")} className="col-span-4">
+        <Card title={"Hurtig-spørsmål"} subtitle={"Klikk for å sende"} className="col-span-4">
           <div className="space-y-1.5">
             {quickPrompts.map((p, i) => (
               <button
@@ -188,7 +188,7 @@ export default function AiAssistent() {
           </div>
         </Card>
 
-        <Card title={t("aiAssistent:verktoeyAiHar")} subtitle="Tilgjengelige handlinger" className="col-span-12">
+        <Card title={"Verktøy AI har"} subtitle="Tilgjengelige handlinger" className="col-span-12">
           <ul className="grid grid-cols-2 gap-3">
             {tools.map((t, i) => (
               <li key={i} className="flex items-start gap-2.5 border border-slate-100 rounded-md p-3" data-testid={`tool-${i}`}>

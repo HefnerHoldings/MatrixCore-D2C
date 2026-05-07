@@ -188,7 +188,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
               className="accent-[#D4AF37]"
               data-testid={`checkbox-run-judge-${creativeId}`}
             />
-            {t("content.feedback.askJudge", t("creativeFeedbackPanel:beAiDirektoerOmKontroll"))}
+            {t("content.feedback.askJudge", "Be AI-direktør om kontroll-vurdering")}
           </label>
           <button
             type="button"
@@ -206,7 +206,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
         <p className="text-xs text-stone-500">{t("content.feedback.loading", "Henter feedback...")}</p>
       ) : feedback.length === 0 ? (
         <p className="text-xs text-stone-500" data-testid={`text-feedback-empty-${creativeId}`}>
-          {t("content.feedback.empty", t("creativeFeedbackPanel:ingenVurderingerEnnaaVaerDen"))}
+          {t("content.feedback.empty", "Ingen vurderinger ennå. Vær den første!")}
         </p>
       ) : (
         <ul className="divide-y divide-stone-100">
@@ -247,7 +247,7 @@ export function CreativeFeedbackPanel({ creativeId, variantId, compact = false }
                   <div className="flex items-center gap-2 text-xs text-stone-500 mb-0.5">
                     <Sparkles size={11} />
                     <span>
-                      {t("content.feedback.aiDirector", t("creativeFeedbackPanel:aIDirektoer"))}{" "}
+                      {t("content.feedback.aiDirector", "AI-direktør")}{" "}
                       {entry.judgeModel ? `(${entry.judgeModel})` : ""}: {" "}
                       <span className="font-medium text-[#1C1C1C]">
                         {Number(entry.judgeScore).toFixed(1)}/10

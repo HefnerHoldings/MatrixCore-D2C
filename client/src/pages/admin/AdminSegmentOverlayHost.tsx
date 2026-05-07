@@ -7,10 +7,10 @@ import {
 } from "@admin-nerve/MalgruppeSegmentDetaljDrawer";
 
 const SEGMENTER: MalgruppeSegmentRecord[] = [
-  { id: "0", navn: t("adminSegmentOverlayHost:vIPKunder"), regel: t("adminSegmentOverlayHost:kjoept5GangerOgOrdresum"), antall: 412, plattformer: ["M", "G", "K"], sist: "for 8 min" },
-  { id: "1", navn: t("adminSegmentOverlayHost:repeatKjoepere"), regel: t("adminSegmentOverlayHost:kjoeptMellom2Og5"), antall: 1840, plattformer: ["M", "G", "K"], sist: "for 12 min" },
-  { id: "2", navn: t("adminSegmentOverlayHost:vinnTilbake60d"), regel: "ingen ordre siste 60 dager", antall: 4220, plattformer: ["M", "K"], sist: "for 22 min" },
-  { id: "3", navn: t("adminSegmentOverlayHost:bronzeGlowKjoepere"), regel: t("adminSegmentOverlayHost:kjoeptBronzeGlowDropsSiste"), antall: 1268, plattformer: ["M", "G"], sist: "for 14 min" },
+  { id: "0", navn: "VIP-kunder", regel: "kjøpt > 5 ganger og ordresum > kr 10 000", antall: 412, plattformer: ["M", "G", "K"], sist: "for 8 min" },
+  { id: "1", navn: "Repeat-kjøpere", regel: "kjøpt mellom 2 og 5 ganger", antall: 1840, plattformer: ["M", "G", "K"], sist: "for 12 min" },
+  { id: "2", navn: "Vinn-tilbake 60d", regel: "ingen ordre siste 60 dager", antall: 4220, plattformer: ["M", "K"], sist: "for 22 min" },
+  { id: "3", navn: "Bronze-glow-kjøpere", regel: "kjøpt Bronze Glow Drops siste 90 dager", antall: 1268, plattformer: ["M", "G"], sist: "for 14 min" },
 ];
 
 function resolveSegment(id: string): MalgruppeSegmentRecord | null {

@@ -61,13 +61,13 @@ const nivaPill: Record<MedlemRecord["niva"], string> = {
 };
 
 const eventLabel: Record<LoyaltyLedgerEventKind, string> = {
-  purchase: t("medlemDetaljDrawer:kjoep"),
+  purchase: "Kjøp",
   review: "Anmeldelse",
   referral_signup: "Verving registrert",
-  referral_completed: t("medlemDetaljDrawer:vervingFullfoert"),
-  redeem: t("medlemDetaljDrawer:innloesning"),
+  referral_completed: "Verving fullført",
+  redeem: "Innløsning",
   manual_adjust: "Manuell justering",
-  expire: t("medlemDetaljDrawer:utloept"),
+  expire: "Utløpt",
 };
 
 const eventTone: Record<LoyaltyLedgerEventKind, string> = {
@@ -158,11 +158,11 @@ function AdjustForm({
           onClick={onClose}
           className="text-[11px] text-slate-500 hover:text-slate-800"
           data-testid="btn-cancel-adjust"
-        >{t("medlemDetaljDrawer:avbryt")}<//button>
+        >{"Avbryt"}</button>
       </div>
       <div>
         <label htmlFor="adjust-points" className="text-[10px] tracking-wider uppercase text-slate-500">
-          {t("medlemDetaljDrawer:poengNegativtForAaTrekke")}
+          {"Poeng (negativt for å trekke)"}
         </label>
         <input
           id="adjust-points"
@@ -178,7 +178,7 @@ function AdjustForm({
       </div>
       <div>
         <label htmlFor="adjust-note" className="text-[10px] tracking-wider uppercase text-slate-500">
-          {t("medlemDetaljDrawer:notatPaakrevd")}
+          {"Notat (påkrevd)"}
         </label>
         <textarea
           id="adjust-note"
@@ -202,7 +202,7 @@ function AdjustForm({
           disabled={!canSave}
           className="text-sm bg-blue-600 text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
           data-testid="btn-save-adjust"
-        >{adjust.isPending ? t("medlemDetaljDrawer:lagrer") : t("medlemDetaljDrawer:lagreJustering")}</button>
+        >{adjust.isPending ? "Lagrer…" : "Lagre justering"}</button>
       </div>
     </form>
   );
@@ -240,7 +240,7 @@ function ConfirmReverseModal({
         <div>
           <div className="text-base font-semibold text-slate-900">Reverser justering?</div>
           <div className="text-[12px] text-slate-500 mt-1">
-            {t("medlemDetaljDrawer:detteOppreterEnNyManuelJustering")}{" "}
+            {"Dette oppretter en ny manuell justering på"}{" "}
             <span className="font-semibold tabular-nums">
               {reversedPoints > 0 ? "+" : ""}{reversedPoints.toLocaleString("nb-NO")} poeng
             </span>{" "}
@@ -267,7 +267,7 @@ function ConfirmReverseModal({
             disabled={pending}
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
             data-testid="btn-cancel-reverse"
-          >{t("medlemDetaljDrawer:avbryt")}<//button>
+          >{"Avbryt"}</button>
           <button
             type="button"
             onClick={onConfirm}
@@ -328,7 +328,7 @@ function LedgerList({
   if (rows.length === 0) {
     return (
       <div className="text-[12px] text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded-md text-center" data-testid="state-ledger-empty">
-        {t("medlemDetaljDrawer:ingenLedgerAktivitetEnnaa")}
+        {"Ingen ledger-aktivitet ennå."}
       </div>
     );
   }
@@ -469,12 +469,12 @@ export function MedlemDetaljDrawerOverlay({ onClose, record }: { onClose: () => 
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("medlemDetaljDrawer:tilNesteNivaa")}</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{"Til neste nivå"}</div>
             <div className="flex items-center gap-3">
               <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
                 <div className="h-full bg-blue-600" style={{ width: `${r.progress}%` }} />
               </div>
-              <span className="text-[12px] tabular-nums text-slate-600 w-32 text-right">{r.nesteNiva === "—" ? t("medlemDetaljDrawer:toppNivaa") : `${r.progress}% → ${r.nesteNiva}`}</span>
+              <span className="text-[12px] tabular-nums text-slate-600 w-32 text-right">{r.nesteNiva === "—" ? "Topp-nivå" : `${r.progress}% → ${r.nesteNiva}`}</span>
             </div>
           </section>
 

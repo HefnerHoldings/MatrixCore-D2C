@@ -20,7 +20,7 @@ const ImageEditorModal = lazy(() => import("./ImageEditorModal"));
 export const ANGLE_TYPE_COLORS: Record<string, string> = {
   "Vitenskaplig": "bg-stone-50 text-stone-700 border-stone-200",
   "Sosial bevis": "bg-stone-50 text-stone-700 border-stone-200",
-  t("adCreativeStudioTabSteps:problemLoesning"): "bg-stone-50 text-stone-600 border-stone-200",
+  "Problem-løsning": "bg-stone-50 text-stone-600 border-stone-200",
   "Tidspress": "bg-stone-50 text-stone-600 border-stone-200",
   "UGC": "bg-stone-50 text-stone-700 border-stone-200",
   "Emosjonell": "bg-rose-50 text-rose-700 border-rose-200",
@@ -37,9 +37,9 @@ export const PLATFORMS: { value: Platform; label: string }[] = [
 
 const IMAGE_STYLES: { value: string; label: string; desc: string }[] = [
   { value: "product", label: "Produktfoto", desc: "Flaske + gradient bakgrunn" },
-  { value: "lifestyle", label: "Livsstil", desc: t("adCreativeStudioTabSteps:personNaturNaturligGloed") },
+  { value: "lifestyle", label: "Livsstil", desc: "Person/natur, naturlig glød" },
   { value: "minimalist", label: "Minimalist", desc: "Tekst + farge, flat design" },
-  { value: "ugc", label: "UGC-look", desc: t("adCreativeStudioTabSteps:raaSelfieStilAutentisk") },
+  { value: "ugc", label: "UGC-look", desc: "Rå selfie-stil, autentisk" },
 ];
 
 const IMAGE_FORMATS: { value: string; label: string; desc: string }[] = [
@@ -49,7 +49,7 @@ const IMAGE_FORMATS: { value: string; label: string; desc: string }[] = [
 ];
 
 const VIDEO_TEMPLATES: { value: VideoTemplate; label: string; desc: string }[] = [
-  { value: "ken-burns", label: "Ken Burns (Zoom)", desc: t("adCreativeStudioTabSteps:sakteZoomInnUtPaa") },
+  { value: "ken-burns", label: "Ken Burns (Zoom)", desc: "Sakte zoom inn/ut på bildet" },
   { value: "story-ad", label: "Story Ad", desc: "Sekvensiell tekst-overlay" },
   { value: "product-hero", label: "Product Hero", desc: "Produktbilde med tekst-animasjon" },
 ];
@@ -102,7 +102,7 @@ export function Step1Vinklinger({
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.vinklingerExtra.targetAudience", t("adCreativeStudioTabSteps:maalgruppe"))}</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.vinklingerExtra.targetAudience", "Målgruppe")}</label>
           <textarea
             value={form.targetAudience}
             onChange={(e) => setForm((p) => ({ ...p, targetAudience: e.target.value }))}
@@ -123,7 +123,7 @@ export function Step1Vinklinger({
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.vinklingerExtra.campaignGoal", t("adCreativeStudioTabSteps:kampanjemaal"))}</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.vinklingerExtra.campaignGoal", "Kampanjemål")}</label>
           <input
             type="text"
             value={form.campaignGoal}
@@ -148,7 +148,7 @@ export function Step1Vinklinger({
 
       {angles.length > 0 && (
         <div>
-          <p className="text-xs text-stone-500 mb-3">{t("adCreative.steps.vinklingerExtra.clickToSelect", t("adCreativeStudioTabSteps:klikkPaaEnVinklingFor"))}</p>
+          <p className="text-xs text-stone-500 mb-3">{t("adCreative.steps.vinklingerExtra.clickToSelect", "Klikk på en vinkling for å velge den og gå videre til kopigenerering.")}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
             {angles.map((angle, idx) => {
               const isSelected = selectedAngle?.type === angle.type && selectedAngle?.hook === angle.hook;
@@ -226,7 +226,7 @@ export function Step2Kopi({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.kopiExtra.objective", t("adCreativeStudioTabSteps:kampanjemaal"))}</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.steps.kopiExtra.objective", "Kampanjemål")}</label>
           <input
             type="text"
             value={objective}
@@ -463,7 +463,7 @@ export function Step3Grafikk({
 
           {images.length > 0 && (
             <div className="mb-4">
-              <p className="text-xs text-stone-500 mb-3">{t("adCreative.steps.grafikkExtra.clickToSelect", t("adCreativeStudioTabSteps:klikkPaaEtBildeFor"))}</p>
+              <p className="text-xs text-stone-500 mb-3">{t("adCreative.steps.grafikkExtra.clickToSelect", "Klikk på et bilde for å velge det, eller trykk «Rediger» for å åpne bildeditoren.")}</p>
               <div className="grid grid-cols-3 gap-3">
                 {images.map((img, i) => (
                   <div
@@ -538,7 +538,7 @@ export function Step3Grafikk({
         <>
           {!selectedImage && images.length === 0 && (
             <div className="p-4 bg-stone-50 border border-stone-200 mb-4">
-              <p className="text-xs text-stone-600">{t("adCreative.steps.grafikkExtra.videoNeedsImage", t("adCreativeStudioTabSteps:genererEllerVelgEtBilde"))}</p>
+              <p className="text-xs text-stone-600">{t("adCreative.steps.grafikkExtra.videoNeedsImage", "Generer eller velg et bilde først (bytt til Bilde-modus), deretter bytt tilbake hit for å lage video basert på bildet.")}</p>
             </div>
           )}
 

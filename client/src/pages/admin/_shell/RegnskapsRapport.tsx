@@ -23,13 +23,13 @@ interface ReportDef {
 }
 
 const REPORTS: ReportDef[] = [
-  { slug: "restkontroll",       title: "Restkontroll",                          desc: t("regnskapsRapport:aapneFordringerPerFakturaSortert"), input: "asof", formats: ["pdf", "csv", "json"] },
+  { slug: "restkontroll",       title: "Restkontroll",                          desc: "Åpne fordringer per faktura — sortert på forfall.", input: "asof", formats: ["pdf", "csv", "json"] },
   { slug: "aldersfordeling",    title: "Aldersfordeling kundefordringer",       desc: "0-30 / 31-60 / 61-90 / 91+ dager — gruppert per kunde.", input: "asof", formats: ["pdf", "csv", "json"] },
-  { slug: "mva-grunnlag",       title: "MVA-grunnlag per termin",               desc: t("regnskapsRapport:grunnlagOgUtgaaendeMvaPer"), input: "period", formats: ["pdf", "csv", "json"] },
-  { slug: "salgsjournal",       title: "Salgsjournal",                          desc: t("regnskapsRapport:kronologiskListeOverAlleUtstedte"), input: "period", formats: ["pdf", "csv", "json"] },
-  { slug: "kundespesifikasjon", title: "Kundespesifikasjon",                    desc: t("regnskapsRapport:iBBevegelserUbForN"), input: "customer+period", formats: ["pdf", "csv", "json"] },
-  { slug: "periodeavslutning",  title: "Periodeavslutning (samle-bilag)",       desc: t("regnskapsRapport:aggregerteBilagPrKontoKlar"), input: "period-month", formats: ["pdf", "csv", "json"] },
-  { slug: "saf-t",              title: "SAF-T full eksport (Skatteetaten 1.30)", desc: t("regnskapsRapport:komplettXmlForSkatteBokettersyn"), input: "period-month", formats: ["xml"] },
+  { slug: "mva-grunnlag",       title: "MVA-grunnlag per termin",               desc: "Grunnlag og utgående mva per sats. Postene 1-9 i terminoppgaven.", input: "period", formats: ["pdf", "csv", "json"] },
+  { slug: "salgsjournal",       title: "Salgsjournal",                          desc: "Kronologisk liste over alle utstedte fakturaer i perioden.", input: "period", formats: ["pdf", "csv", "json"] },
+  { slug: "kundespesifikasjon", title: "Kundespesifikasjon",                    desc: "IB / bevegelser / UB for én kunde — alt på ett ark.", input: "customer+period", formats: ["pdf", "csv", "json"] },
+  { slug: "periodeavslutning",  title: "Periodeavslutning (samle-bilag)",       desc: "Aggregerte bilag pr konto — klar for eksport til regnskapsfører.", input: "period-month", formats: ["pdf", "csv", "json"] },
+  { slug: "saf-t",              title: "SAF-T full eksport (Skatteetaten 1.30)", desc: "Komplett XML for skatte-bokettersyn — leveres på forespørsel.", input: "period-month", formats: ["xml"] },
 ];
 
 interface ExportRow {
@@ -165,7 +165,7 @@ export default function RegnskapsRapport() {
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIXCORE"
-      pageCrumbs={["MatrixCore", t("regnskapsRapport:verktoey"), "Regnskaps-rapporter"]}
+      pageCrumbs={["MatrixCore", "Verktøy", "Regnskaps-rapporter"]}
       pageTitle={t("accounting.reports.title")}
       pageSubtitle={t("accounting.reports.subtitle")}
       nav={matrixcoreNav("regnskap-rapport")}
@@ -175,7 +175,7 @@ export default function RegnskapsRapport() {
       <div className="grid grid-cols-12 gap-4">
         {/* Rapport-katalog */}
         <div className="col-span-4 space-y-2">
-          <div className="text-[12px] font-semibold uppercase tracking-wider text-slate-500 mb-2">{t("regnskapsRapport:rAPPORTKatalog")}</div>
+          <div className="text-[12px] font-semibold uppercase tracking-wider text-slate-500 mb-2">{"RAPPORT-KATALOG"}</div>
           {REPORTS.map((r) => (
             <button
               key={r.slug}
@@ -243,7 +243,7 @@ export default function RegnskapsRapport() {
                       className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm"
                       data-testid="select-customer"
                     >
-                      <option value="">{t("regnskapsRapport:velgKunde")}</option>
+                      <option value="">{"— velg kunde —"}</option>
                       {customers.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}{c.email ? ` (${c.email})` : ""}</option>
                       ))}
@@ -268,7 +268,7 @@ export default function RegnskapsRapport() {
                     } disabled:opacity-50`}
                     data-testid={`btn-generate-${fmt}`}
                   >
-                    {busy === fmt ? "..." : fmt === "json" ? t("regnskapsRapport:forhaandsvis") : t("regnskapsRapport:lastNed", { format: fmt.toUpperCase() })}
+                    {busy === fmt ? "..." : fmt === "json" ? "Forhåndsvis (JSON)" : t("regnskapsRapport:lastNed", { format: fmt.toUpperCase() })}
                   </button>
                 ))}
               </div>
@@ -282,7 +282,7 @@ export default function RegnskapsRapport() {
           </Card>
 
           {preview !== null && (
-            <Card title={t("regnskapsRapport:jSONForhaandsvisning")} accent={accent}>
+            <Card title={"JSON-forhåndsvisning"} accent={accent}>
               <pre
                 className="text-[11px] bg-slate-50 border border-slate-200 rounded p-3 overflow-auto max-h-96 font-mono"
                 data-testid="text-preview"

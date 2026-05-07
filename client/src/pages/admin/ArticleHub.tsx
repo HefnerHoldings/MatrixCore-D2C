@@ -262,7 +262,7 @@ export default function ArticleHub() {
                     onClick={() => setLocation(`/admin/blueprint/${blueprint.contentPlanItemId}`)}
                     className="inline-flex items-center gap-1 uppercase tracking-wider text-[10px] text-amber-700 hover:text-amber-900"
                     data-testid="link-used-blueprint"
-                    title={t("articleHub.openBlueprint", t("articleHub:aapneBlueprintetSomBleBrukt"))}
+                    title={t("articleHub.openBlueprint", "Åpne blueprintet som ble brukt")}
                   >
                     <Sparkles size={10} />
                     {t("articleHub.usedBlueprint", "Brukt blueprint")}
@@ -312,7 +312,7 @@ export default function ArticleHub() {
                   className="bg-transparent text-[10px] border-l border-stone-200 pl-2 ml-1 max-w-[180px] truncate focus:outline-none cursor-pointer"
                   data-testid="select-cluster-pillar"
                 >
-                  <option value="">{t("articleHub:tArticlehubClusterSelectpillarVelg")}</option>
+                  <option value="">{"{t(\"articleHub.cluster.selectPillar\", \"Velg pillar…\")}"}</option>
                   {hub.availableClusters.filter(c => c.pillarArticleId).map(c => (
                     <option key={c.id} value={c.pillarArticleId!}>{c.name}</option>
                   ))}

@@ -5,8 +5,8 @@ import { useEscClose } from "./_shell";
 import { useTranslation } from "react-i18next";
 const ROLES: { value: string; label: string; sub: string }[] = [
   { value: "viewer", label: "Lese", sub: "Kun lese-tilgang" },
-  { value: "marketer", label: "Marked", sub: t("inviterMedlemModal:markedsfoeringKampanjer") },
-  { value: "editor", label: t("inviterMedlemModal:redaktoer"), sub: t("inviterMedlemModal:innholdKampanjer") },
+  { value: "marketer", label: "Marked", sub: "Markedsføring + kampanjer" },
+  { value: "editor", label: "Redaktør", sub: "Innhold + kampanjer" },
   { value: "admin", label: "Admin", sub: "Full tilgang" },
   { value: "superadmin", label: "Superadmin", sub: "Bruker- og rollestyring" },
 ];
@@ -14,7 +14,7 @@ const ROLES: { value: string; label: string; sub: string }[] = [
 // Task #480 — per-front rolletyper
 const FRONT_ROLES: { value: "owner" | "editor" | "viewer" | "custom"; label: string }[] = [
   { value: "owner", label: "Eier" },
-  { value: "editor", label: t("inviterMedlemModal:redaktoer") },
+  { value: "editor", label: "Redaktør" },
   { value: "viewer", label: "Lese" },
   { value: "custom", label: "Tilpasset" },
 ];
@@ -89,7 +89,7 @@ export function InviterMedlemModal({
     e.preventDefault();
     setError(null);
     if (!email.trim()) {
-      setError(t("inviterMedlemModal:ePostErPaakrevd"));
+      setError("E-post er påkrevd.");
       return;
     }
     inviteMutation.mutate();
@@ -103,7 +103,7 @@ export function InviterMedlemModal({
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Inviter medlem</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">{t("inviterMedlemModal:sendInvitasjonPaaEPost")}</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">{"Send invitasjon på e-post — gyldig i 7 dager."}</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-inviter">Lukk</button>
           </div>
@@ -168,7 +168,7 @@ export function InviterMedlemModal({
               {fronts.length > 0 && (
                 <div data-testid="section-invite-front-roles">
                   <span className="text-[11px] tracking-wider text-slate-500 uppercase">Front-tilgang (valgfritt)</span>
-                  <div className="text-[10px] text-slate-400 mt-0.5 mb-2">{t("inviterMedlemModal:velgHvilkeFronterBrukerenSkal")}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 mb-2">{"Velg hvilke fronter brukeren skal ha tilgang til, og rolle per front."}</div>
                   <div className="border border-slate-200 rounded-md divide-y divide-slate-100">
                     {fronts.map((f) => {
                       const current = frontRoles.find((r) => r.frontId === f.id)?.role ?? "";
@@ -206,7 +206,7 @@ export function InviterMedlemModal({
                   className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
                   data-testid="btn-invite-avbryt"
                 >
-                  {t("inviterMedlemModal:avbryt")}
+                  {"Avbryt"}
                 </button>
                 <button
                   type="submit"
@@ -223,7 +223,7 @@ export function InviterMedlemModal({
               <div className={`rounded-md border p-3 text-sm ${result.emailSent ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
                 {result.emailSent
                   ? t("inviterMedlemModal:invitasjonSendtTilResultinviteemail", { resultinviteemail: result.invite.email })
-                  : t("inviterMedlemModal:invitasjonOpprettetMenEPost")}
+                  : "Invitasjon opprettet, men e-post kunne ikke sendes. Del lenken manuelt."}
               </div>
               <div>
                 <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Invitasjonslenke</div>

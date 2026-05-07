@@ -40,11 +40,11 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
   const [generationHour, setGenerationHour] = useState(6);
 
   const [defaultTone, setDefaultTone] = useState("informativ");
-  const [defaultAudience, setDefaultAudience] = useState(t("contentSettingsTab:norskeKvinner2555Aar"));
+  const [defaultAudience, setDefaultAudience] = useState("Norske kvinner 25-55 år");
   const [defaultLength, setDefaultLength] = useState("medium");
   const [brandMentionLevel, setBrandMentionLevel] = useState("subtil");
   const [imagePreference, setImagePreference] = useState("stock");
-  const [imageStyleDirective, setImageStyleDirective] = useState(t("contentSettingsTab:nordiskUtseendePersoneneIBildene"));
+  const [imageStyleDirective, setImageStyleDirective] = useState("Nordisk utseende: Personene i bildene skal ha typisk nordisk/skandinavisk utseende med lyst hår, lys hud og naturlige trekk. Miljøet skal reflektere skandinavisk estetikk — rent, minimalistisk, naturlig lys.");
 
   const [categoryDistribution, setCategoryDistribution] = useState<Record<string, number>>({});
 
@@ -138,7 +138,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["autopilot-status"] });
       toast({
-        title: t("content.settings.toasts.autopilotRanTitle", t("contentSettingsTab:autopilotKjoert")),
+        title: t("content.settings.toasts.autopilotRanTitle", "Autopilot kjørt"),
         description: t("content.settings.toasts.autopilotRanDesc", "Sjekk plan-elementer for resultater."),
       });
     },
@@ -153,8 +153,8 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["autopilot-status"] });
       toast({
-        title: t("content.settings.toasts.researchDoneTitle", t("contentSettingsTab:researchFullfoert")),
-        description: t("content.settings.toasts.researchDoneDesc", t("contentSettingsTab:nyeNoekkelordMuligheterErOppdaget")),
+        title: t("content.settings.toasts.researchDoneTitle", "Research fullført"),
+        description: t("content.settings.toasts.researchDoneDesc", "Nye nøkkelord-muligheter er oppdaget."),
       });
     },
     onError: (err: Error) => {
@@ -194,7 +194,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
       queryClient.invalidateQueries({ queryKey: ["content-intelligence"] });
       setFixingType(null);
       toast({
-        title: t("content.settings.toasts.fixDoneTitle", t("contentSettingsTab:fiksFullfoert")),
+        title: t("content.settings.toasts.fixDoneTitle", "Fiks fullført"),
         description: t("content.settings.toasts.fixDoneDesc", "{{succeeded}} av {{total}} artikler ble fikset{{suffix}}", {
           succeeded: result.succeeded,
           total: result.total,
@@ -256,7 +256,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
     setDaysBeforePublish(v.daysBeforePublish);
     toast({
       title: t("content.settings.toasts.presetApplied", "Preset «{{label}}» brukt", { label: preset.label }),
-      description: t("content.settings.toasts.presetAppliedDesc", t("contentSettingsTab:huskAaLagreInnstillingene")),
+      description: t("content.settings.toasts.presetAppliedDesc", "Husk å lagre innstillingene."),
     });
   };
 
@@ -283,7 +283,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
     { id: "categories", label: t("content.settings.sections.categories", "Kategorifordeling") },
     { id: "review", label: t("content.settings.sections.review", "Gjennomgang") },
     { id: "styleguide", label: t("content.settings.sections.styleguide", "Stilguide") },
-    { id: "focus", label: t("content.settings.sections.focus", t("contentSettingsTab:fokusomraader")) },
+    { id: "focus", label: t("content.settings.sections.focus", "Fokusområder") },
     { id: "research", label: t("content.settings.sections.research", "Research & Strategi") },
     { id: "autotuning", label: t("content.settings.sections.autotuning", "Auto-tuning") },
   ];
@@ -331,7 +331,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
                   {isReady
                     ? t("content.settings.autopilot.active", "Automatisk produksjon er aktiv")
                     : autopilotActive
-                    ? t("content.settings.autopilot.notReady", t("contentSettingsTab:automatikkenErPaaMenIkke"))
+                    ? t("content.settings.autopilot.notReady", "Automatikken er på, men ikke klar")
                     : t("content.settings.autopilot.disabled", "Automatisk produksjon er deaktivert")}
                 </p>
                 <p className="text-xs text-stone-500 mt-0.5" data-testid="text-autopilot-track-info">
@@ -363,7 +363,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
                   className="px-3 py-1.5 text-xs font-medium bg-white border border-stone-200 rounded-none hover:bg-stone-50 disabled:opacity-50 transition-colors"
                   data-testid="button-run-now"
                 >
-                  {runNowMutation.isPending ? t("content.settings.actions.running", t("contentSettingsTab:kjoerer")) : t("content.settings.actions.runNow", t("contentSettingsTab:kjoerNaa"))}
+                  {runNowMutation.isPending ? t("content.settings.actions.running", "Kjører...") : t("content.settings.actions.runNow", "Kjør nå")}
                 </button>
               )}
               <button
@@ -395,7 +395,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
           data-testid="link-to-content-plans"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          {t("content.settings.links.plans", t("contentSettingsTab:planerSoekeord"))}
+          {t("content.settings.links.plans", "Planer & Søkeord")}
         </button>
         <button
           onClick={() => onNavigate?.("pipeline")}

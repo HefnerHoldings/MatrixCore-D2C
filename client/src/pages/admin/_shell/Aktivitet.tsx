@@ -15,7 +15,7 @@ const TONE_PILL: Record<EventTone, "ok" | "warn" | "info"> = {
 };
 
 const TONE_LABEL: Record<EventTone, string> = {
-  ok: t("aktivitet:fullfoert"),
+  ok: "Fullført",
   info: "Informasjon",
   warn: "Varsel",
 };
@@ -84,14 +84,14 @@ export default function Aktivitet() {
   }, [enriched]);
 
   const hubFilters: { id: HubFilter; label: string; color?: string }[] = [
-    { id: "alle", label: t("aktivitet:alleHubs") },
+    { id: "alle", label: "Alle hubs" },
     { id: "Nettbutikk", label: "Nettbutikk", color: HUB_META.Nettbutikk.color },
     { id: "Innhold", label: "Innhold", color: HUB_META.Innhold.color },
   ];
 
   const toneFilters: { id: ToneFilter; label: string }[] = [
-    { id: "alle", label: t("aktivitet:alleTyper") },
-    { id: "ok", label: t("aktivitet:fullfoert") },
+    { id: "alle", label: "Alle typer" },
+    { id: "ok", label: "Fullført" },
     { id: "warn", label: "Varsler" },
     { id: "info", label: "Informasjon" },
   ];
@@ -121,23 +121,23 @@ export default function Aktivitet() {
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["MatrixCore", t("aktivitet:aktivitetsStroem")]}
-      pageTitle={t("aktivitet:aktivitetsStroem")}
+      pageCrumbs={["MatrixCore", "Aktivitets-strøm"]}
+      pageTitle={"Aktivitets-strøm"}
       pageSubtitle="Sanntids-hendelser fra Nettbutikk- og Innhold-hub"
       nav={matrixcoreNav("aktivitet")}
       accent={accent}
     >
       {stream.error && (
         <ErrorBanner
-          title={t("aktivitet:kunneIkkeHenteAktivitetsStroem")}
+          title={"Kunne ikke hente aktivitets-strøm"}
           detail={describeError(stream.error)}
           onRetry={() => stream.refetch()}
         />
       )}
 
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">
-        <KpiCard accent={accent} label="HENDELSER" value={stream.isLoading ? "…" : String(counts.total)} sub={t("aktivitet:sisteHentetStroem")} icon="≡" />
-        <KpiCard accent={accent} label={t("aktivitet:fULLFoeRTE")} value={stream.isLoading ? "…" : String(counts.ok)} sub="ordre, publiseringer" icon="✓" />
+        <KpiCard accent={accent} label="HENDELSER" value={stream.isLoading ? "…" : String(counts.total)} sub={"siste hentet strøm"} icon="≡" />
+        <KpiCard accent={accent} label={"FULLFØRTE"} value={stream.isLoading ? "…" : String(counts.ok)} sub="ordre, publiseringer" icon="✓" />
         <KpiCard accent={accent} label="VARSLER" value={stream.isLoading ? "…" : String(counts.warn)} sub="krever oppmerksomhet" deltaTone="down" icon="!" />
         <KpiCard accent={accent} label="ULESTE VARSLER" value={sysStats.isLoading ? "…" : String(aktivBrukere)} sub="totalt i systemet" icon="◐" />
       </div>
@@ -191,7 +191,7 @@ export default function Aktivitet() {
           </button>
         }
       >
-        {stream.isLoading && <LoadingPanel label={t("aktivitet:lasterAktivitetsStroem")} />}
+        {stream.isLoading && <LoadingPanel label={"Laster aktivitets-strøm …"} />}
         {!stream.isLoading && filtered.length === 0 && (
           <AdminEmptyState />
         )}

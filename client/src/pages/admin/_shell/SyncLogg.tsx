@@ -151,7 +151,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
     : error
       ? "Klarte ikke hente sync-logg fra serveren."
       : combined.length === 0
-        ? t("syncLogg:ingenSyncAktivitetRegistrertEnnaa")
+        ? "Ingen sync-aktivitet registrert ennå."
         : t("syncLogg:countsTotalHendelserTotaltCounts", { countsfailed: counts.failed });
 
   return (
@@ -186,14 +186,14 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
           accent={accent}
           label="SISTE 24T"
           value={isLoading ? "…" : String(counts.last24h)}
-          sub={t("syncLogg:alleKilderSamlet")}
+          sub={"alle kilder samlet"}
           icon="≡"
         />
         <KpiCard
           accent={accent}
           label="FEILEDE"
           value={isLoading ? "…" : String(counts.failed)}
-          sub={statsQ.data ? t("syncLogg:fraIntegrasjonsstats", { count: statsQ.data.syncErrors24h }) : t("syncLogg:kreverOppfoelging")}
+          sub={statsQ.data ? t("syncLogg:fraIntegrasjonsstats", { count: statsQ.data.syncErrors24h }) : "krever oppfølging"}
           deltaTone={counts.failed > 0 ? "down" : "up"}
           icon="!"
         />
@@ -212,7 +212,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
             {
               tone: "kritisk",
               label: "DATAFEIL",
-              text: t("syncLogg:klarteIkkeAaHenteSync"),
+              text: "Klarte ikke å hente sync-loggen fra serveren.",
               sub: String((error as Error).message ?? error),
             },
           ]}
@@ -225,7 +225,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
           isLoading
             ? "Laster …"
             : combined.length === 0
-              ? t("syncLogg:ingenAktivitetVisHerNaar")
+              ? "Ingen aktivitet — vis her når sync kjører"
               : `${filtered.length} av ${combined.length} vises`
         }
         action={
@@ -279,8 +279,8 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
         )}
         {!isLoading && !error && combined.length === 0 && (
           <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-synclog">
-            <div className="text-[13px] font-semibold text-slate-700">{t("syncLogg:ingenSyncAktivitetEnnaa")}</div>
-            <div className="text-[12px] text-slate-500 mt-1">{t("syncLogg:naarKobledePlattformerSynkerEller")}</div>
+            <div className="text-[13px] font-semibold text-slate-700">{"Ingen sync-aktivitet ennå"}</div>
+            <div className="text-[12px] text-slate-500 mt-1">{"Når koblede plattformer synker eller leverer webhooks vil hendelsene logges her."}</div>
             <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
           </div>
         )}

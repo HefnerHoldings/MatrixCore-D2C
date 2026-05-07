@@ -64,7 +64,7 @@ function formatRelative(iso: string | null): string {
   if (!Number.isFinite(t)) return "—";
   const diffMs = Date.now() - t;
   const m = Math.round(diffMs / 60_000);
-  if (m < 1) return t("sokeanalyse:naa");
+  if (m < 1) return "nå";
   if (m < 60) return `${m} min siden`;
   const h = Math.round(m / 60);
   if (h < 24) return `${h} t siden`;
@@ -117,7 +117,7 @@ function QueryRow({
           </div>
           <div className="flex items-center gap-4 text-[12px] tabular-nums shrink-0">
             <span data-testid={`text-searches-${row.queryNorm}`}>
-              <span className="text-slate-500">{t("sokeanalyse:soek")}</span>{" "}
+              <span className="text-slate-500">{"Søk:"}</span>{" "}
               <span className="font-semibold text-slate-800">{row.searches}</span>
             </span>
             <span data-testid={`text-clicks-${row.queryNorm}`}>
@@ -163,35 +163,35 @@ export default function Sokeanalyse() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", t("sokeanalyse:soekeAnalyse")]}
-      pageTitle={t("sokeanalyse:soekeAnalyse")}
-      pageSubtitle={t("sokeanalyse:hvilkeSoekPaaSokSiden")}
+      pageCrumbs={["Nettbutikk", "Søke-analyse"]}
+      pageTitle={"Søke-analyse"}
+      pageSubtitle={"Hvilke søk på Sok-siden leder til produkt-klikk — og hvilke gjør det ikke?"}
       nav={nav}
       accent={accent}
     >
       <div data-testid="page-search-analytics">
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
-          {t("sokeanalyse:toppSpoerringer")}
+          {"Topp-spørringer"}
         </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
           {data
             ? t("sokeanalyse:dataTotalsUniquequeriesUnikeSoek", { formatPctdatatotalsc: formatPct(data.totals.ctr) })
-            : t("sokeanalyse:henterSoekeData")}
+            : "Henter søke-data…"}
         </div>
 
         <div className="grid grid-cols-4 gap-4 mt-4">
           <KpiCard
             accent={accent}
-            label={t("sokeanalyse:uNIKESoek")}
+            label={"UNIKE SØK"}
             value={data ? String(data.totals.uniqueQueries) : "—"}
-            sub={t("sokeanalyse:distinkteSpoerringer")}
+            sub={"distinkte spørringer"}
             delta="siste 30 dager"
             deltaTone="neutral"
             icon="⌕"
           />
           <KpiCard
             accent={accent}
-            label={t("sokeanalyse:soeKTotalt")}
+            label={"SØK TOTALT"}
             value={data ? String(data.totals.searches) : "—"}
             sub="impressions"
             delta={data ? `${data.totals.clicks} klikk` : "henter…"}
@@ -202,7 +202,7 @@ export default function Sokeanalyse() {
             accent={accent}
             label="KLIKK-RATE"
             value={data ? formatPct(data.totals.ctr) : "—"}
-            sub={t("sokeanalyse:klikkSoek")}
+            sub={"klikk / søk"}
             delta={data && data.totals.ctr >= 0.2 ? "sterk" : "vurder synonymer"}
             deltaTone={data && data.totals.ctr >= 0.2 ? "up" : "down"}
             icon="◐"
@@ -211,7 +211,7 @@ export default function Sokeanalyse() {
             accent={accent}
             label="UTEN KLIKK"
             value={data ? String(data.zeroClickQueries.length) : "—"}
-            sub={t("sokeanalyse:soekUtenEttEnesteKlikk")}
+            sub={"søk uten ett eneste klikk"}
             delta={data && data.zeroClickQueries.length > 0 ? "kandidater" : "ingen"}
             deltaTone={data && data.zeroClickQueries.length > 0 ? "down" : "neutral"}
             icon="!"
@@ -220,20 +220,20 @@ export default function Sokeanalyse() {
 
         <div className="grid grid-cols-12 gap-4 mt-4">
           <Card
-            title={t("sokeanalyse:toppSpoerringer")}
+            title={"Topp-spørringer"}
             subtitle={data ? t("sokeanalyse:dataTopQueriesLengthSpoerringer", { count: data.topQueries.length }) : "—"}
             className="col-span-7"
           >
-            {reportQ.isLoading && <StateNote testId="state-search-loading">{t("sokeanalyse:henterSoekeData")}</StateNote>}
+            {reportQ.isLoading && <StateNote testId="state-search-loading">{"Henter søke-data…"}</StateNote>}
             {reportQ.isError && (
               <StateNote testId="state-search-error">
-                {t("sokeanalyse:kunneIkkeHenteSoekeData")}: {(reportQ.error as Error).message}
+                {"Kunne ikke hente søke-data"}: {(reportQ.error as Error).message}
               </StateNote>
             )}
             {data && data.topQueries.length === 0 && (
               <StateNote testId="state-search-empty">
-                {t("sokeanalyse:ingenSoekRegistrertIPerioden")}
-                {t("sokeanalyse:kunderSoekerOgKlikkerPaa")}
+                {"Ingen søk registrert i perioden. Sok-siden begynner å rapportere når"}
+                {"kunder søker og klikker på treff."}
               </StateNote>
             )}
             {data && data.topQueries.length > 0 && (
@@ -253,12 +253,12 @@ export default function Sokeanalyse() {
 
           <Card
             title={selected ? `Klikk for «${drillQ.data?.queryText ?? selected}»` : "Drill-down"}
-            subtitle={selected ? "Hvilke produkter ble klikket?" : t("sokeanalyse:velgEnSpoerringForAa")}
+            subtitle={selected ? "Hvilke produkter ble klikket?" : "Velg en spørring for å se klikkede produkter"}
             className="col-span-5"
           >
             {!selected && (
               <StateNote testId="state-drill-empty">
-                {t("sokeanalyse:klikkEnSpoerringIListen")}
+                {"Klikk en spørring i listen for å se hvilke produkter som ble klikket."}
               </StateNote>
             )}
             {selected && drillQ.isLoading && <StateNote testId="state-drill-loading">Henter…</StateNote>}
@@ -271,7 +271,7 @@ export default function Sokeanalyse() {
               <div data-testid="drill-down-content">
                 <div className="text-[12px] text-slate-600 mb-3 flex items-center justify-between gap-3">
                   <span>
-                    {drillQ.data.searches} {t("sokeanalyse:soek")} · {drillQ.data.clicks} {t("sokeanalyse:klikk")} ·{" "}
+                    {drillQ.data.searches} {"Søk:"} · {drillQ.data.clicks} {"klikk"} ·{" "}
                     <span className="font-semibold text-slate-800" data-testid="text-drill-ctr">
                       CTR {formatPct(drillQ.data.ctr)}
                     </span>
@@ -279,7 +279,7 @@ export default function Sokeanalyse() {
                 </div>
                 {drillQ.data.products.length === 0 ? (
                   <StateNote testId="state-drill-no-clicks">
-                    {t("sokeanalyse:ingenKlikkForDenneSpoerringen")}
+                    {"Ingen klikk for denne spørringen ennå. Vurder å justere produkt-navn,"}
                     legge til synonymer eller en redaksjonell landingsside.
                   </StateNote>
                 ) : (
@@ -313,18 +313,18 @@ export default function Sokeanalyse() {
           </Card>
 
           <Card
-            title={t("sokeanalyse:soekUtenKlikk")}
+            title={"Søk uten klikk"}
             subtitle={
               data && data.zeroClickQueries.length > 0
                 ? t("sokeanalyse:datazeroClickQueriesSpoerringerHvorIngenKlikket", { datazeroClickQueries: data.zeroClickQueries.length })
-                : t("sokeanalyse:ingenNoClickSpoerringerI")
+                : "Ingen no-click-spørringer i perioden"
             }
             className="col-span-12"
           >
             {reportQ.isLoading && <StateNote testId="state-zero-loading">Henter…</StateNote>}
             {data && data.zeroClickQueries.length === 0 && (
               <StateNote testId="state-zero-empty">
-                {t("sokeanalyse:alleSoekFikkMinstEtt")}
+                {"Alle søk fikk minst ett klikk. Bra jobba med katalogen."}
               </StateNote>
             )}
             {data && data.zeroClickQueries.length > 0 && (

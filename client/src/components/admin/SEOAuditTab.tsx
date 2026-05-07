@@ -119,7 +119,7 @@ const categoryLabels: Record<string, { label: string; icon: any }> = {
   technical: { label: "Teknisk SEO", icon: Shield },
   content: { label: "Innhold", icon: FileText },
   "llm-geo": { label: "LLM / GEO", icon: Bot },
-  "search-push": { label: t("sEOAuditTab:soekemotorPush"), icon: Send },
+  "search-push": { label: "Søkemotor-push", icon: Send },
 };
 
 function getScoreColor(score: number): string {
@@ -157,7 +157,7 @@ function ScoreCircle({ score, grade }: { score: number; grade: string }) {
 }
 
 function StatusBadge({ status }: { status: "pass" | "warning" | "fail" }) {
-  if (status === "pass") return <Badge className="bg-stone-100 text-stone-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-pass">{t("sEOAuditTab:bestaatt")}</Badge>;
+  if (status === "pass") return <Badge className="bg-stone-100 text-stone-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-pass">{"Bestått"}</Badge>;
   if (status === "warning") return <Badge className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 font-medium" data-testid="badge-warning">Advarsel</Badge>;
   return <Badge className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 font-medium" data-testid="badge-fail">Feil</Badge>;
 }
@@ -239,7 +239,7 @@ export function SEOAuditTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-stone-900">SEO-revisjon</h2>
-          <p className="text-sm text-stone-500 mt-0.5">{t("sEOAuditTab:komplettSjekkAvTekniskSeo")}</p>
+          <p className="text-sm text-stone-500 mt-0.5">{"Komplett sjekk av teknisk SEO, innhold, LLM-synlighet og søkemotor-push"}</p>
         </div>
         <Button
           onClick={() => refetch()}
@@ -248,14 +248,14 @@ export function SEOAuditTab() {
           data-testid="button-run-audit"
         >
           {isFetching ? <RefreshCw size={14} className="animate-spin mr-2" /> : <Search size={14} className="mr-2" />}
-          {isFetching ? t("sEOAuditTab:kjoerer") : t("sEOAuditTab:kjoerRevisjon")}
+          {isFetching ? "Kjører..." : "Kjør revisjon"}
         </Button>
       </div>
 
       {isLoading && !audit && (
         <div className="flex items-center justify-center py-20 text-stone-400">
           <RefreshCw size={20} className="animate-spin mr-3" />
-          <span>{t("sEOAuditTab:kjoererSeoRevisjon")}</span>
+          <span>{"Kjører SEO-revisjon..."}</span>
         </div>
       )}
 
@@ -272,7 +272,7 @@ export function SEOAuditTab() {
                   </div>
                   <div className="bg-white p-4 text-center">
                     <div className="text-2xl font-bold text-[#D4AF37]">{audit.passed}</div>
-                    <div className="text-xs text-stone-500 mt-1">{t("sEOAuditTab:bestaatt")}</div>
+                    <div className="text-xs text-stone-500 mt-1">{"Bestått"}</div>
                   </div>
                   <div className="bg-white p-4 text-center">
                     <div className="text-2xl font-bold text-stone-400">{audit.warnings}</div>
@@ -284,7 +284,7 @@ export function SEOAuditTab() {
                   </div>
                 </div>
                 <div className="text-xs text-stone-400 mt-3">
-                  {t("sEOAuditTab:sistKjoert")}: {new Date(audit.timestamp).toLocaleString('nb-NO')}
+                  {"Sist kjørt"}: {new Date(audit.timestamp).toLocaleString('nb-NO')}
                 </div>
               </div>
             </div>
@@ -349,7 +349,7 @@ export function SEOAuditTab() {
                                   data-testid={`button-fix-${check.id}`}
                                 >
                                   <Wrench size={12} className="mr-1" />
-                                  {t("sEOAuditTab:fiksNaa")}
+                                  {"Fiks nå"}
                                 </Button>
                               )}
                               {check.fixPrompt && (
@@ -380,7 +380,7 @@ export function SEOAuditTab() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Zap size={18} className="text-[#D4AF37]" />
-                  <span className="font-medium text-stone-900">{t("sEOAuditTab:indexNowPushTilSoekemotorer")}</span>
+                  <span className="font-medium text-stone-900">{"IndexNow — Push til søkemotorer"}</span>
                 </div>
                 <Button
                   onClick={() => pushAllMutation.mutate()}
@@ -389,11 +389,11 @@ export function SEOAuditTab() {
                   data-testid="button-push-all-indexnow"
                 >
                   {pushAllMutation.isPending ? <RefreshCw size={14} className="animate-spin mr-2" /> : <Send size={14} className="mr-2" />}
-                  {pushAllMutation.isPending ? "Pusher..." : t("sEOAuditTab:pushAlleUrlerNaa")}
+                  {pushAllMutation.isPending ? "Pusher..." : "Push alle URLer nå"}
                 </Button>
               </div>
               <p className="text-xs text-stone-500 mt-1">
-                {t("sEOAuditTab:stoettetAvBingYandexNaver")}
+                {"Støttet av Bing, Yandex, Naver, Seznam. Google pinges via sitemap-ping separat."}
               </p>
             </div>
 
@@ -420,7 +420,7 @@ export function SEOAuditTab() {
 
             {pushHistory.length === 0 && (
               <div className="p-6 text-center text-stone-400 text-sm">
-                {t("sEOAuditTab:ingenPushHistorikkEnnaaPubliser")}
+                {"Ingen push-historikk ennå. Publiser en artikkel eller trykk «Push alle URLer nå»."}
               </div>
             )}
           </div>
@@ -478,7 +478,7 @@ export function SEOAuditTab() {
 
             {googleIndexingHistory.length === 0 && (
               <div className="p-6 text-center text-stone-400 text-sm">
-                {t("sEOAuditTab:ingenGoogleIndexingHistorikkEnnaa")}
+                {"Ingen Google Indexing-historikk ennå. Publiser en artikkel eller trykk «Push alle til Google»."}
               </div>
             )}
           </div>
@@ -500,7 +500,7 @@ export function SEOAuditTab() {
                 { path: "/sitemap-landing.xml", label: "Landingssider", desc: "Kampanje-landingssider" },
                 { path: "/sitemap-video.xml", label: "Video", desc: "Videokundehistorier" },
                 { path: "/robots.txt", label: "Robots.txt", desc: "Crawler-regler inkl. AI-boter" },
-                { path: "/llms.txt", label: "llms.txt", desc: t("sEOAuditTab:kuratertInnholdsguideForAiSoekemotorer") },
+                { path: "/llms.txt", label: "llms.txt", desc: "Kuratert innholdsguide for AI-søkemotorer" },
               ].map(item => (
                 <a
                   key={item.path}
@@ -552,8 +552,8 @@ export function SEOAuditTab() {
 function OpportunityBadge({ opportunity }: { opportunity: string }) {
   const labels: Record<string, { text: string; className: string }> = {
     low_ctr: { text: "Lav CTR", className: "bg-stone-100 text-stone-600" },
-    push_to_page_1: { text: t("sEOAuditTab:naerSide1"), className: "bg-stone-100 text-stone-700" },
-    high_volume_improvable: { text: t("sEOAuditTab:hoeytVolum"), className: "bg-stone-100 text-stone-700" },
+    push_to_page_1: { text: "Nær side 1", className: "bg-stone-100 text-stone-700" },
+    high_volume_improvable: { text: "Høyt volum", className: "bg-stone-100 text-stone-700" },
     general: { text: "Mulighet", className: "bg-stone-100 text-stone-600" },
   };
   const l = labels[opportunity] || labels.general;
@@ -760,7 +760,7 @@ function GSCDashboard() {
                     data-testid="button-gsc-sync"
                   >
                     {syncMutation.isPending ? <RefreshCw size={14} className="animate-spin mr-2" /> : <RefreshCw size={14} className="mr-2" />}
-                    {syncMutation.isPending ? "Synker..." : t("sEOAuditTab:synkNaa")}
+                    {syncMutation.isPending ? "Synker..." : "Synk nå"}
                   </Button>
                   <Button
                     onClick={() => submitSitemapsMutation.mutate()}
@@ -791,7 +791,7 @@ function GSCDashboard() {
               <AlertCircle size={16} className="shrink-0 mt-0.5" />
               <div>
                 <p className="font-medium">Tilkoblingen til Google Search Console er ugyldig</p>
-                <p className="text-xs mt-1 text-stone-500">{t("sEOAuditTab:refreshTokenetErUtloeptEller")}</p>
+                <p className="text-xs mt-1 text-stone-500">{"Refresh-tokenet er utløpt eller tilbakekalt. Klikk «Re-koble Google Search Console» for å koble til på nytt."}</p>
               </div>
             </div>
           )}
@@ -921,7 +921,7 @@ function GSCDashboard() {
               >
                 <div className="flex items-center gap-2">
                   <BarChart3 size={18} className="text-stone-600" />
-                  <span className="font-medium text-stone-900">{t("sEOAuditTab:toppSoekeordSiste28Dager")}</span>
+                  <span className="font-medium text-stone-900">{"Topp søkeord (siste 28 dager)"}</span>
                   <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length}</Badge>
                 </div>
                 {showPerformance ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
@@ -932,7 +932,7 @@ function GSCDashboard() {
                     <table className="w-full text-sm" data-testid="table-gsc-keywords">
                       <thead>
                         <tr className="border-b border-stone-100 text-xs text-stone-500">
-                          <th className="text-left p-3 font-medium">{t("sEOAuditTab:soekeord")}</th>
+                          <th className="text-left p-3 font-medium">{"Søkeord"}</th>
                           <th className="text-right p-3 font-medium">Klikk</th>
                           <th className="text-right p-3 font-medium">Visninger</th>
                           <th className="text-right p-3 font-medium">CTR</th>
@@ -1012,12 +1012,12 @@ function GSCDashboard() {
               {showQuickWins && (
                 <div className="border-t border-stone-100 overflow-x-auto">
                   <div className="p-3 text-xs text-stone-500 bg-stone-50 border-b border-stone-100">
-                    {t("sEOAuditTab:soekeordNaerSide1Som")}
+                    {"Søkeord nær side 1 som kan forbedres med innholdsoptimalisering"}
                   </div>
                   <table className="w-full text-sm" data-testid="table-quick-wins">
                     <thead>
                       <tr className="border-b border-stone-100 text-xs text-stone-500">
-                        <th className="text-left p-3 font-medium">{t("sEOAuditTab:soekeord")}</th>
+                        <th className="text-left p-3 font-medium">{"Søkeord"}</th>
                         <th className="text-left p-3 font-medium">Type</th>
                         <th className="text-right p-3 font-medium">Klikk</th>
                         <th className="text-right p-3 font-medium">Visninger</th>
@@ -1061,7 +1061,7 @@ function GSCDashboard() {
                   data-testid="button-inspect-urls"
                 >
                   {inspecting ? <RefreshCw size={14} className="animate-spin mr-2" /> : <Search size={14} className="mr-2" />}
-                  {inspecting ? "Sjekker..." : t("sEOAuditTab:sjekkNoekkelsider")}
+                  {inspecting ? "Sjekker..." : "Sjekk nøkkelsider"}
                 </Button>
               </div>
               <p className="text-xs text-stone-500 mt-1">Sjekker indekseringsstatus for de viktigste sidene via URL Inspection API</p>
@@ -1092,7 +1092,7 @@ function GSCDashboard() {
             )}
             {!inspectResults && (
               <div className="p-6 text-center text-stone-400 text-sm">
-                {t("sEOAuditTab:trykkSjekkNoekkelsiderForAa")}
+                {"Trykk «Sjekk nøkkelsider» for å se indekseringsstatus."}
               </div>
             )}
           </div>

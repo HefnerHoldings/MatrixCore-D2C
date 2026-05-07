@@ -92,7 +92,7 @@ export function WooConnectionPanel() {
         if (!res.ok) throw new Error( t("wooConnectionPanel:disconnectFeiletHttpResstatus", { resstatus: res.status }));
         return;
       }
-      throw new Error(t("wooConnectionPanel:ingenAktivTilkoblingAaKoble"));
+      throw new Error("Ingen aktiv tilkobling å koble fra");
     },
     onSuccess: async () => {
       toast({
@@ -113,7 +113,7 @@ export function WooConnectionPanel() {
   });
 
   const status = statusQ.data;
-  const tone = status ? statusLabel(status) : { label: t("wooConnectionPanel:lASTER"), tone: "off" as const };
+  const tone = status ? statusLabel(status) : { label: "LASTER…", tone: "off" as const };
   const dot =
     tone.tone === "ok" ? "#10B981" : tone.tone === "warn" ? "#F59E0B" : "#94A3B8";
 
@@ -155,7 +155,7 @@ export function WooConnectionPanel() {
                   <span data-testid="text-woo-baseurl">{status.baseUrl}</span>
                 ) : (
                   <span className="text-slate-500">
-                    {t("wooConnectionPanel:ingenButikkErKobletTil")}
+                    {"Ingen butikk er koblet til. Bruk «Koble til ny butikk» for å starte."}
                   </span>
                 )}
               </div>
@@ -195,13 +195,13 @@ export function WooConnectionPanel() {
             <AlertDialogTitle>Koble fra WooCommerce?</AlertDialogTitle>
             <AlertDialogDescription>
               Tilkoblingen deaktiveres umiddelbart. Du beholder all historisk
-              {t("wooConnectionPanel:dataOrdrerProdukterSyncLogger")}
-              {t("wooConnectionPanel:tilEnNyButikkNaar")}
+              {"data — ordrer, produkter, sync-logger og webhooks. Du kan koble"}
+              {"til en ny butikk når som helst."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="btn-disconnect-cancel">
-              {t("wooConnectionPanel:avbryt")}
+              {"Avbryt"}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
@@ -314,7 +314,7 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
       await onConnected();
     } catch (err) {
       toast({
-        title: t("wooConnectionPanel:klarteIkkeAaKobleTil"),
+        title: "Klarte ikke å koble til",
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -338,8 +338,8 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
         <DialogHeader>
           <DialogTitle>Koble til ny WooCommerce-butikk</DialogTitle>
           <DialogDescription>
-            {step === "intro" && t("wooConnectionPanel:duMaaGenerereEtNoekkelpar")}
-            {step === "creds" && t("wooConnectionPanel:limInnNoekleneFraWordpress")}
+            {step === "intro" && "Du må generere et nøkkelpar i WordPress-admin først."}
+            {step === "creds" && "Lim inn nøklene fra WordPress-admin."}
             {step === "test" && "Bekreft og lagre tilkoblingen."}
             {step === "done" && "Tilkoblingen er aktiv."}
           </DialogDescription>
@@ -349,20 +349,20 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
           <div className="space-y-3 text-sm text-slate-700">
             <ol className="list-decimal pl-5 space-y-2">
               <li>
-                {t("wooConnectionPanel:loggInnIWordpressAdmin")}
+                {"Logg inn i WordPress-admin på butikken din."}
               </li>
               <li>
-                {t("wooConnectionPanel:gaaT")} <span className="font-mono text-[12px] bg-slate-100 px-1 rounded">{t("wooConnectionPanel:wooCommerceInnstillingerAvansertRestApi")}</span>.
+                {"Gå til"} <span className="font-mono text-[12px] bg-slate-100 px-1 rounded">{"WooCommerce → Innstillinger → Avansert → REST API"}</span>.
               </li>
               <li>
-                {t("wooConnectionPanel:klikkLeggTil")} <span className="font-semibold">{t("wooConnectionPanel:leggTilNoekkel")}</span>{t("wooConnectionPanel:giNavnVelgBrukerSett")} <span className="font-semibold">{t("wooConnectionPanel:tillatelser")}</span>.
+                {"Klikk"} <span className="font-semibold">{"«Legg til nøkkel»"}</span>{", gi den et beskrivende navn (f.eks. «MatrixCore»), velg bruker, og sett"} <span className="font-semibold">{"Tillatelser = Lese/Skrive"}</span>.
               </li>
               <li>
-                Klikk <span className="font-semibold">{t("wooConnectionPanel:genererApiNoekkel")}</span>{t("wooConnectionPanel:wordPressViserNoeklene")} <span className="italic">kun én gang</span> — kopier dem til neste steg.
+                Klikk <span className="font-semibold">{"«Generer API-nøkkel»"}</span>{". WordPress viser nøklene"} <span className="italic">kun én gang</span> — kopier dem til neste steg.
               </li>
             </ol>
             <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded p-2">
-              Tips: Vil du også motta sanntids-hendelser? Sett opp en webhook i WP under <span className="font-mono">{t("wooConnectionPanel:wooCommerceInnstillingerAvansertWebhooks")}</span> som peker til <span className="font-mono">/api/woo/webhook</span> på denne admin-en, og lim inn webhook-secret i neste steg.
+              Tips: Vil du også motta sanntids-hendelser? Sett opp en webhook i WP under <span className="font-mono">{"WooCommerce → Innstillinger → Avansert → Webhooks"}</span> som peker til <span className="font-mono">/api/woo/webhook</span> på denne admin-en, og lim inn webhook-secret i neste steg.
             </div>
           </div>
         )}
@@ -461,10 +461,10 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
           <div className="text-sm text-slate-700 space-y-2">
             <p>
               Tilkoblingen er aktiv. Lagersynk og webhook-mottak vil bruke
-              {t("wooConnectionPanel:deNyeNoekleneFraOg")}
+              {"de nye nøklene fra og med neste sync-syklus."}
             </p>
             <p className="text-[12px] text-slate-500">
-              {t("wooConnectionPanel:duKanAdministrereTilkoblingenFra")}
+              {"Du kan administrere tilkoblingen fra denne hub-en når som helst."}
             </p>
           </div>
         )}
@@ -477,7 +477,7 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
                 data-testid="btn-wizard-cancel"
               >
-                {t("wooConnectionPanel:aVBRYT")}
+                {"AVBRYT"}
               </button>
               <button
                 onClick={() => setStep("creds")}
@@ -495,7 +495,7 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
                 data-testid="btn-wizard-back"
               >
-                {t("wooConnectionPanel:tILBAKE")}
+                {"← TILBAKE"}
               </button>
               <button
                 onClick={runTest}
@@ -514,7 +514,7 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
                 data-testid="btn-wizard-back-2"
               >
-                {t("wooConnectionPanel:tILBAKE")}
+                {"← TILBAKE"}
               </button>
               <button
                 onClick={runConnect}
@@ -522,7 +522,7 @@ function WooConnectionWizard({ open, onOpenChange, onConnected }: WizardProps) {
                 className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
                 data-testid="btn-wizard-connect"
               >
-                {saving ? t("wooConnectionPanel:lAGRER") : t("wooConnectionPanel:lAGREOgKobleTil")}
+                {saving ? "LAGRER…" : "✓ LAGRE OG KOBLE TIL"}
               </button>
             </>
           )}

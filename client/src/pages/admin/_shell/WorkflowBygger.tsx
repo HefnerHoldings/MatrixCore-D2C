@@ -322,7 +322,7 @@ function WorkflowByggerInner() {
     productName: "MATRIX",
     pageCrumbs: ["MatrixCore", "Workflows", "Bygger"],
     pageTitle: "Workflow-bygger",
-    pageSubtitle: t("workflowBygger:visuellNodeGrafEditorMed"),
+    pageSubtitle: "Visuell node-graf-editor med test-kjør og lagrede versjoner.",
     nav: matrixcoreNav("workflows-bygger"),
     accent,
   };
@@ -330,7 +330,7 @@ function WorkflowByggerInner() {
   if (!wfId) {
     return (
       <NerveShell {...shellProps}>
-        <ErrorBanner title="Mangler workflow-id" detail=t("workflowBygger:uRLMaaInneholdeId") onRetry={() => setLocation("/admin/matrixcore/workflows")} />
+        <ErrorBanner title="Mangler workflow-id" detail="URL må inneholde ?id=…" onRetry={() => setLocation("/admin/matrixcore/workflows")} />
       </NerveShell>
     );
   }
@@ -338,7 +338,7 @@ function WorkflowByggerInner() {
   if (detail.isLoading) {
     return (
       <NerveShell {...shellProps}>
-        <LoadingPanel label={t("workflowBygger:lasterWorkflow")} />
+        <LoadingPanel label={"Laster workflow…"} />
       </NerveShell>
     );
   }
@@ -402,7 +402,7 @@ function WorkflowByggerInner() {
             className="text-[12px] border border-stone-900 text-stone-900 px-3 py-1.5 hover:bg-stone-100 disabled:opacity-50"
             data-testid="btn-test-run"
           >
-            {testRunMut.isPending ? t("workflowBygger:kjoerer") : t("workflowBygger:testKjoer")}
+            {testRunMut.isPending ? "Kjører…" : "Test-kjør"}
           </button>
           <button
             type="button"
@@ -411,7 +411,7 @@ function WorkflowByggerInner() {
             className="text-[12px] bg-stone-900 text-white px-3 py-1.5 hover:bg-stone-800 disabled:opacity-50"
             data-testid="btn-save"
           >
-            {saveMut.isPending ? t("workflowBygger:lagrer") : t("workflowBygger:lagre")}
+            {saveMut.isPending ? "Lagrer…" : "Lagre"}
           </button>
         </div>
       </div>
@@ -610,7 +610,7 @@ function NodeInspector({
           className="text-[11px] text-rose-700 border border-rose-200 px-2 py-0.5 hover:bg-rose-50"
           data-testid="btn-delete-node"
         >
-          {t("workflowBygger:slett")}
+          {"Slett"}
         </button>
       </div>
 
@@ -668,7 +668,7 @@ function NodeInspector({
           <FieldRow label="Verdi" value={String(data.value ?? "")} onChange={(v) => onChange({ value: v })} placeholder="(tom for 'finnes')" testId="input-value" />
           {type === "condition" && (
             <div className="text-[11px] text-stone-500">
-              {t("workflowBygger:brukSourceHandleTrueFalse")}
+              {"Bruk source-handle true / false i kantene for å rute resultatet."}
             </div>
           )}
         </>
@@ -683,14 +683,14 @@ function NodeInspector({
             testId="input-split-percent"
           />
           <div className="text-[11px] text-stone-500">
-            {t("workflowBygger:brukSourceHandleAB")}
+            {"Bruk source-handle a / b for å rute trafikken."}
           </div>
         </>
       )}
 
       {type === "transform_map" && (
         <div>
-          <Label>{t("workflowBygger:mappingJsonMaalFeltKilde")}</Label>
+          <Label>{"Mapping (JSON: «mål-felt» → «kilde-sti»)"}</Label>
           <textarea
             value={safeStringify(data.mapping ?? {})}
             onChange={(e) => {
@@ -726,7 +726,7 @@ function NodeInspector({
       )}
 
       <div>
-        <Label>{t("workflowBygger:sampleOutputTestKjoer")}</Label>
+        <Label>{"Sample-output (test-kjør)"}</Label>
         <textarea
           value={safeStringify(data.sampleOutput ?? null)}
           onChange={(e) => {
@@ -739,7 +739,7 @@ function NodeInspector({
 
       {nodeRun && (
         <div className="border-t border-stone-200 pt-3 mt-3 space-y-2">
-          <div className="text-[10px] uppercase tracking-wide text-stone-500">{t("workflowBygger:sisteTestKjoering")}</div>
+          <div className="text-[10px] uppercase tracking-wide text-stone-500">{"Siste test-kjøring"}</div>
           <div className="text-[11px]">
             Status: <strong>{nodeRun.status}</strong> · Varighet: {nodeRun.durationMs ?? "—"} ms
           </div>
@@ -774,7 +774,7 @@ function TestRunPanel({
           className="w-full border border-stone-300 px-2 py-1 font-mono text-[11px] h-32"
           data-testid="textarea-test-payload"
         />
-        <div className="text-[10px] text-stone-500 mt-1">{t("workflowBygger:trykkTestKjoerOeverstFor")}</div>
+        <div className="text-[10px] text-stone-500 mt-1">{"Trykk «Test-kjør» øverst for å kjøre dry-run."}</div>
       </div>
 
       {error && (

@@ -7,7 +7,6 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
-import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber;
 
 interface KbRow {
@@ -35,7 +34,7 @@ const EMPTY: KbDraft = { slug: "", title: "", body: "", tags: "", isActive: true
 
 function slugify(s: string): string {
   return s.toLowerCase()
-    {t("kunnskapsbase:replaceAeaaGAtKunnskapsbase")}
+    .replace(/[æå]/g, "a").replace(/ø/g, "o")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
@@ -92,13 +91,13 @@ export default function Kunnskapsbase() {
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Kunnskapsbase"]}
       pageTitle="Kunnskapsbase"
-      pageSubtitle={t("kunnskapsbase:artiklerAgenteneOgAiAssistenten")}
+      pageSubtitle="Artikler agentene og AI-assistenten slår opp i. Hold dem korte, klare og oppdaterte."
       nav={matrixcoreNav("kunnskapsbase")}
       accent={accent}
       activeHub="matrixcore"
       headerActions={
         <div className="flex items-center gap-2">
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("kunnskapsbase:soekITittelOgInnhold")} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 w-72" data-testid="input-search" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Søk i tittel og innhold" className="text-sm border border-slate-200 rounded-md px-3 py-1.5 w-72" data-testid="input-search" />
           <button onClick={() => setDraft(EMPTY)} className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded-md hover:bg-slate-700" data-testid="btn-ny-artikkel">+ Ny artikkel</button>
         </div>
       }
@@ -120,7 +119,7 @@ export default function Kunnskapsbase() {
                   </div>
                   <div className="flex gap-2">
                     <button onClick={() => setDraft({ id: a.id, slug: a.slug, title: a.title, body: a.body, tags: (a.tags ?? []).join(", "), isActive: a.isActive })} className="text-[12px] text-blue-600 hover:underline" data-testid={`btn-edit-${a.id}`}>Endre</button>
-                    <button onClick={() => { if (confirm(`Slette "${a.title}"?`)) deleteMutation.mutate(a.id); }} className="text-[12px] text-rose-600 hover:underline" data-testid={`btn-delete-${a.id}`}>{t("kunnskapsbase:slett")}</button>
+                    <button onClick={() => { if (confirm(`Slette "${a.title}"?`)) deleteMutation.mutate(a.id); }} className="text-[12px] text-rose-600 hover:underline" data-testid={`btn-delete-${a.id}`}>Slett</button>
                   </div>
                 </div>
                 {(a.tags?.length ?? 0) > 0 && (
@@ -148,7 +147,7 @@ export default function Kunnskapsbase() {
               {articles.length === 0 && <div className="text-[12px] text-slate-500">—</div>}
             </div>
           </Card>
-          <Card title="Tags i bruk" subtitle={t("kunnskapsbase:klikkForAaFiltrereArtikler")}>
+          <Card title="Tags i bruk" subtitle="Klikk for å filtrere artikler i søket.">
             <div className="flex flex-wrap gap-1.5">
               {allTags.length === 0 && <div className="text-[12px] text-slate-500">Ingen tags.</div>}
               {allTags.map((t) => (
@@ -188,8 +187,8 @@ function ArticleModal({ draft, onChange, onClose, onSave, isSaving, error }: { d
           {error && <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-3 py-2" data-testid="text-error">{error}</div>}
         </div>
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-200">
-          <button onClick={onClose} className="text-sm text-slate-600 px-3 py-1.5 rounded hover:bg-slate-100" data-testid="btn-cancel">{t("kunnskapsbase:avbryt")}<//button>
-          <button onClick={onSave} disabled={!draft.title || !draft.body || isSaving} className="text-sm bg-amber-600 text-white px-3 py-1.5 rounded hover:bg-amber-700 disabled:opacity-50" data-testid="btn-save">{isSaving ? t("kunnskapsbase:lagrer") : t("kunnskapsbase:lagre")}</button>
+          <button onClick={onClose} className="text-sm text-slate-600 px-3 py-1.5 rounded hover:bg-slate-100" data-testid="btn-cancel">Avbryt</button>
+          <button onClick={onSave} disabled={!draft.title || !draft.body || isSaving} className="text-sm bg-amber-600 text-white px-3 py-1.5 rounded hover:bg-amber-700 disabled:opacity-50" data-testid="btn-save">{isSaving ? "Lagrer …" : "Lagre"}</button>
         </div>
       </div>
     </div>

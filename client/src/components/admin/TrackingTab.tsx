@@ -34,7 +34,6 @@ import { PaginationControls } from "@/components/ui/pagination-controls";
 import { AiMarkdown } from "./AiMarkdown";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
-import { useTranslation } from "react-i18next";
 interface FbEventLog {
   id: string;
   eventName: string | null;
@@ -183,7 +182,7 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
 
           <div>
             <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1 flex items-center gap-1">
-              <User size={12} /> {t("trackingTab:besoeksId")}
+              <User size={12} /> Besøks-ID
             </span>
             <span className="text-stone-800 font-mono text-xs break-all">{evt.visitorId || "—"}</span>
           </div>
@@ -246,7 +245,7 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
           </div>
 
           <div className="col-span-full border-t border-stone-200 pt-3 mt-1">
-            <span className="text-stone-500 text-xs uppercase tracking-wider block mb-2">{t("trackingTab:parametereFullstendigOversikt")}</span>
+            <span className="text-stone-500 text-xs uppercase tracking-wider block mb-2">Parametere (fullstendig oversikt)</span>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
               {paramLabels.map((p) => {
                 const hasParam = evt[p.key as keyof typeof evt];
@@ -356,11 +355,11 @@ export function TrackingTab({ onBack }: TrackingTabProps = {}) {
       <div className="bg-stone-50 border border-stone-200 p-4 mb-8 flex items-start gap-3" data-testid="panel-utm-legend">
         <Info size={20} className="text-[#D4AF37] mt-0.5 shrink-0" />
         <div className="text-sm text-stone-600 leading-relaxed">
-          <span className="font-semibold text-stone-700t("trackingTab:uTMParametereSpanViserHvor") "}
+          <span className="font-semibold text-stone-700">UTM-parametere</span> viser hvor besøkende kommer fra.{" "}
           <span className="font-medium text-stone-700">Kilde</span> (source) = plattform,{" "}
           <span className="font-medium text-stone-700">Medium</span> = type trafikk (betalt/organisk),{" "}
-          <span className="font-medium text-stone-700">{t("trackingTab:kampanje")}</span> = spesifikk kampanje.
-          {t("trackingTab:klikkPaaEnRadFor")}
+          <span className="font-medium text-stone-700">Kampanje</span> = spesifikk kampanje.
+          Klikk på en rad for å se fullstendige detaljer.
         </div>
       </div>
 

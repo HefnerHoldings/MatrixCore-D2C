@@ -17,7 +17,7 @@ export function ConfigFieldInput({ field, value, onChange }: {
           onChange={(e) => onChange(e.target.value)}
           style={inputStyle}
         >
-          <option value="">{t("configFieldInput:velg")}</option>
+          <option value="">{"— velg —"}</option>
           {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       ) : field.type === "boolean" ? (

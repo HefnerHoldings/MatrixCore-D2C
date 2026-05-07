@@ -60,7 +60,7 @@ export function WebhookInboxPanel({ installed, installedById }: {
   }, [rows]);
 
   return (
-    <Card title={t("webhookInboxPanel:webhookInnboksPaaTversAv")}>
+    <Card title={"Webhook-innboks (på tvers av connectors)"}>
       <div style={{ display: "grid", gap: 12 }} data-testid="panel-webhook-inbox">
         {/* Filter-rad */}
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
@@ -109,7 +109,7 @@ export function WebhookInboxPanel({ installed, installedById }: {
           </span>
         </div>
 
-        {inboxQ.isLoading ? <LoadingPanel label={t("webhookInboxPanel:lasterWebhookInnboks")} /> : null}
+        {inboxQ.isLoading ? <LoadingPanel label={"Laster webhook-innboks…"} /> : null}
         {inboxQ.isError ? <ErrorBanner detail="Kunne ikke laste webhook-innboks." /> : null}
 
         {/* Rad-liste */}
@@ -173,7 +173,7 @@ export function WebhookInboxPanel({ installed, installedById }: {
                         onClick={() => replayM.mutate(it.id)}
                         disabled={replayM.isPending && replayM.variables === it.id}
                         style={{ padding: "4px 8px", border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee", borderRadius: 3, fontSize: 11, cursor: "pointer" }}
-                      >{t("webhookInboxPanel:proevIgjen")}</button>
+                      >{"Prøv igjen"}</button>
                     ) : null}
                   </div>
                 </div>
@@ -201,7 +201,7 @@ export function WebhookInboxPanel({ installed, installedById }: {
                     <PayloadBlock
                       value={it.rawPayload}
                       testId={`inbox-payload-${it.id}`}
-                      label={ t("webhookInboxPanel:raaPayloadItexternaleventidext", { itexternalEventIdext: it.externalEventId ? ` (external_event_id: ${it.externalEventId }) : ""}`}
+                      label={`Rå payload${it.externalEventId ? ` (external_event_id: ${it.externalEventId})` : ""}`}
                       maxHeight={320}
                     />
                     {it.rawHeaders && Object.keys(it.rawHeaders).length > 0 ? (
@@ -220,7 +220,7 @@ export function WebhookInboxPanel({ installed, installedById }: {
 
           {!inboxQ.isLoading && rows.length === 0 ? (
             <span style={{ opacity: 0.6, padding: 12, textAlign: "center" }} data-testid="text-inbox-empty">
-              Ingen webhook-events {connectorFilter || statusFilter !== "all" ? "med valgte filter" : t("webhookInboxPanel:mottattEnnaa")}.
+              Ingen webhook-events {connectorFilter || statusFilter !== "all" ? "med valgte filter" : "mottatt ennå"}.
             </span>
           ) : null}
         </div>

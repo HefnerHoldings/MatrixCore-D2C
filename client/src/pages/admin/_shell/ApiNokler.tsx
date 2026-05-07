@@ -44,7 +44,7 @@ function statusLabel(tone: KeyTone, isActive: boolean): string {
   if (!isActive) return "! deaktivert";
   if (tone === "ok") return "● aktiv";
   if (tone === "warn") return "▲ rotér snart";
-  return t("apiNokler:utloeper2");
+  return "! utløper";
 }
 
 function formatDateNoNo(iso: string | null): string {
@@ -119,11 +119,11 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
   const [valgtNokkel, setValgtNokkel] = useOverlayParam<ApiNokkelRecord>("nokkel", resolveNokkel);
 
   const subtitle = isLoading
-    ? t("apiNokler:lasterApiNoekler")
+    ? "Laster API-nøkler …"
     : error
-      ? t("apiNokler:klarteIkkeHenteApiNoekler2")
+      ? "Klarte ikke hente API-nøkler fra serveren."
       : rows.length === 0
-        ? t("apiNokler:ingenApiNoeklerRegistrertI")
+        ? "Ingen API-nøkler registrert i systemet."
         : t("apiNokler:totalsAktiveAktiveNoeklerTotals", { totalsutlopende: totals.utlopende });
 
   const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
@@ -131,23 +131,23 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
     aiItems.push({
       tone: "kritisk",
       label: "DATAFEIL",
-      text: t("apiNokler:klarteIkkeAaHenteApi"),
+      text: "Klarte ikke å hente API-nøklene fra serveren.",
       sub: String((error as Error).message ?? error),
     });
   } else if (!isLoading && rows.length === 0) {
     aiItems.push({
       tone: "advarsel",
-      label: t("apiNokler:iNGENNoekler"),
-      text: t("apiNokler:ingenApiNoeklerErKonfigurert"),
-      sub: t("apiNokler:genererEnNyNoekkelFor"),
+      label: "INGEN NØKLER",
+      text: "Ingen API-nøkler er konfigurert ennå.",
+      sub: "Generer en ny nøkkel for å gi eksterne tjenester tilgang til API-et.",
     });
   } else {
     if (totals.utlopende > 0) {
       aiItems.push({
         tone: "kritisk",
-        label: t("apiNokler:uTLoePERSnart"),
+        label: "UTLØPER SNART",
         text: t("apiNokler:totalsUtlopendeNoekkelTotalsutlopende1lerUtloeper", { totalsutlopende1ler: totals.utlopende === 1 ? "" : "ler" }),
-        sub: t("apiNokler:roterEllerFornyNoekleneFoer"),
+        sub: "Roter eller forny nøklene før utløpsdato for å unngå avbrudd.",
       });
     }
     if (totals.overAlder > 0) {
@@ -155,15 +155,15 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
         tone: "advarsel",
         label: "ROTASJON",
         text: t("apiNokler:totalsOveralderNoekkelTotalsoveralder1lerEr", { totalsoverAlder1ler: totals.overAlder === 1 ? "" : "ler" }),
-        sub: t("apiNokler:anbefaltRotasjonHver90Dag"),
+        sub: "Anbefalt rotasjon hver 90. dag. Rotér sekvensielt for å unngå nedetid.",
       });
     }
     if (aiItems.length === 0 && !isLoading) {
       aiItems.push({
         tone: "mulighet",
-        label: t("apiNokler:aLTGroent"),
-        text: t("apiNokler:alleNoeklerErAktiveOg"),
-        sub: t("apiNokler:ingenRotasjonsEllerUtloepsHandlinger"),
+        label: "ALT GRØNT",
+        text: "Alle nøkler er aktive og innenfor anbefalt levetid.",
+        sub: "Ingen rotasjons- eller utløps-handlinger kreves akkurat nå.",
       });
     }
   }
@@ -173,25 +173,25 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       {embedded ? (
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-[22px] font-semibold text-slate-900">{t("apiNokler:aPINoekler")}</div>
+            <div className="text-[22px] font-semibold text-slate-900">{"API-nøkler"}</div>
             <div className="text-sm text-slate-500 mt-0.5" data-testid="text-apikeys-subtitle">{subtitle}</div>
           </div>
           <div className="flex items-center gap-2">
             <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rotate-all">↻ Roter alle</button>
-            <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-key">{t("apiNokler:genererNyNoekkel")}</button>
+            <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-key">{"+ Generer ny nøkkel"}</button>
           </div>
         </div>
       ) : (
         <div>
-          <div className="text-[22px] font-semibold text-slate-900">{t("apiNokler:aPINoekler")}</div>
+          <div className="text-[22px] font-semibold text-slate-900">{"API-nøkler"}</div>
           <div className="text-sm text-slate-500 mt-0.5" data-testid="text-apikeys-subtitle">{subtitle}</div>
         </div>
       )}
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label={t("apiNokler:aktiveNoekler")} value={isLoading ? "…" : String(totals.aktive)} sub={t("apiNokler:avTotalsTotalt", { total: totals.total })} icon="◈" />
-        <KpiCard accent={accent} label="OVER 90 DG"         value={isLoading ? "…" : String(totals.overAlder)} sub={t("apiNokler:boerRoteres")} deltaTone={totals.overAlder > 0 ? "down" : "up"} icon="↻" />
-        <KpiCard accent={accent} label={t("apiNokler:uTLoePER30Dg")}     value={isLoading ? "…" : String(totals.utlopende)} sub="krever oppmerksomhet" deltaTone={totals.utlopende > 0 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label={"AKTIVE NØKLER"} value={isLoading ? "…" : String(totals.aktive)} sub={t("apiNokler:avTotalsTotalt", { total: totals.total })} icon="◈" />
+        <KpiCard accent={accent} label="OVER 90 DG"         value={isLoading ? "…" : String(totals.overAlder)} sub={"bør roteres"} deltaTone={totals.overAlder > 0 ? "down" : "up"} icon="↻" />
+        <KpiCard accent={accent} label={"UTLØPER <30 DG"}     value={isLoading ? "…" : String(totals.utlopende)} sub="krever oppmerksomhet" deltaTone={totals.utlopende > 0 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label="DEAKTIVERTE"        value={isLoading ? "…" : String(totals.total - totals.aktive)} sub="ikke i bruk" icon="◌" />
       </div>
 
@@ -199,14 +199,14 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
 
       <div className="grid grid-cols-12 gap-4">
         <Card
-          title={t("apiNokler:noekler")}
+          title={"Nøkler"}
           subtitle={
             isLoading
-              ? t("apiNokler:henterNoekkelListe")
+              ? "Henter nøkkel-liste …"
               : error
                 ? "Kunne ikke laste data."
                 : rows.length === 0
-                  ? t("apiNokler:ingenNoeklerRegistrert")
+                  ? "Ingen nøkler registrert."
                   : t("apiNokler:rowslengthNoeklerSortertSomMottatt", { rowslength: rows.length })
           }
           className="col-span-12"
@@ -222,12 +222,12 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
         >
           {isLoading && (
             <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading-apikeys">
-              {t("apiNokler:lasterApiNoekler")}
+              {"Laster API-nøkler …"}
             </div>
           )}
           {!isLoading && error && (
             <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error-apikeys">
-              <div className="font-semibold">{t("apiNokler:klarteIkkeHenteApiNoekler")}</div>
+              <div className="font-semibold">{"Klarte ikke hente API-nøkler"}</div>
               <div className="font-mono text-[11px] mt-1">{String((error as Error).message ?? error)}</div>
             </div>
           )}
@@ -245,7 +245,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
                     <th className="text-left py-2 font-medium">Sist brukt</th>
                     <th className="text-right py-2 font-medium">Rate-limit</th>
                     <th className="text-left py-2 font-medium">Opprettet</th>
-                    <th className="text-left py-2 font-medium">{t("apiNokler:utloeper")}</th>
+                    <th className="text-left py-2 font-medium">{"Utløper"}</th>
                     <th className="text-left py-2 font-medium">Status</th>
                     <th className="text-right py-2 font-medium">Handling</th>
                   </tr>

@@ -80,7 +80,7 @@ export default function GavekortPaminnelser() {
   const thresholds = useMemo(() => parseThresholds(thresholdsInput), [thresholdsInput]);
   const isOverridden = !!settingsQ.data?.row;
   const variables = settingsQ.data?.variables ?? [
-    "kortKode", "saldo", t("gavekortPaminnelser:utloepsdato"), "dagerIgjen", "mottakerNavn",
+    "kortKode", "saldo", "utløpsdato", "dagerIgjen", "mottakerNavn",
   ];
 
   const previewVars: Record<string, string> = {
@@ -91,15 +91,15 @@ export default function GavekortPaminnelser() {
   const onSave = () => {
     setError(null);
     if (thresholds.length === 0) {
-      setError(t("gavekortPaminnelser:duMaaAngiMinstN"));
+      setError("Du må angi minst én terskel (positive heltall, kommaseparert).");
       return;
     }
     if (!subject.trim()) {
-      setError(t("gavekortPaminnelser:emnefeltKanIkkeVaereTomt"));
+      setError("Emnefelt kan ikke være tomt.");
       return;
     }
     if (!bodyHtml.trim() || !bodyText.trim()) {
-      setError(t("gavekortPaminnelser:baadeHtmlVersjonOgTekst"));
+      setError("Både HTML-versjon og tekst-versjon må være utfylt.");
       return;
     }
     saveMut.mutate({
@@ -119,9 +119,9 @@ export default function GavekortPaminnelser() {
     <NerveShell
       brand="Nettbutikk"
       productName="Nettbutikk"
-      pageCrumbs={["Nettbutikk", "Rabatter & gavekort", t("gavekortPaminnelser:paaminnelser")]}
-      pageTitle={t("gavekortPaminnelser:gavekortPaaminnelser")}
-      pageSubtitle={t("gavekortPaminnelser:eierStyrtTekstOgTerskler")}
+      pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Påminnelser"]}
+      pageTitle={"Gavekort-påminnelser"}
+      pageSubtitle={"Eier-styrt tekst og terskler for utløps-varsler per front"}
       nav={nav}
       accent={accent}
       activeHub="nettbutikk"
@@ -133,7 +133,7 @@ export default function GavekortPaminnelser() {
           title="Status"
           subtitle={isOverridden
             ? "Denne fronten har en egen overstyring — endringer her er kun for denne fronten."
-            : t("gavekortPaminnelser:brukerStandardKonfigurasjon30Og")}
+            : "Bruker standard-konfigurasjon (30 og 7 dager). Lagre for å aktivere overstyring."}
         >
           <div className="flex items-center gap-3 text-[12px]">
             <span
@@ -157,7 +157,7 @@ export default function GavekortPaminnelser() {
 
         <Card
           title="Terskler"
-          subtitle={t("gavekortPaminnelser:antallDagerFoerUtloepSom")}
+          subtitle={"Antall dager før utløp som skal trigge en påminnelse. Skriv som kommaseparert liste, f.eks. «30, 7, 1»."}
         >
           <input
             type="text"
@@ -169,14 +169,14 @@ export default function GavekortPaminnelser() {
           />
           <div className="mt-2 text-[11px] text-slate-500" data-testid="text-thresholds-parsed">
             {thresholds.length === 0
-              ? t("gavekortPaminnelser:ingenGyldigeTersklerPaaminnelserVil")
+              ? "Ingen gyldige terskler — påminnelser vil ikke sendes for denne fronten."
               : t("gavekortPaminnelser:aktiveThresholdssortabbajoDagerFoerUtloep", { thresholdssortabbajo: thresholds.sort((a, b) => b - a).join(", ") })}
           </div>
         </Card>
 
         <Card
           title="Variabler du kan bruke"
-          subtitle={t("gavekortPaminnelser:plassholdereIEmnefeltOgBroedtekst")}
+          subtitle={"Plassholdere i emnefelt og brødtekst byttes ut ved utsending."}
         >
           <div className="flex flex-wrap gap-2 text-[11px]">
             {variables.map((v) => (
@@ -205,8 +205,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title={t("gavekortPaminnelser:broedtekstHtml")}
-          subtitle={t("gavekortPaminnelser:visesIEPosterMed")}
+          title={"Brødtekst — HTML"}
+          subtitle={"Vises i e-poster med HTML-støtte. Bruk variabler i klammeparenteser."}
         >
           <textarea
             value={bodyHtml}
@@ -218,8 +218,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title={t("gavekortPaminnelser:broedtekstRenTekst")}
-          subtitle={t("gavekortPaminnelser:brukesSomFallbackIKlienter")}
+          title={"Brødtekst — ren tekst"}
+          subtitle={"Brukes som fallback i klienter uten HTML-støtte."}
         >
           <textarea
             value={bodyText}
@@ -231,8 +231,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title={t("gavekortPaminnelser:forhaandsvisning")}
-          subtitle={t("gavekortPaminnelser:liveRenderingAvTemplateMed")}
+          title={"Forhåndsvisning"}
+          subtitle={"Live-rendering av template med eksempel-data. Endre dagerIgjen for å se ulike scenarier."}
         >
           <label className="text-[11px] text-slate-600 flex items-center gap-2 mb-3">
             dagerIgjen:
@@ -254,7 +254,7 @@ export default function GavekortPaminnelser() {
                 event-handlere kjører i admin-konteksten. Variabel-verdier
                 escapes via renderPreviewHtml før de settes inn. */}
             <iframe
-              title={t("gavekortPaminnelser:forhaandsvisningAvEPost")}
+              title={"forhåndsvisning av e-post"}
               sandbox=""
               srcDoc={`<!doctype html><meta charset="utf-8"><base target="_blank"><body style="margin:0;padding:12px;font:13px system-ui,sans-serif;background:#fff;color:#0f172a">${renderPreviewHtml(bodyHtml, previewVars)}</body>`}
               className="w-full h-72 bg-white"
@@ -292,7 +292,7 @@ export default function GavekortPaminnelser() {
             className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2 disabled:opacity-50`}
             data-testid="button-save-settings"
           >
-            {saveMut.isPending ? t("gavekortPaminnelser:lagrer") : isOverridden ? t("gavekortPaminnelser:lagreEndringer") : "Aktiver overstyring"}
+            {saveMut.isPending ? "Lagrer…" : isOverridden ? "Lagre endringer" : "Aktiver overstyring"}
           </button>
         </div>
       </div>

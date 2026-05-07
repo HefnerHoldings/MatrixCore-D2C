@@ -54,7 +54,7 @@ export function EngineTenantsPanel({ embedded = false }: { embedded?: boolean } 
     <>
       <div className={embedded ? "" : "px-6 py-5 space-y-5"} data-testid="panel-engine-tenants">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <KpiCard label={t("engineTenants:aktiveTenants")} value={String(totals.active)} accent={accent} testId="kpi-engine-aktive" />
+          <KpiCard label={"Aktive tenants"} value={String(totals.active)} accent={accent} testId="kpi-engine-aktive" />
           <KpiCard label="Inaktive" value={String(totals.inactive)} accent={accent} testId="kpi-engine-inaktive" />
           <KpiCard label="Lookups (totalt)" value={totals.totalRequests.toLocaleString("nb-NO")} accent={accent} testId="kpi-engine-lookups" />
           <KpiCard label="Siste API-kall" value={totals.lastRequest ? formatRelative(totals.lastRequest) : "—"} accent={accent} testId="kpi-engine-siste-kall" />
@@ -137,7 +137,7 @@ export function EngineTenantsPanel({ embedded = false }: { embedded?: boolean } 
                           className={`text-[11px] ${accent.text} font-medium hover:underline`}
                           data-testid={`btn-open-tenant-${row.id}`}
                         >
-                          {t("engineTenants:aapne")}
+                          {"Åpne →"}
                         </button>
                       </td>
                     </tr>
@@ -261,7 +261,7 @@ function EngineTenantDrawer({
 
   const handleRotate = async () => {
     if (isShared) return;
-    if (!confirm(t("engineTenants:roterApiNoekkelDenGamle"))) return;
+    if (!confirm("Roter API-nøkkel? Den gamle nøkkelen slutter å virke umiddelbart.")) return;
     const result = await rotateMutation.mutateAsync(row.id);
     onRevealKey(result.api_key, "rotate");
   };
@@ -277,9 +277,9 @@ function EngineTenantDrawer({
       } catch (err) {
         const code = err instanceof Error ? err.message : String(err);
         if (code === "gone") {
-          setPickupError(t("engineTenants:engangNoekkelenErAlleredeVist"));
+          setPickupError("Engang-nøkkelen er allerede vist eller utløpt. Generer en ny nedenfor.");
         } else if (code === "not_found") {
-          setPickupError(t("engineTenants:ingenVentendeNoekkelGenererEn"));
+          setPickupError("Ingen ventende nøkkel. Generer en ny nedenfor.");
         } else {
           setPickupError( t("engineTenants:kunneIkkeHenteNoekkelCode", { code: code }));
         }
@@ -288,7 +288,7 @@ function EngineTenantDrawer({
       }
       return;
     }
-    if (!confirm(t("engineTenants:genererNyEngangNoekkelDette"))) return;
+    if (!confirm("Generer ny engang-nøkkel? Dette overstyrer eksisterende hash, så gammel nøkkel slutter å virke.")) return;
     const result = await issueMutation.mutateAsync(row.id);
     onRevealKey(result.api_key, "issue");
   };
@@ -390,7 +390,7 @@ function EngineTenantDrawer({
                   className="text-xs border border-slate-200 px-3 py-1.5 rounded-md hover:bg-slate-50 disabled:opacity-50"
                   data-testid="btn-generate-onetime-key"
                 >
-                  {row.hasPendingOneTimeKey ? t("engineTenants:hentVentendeEngangNoekkel") : t("engineTenants:genererEngangNoekkel")}
+                  {row.hasPendingOneTimeKey ? "Hent ventende engang-nøkkel" : "Generer engang-nøkkel"}
                 </button>
                 <button
                   onClick={handleRotate}
@@ -399,11 +399,11 @@ function EngineTenantDrawer({
                   style={{ background: accent.hex }}
                   data-testid="btn-rotate-key"
                 >
-                  {t("engineTenants:roterNoekkel")}
+                  {"↻ Roter nøkkel"}
                 </button>
               </div>
               <div className="text-[11px] text-slate-500">
-                {t("engineTenants:nyeNoeklerVisesKunN")}
+                {"Nye nøkler vises kun én gang. Lagre dem i Secrets med det samme — vi lagrer kun hash + de siste 4 tegnene."}
               </div>
             </div>
           </section>
@@ -488,7 +488,7 @@ function EngineTenantDrawer({
                       className="text-[11px] text-rose-600 hover:underline px-1.5 disabled:opacity-50"
                       data-testid={`btn-delete-weight-${i}`}
                     >
-                      {t("engineTenants:slett")}
+                      {"Slett"}
                     </button>
                   </div>
                 ))
@@ -498,7 +498,7 @@ function EngineTenantDrawer({
                   type="text"
                   value={newWeightKey}
                   onChange={(e) => setNewWeightKey(e.target.value)}
-                  placeholder={t("engineTenants:nyNoekkelFEksSupervised")}
+                  placeholder={"Ny nøkkel (f.eks. supervised)"}
                   disabled={isShared}
                   className="flex-1 text-[12px] font-mono px-2 py-1 border border-slate-200 rounded disabled:bg-slate-50"
                   data-testid="input-new-weight-key"
@@ -544,7 +544,7 @@ function EngineTenantDrawer({
         <div className="flex justify-between items-center gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <div className="text-[11px] text-slate-500">
             {patchMutation.error ? (
-              <span className="text-rose-600" data-testid="text-save-error">{t("engineTenants:kunneIkkeLagre")}</span>
+              <span className="text-rose-600" data-testid="text-save-error">{"Kunne ikke lagre."}</span>
             ) : dirty ? (
               <span data-testid="text-dirty">Ulagrede endringer</span>
             ) : (
@@ -557,7 +557,7 @@ function EngineTenantDrawer({
               className="text-sm border border-slate-200 px-3 py-1.5 rounded-md hover:bg-slate-50"
               data-testid="btn-cancel-drawer"
             >
-              {t("engineTenants:avbryt")}
+              {"Avbryt"}
             </button>
             <button
               onClick={handleSave}
@@ -566,7 +566,7 @@ function EngineTenantDrawer({
               style={{ background: accent.hex }}
               data-testid="btn-save-tenant"
             >
-              {patchMutation.isPending ? t("engineTenants:lagrer") : t("engineTenants:lagre")}
+              {patchMutation.isPending ? "Lagrer…" : "Lagre"}
             </button>
           </div>
         </div>
@@ -584,7 +584,7 @@ function AuditLogList({ query }: { query: ReturnType<typeof useEngineTenantAudit
   }
   const rows = query.data?.rows ?? [];
   if (rows.length === 0) {
-    return <div className="text-[12px] text-slate-500 italic" data-testid="text-audit-tom">{t("engineTenants:ingenRotasjonerEllerKonfigEndringer")}</div>;
+    return <div className="text-[12px] text-slate-500 italic" data-testid="text-audit-tom">{"Ingen rotasjoner eller konfig-endringer logget ennå."}</div>;
   }
   return (
     <div className="space-y-1.5" data-testid="list-audit">
@@ -624,8 +624,8 @@ function AuditEntry({ entry }: { entry: EngineTenantAuditRow }) {
 
 const ACTION_LABELS: Record<string, string> = {
   "engine_tenant.update": "Konfig oppdatert",
-  "engine_tenant.rotate_key": t("engineTenants:noekkelRotert"),
-  "engine_tenant.issue_onetime_key": t("engineTenants:engangNoekkelUtstedt"),
+  "engine_tenant.rotate_key": "Nøkkel rotert",
+  "engine_tenant.issue_onetime_key": "Engang-nøkkel utstedt",
 };
 
 function RevealKeyModal({
@@ -655,13 +655,13 @@ function RevealKeyModal({
       <div className="absolute inset-0 bg-black/60" onClick={onClose} data-testid="backdrop-reveal-key" />
       <div className="relative bg-white border border-slate-200 rounded-lg shadow-2xl max-w-lg w-[90vw] p-6" data-testid="modal-reveal-key-content">
         <div className="text-base font-semibold text-slate-900" data-testid="text-reveal-title">
-          {source === "rotate" ? t("engineTenants:nyApiNoekkelFor") : t("engineTenants:engangNoekkelFor")} <span className="font-mono">{tenantId}</span>
+          {source === "rotate" ? "Ny API-nøkkel for" : "Engang-nøkkel for"} <span className="font-mono">{tenantId}</span>
         </div>
         <div className="mt-3 text-[12px] bg-amber-50 border border-amber-200 text-amber-800 rounded-md p-3" data-testid="text-reveal-warning">
-          {t("engineTenants:denneNoekkelenVisesKunN")}
+          {"⚠ Denne nøkkelen vises kun én gang. Lagre den i Secrets eller passordhvelv nå — vi kan ikke vise den igjen."}
         </div>
         <div className="mt-4">
-          <div className="text-[11px] text-slate-500 uppercase tracking-wider mb-1">{t("engineTenants:aPINoekkel")}</div>
+          <div className="text-[11px] text-slate-500 uppercase tracking-wider mb-1">{"API-nøkkel"}</div>
           <div className="font-mono text-[13px] text-slate-900 bg-slate-50 border border-slate-200 rounded p-3 break-all" data-testid="text-api-key">
             {apiKey}
           </div>
@@ -696,7 +696,7 @@ export default function EngineTenants() {
       productName="KOBLINGER"
       pageCrumbs={["MatrixCore", "Koblinger", "Engine-tenants"]}
       pageTitle="Engine-tenants"
-      pageSubtitle={t("engineTenants:behavioralFraudEnginePartnerNoekler")}
+      pageSubtitle={"Behavioral fraud-engine — partner-nøkler, rate-limit, allowed-origins og scoring"}
       nav={useKoblingerNav("engine-tenants")}
       accent={accent}
       liveLabel="ENGINE"

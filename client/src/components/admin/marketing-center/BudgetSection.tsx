@@ -139,10 +139,10 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-px bg-stone-200 border border-stone-200">
             {[
-              { label: t("budgetSection:intropris"), value: `${pe.introPrice} kr` },
-              { label: t("budgetSection:maanedspris"), value: `${pe.monthlyPrice} kr` },
-              { label: t("budgetSection:fraktIntro"), value: `${pe.shippingCostIntro} kr` },
-              { label: t("budgetSection:fraktLoepende"), value: `${pe.shippingCostRecurring} kr` },
+              { label: "Intropris", value: `${pe.introPrice} kr` },
+              { label: "Månedspris", value: `${pe.monthlyPrice} kr` },
+              { label: "Frakt (intro)", value: `${pe.shippingCostIntro} kr` },
+              { label: "Frakt (løpende)", value: `${pe.shippingCostRecurring} kr` },
               { label: "COGS/enhet", value: `${pe.cogsPerUnit} kr` },
               { label: "Plattformavgift", value: `${pe.platformFeePercent}%` },
               { label: "Forventet retention", value: `${pe.expectedRetentionMonths} mnd` },
@@ -168,7 +168,7 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
         <div className="text-center py-8 border border-dashed border-stone-300 rounded" data-testid="empty-product-economics">
           <Package size={24} className="text-stone-400 mx-auto mb-2" />
           <p className="text-sm text-stone-600 font-medium">Ingen produktregnskap konfigurert</p>
-          <p className="text-xs text-stone-500 mt-1">{t("budgetSection:leggTilProduktregnskapViaAdmin")}</p>
+          <p className="text-xs text-stone-500 mt-1">{"Legg til produktregnskap via admin for å se LTV og break-even CPA"}</p>
         </div>
       )}
 
@@ -190,7 +190,7 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
             {[
               { label: "Daglig budsjett", value: formatKr(budgetData.currentDailyBudget) },
               { label: "Ukentlig budsjett", value: formatKr(budgetData.currentWeeklyBudget) },
-              { label: t("budgetSection:naavaerendeCpa"), value: formatKr(budgetData.currentCpa) },
+              { label: "Nåværende CPA", value: formatKr(budgetData.currentCpa) },
               { label: "ROAS", value: `${budgetData.roas}x` },
             ].map((item, i) => (
               <div key={i} className="bg-white border border-stone-200 p-3 rounded" data-testid={`card-budget-${i}`}>
@@ -211,9 +211,9 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
             {budgetData.recommendation.action === "hold" && <Scale size={16} className="text-stone-500 mt-0.5 flex-shrink-0" />}
             <div>
               <p className="text-xs font-semibold text-stone-700 mb-0.5">
-                {budgetData.recommendation.action === "increase" && t("budgetSection:anbefalerAaOekeBudsjettet")}
-                {budgetData.recommendation.action === "decrease" && t("budgetSection:anbefalerAaRedusereBudsjettet")}
-                {budgetData.recommendation.action === "hold" && t("budgetSection:beholdNaavaerendeBudsjett")}
+                {budgetData.recommendation.action === "increase" && "Anbefaler å øke budsjettet"}
+                {budgetData.recommendation.action === "decrease" && "Anbefaler å redusere budsjettet"}
+                {budgetData.recommendation.action === "hold" && "Behold nåværende budsjett"}
               </p>
               <p className="text-[11px] text-stone-600">{budgetData.recommendation.rationale}</p>
             </div>
@@ -297,13 +297,13 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <BookOpen size={16} className="text-[#D4AF37]" />
-            <h3 className="text-sm font-semibold text-stone-800">{t("budgetSection:laeringsbank")}</h3>
+            <h3 className="text-sm font-semibold text-stone-800">{"Læringsbank"}</h3>
             <span className="text-[10px] text-stone-400">({filteredInsights.length} innsikter)</span>
           </div>
           <div className="relative w-64">
             <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400" />
             <Input
-              placeholder={t("budgetSection:soekIInnsikter")}
+              placeholder={"Søk i innsikter..."}
               value={insightSearch}
               onChange={(e) => setInsightSearch(e.target.value)}
               className="h-8 text-xs pl-8 border-stone-300"
@@ -316,9 +316,9 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
           <div className="text-center py-8 border border-dashed border-stone-300 rounded" data-testid="empty-learning-bank">
             <BookOpen size={24} className="text-stone-400 mx-auto mb-2" />
             <p className="text-sm text-stone-600 font-medium">
-              {insightSearch ? t("budgetSection:ingenInnsikterMatcherSoeket") : t("budgetSection:ingenInnsikterEnnaa")}
+              {insightSearch ? "Ingen innsikter matcher søket" : "Ingen innsikter ennå"}
             </p>
-            <p className="text-xs text-stone-500 mt-1">{t("budgetSection:innsikterGenereresAutomatiskFraFullfoert")}</p>
+            <p className="text-xs text-stone-500 mt-1">{"Innsikter genereres automatisk fra fullførte eksperimenter"}</p>
           </div>
         )}
 
@@ -380,7 +380,7 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
           <div className="flex items-center gap-2 mb-4">
             <Beaker size={16} className="text-[#D4AF37]" />
             <h3 className="text-sm font-semibold text-stone-800">Hypoteser</h3>
-            <span className="text-[10px] text-stone-400">{t("budgetSection:autoGenerertFraDatamoenstre")}</span>
+            <span className="text-[10px] text-stone-400">{"Auto-generert fra datamønstre"}</span>
           </div>
           <div className="space-y-2">
             {hypothesesData.hypotheses.map((hyp, i) => (
@@ -418,7 +418,7 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
         <div className="text-center py-8 border border-dashed border-stone-300 rounded" data-testid="empty-hypotheses">
           <Beaker size={24} className="text-stone-400 mx-auto mb-2" />
           <p className="text-sm text-stone-600 font-medium">Ingen hypoteser generert</p>
-          <p className="text-xs text-stone-500 mt-1">{t("budgetSection:hypoteserGenereresAutomatiskBasertPaa")}</p>
+          <p className="text-xs text-stone-500 mt-1">{"Hypoteser genereres automatisk basert på eksperiment-resultater og datamønstre"}</p>
         </div>
       )}
     </div>

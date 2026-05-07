@@ -167,11 +167,11 @@ export function RabattSkaperOverlay({
   const handleSubmit = () => {
     setErrorMsg(null);
     if (!state.code.trim()) {
-      setErrorMsg(t("rabattSkaper:kodeErPaakrevd"));
+      setErrorMsg("Kode er påkrevd");
       return;
     }
     if (state.discountType !== "free_shipping" && !state.discountValue) {
-      setErrorMsg(t("rabattSkaper:verdiErPaakrevd"));
+      setErrorMsg("Verdi er påkrevd");
       return;
     }
     saveMutation.mutate(buildPayload(state));
@@ -192,8 +192,8 @@ export function RabattSkaperOverlay({
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-3xl border border-slate-200 pointer-events-auto" data-testid="modal-rabattskaper">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
-              <div className="text-base font-semibold text-slate-900">{isEdit ? t("rabattSkaper:redigerRabattkode") : "Ny rabattkode"}</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">{t("rabattSkaper:settOppEnKupongKode")}</div>
+              <div className="text-base font-semibold text-slate-900">{isEdit ? "Rediger rabattkode" : "Ny rabattkode"}</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">{"Sett opp en kupong-kode med regler og forhåndsvisning"}</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>
@@ -271,7 +271,7 @@ export function RabattSkaperOverlay({
                 />
               </div>
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{t("rabattSkaper:minKjoepKr")}</label>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{"Min kjøp (kr)"}</label>
                 <input
                   type="number"
                   min={0}
@@ -327,7 +327,7 @@ export function RabattSkaperOverlay({
                 />
               </div>
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{t("rabattSkaper:maalgruppe")}</label>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{"Målgruppe"}</label>
                 <select
                   value={state.audience}
                   onChange={(e) => update("audience", e.target.value)}
@@ -358,7 +358,7 @@ export function RabattSkaperOverlay({
             <div className="flex items-center justify-between border border-slate-200 rounded-md px-3 py-2.5">
               <div>
                 <div className="text-[12px] font-medium text-slate-800">Aktiv ved opprettelse</div>
-                <div className="text-[11px] text-slate-500">{t("rabattSkaper:slaaAvForAaLagre")}</div>
+                <div className="text-[11px] text-slate-500">{"Slå av for å lagre som utkast"}</div>
               </div>
               <button
                 type="button"
@@ -395,8 +395,8 @@ export function RabattSkaperOverlay({
                   className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
                   data-testid="select-scope"
                 >
-                  <option value="all">{t("rabattSkaper:alleProdukter")}</option>
-                  <option value="products">{t("rabattSkaper:utvalgteProdukter")}</option>
+                  <option value="all">{"Alle produkter"}</option>
+                  <option value="products">{"Utvalgte produkter"}</option>
                   <option value="categories">Utvalgte kategorier</option>
                 </select>
               </div>
@@ -440,9 +440,9 @@ export function RabattSkaperOverlay({
             </div>
 
             <div className="border border-amber-200 bg-amber-50/60 rounded-md p-3" data-testid="card-forhandsvisning">
-              <div className="text-[10px] tracking-wider text-amber-700 uppercase font-semibold mb-1">{t("rabattSkaper:forhaandsvisning")}</div>
+              <div className="text-[10px] tracking-wider text-amber-700 uppercase font-semibold mb-1">{"Forhåndsvisning"}</div>
               <div className="text-[13px] text-slate-800">
-                {t("rabattSkaper:annaFaar")} <span className="font-semibold tabular-nums text-emerald-700">-kr {previewDiscount()}</span> {t("rabattSkaper:paaEnOrdrePaa")} <span className="font-semibold tabular-nums">kr 690</span>
+                {t("rabattSkaper:annaFaar")} <span className="font-semibold tabular-nums text-emerald-700">-kr {previewDiscount()}</span> {"på en ordre på"} <span className="font-semibold tabular-nums">kr 690</span>
                 {state.minOrderValue && Number(state.minOrderValue) > 690 ? (
                   <span className="text-rose-600"> · krav om min. kr {state.minOrderValue} ikke oppfylt</span>
                 ) : null}
@@ -456,7 +456,7 @@ export function RabattSkaperOverlay({
               onClick={onClose}
               className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
               data-testid="btn-avbryt"
-            >{t("rabattSkaper:avbryt")}<//button>
+            >{"Avbryt"}</button>
             <button
               type="button"
               onClick={handleSubmit}
@@ -464,7 +464,7 @@ export function RabattSkaperOverlay({
               className="text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-md px-3 py-1.5 transition-colors disabled:opacity-50 disabled:hover:bg-blue-600"
               style={{ boxShadow: `0 1px 0 rgba(0,0,0,0.04), 0 4px 14px -6px ${accent.hex}80` }}
               data-testid="btn-opprett-rabatt"
-            >{saveMutation.isPending ? t("rabattSkaper:lagrer") : (isEdit ? t("rabattSkaper:lagreEndringer") : "Opprett kode")}</button>
+            >{saveMutation.isPending ? "Lagrer …" : (isEdit ? "Lagre endringer" : "Opprett kode")}</button>
           </div>
         </div>
       </div>

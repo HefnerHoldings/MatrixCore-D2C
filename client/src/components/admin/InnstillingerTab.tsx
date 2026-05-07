@@ -43,8 +43,8 @@ function IntegrasjonerRedirectPanel() {
             Integrasjoner har flyttet
           </div>
           <p className="text-[13px] text-slate-600 mt-1">
-            {t("innstillingerTab:tjenesterApiNoeklerOgWebhooks")}
-            {t("innstillingerTab:koblingerTjenesterDetGirN")}
+            {"Tjenester, API-nøkler og webhooks administreres nå sentralt under"}
+            {"Koblinger → Tjenester. Det gir én oversikt på tvers av butikk,"}
             innhold og marked.
           </p>
           <Link
@@ -52,7 +52,7 @@ function IntegrasjonerRedirectPanel() {
             className="inline-flex items-center gap-1.5 mt-3 text-[13px] font-medium text-slate-900 hover:underline"
             data-testid="link-aapne-tjenester"
           >
-            {t("innstillingerTab:aapneTjenesterOversikten")}
+            {"Åpne Tjenester-oversikten"}
             <ArrowRight size={14} />
           </Link>
         </div>
@@ -66,7 +66,7 @@ export function InnstillingerTab({ isSuperAdmin }: InnstillingerTabProps) {
 
   const items = [
     ...SUB_NAV_ITEMS_BASE,
-    ...(isSuperAdmin ? [{ key: "brukere", label: t("innstillingerTab:brukere"), icon: <Users size={14} /> }] : []),
+    ...(isSuperAdmin ? [{ key: "brukere", label: "Brukere", icon: <Users size={14} /> }] : []),
   ];
 
   return (

@@ -169,12 +169,12 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
           {imageType === "main" ? (
             <>
               <span>{t("adCreative.helpers.uploader.dimMain", "• Dimensjoner: 1200×627 px")}</span>
-              <span>{t("adCreative.helpers.uploader.sizeMain", t("adCreativeStudioTabHelpers:maksFilstoerrelse100Kb"))}</span>
+              <span>{t("adCreative.helpers.uploader.sizeMain", "• Maks filstørrelse: 100 KB")}</span>
             </>
           ) : (
             <>
               <span>{t("adCreative.helpers.uploader.dimLogo", "• Dimensjoner: 150×150 px (1:1-ratio)")}</span>
-              <span>{t("adCreative.helpers.uploader.sizeLogo", t("adCreativeStudioTabHelpers:maksFilstoerrelse50Kb"))}</span>
+              <span>{t("adCreative.helpers.uploader.sizeLogo", "• Maks filstørrelse: 50 KB")}</span>
             </>
           )}
         </div>
@@ -182,7 +182,7 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
       <div className="flex items-center gap-2">
         {value && (
           <div className="relative shrink-0">
-            <img src={value} className="h-10 w-16 object-cover border border-stone-200" alt={t("adCreative.helpers.uploader.preview", t("adCreativeStudioTabHelpers:forhaandsvisning"))} />
+            <img src={value} className="h-10 w-16 object-cover border border-stone-200" alt={t("adCreative.helpers.uploader.preview", "Forhåndsvisning")} />
             <button onClick={() => { onChange(""); setValidation({ status: "idle" }); }} className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-stone-500 text-white flex items-center justify-center hover:bg-stone-500" title={t("adCreative.helpers.uploader.removeImage", "Fjern bilde")}>
               <X size={7} />
             </button>
@@ -306,12 +306,12 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
 
       <div className="mb-4">
         <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adCreative.helpers.newCampaign.pasteVariants", "Lim inn varianter")}</label>
-        <p className="text-[10px] text-stone-400 mb-2">{t("adCreative.helpers.newCampaign.pasteHint", t("adCreativeStudioTabHelpers:formatOverskriftPaaLinje1"))}</p>
+        <p className="text-[10px] text-stone-400 mb-2">{t("adCreative.helpers.newCampaign.pasteHint", "Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk.")}</p>
         <textarea
           value={pasteText}
           onChange={e => handlePasteChange(e.target.value)}
           rows={6}
-          placeholder={ t("adCreativeStudioTabHelpers:startNaaRaskSommerfargeSterkere")}
+          placeholder={ "Start nå: Rask sommerfarge, sterkere hår og negler\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\\n\\nRaskt dyp farge med 20mg betakaroten + vitaminer\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg"}
           className="w-full text-xs font-mono border border-stone-200 px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300"
           data-testid="textarea-paste-variants"
         />
@@ -433,7 +433,7 @@ export function AddVariantInline({ campaignId, existingCount, onDone }: { campai
 
   const handleSave = async () => {
     if (!headline.trim() || !urlText.trim()) {
-      setError(t("adCreative.helpers.addVariant.fillBoth", t("adCreativeStudioTabHelpers:fyllInnBaadeOverskriftOg")));
+      setError(t("adCreative.helpers.addVariant.fillBoth", "Fyll inn både overskrift og URL."));
       return;
     }
     setSaving(true);
@@ -499,7 +499,7 @@ export function AddVariantInline({ campaignId, existingCount, onDone }: { campai
         <LogoUploader value={logoUrl} onChange={setLogoUrl} />
         {(imageUrl || headline.trim()) && (
           <div className="mt-1">
-            <p className="text-[10px] text-stone-400 mb-2">{t("adCreative.helpers.addVariant.preview", t("adCreativeStudioTabHelpers:forhaandsvisningVgNative"))}</p>
+            <p className="text-[10px] text-stone-400 mb-2">{t("adCreative.helpers.addVariant.preview", "Forhåndsvisning — VG Native")}</p>
             <VGNativePreview imageUrl={imageUrl || undefined} headline={headline || undefined} />
           </div>
         )}

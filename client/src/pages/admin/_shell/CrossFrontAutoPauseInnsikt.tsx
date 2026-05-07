@@ -102,7 +102,7 @@ function StatsCard() {
   return (
     <Card
       title="Ukentlig aktivitet"
-      subtitle={t("crossFrontAutoPauseInnsikt:siste8UkerTelemetriSamles")}
+      subtitle={"Siste 8 uker. Telemetri samles inn fra alle admins som åpner CrossFrontSyncIndicator-panelet."}
     >
       {isLoading ? (
         <div className="text-[12px] text-slate-500" data-testid="text-stats-loading">Laster statistikk…</div>
@@ -111,7 +111,7 @@ function StatsCard() {
           className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1"
           data-testid="text-stats-error"
         >
-          {t("crossFrontAutoPauseInnsikt:klarteIkkeAaHenteStatistikk")}
+          {"Klarte ikke å hente statistikk."}
         </div>
       ) : (
         <>
@@ -131,7 +131,7 @@ function StatsCard() {
           <div className="grid grid-cols-2 gap-3 mb-4">
             <Metric
               testId="metric-avg-burst-count"
-              label={t("crossFrontAutoPauseInnsikt:snittBurstStoerrelse")}
+              label={"Snitt burst-størrelse"}
               value={`${formatNum(totals?.avgBurstCount ?? null)} lagringer`}
               hint="Snitt antall lagringer i en burst (vist + auto-trigget)."
             />
@@ -139,7 +139,7 @@ function StatsCard() {
               testId="metric-avg-burst-span"
               label="Snitt burst-varighet"
               value={formatMs(totals?.avgBurstSpanMs ?? null)}
-              hint={t("crossFrontAutoPauseInnsikt:tidenFraFoersteTilSiste")}
+              hint={"Tiden fra første til siste lagring i bursten."}
             />
           </div>
 
@@ -225,7 +225,7 @@ function TuningCard() {
     },
     onError: (err: unknown) => {
       toast({
-        title: t("crossFrontAutoPauseInnsikt:kunneIkkeLagreTuning"),
+        title: "Kunne ikke lagre tuning",
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -239,7 +239,7 @@ function TuningCard() {
   return (
     <Card
       title="Terskler"
-      subtitle={t("crossFrontAutoPauseInnsikt:endringerTrerIKraftFor")}
+      subtitle={"Endringer trer i kraft for nye admin-sessions (klienten henter konfigen ved mount). Kun superadmin kan lagre."}
     >
       {isLoading ? (
         <div className="text-[12px] text-slate-500" data-testid="text-tuning-loading">Laster tuning…</div>
@@ -248,7 +248,7 @@ function TuningCard() {
           <div className="grid grid-cols-3 gap-4">
             <NumberField
               label="Burst-terskel (lagringer)"
-              hint={t("crossFrontAutoPauseInnsikt:minstSaaMangeLagringerI")}
+              hint={"Minst så mange lagringer i vinduet for å trigge prompt."}
               value={threshold}
               min={2}
               max={50}
@@ -268,7 +268,7 @@ function TuningCard() {
             />
             <NumberField
               label="Auto-resume etter (minutter)"
-              hint={t("crossFrontAutoPauseInnsikt:autoPauseOpphevesEtterSaa")}
+              hint={"Auto-pause oppheves etter så mange minutter uten lagringer."}
               value={expiryMin}
               min={1}
               max={120}
@@ -287,7 +287,7 @@ function TuningCard() {
               className="text-[12px] px-3 py-1.5 bg-amber-600 text-white hover:bg-amber-700 rounded disabled:opacity-50"
               data-testid="button-save-tuning"
             >
-              {saveMutation.isPending ? t("crossFrontAutoPauseInnsikt:lagrer") : t("crossFrontAutoPauseInnsikt:lagreTuning")}
+              {saveMutation.isPending ? "Lagrer…" : "Lagre tuning"}
             </button>
           </div>
         </>

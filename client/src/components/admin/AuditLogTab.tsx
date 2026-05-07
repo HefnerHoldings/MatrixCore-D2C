@@ -40,12 +40,12 @@ const ENTITY_LABELS: Record<string, string> = {
   category: "Kategori",
   user: "Bruker",
   order: "Ordre",
-  settings: t("auditLogTab:innstillinger"),
+  settings: "Innstillinger",
   template: "Mal",
   redirect: "Redirect",
   media: "Media",
   webhook: "Webhook",
-  api_key: t("auditLogTab:aPINoekkel"),
+  api_key: "API-nøkkel",
   site: "Side",
 };
 
@@ -134,7 +134,7 @@ export function AuditLogTab() {
             <SelectItem value="category">Kategori</SelectItem>
             <SelectItem value="user">Bruker</SelectItem>
             <SelectItem value="order">Ordre</SelectItem>
-            <SelectItem value="settings">{t("auditLogTab:innstillinger")}</SelectItem>
+            <SelectItem value="settings">{"Innstillinger"}</SelectItem>
           </SelectContent>
         </Select>
       </div>

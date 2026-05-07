@@ -61,10 +61,10 @@ interface ConsentRow {
 }
 
 const DEFAULT_PURPOSES: PurposeSpec[] = [
-  { key: "necessary", name: t("cookieBannerEditor:noedvendige"), description: t("cookieBannerEditor:disseMaaVaerePaaFor"), required: true, defaultOn: true, scriptTags: [] },
+  { key: "necessary", name: "Nødvendige", description: "Disse må være på for at nettstedet skal fungere.", required: true, defaultOn: true, scriptTags: [] },
   { key: "functional", name: "Funksjonelle", description: "Husker valgene dine.", required: false, defaultOn: false, scriptTags: [] },
-  { key: "analytics", name: "Analyse", description: t("cookieBannerEditor:larOssMaaleHvordanNettstedet"), required: false, defaultOn: false, scriptTags: [] },
-  { key: "marketing", name: t("cookieBannerEditor:markedsfoering"), description: t("cookieBannerEditor:brukesForAaViseRelevante"), required: false, defaultOn: false, scriptTags: [] },
+  { key: "analytics", name: "Analyse", description: "Lar oss måle hvordan nettstedet brukes.", required: false, defaultOn: false, scriptTags: [] },
+  { key: "marketing", name: "Markedsføring", description: "Brukes for å vise relevante annonser.", required: false, defaultOn: false, scriptTags: [] },
 ];
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -81,11 +81,11 @@ function emptyConfig(frontId: string | null): BannerConfig {
     version: 0,
     isActive: true,
     title: "Vi bruker informasjonskapsler",
-    bodyMd: t("cookieBannerEditor:viBrukerCookiesForAa"),
+    bodyMd: "Vi bruker cookies for å forbedre opplevelsen din. Du kan endre valgene dine når som helst.",
     acceptAllLabel: "Godta alle",
     rejectAllLabel: "Avvis alle",
-    savePreferencesLabel: t("cookieBannerEditor:lagreValg"),
-    preferencesLabel: t("cookieBannerEditor:innstillinger"),
+    savePreferencesLabel: "Lagre valg",
+    preferencesLabel: "Innstillinger",
     placement: "bottom",
     privacyPolicyUrl: "/integritetspolicy",
     purposes: DEFAULT_PURPOSES,
@@ -241,18 +241,18 @@ export default function CookieBannerEditor() {
       productName="MATRIX"
       pageCrumbs={["Innhold", "Cookie-banner"]}
       pageTitle="Cookie-banner"
-      pageSubtitle={t("cookieBannerEditor:cMPRedaktoerKategorierScriptTagger")}
+      pageSubtitle={"CMP-redaktør — kategorier, script-tagger og banner-tekst per front"}
       nav={nav}
       accent={accent}
     >
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="KONFIGURASJONER" value={String(configs.length)} sub="globalt + per front" delta={`v${draft.version}`} deltaTone="neutral" icon="◧" />
-        <KpiCard accent={accent} label="KATEGORIER" value={String(draft.purposes.length)} sub={t("cookieBannerEditor:iNaavaerendeConfig")} delta={String(draft.purposes.filter((p) => p.required).length) + t("cookieBannerEditor:paakrevd")} deltaTone="neutral" icon="≡" />
+        <KpiCard accent={accent} label="KATEGORIER" value={String(draft.purposes.length)} sub={"i nåværende config"} delta={String(draft.purposes.filter((p) => p.required).length) + " påkrevd"} deltaTone="neutral" icon="≡" />
         <KpiCard accent={accent} label="SAMTYKKER" value={String(consents.length)} sub={currentOnly ? "kun gjeldende vises" : "hele audit-loggen"} delta={consents.filter((c) => c.purposes?.marketing).length + " ja-marked"} deltaTone="neutral" icon="✓" />
-        <KpiCard accent={accent} label="STATUS" value={draft.isActive ? "Aktiv" : "Pause"} sub={t("cookieBannerEditor:visesPaaFronten")} delta={draft.placement} deltaTone="neutral" icon="◔" />
+        <KpiCard accent={accent} label="STATUS" value={draft.isActive ? "Aktiv" : "Pause"} sub={"vises på fronten"} delta={draft.placement} deltaTone="neutral" icon="◔" />
       </div>
 
-      <Card title={t("cookieBannerEditor:velgFront")} subtitle="Tom = global default-config som arves av alle fronter">
+      <Card title={"Velg front"} subtitle="Tom = global default-config som arves av alle fronter">
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setSelectedFrontId("")}
@@ -275,7 +275,7 @@ export default function CookieBannerEditor() {
         <div className="mt-2 text-[12px] text-slate-500">
           {currentConfig
             ? <>Eksisterende config (v{currentConfig.version}) — sist oppdatert {new Date(currentConfig.updatedAt).toLocaleString("nb-NO")} av {currentConfig.updatedBy ?? "ukjent"}.</>
-            : <>{t("cookieBannerEditor:ingenConfigForValgtFront")}</>}
+            : <>{"Ingen config for valgt front — å lagre vil opprette ny."}</>}
         </div>
       </Card>
 
@@ -286,7 +286,7 @@ export default function CookieBannerEditor() {
             <Input id="cmp-title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} className="mt-1" data-testid="input-cmp-title" />
           </div>
           <div className="col-span-2">
-            <Label htmlFor="cmp-body" className="text-xs">{t("cookieBannerEditor:broedtekstMarkdown")}</Label>
+            <Label htmlFor="cmp-body" className="text-xs">{"Brødtekst (Markdown)"}</Label>
             <Textarea id="cmp-body" rows={4} value={draft.bodyMd} onChange={(e) => setDraft({ ...draft, bodyMd: e.target.value })} className="mt-1" data-testid="input-cmp-body" />
           </div>
           <div>
@@ -298,11 +298,11 @@ export default function CookieBannerEditor() {
             <Input id="cmp-reject" value={draft.rejectAllLabel} onChange={(e) => setDraft({ ...draft, rejectAllLabel: e.target.value })} className="mt-1" data-testid="input-cmp-reject" />
           </div>
           <div>
-            <Label htmlFor="cmp-prefs" className="text-xs">{t("cookieBannerEditor:innstillingerTekst")}</Label>
+            <Label htmlFor="cmp-prefs" className="text-xs">{"\"Innstillinger\"-tekst"}</Label>
             <Input id="cmp-prefs" value={draft.preferencesLabel} onChange={(e) => setDraft({ ...draft, preferencesLabel: e.target.value })} className="mt-1" data-testid="input-cmp-prefs" />
           </div>
           <div>
-            <Label htmlFor="cmp-save" className="text-xs">{t("cookieBannerEditor:lagreValgTekst")}</Label>
+            <Label htmlFor="cmp-save" className="text-xs">{"\"Lagre valg\"-tekst"}</Label>
             <Input id="cmp-save" value={draft.savePreferencesLabel} onChange={(e) => setDraft({ ...draft, savePreferencesLabel: e.target.value })} className="mt-1" data-testid="input-cmp-save" />
           </div>
           <div>
@@ -310,16 +310,16 @@ export default function CookieBannerEditor() {
             <select id="cmp-placement" value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value as BannerConfig["placement"] })} className="mt-1 w-full border border-stone-200 rounded px-2 py-1.5 text-sm" data-testid="select-cmp-placement">
               <option value="bottom">Nederst (sticky)</option>
               <option value="modal">Modal (sentrert)</option>
-              <option value="corner">{t("cookieBannerEditor:hjoerneCornerToast")}</option>
+              <option value="corner">{"Hjørne (corner-toast)"}</option>
             </select>
           </div>
           <div>
-            <Label htmlFor="cmp-privacy" className="text-xs">{t("cookieBannerEditor:lenkeTilPersonvernerklaering")}</Label>
+            <Label htmlFor="cmp-privacy" className="text-xs">{"Lenke til personvernerklæring"}</Label>
             <Input id="cmp-privacy" value={draft.privacyPolicyUrl ?? ""} onChange={(e) => setDraft({ ...draft, privacyPolicyUrl: e.target.value })} className="mt-1" data-testid="input-cmp-privacy" />
           </div>
           <div className="col-span-2 flex items-center gap-2">
             <input id="cmp-active" type="checkbox" checked={draft.isActive} onChange={(e) => setDraft({ ...draft, isActive: e.target.checked })} data-testid="checkbox-cmp-active" />
-            <Label htmlFor="cmp-active" className="text-sm">{t("cookieBannerEditor:aktivVisPaaFronten")}</Label>
+            <Label htmlFor="cmp-active" className="text-sm">{"Aktiv (vis på fronten)"}</Label>
           </div>
         </div>
       </Card>
@@ -330,7 +330,7 @@ export default function CookieBannerEditor() {
             <div key={i} className="border border-slate-200 rounded p-3 space-y-2" data-testid={`row-purpose-${p.key}`}>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label className="text-xs">{t("cookieBannerEditor:noekkel")}</Label>
+                  <Label className="text-xs">{"Nøkkel"}</Label>
                   <Input value={p.key} onChange={(e) => updatePurpose(i, { key: e.target.value })} className="mt-1 font-mono text-xs" data-testid={`input-purpose-key-${i}`} />
                 </div>
                 <div>
@@ -343,17 +343,17 @@ export default function CookieBannerEditor() {
                 <Textarea rows={2} value={p.description} onChange={(e) => updatePurpose(i, { description: e.target.value })} className="mt-1" data-testid={`input-purpose-desc-${i}`} />
               </div>
               <div>
-                <Label className="text-xs">{t("cookieBannerEditor:scriptTaggerNPerLinje")}</Label>
+                <Label className="text-xs">{"Script-tagger (én per linje, lastes når kategori er på)"}</Label>
                 <Textarea rows={3} value={p.scriptTags.join("\n")} onChange={(e) => updateScriptTags(i, e.target.value)} className="mt-1 font-mono text-[11px]" placeholder="https://www.googletagmanager.com/gtag/js?id=G-XXXXX" data-testid={`input-purpose-scripts-${i}`} />
               </div>
               <div className="flex items-center gap-3 text-sm">
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={p.required} onChange={(e) => updatePurpose(i, { required: e.target.checked, defaultOn: e.target.checked || p.defaultOn })} data-testid={`checkbox-purpose-required-${i}`} />
-                  <span>{t("cookieBannerEditor:paakrevdKanIkkeSkrusAv")}</span>
+                  <span>{"Påkrevd (kan ikke skrus av)"}</span>
                 </label>
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={p.defaultOn} onChange={(e) => updatePurpose(i, { defaultOn: e.target.checked })} disabled={p.required} data-testid={`checkbox-purpose-default-${i}`} />
-                  <span>{t("cookieBannerEditor:paaSomStandard")}</span>
+                  <span>{"På som standard"}</span>
                 </label>
                 {!p.required && (
                   <button onClick={() => removePurpose(i)} className="ml-auto text-[11px] text-red-600 hover:underline" data-testid={`btn-remove-purpose-${i}`}>Fjern kategori</button>
@@ -378,8 +378,8 @@ export default function CookieBannerEditor() {
         title="Samtykke-historikk"
         subtitle={
           currentOnly
-            ? t("cookieBannerEditor:viserKunGjeldendeSamtykkePer")
-            : t("cookieBannerEditor:heleAuditLoggenByttTilbake")
+            ? "Viser kun gjeldende samtykke per besøkende/kunde — ett klikk for full audit-historikk"
+            : "Hele audit-loggen — bytt tilbake til 'kun gjeldende' for et dedupert rapport-bilde"
         }
       >
         {/* Task #588 — "Vis kun gjeldende"-toggle. Default på, slik at
@@ -395,7 +395,7 @@ export default function CookieBannerEditor() {
               data-testid="checkbox-consents-current-only"
             />
             <span className="font-medium">Vis kun gjeldende samtykker</span>
-            <span className="text-slate-500">{t("cookieBannerEditor:sisteRadPerBesoekerFront")}</span>
+            <span className="text-slate-500">{"(siste rad per besøker/front)"}</span>
           </label>
           <span className="text-[11px] text-slate-500" data-testid="text-consents-front-filter">
             {selectedFrontId
@@ -441,10 +441,10 @@ export default function CookieBannerEditor() {
         {consentsQ.isSuccess && consents.length === 0 && (
           <StateNote testId="state-consents-empty">
             {customerFilter
-              ? t("cookieBannerEditor:ingenSamtykkerRegistrertForDenne")
+              ? "Ingen samtykker registrert for denne kunden ennå."
               : currentOnly
                 ? "Ingen gjeldende samtykker for valgt filter."
-                : t("cookieBannerEditor:ingenSamtykkerLoggetEnnaa")}
+                : "Ingen samtykker logget ennå."}
           </StateNote>
         )}
         {consents.length > 0 && (

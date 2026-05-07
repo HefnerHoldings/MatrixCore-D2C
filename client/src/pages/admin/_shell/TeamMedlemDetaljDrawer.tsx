@@ -1,6 +1,5 @@
 import { useEscClose } from "./_shell";
 
-import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -24,7 +23,7 @@ export type TeamMedlemRecord = {
   id: string;
   name: string;
   email: string;
-  role: "Admin" | t("teamMedlemDetaljDrawer:redaktoer") | "Analytiker" | "Lese";
+  role: "Admin" | "Redaktør" | "Analytiker" | "Lese";
   last: string;
   mfa: boolean;
   initials: string;
@@ -44,7 +43,7 @@ const standardRecord: TeamMedlemRecord = {
 
 const roleTone: Record<TeamMedlemRecord["role"], string> = {
   Admin: "bg-amber-50 text-amber-700",
-  {t("teamMedlemDetaljDrawer:redaktoerBgBlue50Text")}
+  Redaktør: "bg-blue-50 text-blue-700",
   Analytiker: "bg-emerald-50 text-emerald-700",
   Lese: "bg-slate-100 text-slate-700",
 };
@@ -93,7 +92,7 @@ export function TeamMedlemDetaljDrawerOverlay({ onClose, record }: { onClose: ()
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-rose-600" data-testid="btn-fjern-medlem">Fjern medlem</button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-bytt-rolle">Bytt rolle</button>
-          <button className="text-sm bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700" data-testid="btn-send-mfa">{t("teamMedlemDetaljDrawer:sendMfaPaaminnelse")}</button>
+          <button className="text-sm bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700" data-testid="btn-send-mfa">Send MFA-påminnelse</button>
         </div>
       </div>
     </div>

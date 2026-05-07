@@ -15,7 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
-const DAYS = [t("automatiseringer:soen"), "Man", "Tir", "Ons", "Tor", "Fre", t("automatiseringer:loer")];
+const DAYS = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
 function statusToPill(status: string): "ok" | "warn" | "crit" | "info" | "neutral" {
   const s = status.toLowerCase();
@@ -30,8 +30,8 @@ function statusLabel(status: string): string {
   const s = status.toLowerCase();
   if (s === "completed" || s === "success") return "OK";
   if (s === "failed" || s === "error") return "Feilet";
-  if (s === "running" || s === "in_progress") return t("automatiseringer:kjoerer");
-  if (s === "pending" || s === "queued") return t("automatiseringer:iKoe");
+  if (s === "running" || s === "in_progress") return "Kjører";
+  if (s === "pending" || s === "queued") return "I kø";
   return status;
 }
 
@@ -146,17 +146,17 @@ export default function Automatiseringer() {
     aiInsights.push({
       tone: "advarsel",
       label: "AUTOPILOT AV",
-      text: t("automatiseringer:autopilotErDeaktivertIngenAutomatiske"),
-      sub: t("automatiseringer:aktivRIKonfigurasjonFor"),
+      text: "Autopilot er deaktivert — ingen automatiske kjøringer",
+      sub: "Aktivér i konfigurasjon for å kjøre på fast plan.",
     });
   }
   if (failedCount > 0) {
     const last = failed[0];
     aiInsights.push({
       tone: failedCount >= 3 ? "kritisk" : "advarsel",
-      label: t("automatiseringer:fEILEDEKjoeringer"),
+      label: "FEILEDE KJØRINGER",
       text: t("automatiseringer:failedCountAvRecentrunslengthKjoeringerHar", { failedCount: failedCount, recentRunslength: recentRuns.length }),
-      sub: last?.errorMessage ?? t("automatiseringer:seDetaljerIKjoeringsLoggen"),
+      sub: last?.errorMessage ?? "Se detaljer i kjørings-loggen.",
     });
   }
   if (pending > 0) {
@@ -164,7 +164,7 @@ export default function Automatiseringer() {
       tone: "mulighet",
       label: "TIL GODKJENNING",
       text: t("automatiseringer:pendingArtefakterVenterPaaReview", { pending: pending }),
-      sub: t("automatiseringer:gjennomgaaIInnholdsKoeen"),
+      sub: "Gjennomgå i innholds-køen.",
     });
   }
 
@@ -178,7 +178,7 @@ export default function Automatiseringer() {
         productName="MATRIXCORE"
         pageCrumbs={["MatrixCore", "Automatiseringer"]}
         pageTitle="Automatiseringer"
-        pageSubtitle={t("automatiseringer:autopilotKonfigurasjonOgKjoeringsHistori")}
+        pageSubtitle={"Autopilot-konfigurasjon og kjørings-historikk"}
         nav={matrixcoreNav("auto")}
         accent={accent}
         headerActions={
@@ -212,13 +212,13 @@ export default function Automatiseringer() {
           <KpiCard
             accent={accent}
             label="STATUS"
-            value={dashboard.isLoading ? "…" : config?.enabled ? t("automatiseringer:paa") : "AV"}
+            value={dashboard.isLoading ? "…" : config?.enabled ? "PÅ" : "AV"}
             sub={config?.nextRunAt ? `Neste: ${formatDateTimeNb(config.nextRunAt)}` : "Ingen plan"}
             icon="↻"
           />
           <KpiCard
             accent={accent}
-            label={t("automatiseringer:kJoeRINGER")}
+            label={"KJØRINGER"}
             value={runs.isLoading ? "…" : String(recentRuns.length)}
             sub={ t("automatiseringer:successCountOkFailedcountFeilet", { successCount: successCount, failedCount: failedCount })}
             icon="◎"
@@ -244,7 +244,7 @@ export default function Automatiseringer() {
 
         <div className="grid grid-cols-12 gap-4">
           <Card title="Regler" subtitle={config ? `${ruleRows.length} regler avledet fra autopilot-konfig` : "Ingen konfig"} className="col-span-12">
-            {dashboard.isLoading && <LoadingPanel label={t("automatiseringer:lasterKonfig")} />}
+            {dashboard.isLoading && <LoadingPanel label={"Laster konfig …"} />}
             {!dashboard.isLoading && ruleRows.length === 0 && (
               <AdminEmptyState />
             )}
@@ -254,9 +254,9 @@ export default function Automatiseringer() {
                   <tr>
                     <th className="text-left py-2 w-[36%]">Regel</th>
                     <th className="text-left">Trigger</th>
-                    <th className="text-right">{t("automatiseringer:kjoer")}</th>
+                    <th className="text-right">{"Kjør."}</th>
                     <th className="text-right">Suksess</th>
-                    <th className="text-right">{t("automatiseringer:sistKjoert")}</th>
+                    <th className="text-right">{"Sist kjørt"}</th>
                     <th className="text-left pl-3">Status</th>
                   </tr>
                 </thead>
@@ -281,28 +281,28 @@ export default function Automatiseringer() {
             )}
           </Card>
 
-          <Card title={t("automatiseringer:kjoeringerPerUkedag")} subtitle={t("automatiseringer:sisteAutopilotKjoeringer")} className="col-span-6">
+          <Card title={"Kjøringer per ukedag"} subtitle={"Siste autopilot-kjøringer"} className="col-span-6">
             {runs.isLoading ? (
-              <LoadingPanel label={t("automatiseringer:lasterKjoeringer")} />
+              <LoadingPanel label={"Laster kjøringer …"} />
             ) : recentRuns.length === 0 ? (
               <div className="text-[12px] text-slate-500 py-6 text-center" data-testid="state-empty-runs">
-                {t("automatiseringer:ingenKjoeringerRegistrert")}
+                {"Ingen kjøringer registrert."}
               </div>
             ) : (
               <>
                 <Bars data={runsByDay} color={accent.hex} labels={runsLabels} height={160} highlight={runsByDay.indexOf(Math.max(...runsByDay))} />
                 <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
-                  <div>{t("automatiseringer:total")}: <span className="font-semibold text-slate-800">{recentRuns.length} {t("automatiseringer:kjoeringer")}</span></div>
+                  <div>{"Total"}: <span className="font-semibold text-slate-800">{recentRuns.length} {"kjøringer"}</span></div>
                   <div>Suksess: <span className="font-semibold text-slate-800">{successCount}</span></div>
                 </div>
               </>
             )}
           </Card>
 
-          <Card title={t("automatiseringer:sisteFeiladeKjoeringer")} subtitle={t("automatiseringer:failedCountFeiledeIUtvalget", { count: failedCount })} className="col-span-6"
+          <Card title={"Siste feilede kjøringer"} subtitle={t("automatiseringer:failedCountFeiledeIUtvalget", { count: failedCount })} className="col-span-6"
             action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-view-error-log">Se hele logg →</button>}
           >
-            {runs.isLoading && <LoadingPanel label={t("automatiseringer:laster")} />}
+            {runs.isLoading && <LoadingPanel label={"Laster …"} />}
             {!runs.isLoading && failed.length === 0 && (
               <AdminEmptyState />
             )}

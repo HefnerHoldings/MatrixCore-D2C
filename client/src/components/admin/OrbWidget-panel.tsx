@@ -336,10 +336,10 @@ export function OrbChatPanel({
           <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {isDnd ? `Ikke forstyrr · ${dndRemainingLabel} igjen` : (
               orbMode === "live" && realtimeConnected
-                ? (orbState === "idle" ? "Live — klar" : orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : orbState === "dreaming" ? t("orbWidgetPanel:liveDroemmer") : "Live — snakker...")
+                ? (orbState === "idle" ? "Live — klar" : orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : orbState === "dreaming" ? "Live — drømmer" : "Live — snakker...")
                 : orbMode === "live" && realtimeConnecting
                 ? "Kobler til..."
-                : (orbState === "idle" ? "Tekst — klar" : orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : orbState === "dreaming" ? t("orbWidgetPanel:droemmer") : "Snakker...")
+                : (orbState === "idle" ? "Tekst — klar" : orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : orbState === "dreaming" ? "Drømmer..." : "Snakker...")
             )}
           </div>
         </div>
@@ -385,7 +385,7 @@ export function OrbChatPanel({
                   data-testid="orb-dnd-off"
                 >
                   <span className="orb-slash-cmd" style={{ minWidth: 60 }}>Av</span>
-                  <span className="orb-slash-desc">{t("orbWidgetPanel:slaaAvIkkeForstyrr")}</span>
+                  <span className="orb-slash-desc">{"Slå av Ikke forstyrr"}</span>
                 </button>
               )}
             </div>
@@ -531,7 +531,7 @@ export function OrbChatPanel({
                     </button>
                   </div>
                 )}
-                {action.status === "approved" && <span style={{ color: "#22c55e", fontSize: 12 }}>{t("orbWidgetPanel:utfoert")}</span>}
+                {action.status === "approved" && <span style={{ color: "#22c55e", fontSize: 12 }}>{"Utført"}</span>}
                 {action.status === "rejected" && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>Avbrutt</span>}
               </div>
             ))}
@@ -613,7 +613,7 @@ export function OrbChatPanel({
         )}
         {orbMode === "text" && voiceMode && !showSlashMenu && (
           <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(255,255,255,0.3)", fontSize: 11 }}>
-            {t("orbWidgetPanel:holdMellomromForAaSnakke")}
+            {"Hold mellomrom for å snakke · ⌘K for å åpne · skriv «/» for kommandoer"}
           </div>
         )}
         <div style={{ display: "flex", gap: 8, alignItems: "flex-end", position: "relative" }}>
@@ -655,7 +655,7 @@ export function OrbChatPanel({
               onTouchStart={onVoiceStart}
               onTouchEnd={onVoiceStop}
               disabled={orbState === "thinking" || orbState === "speaking"}
-              title={t("orbWidgetPanel:holdForAaSnakke")}
+              title={"Hold for å snakke"}
               data-testid="orb-voice-btn"
             >
               {orbState === "listening" ? <MicOff size={16} /> : <Mic size={16} />}
@@ -812,7 +812,7 @@ export function OrbButton({
           pointerEvents: "none",
           opacity: 0.95,
         }}>
-          {t("orbWidgetPanel:aIAssistentTrykkForAa")}
+          {"AI-assistent — trykk for å snakke"}
         </div>
       )}
       <div style={{ position: "relative", width: ORB_SIZE, height: ORB_SIZE }} className="orb-container">
@@ -838,7 +838,7 @@ export function OrbButton({
             dragDeltaRef={dragDeltaRef}
             audioLevelRef={audioLevelRef}
             idleColors={hubIdleColors}
-            title={orbMode === "live" && realtimeConnected ? "Live voice-to-voice aktiv" : t("orbWidgetPanel:trykkTaleHoldTaOpp")}
+            title={orbMode === "live" && realtimeConnected ? "Live voice-to-voice aktiv" : "Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat | ⌘K: åpne chat"}
             data-testid="orb-sphere"
           />
         </div>

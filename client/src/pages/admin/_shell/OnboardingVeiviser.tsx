@@ -21,11 +21,11 @@ const STEP_DEFS: StepDef[] = [
     title: "Koble Shopify-butikken din",
     description:
       "Vi henter produkter, ordre og kunder direkte fra Shopify. Du finner Admin-API-token under Apps → Develop apps i din Shopify-konto.",
-    {t("onboardingVeiviser:nextLabelNesteImporterProdukter")}
+    nextLabel: "Neste — Importer produkter →",
   },
   {
     id: 2,
-    label: t("onboardingVeiviser:importerProdukter"),
+    label: "Importer produkter",
     glyph: "◯",
     title: "Importer produktene dine",
     description:
@@ -34,9 +34,9 @@ const STEP_DEFS: StepDef[] = [
   },
   {
     id: 3,
-    label: t("onboardingVeiviser:settBrand"),
+    label: "Sett brand",
     glyph: "◯",
-    title: t("onboardingVeiviser:velgBrandUttrykk"),
+    title: "Velg brand-uttrykk",
     description:
       "Last opp logo, velg hovedfarge og typografi. MatrixCORE bruker dette i e-post-maler, kvitteringer og kundeportalen.",
     nextLabel: "Neste — Inviter team →",
@@ -47,8 +47,8 @@ const STEP_DEFS: StepDef[] = [
     glyph: "◯",
     title: "Inviter team-medlemmene dine",
     description:
-      t("onboardingVeiviser:leggTilKollegaerPaaE"),
-    nextLabel: t("onboardingVeiviser:fullfoerOppsett"),
+      "Legg til kollegaer på e-post og gi dem rolle (admin, kundeservice eller markedsføring). De får invitasjon med engangslenke.",
+    nextLabel: "Fullfør oppsett →",
   },
 ];
 
@@ -88,7 +88,7 @@ export default function OnboardingVeiviser() {
       setConn("error");
       toast({
         title: "Mangler felt",
-        description: t("onboardingVeiviser:fyllInnBaadeDomeneOg"),
+        description: "Fyll inn både domene og admin-token før du tester.",
         variant: "destructive",
       });
       return;
@@ -106,8 +106,8 @@ export default function OnboardingVeiviser() {
   const handleNext = () => {
     if (activeStep === 1 && conn !== "ok") {
       toast({
-        title: t("onboardingVeiviser:testTilkoblingenFoerst"),
-        description: t("onboardingVeiviser:viMaaVerifisereShopifyTilkoblingen"),
+        title: "Test tilkoblingen først",
+        description: "Vi må verifisere Shopify-tilkoblingen før vi går videre.",
         variant: "destructive",
       });
       return;
@@ -115,8 +115,8 @@ export default function OnboardingVeiviser() {
     setCompleted((prev) => (prev.includes(activeStep) ? prev : [...prev, activeStep]));
     if (activeStep === STEP_DEFS.length) {
       toast({
-        title: t("onboardingVeiviser:onboardingFullfoert"),
-        description: t("onboardingVeiviser:duErKlarTilAa"),
+        title: "Onboarding fullført",
+        description: "Du er klar til å bruke MatrixCORE.",
       });
       return;
     }
@@ -125,7 +125,7 @@ export default function OnboardingVeiviser() {
 
   const handleBack = () => {
     if (activeStep === 1) {
-      toast({ title: t("onboardingVeiviser:duErPaaFoersteSteg") });
+      toast({ title: "Du er på første steg" });
       return;
     }
     goToStep(activeStep - 1);
@@ -133,7 +133,7 @@ export default function OnboardingVeiviser() {
 
   const handleSkip = () => {
     toast({
-      title: t("onboardingVeiviser:hoppetOverForNaa"),
+      title: "Hoppet over for nå",
       description: "Du kan fortsette oppsettet senere fra MatrixCORE-dashbordet.",
     });
   };
@@ -249,7 +249,7 @@ export default function OnboardingVeiviser() {
                 {conn === "ok" && (
                   <div className="flex items-center gap-2 text-[12px] text-emerald-700" data-testid="status-tilkobling">
                     <span className="w-5 h-5 rounded-full bg-emerald-100 grid place-items-center text-[10px]">✓</span>
-                    <span>{t("onboardingVeiviser:tilkobletFant")}</span>
+                    <span>{"Tilkoblet — fant 1 600 produkter, 248 ordre"}</span>
                   </div>
                 )}
                 {conn === "error" && (
@@ -271,7 +271,7 @@ export default function OnboardingVeiviser() {
           {current.id === 2 && (
             <div className="mt-8 space-y-3 text-sm text-slate-700" data-testid="panel-step-2">
               <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
-                <span>{t("onboardingVeiviser:aktiveProdukter")}</span>
+                <span>{"Aktive produkter"}</span>
                 <span className="font-mono tabular-nums font-semibold">1 600</span>
               </div>
               <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
@@ -283,7 +283,7 @@ export default function OnboardingVeiviser() {
                 <span className="font-mono tabular-nums font-semibold">5 980</span>
               </div>
               <p className="text-[12px] text-slate-500 pt-1">
-                {t("onboardingVeiviser:trykkNesteForAaStarte")}
+                {"Trykk \"Neste\" for å starte importen. Den fortsetter i bakgrunnen."}
               </p>
             </div>
           )}
@@ -321,7 +321,7 @@ export default function OnboardingVeiviser() {
                 data-testid="input-team-epost"
               />
               <p className="text-[12px] text-slate-500">
-                {t("onboardingVeiviser:duKanInvitereFlereSenere")}
+                {"Du kan invitere flere senere fra Innstillinger → Team."}
               </p>
             </div>
           )}
@@ -335,7 +335,7 @@ export default function OnboardingVeiviser() {
               className="text-[12px] text-slate-500 hover:text-slate-800 hover:underline"
               data-testid="link-hopp-over"
             >
-              {t("onboardingVeiviser:hoppOverForNaa")}
+              {"Hopp over for nå"}
             </button>
             <div className="flex items-center gap-2">
               <button
@@ -345,7 +345,7 @@ export default function OnboardingVeiviser() {
                 className="text-sm border border-slate-200 rounded-md px-3.5 py-2 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                 data-testid="btn-tilbake"
               >
-                {t("onboardingVeiviser:tilbake")}
+                {"Tilbake"}
               </button>
               <button
                 type="button"

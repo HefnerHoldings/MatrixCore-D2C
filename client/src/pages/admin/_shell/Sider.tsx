@@ -27,13 +27,13 @@ type PageRow = {
 };
 
 const sider: PageRow[] = [
-  { tittel: "Forsiden",                     slug: "/",                  type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "24 820", spark: [18,22,26,28,32,38,42], konv: "4,2 %", endret: t("sider:iGaar") },
+  { tittel: "Forsiden",                     slug: "/",                  type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "24 820", spark: [18,22,26,28,32,38,42], konv: "4,2 %", endret: "i går" },
   { tittel: "Om Royal Tan",                 slug: "/om",                type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "8 480",  spark: [12,14,16,18,20,22,24], konv: "2,1 %", endret: "for 2 dager" },
   { tittel: "Slik fungerer det",            slug: "/slik-fungerer-det", type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "12 240", spark: [10,14,18,22,26,30,34], konv: "3,8 %", endret: "for 3 dager" },
   { tittel: "Sommer 2026 — Bronze Glow",    slug: "/sommer-2026",       type: "Landingsside", status: "Publisert", statusTone: "ok",      visn: "18 480", spark: [22,28,34,40,48,52,58], konv: "7,2 %", endret: "for 4 t", abFlag: true },
-  { tittel: "VIP-klubb innmelding",         slug: "/vip",               type: "Landingsside", status: "Publisert", statusTone: "ok",      visn: "6 240",  spark: [14,18,22,24,26,30,32], konv: "5,4 %", endret: t("sider:iGaar"), abFlag: true },
+  { tittel: "VIP-klubb innmelding",         slug: "/vip",               type: "Landingsside", status: "Publisert", statusTone: "ok",      visn: "6 240",  spark: [14,18,22,24,26,30,32], konv: "5,4 %", endret: "i går", abFlag: true },
   { tittel: "Kontakt",                      slug: "/kontakt",           type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "1 240",  spark: [4,6,8,7,9,10,12],     konv: "0,8 %", endret: "for 7 dager" },
-  { tittel: t("sider:vilkaar"),                       slug: "/vilkar",            type: "Juridisk",     status: "Publisert", statusTone: "neutral", visn: "480",    spark: [2,3,3,4,4,5,5],       konv: "—",     endret: "for 14 dager" },
+  { tittel: "Vilkår",                       slug: "/vilkar",            type: "Juridisk",     status: "Publisert", statusTone: "neutral", visn: "480",    spark: [2,3,3,4,4,5,5],       konv: "—",     endret: "for 14 dager" },
   { tittel: "Personvern",                   slug: "/personvern",        type: "Juridisk",     status: "Publisert", statusTone: "neutral", visn: "320",    spark: [1,2,2,3,3,3,4],       konv: "—",     endret: "for 14 dager" },
   { tittel: "Black Week — Nordic Glow",     slug: "/black-week",        type: "Landingsside", status: "Utkast",    statusTone: "warn",    visn: "—",      spark: [0,0,0,0,0,0,0],       konv: "—",     endret: "for 8 t" },
   { tittel: "After-Sun guide — kampanje",   slug: "/after-sun-2026",    type: "Landingsside", status: "Utkast",    statusTone: "warn",    visn: "—",      spark: [0,0,0,0,0,0,0],       konv: "—",     endret: "for 12 t" },
@@ -47,23 +47,23 @@ type AbTest = {
   konvB: string;
   vinner: "A" | "B" | null;
   sig: string;
-  status: t("sider:paagaar") | t("sider:vinnerKaaret");
+  status: "Pågår" | "Vinner kåret";
   statusTone: Tone;
 };
 
 const abTester: AbTest[] = [
-  { side: "Sommer 2026 — Hero-CTA",     variantA: t("sider:bestillNaa"),          konvA: "5,8 %", variantB: t("sider:faaSommerfargen"),  konvB: "7,2 %", vinner: "B",   sig: "95 % konfidens", status: t("sider:vinnerKaaret"), statusTone: "ok" },
-  { side: "VIP-klubb — overskrift",     variantA: "«Bli VIP i dag»",       konvA: "4,8 %", variantB: t("sider:laasOppVipFordeler"), konvB: "5,4 %", vinner: null, sig: "78 % konfidens", status: t("sider:paagaar"),        statusTone: "info" },
-  { side: "Forsiden — produktkort",     variantA: "Bilde + pris",          konvA: "3,9 %", variantB: "Bilde + tilbud-badge", konvB: "4,2 %", vinner: null,  sig: "62 % konfidens", status: t("sider:paagaar"),        statusTone: "info" },
+  { side: "Sommer 2026 — Hero-CTA",     variantA: "«Bestill nå»",          konvA: "5,8 %", variantB: "«Få sommerfargen»",  konvB: "7,2 %", vinner: "B",   sig: "95 % konfidens", status: "Vinner kåret", statusTone: "ok" },
+  { side: "VIP-klubb — overskrift",     variantA: "«Bli VIP i dag»",       konvA: "4,8 %", variantB: "«Lås opp VIP-fordeler»", konvB: "5,4 %", vinner: null, sig: "78 % konfidens", status: "Pågår",        statusTone: "info" },
+  { side: "Forsiden — produktkort",     variantA: "Bilde + pris",          konvA: "3,9 %", variantB: "Bilde + tilbud-badge", konvB: "4,2 %", vinner: null,  sig: "62 % konfidens", status: "Pågår",        statusTone: "info" },
 ];
 
 type Mal = { name: string; sub: string; grad: string };
 const maler: Mal[] = [
-  { name: "Hero + CTA",     sub: t("sider:storVisuellToppEttMaal"),       grad: "from-violet-200 to-fuchsia-300" },
+  { name: "Hero + CTA",     sub: "Stor visuell topp + ett mål",       grad: "from-violet-200 to-fuchsia-300" },
   { name: "Long-form",      sub: "Lang artikkel-side med innholdsf.", grad: "from-amber-200 to-orange-300" },
   { name: "Quiz-side",      sub: "Interaktiv 5-stegs personalisering", grad: "from-pink-200 to-rose-300" },
   { name: "Sammenligning",  sub: "Tabell med produkter side om side",  grad: "from-cyan-200 to-blue-300" },
-  { name: "FAQ",            sub: t("sider:spoersmaalSvarIAccordion"),         grad: "from-emerald-200 to-teal-300" },
+  { name: "FAQ",            sub: "Spørsmål/svar i accordion",         grad: "from-emerald-200 to-teal-300" },
   { name: "Kategori-side",  sub: "Filter + produkt-grid",             grad: "from-slate-200 to-slate-400" },
 ];
 
@@ -77,7 +77,7 @@ export default function Sider() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Sider"]}
       pageTitle="Sider"
-      pageSubtitle={t("sider:alleLandingssiderHovedsiderOgJuridiske")}
+      pageSubtitle={"Alle landingssider, hovedsider og juridiske sider — én oversikt"}
       nav={innholdNav("sider")}
       accent={accent}
       headerActions={
@@ -89,12 +89,12 @@ export default function Sider() {
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Sider — alle 28</div>
-        <div className="text-sm text-slate-500 mt-0.5">{t("sider:22Publisert4Utkast2")}</div>
+        <div className="text-sm text-slate-500 mt-0.5">{"22 publisert, 4 utkast, 2 A/B-tester aktive på landingssider."}</div>
       </div>
 
       <div className="flex gap-2 flex-wrap">
         {[
-          { slug: "alle",        label: t("sider:alle"),          count: 47, active: true  },
+          { slug: "alle",        label: "Alle",          count: 47, active: true  },
           { slug: "hovedsider",  label: "Hovedsider",    count: 4,  active: false },
           { slug: "landingssider", label: "Landingssider", count: 18, active: false },
           { slug: "juridiske",   label: "Juridiske",     count: 6,  active: false },
@@ -117,8 +117,8 @@ export default function Sider() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · LP", text: "Sommer 2026-LP konverterer 7,2 % — dupliser malen til Black Week", sub: t("sider:estimert18KonverteringForBlack"), onClick: goto("lp"), testId: "ai-sider-0" },
-          { tone: "advarsel", label: "ADVARSEL · SEO", text: "Slik fungerer det-siden mangler strukturert data for FAQ", sub: t("sider:aIHarSkissertFaqpageJson"), onClick: goto("radar"), testId: "ai-sider-1" },
+          { tone: "mulighet", label: "MULIGHET · LP", text: "Sommer 2026-LP konverterer 7,2 % — dupliser malen til Black Week", sub: "Estimert +18 % konvertering for Black Week med samme hero-mønster og badge-stil.", onClick: goto("lp"), testId: "ai-sider-0" },
+          { tone: "advarsel", label: "ADVARSEL · SEO", text: "Slik fungerer det-siden mangler strukturert data for FAQ", sub: "AI har skissert FAQPage-JSON-LD — godkjenn for å forbedre rike søkeresultater-trefning.", onClick: goto("radar"), testId: "ai-sider-1" },
         ]}
       />
 
@@ -131,7 +131,7 @@ export default function Sider() {
             <div className="flex items-center gap-2">
               <input
                 type="text"
-                placeholder={t("sider:soekITittelEllerSlug")}
+                placeholder={"Søk i tittel eller slug…"}
                 className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-56 focus:outline-none focus:ring-1 focus:ring-violet-500"
                 data-testid="input-search-pages"
               />
@@ -178,7 +178,7 @@ export default function Sider() {
                   <td className="text-right tabular-nums text-slate-600 text-[12px]">{s.konv}</td>
                   <td className="text-right text-[11px] text-slate-500">{s.endret}</td>
                   <td className="text-right pr-2">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-page-${i}`}>{t("sider:redigerPil")}</button>
+                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-page-${i}`}>{"Rediger →"}</button>
                   </td>
                 </tr>
               ))}
@@ -188,7 +188,7 @@ export default function Sider() {
 
         <Card
           title="A/B-tester aktive"
-          subtitle={t("sider:3PaagaaendeTesterPaaLandingssider")}
+          subtitle={"3 pågående tester på landingssider"}
           className="col-span-7"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-ab-tests">Se alle →</button>}
         >

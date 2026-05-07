@@ -56,8 +56,8 @@ function describeEntry(
           iconClass: "text-amber-600",
         }
       : {
-          label: t("workflow.repushAudit.entries.pauseOn.label", t("repushAuditLogPanel:autoSyncSkruddPaaIgjen")),
-          detail: t("workflow.repushAudit.entries.pauseOn.detail", t("repushAuditLogPanel:rePushTilAndreFronter")),
+          label: t("workflow.repushAudit.entries.pauseOn.label", "Auto-sync skrudd på igjen"),
+          detail: t("workflow.repushAudit.entries.pauseOn.detail", "Re-push til andre fronter er aktivert på nytt."),
           icon: PlayCircle,
           iconClass: "text-emerald-600",
         };
@@ -69,7 +69,7 @@ function describeEntry(
       reason === "source_paused"
         ? t("workflow.repushAudit.entries.autoPaused.reasonSourcePaused", "kilden var pauset")
         : reason
-        ? t("workflow.repushAudit.entries.autoPaused.reasonOther", t("repushAuditLogPanel:aarsakReason"), { reason })
+        ? t("workflow.repushAudit.entries.autoPaused.reasonOther", "årsak: {{reason}}", { reason })
         : null;
     const skipText =
       skipped !== null
@@ -154,7 +154,7 @@ export function RepushAuditLogPanel({ entries, testId = "panel-repush-audit-log"
       {filtered.length === 0 ? (
         <p className="text-[11px] text-stone-500" data-testid="text-repush-audit-empty">
           {entries.length === 0
-            ? t("workflow.repushAudit.emptyAll", t("repushAuditLogPanel:ingenPauseEllerAutoSync"))
+            ? t("workflow.repushAudit.emptyAll", "Ingen pause- eller auto-sync-hendelser registrert ennå.")
             : t("workflow.repushAudit.emptyFilter", "Ingen hendelser som matcher filteret.")}
         </p>
       ) : (

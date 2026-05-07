@@ -214,7 +214,7 @@ export function ArticleListSection({
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
           <input
             type="text"
-            placeholder={t("content.articleList.searchPlaceholder", t("innholdTabArticleList:soekEtterArtikler"))}
+            placeholder={t("content.articleList.searchPlaceholder", "Søk etter artikler...")}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-4 py-2 text-sm border border-stone-200 bg-white focus:outline-none focus:border-[#D4AF37]"
@@ -267,7 +267,7 @@ export function ArticleListSection({
             className="text-xs border border-stone-200 px-3 py-1.5 bg-white focus:outline-none focus:border-[#D4AF37]"
             data-testid="select-filter-seo"
           >
-            <option value="alle">{t("content.filters.allSeoLevels", t("innholdTabArticleList:alleSeoNivaaer"))}</option>
+            <option value="alle">{t("content.filters.allSeoLevels", "Alle SEO-nivåer")}</option>
             <option value="god">{t("content.filters.goodSeo", "God SEO (70+)")}</option>
             <option value="forbedring">{t("content.filters.needsImprovement", "Trenger forbedring (40-69)")}</option>
             <option value="kritisk">{t("content.filters.criticalSeo", "Kritisk (<40)")}</option>
@@ -345,7 +345,7 @@ export function ArticleListSection({
                 variant="outline"
                 className="flex items-center gap-1.5 border-stone-300 text-stone-500 hover:text-stone-600 hover:bg-stone-50 font-medium text-xs"
                 onClick={() => {
-                  if (confirm(t("content.articleList.confirmBulkDelete", { count: selectedArticleIds.size, defaultValue: t("innholdTabArticleList:erDuSikkerPaaAt") }))) {
+                  if (confirm(t("content.articleList.confirmBulkDelete", { count: selectedArticleIds.size, defaultValue: "Er du sikker på at du vil slette {{count}} artikkel(er)?" }))) {
                     onBulkDelete(Array.from(selectedArticleIds));
                   }
                 }}
@@ -485,7 +485,7 @@ export function ArticleListSection({
                                 }
                               }}
                               className="px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-500 border border-stone-200 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors cursor-pointer"
-                              title={w.type === "image" ? t("content.articleList.tooltip.generateImage", t("innholdTabArticleList:klikkForAaGenerereBilde")) : t("content.articleList.tooltip.edit", t("innholdTabArticleList:klikkForAaRedigere"))}
+                              title={w.type === "image" ? t("content.articleList.tooltip.generateImage", "Klikk for å generere bilde") : t("content.articleList.tooltip.edit", "Klikk for å redigere")}
                               data-testid={`badge-warning-${article.id}-${i}`}
                             >
                               {w.label}
@@ -579,14 +579,14 @@ export function ArticleListSection({
                     ? <span className="text-stone-400">{t("content.articleList.empty.noMatch", "Ingen artikler matcher filtrene")}</span>
                     : (
                       <div className="space-y-2">
-                        <p className="text-stone-400">{t("content.articleList.empty.noPublished", t("innholdTabArticleList:ingenPubliserteArtiklerEnnaa"))}</p>
+                        <p className="text-stone-400">{t("content.articleList.empty.noPublished", "Ingen publiserte artikler ennå")}</p>
                         <button
                           onClick={onNavigateToPipeline}
                           className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D4AF37] hover:text-[#b8942e] transition-colors"
                           data-testid="button-empty-goto-produksjon"
                         >
                           <Zap size={12} />
-                          {t("content.articleList.empty.goToProduction", t("innholdTabArticleList:gaaTilProduksjonForAa"))}
+                          {t("content.articleList.empty.goToProduction", "Gå til Produksjon for å lage innhold")}
                         </button>
                       </div>
                     )}

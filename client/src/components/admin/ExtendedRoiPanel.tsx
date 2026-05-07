@@ -139,8 +139,8 @@ export function ExtendedRoiPanel() {
         ) : (
           <div className="text-center py-6">
             <BarChart3 size={24} className="mx-auto text-stone-300 mb-2" />
-            <p className="text-xs text-stone-500">{t("extendedRoiPanel:ingenRoiDataEnnaa")}</p>
-            <p className="text-[10px] text-stone-400 mt-1">{t("extendedRoiPanel:publiserArtiklerOgVentPaa")}</p>
+            <p className="text-xs text-stone-500">{"Ingen ROI-data ennå"}</p>
+            <p className="text-[10px] text-stone-400 mt-1">{"Publiser artikler og vent på konverteringer for å se LTV:CAC"}</p>
           </div>
         )}
       </div>

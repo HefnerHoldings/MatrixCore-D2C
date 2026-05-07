@@ -200,7 +200,7 @@ export function SEOScorePanel({
       </div>
 
       {!result && !loading && (
-        <p className="text-xs text-stone-500 text-center py-6">{t("sEOScorePanel:begynnAaSkriveForAa")}</p>
+        <p className="text-xs text-stone-500 text-center py-6">{"Begynn å skrive for å se score..."}</p>
       )}
 
       {loading && !result && (
@@ -276,7 +276,7 @@ export function SEOScorePanel({
                 </div>
                 <span>80</span>
               </div>
-              <p className="text-[10px] text-stone-500">{t("sEOScorePanel:maalsone3040")}</p>
+              <p className="text-[10px] text-stone-500">{"Målsone: 30-40"}</p>
             </div>
             {result.readabilitySuggestion && (
               <p className="text-[10px] text-stone-500 pl-5 leading-tight">{result.readabilitySuggestion}</p>
@@ -334,7 +334,7 @@ export function SEOScorePanel({
           <div className="border-t border-stone-100 pt-2 mb-2">
             <div className="flex items-center gap-1.5 py-1.5 mb-1">
               <Eye className="w-3.5 h-3.5 text-stone-500" />
-              <span className="text-xs font-semibold text-stone-700">{t("sEOScorePanel:sERPForhaandsvisning")}</span>
+              <span className="text-xs font-semibold text-stone-700">{"SERP-forhåndsvisning"}</span>
             </div>
             <div className="bg-white border border-stone-200 rounded-none p-3" data-testid="serp-preview">
               <p className="text-sm text-stone-700 font-medium leading-tight truncate" data-testid="serp-title">

@@ -136,8 +136,8 @@ export const DAYS_OF_WEEK = [
   { key: "wednesday", label: "Ons", full: "Onsdag" },
   { key: "thursday", label: "Tor", full: "Torsdag" },
   { key: "friday", label: "Fre", full: "Fredag" },
-  { key: "saturday", label: t("productionWizardTypes:loer"), full: t("productionWizardTypes:loerdag") },
-  { key: "sunday", label: t("productionWizardTypes:soen"), full: t("productionWizardTypes:soendag") },
+  { key: "saturday", label: "Lør", full: "Lørdag" },
+  { key: "sunday", label: "Søn", full: "Søndag" },
 ];
 
 export const DAY_LABELS: Record<string, string> = {
@@ -146,8 +146,8 @@ export const DAY_LABELS: Record<string, string> = {
   wednesday: "Onsdag",
   thursday: "Torsdag",
   friday: "Fredag",
-  saturday: t("productionWizardTypes:loerdag"),
-  sunday: t("productionWizardTypes:soendag"),
+  saturday: "Lørdag",
+  sunday: "Søndag",
 };
 
 export const STEP_LABELS = [
@@ -160,7 +160,7 @@ export const STEP_LABELS = [
 ];
 
 export const STEP_DESCRIPTIONS = [
-  t("productionWizardTypes:soekeordOgEmner"),
+  "Søkeord og emner",
   "Dager og frekvens",
   "Tone og publikum",
   "Fordeling",
@@ -173,16 +173,16 @@ export const STEP_ICONS = [Search, Calendar, Settings, Layers, Zap, Rocket];
 export const PHASE_LABELS: Record<string, string> = {
   cold_start: "Oppstart",
   mofu: "Konverteringsfokus",
-  learning: t("productionWizardTypes:laeringsfase"),
+  learning: "Læringsfase",
   tofu: "Autoritetsfokus",
   optimizing: "Optimaliseringsfase",
   data_driven: "Datadrevet",
 };
 
 export const PHASE_DESCRIPTIONS: Record<string, string> = {
-  cold_start: t("productionWizardTypes:byggInnholdsindeksRasktPubliserOfte"),
-  learning: t("productionWizardTypes:systemetSamlerDataBrukForsiktig"),
-  optimizing: t("productionWizardTypes:nokDataTilAaOptimalisere"),
+  cold_start: "Bygg innholdsindeks raskt — publiser ofte for å etablere autoritet",
+  learning: "Systemet samler data — bruk forsiktig auto-publisering for å sikre kvalitet",
+  optimizing: "Nok data til å optimalisere — full automatisering er trygt",
 };
 
 export const TONE_OPTIONS = [
@@ -201,18 +201,18 @@ export const LENGTH_OPTIONS = [
 ];
 
 export const BRAND_LEVELS = [
-  { value: "ingen", label: t("productionWizardTypes:ingen") },
+  { value: "ingen", label: "Ingen" },
   { value: "subtil", label: "Subtil" },
   { value: "moderat", label: "Moderat" },
   { value: "fremtredende", label: "Fremtredende" },
 ];
 
 export const ARTICLE_TYPES = [
-  { key: "guide", label: "Guide / Veiledning", desc: t("productionWizardTypes:dyptgaaendeArtiklerMedTrinnFor") },
+  { key: "guide", label: "Guide / Veiledning", desc: "Dyptgående artikler med trinn-for-trinn-forklaring" },
   { key: "listicle", label: "Listicle / Topp-liste", desc: "«5 beste…», «7 grunner til…»-format" },
   { key: "pillar", label: "Pillar / Hovedartikkel", desc: "Omfattende autoritetssider som dekker et helt emne" },
   { key: "comparison", label: "Sammenligning", desc: "Produkt- eller metode-sammenligninger" },
-  { key: "faq", label: t("productionWizardTypes:fAQSpoersmaalOgSvar"), desc: t("productionWizardTypes:artiklerSomBesvarerVanligeSpoersmaal") },
+  { key: "faq", label: "FAQ / Spørsmål og svar", desc: "Artikler som besvarer vanlige spørsmål" },
   { key: "news", label: "Nyheter / Aktuelt", desc: "Korte oppdateringer om trender og forskning" },
 ];
 

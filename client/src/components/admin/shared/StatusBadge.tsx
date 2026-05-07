@@ -34,7 +34,7 @@ export function StatusBadge({ status, size = "sm", customColors }: StatusBadgePr
   const statusLabels: Record<string, string> = {
     ok: "OK",
     active: t("common.active", "Aktiv"),
-    completed: t("shared.statusBadge.completed", t("statusBadge:fullfoert")),
+    completed: t("shared.statusBadge.completed", "Fullført"),
     published: t("common.published", "Publisert"),
     warning: t("common.warning", "Advarsel"),
     pending: t("shared.statusBadge.pending", "Venter"),

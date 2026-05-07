@@ -63,14 +63,14 @@ export function StepKeywords({
 
   return (
     <div>
-      <StepHeader title="Kjerneord" description=t("productionWizardSteps:definerHvilkeSoekeordOgEmner") onWand={onWand} wandApplied={wandApplied} />
+      <StepHeader title="Kjerneord" description="Definer hvilke søkeord og emner innholdet skal fokusere på" onWand={onWand} wandApplied={wandApplied} />
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         <div className="lg:col-span-3 space-y-4">
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold text-stone-600">{t("productionWizardSteps:fokusSoekeord")}</label>
-              {keywordCount > 0 && <span className="text-[10px] text-stone-400">{keywordCount} {t("productionWizardSteps:soekeord")}</span>}
+              <label className="text-xs font-semibold text-stone-600">{"Fokus-søkeord"}</label>
+              {keywordCount > 0 && <span className="text-[10px] text-stone-400">{keywordCount} {"søkeord"}</span>}
             </div>
             <Textarea
               value={state.focusKeywords}
@@ -79,7 +79,7 @@ export function StepKeywords({
               className="border-stone-200 rounded-none text-sm min-h-[80px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
               data-testid="input-focus-keywords"
             />
-            <p className="text-[10px] text-stone-400 mt-1">{t("productionWizardSteps:separerSoekeordMedKommaKlikk")}</p>
+            <p className="text-[10px] text-stone-400 mt-1">{"Separer søkeord med komma. Klikk søkeord i panelet for å legge til."}</p>
           </div>
 
           <div>
@@ -87,7 +87,7 @@ export function StepKeywords({
             <Textarea
               value={state.focusTopics}
               onChange={(e) => update("focusTopics", e.target.value)}
-              placeholder={t("productionWizardSteps:fEksKosttilskuddHudOg")}
+              placeholder={"f.eks. kosttilskudd, hud og helse, naturlig skjønnhet"}
               className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
               data-testid="input-focus-topics"
             />
@@ -96,7 +96,7 @@ export function StepKeywords({
 
         <div className="lg:col-span-2 space-y-3">
           {recs && recs.keywords.topUnused.length > 0 ? (
-            <RecommendationCard title={t("productionWizardSteps:soekeordMedHoeyestPotensial")} icon={Search} highlight>
+            <RecommendationCard title={"Søkeord med høyest potensial"} icon={Search} highlight>
               <div className="space-y-0.5">
                 {recs.keywords.topUnused.slice(0, 6).map((k) => (
                   <button
@@ -119,7 +119,7 @@ export function StepKeywords({
               </div>
             </RecommendationCard>
           ) : (
-            <EmptyRecsPanel message=t("productionWizardSteps:ingenUbrukteSoekeordFunnetKjoer") />
+            <EmptyRecsPanel message="Ingen ubrukte søkeord funnet. Kjør keyword research først." />
           )}
 
           {recs && recs.keywords.convertingArticles.length > 0 && (
@@ -186,7 +186,7 @@ export function StepSchedule({
 
   return (
     <div>
-      <StepHeader title="Publiseringsplan" description=t("productionWizardSteps:velgNaarOgHvorOfte") onWand={onWand} wandApplied={wandApplied} />
+      <StepHeader title="Publiseringsplan" description="Velg når og hvor ofte artikler skal publiseres" onWand={onWand} wandApplied={wandApplied} />
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         <div className="lg:col-span-3 space-y-5">
@@ -218,7 +218,7 @@ export function StepSchedule({
             {recommendedDays.length > 0 && (
               <p className="text-[10px] text-stone-400 mt-1.5 flex items-center gap-1">
                 <span className="inline-block w-2 h-2 bg-[#D4AF37]" />
-                {t("productionWizardSteps:anbefaltBasertPaaTrafikkdata")}
+                {"Anbefalt basert på trafikkdata"}
               </p>
             )}
           </div>
@@ -250,7 +250,7 @@ export function StepSchedule({
               </Select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-600 mb-1.5">{t("productionWizardSteps:dagerFoerPublisering")}</label>
+              <label className="block text-xs font-semibold text-stone-600 mb-1.5">{"Dager før publisering"}</label>
               <Input
                 type="number"
                 min={0}
@@ -289,7 +289,7 @@ export function StepSchedule({
               </div>
             </RecommendationCard>
           ) : (
-            <EmptyRecsPanel message=t("productionWizardSteps:ingenTrafikkdataEnnaaPubliserNoen") />
+            <EmptyRecsPanel message="Ingen trafikkdata ennå. Publiser noen artikler først." />
           )}
 
           {recs && recs.schedule.conversionsByDay.length > 0 && (
@@ -380,18 +380,18 @@ export function StepStrategy({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-stone-600 mb-1.5">{t("productionWizardSteps:maalgruppe")}</label>
+            <label className="block text-xs font-semibold text-stone-600 mb-1.5">{"Målgruppe"}</label>
             <Textarea
               value={state.defaultAudience}
               onChange={(e) => update("defaultAudience", e.target.value)}
-              placeholder={t("productionWizardSteps:beskrivMaalgruppenDin")}
+              placeholder={"Beskriv målgruppen din..."}
               className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
               data-testid="input-audience"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-stone-600 mb-1.5">{t("productionWizardSteps:merkevarenivaa")}</label>
+            <label className="block text-xs font-semibold text-stone-600 mb-1.5">{"Merkevarenivå"}</label>
             <Select value={state.brandMentionLevel} onValueChange={(v) => update("brandMentionLevel", v)}>
               <SelectTrigger className="border-stone-200 rounded-none text-stone-900 bg-white" data-testid="select-brand-level">
                 <SelectValue />
@@ -421,7 +421,7 @@ export function StepStrategy({
               <span className={`text-[10px] font-medium ${
                 articleTypeTotal === 100 ? "text-stone-400" : "text-[#B8965A]"
               }`}>
-                {articleTypeTotal}%{articleTypeTotal !== 100 && t("productionWizardSteps:boerVaere100")}
+                {articleTypeTotal}%{articleTypeTotal !== 100 && " (bør være 100%)"}
               </span>
             </div>
             <div className="space-y-1">
@@ -464,7 +464,7 @@ export function StepStrategy({
           <div className="border border-stone-200 p-3 bg-stone-50/40 space-y-3">
             <div>
               <div className="text-xs font-semibold text-stone-700 mb-0.5">Novelty-terskler (auto-publisering)</div>
-              <p className="text-[11px] text-stone-500">{t("productionWizardSteps:hoeyereTerskelStrengereKravTil")}</p>
+              <p className="text-[11px] text-stone-500">{"Høyere terskel = strengere krav til unik vinkel før publisering."}</p>
             </div>
 
             <div>
@@ -510,10 +510,10 @@ export function StepStrategy({
             <RecommendationCard title="Engasjement" icon={BarChart3} highlight>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { value: `${recs.strategy.engagement.avgScrollDepth}%`, label: t("productionWizardSteps:scrollDybde") },
-                  { value: `${recs.strategy.engagement.avgTimeOnPageSec}s`, label: t("productionWizardSteps:tidPaaSide") },
-                  { value: `${recs.strategy.engagement.bounceRate}%`, label: t("productionWizardSteps:fluktrate") },
-                  { value: recs.strategy.engagement.avgCtaClicks, label: t("productionWizardSteps:ctaKlikk") },
+                  { value: `${recs.strategy.engagement.avgScrollDepth}%`, label: "Scroll-dybde" },
+                  { value: `${recs.strategy.engagement.avgTimeOnPageSec}s`, label: "Tid på side" },
+                  { value: `${recs.strategy.engagement.bounceRate}%`, label: "Fluktrate" },
+                  { value: recs.strategy.engagement.avgCtaClicks, label: "CTA-klikk" },
                 ].map((metric, i) => (
                   <div key={i} className="text-center p-2 bg-stone-50 border border-stone-100">
                     <p className="text-base font-bold text-stone-800">{metric.value}</p>
@@ -583,7 +583,7 @@ export function StepStrategy({
               <p className="text-xs text-stone-600">
                 Anbefalt tone: <span className="font-semibold text-stone-800">{recs.strategy.recommendedTone}</span>
               </p>
-              <p className="text-[10px] text-stone-400 mt-1">{t("productionWizardSteps:basertPaaAnalyseAvEksisterende")}</p>
+              <p className="text-[10px] text-stone-400 mt-1">{"Basert på analyse av eksisterende artikler og konverteringsdata."}</p>
             </RecommendationCard>
           )}
         </div>

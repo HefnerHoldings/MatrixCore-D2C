@@ -69,7 +69,7 @@ export function PlansSubTab() {
     },
     onSuccess: (_data, _itemId) => {
       queryClient.invalidateQueries({ queryKey: ["admin-content-plan", expandedPlanId] });
-      toast({ title: "Ny generering startet", description: t("contentPlanTabPlans:artikkelenGenereresPaaNyttI") });
+      toast({ title: "Ny generering startet", description: "Artikkelen genereres på nytt i bakgrunnen." });
     },
     onError: (err: Error, itemId: string) => {
       setGeneratingItemIds(prev => { const s = new Set(prev); s.delete(itemId); return s; });
@@ -186,7 +186,7 @@ export function PlansSubTab() {
           <div className="flex-1 min-w-0">
             <p className="text-[13px] font-semibold text-red-800 flex items-center gap-2">
               <AlertCircle size={12} className="text-red-600" />
-              {t("contentPlanTabPlans:klarteIkkeHenteListeOver")}
+              {"Klarte ikke hente liste over artikler som venter på godkjenning"}
             </p>
             <p className="text-[11px] text-red-700 mt-0.5 truncate" data-testid="text-action-items-error-detail">
               {actionItemsErrorMsg}. {t("contentPlanTabPlans:listenKanVaereUfullstendig")}
@@ -198,7 +198,7 @@ export function PlansSubTab() {
             className="text-[11px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900 disabled:opacity-50 flex-shrink-0"
             data-testid="button-retry-action-items"
           >
-            {actionItemsFetching ? "Henter…" : t("contentPlanTabPlans:proevIgjen")}
+            {actionItemsFetching ? "Henter…" : "Prøv igjen"}
           </button>
         </div>
       )}
@@ -208,7 +208,7 @@ export function PlansSubTab() {
             <span className="w-5 h-5 bg-stone-100 flex items-center justify-center flex-shrink-0">
               <Clock size={12} className="text-stone-500" />
             </span>
-            <h3 className="text-sm font-semibold text-stone-900">{t("contentPlanTabPlans:venterPaaGodkjenning")}</h3>
+            <h3 className="text-sm font-semibold text-stone-900">{"Venter på godkjenning"}</h3>
             <span className="text-[10px] font-bold bg-stone-100 text-stone-600 px-1.5 py-0.5">{pendingArticles.length}</span>
           </div>
           <div className="space-y-1.5">
@@ -278,7 +278,7 @@ export function PlansSubTab() {
           <div className="text-center py-12">
             <Calendar size={32} className="mx-auto text-stone-500 mb-3" />
             <p className="text-sm text-stone-500">Ingen publiseringsplaner opprettet</p>
-            <p className="text-xs text-stone-500 mt-1">{t("contentPlanTabPlans:genererEnNyPlanFor")}</p>
+            <p className="text-xs text-stone-500 mt-1">{"Generer en ny plan for å komme i gang"}</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -307,7 +307,7 @@ export function PlansSubTab() {
                     </div>
                     <div className="flex items-center gap-3">
                       <span className={`px-2 py-0.5 rounded-sm text-xs font-medium ${getPlanStatusBadge(plan.status)}`}>
-                        {plan.status === "approved" ? "Godkjent" : plan.status === "active" ? "Aktiv" : plan.status === "completed" ? t("contentPlanTabPlans:fullfoert") : plan.status}
+                        {plan.status === "approved" ? "Godkjent" : plan.status === "active" ? "Aktiv" : plan.status === "completed" ? "Fullført" : plan.status}
                       </span>
                       {isExpanded ? <ChevronUp size={16} className="text-stone-500" /> : <ChevronDown size={16} className="text-stone-500" />}
                     </div>
@@ -343,7 +343,7 @@ export function PlansSubTab() {
                             <thead>
                               <tr className="border-b border-stone-200">
                                 <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Publiseringsdato</th>
-                                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">{t("contentPlanTabPlans:soekeord")}</th>
+                                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">{"Søkeord"}</th>
                                 <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Kategori</th>
                                 <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Volum</th>
                                 <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Konkurranse</th>
@@ -424,11 +424,11 @@ export function PlansSubTab() {
                                             onClick={() => retryItemMutation.mutate(item.id)}
                                             disabled={retryItemMutation.isPending}
                                             className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-stone-600 hover:bg-stone-600 transition-colors disabled:opacity-50"
-                                            title={t("contentPlanTabPlans:proevIgjen")}
+                                            title={"Prøv igjen"}
                                             data-testid={`button-retry-item-${item.id}`}
                                           >
                                             <RotateCcw size={11} />
-                                            {t("contentPlanTabPlans:proevIgjen")}
+                                            {"Prøv igjen"}
                                           </button>
                                         )}
                                         {(item.status === "approved" || item.status === "planned") && !item.articleId && !generatingItemIds.has(item.id) && (
@@ -436,7 +436,7 @@ export function PlansSubTab() {
                                             <button
                                               onClick={() => navigate(`/admin/blueprint/${item.id}`)}
                                               className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 transition-colors"
-                                              title={t("contentPlanTabPlans:aapneBlueprintFoerGenerering")}
+                                              title={"Åpne blueprint før generering"}
                                               data-testid={`button-blueprint-${item.id}`}
                                             >
                                               <Sparkles size={11} />
@@ -452,11 +452,11 @@ export function PlansSubTab() {
                                                 setWizardOpen(true);
                                               }}
                                               className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-[#D4AF37] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
-                                              title={t("contentPlanTabPlans:genererNaaAapnerWizard")}
+                                              title={"Generer nå (åpner wizard)"}
                                               data-testid={`button-generate-now-${item.id}`}
                                             >
                                               <Zap size={11} />
-                                              {t("contentPlanTabPlans:genererNaa")}
+                                              {"Generer nå"}
                                             </button>
                                           </>
                                         )}
@@ -469,7 +469,7 @@ export function PlansSubTab() {
                                         <button
                                           onClick={() => setEditingItem(item)}
                                           className="p-1.5 text-stone-500 hover:bg-stone-100 rounded"
-                                          title={t("contentPlanTabPlans:rediger")}
+                                          title={"Rediger"}
                                           data-testid={`button-edit-item-${item.id}`}
                                         >
                                           <Edit size={15} />

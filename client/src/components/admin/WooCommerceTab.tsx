@@ -60,14 +60,14 @@ const conversionStatusConfig: Record<string, { label: string; color: string; bg:
   fired: { label: "Sendt", color: "text-stone-700", bg: "bg-stone-100" },
   cancelled: { label: "Kansellert", color: "text-stone-600", bg: "bg-stone-100" },
   fraud_blocked: { label: "Fraud-blokkert", color: "text-stone-600", bg: "bg-stone-100" },
-  expired: { label: t("wooCommerceTab:utloept"), color: "text-stone-700", bg: "bg-stone-100" },
+  expired: { label: "Utløpt", color: "text-stone-700", bg: "bg-stone-100" },
 };
 
 const syncStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
   success: { label: "Vellykket", color: "text-stone-700", bg: "bg-stone-100" },
-  completed: { label: t("wooCommerceTab:fullfoert"), color: "text-stone-700", bg: "bg-stone-100" },
+  completed: { label: "Fullført", color: "text-stone-700", bg: "bg-stone-100" },
   failed: { label: "Feilet", color: "text-stone-600", bg: "bg-stone-100" },
-  running: { label: t("wooCommerceTab:kjoerer"), color: "text-stone-700", bg: "bg-stone-100" },
+  running: { label: "Kjører", color: "text-stone-700", bg: "bg-stone-100" },
   pending: { label: "Venter", color: "text-stone-600", bg: "bg-stone-100" },
 };
 
@@ -149,7 +149,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
     { label: "Totalt", count: conversionStats.total, color: "bg-stone-500", icon: ShoppingCart },
     { label: "Ventende", count: conversionStats.pending, color: "bg-stone-500", icon: Clock },
     { label: "FB sendt", count: conversionStats.fired, color: "bg-[#D4AF37]", icon: Zap },
-    { label: t("wooCommerceTab:utloept"), count: conversionStats.expired, color: "bg-stone-400", icon: AlertTriangle },
+    { label: "Utløpt", count: conversionStats.expired, color: "bg-stone-400", icon: AlertTriangle },
     { label: "Kansellert", count: conversionStats.cancelled, color: "bg-stone-500", icon: XCircle },
     { label: "Fraud-blokkert", count: conversionStats.fraudBlocked, color: "bg-stone-600", icon: ShieldAlert },
   ];
@@ -210,8 +210,8 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
           <div className="flex items-center gap-2">
             <AlertTriangle size={14} className="text-stone-500" />
             <span className="text-xs text-stone-600">
-              <span className="font-semibold">{conversionStats.expired}</span> {t("wooCommerceTab:konverteringerUtlopt")}
-              {t("wooCommerceTab:reProsessering")}
+              <span className="font-semibold">{conversionStats.expired}</span> {"konverteringer utløpt uten WooCommerce-bekreftelse."}
+              {"Re-prosessering henter ordrestatus direkte fra WooCommerce API."}
             </span>
           </div>
           <button
@@ -221,7 +221,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
             data-testid="button-reprocess-expired"
           >
             <RefreshCw size={12} className={reprocessMutation.isPending ? "animate-spin" : ""} />
-            {reprocessMutation.isPending ? "Prosesserer..." : t("wooCommerceTab:reProsesserUtloepte")}
+            {reprocessMutation.isPending ? "Prosesserer..." : "Re-prosesser utløpte"}
           </button>
         </div>
       )}
@@ -237,12 +237,12 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">{t("wooCommerceTab:alleStatuser")}</SelectItem>
-              <SelectItem value="pending">{t("wooCommerceTab:ventende")} ({conversionStats.pending})</SelectItem>
-              <SelectItem value="fired">{t("wooCommerceTab:sendt")} ({conversionStats.fired})</SelectItem>
-              <SelectItem value="expired">{t("wooCommerceTab:utlopt")} ({conversionStats.expired})</SelectItem>
-              <SelectItem value="cancelled">{t("wooCommerceTab:kansellert")} ({conversionStats.cancelled})</SelectItem>
-              <SelectItem value="fraud_blocked">{t("wooCommerceTab:fraudBlokkert")} ({conversionStats.fraudBlocked})</SelectItem>
+              <SelectItem value="all">{"Alle statuser"}</SelectItem>
+              <SelectItem value="pending">{"Ventende"} ({conversionStats.pending})</SelectItem>
+              <SelectItem value="fired">{"Sendt"} ({conversionStats.fired})</SelectItem>
+              <SelectItem value="expired">{"Utløpt"} ({conversionStats.expired})</SelectItem>
+              <SelectItem value="cancelled">{"Kansellert"} ({conversionStats.cancelled})</SelectItem>
+              <SelectItem value="fraud_blocked">{"Fraud-blokkert"} ({conversionStats.fraudBlocked})</SelectItem>
             </SelectContent>
           </Select>
         </div>

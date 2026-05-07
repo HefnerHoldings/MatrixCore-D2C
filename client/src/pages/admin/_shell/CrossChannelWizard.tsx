@@ -68,7 +68,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
       });
       setPreview(res);
     } catch (err) {
-      toast({ title: t("crossChannelWizard:forhaandsvisningFeilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      toast({ title: "Forhåndsvisning feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     } finally {
       setPreviewing(false);
     }
@@ -112,7 +112,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
         {step === 1 && (
           <div className="space-y-4" data-testid="step-1">
             <div>
-              <label className="text-[10px] tracking-wider uppercase text-slate-500">{t("crossChannelWizard:navnPaaUtsendelse")}</label>
+              <label className="text-[10px] tracking-wider uppercase text-slate-500">{"Navn på utsendelse"}</label>
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -121,14 +121,14 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
               />
             </div>
             <div>
-              <label className="text-[10px] tracking-wider uppercase text-slate-500">{t("crossChannelWizard:maalgruppe")}</label>
+              <label className="text-[10px] tracking-wider uppercase text-slate-500">{"Målgruppe"}</label>
               <select
                 value={audienceSegmentId ?? ""}
                 onChange={(e) => setAudienceSegmentId(e.target.value || null)}
                 className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
                 data-testid="select-wizard-segment"
               >
-                <option value="">{t("crossChannelWizard:alleKunder")}</option>
+                <option value="">{"Alle kunder"}</option>
                 {segments.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -184,7 +184,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
         {step === 3 && (
           <div className="space-y-3" data-testid="step-3">
             <div className="text-[12px] text-slate-600">
-              {t("crossChannelWizard:bestemRekkefoelgenHverMottakerFaar")}
+              {"Bestem rekkefølgen — hver mottaker får meldingen via første tilgjengelige kanal."}
             </div>
             <ul className="space-y-2">
               {priority.map((c, idx) => {
@@ -235,11 +235,11 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5"
               data-testid="btn-run-preview"
             >
-              {previewing ? "Beregner …" : preview ? t("crossChannelWizard:oppdaterForhaandsvisning") : t("crossChannelWizard:beregnForhaandsvisning")}
+              {previewing ? "Beregner …" : preview ? "Oppdater forhåndsvisning" : "Beregn forhåndsvisning"}
             </button>
             {preview && (
               <div className="border border-slate-200 rounded-md p-3 space-y-2 text-[12px]" data-testid="preview-result">
-                <div className="flex justify-between"><span>{t("crossChannelWizard:maalgruppe")}</span><span className="tabular-nums font-semibold">{preview.audienceSize.toLocaleString("nb-NO")}</span></div>
+                <div className="flex justify-between"><span>{"Målgruppe"}</span><span className="tabular-nums font-semibold">{preview.audienceSize.toLocaleString("nb-NO")}</span></div>
                 <div className="border-t border-slate-100 pt-2 grid grid-cols-3 gap-2 text-center">
                   <div>
                     <div className="text-[10px] uppercase text-slate-400">Push</div>
@@ -267,7 +267,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
               className="w-full text-[12px] bg-pink-600 text-white rounded-md px-3 py-2 disabled:opacity-50"
               data-testid="btn-wizard-send"
             >
-              {sending ? "Sender …" : t("crossChannelWizard:sendNaa")}
+              {sending ? "Sender …" : "Send nå"}
             </button>
           </div>
         )}
@@ -279,7 +279,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 disabled:opacity-30"
             data-testid="btn-wizard-back"
           >
-            {t("crossChannelWizard:tilbake")}
+            {"Tilbake"}
           </button>
           <button
             onClick={() => setStep((s) => Math.min(4, s + 1) as 1 | 2 | 3 | 4)}

@@ -29,7 +29,7 @@ export function DashboardSection({
   description,
 }: DashboardSectionProps) {
   const { t } = useTranslation();
-  const resolvedExpandLabel = expandLabel ?? t("shared.dashboardSection.expandLabel", t("dashboardSection:aapne"));
+  const resolvedExpandLabel = expandLabel ?? t("shared.dashboardSection.expandLabel", "Åpne →");
 
   return (
     <motion.div

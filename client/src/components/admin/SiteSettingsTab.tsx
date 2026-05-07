@@ -47,7 +47,7 @@ export function SiteSettingsTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["site-settings"] });
       setHasChanges(false);
-      toast({ title: t("siteSettingsTab:innstillingerLagret"), description: "Nettstedsinnstillingene ble oppdatert." });
+      toast({ title: "Innstillinger lagret", description: "Nettstedsinnstillingene ble oppdatert." });
     },
     onError: (error: Error) => {
       toast({ title: "Feil", description: error.message, variant: "destructive" });
@@ -74,7 +74,7 @@ export function SiteSettingsTab() {
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      toast({ title: "For stor fil", description: t("siteSettingsTab:maksFilstoerrelseEr5Mb"), variant: "destructive" });
+      toast({ title: "For stor fil", description: "Maks filstørrelse er 5 MB.", variant: "destructive" });
       return;
     }
 
@@ -107,7 +107,7 @@ export function SiteSettingsTab() {
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      toast({ title: "For stor fil", description: t("siteSettingsTab:maksFilstoerrelseEr5Mb"), variant: "destructive" });
+      toast({ title: "For stor fil", description: "Maks filstørrelse er 5 MB.", variant: "destructive" });
       return;
     }
 
@@ -147,7 +147,7 @@ export function SiteSettingsTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-serif">Nettstedsinnstillinger</h2>
-          <p className="text-sm text-stone-500 mt-1">{t("siteSettingsTab:administrerNettstedetsIdentitetKontaktinfoSosiale")}</p>
+          <p className="text-sm text-stone-500 mt-1">{"Administrer nettstedets identitet, kontaktinfo, sosiale medier og SEO-standarder."}</p>
         </div>
         <Button
           onClick={handleSave}
@@ -162,7 +162,7 @@ export function SiteSettingsTab() {
           ) : (
             <CheckCircle2 size={16} />
           )}
-          {saveMutation.isPending ? t("siteSettingsTab:lagrer") : hasChanges ? t("siteSettingsTab:lagreEndringer") : t("siteSettingsTab:lagret")}
+          {saveMutation.isPending ? "Lagrer..." : hasChanges ? "Lagre endringer" : "Lagret"}
         </Button>
       </div>
 
@@ -199,7 +199,7 @@ export function SiteSettingsTab() {
             id="tagline"
             value={form.tagline}
             onChange={e => updateField("tagline", e.target.value)}
-            placeholder={t("siteSettingsTab:solbrunSommergloedInnenfra")}
+            placeholder={"Solbrun sommerglød – innenfra"}
             data-testid="input-tagline"
           />
         </div>
@@ -263,7 +263,7 @@ export function SiteSettingsTab() {
               ) : (
                 <ImageIcon size={20} className="text-stone-400" />
               )}
-              <span className="text-sm">{uploading ? "Laster opp..." : t("siteSettingsTab:klikkForAaLasteOpp")}</span>
+              <span className="text-sm">{uploading ? "Laster opp..." : "Klikk for å laste opp logo"}</span>
               <span className="text-xs text-stone-400">PNG, JPG, WebP eller SVG · Maks 5 MB</span>
             </button>
           )}
@@ -308,7 +308,7 @@ export function SiteSettingsTab() {
             id="contactAddress"
             value={form.contactAddress}
             onChange={e => updateField("contactAddress", e.target.value)}
-            placeholder={t("siteSettingsTab:bjoerumsvegen15")}
+            placeholder={"Bjørumsvegen 15"}
             data-testid="input-contact-address"
           />
         </div>
@@ -414,7 +414,7 @@ export function SiteSettingsTab() {
           <p className="text-xs text-stone-400 mt-1">{form.seoDefaultDescription.length}/160 tegn</p>
         </div>
         <div>
-          <Label htmlFor="seoDefaultKeywords">{t("siteSettingsTab:standardNoekkelord")}</Label>
+          <Label htmlFor="seoDefaultKeywords">{"Standard nøkkelord"}</Label>
           <Input
             id="seoDefaultKeywords"
             value={form.seoDefaultKeywords}
@@ -483,7 +483,7 @@ export function SiteSettingsTab() {
               ) : (
                 <ImageIcon size={20} className="text-stone-400" />
               )}
-              <span className="text-sm">{uploadingOg ? "Laster opp..." : t("siteSettingsTab:klikkForAaLasteOpp2")}</span>
+              <span className="text-sm">{uploadingOg ? "Laster opp..." : "Klikk for å laste opp OG-bilde"}</span>
               <span className="text-xs text-stone-400">PNG, JPG eller WebP · Anbefalt 1200×630 px</span>
             </button>
           )}
@@ -496,7 +496,7 @@ export function SiteSettingsTab() {
           <h3 className="font-medium text-stone-900">Kampanjeautomatisering</h3>
         </div>
         <p className="text-xs text-stone-500">
-          {t("siteSettingsTab:naarEnArtikkelPubliseresKan")}
+          {"Når en artikkel publiseres, kan systemet automatisk foreslå et kampanjeutkast med annonservinklinger og kopitekst."}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -544,7 +544,7 @@ export function SiteSettingsTab() {
           <h3 className="font-semibold text-sm uppercase tracking-wide text-stone-700">Drift-terskler</h3>
         </div>
         <p className="text-xs text-stone-500">
-          {t("siteSettingsTab:bestemmerNaarDriftDashbordetMarkerer")}
+          {"Bestemmer når Drift-dashbordet markerer systemstatus som «Synk er forsinket» eller «Synkfeil». Endring slår igjennom umiddelbart uten ny utrulling."}
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -560,7 +560,7 @@ export function SiteSettingsTab() {
               data-testid="input-drift-stale-sync-hours"
             />
             <p className="text-[10px] text-stone-400 mt-1">
-              {t("siteSettingsTab:statusVisesSomSynkEr")}
+              {"Status vises som «Synk er forsinket» når siste vellykkede synk er eldre enn dette antallet timer. Standard: 2 t."}
             </p>
           </div>
           <div>
@@ -577,7 +577,7 @@ export function SiteSettingsTab() {
               data-testid="input-drift-failure-rate-threshold"
             />
             <p className="text-[10px] text-stone-400 mt-1">
-              {t("siteSettingsTab:statusVisesSomSynkfeilNaar")}
+              {"Status vises som «Synkfeil» når andelen feilede synker i tidsvinduet er minst denne prosenten. Standard: 20 %."}
             </p>
           </div>
         </div>
@@ -593,7 +593,7 @@ export function SiteSettingsTab() {
             data-testid="button-save-site-settings-bottom"
           >
             {saveMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-            {saveMutation.isPending ? t("siteSettingsTab:lagrer") : t("siteSettingsTab:lagreEndringer")}
+            {saveMutation.isPending ? "Lagrer..." : "Lagre endringer"}
           </Button>
         </div>
       )}

@@ -57,12 +57,12 @@ export const RABATT_HUB_TABS: HubTab[] = [
   { id: "gavekort", label: "Gavekort-design", href: "/admin/nettbutikk/gavekort" },
   { id: "gavekort-saldo", label: "Gavekort-saldo", href: "/admin/nettbutikk/gavekort-saldo" },
   // Task #946 — Påminnelses-tekst og terskler for utløpende gavekort.
-  { id: "gavekort-paminnelser", label: t("hubTabs:paaminnelser"), href: "/admin/nettbutikk/gavekort-paminnelser" },
+  { id: "gavekort-paminnelser", label: "Påminnelser", href: "/admin/nettbutikk/gavekort-paminnelser" },
 ];
 
 export const ABO_HUB_TABS: HubTab[] = [
-  { id: "abo", label: t("hubTabs:kunder"), href: "/admin/nettbutikk/abo" },
-  { id: t("hubTabs:aboKampanjer"), label: t("hubTabs:aboKampanjer2"), href: t("hubTabs:adminNettbutikkAboKampanjer") },
+  { id: "abo", label: "Kunder", href: "/admin/nettbutikk/abo" },
+  { id: "abo-kampanjer", label: "Abo-kampanjer", href: "/admin/nettbutikk/abo-kampanjer" },
   { id: "abo-planer", label: "Abo-planer", href: "/admin/nettbutikk/abo-planer" },
   // Task #1661 — Re-bestillings-invitasjoner flyttet inn som fane på
   // Abonnementer-flaten (var tidligere egen sidebar-rad under SERVICE).
@@ -73,7 +73,7 @@ export const ABO_HUB_TABS: HubTab[] = [
 // "Review-kø" + "Adferds-profiler" + "Signaturer" (RISIKO).
 export const SVINDEL_HUB_TABS: HubTab[] = [
   { id: "svindel", label: "Svindel-senter", href: "/admin/nettbutikk/svindel" },
-  { id: "review", label: t("hubTabs:reviewKoe"), href: "/admin/nettbutikk/review" },
+  { id: "review", label: "Review-kø", href: "/admin/nettbutikk/review" },
   { id: "fraud-profiles", label: "Adferds-profiler", href: "/admin/nettbutikk/fraud-profiles" },
   { id: "fraud-signatures", label: "Signaturer", href: "/admin/nettbutikk/fraud-signatures" },
 ];
@@ -86,7 +86,7 @@ export const INNHOLD_PRODUKSJON_HUB_TABS: HubTab[] = [
   // search-params (parseFilter). Path-segmentet alene treffer rute-mappen
   // til samme komponent, men uten filter ender vi på "alle" — som
   // skjuler fane-baren og bryter Produksjon-flyten.
-  { id: "ko",     label: t("hubTabs:koe"),     href: "/admin/innhold/ko?filter=ko" },
+  { id: "ko",     label: "Kø",     href: "/admin/innhold/ko?filter=ko" },
   { id: "review", label: "Review", href: "/admin/innhold/review?filter=review" },
 ];
 
@@ -109,7 +109,7 @@ export const AVSTEMMING_HUB_TABS: HubTab[] = [
 // Task #1661 — Tomt-snart-prognose flyttet inn som fane (var egen sidebar-rad).
 export const LAGER_HUB_TABS: HubTab[] = [
   { id: "lager", label: "Lager", href: "/admin/nettbutikk/lager" },
-  { id: "innkjop", label: t("hubTabs:innkjoepsOrdrer"), href: "/admin/nettbutikk/innkjop" },
+  { id: "innkjop", label: "Innkjøps-ordrer", href: "/admin/nettbutikk/innkjop" },
   { id: "pris-import", label: "Pris-import", href: "/admin/nettbutikk/pris-import" },
   { id: "tomt-snart", label: "Tomt-snart-prognose", href: "/admin/nettbutikk/tomt-snart" },
 ];
@@ -148,9 +148,9 @@ export const AI_SENTER_HUB_TABS: HubTab[] = [
 ];
 
 export const RAPPORTER_HUB_TABS: HubTab[] = [
-  { id: t("hubTabs:rapport"), label: t("hubTabs:rapportBygger"), href: t("hubTabs:adminMatrixcoreRapport") },
-  { id: t("hubTabs:regnskapRapport"), label: "Regnskap", href: t("hubTabs:adminMatrixcoreRegnskapRapport") },
-  { id: t("hubTabs:nattrapporter"), label: t("hubTabs:nattRapporter"), href: t("hubTabs:adminMatrixcoreNattrapporter") },
+  { id: "rapport", label: "Rapport-bygger", href: "/admin/matrixcore/rapport" },
+  { id: "regnskap-rapport", label: "Regnskap", href: "/admin/matrixcore/regnskap-rapport" },
+  { id: "nattrapporter", label: "Natt-rapporter", href: "/admin/matrixcore/nattrapporter" },
   { id: "inntekts-prognose", label: "Inntekts-prognose", href: "/admin/matrixcore/inntekts-prognose" },
 ];
 
@@ -159,14 +159,14 @@ export const ORG_HUB_TABS: HubTab[] = [
   { id: "dom-lok", label: "Domener & lokaler", href: "/admin/matrixcore/dom-lok" },
   { id: "sso", label: "SSO & MFA", href: "/admin/matrixcore/sso" },
   { id: "team", label: "Team & roller", href: "/admin/matrixcore/team" },
-  { id: "fakt-abo", label: t("hubTabs:fakturaAbonnement"), href: "/admin/matrixcore/fakt-abo" },
+  { id: "fakt-abo", label: "Faktura & abonnement", href: "/admin/matrixcore/fakt-abo" },
   { id: "audit", label: "Audit-logg", href: "/admin/matrixcore/audit" },
   { id: "tilgang-logg", label: "Tilgangs-logg", href: "/admin/matrixcore/tilgang-logg" },
   { id: "gdpr", label: "GDPR-saker", href: "/admin/matrixcore/gdpr" },
 ];
 
 export const FUNKSJONER_HUB_TABS: HubTab[] = [
-  { id: "funksjoner", label: t("hubTabs:alleFunksjoner"), href: "/admin/matrixcore/funksjoner" },
+  { id: "funksjoner", label: "Alle funksjoner", href: "/admin/matrixcore/funksjoner" },
   { id: "funksjoner-per-front", label: "Per front", href: "/admin/matrixcore/funksjoner-per-front" },
 ];
 
@@ -177,11 +177,11 @@ export const FUNKSJONER_HUB_TABS: HubTab[] = [
 // linkbare aliaser som rendrer hver sin eksisterende side.
 export const TILFREDSHET_HUB_TABS: HubTab[] = [
   { id: "tilfredshet", label: "Oppsett", href: "/admin/marked/tilfredshet" },
-  { id: t("hubTabs:tilfredshetsRapport"), label: t("hubTabs:rapport2"), href: t("hubTabs:adminMarkedTilfredshetsRapport") },
+  { id: "tilfredshets-rapport", label: "Rapport", href: "/admin/marked/tilfredshets-rapport" },
 ];
 
 export const UNDERSOKELSER_HUB_TABS: HubTab[] = [
   { id: "undersokelser", label: "Bygger", href: "/admin/marked/undersokelser" },
   { id: "und-status", label: "Status", href: "/admin/marked/und-status" },
-  { id: "godkjennings-ko", label: t("hubTabs:godkjenningsKoe"), href: "/admin/marked/godkjennings-ko" },
+  { id: "godkjennings-ko", label: "Godkjennings-kø", href: "/admin/marked/godkjennings-ko" },
 ];

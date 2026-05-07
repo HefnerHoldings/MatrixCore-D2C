@@ -159,9 +159,9 @@ export function KapteinSisteSvarPanel() {
         </h2>
       </div>
       <p className="text-xs text-stone-500 mb-4 max-w-2xl">
-        {t("_KapteinSiteSvarPanel:deFemSisteAssistantMeldingene")}
-        {t("_KapteinSiteSvarPanel:forAaSendeSammeBruker")}
-        {t("_KapteinSiteSvarPanel:foerOgEtterSideVed")}
+        {"De fem siste assistant-meldingene fra Kaptein-chat. Klikk «Kjør på nytt»"}
+        {"for å sende samme bruker-prompt med dagens lagrede AI-stemme — så ser du"}
+        {"før og etter side ved side."}
       </p>
 
       {isLoading ? (
@@ -177,8 +177,8 @@ export function KapteinSisteSvarPanel() {
         </div>
       ) : responses.length === 0 ? (
         <div className="text-xs text-stone-500 py-8 text-center border border-dashed border-stone-200">
-          {t("_KapteinSiteSvarPanel:ingenKapteinSamtalerEnnaaAapne")}
-          {t("_KapteinSiteSvarPanel:spoersmaalSvaretDukkerOppHer")}
+          {"Ingen Kaptein-samtaler ennå. Åpne Kaptein-chatten og still et"}
+          {"spørsmål — svaret dukker opp her."}
         </div>
       ) : (
         <>
@@ -186,7 +186,7 @@ export function KapteinSisteSvarPanel() {
             <div
               className="text-[10px] text-stone-500 mb-2 font-mono"
               data-testid="text-current-voice-hash"
-              title={t("_KapteinSiteSvarPanel:hashAvAiStemmeOverstyringen")}
+              title={"Hash av AI-stemme-overstyringen som er aktiv akkurat nå."}
             >
               Dagens AI-stemme: <span className="text-stone-700">{formatHash(currentHash)}</span>
             </div>
@@ -239,7 +239,7 @@ export function KapteinSisteSvarPanel() {
                       ? "Ukjent versjon (eldre svar)"
                       : sameAsCurrent
                         ? "Samme som dagens — ingen reell forskjell forventet"
-                        : t("_KapteinSiteSvarPanel:eldreVersjonNyStemmeEr")}
+                        : "Eldre versjon — ny stemme er aktiv nå"}
                   </span>
                 </div>
                 {r.userPrompt && (
@@ -274,12 +274,12 @@ export function KapteinSisteSvarPanel() {
                       data-testid={`button-edit-prompt-${r.id}`}
                       title={
                         r.userPrompt
-                          ? t("_KapteinSiteSvarPanel:redigerPromptenFoerProevekjoering")
+                          ? "Rediger prompten før prøvekjøring"
                           : "Mangler bruker-prompt"
                       }
                     >
                       <Pencil size={12} className="mr-1.5" />
-                      {editing[r.id] ? t("_KapteinSiteSvarPanel:skjulRedigering") : t("_KapteinSiteSvarPanel:redigerPrompt")}
+                      {editing[r.id] ? "Skjul redigering" : "Rediger prompt"}
                     </Button>
                     <Button
                       size="sm"
@@ -293,7 +293,7 @@ export function KapteinSisteSvarPanel() {
                       title={
                         getPromptFor(r).trim()
                           ? "Send prompten mot Kaptein med dagens AI-stemme"
-                          : t("_KapteinSiteSvarPanel:manglerBrukerPromptKanIkke")
+                          : "Mangler bruker-prompt — kan ikke kjøres på nytt"
                       }
                     >
                       {rerun?.status === "loading" ? (
@@ -301,7 +301,7 @@ export function KapteinSisteSvarPanel() {
                       ) : (
                         <Play size={12} className="mr-1.5" />
                       )}
-                      {t("_KapteinSiteSvarPanel:kjoerPaaNyttMedGjeldende")}
+                      {"Kjør på nytt med gjeldende stemme"}
                     </Button>
                   </div>
                 </div>
@@ -313,7 +313,7 @@ export function KapteinSisteSvarPanel() {
                   >
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-[10px] uppercase tracking-wide text-stone-500">
-                        {t("_KapteinSiteSvarPanel:redigerbarPromptKunForProevekjoering")}
+                        {"Redigerbar prompt (kun for prøvekjøring — lagres ikke)"}
                       </span>
                       <button
                         type="button"
@@ -357,7 +357,7 @@ export function KapteinSisteSvarPanel() {
                   >
                     <AlertCircle size={12} className="mt-0.5 flex-shrink-0" />
                     <div>
-                      {t("_kapteinSiteSvarPanel:kunneIkkeKjoerePaaNytt")}: {rerun.error}
+                      {"Kunne ikke kjøre på nytt"}: {rerun.error}
                     </div>
                   </div>
                 )}

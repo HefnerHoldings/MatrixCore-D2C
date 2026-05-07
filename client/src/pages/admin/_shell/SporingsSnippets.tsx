@@ -11,7 +11,6 @@ import {
   type SnippetLocation,
 } from "@/hooks/useAdminApi";
 
-import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
 
 const PROVIDER_OPTIONS: { value: SnippetProvider; label: string; icon: string }[] = [
@@ -51,7 +50,7 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
 function relTime(iso: string): string {
   const d = new Date(iso);
   const diffSec = (Date.now() - d.getTime()) / 1000;
-  if (diffSec < 60) return t("sporingsSnippets:naa");
+  if (diffSec < 60) return "nå";
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)} min siden`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} t siden`;
   return d.toLocaleDateString("nb-NO");
@@ -102,10 +101,10 @@ function SnippetDrawer({
   };
 
   const syntaxHint = provider === "ga4" || provider === "meta" || provider === "gtm"
-    ? t("sporingsSnippets:limInnHeleScriptScript")
+    ? "Lim inn hele <script>…</script>-blokken fra leverandøren."
     : provider === "custom"
-      ? "Egendefinert HTML/<script>…</script> {t("sporingsSnippets:huskAaPakkeInnIt("sporingsSnippets:scriptScriptHvisDetSkal")
-      : t("sporingsSnippets:limInnPixelTagBlokken");
+      ? "Egendefinert HTML/<script>-blokk. Husk å pakke i <script>…</script> hvis det skal kjøre JS."
+      : "Lim inn pixel-/tag-blokken fra leverandøren.";
 
   return (
     <div className="fixed inset-0 z-50 flex" data-testid="overlay-snippet-drawer">
@@ -113,7 +112,7 @@ function SnippetDrawer({
       <div className="w-[560px] bg-white shadow-2xl p-6 overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold" data-testid="text-drawer-title">
-            {editing ? t("sporingsSnippets:redigerSnippet") : "Ny snippet"}
+            {editing ? "Rediger snippet" : "Ny snippet"}
           </h2>
           <button onClick={onClose} className="text-slate-500" data-testid="btn-close-drawer">✕</button>
         </div>
@@ -130,7 +129,7 @@ function SnippetDrawer({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-[11px] tracking-wider uppercase text-slate-500">{t("sporingsSnippets:leverandoer")}</label>
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Leverandør</label>
               <select
                 value={provider}
                 onChange={(e) => setProvider(e.target.value as SnippetProvider)}
@@ -175,13 +174,13 @@ function SnippetDrawer({
           </label>
           {error && <div className="text-[12px] text-rose-600" data-testid="text-snippet-error">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{t("sporingsSnippets:avbryt")}<//button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
             <button
               disabled={!name.trim() || !payload.trim() || saving}
               onClick={handleSave}
               className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
               data-testid="btn-save-snippet"
-            >{saving ? t("sporingsSnippets:lagrer") : editing ? t("sporingsSnippets:lagreEndringer") : "Opprett snippet"}</button>
+            >{saving ? "Lagrer…" : editing ? "Lagre endringer" : "Opprett snippet"}</button>
           </div>
         </div>
       </div>
@@ -238,7 +237,7 @@ export default function SporingsSnippets() {
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Infrastruktur", "Sporings-snippets"]}
       pageTitle="Sporings-snippets"
-      pageSubtitle={t("sporingsSnippets:tredjepartsPikslerOgAnalytiskeTagger")}
+      pageSubtitle="Tredjeparts-piksler og analytiske tagger som injiseres på nettstedet"
       nav={useKoblingerNav("tracking")}
       accent={accent}
       headerActions={
@@ -254,12 +253,12 @@ export default function SporingsSnippets() {
           accent={accent}
           label="SNIPPETS REGISTRERT"
           value={snippetsQ.isLoading ? "—" : String(total)}
-          sub={total === 0 ? t("sporingsSnippets:ingenSnippetsEnnaa") : t("sporingsSnippets:providerCoverageUlikeLeverandoerer", { providerCoverage: providerCoverage })}
+          sub={total === 0 ? "ingen snippets ennå" : `${providerCoverage} ulike leverandører`}
           icon="≡"
         />
         <KpiCard
           accent={accent}
-          label={t("sporingsSnippets:aKTIVE")}
+          label="AKTIVE"
           value={snippetsQ.isLoading ? "—" : String(activeCount)}
           sub={activeCount === 0 ? "ingen aktive" : "leveres via /api/snippets/active"}
           icon="✓"
@@ -268,14 +267,14 @@ export default function SporingsSnippets() {
           accent={accent}
           label="HENDELSER 24T"
           value="—"
-          sub={t("sporingsSnippets:ikkeAktivertEnnaa")}
+          sub="ikke aktivert ennå"
           icon="◔"
         />
         <KpiCard
           accent={accent}
-          label={t("sporingsSnippets:mEDFeil")}
+          label="MED FEIL"
           value="—"
-          sub={t("sporingsSnippets:ikkeAktivertEnnaa")}
+          sub="ikke aktivert ennå"
           icon="!"
         />
       </div>
@@ -286,18 +285,18 @@ export default function SporingsSnippets() {
             tone: total === 0 ? "advarsel" : "mulighet",
             label: "LIVE-INJEKSJON",
             text: total === 0
-              ? t("sporingsSnippets:ingenSnippetsRegistrertEnnaa")
-              : t("sporingsSnippets:activeCountAktiveSnippetActivecount1S", { activeCount: activeCount, activeCount1__s: activeCount === 1 ? "" : "s" }),
-            sub: t("sporingsSnippets:endringerErSynligePaaFrontend"),
+              ? "Ingen snippets registrert ennå."
+              : `${activeCount} aktive snippet${activeCount === 1 ? "" : "s"} injiseres ved sidelast (5 min cache).`,
+            sub: "Endringer er synlige på frontend innen 5 minutter.",
           },
           {
             tone: "mulighet",
-            label: t("sporingsSnippets:mARKEDSFoeRINGSKoblinger"),
+            label: "MARKEDSFØRINGS-KOBLINGER",
             text: connQ.isLoading
               ? "Henter status fra marketing-koblinger …"
               : connQ.error
                 ? "Kunne ikke lese marketing-koblinger."
-                : t("sporingsSnippets:platformsConnectedSizeMarkedsfoeringsplattformPlat", { platformsConnectedsi: platformsConnected.size === 1 ? "" : "er" }),
+                : `${platformsConnected.size} markedsføringsplattform${platformsConnected.size === 1 ? "" : "er"} er koblet til via API.`,
             sub: "Pixels og tags installeres normalt parallelt med plattform-tilkobling.",
           },
         ]}
@@ -305,7 +304,7 @@ export default function SporingsSnippets() {
 
       <Card
         title="Registrerte snippets"
-        subtitle={snippetsQ.isLoading ? "Henter…" : t("sporingsSnippets:totalTotaltActivecountAktive", { total: total, activeCount: activeCount })}
+        subtitle={snippetsQ.isLoading ? "Henter…" : `${total} totalt · ${activeCount} aktive`}
         action={
           <button
             onClick={() => setDrawer({ open: true, editing: null })}
@@ -322,15 +321,15 @@ export default function SporingsSnippets() {
         )}
         {snippetsQ.isSuccess && rows.length === 0 && (
           <div className="py-10 text-center" data-testid="empty-snippets">
-            <div className="text-sm text-slate-700 font-medium">{t("sporingsSnippets:ingenSnippetsEnnaa")}</div>
+            <div className="text-sm text-slate-700 font-medium">Ingen snippets ennå.</div>
             <div className="text-[12px] text-slate-500 mt-1 mb-3">
-              {t("sporingsSnippets:opprettDinFoersteSnippetFor")}
+              Opprett din første snippet for å begynne å levere sporings-koder til frontend.
             </div>
             <button
               onClick={() => setDrawer({ open: true, editing: null })}
               className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`}
               data-testid="btn-empty-create-snippet"
-            >{t("sporingsSnippets:opprettDinFoersteSnippet")}</button>
+            >Opprett din første snippet</button>
           </div>
         )}
         {rows.length > 0 && (
@@ -339,7 +338,7 @@ export default function SporingsSnippets() {
               <thead>
                 <tr className="text-left text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-200">
                   <th className="py-2 pr-3 font-medium">Snippet</th>
-                  <th className="py-2 px-3 font-medium">{t("sporingsSnippets:leverandoer")}</th>
+                  <th className="py-2 px-3 font-medium">Leverandør</th>
                   <th className="py-2 px-3 font-medium">Lokasjon</th>
                   <th className="py-2 px-3 font-medium">Aktiv</th>
                   <th className="py-2 px-3 font-medium">Sist endret</th>
@@ -376,12 +375,12 @@ export default function SporingsSnippets() {
                           onClick={() => setDrawer({ open: true, editing: s })}
                           className={`text-[11px] ${accent.text} font-medium hover:underline mr-3`}
                           data-testid={`btn-edit-snippet-${s.id}`}
-                        >{t("sporingsSnippets:rediger")}<//button>
+                        >Rediger</button>
                         <button
                           onClick={() => handleDelete(s)}
                           className="text-[11px] text-rose-600 hover:underline"
                           data-testid={`btn-delete-snippet-${s.id}`}
-                        >{t("sporingsSnippets:slett")}<//button>
+                        >Slett</button>
                       </td>
                     </tr>
                   );

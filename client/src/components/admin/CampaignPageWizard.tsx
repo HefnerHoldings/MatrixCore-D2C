@@ -138,8 +138,8 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
       {pages.length === 0 ? (
         <div className="text-center py-16 bg-stone-50 rounded-none border border-dashed border-stone-300">
           <FileText className="w-10 h-10 text-stone-300 mx-auto mb-3" />
-          <p className="text-stone-500 mb-4">{t("pages.campaignWizard.list.empty", t("campaignPageWizard:ingenKampanjesiderEnnaa"))}</p>
-          <Button onClick={onCreateNew} variant="outline" data-testid="button-create-first-page">{t("pages.campaignWizard.list.createFirst", t("campaignPageWizard:opprettDinFoersteKampanjeside"))}</Button>
+          <p className="text-stone-500 mb-4">{t("pages.campaignWizard.list.empty", "Ingen kampanjesider ennå")}</p>
+          <Button onClick={onCreateNew} variant="outline" data-testid="button-create-first-page">{t("pages.campaignWizard.list.createFirst", "Opprett din første kampanjeside")}</Button>
         </div>
       ) : (
         <div className="space-y-3">
@@ -259,7 +259,7 @@ function MessageMatchPanel({ pageId }: { pageId: string }) {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["campaign-pages"] });
-      toast({ title: t("pages.campaignWizard.messageMatch.result", "Message Match: {{score}}%", { score: data.score }), description: data.suggestions?.[0] || t("pages.campaignWizard.messageMatch.evaluationDone", t("campaignPageWizard:evalueringFullfoert")) });
+      toast({ title: t("pages.campaignWizard.messageMatch.result", "Message Match: {{score}}%", { score: data.score }), description: data.suggestions?.[0] || t("pages.campaignWizard.messageMatch.evaluationDone", "Evaluering fullført") });
     },
   });
 
@@ -271,7 +271,7 @@ function MessageMatchPanel({ pageId }: { pageId: string }) {
       <Textarea
         value={adText}
         onChange={(e) => setAdText(e.target.value)}
-        placeholder={t("pages.campaignWizard.messageMatch.placeholder", t("campaignPageWizard:limInnAnnonsetekstenForAa"))}
+        placeholder={t("pages.campaignWizard.messageMatch.placeholder", "Lim inn annonseteksten for å evaluere budskapsamsvar...")}
         className="mb-3"
         rows={3}
         data-testid="input-ad-text"
@@ -322,7 +322,7 @@ export function CampaignPageWizard() {
     adCopyText: "",
     productProfile: {
       name: "Royal Tan",
-      description: t("campaignPageWizard:norskPremiumBetakarotentilskuddSomGir"),
+      description: "Norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra.",
       ingredients: "Betakaroten 20mg, Kollagen 300mg, Vitamin C 200mg, Kobber 1mg, Piperin 1.5mg",
       price: "349,- (intro 179,-)",
       usp: "Den eneste betakaroten-formelen med kollagen og svart gulrot for dyp, gylden brunfarge",
@@ -352,7 +352,7 @@ export function CampaignPageWizard() {
           adCopyText: wizard.adCopyText || undefined,
           productProfile: wizard.productProfile,
           brandRules: {
-            approvedClaims: ["bidrar til normal hud", t("campaignPageWizard:naturligGloed"), t("campaignPageWizard:straaleInnenfra")],
+            approvedClaims: ["bidrar til normal hud", "naturlig glød", "stråle innenfra"],
             forbiddenClaims: ["kurerer", "helbreder", "behandler", "medisinsk"],
           },
         }),
@@ -450,7 +450,7 @@ export function CampaignPageWizard() {
               className="w-full border border-stone-300 rounded-sm px-3 py-2 text-sm"
               data-testid="select-campaign"
             >
-              <option value="">{t("campaignPageWizard:tPagesCampaignwizardWizardNocampaign")}</option>
+              <option value="">{"{t(\"pages.campaignWizard.wizard.noCampaign\", \"Ingen kampanje\")}"}</option>
               {campaigns.map(c => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
@@ -472,7 +472,7 @@ export function CampaignPageWizard() {
             <Textarea
               value={wizard.angle}
               onChange={(e) => updateField("angle", e.target.value)}
-              placeholder={t("pages.campaignWizard.wizard.anglePlaceholder", t("campaignPageWizard:fEksVitenskapeligForklaringAv"))}
+              placeholder={t("pages.campaignWizard.wizard.anglePlaceholder", "F.eks: Vitenskapelig forklaring av melaninproduksjon og hvordan betakaroten støtter naturlig brunfarge")}
               rows={3}
               data-testid="input-angle"
             />
@@ -597,7 +597,7 @@ export function CampaignPageWizard() {
             <Check className="w-5 h-5 text-[#D4AF37] shrink-0 mt-0.5" />
             <div>
               <p className="font-bold text-stone-800">{t("pages.campaignWizard.wizard.generated", "Kampanjeside generert!")}</p>
-              <p className="text-sm text-stone-700">{t("pages.campaignWizard.wizard.generatedDesc", t("campaignPageWizard:forhaandsvisSidenOgPubliserNaar"))}</p>
+              <p className="text-sm text-stone-700">{t("pages.campaignWizard.wizard.generatedDesc", "Forhåndsvis siden og publiser når du er klar.")}</p>
             </div>
           </div>
 
@@ -632,7 +632,7 @@ export function CampaignPageWizard() {
 
           <div className="flex items-center justify-between">
             <Button variant="outline" onClick={() => setMode("preview")} data-testid="button-preview-page">
-              <Eye className="w-4 h-4 mr-2" /> {t("pages.campaignWizard.wizard.preview", t("campaignPageWizard:forhaandsvis"))}
+              <Eye className="w-4 h-4 mr-2" /> {t("pages.campaignWizard.wizard.preview", "Forhåndsvis")}
             </Button>
             <div className="flex gap-2">
               <Button

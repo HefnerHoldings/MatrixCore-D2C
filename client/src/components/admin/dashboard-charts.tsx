@@ -24,8 +24,8 @@ const stepLabelMap: Record<string, string> = {
   form_phone_entered: "Telefon fylt ut",
   form_details_shown: "Detaljer vist",
   form_submitted: "Skjema sendt",
-  checkout_complete: t("dashboardCharts:checkoutFullfoert"),
-  purchase: t("dashboardCharts:kjoep"),
+  checkout_complete: "Checkout fullført",
+  purchase: "Kjøp",
 };
 const stepLabel = (step: string) => stepLabelMap[step] || step.replace(/_/g, " ");
 
@@ -243,8 +243,8 @@ export function TrendsChart({ data }: { data: DailyTrend[] }) {
     return (
       <EmptyState
         icon={BarChart3}
-        title={t("dashboardCharts:ingenTrafikkdataEnnaa")}
-        description=t("dashboardCharts:dataVisesHerNaarBesoekende")
+        title={"Ingen trafikkdata ennå"}
+        description="Data vises her når besøkende kommer til nettstedet"
       />
     );
   }
@@ -385,13 +385,13 @@ export function TrendsChart({ data }: { data: DailyTrend[] }) {
 
 export function FunnelVisual({ funnel }: { funnel: FunnelStats }) {
   const steps = [
-    { label: t("dashboardCharts:besoek"), value: funnel.landing, icon: Eye, color: "#78716c" },
+    { label: "Besøk", value: funnel.landing, icon: Eye, color: "#78716c" },
     { label: "Produktvisning", value: funnel.productView, icon: ShoppingBag, color: "#a8a29e" },
     { label: "Bestillingsside", value: funnel.checkoutStart, icon: CreditCard, color: "#D4AF37" },
     { label: "Telefon oppgitt", value: funnel.formPhoneEntered ?? 0, icon: Activity, color: "#ca8a04" },
     { label: "Skjema vist", value: funnel.formDetailsShown ?? 0, icon: Activity, color: "#b45309" },
     { label: "Skjema sendt", value: funnel.formSubmitted ?? 0, icon: Activity, color: "#ea580c" },
-    { label: t("dashboardCharts:fullfoertKjoep"), value: funnel.checkoutComplete, icon: Activity, color: "#16a34a" },
+    { label: "Fullført kjøp", value: funnel.checkoutComplete, icon: Activity, color: "#16a34a" },
   ];
 
   const maxVal = Math.max(funnel.landing, 1);
@@ -446,8 +446,8 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
     return (
       <EmptyState
         icon={Globe}
-        title={t("dashboardCharts:ingenKildedataEnnaa")}
-        description=t("dashboardCharts:trafikkilderVisesHerNaarBesoekende")
+        title={"Ingen kildedata ennå"}
+        description="Trafikkilder vises her når besøkende kommer fra ulike kanaler"
       />
     );
   }
@@ -465,7 +465,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
           <tr className="border-b border-stone-300">
             <th className="text-left py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider">Kilde</th>
             <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Sesjoner</th>
-            <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">{t("dashboardCharts:besoek")}</th>
+            <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">{"Besøk"}</th>
             <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Konv.</th>
             <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Konv.rate</th>
             <th className="text-right py-3 text-[11px] font-semibold text-stone-500 uppercase tracking-wider px-3">Ordre</th>
@@ -610,8 +610,8 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
     return (
       <EmptyState
         icon={MapPin}
-        title={t("dashboardCharts:ingenKjoepsbanerEnnaa")}
-        description=t("dashboardCharts:dataVisesHerNaarKunder")
+        title={"Ingen kjøpsbaner ennå"}
+        description="Data vises her når kunder gjennomfører kjøp"
       />
     );
   }
@@ -622,9 +622,9 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
     <div data-testid="section-purchase-journeys">
       <div className="grid grid-cols-3 gap-4 mb-6">
         {[
-          { label: "Snitt sider", value: summary.avgPagesBeforePurchase.toString(), sub: t("dashboardCharts:foerKjoep") },
-          { label: "Snitt tid", value: summary.avgTimeToConvert ? fmtTime(summary.avgTimeToConvert) : "-", sub: t("dashboardCharts:tilKjoep") },
-          { label: t("dashboardCharts:totaleKjoep"), value: summary.totalPurchases.toString(), sub: "i perioden" },
+          { label: "Snitt sider", value: summary.avgPagesBeforePurchase.toString(), sub: "før kjøp" },
+          { label: "Snitt tid", value: summary.avgTimeToConvert ? fmtTime(summary.avgTimeToConvert) : "-", sub: "til kjøp" },
+          { label: "Totale kjøp", value: summary.totalPurchases.toString(), sub: "i perioden" },
         ].map((m, i) => (
           <div key={i} className="bg-stone-50 p-3 text-center">
             <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1">{m.label}</p>
@@ -670,7 +670,7 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
       )}
 
       <div>
-        <h4 className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mb-3">{t("dashboardCharts:sisteKjoepsbaner")}</h4>
+        <h4 className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mb-3">{"Siste kjøpsbaner"}</h4>
         <div className="space-y-0">
           {journeys.journeys.slice(0, 4).map((j, idx) => (
             <div key={idx} className={`py-3 ${idx < 3 ? "border-b border-stone-100" : ""}`} data-testid={`row-journey-${idx}`}>
@@ -725,8 +725,8 @@ export function PagePerformanceTable({ data }: { data: PagePerformance }) {
     return (
       <EmptyState
         icon={BarChart3}
-        title={t("dashboardCharts:ingenSidedataEnnaa")}
-        description=t("dashboardCharts:sideytelseVisesHerEtterAt")
+        title={"Ingen sidedata ennå"}
+        description="Sideytelse vises her etter at besøkende har brukt nettstedet"
       />
     );
   }
@@ -775,7 +775,7 @@ export function PagePerformanceTable({ data }: { data: PagePerformance }) {
         <div className="mt-4 pt-3 border-t border-stone-200">
           <h4 className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
             <ArrowRight size={10} className="text-[#D4AF37]" />
-            {t("dashboardCharts:siderSomSenderTilBestilling")}
+            {"Sider som sender til bestilling"}
           </h4>
           <div className="flex flex-wrap gap-1.5">
             {data.exitToCheckout.slice(0, 5).map((e, idx) => (

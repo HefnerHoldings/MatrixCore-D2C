@@ -40,7 +40,7 @@ function fmtDate(d: string | null): string {
 function bucketFor(days: number): { label: string; tone: "info" | "warn" | "crit"; chip: string } {
   if (days >= 28) return { label: "Inkasso-handoff", tone: "crit", chip: "bg-rose-50 text-rose-800 border-rose-200" };
   if (days >= 14) return { label: "Inkasso-varsel", tone: "warn", chip: "bg-amber-50 text-amber-800 border-amber-200" };
-  if (days >= 1)  return { label: t("inkassoOversikt:paaminnelse2"), tone: "info", chip: "bg-blue-50 text-blue-800 border-blue-200" };
+  if (days >= 1)  return { label: "Påminnelse", tone: "info", chip: "bg-blue-50 text-blue-800 border-blue-200" };
   return { label: "Forfalt", tone: "info", chip: "bg-slate-50 text-slate-700 border-slate-200" };
 }
 
@@ -130,16 +130,16 @@ export default function InkassoOversikt() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", t("inkassoOversikt:oekonomiDetaljer"), "Inkasso"]}
-      pageTitle={t("inkassoOversikt:inkassoOversikt")}
-      pageSubtitle={t("inkassoOversikt:1DagPaaminnelse14Dager")}
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Inkasso"]}
+      pageTitle={"Inkasso-oversikt"}
+      pageSubtitle={"1 dag → påminnelse, 14 dager → inkasso-varsel (245 kr gebyr), 28 dager → handoff til Riverty."}
       nav={nav}
       accent={accent}
     >
-      <HubTabs activeId="inkasso" tabs={OKONOMI_HUB_TABS} ariaLabel=t("inkassoOversikt:oekonomiDetaljerFaner") />
+      <HubTabs activeId="inkasso" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard label="Forfalt" value={String(stats.total)} sub={t("inkassoOversikt:aapneFakturaer")} accent={ACCENTS.violet} testId="kpi-total" />
-        <KpiCard label="1-13 d" value={String(stats.c1)} sub={t("inkassoOversikt:paaminnelse")} accent={ACCENTS.blue} testId="kpi-1d" />
+        <KpiCard label="Forfalt" value={String(stats.total)} sub={"åpne fakturaer"} accent={ACCENTS.violet} testId="kpi-total" />
+        <KpiCard label="1-13 d" value={String(stats.c1)} sub={"påminnelse"} accent={ACCENTS.blue} testId="kpi-1d" />
         <KpiCard label="14-27 d" value={String(stats.c14)} sub="inkasso-varsel" accent={ACCENTS.violet} testId="kpi-14d" />
         <KpiCard label="≥ 28 d" value={String(stats.c28)} sub="klar for Riverty" accent={ACCENTS.pink} testId="kpi-28d" />
       </div>
@@ -164,7 +164,7 @@ export default function InkassoOversikt() {
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
             data-testId="button-run-tick"
           >
-            {running === "tick" ? t("inkassoOversikt:kjoerer") : t("inkassoOversikt:kjoerInkassoTick")}
+            {running === "tick" ? "Kjører…" : "Kjør inkasso-tick"}
           </button>
           <button
             onClick={runHandoff}
@@ -190,12 +190,12 @@ export default function InkassoOversikt() {
 
       <FinalFailedSmsCard />
 
-      <Card title={t("inkassoOversikt:forfalteFakturaer")} subtitle={t("inkassoOversikt:sumUtestaaendeFormatnokstatssumore", { formatNokstatssumOre: formatNok(stats.sumOre / 100) })} className="mt-4">
+      <Card title={"Forfalte fakturaer"} subtitle={t("inkassoOversikt:sumUtestaaendeFormatnokstatssumore", { formatNokstatssumOre: formatNok(stats.sumOre / 100) })} className="mt-4">
         {loading ? (
           <div className="text-[12px] text-slate-500 py-4">Laster…</div>
         ) : filtered.length === 0 ? (
           <div className="text-[12px] text-slate-500 py-4" data-testId="state-tom">
-            {t("inkassoOversikt:ingenForfalteFakturaerIDette")}
+            {"Ingen forfalte fakturaer i dette spennet. ✓"}
           </div>
         ) : (
           <ul className="divide-y divide-slate-100">
@@ -214,7 +214,7 @@ export default function InkassoOversikt() {
                         {r.customerName ?? "—"} · {r.customerPhone ?? "—"}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        {t("inkassoOversikt:forfallFmtDateRDueAt", { date: fmtDate(r.dueAt) })} · {t("inkassoOversikt:sistPurring")}: {r.lastReminderKind ? `${r.lastReminderKind} (${fmtDate(r.lastReminderAt)})` : t("inkassoOversikt:ingenEnnaa")}
+                        {t("inkassoOversikt:forfallFmtDateRDueAt", { date: fmtDate(r.dueAt) })} · {"sist purring"}: {r.lastReminderKind ? `${r.lastReminderKind} (${fmtDate(r.lastReminderAt)})` : "ingen ennå"}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -299,7 +299,7 @@ function FinalFailedInkassoCard() {
         </div>
       ) : items.length === 0 ? (
         <div className="text-[12px] text-slate-500 py-4" data-testid="state-final-failed-tom">
-          {t("inkassoOversikt:ingenInkassoVarselHarGitt")}
+          {"Ingen inkasso-varsel har gitt opp. ✓ Lovpålagt §9-flyt er sunn."}
         </div>
       ) : (
         <ul className="divide-y divide-slate-100" data-testid="list-final-failed">
@@ -362,10 +362,10 @@ function FinalFailedInkassoCard() {
                       onClick={() => onRequeue(row)}
                       disabled={isThisRequeueing}
                       className="text-[11px] border border-rose-300 text-rose-700 bg-rose-50 rounded-md px-2 py-1 hover:bg-rose-100 disabled:opacity-50"
-                      title={t("inkassoOversikt:resettRetrycountOgLeggRaden")}
+                      title={"Resett retryCount og legg raden tilbake i flush-køen"}
                       data-testid={`btn-requeue-${row.id}`}
                     >
-                      {isThisRequeueing ? "Re-trigger …" : t("inkassoOversikt:proevIgjen")}
+                      {isThisRequeueing ? "Re-trigger …" : "↻ Prøv igjen"}
                     </button>
                   </div>
                 </div>
@@ -506,10 +506,10 @@ function FinalFailedSmsCard() {
                       onClick={() => onRequeue(row)}
                       disabled={isThisRequeueing}
                       className="text-[11px] border border-rose-300 text-rose-700 bg-rose-50 rounded-md px-2 py-1 hover:bg-rose-100 disabled:opacity-50"
-                      title={t("inkassoOversikt:resettRetrycountOgLeggRaden")}
+                      title={"Resett retryCount og legg raden tilbake i flush-køen"}
                       data-testid={`btn-sms-requeue-${row.id}`}
                     >
-                      {isThisRequeueing ? "Re-trigger …" : t("inkassoOversikt:proevIgjen")}
+                      {isThisRequeueing ? "Re-trigger …" : "↻ Prøv igjen"}
                     </button>
                   </div>
                 </div>

@@ -71,7 +71,7 @@ const sourceLabels: Record<string, string> = {
   rejection: "Avvisning",
   edit: "Redigering",
   performance: "Ytelse",
-  run_suggestion: t("aiMemoryTab:kjoering"),
+  run_suggestion: "Kjøring",
 };
 
 function SourceIcon({ type }: { type: string | null }) {
@@ -289,7 +289,7 @@ export function AiMemoryTab() {
               <strong>2. Episodiske tilbakemeldingsregler (denne fanen)</strong> — Komprimerte regler utledet fra redaksjonelle tilbakemeldinger, avvisninger og redigeringer. Disse forbedrer AI-en over tid.
             </p>
             <p>
-              <strong>{t("aiMemoryTab:3YtelsesbasertLaering")}</strong> — {t("aiMemoryTab:automatiskeJusteringer")}
+              <strong>{"3. Ytelsesbasert læring"}</strong> — {"Automatiske justeringer basert på hvilke artikler som presterer best (visninger, engasjement, konvertering)."}
             </p>
           </div>
         </motion.div>
@@ -320,9 +320,9 @@ export function AiMemoryTab() {
         ) : !rules || rules.length === 0 ? (
           <div className="text-center py-16" data-testid="empty-state">
             <Brain size={36} className="mx-auto text-stone-500 mb-3" />
-            <p className="text-sm text-stone-500">{t("aiMemoryTab:ingenReglerOpprettetEnnaa")}</p>
+            <p className="text-sm text-stone-500">{"Ingen regler opprettet ennå"}</p>
             <p className="text-[11px] text-stone-500 mt-1">
-              {t("aiMemoryTab:leggTilReglerManueltEller")}
+              {"Legg til regler manuelt eller la systemet lære fra tilbakemeldinger"}
             </p>
           </div>
         ) : (
@@ -387,7 +387,7 @@ export function AiMemoryTab() {
                               disabled={editMutation.isPending}
                               data-testid={`button-inline-save-${rule.id}`}
                             >
-                              {t("aiMemoryTab:lagre")}
+                              {"Lagre"}
                             </Button>
                             <Button
                               size="sm"
@@ -396,7 +396,7 @@ export function AiMemoryTab() {
                               onClick={() => setInlineEditId(null)}
                               data-testid={`button-inline-cancel-${rule.id}`}
                             >
-                              {t("aiMemoryTab:avbryt")}
+                              {"Avbryt"}
                             </Button>
                           </div>
                         </div>
@@ -520,12 +520,12 @@ export function AiMemoryTab() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-sm font-semibold font-serif">
-              {editingRule ? t("aiMemoryTab:redigerRegel") : "Legg til ny regel"}
+              {editingRule ? "Rediger regel" : "Legg til ny regel"}
             </DialogTitle>
             <DialogDescription className="text-[11px] text-stone-500">
               {editingRule
                 ? "Oppdater regeltekst, kategori og vekt"
-                : t("aiMemoryTab:opprettEnNyTilbakemeldingsregelFor")}
+                : "Opprett en ny tilbakemeldingsregel for AI-systemet"}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-3">
@@ -573,7 +573,7 @@ export function AiMemoryTab() {
               />
               <div className="flex justify-between text-[10px] text-stone-500 mt-1">
                 <span>1 (lav)</span>
-                <span>{t("aiMemoryTab:10Hoey")}</span>
+                <span>{"10 (høy)"}</span>
               </div>
             </div>
             <div>
@@ -596,7 +596,7 @@ export function AiMemoryTab() {
           </div>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={closeDialog}>
-              {t("aiMemoryTab:avbryt")}
+              {"Avbryt"}
             </Button>
             <Button
               size="sm"
@@ -621,9 +621,9 @@ export function AiMemoryTab() {
       >
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">{t("aiMemoryTab:slettRegel")}</DialogTitle>
+            <DialogTitle className="text-sm font-semibold">{"Slett regel"}</DialogTitle>
             <DialogDescription className="text-[11px] text-stone-500">
-              {t("aiMemoryTab:erDuSikkerPaaAt")}
+              {"Er du sikker på at du vil slette denne regelen? Handlingen kan ikke"}
               angres.
             </DialogDescription>
           </DialogHeader>
@@ -633,7 +633,7 @@ export function AiMemoryTab() {
               size="sm"
               onClick={() => setDeleteConfirmId(null)}
             >
-              {t("aiMemoryTab:avbryt")}
+              {"Avbryt"}
             </Button>
             <Button
               size="sm"
@@ -642,7 +642,7 @@ export function AiMemoryTab() {
               onClick={() => deleteConfirmId && deleteMutation.mutate(deleteConfirmId)}
               data-testid="button-confirm-delete"
             >
-              {t("aiMemoryTab:slett")}
+              {"Slett"}
             </Button>
           </DialogFooter>
         </DialogContent>

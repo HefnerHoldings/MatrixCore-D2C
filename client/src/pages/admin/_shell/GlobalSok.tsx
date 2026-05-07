@@ -20,7 +20,7 @@ type Source = "ORDRE" | "ARTIKLER" | "KUNDER";
 const sourceCfg: Record<Source, { bg: string; mark: string; markBg: string; nameKey: string }> = {
   ORDRE: { bg: "bg-blue-50 text-blue-700", mark: "$", markBg: "bg-blue-500", nameKey: "ordre" },
   ARTIKLER: { bg: "bg-violet-50 text-violet-700", mark: "✎", markBg: "bg-violet-500", nameKey: "artikler" },
-  KUNDER: { bg: "bg-amber-50 text-amber-700", mark: "◉", markBg: "bg-amber-500", nameKey: t("globalSok:kunder") },
+  KUNDER: { bg: "bg-amber-50 text-amber-700", mark: "◉", markBg: "bg-amber-500", nameKey: "kunder" },
 };
 
 type ResultRow = { titleNode: ReactNode; ctxNode: ReactNode; meta: string };
@@ -131,7 +131,7 @@ export default function GlobalSok() {
   const filterCounts = [
     { id: "ordre", label: t("globalSearch.sourceNames.ordre"), count: ordreCount, accent: "text-blue-700" },
     { id: "artikler", label: t("globalSearch.sourceNames.artikler"), count: artikkelCount, accent: "text-violet-700" },
-    { id: t("globalSok:kunder"), label: t("globalSearch.sourceNames.kunder"), count: kundeCount, accent: "text-amber-700" },
+    { id: "kunder", label: t("globalSearch.sourceNames.kunder"), count: kundeCount, accent: "text-amber-700" },
   ];
 
   const enabled = query.trim().length >= 2;

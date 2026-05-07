@@ -37,7 +37,7 @@ export function ConvSettingsDialog({
         <DialogHeader>
           <DialogTitle className="text-sm font-semibold text-stone-900">Konverteringsdefinisjoner</DialogTitle>
           <DialogDescription className="text-[11px] text-stone-500">
-            {t("dashboardTabDialogs:velgHvilkeTrinnITrakten")}
+            {"Velg hvilke trinn i trakten som teller som konverteringer i kildetabellen."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2 py-3">
@@ -123,10 +123,10 @@ export function GoalDialog({
       <DialogContent className="max-w-md bg-white text-stone-900">
         <DialogHeader>
           <DialogTitle className="text-sm font-semibold text-stone-900">
-            {mode === "choose" ? t("dashboardTabDialogs:nyttMaal") : mode === "ai" ? t("dashboardTabDialogs:aIForeslaatteMaal") : t("dashboardTabDialogs:opprettMaalManuelt")}
+            {mode === "choose" ? "Nytt mål" : mode === "ai" ? "AI-foreslåtte mål" : "Opprett mål manuelt"}
           </DialogTitle>
           <DialogDescription className="text-[11px] text-stone-500">
-            {mode === "choose" ? t("dashboardTabDialogs:velgHvordanDuVilOpprette") : mode === "ai" ? t("dashboardTabDialogs:basertPaaNaavaerendeDataOg") : t("dashboardTabDialogs:definerMaalMetrikkOgFrist")}
+            {mode === "choose" ? "Velg hvordan du vil opprette mål." : mode === "ai" ? "Basert på nåværende data og ytelse." : "Definer mål, metrikk og frist."}
           </DialogDescription>
         </DialogHeader>
 
@@ -136,15 +136,15 @@ export function GoalDialog({
               className="border border-stone-200 p-4 text-left hover:border-stone-400 transition-colors"
               data-testid="button-goal-manual">
               <Target size={16} className="text-stone-500 mb-2" />
-              <p className="text-[13px] font-medium text-stone-800">{t("dashboardTabDialogs:settMaalSelv")}</p>
-              <p className="text-[11px] text-stone-500 mt-1">{t("dashboardTabDialogs:velgMetrikkMaalverdiOgFrist")}</p>
+              <p className="text-[13px] font-medium text-stone-800">{"Sett mål selv"}</p>
+              <p className="text-[11px] text-stone-500 mt-1">{"Velg metrikk, målverdi og frist"}</p>
             </button>
             <button onClick={() => { onModeChange("ai"); onFetchAiSuggestions(); }}
               className="border border-stone-200 p-4 text-left hover:border-[#D4AF37] transition-colors"
               data-testid="button-goal-ai">
               <Sparkles size={16} className="text-[#D4AF37] mb-2" />
               <p className="text-[13px] font-medium text-stone-800">AI-forslag</p>
-              <p className="text-[11px] text-stone-500 mt-1">{t("dashboardTabDialogs:laAiAnalysereDataOg")}</p>
+              <p className="text-[11px] text-stone-500 mt-1">{"La AI analysere data og foreslå mål"}</p>
             </button>
           </div>
         )}
@@ -168,7 +168,7 @@ export function GoalDialog({
               </select>
             </div>
             <div>
-              <label className="text-xs font-medium text-stone-600">{t("dashboardTabDialogs:maaling")}</label>
+              <label className="text-xs font-medium text-stone-600">{"Måling"}</label>
               <select value={newGoal.metric} onChange={(e) => onNewGoalChange({ ...newGoal, metric: e.target.value })}
                 className="w-full h-8 text-sm border border-stone-200 px-2 mt-1 bg-white text-stone-900" data-testid="select-goal-metric">
                 <optgroup label="Inntekt">
@@ -177,7 +177,7 @@ export function GoalDialog({
                   <option value="avg_order_value">Snitt ordreverdi (kr)</option>
                 </optgroup>
                 <optgroup label="Trafikk">
-                  <option value="visitors">{t("dashboardTabDialogs:besoekende")}</option>
+                  <option value="visitors">{"Besøkende"}</option>
                   <option value="page_views">Sidevisninger</option>
                   <option value="organic_traffic">Organisk trafikk</option>
                 </optgroup>
@@ -192,12 +192,12 @@ export function GoalDialog({
                 </optgroup>
                 <optgroup label="Vekst">
                   <option value="ltv">Livstidsverdi (kr)</option>
-                  <option value="repeat_rate">{t("dashboardTabDialogs:gjenkjoepsrate")}</option>
+                  <option value="repeat_rate">{"Gjenkjøpsrate (%)"}</option>
                 </optgroup>
               </select>
             </div>
             <div>
-              <label className="text-xs font-medium text-stone-600">{t("dashboardTabDialogs:maalverdi")}</label>
+              <label className="text-xs font-medium text-stone-600">{"Målverdi"}</label>
               <Input type="number" value={newGoal.targetValue}
                 onChange={(e) => onNewGoalChange({ ...newGoal, targetValue: e.target.value })}
                 placeholder="f.eks. 50000" className="text-sm h-8 mt-1 bg-white text-stone-900" data-testid="input-goal-target" />
@@ -212,7 +212,7 @@ export function GoalDialog({
               <label className="text-xs font-medium text-stone-600">Beskrivelse (valgfritt)</label>
               <Input value={newGoal.description}
                 onChange={(e) => onNewGoalChange({ ...newGoal, description: e.target.value })}
-                placeholder={t("dashboardTabDialogs:kortBeskrivelseAvMaalet")} className="text-sm h-8 mt-1 bg-white text-stone-900" data-testid="input-goal-description" />
+                placeholder={"Kort beskrivelse av målet"} className="text-sm h-8 mt-1 bg-white text-stone-900" data-testid="input-goal-description" />
             </div>
           </div>
         )}
@@ -235,7 +235,7 @@ export function GoalDialog({
                   <p className="text-sm text-stone-500">Ingen forslag tilgjengelig</p>
                 )}
                 <Button variant="outline" size="sm" onClick={onFetchAiSuggestions} className="mt-2 text-xs">
-                  {t("dashboardTabDialogs:proevIgjen")}
+                  {"Prøv igjen"}
                 </Button>
               </div>
             ) : (
@@ -288,11 +288,11 @@ export function GoalDialog({
         <DialogFooter>
           {mode !== "choose" && (
             <Button variant="ghost" size="sm" onClick={() => { onModeChange("choose"); }} className="mr-auto text-xs text-stone-500">
-              {t("dashboardTabDialogs:tilbake")}
+              {"Tilbake"}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            {mode === "ai" ? "Lukk" : t("dashboardTabDialogs:avbryt")}
+            {mode === "ai" ? "Lukk" : "Avbryt"}
           </Button>
           {mode === "manual" && (
             <Button size="sm" onClick={() => onCreateGoal({
@@ -324,7 +324,7 @@ export function StrategyDialog({
         <DialogHeader>
           <DialogTitle className="text-sm font-semibold text-stone-900">AI Strategiplan</DialogTitle>
           <DialogDescription className="text-[11px] text-stone-500">
-            {t("dashboardTabDialogs:helhetligAnalyseOgHandlingsplanBasert")}
+            {"Helhetlig analyse og handlingsplan basert på alle aktive mål."}
           </DialogDescription>
         </DialogHeader>
         {strategyPlan && (
@@ -335,7 +335,7 @@ export function StrategyDialog({
 
             {strategyPlan.synergies.length > 0 && (
               <div>
-                <p className="text-[11px] font-medium text-stone-800 mb-1.5">{t("dashboardTabDialogs:synergierMellomMaal")}</p>
+                <p className="text-[11px] font-medium text-stone-800 mb-1.5">{"Synergier mellom mål"}</p>
                 {strategyPlan.synergies.map((s, i) => (
                   <div key={i} className="flex items-start gap-1.5 text-[11px] text-stone-600 mb-1">
                     <Zap size={10} className="text-[#D4AF37] mt-0.5 shrink-0" />

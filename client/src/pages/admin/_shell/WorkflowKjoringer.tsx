@@ -10,7 +10,6 @@ import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, AdminEmptyState, describeError } from "./_states";
 import type { WorkflowRun, WorkflowNodeRun } from "@shared/schema";
 
-import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet ?? ACCENTS.cyan;
 
 type RunWithName = WorkflowRun & { workflowName?: string | null };
@@ -29,7 +28,7 @@ function statusTone(s: string): "ok" | "warn" | "crit" | "info" | "neutral" {
 function statusLabel(s: string): string {
   if (s === "completed") return "OK";
   if (s === "failed") return "Feilet";
-  if (s === "running") return t("workflowKjoringer:kjoerer");
+  if (s === "running") return "Kjører";
   if (s === "skipped") return "Hoppet over";
   return s;
 }
@@ -88,16 +87,16 @@ export default function WorkflowKjoringer() {
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["MatrixCore", "Workflows", t("workflowKjoringer:kjoeringer")]}
-      pageTitle={t("workflowKjoringer:workflowKjoeringer")}
-      pageSubtitle={t("workflowKjoringer:historikkOverAlleWorkflowKjoeringer")}
+      pageCrumbs={["MatrixCore", "Workflows", "Kjøringer"]}
+      pageTitle="Workflow-kjøringer"
+      pageSubtitle="Historikk over alle workflow-kjøringer (siste 100). Klikk en rad for drilldown."
       nav={matrixcoreNav("workflows-kjoringer")}
       accent={accent}
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="text-[12px] text-stone-600" data-testid="text-run-stats">
-            <strong className="text-stone-900t("workflowKjoringer:countsTotalStrongKjoeringer") "}
+            <strong className="text-stone-900">{counts.total}</strong> kjøringer ·{" "}
             <span className="text-emerald-700">{counts.ok} OK</span> ·{" "}
             <span className="text-rose-700">{counts.failed} feilet</span>
           </div>
@@ -107,13 +106,13 @@ export default function WorkflowKjoringer() {
             className="text-[12px] border border-stone-300 px-3 py-1.5 hover:bg-stone-50"
             data-testid="btn-back-to-workflows"
           >
-            {t("workflowKjoringer:tilbakeTilWorkflows")}
+            ← Tilbake til workflows
           </button>
         </div>
 
-        <Card title={t("workflowKjoringer:kjoeringer")}>
+        <Card title="Kjøringer">
           {list.isLoading ? (
-            <LoadingPanel label={t("workflowKjoringer:lasterKjoeringer")} />
+            <LoadingPanel label="Laster kjøringer…" />
           ) : list.error ? (
             <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} />
           ) : rows.length === 0 ? (
@@ -166,10 +165,10 @@ export default function WorkflowKjoringer() {
             className="w-full max-w-3xl bg-white border-l border-stone-300 h-full overflow-y-auto p-5"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
-            aria-label={t("workflowKjoringer:kjoeringsDetaljer")}
+            aria-label="Kjørings-detaljer"
           >
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-semibold text-stone-900">{t("workflowKjoringer:kjoeringsDetaljer")}</h2>
+              <h2 className="text-sm font-semibold text-stone-900">Kjørings-detaljer</h2>
               <button
                 type="button"
                 onClick={() => setOpenRunId(null)}
@@ -181,7 +180,7 @@ export default function WorkflowKjoringer() {
             </div>
 
             {detail.isLoading ? (
-              <LoadingPanel label={t("workflowKjoringer:lasterDetaljer")} />
+              <LoadingPanel label="Laster detaljer…" />
             ) : detail.error ? (
               <ErrorBanner detail={describeError(detail.error)} />
             ) : detail.data ? (

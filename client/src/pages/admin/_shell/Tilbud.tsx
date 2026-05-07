@@ -33,7 +33,7 @@ function statusTone(s: OfferRow["status"]): "info" | "warn" | "ok" | "neutral" |
 }
 
 function statusLabel(s: OfferRow["status"]): string {
-  return ({ draft: "Utkast", sent: "Sendt", accepted: "Akseptert", expired: t("tilbud:utloept"), cancelled: "Kansellert" })[s];
+  return ({ draft: "Utkast", sent: "Sendt", accepted: "Akseptert", expired: "Utløpt", cancelled: "Kansellert" })[s];
 }
 
 function fmtDate(d: string | null): string {
@@ -113,7 +113,7 @@ export default function Tilbud() {
     <NerveShell activeHub="nettbutikk" sidebar={nav} title="Tilbud / Drafts" subtitle="Salgs-tilbud med betalingslenke (Task #451)">
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label="Utkast" value={String(stats.drafts)} accent={accent} testId="kpi-drafts" />
-        <KpiCard label={t("tilbud:sendt")} value={String(stats.sent)} accent={accent} testId="kpi-sent" />
+        <KpiCard label={"Sendt"} value={String(stats.sent)} accent={accent} testId="kpi-sent" />
         <KpiCard label="Akseptert" value={String(stats.accepted)} accent={ACCENTS.green ?? accent} testId="kpi-accepted" />
         <KpiCard label={t("tilbud:aapenVerdi")} value={`kr ${formatNok(stats.valueOpen)}`} accent={accent} testId="kpi-open-value" />
       </div>
@@ -130,7 +130,7 @@ export default function Tilbud() {
             <option value="draft">Utkast</option>
             <option value="sent">Sendt</option>
             <option value="accepted">Akseptert</option>
-            <option value="expired">{t("tilbud:utloept")}</option>
+            <option value="expired">{"Utløpt"}</option>
             <option value="cancelled">Kansellert</option>
           </select>
           {feedback && (
@@ -146,8 +146,8 @@ export default function Tilbud() {
                 <th className="text-left py-2 px-2">Tilbud</th>
                 <th className="text-left px-2">Kunde</th>
                 <th className="text-left px-2">Org.nr</th>
-                <th className="text-right px-2">{t("tilbud:beloepInklMva")}</th>
-                <th className="text-left px-2">{t("tilbud:utloeper")}</th>
+                <th className="text-right px-2">{"Beløp inkl. mva"}</th>
+                <th className="text-left px-2">{"Utløper"}</th>
                 <th className="text-left px-2">Status</th>
                 <th className="text-left px-2">Handling</th>
               </tr>
@@ -178,7 +178,7 @@ export default function Tilbud() {
                 </tr>
               ))}
               {rows.length === 0 && !loading && (
-                <tr><td colSpan={7} className="text-center py-6 text-slate-400 text-xs">{t("tilbud:ingenTilbudOpprettFraOrdre")}</td></tr>
+                <tr><td colSpan={7} className="text-center py-6 text-slate-400 text-xs">{"Ingen tilbud — opprett fra Ordre-siden via «Ny manuell ordre»."}</td></tr>
               )}
             </tbody>
           </table>

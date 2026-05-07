@@ -53,7 +53,7 @@ export function ConnectorsTab({
   return (
     <>
       {availableQ.isError ? <ErrorBanner detail="Kunne ikke laste connector-katalog." /> : null}
-      {availableQ.isLoading ? <LoadingPanel label={t("connectorsTab:lasterConnectors")} /> : null}
+      {availableQ.isLoading ? <LoadingPanel label={"Laster connectors…"} /> : null}
 
       {/* ---------- Installerte ---------- */}
       <Card title="Installerte">
@@ -69,7 +69,7 @@ export function ConnectorsTab({
             />
           ))}
           {(installedQ.data?.installed ?? []).length === 0 ? (
-            <span style={{ opacity: 0.6 }}>{t("connectorsTab:ingenConnectorsInstallertEnnaa")}</span>
+            <span style={{ opacity: 0.6 }}>{"Ingen connectors installert ennå."}</span>
           ) : null}
         </div>
       </Card>

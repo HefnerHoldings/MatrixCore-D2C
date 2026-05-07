@@ -30,7 +30,7 @@ function DesignDrawer({ open, onClose, onSaved, editing }: { open: boolean; onCl
       <div className="flex-1 bg-black/40" onClick={onClose} />
       <div className="w-[440px] bg-white shadow-2xl p-6 overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">{editing ? t("gavekort:redigerDesign") : "Nytt gavekort-design"}</h2>
+          <h2 className="text-lg font-semibold">{editing ? "Rediger design" : "Nytt gavekort-design"}</h2>
           <button onClick={onClose} className="text-slate-500" data-testid="btn-close-design-drawer">✕</button>
         </div>
         <div className="space-y-4">
@@ -53,7 +53,7 @@ function DesignDrawer({ open, onClose, onSaved, editing }: { open: boolean; onCl
           </label>
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{t("gavekort:avbryt")}<//button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{"Avbryt"}</button>
             <button
               disabled={!name.trim() || saving}
               onClick={async () => {
@@ -67,7 +67,7 @@ function DesignDrawer({ open, onClose, onSaved, editing }: { open: boolean; onCl
               }}
               className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
               data-testid="btn-save-design"
-            >{saving ? t("gavekort:lagrer") : editing ? t("gavekort:lagre") : "Opprett design"}</button>
+            >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett design"}</button>
           </div>
         </div>
       </div>
@@ -106,7 +106,7 @@ export default function Gavekort() {
     <NerveShell
       activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Gavekort-design"]}
-      pageTitle="Gavekort-design" pageSubtitle={t("gavekort:designKatalogOgInnstillingerFor")}
+      pageTitle="Gavekort-design" pageSubtitle={"Design-katalog og innstillinger for digitale gavekort"}
       nav={nav} accent={accent}
       headerActions={
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-utsted-gavekort">+ Nytt design</button>
@@ -114,7 +114,7 @@ export default function Gavekort() {
     >
       <HubTabs activeId="gavekort" tabs={RABATT_HUB_TABS} />
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("gavekort:gavekortOversikt")}</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{"Gavekort-oversikt"}</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {stats ? `Plattform har ${stats.totalOrders} ordre siste 30d.` : "Henter ordre-statistikk…"}
         </div>
@@ -123,7 +123,7 @@ export default function Gavekort() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="DESIGNS"        value={designsQ.isSuccess ? String(total) : "—"} sub={t("gavekort:activeCountAktive", { activeCount: activeCount })} icon="◈" />
         <KpiCard accent={accent} label="STANDARD"       value={designs.find((d) => d.isDefault)?.name?.slice(0, 12) ?? "—"} sub="standard ved utstedelse" icon="★" />
-        <KpiCard accent={accent} label={t("gavekort:aKTIVEDesigns")} value={String(activeCount)} sub="i bruk" icon="✓" />
+        <KpiCard accent={accent} label={"AKTIVE DESIGNS"} value={String(activeCount)} sub="i bruk" icon="✓" />
         <KpiCard accent={accent} label="ORDRE 30d"      value={stats ? String(stats.totalOrders) : "—"} sub={stats ? t("gavekort:completedOrdersFullfoert", { count: stats.completedOrders }) : "—"} icon="↗" />
       </div>
 
@@ -131,18 +131,18 @@ export default function Gavekort() {
         items={[
           { tone: "mulighet", label: "POTENSIAL",
             text: stats ? `${stats.totalOrders} ordre / 30d gir basis for kampanje` : "Henter…",
-            sub: t("gavekort:julenOekerTypiskGavekortSalg"),
-            {t("gavekort:onClickGotoRapportTestidAi")}
+            sub: "Julen øker typisk gavekort-salg 4x — planlegg kampanje fra 15. november.",
+            onClick: goto("rapport"), testId: "ai-gavekort-0" },
           { tone: "mulighet", label: "DESIGN",
             text: designsQ.isSuccess ? `${total} designs registrert` : "Henter…",
-            sub: t("gavekort:brukNyttDesignKnappenFor"),
+            sub: "Bruk «Nytt design»-knappen for å legge til sesongbaserte varianter.",
             onClick: () => { setEditing(null); setDrawerOpen(true); }, testId: "ai-gavekort-1" },
         ]}
       />
 
       <Card title="Gavekort-design" subtitle={designsQ.isSuccess ? `${total} ${total === 1 ? "design" : "designs"}` : "—"} className="col-span-12"
         action={
-          <input type="text" placeholder={t("gavekort:soekDesign")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          <input type="text" placeholder={"Søk design…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-blue-500" data-testid="input-search-design" />
         }
       >
@@ -151,7 +151,7 @@ export default function Gavekort() {
         {designsQ.isSuccess && designs.length === 0 && (
           <AdminEmptyState
             primaryAction={{
-              label: t("gavekort:opprettDittFoersteGavekortDesign"),
+              label: "Opprett ditt første gavekort-design",
               onClick: () => { setEditing(null); setDrawerOpen(true); },
               testId: "btn-empty-create-design",
             }}
@@ -173,8 +173,8 @@ export default function Gavekort() {
                       <span className={`text-[10px] px-2 py-0.5 rounded-full ${d.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{d.isActive ? "Aktivt" : "Pauset"}</span>
                     </div>
                     <div className="flex items-center justify-end gap-3 mt-2">
-                      <button onClick={() => { setEditing(d); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-edit-design-${d.id}`}>{t("gavekort:rediger")}</button>
-                      <button onClick={() => onDelete(d)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-design-${d.id}`}>{t("gavekort:slett")}</button>
+                      <button onClick={() => { setEditing(d); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-edit-design-${d.id}`}>{"Rediger"}</button>
+                      <button onClick={() => onDelete(d)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-design-${d.id}`}>{"Slett"}</button>
                     </div>
                   </div>
                 </div>

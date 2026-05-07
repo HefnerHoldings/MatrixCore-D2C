@@ -41,7 +41,7 @@ const STATIC_PAGE_DEFS: Array<{ path: string; key: string; defaultName: string; 
   { path: "/virkestoffer", key: "ingredients", defaultName: "Virkestoffer", defaultDescription: "Detaljert ingrediensoversikt med helsefordeler" },
   { path: "/slik-fungerer-det", key: "howItWorks", defaultName: "Slik fungerer det", defaultDescription: "Trinn-for-trinn bruksguide" },
   { path: "/historier", key: "stories", defaultName: "Historier", defaultDescription: "Kundehistorier og erfaringer" },
-  { path: "/support", key: "support", defaultName: "Kundeservice", defaultDescription: t("pagesTab:fAQOgKundestoette") },
+  { path: "/support", key: "support", defaultName: "Kundeservice", defaultDescription: "FAQ og kundestøtte" },
 ];
 
 function getScoreColor(score: number | null) {

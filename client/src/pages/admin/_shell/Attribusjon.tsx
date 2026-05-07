@@ -53,9 +53,9 @@ export default function Attribusjon() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={[t("attribusjon:markedsfoering"), "Attribusjon"]}
+      pageCrumbs={["Markedsføring", "Attribusjon"]}
       pageTitle="Attribusjon"
-      pageSubtitle={t("attribusjon:hvilkeKanalerFaarKredittFor")}
+      pageSubtitle={"Hvilke kanaler får kreditt for konverteringene — siste 30 dager"}
       nav={markedNav("attr")}
       accent={accent}
       headerActions={
@@ -68,7 +68,7 @@ export default function Attribusjon() {
             ◉ SEO + LLM-konvertering →
           </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-compare-models">≡ Sammenlign modeller</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-export-report">{t("attribusjon:eksporterRapport")}</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-export-report">{"↧ Eksporter rapport"}</button>
         </>
       }
     >
@@ -80,7 +80,7 @@ export default function Attribusjon() {
           {attribution.isSuccess && (
             <>
               {t("attribusjon:konverteringerFordeltPaaKanaler", { orders: totalLastTouchOrders, channels: (attribution.data!.lastTouch ?? []).length })}
-              {" · "}kr {formatNok(totalLastTouchRevenue)} {t("attribusjon:attribuertOmsetning")}
+              {" · "}kr {formatNok(totalLastTouchRevenue)} {"attribuert omsetning."}
             </>
           )}
         </div>
@@ -99,7 +99,7 @@ export default function Attribusjon() {
           value={attribution.isSuccess && topLastTouch ? topLastTouch.source : attribution.isError ? "—" : "…"}
           sub={attribution.isSuccess && topLastTouch ? `${topLastTouch.orders} ordre · kr ${formatOreAsKr(topLastTouch.revenue)}` : "henter …"}
           delta={attribution.isError ? "feil" : "live"} deltaTone="neutral" icon="◎" />
-        <KpiCard accent={accent} label={t("attribusjon:foeRSTEKlikkTopp")}
+        <KpiCard accent={accent} label={"FØRSTE-KLIKK-TOPP"}
           value={attribution.isSuccess && topFirstTouch ? topFirstTouch.source : attribution.isError ? "—" : "…"}
           sub={attribution.isSuccess && topFirstTouch ? `${topFirstTouch.orders} av ${totalFirstTouchOrders} ordre` : "henter …"}
           delta={attribution.isError ? "feil" : "live"} deltaTone="up" icon="◇" />
@@ -109,17 +109,17 @@ export default function Attribusjon() {
         <AiInsightRow
           items={[
             { tone: "mulighet", label: "INNSIKT", text: topLastTouch ? `${topLastTouch.source} dominerer siste-klikk med ${totalLastTouchRevenue > 0 ? Math.round((topLastTouch.revenue / totalLastTouchRevenue) * 100) : 0}% av omsetningen` : "Ingen siste-klikk-konverteringer i perioden", sub: topLastTouch ? `Total siste-klikk-omsetning kr ${formatNok(totalLastTouchRevenue)}.` : "Sjekk at konverteringssporing er aktiv." },
-            { tone: "advarsel", label: t("attribusjon:foersteVsSiste"), text: topFirstTouch && topLastTouch && topFirstTouch.source !== topLastTouch.source ? t("attribusjon:foersteVsSisteKlikk", { first: topFirstTouch.source, last: topLastTouch.source }) : t("attribusjon:foersteOgSisteKlikkLike"), sub: timeRows[0] ? t("attribusjon:snittTidTilKonvertering", { source: timeRows[0].source, varighet: formatVarighet(timeRows[0].avgSeconds) }) : t("attribusjon:ikkeNokDataForTidsanalyse") },
+            { tone: "advarsel", label: "FØRSTE VS SISTE", text: topFirstTouch && topLastTouch && topFirstTouch.source !== topLastTouch.source ? t("attribusjon:foersteVsSisteKlikk", { first: topFirstTouch.source, last: topLastTouch.source }) : "Første- og siste-klikk-topper er like", sub: timeRows[0] ? t("attribusjon:snittTidTilKonvertering", { source: timeRows[0].source, varighet: formatVarighet(timeRows[0].avgSeconds) }) : "Ikke nok data for tids-analyse." },
           ]}
         />
       ) : (
         <div className="text-[12px] text-slate-500" data-testid="text-attr-insights-pending">
-          {attribution.isError ? "Insights ikke tilgjengelig — backend-data feilet." : t("attribusjon:insightsVenterPaaData")}
+          {attribution.isError ? "Insights ikke tilgjengelig — backend-data feilet." : "Insights venter på data …"}
         </div>
       )}
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Konvertering-baner — siste 30 dager" subtitle={t("attribusjon:foersteBeroeringSisteBeroering")} className="col-span-8">
+        <Card title="Konvertering-baner — siste 30 dager" subtitle={"Første-berøring → siste-berøring"} className="col-span-8">
           {attribution.isLoading && <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-paths-loading">Henter baner …</div>}
           {attribution.isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-paths-error">Banedata feilet.</div>}
           {attribution.isSuccess && (
@@ -128,7 +128,7 @@ export default function Attribusjon() {
             ) : (
               <div className="grid grid-cols-12 gap-4 items-center">
                 <div className="col-span-4 space-y-2">
-                  <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">{t("attribusjon:foersteBeroering")}</div>
+                  <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">{"Første-berøring"}</div>
                   {firstTouchSorted.slice(0, 6).map((c) => {
                     const stil = stilFor(c.source);
                     const andel = totalFirstTouchOrders > 0 ? Math.round((c.orders / totalFirstTouchOrders) * 100) : 0;
@@ -146,7 +146,7 @@ export default function Attribusjon() {
                 </div>
 
                 <div className="col-span-3 space-y-2">
-                  <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">{t("attribusjon:sisteBeroering")}</div>
+                  <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">{"Siste-berøring"}</div>
                   {lastTouchSorted.slice(0, 6).map((c) => {
                     const stil = stilFor(c.source);
                     const andel = totalLastTouchOrders > 0 ? Math.round((c.orders / totalLastTouchOrders) * 100) : 0;
@@ -173,7 +173,7 @@ export default function Attribusjon() {
                   <div className="bg-slate-50 border border-slate-200 rounded-md p-3">
                     <div className="text-[10px] tracking-wider text-slate-500 uppercase">Returnerende kanaler</div>
                     <div className="text-xl font-semibold text-slate-900 mt-0.5 tabular-nums">{returnRows.length}</div>
-                    <div className="text-[11px] text-slate-500">{t("attribusjon:maaltUtFraUnikeBesoekende")}</div>
+                    <div className="text-[11px] text-slate-500">{"målt ut fra unike besøkende"}</div>
                   </div>
                 </div>
               </div>
@@ -185,7 +185,7 @@ export default function Attribusjon() {
           title="Snitt-tid til konvertering"
           subtitle="Per innkommende kanal"
           className="col-span-4"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-pick-model">{t("attribusjon:velgModell")}</button>}
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-pick-model">{"Velg modell →"}</button>}
         >
           {attribution.isLoading && <div className="text-[12px] text-slate-500 py-6 text-center">Henter …</div>}
           {attribution.isError && <div className="text-[12px] text-rose-600 py-6 text-center">Feil ved henting.</div>}
@@ -214,7 +214,7 @@ export default function Attribusjon() {
             )
           )}
           <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-            {t("attribusjon:beregnetFraFoerstePageviewTil")}
+            {"Beregnet fra første pageview til konvertering for hver kanal."}
           </div>
         </Card>
 
@@ -249,7 +249,7 @@ export default function Attribusjon() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className={`text-[11px] font-medium px-2 py-0.5 rounded ${stil.bg} ${stil.text}`}>{p.source}</span>
                             <span className="text-slate-300">→</span>
-                            <span className="text-[11px] font-mono tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{t("attribusjon:kJoeP")}</span>
+                            <span className="text-[11px] font-mono tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{"KJØP"}</span>
                           </div>
                         </td>
                         <td className="text-right tabular-nums font-semibold text-slate-800">{p.orders}</td>

@@ -352,8 +352,8 @@ export function OrderExpandedDetail({
               <span className={`text-sm font-bold ${(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).color}`}>
                 {(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).label}
               </span>
-              <span className={ t("fraudTabDetail:textXsFontSemiboldPx", { recConfigassessmentr: (recConfig[assessment.recommendation] || recConfig[t("fraudTabDetail:undersoekNaermere")]).color })}>
-                {(recConfig[assessment.recommendation] || recConfig[t("fraudTabDetail:undersoekNaermere")]).label}
+              <span className={ t("fraudTabDetail:textXsFontSemiboldPx", { recConfigassessmentr: (recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).color })}>
+                {(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).label}
               </span>
             </div>
             <p className="text-sm text-stone-700 mb-3">{assessment.summary}</p>
@@ -392,7 +392,7 @@ export function OrderExpandedDetail({
             <ul className="space-y-1 text-xs text-stone-600">
               <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> Ordre sendes til WooCommerce</li>
               <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> Ventende FB-konvertering opprettes</li>
-              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> {t("fraudTabDetail:fBPurchaseFiresNaarWoocommerce")}</li>
+              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> {"FB Purchase fires når WooCommerce godkjenner"}</li>
             </ul>
           </div>
           <div className="border border-stone-200 bg-stone-50/50 p-3">

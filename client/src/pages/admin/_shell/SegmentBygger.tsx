@@ -35,7 +35,7 @@ type OpKey =
 
 const OP_LABEL: Record<OpKey, string> = {
   less_than: "mindre enn",
-  greater_than: t("segmentBygger:stoerreEnn"),
+  greater_than: "større enn",
   equals: "lik",
   not_equals: "ulik",
   in_list: "i",
@@ -54,11 +54,11 @@ const FELTER: FeltDef[] = [
     hint: "Antall dager — fanges opp som «siste N dager»",
   },
   {
-    label: t("segmentBygger:totalKjoep"),
+    label: "Total kjøp",
     field: "total_revenue",
     ops: ["greater_than", "less_than", "equals"],
     placeholder: "2000",
-    hint: t("segmentBygger:beloepIKrUtenMellomrom"),
+    hint: "Beløp i kr (uten mellomrom)",
   },
   {
     label: "RFM-segment",
@@ -93,7 +93,7 @@ const FELTER: FeltDef[] = [
     placeholder: "5000",
   },
   {
-    label: t("segmentBygger:uTMKildeFoerst"),
+    label: "UTM-kilde (først)",
     field: "first_utm_source",
     ops: ["equals", "in_list", "is_not_null"],
     placeholder: "facebook",
@@ -305,7 +305,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
       return;
     }
     if (rulesPayload.clusters.length === 0) {
-      setSaveError(t("segmentBygger:minstNRegelMaaFylles"));
+      setSaveError("Minst én regel må fylles ut.");
       return;
     }
     try {
@@ -334,7 +334,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
             <div>
               <div className="text-base font-semibold text-slate-900">Bygg segment</div>
               <div className="text-[12px] text-slate-500 mt-0.5">
-                {t("segmentBygger:definerReglerSeLiveHvor")}
+                {"Definer regler — se live hvor mange kunder som matcher"}
               </div>
             </div>
             <button
@@ -397,7 +397,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                             onClick={() => toggleClusterMode(ki)}
                             className="text-[10px] tracking-wider font-semibold text-slate-700 bg-white border border-slate-200 rounded px-2 py-0.5 hover:bg-slate-50"
                             data-testid={`btn-mode-${ki}`}
-                            title={t("segmentBygger:klikkForAaBytteMellom")}
+                            title={"Klikk for å bytte mellom AND og OR"}
                           >
                             {k.mode}
                           </button>
@@ -407,7 +407,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                           className="text-[11px] text-slate-400 hover:text-rose-600"
                           data-testid={ t("segmentBygger:btnSlettKlyngeKi", { ki: ki })}
                         >
-                          {t("segmentBygger:slettKlynge")}
+                          {"Slett klynge"}
                         </button>
                       </div>
                       <div className="space-y-2">
@@ -458,9 +458,9 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                                 onClick={() => removeClause(ki, ri)}
                                 className="text-[11px] text-slate-400 hover:text-rose-600 px-2"
                                 data-testid={ t("segmentBygger:btnSlettRegelKiRi", { ki: ki, ri: ri })}
-                                aria-label={t("segmentBygger:slettRegel")}
+                                aria-label={"Slett regel"}
                               >
-                                {t("segmentBygger:slett")}
+                                {"Slett"}
                               </button>
                             </div>
                           );
@@ -508,7 +508,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
 
               {!evalEnabled && (
                 <StateNote testId="state-eval-empty">
-                  {t("segmentBygger:fyllInnMinstNRegel")}
+                  {"Fyll inn minst én regel for å se hvor mange kunder som matcher."}
                 </StateNote>
               )}
               {evalEnabled && evalQ.isLoading && !evalData && (
@@ -560,11 +560,11 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
 
               <div>
                 <div className="text-[10px] tracking-wider font-semibold text-slate-500 uppercase mb-2">
-                  {t("segmentBygger:forhaandsvisning")}
+                  {"Forhåndsvisning"}
                 </div>
                 {evalEnabled && evalData && previewKunder.length === 0 && (
                   <StateNote testId="state-preview-empty">
-                    {t("segmentBygger:ingenKunderMatcherRegleneJuster")}
+                    {"Ingen kunder matcher reglene. Juster terskler eller bytt operator."}
                   </StateNote>
                 )}
                 {previewKunder.length > 0 && (
@@ -623,7 +623,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
               className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
               data-testid="btn-avbryt"
             >
-              {t("segmentBygger:avbryt")}
+              {"Avbryt"}
             </button>
             <button
               onClick={handleSave}
@@ -631,7 +631,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
               className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
               data-testid="btn-lagre-segment"
             >
-              {createMut.isPending ? t("segmentBygger:lagrer") : t("segmentBygger:lagreSegment")}
+              {createMut.isPending ? "Lagrer …" : "Lagre segment"}
             </button>
           </div>
         </div>

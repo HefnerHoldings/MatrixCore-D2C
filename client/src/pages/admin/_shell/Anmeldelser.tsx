@@ -17,7 +17,7 @@ const aiCheckTone: Record<AiCheck, { bg: string; fg: string }> = {
   "Banneord": { bg: "bg-rose-50",    fg: "text-rose-700"    },
 };
 
-const RUDE_WORDS = ["dritt", "faen", "helvete", t("anmeldelser:jaevl"), "fitte", "shit", "fuck"];
+const RUDE_WORDS = ["dritt", "faen", "helvete", "jævl", "fitte", "shit", "fuck"];
 
 function aiCheckFromText(text: string | null, rating: number): AiCheck {
   const t = (text || "").toLowerCase();
@@ -105,22 +105,22 @@ export default function Anmeldelser() {
             }`}
             data-testid="btn-filter-flagged"
           >
-            ◐ {filter === "flagged" ? t("anmeldelser:viserFlaggede", { count: flagged.length }) : t("anmeldelser:filterPaaFlagg")}
+            ◐ {filter === "flagged" ? t("anmeldelser:viserFlaggede", { count: flagged.length }) : "Filter på flagg"}
           </button>
           <button
             type="button"
             disabled
-            title={t("anmeldelser:ePostForespoerselErIkke")}
+            title={"E-post-forespørsel er ikke koblet opp i denne admin-versjonen"}
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 opacity-60 cursor-not-allowed`}
             data-testid="btn-send-email-request"
           >
-            {t("anmeldelser:sendEPostForespoersel")}
+            {"✉ Send e-post-forespørsel"}
           </button>
         </>
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("anmeldelser:modereringskoe")}</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{"Modereringskø"}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
           {stats ? `${stats.pendingReviews} venter behandling · gjennomsnittlig rating ${stats.averageRating} av 5.` : "Henter anmeldelser…"}
         </div>
@@ -130,7 +130,7 @@ export default function Anmeldelser() {
         <KpiCard accent={accent} label="VENTER MODERERING" value={stats ? String(stats.pendingReviews) : "—"} sub="status: pending" delta={stats ? `${stats.totalReviews} totalt` : "henter…"} deltaTone="neutral" icon="!" />
         <KpiCard accent={accent} label="GJ.SNITT-RATING" value={stats ? String(stats.averageRating).replace(".", ",") : "—"} sub="av 5 stjerner" delta={stats ? `${stats.approvedReviews} godkjent` : "henter…"} deltaTone="up" icon="★" />
         <KpiCard accent={accent} label="GODKJENT" value={stats ? String(stats.approvedReviews) : "—"} sub="publisert i butikk" delta={stats && stats.totalReviews > 0 ? `${Math.round((stats.approvedReviews / stats.totalReviews) * 100)}%` : "—"} deltaTone="up" icon="✓" />
-        <KpiCard accent={accent} label="FLAGGEDE" value={String(flagged.length)} sub="for innholds-sjekk" delta={flagged.length > 0 ? t("anmeldelser:kreverOppfoelging") : "ingen"} deltaTone={flagged.length > 0 ? "down" : "neutral"} icon="◐" />
+        <KpiCard accent={accent} label="FLAGGEDE" value={String(flagged.length)} sub="for innholds-sjekk" delta={flagged.length > 0 ? "krever oppfølging" : "ingen"} deltaTone={flagged.length > 0 ? "down" : "neutral"} icon="◐" />
       </div>
 
       <AiInsightRow
@@ -144,7 +144,7 @@ export default function Anmeldelser() {
           {
             tone: flagged.length > 0 ? "advarsel" : "advarsel", label: "AI-MODERERING",
             text: flagged.length > 0 ? `${flagged.length} anmeldelser flagget av AI-filter` : "Ingen flaggede anmeldelser",
-            sub: t("anmeldelser:banneordFilterOgLavRating"),
+            sub: "Banneord-filter og lav-rating-flagg kjøres lokalt på hver anmeldelse.",
             onClick: goto("rapport"), testId: "ai-anm-1",
           },
         ]}
@@ -152,7 +152,7 @@ export default function Anmeldelser() {
 
       <div className="grid grid-cols-12 gap-4">
         <Card
-          title={filter === "flagged" ? "Flaggede anmeldelser" : t("anmeldelser:modereringskoe")}
+          title={filter === "flagged" ? "Flaggede anmeldelser" : "Modereringskø"}
           subtitle={
             filter === "flagged"
               ? `${flagged.length} flaggede anmeldelser`
@@ -229,12 +229,12 @@ export default function Anmeldelser() {
           {statsQ.isLoading && <StateNote testId="state-attr-loading">Henter…</StateNote>}
           {statsQ.isError && <StateNote testId="state-attr-error">Feil: {(statsQ.error as Error).message}</StateNote>}
           {stats && stats.approvedReviews === 0 && (
-            <StateNote testId="state-attr-empty">{t("anmeldelser:ingenGodkjenteAnmeldelserEnnaa")}</StateNote>
+            <StateNote testId="state-attr-empty">{"Ingen godkjente anmeldelser ennå."}</StateNote>
           )}
           {stats && stats.approvedReviews > 0 && (
             <ul className="space-y-3 text-sm">
               {[
-                [t("anmeldelser:gyllenGloed"), stats.attributeAverages.gyllenGlod],
+                ["Gyllen glød", stats.attributeAverages.gyllenGlod],
                 ["Hudkvalitet", stats.attributeAverages.hudkvalitet],
                 ["Opplevd verdi", stats.attributeAverages.opplevdVerdi],
                 ["Brukervennlighet", stats.attributeAverages.brukervennlighet],
@@ -253,7 +253,7 @@ export default function Anmeldelser() {
           {reviewsQ.isLoading && <StateNote testId="state-prod-loading">Henter…</StateNote>}
           {reviewsQ.isError && <StateNote testId="state-prod-error">Feil: {(reviewsQ.error as Error).message}</StateNote>}
           {reviewsQ.isSuccess && perProdukt.length === 0 && (
-            <StateNote testId="state-prod-empty">{t("anmeldelser:ingenAnmeldelserAaFordele")}</StateNote>
+            <StateNote testId="state-prod-empty">{"Ingen anmeldelser å fordele."}</StateNote>
           )}
           {perProdukt.length > 0 && (
             <>

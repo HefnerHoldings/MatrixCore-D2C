@@ -45,17 +45,17 @@ export function KeywordRevenueSection() {
       <div className="px-6 py-4 border-b border-stone-100">
         <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
           <Trophy size={18} className="text-[#D4AF37]" />
-          {t("contentAnalyticsTabSections:soekeordInntekt")}
+          {"Søkeord → Inntekt"}
         </h3>
       </div>
       <div className="px-6 py-5 space-y-4">
         <div className="flex gap-4 text-sm">
           <div className="bg-white border border-stone-200 px-4 py-2">
-            <p className="text-xs text-stone-500">{t("contentAnalyticsTabSections:sporedeSoekeord")}</p>
+            <p className="text-xs text-stone-500">{"Sporede søkeord"}</p>
             <p className="text-lg font-bold text-[#1C1C1C]" data-testid="text-tracked-keywords">{keywords.length}</p>
           </div>
           <div className="bg-white border border-stone-200 px-4 py-2">
-            <p className="text-xs text-stone-500">{t("contentAnalyticsTabSections:konverterendeSoekeord")}</p>
+            <p className="text-xs text-stone-500">{"Konverterende søkeord"}</p>
             <p className="text-lg font-bold text-[#1C1C1C]" data-testid="text-converting-keywords">{topConverting.length}</p>
           </div>
           <div className="bg-white border border-stone-200 px-4 py-2">
@@ -68,7 +68,7 @@ export function KeywordRevenueSection() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-stone-100 text-left">
-                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium">{t("contentAnalyticsTabSections:soekeord")}</th>
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium">{"Søkeord"}</th>
                 <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-center">Posisjon</th>
                 <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Volum</th>
                 <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Trafikk</th>
@@ -188,8 +188,8 @@ export function ContentHealthSection() {
     { label: "Gjennomsnitt SEO-score", value: Math.round(avgSeo), max: 100, unit: "/100", color: avgSeo >= 70 ? "text-stone-700" : avgSeo >= 50 ? "text-stone-600" : "text-stone-600" },
     { label: "Artikler med sterk SEO (≥70)", value: top10Pct, max: 100, unit: "%", color: top10Pct >= 60 ? "text-stone-700" : top10Pct >= 30 ? "text-stone-600" : "text-stone-600" },
     { label: "Organisk trafikk", value: organicPct, max: 100, unit: "%", color: organicPct >= 40 ? "text-stone-700" : organicPct >= 20 ? "text-stone-600" : "text-stone-600" },
-    { label: t("contentAnalyticsTabSections:konverterendeSoekeord"), value: kwConvPct, max: 100, unit: "%", color: kwConvPct >= 20 ? "text-stone-700" : kwConvPct >= 5 ? "text-stone-600" : "text-stone-600" },
-    { label: t("contentAnalyticsTabSections:aISoekSynlighet"), value: Math.round(aiPct), max: 100, unit: "%", color: aiPct >= 5 ? "text-stone-700" : aiPct >= 1 ? "text-stone-600" : "text-stone-600" },
+    { label: "Konverterende søkeord", value: kwConvPct, max: 100, unit: "%", color: kwConvPct >= 20 ? "text-stone-700" : kwConvPct >= 5 ? "text-stone-600" : "text-stone-600" },
+    { label: "AI-søk synlighet", value: Math.round(aiPct), max: 100, unit: "%", color: aiPct >= 5 ? "text-stone-700" : aiPct >= 1 ? "text-stone-600" : "text-stone-600" },
     { label: "Publiserte artikler", value: published, max: 50, unit: "", color: published >= 20 ? "text-stone-700" : published >= 10 ? "text-stone-600" : "text-stone-600" },
   ];
 
@@ -236,7 +236,7 @@ export function ContentHealthSection() {
             <Bot size={18} className="text-[#D4AF37]" />
             <div className="text-sm">
               <span className="font-medium text-[#1C1C1C]">{aiPct.toFixed(1)}%</span>
-              <span className="text-stone-600"> {t("contentAnalyticsTabSections:avTrafikkenKommerFraAi")}</span>
+              <span className="text-stone-600"> {"av trafikken kommer fra AI-søkemotorer"}</span>
               {aiConvRate > 0 && (
                 <span className="text-stone-600"> med {aiConvRate.toFixed(1)}% konverteringsrate</span>
               )}
@@ -265,7 +265,7 @@ export function ImprovementCandidatesSection() {
   });
 
   const priorityColor = (p: string) =>
-    p === t("contentAnalyticsTabSections:hoey") ? "text-stone-500 bg-stone-50" : p === "Medium" ? "text-stone-500 bg-stone-50" : "text-stone-500 bg-stone-50";
+    p === "Høy" ? "text-stone-500 bg-stone-50" : p === "Medium" ? "text-stone-500 bg-stone-50" : "text-stone-500 bg-stone-50";
 
   return (
     <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-improvement-candidates">
@@ -357,9 +357,9 @@ export function ImprovementCandidatesSection() {
                     ) : (
                       <div className="text-center py-3">
                         {improveMutation.isError && improveMutation.variables === article.id && (
-                          <p className="text-xs text-stone-500 mb-2">{t("contentAnalyticsTabSections:kunneIkkeGenerereForslagProev")}</p>
+                          <p className="text-xs text-stone-500 mb-2">{"Kunne ikke generere forslag. Prøv igjen."}</p>
                         )}
-                        <p className="text-xs text-stone-500 mb-2">{t("contentAnalyticsTabSections:brukAiTilAaGenerere")}</p>
+                        <p className="text-xs text-stone-500 mb-2">{"Bruk AI til å generere forbedringsforslag"}</p>
                         <button
                           onClick={() => improveMutation.mutate(article.id)}
                           className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-none px-4 py-2 text-sm font-medium inline-flex items-center"
@@ -422,7 +422,7 @@ export function MonthlyReportSection() {
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
             <Calendar size={16} className="text-[#D4AF37]" />
-            {t("contentAnalyticsTabSections:maanedligRapport")}
+            {"Månedlig rapport"}
           </h3>
           <div className="flex items-center gap-2">
             <button onClick={prevMonth} className="h-7 w-7 p-0 flex items-center justify-center rounded-none hover:bg-stone-50 text-stone-500" data-testid="button-prev-month">
@@ -482,7 +482,7 @@ export function MonthlyReportSection() {
 
             {report.topArticles && report.topArticles.length > 0 && (
               <div>
-                <h4 className="text-xs font-medium text-stone-500 mb-2">{t("contentAnalyticsTabSections:toppArtiklerDenneMaaneden")}</h4>
+                <h4 className="text-xs font-medium text-stone-500 mb-2">{"Topp artikler denne måneden"}</h4>
                 <div className="space-y-1">
                   {report.topArticles.slice(0, 5).map((a, i) => (
                     <div key={a.slug} className="flex items-center justify-between text-xs py-1.5 px-2 rounded hover:bg-stone-50">
@@ -532,7 +532,7 @@ export function MonthlyReportSection() {
                   {summaryMutation.data.improvements?.length > 0 && (
                     <div>
                       <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
-                        <Wrench size={11} className="text-stone-400" /> {t("contentAnalyticsTabSections:forbedringsomraader")}
+                        <Wrench size={11} className="text-stone-400" /> {"Forbedringsområder"}
                       </h5>
                       <div className="space-y-1.5">
                         {summaryMutation.data.improvements.map((imp, i) => (
@@ -548,7 +548,7 @@ export function MonthlyReportSection() {
                   {summaryMutation.data.goals?.length > 0 && (
                     <div>
                       <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
-                        <Flag size={11} className="text-[#D4AF37]" /> {t("contentAnalyticsTabSections:maalForNesteMaaned")}
+                        <Flag size={11} className="text-[#D4AF37]" /> {"Mål for neste måned"}
                       </h5>
                       <div className="space-y-1">
                         {summaryMutation.data.goals.map((g: string, i: number) => (
