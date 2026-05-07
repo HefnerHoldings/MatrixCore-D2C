@@ -1,5 +1,6 @@
 import { Component, type ReactNode, type ErrorInfo } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+import i18n from "@/i18n";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -33,13 +34,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render() {
     if (this.state.hasError) {
-      const title = this.props.fallbackTitle || "Noe gikk galt";
+      const title = this.props.fallbackTitle || i18n.t("shared.errorBoundary.defaultTitle", "Noe gikk galt");
       return (
         <div className="flex flex-col items-center justify-center p-8 bg-white border border-stone-200 rounded text-center" data-testid="error-boundary-fallback">
           <AlertTriangle size={32} className="text-stone-400 mb-3" />
           <h3 className="text-sm font-semibold text-stone-800 mb-1">{title}</h3>
           <p className="text-xs text-stone-500 mb-4 max-w-sm">
-            En uventet feil oppstod i denne seksjonen. Resten av applikasjonen fungerer fortsatt.
+            {i18n.t("shared.errorBoundary.unexpectedError", "En uventet feil oppstod i denne seksjonen. Resten av applikasjonen fungerer fortsatt.")}
           </p>
           {this.state.error && (
             <p className="text-[10px] text-stone-400 mb-4 font-mono max-w-md truncate">
@@ -52,7 +53,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             data-testid="button-error-reset"
           >
             <RefreshCw size={12} />
-            Prøv igjen
+            {i18n.t("common.tryAgain", "Prøv igjen")}
           </button>
         </div>
       );

@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import {
   startOfWeek,
   endOfWeek,
@@ -33,21 +34,6 @@ type PeriodKey =
   | "this_year";
 
 type CompareMode = "previous_period" | "same_period_last_year";
-
-const periodOptions: { key: PeriodKey; label: string }[] = [
-  { key: "this_week", label: "Denne uken" },
-  { key: "last_7", label: "7 dager" },
-  { key: "last_14", label: "14 dager" },
-  { key: "last_30", label: "30 dager" },
-  { key: "this_month", label: "Denne mnd" },
-  { key: "this_quarter", label: "Kvartalet" },
-  { key: "this_year", label: "I år" },
-];
-
-const compareOptions: { key: CompareMode; label: string }[] = [
-  { key: "previous_period", label: "Forrige periode" },
-  { key: "same_period_last_year", label: "Samme i fjor" },
-];
 
 export function computePeriod(key: PeriodKey): { from: Date; to: Date } {
   const now = new Date();
@@ -107,8 +93,24 @@ export function PeriodSelector({
   onChange,
   defaultPeriod = "last_30",
 }: PeriodSelectorProps) {
+  const { t } = useTranslation();
   const [activePeriod, setActivePeriod] = useState<PeriodKey>(defaultPeriod);
   const [compareMode, setCompareMode] = useState<CompareMode>("previous_period");
+
+  const periodOptions: { key: PeriodKey; label: string }[] = [
+    { key: "this_week", label: t("shared.periodSelector.thisWeek", "Denne uken") },
+    { key: "last_7", label: t("shared.periodSelector.last7", "7 dager") },
+    { key: "last_14", label: t("shared.periodSelector.last14", "14 dager") },
+    { key: "last_30", label: t("shared.periodSelector.last30", "30 dager") },
+    { key: "this_month", label: t("shared.periodSelector.thisMonth", "Denne mnd") },
+    { key: "this_quarter", label: t("shared.periodSelector.thisQuarter", "Kvartalet") },
+    { key: "this_year", label: t("shared.periodSelector.thisYear", "I år") },
+  ];
+
+  const compareOptions: { key: CompareMode; label: string }[] = [
+    { key: "previous_period", label: t("shared.periodSelector.previousPeriod", "Forrige periode") },
+    { key: "same_period_last_year", label: t("shared.periodSelector.samePeriodLastYear", "Samme i fjor") },
+  ];
 
   const selection = useMemo(() => {
     const { from, to } = computePeriod(activePeriod);

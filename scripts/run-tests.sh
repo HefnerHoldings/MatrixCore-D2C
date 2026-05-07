@@ -246,4 +246,32 @@ if [ "$MIN_SIDE_FETCH_EXIT" -ne 0 ]; then
   echo "::: Min side naken-fetch-sjekk FAILED (exit $MIN_SIDE_FETCH_EXIT)."
 fi
 
+# Task #1730 — i18n lint-guard: fanger opp hardkodet norsk tekst (æ/ø/å)
+# i admin .tsx-filer som ikke er pakket inn i t("...") i18n-kall.
+# Hindrer at nye admin-komponenter introduserer hardkodet tekst som ikke
+# kan oversettes.
+echo
+echo "Sjekker at admin-komponenter ikke har hardkodet norsk tekst (i18n-lint)..."
+node "$REPO_ROOT/scripts/check-admin-i18n.mjs"
+I18N_EXIT=$?
+if [ "$I18N_EXIT" -ne 0 ]; then
+  OVERALL_EXIT=$I18N_EXIT
+  echo
+  echo "::: Admin i18n-lint FAILED (exit $I18N_EXIT)."
+fi
+
+# Task #1728 — Lint-guard mot hardkodet norsk tekst (æ/ø/å) i admin-komponenter.
+# Bruker en ratchet-baseline (scripts/.norwegian-i18n-baseline.json) slik at
+# eksisterende violations er grandfathered inn, men nye regressions feiler CI.
+# Kjør med --update-baseline for å låse ny baseline etter at violations er redusert.
+echo
+echo "Sjekker at admin-komponenter ikke introduserer ny hardkodet norsk tekst..."
+node "$REPO_ROOT/scripts/check-admin-no-hardcoded-norwegian.mjs"
+NORWEGIAN_EXIT=$?
+if [ "$NORWEGIAN_EXIT" -ne 0 ]; then
+  OVERALL_EXIT=$NORWEGIAN_EXIT
+  echo
+  echo "::: Admin norsk-tekst-sjekk FAILED (exit $NORWEGIAN_EXIT)."
+fi
+
 exit "$OVERALL_EXIT"

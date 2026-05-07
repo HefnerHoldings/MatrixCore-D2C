@@ -1590,6 +1590,19 @@ export function formatNok(value: number): string {
   return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(Math.round(value));
 }
 
+// `orders.order_value` lagres som ØRE i databasen (Math.round(total*100) ved
+// import — se server/services/store-import/index.ts). Alle aggregater som
+// summerer orderValue (totalRevenue, pendingRevenue, averageOrderValue,
+// currency-breakdown.revenue, customers.totalRevenue …) er derfor også i øre.
+// Bruk denne formatteren i alle visninger som viser slike verdier som kroner.
+export function formatOreAsKr(valueOre: number | null | undefined): string {
+  if (valueOre == null || !Number.isFinite(valueOre)) return "0";
+  return new Intl.NumberFormat("nb-NO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(valueOre / 100);
+}
+
 export function formatRelative(iso: string | null | undefined): string {
   if (!iso) return "—";
   const then = new Date(iso).getTime();

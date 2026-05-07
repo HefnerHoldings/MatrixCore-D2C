@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
@@ -30,27 +31,19 @@ const CWV_THRESHOLDS: Record<string, { good: number; poor: number; unit: string;
 };
 
 function getStatusColor(metricKey: string, p75: number | null | undefined): string {
-  const t = CWV_THRESHOLDS[metricKey];
-  if (!t || p75 == null) return "text-stone-500";
-  if (p75 <= t.good) return "text-[#D4AF37]";
-  if (p75 <= t.poor) return "text-stone-500";
+  const thresh = CWV_THRESHOLDS[metricKey];
+  if (!thresh || p75 == null) return "text-stone-500";
+  if (p75 <= thresh.good) return "text-[#D4AF37]";
+  if (p75 <= thresh.poor) return "text-stone-500";
   return "text-stone-500";
 }
 
 function getStatusBg(metricKey: string, p75: number | null | undefined): string {
-  const t = CWV_THRESHOLDS[metricKey];
-  if (!t || p75 == null) return "bg-stone-100 border-stone-200";
-  if (p75 <= t.good) return "bg-stone-50 border-stone-200";
-  if (p75 <= t.poor) return "bg-stone-50 border-stone-200";
+  const thresh = CWV_THRESHOLDS[metricKey];
+  if (!thresh || p75 == null) return "bg-stone-100 border-stone-200";
+  if (p75 <= thresh.good) return "bg-stone-50 border-stone-200";
+  if (p75 <= thresh.poor) return "bg-stone-50 border-stone-200";
   return "bg-stone-50 border-stone-200";
-}
-
-function getStatusLabel(metricKey: string, p75: number | null | undefined): string {
-  const t = CWV_THRESHOLDS[metricKey];
-  if (!t || p75 == null) return "Ukjent";
-  if (p75 <= t.good) return "Bra";
-  if (p75 <= t.poor) return "Trenger forbedring";
-  return "Dårlig";
 }
 
 function MetricBar({ good, needsImprovement, poor }: { good: number; needsImprovement: number; poor: number }) {
@@ -66,11 +59,20 @@ function MetricBar({ good, needsImprovement, poor }: { good: number; needsImprov
 }
 
 export function CoreWebVitals() {
+  const { t } = useTranslation();
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<CWVData>({
     queryKey: ["core-web-vitals"],
     queryFn: () => apiRequest<CWVData>("/api/admin/core-web-vitals"),
     staleTime: 60 * 60 * 1000,
   });
+
+  function getStatusLabel(metricKey: string, p75: number | null | undefined): string {
+    const thresh = CWV_THRESHOLDS[metricKey];
+    if (!thresh || p75 == null) return t("shared.coreWebVitals.unknown", "Ukjent");
+    if (p75 <= thresh.good) return t("shared.coreWebVitals.good", "Bra");
+    if (p75 <= thresh.poor) return t("shared.coreWebVitals.needsImprovement", "Trenger forbedring");
+    return t("shared.coreWebVitals.poor", "Dårlig");
+  }
 
   return (
     <div className="space-y-3" data-testid="panel-cwv">
@@ -86,27 +88,27 @@ export function CoreWebVitals() {
           data-testid="button-refresh-cwv"
         >
           <RefreshCw size={12} className={isFetching ? "animate-spin" : ""} />
-          Oppdater
+          {t("shared.coreWebVitals.refresh", "Oppdater")}
         </button>
       </div>
 
       {isLoading && (
         <div className="p-6 text-center text-stone-400 text-sm">
           <RefreshCw size={16} className="animate-spin mx-auto mb-2" />
-          Henter CrUX-data...
+          {t("shared.coreWebVitals.loading", "Henter CrUX-data...")}
         </div>
       )}
 
       {isError && (
         <div className="bg-stone-50 border border-stone-200 p-4 text-sm text-stone-600" data-testid="cwv-error">
-          <p className="font-medium">Kunne ikke hente Core Web Vitals</p>
-          <p className="text-xs mt-1">{(error as Error)?.message || "Ukjent feil"}</p>
+          <p className="font-medium">{t("shared.coreWebVitals.errorTitle", "Kunne ikke hente Core Web Vitals")}</p>
+          <p className="text-xs mt-1">{(error as Error)?.message || t("common.unknown", "Ukjent feil")}</p>
         </div>
       )}
 
       {data && !data.available && (
         <div className="bg-stone-50 border border-stone-200 p-4 text-sm text-stone-600" data-testid="cwv-unavailable">
-          {data.message || "Core Web Vitals-data er ikke tilgjengelig ennå."}
+          {data.message || t("shared.coreWebVitals.unavailable", "Core Web Vitals-data er ikke tilgjengelig ennå.")}
         </div>
       )}
 
@@ -114,19 +116,19 @@ export function CoreWebVitals() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {(["lcp", "inp", "cls"] as const).map(key => {
             const metric = data.metrics![key];
-            const t = CWV_THRESHOLDS[key];
+            const thresh = CWV_THRESHOLDS[key];
             if (!metric) return (
               <div key={key} className="border border-stone-200 bg-white p-3" data-testid={`cwv-${key}`}>
-                <p className="text-xs text-stone-500 font-medium">{t.label}</p>
-                <p className="text-stone-400 text-sm mt-1">Ingen data</p>
+                <p className="text-xs text-stone-500 font-medium">{thresh.label}</p>
+                <p className="text-stone-400 text-sm mt-1">{t("shared.coreWebVitals.noData", "Ingen data")}</p>
               </div>
             );
             return (
               <div key={key} className={`border p-3 ${getStatusBg(key, metric.p75)}`} data-testid={`cwv-${key}`}>
-                <p className="text-xs text-stone-500 font-medium mb-1">{t.label}</p>
+                <p className="text-xs text-stone-500 font-medium mb-1">{thresh.label}</p>
                 <div className="flex items-baseline gap-2">
                   <span className={`text-xl font-bold ${getStatusColor(key, metric.p75)}`}>
-                    {t.format(metric.p75)}
+                    {thresh.format(metric.p75)}
                   </span>
                   <span className={`text-xs font-medium ${getStatusColor(key, metric.p75)}`}>
                     {getStatusLabel(key, metric.p75)}
@@ -134,9 +136,9 @@ export function CoreWebVitals() {
                 </div>
                 <MetricBar good={metric.good} needsImprovement={metric.needsImprovement} poor={metric.poor} />
                 <div className="flex justify-between text-[10px] text-stone-400 mt-0.5">
-                  <span>{Math.round(metric.good * 100)}% bra</span>
-                  <span>{Math.round(metric.needsImprovement * 100)}% ok</span>
-                  <span>{Math.round(metric.poor * 100)}% dårlig</span>
+                  <span>{t("shared.coreWebVitals.percentGood", "{{percent}}% bra", { percent: Math.round(metric.good * 100) })}</span>
+                  <span>{t("shared.coreWebVitals.percentOk", "{{percent}}% ok", { percent: Math.round(metric.needsImprovement * 100) })}</span>
+                  <span>{t("shared.coreWebVitals.percentPoor", "{{percent}}% dårlig", { percent: Math.round(metric.poor * 100) })}</span>
                 </div>
               </div>
             );

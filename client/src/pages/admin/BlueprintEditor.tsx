@@ -997,13 +997,13 @@ export default function BlueprintEditor() {
                           )}
                           {isCurrent && (
                             <span className="text-[9px] uppercase px-1.5 py-0.5 bg-[#D4AF37] text-white">
-                              aktiv
+                              {t("blueprintEditor.history.active", "aktiv")}
                             </span>
                           )}
                         </div>
                       </div>
                       <div className="text-[12px] font-medium text-stone-900 line-clamp-2" data-testid={`text-history-angle-${h.id}`}>
-                        {h.angleTitle || <span className="italic text-stone-500">(uten vinkling)</span>}
+                        {h.angleTitle || <span className="italic text-stone-500">{t("blueprintEditor.history.noAngle", "(uten vinkling)")}</span>}
                       </div>
                       {h.angleHook && (
                         <div className="text-[10px] text-stone-500 line-clamp-2 mt-0.5">{h.angleHook}</div>
@@ -1027,7 +1027,7 @@ export default function BlueprintEditor() {
                             data-testid={`button-history-duplicate-${h.id}`}
                           >
                             <Copy size={10} />
-                            Bruk som utkast
+                            {t("blueprintEditor.history.useAsDraft", "Bruk som utkast")}
                           </button>
                         )}
                       </div>
@@ -1039,18 +1039,18 @@ export default function BlueprintEditor() {
           </Section>
 
           <div className="p-4 bg-white border border-stone-200">
-            <div className="text-[11px] uppercase text-stone-500 mb-2">Estimat</div>
+            <div className="text-[11px] uppercase text-stone-500 mb-2">{t("blueprintEditor.estimate.title", "Estimat")}</div>
             <div className="space-y-1 text-xs text-stone-700">
               <div className="flex justify-between">
-                <span>Kostnad per artikkel:</span>
+                <span>{t("blueprintEditor.estimate.perArticle", "Kostnad per artikkel:")}</span>
                 <span className="font-medium">~{bp.estimatedCostNok || 12} kr</span>
               </div>
               <div className="flex justify-between">
-                <span>Tid per artikkel:</span>
+                <span>{t("blueprintEditor.estimate.timePerArticle", "Tid per artikkel:")}</span>
                 <span className="font-medium">~{bp.estimatedTimeMinutes || 5} min</span>
               </div>
               <div className="flex justify-between border-t border-stone-200 pt-1 mt-1">
-                <span>Total ({bp.variantsCount || 1} variant{(bp.variantsCount || 1) > 1 ? "er" : ""}):</span>
+                <span>{t("blueprintEditor.estimate.totalLabel", { count: bp.variantsCount || 1 })}</span>
                 <span className="font-medium text-stone-900">~{totalCost} kr</span>
               </div>
             </div>

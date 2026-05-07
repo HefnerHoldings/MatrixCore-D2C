@@ -707,10 +707,10 @@ interface TemplateCardProps {
   onClick: () => void;
 }
 
-function buildPreviewDoc(html: string): string {
+function buildPreviewDoc(html: string, noPreviewText: string): string {
   const body = interpolateSample(
     html ||
-      "<p style='font-family:sans-serif;color:#999;padding:40px;text-align:center'>Ingen forhåndsvisning</p>",
+      `<p style='font-family:sans-serif;color:#999;padding:40px;text-align:center'>${noPreviewText}</p>`,
   );
   return `<!doctype html>
 <html><head><meta charset="utf-8"/>
@@ -723,8 +723,9 @@ function buildPreviewDoc(html: string): string {
 }
 
 function TemplateCard({ template, onClick }: TemplateCardProps) {
+  const { t } = useTranslation();
   const interpolatedSubject = interpolateSample(template.subject || "");
-  const srcDoc = buildPreviewDoc(template.htmlContent);
+  const srcDoc = buildPreviewDoc(template.htmlContent, t("emailFlow.noPreview", "Ingen forhåndsvisning"));
 
   // Render full ~700px email at half-scale to fit the card.
   const SCALE = 0.5;
@@ -750,12 +751,12 @@ function TemplateCard({ template, onClick }: TemplateCardProps) {
           </span>
           {!template.isActive && (
             <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 bg-stone-700 text-stone-300 font-semibold flex-shrink-0">
-              Av
+              {t("emailFlow.badges.off", "Av")}
             </span>
           )}
         </div>
         <div className="flex items-baseline gap-2 text-[10px]">
-          <span className="text-stone-500 uppercase tracking-wider">Emne</span>
+          <span className="text-stone-500 uppercase tracking-wider">{t("emailFlow.fields.subject", "Emne")}</span>
           <span className="text-[#D4AF37] truncate font-medium">{interpolatedSubject || "—"}</span>
         </div>
       </div>
@@ -784,13 +785,13 @@ function TemplateCard({ template, onClick }: TemplateCardProps) {
       <div className="px-4 py-2.5 border-t border-stone-200 bg-white flex items-center justify-between text-[11px]">
         <span className="text-stone-500">
           {template.isCustomized ? (
-            <span className="text-amber-600 font-medium">● Tilpasset</span>
+            <span className="text-amber-600 font-medium">● {t("emailFlow.badges.customized", "Tilpasset")}</span>
           ) : (
-            <span>Standard mal</span>
+            <span>{t("emailFlow.badges.standardTemplate", "Standard mal")}</span>
           )}
         </span>
         <span className="text-stone-700 font-medium group-hover:text-[#D4AF37] transition-colors flex items-center gap-1">
-          Rediger
+          {t("emailFlow.actions.edit", "Rediger")}
           <ChevronRight size={12} />
         </span>
       </div>

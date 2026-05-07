@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 
@@ -20,13 +21,16 @@ export function DashboardSection({
   icon,
   children,
   onExpand,
-  expandLabel = "Åpne →",
+  expandLabel,
   badge,
   compact = false,
   delay = 0,
   testId,
   description,
 }: DashboardSectionProps) {
+  const { t } = useTranslation();
+  const resolvedExpandLabel = expandLabel ?? t("shared.dashboardSection.expandLabel", "Åpne →");
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -56,7 +60,7 @@ export function DashboardSection({
             className="flex items-center gap-1 text-[12px] font-medium text-stone-500 hover:text-[#D4AF37] transition-colors"
             data-testid="btn-expand-section"
           >
-            {expandLabel}
+            {resolvedExpandLabel}
             <ArrowRight size={12} />
           </button>
         )}

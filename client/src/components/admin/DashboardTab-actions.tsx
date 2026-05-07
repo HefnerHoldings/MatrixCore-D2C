@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { apiRequest, formatKr } from "@/lib/admin-utils";
@@ -47,8 +48,10 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
   // Task #799 — vis tydelig feilbanner i stedet for å skjule panelet
   // (som ville ha sett ut som "alt er greit, ingen handlinger") når
   // /api/admin/action-items svarer 4xx/5xx.
+  const { t } = useTranslation();
+
   if (isError) {
-    const message = error instanceof Error ? error.message : "Ukjent feil";
+    const message = error instanceof Error ? error.message : t("actionItems.unknownError");
     return (
       <motion.div
         initial={{ opacity: 0, y: 8 }}
@@ -59,7 +62,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
       >
         <div
           className="flex items-start gap-3 border border-red-300 bg-red-50 p-4"
-          title={`Kunne ikke hente handlingspunkter: ${message}`}
+          title={`${t("actionItems.fetchErrorTitle")}: ${message}`}
         >
           <span className="w-5 h-5 grid place-items-center flex-shrink-0">
             <span
@@ -71,10 +74,10 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
           <div className="flex-1 min-w-0">
             <p className="text-[13px] font-semibold text-red-800 flex items-center gap-2">
               <AlertTriangle size={12} className="text-red-600" />
-              Klarte ikke hente handlingspunkter
+              {t("actionItems.loadError")}
             </p>
             <p className="text-[11px] text-red-700 mt-0.5 truncate" data-testid="text-action-items-error-detail">
-              {message}. Tallene under kan være utdaterte — sjekk backend/DB.
+              {t("actionItems.loadErrorDetail", { message })}
             </p>
           </div>
           <button
@@ -83,7 +86,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
             className="text-[11px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900 disabled:opacity-50 flex-shrink-0"
             data-testid="button-retry-action-items"
           >
-            {isFetching ? "Henter…" : "Prøv igjen"}
+            {isFetching ? t("actionItems.loading") : t("actionItems.tryAgain")}
           </button>
         </div>
       </motion.div>
@@ -100,7 +103,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
           <span className="w-5 h-5 bg-stone-100 flex items-center justify-center flex-shrink-0">
             <AlertTriangle size={12} className="text-stone-500" />
           </span>
-          Krever handling
+          {t("actionItems.requiresAction")}
           <span className="text-[10px] font-bold bg-stone-100 text-stone-600 px-1.5 py-0.5">{totalItems}</span>
         </h3>
       </div>
@@ -110,7 +113,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
           <div data-testid="action-group-fraud">
             <div className="flex items-center gap-2 mb-1.5 px-1">
               <AlertTriangle size={11} className="text-stone-500" />
-              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Svindelsaker ({fraudCount})</span>
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("actionItems.fraudCases", { count: fraudCount })}</span>
             </div>
             <div className="border border-stone-200 divide-y divide-stone-100">
               {(data?.fraudHeldOrders || []).map((order) => {
@@ -131,7 +134,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                         {order.firstName} {order.lastName}
                       </p>
                       <p className="text-[11px] text-stone-500 truncate">
-                        {flagText || `Svindelvurdering`} · {formatKr(order.orderValue || 0)}
+                        {flagText || t("actionItems.fraudAssessment")} · {formatKr(order.orderValue || 0)}
                       </p>
                     </div>
                     <span className="text-[11px] font-bold text-stone-500 tabular-nums flex-shrink-0">{order.fraudScore}p</span>
@@ -147,7 +150,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
           <div data-testid="action-group-articles">
             <div className="flex items-center gap-2 mb-1.5 px-1">
               <Eye size={11} className="text-stone-500" />
-              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Artikler til gjennomgang ({articleCount})</span>
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("actionItems.articlesForReview", { count: articleCount })}</span>
             </div>
             <div className="border border-stone-200 divide-y divide-stone-100">
               {(data?.pendingReviewArticles || []).map((article) => (
@@ -164,8 +167,8 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                       <FileText size={14} className="text-stone-500" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[13px] font-medium text-stone-800 truncate">{article.title || "Uten tittel"}</p>
-                      <p className="text-[11px] text-stone-500">Venter på godkjenning</p>
+                      <p className="text-[13px] font-medium text-stone-800 truncate">{article.title || t("actionItems.noTitle")}</p>
+                      <p className="text-[11px] text-stone-500">{t("actionItems.pendingApproval")}</p>
                     </div>
                   </button>
                   <button
@@ -175,7 +178,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                     data-testid={`button-approve-article-${article.id}`}
                   >
                     <Check size={12} />
-                    Godkjenn
+                    {t("actionItems.approve")}
                   </button>
                   <button
                     onClick={() => onReviewArticle ? onReviewArticle(article.id) : onNavigate("articles")}
@@ -195,7 +198,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
           <div data-testid="action-group-plans">
             <div className="flex items-center gap-2 mb-1.5 px-1">
               <Layers size={11} className="text-stone-500" />
-              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Publiseringsplaner ({planCount})</span>
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("actionItems.publishingPlans", { count: planCount })}</span>
             </div>
             <div className="border border-stone-200 divide-y divide-stone-100">
               {(data?.pendingContentPlans || []).map((plan) => (
@@ -215,7 +218,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                       <p className="text-[13px] font-medium text-stone-800">
                         {MONTH_NAMES[plan.month]} {plan.year}
                       </p>
-                      <p className="text-[11px] text-stone-500">{plan.totalArticles || 0} artikler planlagt · venter på godkjenning</p>
+                      <p className="text-[11px] text-stone-500">{t("actionItems.articlesPlanned", { count: plan.totalArticles || 0 })}</p>
                     </div>
                   </button>
                   <button
@@ -225,7 +228,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                     data-testid={`button-approve-plan-${plan.id}`}
                   >
                     <Check size={12} />
-                    Godkjenn
+                    {t("actionItems.approve")}
                   </button>
                   <button
                     onClick={() => onNavigate("marketing-center")}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -32,14 +32,14 @@ export function SearchTermsSection() {
     sortBy === "spend" ? b.spend - a.spend : b.conversions - a.conversions
   );
 
-  const filtered = sorted.filter(t => {
-    if (filter === "wasted") return t.isWasted;
-    if (filter === "opportunity") return t.isOpportunity;
+  const filtered = sorted.filter(term => {
+    if (filter === "wasted") return term.isWasted;
+    if (filter === "opportunity") return term.isOpportunity;
     return true;
   });
 
-  const wastedCount = terms.filter(t => t.isWasted).length;
-  const wastedSpend = terms.filter(t => t.isWasted).reduce((s, t) => s + t.spend, 0);
+  const wastedCount = terms.filter(term => term.isWasted).length;
+  const wastedSpend = terms.filter(term => term.isWasted).reduce((s, term) => s + term.spend, 0);
 
   if (isLoading) {
     return (
@@ -52,8 +52,8 @@ export function SearchTermsSection() {
   return (
     <div className="space-y-4" data-testid="search-terms-section">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-stone-900">Søkeordrapport (Google Ads)</h3>
-        <span className="text-xs text-stone-500">{terms.length} søkeord siste 30 dager</span>
+        <h3 className="text-sm font-semibold text-stone-900">{t("adsManager.platform.performance.searchTermsTitle", "Søkeordrapport (Google Ads)")}</h3>
+        <span className="text-xs text-stone-500">{t("adsManager.platform.performance.searchTermsCount", "{{count}} søkeord siste 30 dager", { count: terms.length })}</span>
       </div>
 
       {wastedCount > 0 && (
@@ -61,10 +61,10 @@ export function SearchTermsSection() {
           <AlertTriangle className="w-4 h-4 text-stone-500 mt-0.5 flex-shrink-0" />
           <div>
             <p className="text-sm font-medium text-stone-600">
-              {wastedCount} bortkastede søkeord ({wastedSpend.toLocaleString("nb-NO")} kr)
+              {t("adsManager.platform.performance.wastedKeywords", "{{count}} bortkastede søkeord ({{spend}} kr)", { count: wastedCount, spend: wastedSpend.toLocaleString("nb-NO") })}
             </p>
             <p className="text-xs text-stone-500 mt-0.5">
-              Søkeord med &gt;500 kr spend og 0 konverteringer. Vurder å legge dem til som negative søkeord.
+              {t("adsManager.platform.performance.wastedHelp", "Søkeord med >500 kr spend og 0 konverteringer. Vurder å legge dem til som negative søkeord.")}
             </p>
           </div>
         </div>
@@ -76,21 +76,21 @@ export function SearchTermsSection() {
           className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "all" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"}`}
           data-testid="filter-all-terms"
         >
-          Alle ({terms.length})
+          {t("adsManager.platform.performance.all", "Alle")} ({terms.length})
         </button>
         <button
           onClick={() => setFilter("wasted")}
           className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "wasted" ? "bg-stone-600 text-white border-stone-500" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
           data-testid="filter-wasted-terms"
         >
-          Bortkastede ({wastedCount})
+          {t("adsManager.platform.performance.wasted", "Bortkastede")} ({wastedCount})
         </button>
         <button
           onClick={() => setFilter("opportunity")}
           className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "opportunity" ? "bg-[#C4A030] text-white border-stone-500" : "bg-white text-[#D4AF37] border-stone-200 hover:border-stone-300"}`}
           data-testid="filter-opportunity-terms"
         >
-          Muligheter ({terms.filter(t => t.isOpportunity).length})
+          {t("adsManager.platform.performance.opportunities", "Muligheter")} ({terms.filter(term => term.isOpportunity).length})
         </button>
         <div className="ml-auto flex gap-1">
           <button
@@ -98,14 +98,14 @@ export function SearchTermsSection() {
             className={`px-2 py-1 text-xs rounded border ${sortBy === "spend" ? "bg-stone-100 border-stone-300" : "bg-white border-stone-200"}`}
             data-testid="sort-spend"
           >
-            <DollarSign className="w-3 h-3 inline" /> Spend
+            <DollarSign className="w-3 h-3 inline" /> {t("adsManager.platform.performance.spend", "Spend")}
           </button>
           <button
             onClick={() => setSortBy("conversions")}
             className={`px-2 py-1 text-xs rounded border ${sortBy === "conversions" ? "bg-stone-100 border-stone-300" : "bg-white border-stone-200"}`}
             data-testid="sort-conversions"
           >
-            <Target className="w-3 h-3 inline" /> Konv.
+            <Target className="w-3 h-3 inline" /> {t("adsManager.platform.performance.conversions", "Konv.")}
           </button>
         </div>
       </div>
@@ -115,8 +115,8 @@ export function SearchTermsSection() {
           <Search className="w-8 h-8 mx-auto text-stone-300 mb-2" />
           <p className="text-sm text-stone-500">
             {terms.length === 0
-              ? "Ingen søkeorddata ennå. Koble til Google Ads og vent på sync."
-              : "Ingen søkeord matcher filteret."}
+              ? t("adsManager.platform.performance.noTerms", "Ingen søkeorddata ennå. Koble til Google Ads og vent på sync.")
+              : t("adsManager.platform.performance.noMatch", "Ingen søkeord matcher filteret.")}
           </p>
         </div>
       ) : (
@@ -124,39 +124,39 @@ export function SearchTermsSection() {
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200">
-                <th className="text-left px-3 py-2 font-medium text-stone-600">Søkeord</th>
-                <th className="text-right px-3 py-2 font-medium text-stone-600">Visninger</th>
-                <th className="text-right px-3 py-2 font-medium text-stone-600">Klikk</th>
-                <th className="text-right px-3 py-2 font-medium text-stone-600">CTR</th>
-                <th className="text-right px-3 py-2 font-medium text-stone-600">Konv.</th>
-                <th className="text-right px-3 py-2 font-medium text-stone-600">Kostnad</th>
-                <th className="text-center px-3 py-2 font-medium text-stone-600">Type</th>
+                <th className="text-left px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.term", "Søkeord")}</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.impressions", "Visninger")}</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.clicks", "Klikk")}</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.ctr", "CTR")}</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.conversions", "Konv.")}</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.cost", "Kostnad")}</th>
+                <th className="text-center px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.columns.type", "Type")}</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0, 50).map((t, i) => (
+              {filtered.slice(0, 50).map((term, i) => (
                 <tr
-                  key={t.id || i}
+                  key={term.id || i}
                   className={`border-b border-stone-100 hover:bg-stone-50 transition-colors ${
-                    t.isWasted ? "bg-stone-50/50" : t.isOpportunity ? "bg-stone-50/50" : ""
+                    term.isWasted ? "bg-stone-50/50" : term.isOpportunity ? "bg-stone-50/50" : ""
                   }`}
                   data-testid={`row-search-term-${i}`}
                 >
                   <td className="px-3 py-2 font-medium text-stone-900 max-w-[200px] truncate">
-                    {t.searchTerm}
-                    {t.isWasted && <span className="ml-1 text-stone-500 text-[10px]">BORTKASTET</span>}
-                    {t.isOpportunity && <span className="ml-1 text-[#D4AF37] text-[10px]">MULIGHET</span>}
+                    {term.searchTerm}
+                    {term.isWasted && <span className="ml-1 text-stone-500 text-[10px]">{t("adsManager.platform.performance.wasted_badge", "BORTKASTET")}</span>}
+                    {term.isOpportunity && <span className="ml-1 text-[#D4AF37] text-[10px]">{t("adsManager.platform.performance.opportunity_badge", "MULIGHET")}</span>}
                   </td>
-                  <td className="px-3 py-2 text-right text-stone-600">{(t.impressions || 0).toLocaleString("nb-NO")}</td>
-                  <td className="px-3 py-2 text-right text-stone-600">{(t.clicks || 0).toLocaleString("nb-NO")}</td>
-                  <td className="px-3 py-2 text-right text-stone-600">{(parseFloat(t.ctr) * 100).toFixed(1)}%</td>
-                  <td className={`px-3 py-2 text-right font-medium ${t.conversions > 0 ? "text-[#D4AF37]" : "text-stone-400"}`}>
-                    {t.conversions}
+                  <td className="px-3 py-2 text-right text-stone-600">{(term.impressions || 0).toLocaleString("nb-NO")}</td>
+                  <td className="px-3 py-2 text-right text-stone-600">{(term.clicks || 0).toLocaleString("nb-NO")}</td>
+                  <td className="px-3 py-2 text-right text-stone-600">{(parseFloat(term.ctr) * 100).toFixed(1)}%</td>
+                  <td className={`px-3 py-2 text-right font-medium ${term.conversions > 0 ? "text-[#D4AF37]" : "text-stone-400"}`}>
+                    {term.conversions}
                   </td>
-                  <td className="px-3 py-2 text-right text-stone-600">{(t.spend || 0).toLocaleString("nb-NO")} kr</td>
+                  <td className="px-3 py-2 text-right text-stone-600">{(term.spend || 0).toLocaleString("nb-NO")} kr</td>
                   <td className="px-3 py-2 text-center">
                     <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-100 text-stone-600">
-                      {t.matchType || "—"}
+                      {term.matchType || "—"}
                     </span>
                   </td>
                 </tr>
@@ -170,7 +170,7 @@ export function SearchTermsSection() {
 }
 
 export function AdPerformanceSection() {
-  const queryClient = useQueryClient();
+  const { t } = useTranslation();
   const [showAiReport, setShowAiReport] = useState(false);
   const [expandedAd, setExpandedAd] = useState<string | null>(null);
 
@@ -202,7 +202,7 @@ export function AdPerformanceSection() {
   return (
     <div className="space-y-4" data-testid="ad-performance-section">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-stone-900">Annonseytelse</h3>
+        <h3 className="text-sm font-semibold text-stone-900">{t("adsManager.platform.performance.adPerfTitle", "Annonseytelse")}</h3>
         <div className="flex gap-2">
           <Button
             size="sm"
@@ -217,7 +217,7 @@ export function AdPerformanceSection() {
             ) : (
               <Sparkles className="w-3 h-3 mr-1" />
             )}
-            AI-optimering
+            {t("adsManager.platform.performance.aiOptimize", "AI-optimering")}
           </Button>
         </div>
       </div>
@@ -226,7 +226,7 @@ export function AdPerformanceSection() {
         <div className="text-center py-6">
           <Eye className="w-8 h-8 mx-auto text-stone-300 mb-2" />
           <p className="text-sm text-stone-500">
-            Ingen annonsedata ennå. Koble til en plattform og vent på sync.
+            {t("adsManager.platform.performance.noAdData", "Ingen annonsedata ennå. Koble til en plattform og vent på sync.")}
           </p>
         </div>
       ) : (
@@ -234,7 +234,7 @@ export function AdPerformanceSection() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="rounded-none border border-stone-200 p-3 bg-stone-50/50">
               <h4 className="text-xs font-semibold text-stone-700 mb-2 flex items-center gap-1">
-                <TrendingUp className="w-3 h-3" /> Topp 3 (beste ROAS)
+                <TrendingUp className="w-3 h-3" /> {t("adsManager.platform.performance.top3", "Topp 3 (beste ROAS)")}
               </h4>
               {top3.map((a, i) => (
                 <div key={a.id || i} className="flex items-center justify-between py-1.5 border-b border-stone-100 last:border-0" data-testid={`top-ad-${i}`}>
@@ -252,7 +252,7 @@ export function AdPerformanceSection() {
 
             <div className="rounded-none border border-stone-200 p-3 bg-stone-50/50">
               <h4 className="text-xs font-semibold text-stone-600 mb-2 flex items-center gap-1">
-                <TrendingDown className="w-3 h-3" /> Bunn 3 (laveste ROAS)
+                <TrendingDown className="w-3 h-3" /> {t("adsManager.platform.performance.bottom3", "Bunn 3 (laveste ROAS)")}
               </h4>
               {bottom3.map((a, i) => (
                 <div key={a.id || i} className="flex items-center justify-between py-1.5 border-b border-stone-100 last:border-0" data-testid={`bottom-ad-${i}`}>
@@ -273,15 +273,15 @@ export function AdPerformanceSection() {
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-stone-50 border-b border-stone-200">
-                  <th className="text-left px-3 py-2 font-medium text-stone-600">Annonse</th>
-                  <th className="text-center px-2 py-2 font-medium text-stone-600">Plattform</th>
-                  <th className="text-right px-2 py-2 font-medium text-stone-600">Visn.</th>
-                  <th className="text-right px-2 py-2 font-medium text-stone-600">Klikk</th>
-                  <th className="text-right px-2 py-2 font-medium text-stone-600">CTR</th>
-                  <th className="text-right px-2 py-2 font-medium text-stone-600">Konv.</th>
-                  <th className="text-right px-2 py-2 font-medium text-stone-600">CPA</th>
-                  <th className="text-right px-2 py-2 font-medium text-stone-600">ROAS</th>
-                  <th className="text-right px-2 py-2 font-medium text-stone-600">Spend</th>
+                  <th className="text-left px-3 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.ad", "Annonse")}</th>
+                  <th className="text-center px-2 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.platform", "Plattform")}</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.impressions", "Visn.")}</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.clicks", "Klikk")}</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.ctr", "CTR")}</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.conversions", "Konv.")}</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.cpa", "CPA")}</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.roas", "ROAS")}</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">{t("adsManager.platform.performance.adColumns.spend", "Spend")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -339,7 +339,7 @@ export function AdPerformanceSection() {
             data-testid="ai-optimization-report"
           >
             <h4 className="text-sm font-semibold text-stone-700 flex items-center gap-1">
-              <Sparkles className="w-4 h-4" /> AI-optimeringsrapport
+              <Sparkles className="w-4 h-4" /> {t("adsManager.platform.performance.aiReport", "AI-optimeringsrapport")}
             </h4>
             {(() => {
               const optimizeResult = aiOptimize.data as { report?: OptimizationReport } | undefined;
@@ -351,7 +351,7 @@ export function AdPerformanceSection() {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <p className="text-xs font-semibold text-stone-700 mb-1">Vinnermønstre:</p>
+                      <p className="text-xs font-semibold text-stone-700 mb-1">{t("adsManager.platform.performance.winnerPatterns", "Vinnermønstre:")}</p>
                       <ul className="space-y-1">
                         {report.winnerPatterns?.map((p, i) => (
                           <li key={i} className="text-xs text-stone-600 flex items-start gap-1">
@@ -361,7 +361,7 @@ export function AdPerformanceSection() {
                       </ul>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-stone-600 mb-1">Tapermønstre:</p>
+                      <p className="text-xs font-semibold text-stone-600 mb-1">{t("adsManager.platform.performance.loserPatterns", "Tapermønstre:")}</p>
                       <ul className="space-y-1">
                         {report.loserPatterns?.map((p, i) => (
                           <li key={i} className="text-xs text-stone-600 flex items-start gap-1">
@@ -374,7 +374,7 @@ export function AdPerformanceSection() {
 
                   {report.suggestions?.length > 0 && (
                     <div>
-                      <p className="text-xs font-semibold text-stone-700 mb-2">Foreslåtte nye annonser:</p>
+                      <p className="text-xs font-semibold text-stone-700 mb-2">{t("adsManager.platform.performance.suggestions", "Foreslåtte nye annonser:")}</p>
                       <div className="space-y-2">
                         {report.suggestions.map((s, i) => (
                           <div key={i} className="p-3 rounded-none bg-white border border-stone-100">
@@ -389,7 +389,7 @@ export function AdPerformanceSection() {
 
                   {report.actionItems?.length > 0 && (
                     <div>
-                      <p className="text-xs font-semibold text-stone-700 mb-1">Tiltak:</p>
+                      <p className="text-xs font-semibold text-stone-700 mb-1">{t("adsManager.platform.performance.actions", "Tiltak:")}</p>
                       <ul className="space-y-1">
                         {report.actionItems.map((item, i) => (
                           <li key={i} className="text-xs text-stone-600">• {item}</li>
