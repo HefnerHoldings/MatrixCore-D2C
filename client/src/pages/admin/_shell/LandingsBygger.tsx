@@ -24,9 +24,14 @@ type SegmentReport = {
   sectionsConfigured: { returning: number; subscriber: number };
   sectionCount: number;
   // Task #1535 — Daglig views-tidsserie pr segment siste 30 dager.
+  // Task #1540 — `bySegmentConversions` er parallell tidsserie for
+  // konverteringer pr segment, slik at vi kan tegne CVR-trend (ikke
+  // bare visnings-trend) og fange varianter som slutter å konvertere
+  // selv om trafikken holder seg.
   trend: {
     days: string[];
     bySegment: Record<"anonymous" | "returning" | "subscriber", number[]>;
+    bySegmentConversions?: Record<"anonymous" | "returning" | "subscriber", number[]>;
   };
 };
 const SEGMENT_REPORT_LABELS: Array<{ key: "anonymous" | "returning" | "subscriber"; label: string }> = [
@@ -1887,7 +1892,7 @@ function SegmentReportCard({
           <div className="text-[11px] text-slate-500 mt-2" data-testid="text-segment-report-help">
             <span className="text-emerald-600">Grønn</span> = minst én seksjon har en variant for segmentet.
             <span className="text-amber-600 ml-2">Gul</span> = ingen variant konfigurert (besøkere får Standard).
-            <span className="ml-2 text-slate-400">Trend = views pr dag siste 30 dager (anonyme · returnerende · abonnenter).</span>
+            <span className="ml-2 text-slate-400">Trend = views (heltrukket) + CVR % (stiplet) pr dag siste 30 dager (anonyme · returnerende · abonnenter).</span>
           </div>
         </>
       )}
@@ -2006,6 +2011,13 @@ function ArchivedSegmentTrendCard({ pages }: { pages: CampaignPage[] }) {
 // linjer i kjent fargekode (slate=anonym, blå=returnerende, lilla=abonnent),
 // hver normalisert mot eget maks slik at en svak linje ikke "drukner"
 // ved siden av en sterk. Når det ikke finnes data tegnes en flat strek.
+//
+// Task #1540 — I tillegg til views-linjen tegnes en CVR-linje pr segment
+// (konv./views pr dag, samme dense 30-dagers vindu). CVR-linjen lar oss
+// se at en variant slutter å konvertere selv om trafikken holder seg —
+// noe en ren views-sparkline ikke kan vise. Linjen er stiplet og litt
+// blekere (samme farge som segmentet) så den ikke konkurrerer visuelt
+// med trafikk-linjen, og rullende totalsum vises som "x · y%".
 function SegmentTrendSparklines({ pageId, trend }: { pageId: string; trend: SegmentReport["trend"] }) {
   const series: Array<{ key: "anonymous" | "returning" | "subscriber"; color: string; label: string }> = [
     { key: "anonymous",  color: "#94a3b8", label: "Anonyme" },
@@ -2029,18 +2041,32 @@ function SegmentTrendSparklines({ pageId, trend }: { pageId: string; trend: Segm
       .join(" ");
   };
   const totals = series.map((s) => (trend?.bySegment?.[s.key] ?? []).reduce((a, b) => a + b, 0));
+  const convTotals = series.map((s) => (trend?.bySegmentConversions?.[s.key] ?? []).reduce((a, b) => a + b, 0));
   const grand = totals.reduce((a, b) => a + b, 0);
   return (
-    <div className="inline-flex flex-col items-end gap-0.5" title={`Views siste ${n} dager`}>
+    <div className="inline-flex flex-col items-end gap-0.5" title={`Views & CVR siste ${n} dager`}>
       {series.map((s, i) => {
         const values = trend?.bySegment?.[s.key] ?? [];
+        const conv = trend?.bySegmentConversions?.[s.key] ?? [];
         const sum = totals[i];
+        const cSum = convTotals[i];
+        // Per-dag CVR i % — 0 når views=0 så vi ikke lager spikes.
+        const cvrSeries = values.map((v, j) => (v > 0 ? (Number(conv[j] ?? 0) / v) * 100 : 0));
+        const cvrSum = sum > 0 ? (cSum / sum) * 100 : 0;
         return (
           <div key={s.key} className="flex items-center gap-1" data-testid={`sparkline-${pageId}-${s.key}`}>
-            <span className="text-[9px] tabular-nums text-slate-400 w-7 text-right">{sum.toLocaleString("nb-NO")}</span>
+            <span className="text-[9px] tabular-nums text-slate-400 w-12 text-right" title={`${sum.toLocaleString("nb-NO")} visninger · ${cSum.toLocaleString("nb-NO")} konv. (${cvrSum.toFixed(1)}%)`}>
+              {sum.toLocaleString("nb-NO")}
+              <span className="text-slate-300"> · </span>
+              <span className="text-slate-500" data-testid={`sparkline-cvr-label-${pageId}-${s.key}`}>{cvrSum.toFixed(1)}%</span>
+            </span>
             <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block">
               {sum > 0 ? (
-                <path d={path(values)} stroke={s.color} strokeWidth={1.25} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                <>
+                  <path d={path(values)} stroke={s.color} strokeWidth={1.25} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                  {/* Task #1540 — stiplet CVR-linje (% pr dag, normalisert mot eget maks). */}
+                  <path d={path(cvrSeries)} stroke={s.color} strokeOpacity={0.55} strokeWidth={1} fill="none" strokeDasharray="2 2" strokeLinejoin="round" strokeLinecap="round" data-testid={`sparkline-cvr-${pageId}-${s.key}`} />
+                </>
               ) : (
                 <line x1={0} y1={H - 1} x2={W} y2={H - 1} stroke="#e2e8f0" strokeWidth={1} strokeDasharray="2 2" />
               )}

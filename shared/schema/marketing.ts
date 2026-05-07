@@ -1091,11 +1091,19 @@ export type CampaignPage = typeof campaignPages.$inferSelect;
 // for å vise hva som faktisk skjedde før/etter en variant ble pauset.
 // Eventuell fremtidig prune-jobb må derfor JOIN-e mot
 // `campaign_pages.status` og hoppe over rader der status = 'archived'.
+//
+// Task #1540 — `conversions` legges til samme rad slik at vi også får en
+// daglig tidsserie for konverteringer pr (page, segment). Bumpes fra
+// `recordCampaignPageConversion` på samme måte som `views` bumpes fra
+// `/api/lp/:slug`. Det gir CVR-trend pr segment, ikke bare totaltrafikk,
+// så vi oppdager varianter som slutter å konvertere selv om trafikken
+// holder seg.
 export const campaignPageSegmentViewsDaily = pgTable("campaign_page_segment_views_daily", {
   pageId: varchar("page_id").notNull(),
   segment: text("segment").notNull(),
   day: date("day").notNull(),
   views: integer("views").notNull().default(0),
+  conversions: integer("conversions").notNull().default(0),
 }, (table) => [
   primaryKey({ columns: [table.pageId, table.segment, table.day] }),
   index("campaign_page_segment_views_daily_page_idx").on(table.pageId),

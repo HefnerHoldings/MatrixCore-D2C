@@ -224,6 +224,28 @@ export async function recordCampaignPageConversion(args: {
              )
        WHERE id = ${found.id}
     `);
+
+    // Task #1540 — Bump også daglig tidsserie-rad pr (page, segment) slik
+    // at LandingsBygger kan tegne CVR-trend, ikke bare visnings-trend.
+    // Bruker UTC-dato (samme som visnings-bumpen i `/api/lp/:slug`) for
+    // å holde seg konsistent med resten av rapport-jobbene. Feil her må
+    // ikke velte selve konverterings-tellingen — vi logger og går videre.
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      await db.execute(sql`
+        INSERT INTO campaign_page_segment_views_daily (page_id, segment, day, views, conversions)
+        VALUES (${found.id}, ${segment}, ${today}::date, 0, 1)
+        ON CONFLICT (page_id, segment, day)
+        DO UPDATE SET conversions = campaign_page_segment_views_daily.conversions + 1
+      `);
+    } catch (err) {
+      logger.warn("CampaignPageConversion", "daglig segment-konverteringer logging feilet", {
+        err: err instanceof Error ? err.message : String(err),
+        pageId: found.id,
+        segment,
+      });
+    }
+
     return { matched: true, pageId: found.id, slug: found.slug, source };
   } catch (err) {
     logger.warn("CampaignPageConversion", "Failed to bump conversions", {

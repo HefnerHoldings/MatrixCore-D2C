@@ -344,6 +344,7 @@ export function registerCampaignPageRoutes(app: Express) {
           segment: campaignPageSegmentViewsDaily.segment,
           day: campaignPageSegmentViewsDaily.day,
           views: campaignPageSegmentViewsDaily.views,
+          conversions: campaignPageSegmentViewsDaily.conversions,
         })
         .from(campaignPageSegmentViewsDaily)
         .where(gte(campaignPageSegmentViewsDaily.day, startIso));
@@ -370,6 +371,10 @@ export function registerCampaignPageRoutes(app: Express) {
         "Segment-etikett",
         "Dag",
         "Visninger",
+        // Task #1540 — Daglige konverteringer pr (side × segment) slik at
+        // analyseteamet kan bygge CVR-trend i Sheets uten å pivotere
+        // mot et separat endepunkt.
+        "Konverteringer",
       ];
       const lines: string[] = [];
       lines.push(headers.map(csvCell).join(";"));
@@ -383,19 +388,23 @@ export function registerCampaignPageRoutes(app: Express) {
       }
       const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
 
-      // Indekser sparse DB-rader pr (pageId, segment, day) -> views.
+      // Indekser sparse DB-rader pr (pageId, segment, day) -> views/conv.
       const viewsByKey = new Map<string, number>();
+      const convByKey = new Map<string, number>();
       for (const r of dailyRows) {
         const dayStr = typeof r.day === "string"
           ? r.day
           : new Date(r.day as unknown as string).toISOString().slice(0, 10);
-        viewsByKey.set(`${r.pageId}|${r.segment}|${dayStr}`, Number(r.views) || 0);
+        const key = `${r.pageId}|${r.segment}|${dayStr}`;
+        viewsByKey.set(key, Number(r.views) || 0);
+        convByKey.set(key, Number(r.conversions) || 0);
       }
       // Emit én rad pr (side × segment × dag) for ALLE sider, også de
       // uten registrert aktivitet i vinduet.
       for (const page of allPages) {
         for (const segment of segments) {
           for (const day of days) {
+            const key = `${page.id}|${segment}|${day}`;
             const cells: (string | number)[] = [
               page.title ?? "",
               page.slug ?? "",
@@ -403,7 +412,8 @@ export function registerCampaignPageRoutes(app: Express) {
               segment,
               segLabel[segment] ?? segment,
               day,
-              viewsByKey.get(`${page.id}|${segment}|${day}`) ?? 0,
+              viewsByKey.get(key) ?? 0,
+              convByKey.get(key) ?? 0,
             ];
             lines.push(cells.map(csvCell).join(";"));
           }
@@ -555,14 +565,20 @@ export function registerCampaignPageRoutes(app: Express) {
           segment: campaignPageSegmentViewsDaily.segment,
           day: campaignPageSegmentViewsDaily.day,
           views: campaignPageSegmentViewsDaily.views,
+          conversions: campaignPageSegmentViewsDaily.conversions,
         })
         .from(campaignPageSegmentViewsDaily)
         .where(and(
           eq(campaignPageSegmentViewsDaily.pageId, page.id),
           gte(campaignPageSegmentViewsDaily.day, startIso),
         ));
-      // Bygg `day -> views` map pr segment, så fyll inn dense rekke.
+      // Bygg `day -> views/konverteringer` map pr segment, så fyll inn dense rekke.
       const bySegmentDay: Record<string, Record<string, number>> = {
+        anonymous: {}, returning: {}, subscriber: {},
+      };
+      // Task #1540 — separat map for konverteringer slik at vi kan
+      // returnere CVR-trend pr segment, ikke bare visnings-trend.
+      const bySegmentDayConv: Record<string, Record<string, number>> = {
         anonymous: {}, returning: {}, subscriber: {},
       };
       for (const r of trendRows) {
@@ -570,6 +586,7 @@ export function registerCampaignPageRoutes(app: Express) {
         // Drizzle returnerer `date` som ISO-string ("YYYY-MM-DD") i node-postgres.
         const dayStr = typeof r.day === "string" ? r.day : new Date(r.day as unknown as string).toISOString().slice(0, 10);
         bySegmentDay[r.segment][dayStr] = Number(r.views) || 0;
+        bySegmentDayConv[r.segment][dayStr] = Number(r.conversions) || 0;
       }
       const days: string[] = [];
       for (let i = 0; i < TREND_DAYS; i++) {
@@ -581,6 +598,11 @@ export function registerCampaignPageRoutes(app: Express) {
         anonymous:  days.map((d) => bySegmentDay.anonymous[d]  ?? 0),
         returning:  days.map((d) => bySegmentDay.returning[d]  ?? 0),
         subscriber: days.map((d) => bySegmentDay.subscriber[d] ?? 0),
+      };
+      const trendConv: Record<SegmentKey, number[]> = {
+        anonymous:  days.map((d) => bySegmentDayConv.anonymous[d]  ?? 0),
+        returning:  days.map((d) => bySegmentDayConv.returning[d]  ?? 0),
+        subscriber: days.map((d) => bySegmentDayConv.subscriber[d] ?? 0),
       };
 
       res.json({
@@ -604,6 +626,8 @@ export function registerCampaignPageRoutes(app: Express) {
         trend: {
           days,
           bySegment: trend,
+          // Task #1540 — daglige konverteringer pr segment for CVR-sparkline.
+          bySegmentConversions: trendConv,
         },
         minViewsForSignificance,
       });
