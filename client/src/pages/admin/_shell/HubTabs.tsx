@@ -55,6 +55,8 @@ export const RABATT_HUB_TABS: HubTab[] = [
   { id: "rabatt", label: "Rabatt-koder", href: "/admin/nettbutikk/rabatt" },
   { id: "gavekort", label: "Gavekort-design", href: "/admin/nettbutikk/gavekort" },
   { id: "gavekort-saldo", label: "Gavekort-saldo", href: "/admin/nettbutikk/gavekort-saldo" },
+  // Task #946 — Påminnelses-tekst og terskler for utløpende gavekort.
+  { id: "gavekort-paminnelser", label: "Påminnelser", href: "/admin/nettbutikk/gavekort-paminnelser" },
 ];
 
 export const ABO_HUB_TABS: HubTab[] = [

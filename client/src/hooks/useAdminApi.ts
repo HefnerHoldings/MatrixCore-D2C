@@ -6300,3 +6300,74 @@ export function useActAiPulse() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/ai-pulse/today"] }),
   });
 }
+
+// ---------------------------------------------------------------------
+// Task #946 — Gavekort utløps-påminnelser (eier-styrt tekst + terskler).
+// ---------------------------------------------------------------------
+export interface GiftCardReminderSettingsRow {
+  id: string;
+  frontId: string | null;
+  thresholdsDays: number[];
+  subjectTemplate: string;
+  bodyHtmlTemplate: string;
+  bodyTextTemplate: string;
+  isActive: boolean;
+  updatedAt: string;
+}
+
+export interface GiftCardReminderSettingsResponse {
+  row: GiftCardReminderSettingsRow | null;
+  effective: {
+    frontId: string | null;
+    thresholdsDays: number[];
+    subjectTemplate: string;
+    bodyHtmlTemplate: string;
+    bodyTextTemplate: string;
+    isActive: boolean;
+  };
+  defaults: {
+    thresholdsDays: number[];
+    subjectTemplate: string;
+    bodyHtmlTemplate: string;
+    bodyTextTemplate: string;
+  };
+  variables: string[];
+}
+
+export function useGiftCardReminderSettings() {
+  return useQuery<GiftCardReminderSettingsResponse>({
+    queryKey: ["/api/admin/gift-cards/reminder-settings"],
+    queryFn: () => fetchJson("/api/admin/gift-cards/reminder-settings"),
+  });
+}
+
+export function useSaveGiftCardReminderSettings() {
+  const qc = useQueryClient();
+  return useMutation<GiftCardReminderSettingsRow, Error, {
+    thresholdsDays: number[];
+    subjectTemplate: string;
+    bodyHtmlTemplate: string;
+    bodyTextTemplate: string;
+    isActive?: boolean;
+  }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("PUT", "/api/admin/gift-cards/reminder-settings", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/reminder-settings"] });
+    },
+  });
+}
+
+export function useResetGiftCardReminderSettings() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, void>({
+    mutationFn: async () => {
+      await apiRequest("DELETE", "/api/admin/gift-cards/reminder-settings");
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/reminder-settings"] });
+    },
+  });
+}

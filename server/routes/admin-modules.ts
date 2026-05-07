@@ -43,6 +43,12 @@ import {
   insertReportDefinitionSchema,
   giftCardDesigns,
   insertGiftCardDesignSchema,
+  giftCardReminderSettings,
+  insertGiftCardReminderSettingsSchema,
+  DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS,
+  DEFAULT_GIFT_CARD_REMINDER_SUBJECT,
+  DEFAULT_GIFT_CARD_REMINDER_HTML,
+  DEFAULT_GIFT_CARD_REMINDER_TEXT,
   discountDefinitions,
   insertDiscountDefinitionSchema,
   sourceHealthChecks,
@@ -922,6 +928,114 @@ export function registerAdminModulesRoutes(app: Express): void {
       await db.delete(giftCardDesigns).where(eq(giftCardDesigns.id, owned.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE gift-cards/designs", err); }
+  });
+
+  // =================================================================
+  // 5b'. GIFT CARD REMINDER SETTINGS — Task #946
+  // Eier-styrt påminnelses-tekst og terskler. Én rad per (front_id NULL =
+  // global default). GET returnerer effektiv konfig (fronten sin egen rad
+  // hvis den finnes, ellers global default, ellers built-in defaults).
+  // =================================================================
+  const reminderSettingsBodySchema = z.object({
+    thresholdsDays: z.array(z.number().int().min(1).max(3650)).max(20),
+    subjectTemplate: z.string().min(1).max(500),
+    bodyHtmlTemplate: z.string().min(1).max(20000),
+    bodyTextTemplate: z.string().min(1).max(20000),
+    isActive: z.boolean().optional(),
+  });
+
+  app.get("/api/admin/gift-cards/reminder-settings", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const cond = frontId
+        ? or(eq(giftCardReminderSettings.frontId, frontId), isNull(giftCardReminderSettings.frontId))
+        : isNull(giftCardReminderSettings.frontId);
+      const rows = await db.select().from(giftCardReminderSettings).where(cond);
+      // Foretrekk eksakt-match over global default
+      rows.sort((a, b) => {
+        if (a.frontId === frontId && b.frontId !== frontId) return -1;
+        if (b.frontId === frontId && a.frontId !== frontId) return 1;
+        return 0;
+      });
+      const row = rows[0] ?? null;
+      const effective = {
+        frontId: row?.frontId ?? frontId ?? null,
+        thresholdsDays: row?.thresholdsDays?.length
+          ? row.thresholdsDays
+          : [...DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS],
+        subjectTemplate: row?.subjectTemplate ?? DEFAULT_GIFT_CARD_REMINDER_SUBJECT,
+        bodyHtmlTemplate: row?.bodyHtmlTemplate ?? DEFAULT_GIFT_CARD_REMINDER_HTML,
+        bodyTextTemplate: row?.bodyTextTemplate ?? DEFAULT_GIFT_CARD_REMINDER_TEXT,
+        isActive: row?.isActive ?? true,
+      };
+      res.json({
+        row,
+        effective,
+        defaults: {
+          thresholdsDays: [...DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS],
+          subjectTemplate: DEFAULT_GIFT_CARD_REMINDER_SUBJECT,
+          bodyHtmlTemplate: DEFAULT_GIFT_CARD_REMINDER_HTML,
+          bodyTextTemplate: DEFAULT_GIFT_CARD_REMINDER_TEXT,
+        },
+        // Variabler tilgjengelige for templates (vises i UI som hjelpe-tekst).
+        variables: ["kortKode", "saldo", "utløpsdato", "dagerIgjen", "mottakerNavn"],
+      });
+    } catch (err) { fail(res, "GET gift-cards/reminder-settings", err); }
+  });
+
+  // PUT upserter raden for nåværende front (eller global hvis super-admin
+  // uten front-binding). Vi unngår å bruke insertGiftCardReminderSettingsSchema
+  // direkte i body-validation siden vi setter frontId server-side.
+  app.put("/api/admin/gift-cards/reminder-settings", requireAdmin, async (req, res) => {
+    try {
+      const parsed = reminderSettingsBodySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const frontId = getFrontId(req);
+      const values = {
+        frontId,
+        thresholdsDays: parsed.data.thresholdsDays,
+        subjectTemplate: parsed.data.subjectTemplate,
+        bodyHtmlTemplate: parsed.data.bodyHtmlTemplate,
+        bodyTextTemplate: parsed.data.bodyTextTemplate,
+        isActive: parsed.data.isActive ?? true,
+      };
+      // Sjekk om vi allerede har en rad — manuelt upsert siden frontId
+      // kan være NULL og vi ikke vil stole utelukkende på unique-indexet.
+      const cond = frontId
+        ? eq(giftCardReminderSettings.frontId, frontId)
+        : isNull(giftCardReminderSettings.frontId);
+      const existing = await db.select().from(giftCardReminderSettings).where(cond).limit(1);
+      let row;
+      if (existing[0]) {
+        [row] = await db
+          .update(giftCardReminderSettings)
+          .set({ ...values, updatedAt: new Date() })
+          .where(eq(giftCardReminderSettings.id, existing[0].id))
+          .returning();
+      } else {
+        [row] = await db.insert(giftCardReminderSettings).values(values).returning();
+      }
+      // Valider med insert-schema for å fange feil tidlig (logge-vennlig).
+      const validated = insertGiftCardReminderSettingsSchema.partial().safeParse(values);
+      if (!validated.success) {
+        logger.warn("AdminModules", "reminder-settings persistert med rar payload", {
+          err: validated.error.flatten(),
+        });
+      }
+      res.json(row);
+    } catch (err) { fail(res, "PUT gift-cards/reminder-settings", err); }
+  });
+
+  // DELETE fjerner front-overstyringen og lar global default ta over igjen.
+  app.delete("/api/admin/gift-cards/reminder-settings", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const cond = frontId
+        ? eq(giftCardReminderSettings.frontId, frontId)
+        : isNull(giftCardReminderSettings.frontId);
+      await db.delete(giftCardReminderSettings).where(cond);
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE gift-cards/reminder-settings", err); }
   });
 
   // =================================================================

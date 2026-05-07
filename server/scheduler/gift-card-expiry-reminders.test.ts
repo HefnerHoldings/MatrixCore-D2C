@@ -26,11 +26,11 @@ if (!HAS_DB) {
   let schema: typeof import("@shared/schema");
   let drizzle: typeof import("drizzle-orm");
 
-  const sendCalls: Array<{ recipientEmail: string; thresholdDays: 7 | 30; cardId: string }> = [];
+  const sendCalls: Array<{ recipientEmail: string; thresholdDays: number; cardId: string }> = [];
   const stubSender = async (args: {
     card: { id: string };
     recipientEmail: string;
-    thresholdDays: 7 | 30;
+    thresholdDays: number;
   }) => {
     sendCalls.push({
       recipientEmail: args.recipientEmail,

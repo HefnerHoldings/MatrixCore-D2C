@@ -136,6 +136,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       gavekort: "Gavekort",
       // Task #841 — Multi-front gavekort-saldo (separat fra design-katalogen).
       "gavekort-saldo": "GavekortAdministrasjon",
+      // Task #946 — Eier-styrt påminnelses-tekst og terskler for utløpende gavekort.
+      "gavekort-paminnelser": "GavekortPaminnelser",
       prod: "Produkter",
       lager: "Lager",
       // Task #450 — innkjøps-ordrer mot leverandør.

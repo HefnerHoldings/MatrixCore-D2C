@@ -98,6 +98,22 @@ export async function ensureGiftCardBalanceTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS gift_card_reminder_events_front_idx ON gift_card_reminder_events (front_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS gift_card_reminder_events_threshold_idx ON gift_card_reminder_events (threshold_days)`);
 
+      // Task #946 — innstillinger for utløps-påminnelser per front
+      // (terskler + emne/brødtekst-templates med variabler).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS gift_card_reminder_settings (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          front_id VARCHAR,
+          thresholds_days INTEGER[] NOT NULL DEFAULT '{30,7}',
+          subject_template TEXT NOT NULL,
+          body_html_template TEXT NOT NULL,
+          body_text_template TEXT NOT NULL,
+          is_active BOOLEAN NOT NULL DEFAULT true,
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS gift_card_reminder_settings_front_uq ON gift_card_reminder_settings (front_id)`);
+
       logger.info(TAG, "gift_cards og gift_card_transactions verifisert");
     } catch (err) {
       logger.error(TAG, "ensureGiftCardBalanceTables failed", { err: err instanceof Error ? err.message : String(err) });
