@@ -394,6 +394,19 @@ async function ensureUsersFrontIdColumn(): Promise<void> {
   }
 }
 
+// Task #1668 — Per-admin UI-språk-preferanse for admin-grensesnittet.
+// Idempotent ALTER så db:push ikke kreves manuelt for å rulle ut feltet.
+async function ensureUsersPreferredLocaleColumn(): Promise<void> {
+  try {
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_locale VARCHAR(8)`);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!message.includes('already exists')) {
+      logger.error("Schema", "Failed to add users.preferred_locale column", { error: message });
+    }
+  }
+}
+
 async function ensureLoyaltySchemaOnce(): Promise<void> {
   try {
     const { ensureLoyaltyProgramColumns } = await import("./services/loyalty-ensure");
@@ -422,6 +435,7 @@ export async function registerRoutes(
   app.use(csrfProtection);
 
   await ensureUsersFrontIdColumn();
+  await ensureUsersPreferredLocaleColumn();
   await seedSuperAdmin();
   await seedAdminKaisa();
   await ensureRetryCountColumn();

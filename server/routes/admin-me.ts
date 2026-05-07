@@ -107,6 +107,38 @@ const setActiveFrontSchema = z.object({
   frontId: z.string().min(1, "frontId er påkrevd"),
 });
 
+// ---------------------------------------------------------------------------
+// Task #1668 — PATCH /api/admin/me/preferred-locale
+//
+// Lagrer brukerens foretrukne admin-UI-språk på `users.preferred_locale`,
+// slik at valget følger med ved innlogging på en ny enhet. Klienten lagrer
+// også i localStorage for umiddelbar effekt; dette endepunktet er den
+// kryss-enhets-persistente kilden.
+// ---------------------------------------------------------------------------
+const setPreferredLocaleSchema = z.object({
+  preferredLocale: z.enum(["nb", "en"]),
+});
+
+async function setPreferredLocale(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const parsed = setPreferredLocaleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const { preferredLocale } = parsed.data;
+    await db
+      .update(users)
+      .set({ preferredLocale })
+      .where(eq(users.id, req.session.userId));
+    logAudit(req, "update", "user_preferred_locale", req.session.userId, { preferredLocale });
+    res.json({ ok: true, preferredLocale });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke lagre språkvalg", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke lagre språkvalg" });
+  }
+}
+
 async function setActiveFront(req: Request, res: Response) {
   try {
     if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
@@ -414,6 +446,8 @@ async function listAdminAccessLog(req: Request, res: Response) {
 export function registerAdminMeRoutes(app: Express) {
   app.get("/api/admin/me/fronts", requireAdmin, listMyFronts);
   app.post("/api/admin/me/active-front", requireAdmin, setActiveFront);
+  // Task #1668 — Lagre/oppdater UI-språk-preferanse for innlogget admin.
+  app.patch("/api/admin/me/preferred-locale", requireAdmin, setPreferredLocale);
   app.get("/api/admin/network/fronts", requireSuperAdmin, networkFrontsOverview);
   app.get("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, listFrontUsersForFront);
   app.post("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, grantAccess);

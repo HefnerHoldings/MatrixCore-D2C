@@ -340,6 +340,8 @@ export async function getAdminMe(req: Request, res: Response) {
         email: users.email,
         displayName: users.displayName,
         role: users.role,
+        // Task #1668 — Per-admin UI-språk for admin-grensesnittet.
+        preferredLocale: users.preferredLocale,
       })
       .from(users)
       .where(eq(users.id, req.session.userId))
@@ -363,6 +365,9 @@ export async function getAdminMe(req: Request, res: Response) {
       // Aktiv front i sesjonen. Switching skjer via
       // POST /api/admin/me/active-front (Task #480).
       frontId: req.session.frontId ?? null,
+      // Task #1668 — UI-språk-preferanse, brukes av AdminLocaleSync til
+      // å adoptere lagret valg på en ny enhet.
+      preferredLocale: user.preferredLocale ?? null,
     });
   } catch (error) {
     logger.error("Auth", "Failed to load admin profile", {

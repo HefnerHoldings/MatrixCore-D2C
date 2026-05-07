@@ -6,6 +6,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Component, Suspense, lazy } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import NotFound from "@/pages/not-found";
+// Task #1668 — Admin i18n: synker brukerens lagrede UI-språk-preferanse
+// fra /api/admin/me inn i i18n-instansen ved første innlogging på en
+// ny enhet. Storefront-fronten påvirkes ikke (egen Vite-app).
+import { useTranslation } from "react-i18next";
+import { AdminLocaleSync } from "./i18n/LocaleSync";
 
 // ---------------------------------------------------------------------
 // Task #528 — Royal Tan-fronten ut av admin
@@ -45,13 +50,16 @@ const CsatSubmitPage = lazy(() => import("@/pages/CsatSubmitPage"));
 const AcceptInvitePage = lazy(() => import("@/pages/AcceptInvite"));
 
 function AdminLoader() {
+  // Task #1668 — Bruker react-i18next-hooken her uten Suspense slik at
+  // tekst rendres umiddelbart selv mens admin-bundlen laster.
+  const { t } = useTranslation();
   return (
     <div className="min-h-screen bg-stone-100 flex flex-col items-center justify-center gap-4">
       <div className="relative w-10 h-10">
         <div className="absolute inset-0 rounded-full border-2 border-stone-200" />
         <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-stone-500 animate-spin" />
       </div>
-      <p className="text-stone-400 text-sm tracking-wider">Laster MatrixCORE...</p>
+      <p className="text-stone-400 text-sm tracking-wider">{t("shell.loadingMatrixCore")}</p>
     </div>
   );
 }
@@ -74,24 +82,31 @@ class AdminErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
 
   render() {
     if (this.state.hasError) {
-      return (
-        <div className="min-h-screen bg-stone-100 flex items-center justify-center" data-testid="admin-error">
-          <div className="text-center p-8">
-            <p className="text-red-600 font-medium mb-2">Noe gikk galt ved lasting av admin</p>
-            <p className="text-stone-500 text-sm mb-4">{this.state.error?.message}</p>
-            <button
-              onClick={() => { this.setState({ hasError: false, error: null }); window.location.reload(); }}
-              className="px-4 py-2 bg-[#D4AF37] text-black rounded hover:bg-[#C4A030] transition-colors"
-              data-testid="button-admin-retry"
-            >
-              Prøv igjen
-            </button>
-          </div>
-        </div>
-      );
+      return <AdminErrorFallback error={this.state.error} onRetry={() => { this.setState({ hasError: false, error: null }); window.location.reload(); }} />;
     }
     return this.props.children;
   }
+}
+
+function AdminErrorFallback({ error, onRetry }: { error: Error | null; onRetry: () => void }) {
+  // Task #1668 — Egen funksjons-komponent for å kunne bruke i18n-hook
+  // (klassekomponenter kan ikke bruke hooks).
+  const { t } = useTranslation();
+  return (
+    <div className="min-h-screen bg-stone-100 flex items-center justify-center" data-testid="admin-error">
+      <div className="text-center p-8">
+        <p className="text-red-600 font-medium mb-2">{t("errors.loadingAdmin")}</p>
+        <p className="text-stone-500 text-sm mb-4">{error?.message}</p>
+        <button
+          onClick={onRetry}
+          className="px-4 py-2 bg-[#D4AF37] text-black rounded hover:bg-[#C4A030] transition-colors"
+          data-testid="button-admin-retry"
+        >
+          {t("common.tryAgain")}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -102,22 +117,23 @@ class AdminErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
  * heller enn en mystisk 404.
  */
 function MovedToStorefront() {
+  const { t } = useTranslation();
   return (
     <div className="min-h-screen bg-stone-100 flex items-center justify-center p-8" data-testid="page-moved-to-storefront">
       <div className="max-w-lg text-center">
         <p className="text-xs uppercase tracking-widest text-stone-500 mb-2">Task #528</p>
-        <h1 className="text-2xl font-medium mb-3">Denne siden bor ikke i admin lenger</h1>
+        <h1 className="text-2xl font-medium mb-3">{t("shell.movedTitle")}</h1>
         <p className="text-stone-600 mb-6">
-          Royal Tan-fronten lever som egen Vite-app under
-          {" "}<code className="bg-stone-200 px-1 rounded">artifacts/storefront-royal-tan/</code>{" "}
-          og deployes uavhengig. Admin-shellet ruter ikke lenger publikum-sider.
+          {t("shell.movedBody").split("<code>")[0]}
+          <code className="bg-stone-200 px-1 rounded">artifacts/storefront-royal-tan/</code>
+          {t("shell.movedBody").split("</code>")[1] ?? ""}
         </p>
         <Link
           href="/admin"
           className="inline-block px-5 py-2 bg-stone-800 text-white rounded hover:bg-stone-700"
           data-testid="link-go-admin"
         >
-          Til admin
+          {t("shell.goAdmin")}
         </Link>
       </div>
     </div>
@@ -273,6 +289,10 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
+        {/* Task #1668 — Adopterer brukerens lagrede UI-språk-preferanse
+            ved første innlogging på en ny enhet. Krever QueryClientProvider
+            (kaller useAdminMe internt). */}
+        <AdminLocaleSync />
         <Toaster />
         <Router />
       </TooltipProvider>

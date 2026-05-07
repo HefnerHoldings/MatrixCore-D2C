@@ -37,6 +37,12 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useToast } from "@/hooks/use-toast";
+// Task #1668 — Admin i18n: språkbytter i utility-baren + oversettelser
+// for de mest synlige strengene (søk-placeholder, system-status,
+// hjelp/varsler/bruker-aria). Resten av nav-etikettene migreres
+// inkrementelt i oppfølgings-tasks.
+import { useTranslation } from "react-i18next";
+import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
@@ -932,6 +938,7 @@ export function NerveShell({
   const ctxUser = useNerveAdminUser();
   const user = userOverride !== undefined ? userOverride : ctxUser;
   const { toast } = useToast();
+  const { t } = useTranslation();
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
   // Task #783 / #1071 — Leser `/api/admin/feature-toggles/effective` via
@@ -2477,7 +2484,7 @@ export function NerveShell({
           type="button"
           className="relative w-full text-left px-3 py-3 border-t border-white/5 flex items-center gap-2.5 transition hover:bg-white/[0.04] focus:bg-white/[0.05] focus:outline-none"
           data-testid="btn-user-chip"
-          aria-label={user ? `Bruker: ${user.name} — ${user.roleLabel}` : "Laster bruker"}
+          aria-label={user ? `${t("common.user")}: ${user.name} — ${user.roleLabel}` : t("common.loadingUser")}
           aria-busy={user ? undefined : true}
         >
           <div className="relative shrink-0">
@@ -2537,7 +2544,7 @@ export function NerveShell({
                 <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
                 <span className="relative w-1.5 h-1.5 rounded-full bg-emerald-400" />
               </span>
-              SYSTEM ONLINE
+              {t("common.system.online")}
             </div>
             <div className="text-zinc-600 font-mono" data-testid="text-system-version">{buildVersionLabel}</div>
           </div>
@@ -2595,7 +2602,7 @@ export function NerveShell({
 
             <div className="relative group hidden md:block">
               <input
-                placeholder="Søk i systemet…"
+                placeholder={t("common.searchPlaceholder")}
                 className="pl-7 pr-12 py-1 text-[12px] bg-white/80 border border-slate-200 rounded-md w-56 font-mono placeholder:text-slate-400 focus:outline-none focus:bg-white transition-all"
                 style={{ boxShadow: "inset 0 1px 2px rgba(0,0,0,0.03)" }}
                 onFocus={(e) => { e.currentTarget.style.boxShadow = `inset 0 1px 2px rgba(0,0,0,0.03), 0 0 0 3px ${accent.hex}20, 0 0 0 1px ${accent.hex}80`; }}
@@ -2611,8 +2618,14 @@ export function NerveShell({
               className="relative w-7 h-7 grid place-items-center rounded-md text-slate-500 hover:text-slate-800 hover:bg-white transition border border-transparent hover:border-slate-200 font-mono text-sm"
               data-testid="btn-help"
               onClick={() => setHjelpAapen(true)}
-              aria-label="Åpne hjelp og rundtur"
+              aria-label={t("common.openHelp")}
             >?</button>
+
+            {/* Task #1668 — Språkbytter (NO/EN). Skriver til localStorage
+                og lagrer i admin-profilen så valget følger med på nye
+                enheter. Ingen full reload — alle synlige i18n-strenger
+                oppdateres in-place. */}
+            <LanguageSwitcher />
 
             <div className="relative">
               <button
@@ -2626,8 +2639,8 @@ export function NerveShell({
                 onClick={() => setNotifOpen((v) => !v)}
                 aria-label={
                   notifCount > 0
-                    ? `Varsler (${notifCount} uleste)`
-                    : "Varsler"
+                    ? t("common.notificationsCount", { count: notifCount })
+                    : t("common.notifications")
                 }
                 aria-haspopup="dialog"
                 aria-expanded={notifOpen}
