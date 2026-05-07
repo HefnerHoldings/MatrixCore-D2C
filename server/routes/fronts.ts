@@ -9,17 +9,72 @@ import { invalidateFrontCache } from "../services/front-resolver";
 import { verifyDomainDns, enqueueSslIssuance, expectedRecordsFor, isValidHostname } from "../services/front-provisioning";
 import {
   provisionPartnerSubdomain,
+  removePartnerSubdomain,
   partnerSubdomainFor,
   getConfiguredProvider,
   isDnsProviderConfigured,
 } from "../services/dns-provisioner";
 import { buildBrandKitStream } from "../services/brand-kit-export";
+import { dispatchAdHocAlert } from "../services/notifications/driftsko-alerts";
+import type { DnsProvisionResult } from "../services/dns-provisioner";
 import { logger } from "../logger";
 import {
   insertFrontSchema, insertCompanyProfileSchema, insertTrackingProfileSchema,
   insertEmailSenderProfileSchema, insertPaymentMethodSchema, insertTermsVersionSchema,
   FRONT_PROVISIONING_STEPS,
+  frontAlertSettingsSchema, frontLowStockAlertSchema, DEFAULT_FRONT_LOW_STOCK_ALERT,
 } from "@shared/schema";
+
+// Task #1274 — Send drifts-varsel når auto-DNS feiler eller peker feil ved
+// front-opprettelse / re-trigger. `skipped` (noop / dev) varsles ALDRI.
+// Bruker dispatchAdHocAlert som respekterer driftskø-mottakerlister + dedup,
+// så samme front+status ikke spammer ved gjentatte re-triggere.
+async function notifyDnsProvisionIssue(params: {
+  frontId: string;
+  slug: string;
+  dns: DnsProvisionResult;
+  trigger: "create" | "retrigger";
+}): Promise<void> {
+  const { frontId, slug, dns, trigger } = params;
+  if (dns.status !== "failed" && dns.status !== "mismatch") return;
+  try {
+    const kind = dns.status === "failed" ? "dns_provision_failed" : "dns_provision_mismatch";
+    const triggerLabel = trigger === "create" ? "ved opprettelse" : "ved re-trigger";
+    const title = dns.status === "failed"
+      ? `Auto-DNS feilet for ${dns.fqdn} (${triggerLabel})`
+      : `Auto-DNS-record peker feil for ${dns.fqdn} (${triggerLabel})`;
+    const message = [
+      `Front-id: ${frontId}`,
+      `Slug: ${slug}`,
+      `FQDN: ${dns.fqdn}`,
+      `Provider: ${dns.provider}`,
+      `Status: ${dns.status}`,
+      dns.target ? `Forventet mål: ${dns.target}` : null,
+      dns.error ? `Feilmelding: ${dns.error}` : null,
+      "",
+      dns.status === "mismatch"
+        ? "Recorden finnes hos leverandøren, men peker mot et annet mål. Rett CNAME manuelt og re-trigg fra front-wizarden."
+        : "API-kallet til DNS-leverandøren feilet. Sjekk token/zone-konfig og re-trigg fra front-wizarden når feilen er rettet.",
+    ].filter(Boolean).join("\n");
+    await dispatchAdHocAlert({
+      kind,
+      // entityKey inkluderer status slik at en `mismatch`-rad ikke blokkerer
+      // en senere `failed`-rad innen samme dedup-vindu (de er ulike feil).
+      entityKey: `${frontId}:${dns.status}`,
+      title,
+      message,
+      link: "/admin/_shell/fronts",
+    });
+  } catch (err: unknown) {
+    // Varsling skal ALDRI velte selve front-opprettelsen.
+    logger.warn("Fronts", "Klarte ikke sende drifts-varsel for DNS-feil", {
+      frontId,
+      slug,
+      status: dns.status,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
 
 export function registerFrontsRoutes(app: Express): void {
   // ----- fronter -----
@@ -86,8 +141,12 @@ export function registerFrontsRoutes(app: Express): void {
     // logger vi det på fronten og lar admin re-trigge senere; vi velter
     // ALDRI selve front-opprettelsen.
     let frontWithDns = front;
+    // Holdes utenfor try/catch så vi alltid kan varsle drift, selv om
+    // patchFrontProvisioning eller updateFront skulle kaste etterpå.
+    let dnsResult: Awaited<ReturnType<typeof provisionPartnerSubdomain>> | null = null;
     try {
       const dns = await provisionPartnerSubdomain(parsed.slug);
+      dnsResult = dns;
       const stamped: Record<string, unknown> = {
         dns_subdomain: {
           // `mismatch` regnes IKKE som done — admin må rette pekeren først.
@@ -121,6 +180,7 @@ export function registerFrontsRoutes(app: Express): void {
           invalidateFrontCache(front.id);
         }
       }
+
     } catch (err: unknown) {
       // Beleilig sikkerhetsnett — provisionPartnerSubdomain kaster ikke,
       // men patchFrontProvisioning kan feile (f.eks. DB-blip). Logg og
@@ -129,6 +189,18 @@ export function registerFrontsRoutes(app: Express): void {
         frontId: front.id,
         slug: parsed.slug,
         error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // Task #1274 — Varsle drift hvis auto-DNS feilet eller peker feil sted.
+    // `skipped` (noop / dev) varsles ALDRI. Kjøres UTENFOR try/catch over så
+    // varsling alltid skjer selv om patch/update etter DNS-kallet kastet.
+    if (dnsResult) {
+      await notifyDnsProvisionIssue({
+        frontId: front.id,
+        slug: parsed.slug,
+        dns: dnsResult,
+        trigger: "create",
       });
     }
 
@@ -165,6 +237,17 @@ export function registerFrontsRoutes(app: Express): void {
         invalidateFrontCache(front.id);
       }
     }
+
+    // Task #1274 — Varsle drift når re-trigger fortsatt feiler/mismatch.
+    // dispatchAdHocAlert dedup'er på (kind, entityKey) så gjentatte
+    // re-triggere innen dedup-vinduet ikke spammer mottakerlisten.
+    await notifyDnsProvisionIssue({
+      frontId: front.id,
+      slug: front.slug,
+      dns,
+      trigger: "retrigger",
+    });
+
     res.json(dns);
   }));
 
@@ -194,9 +277,47 @@ export function registerFrontsRoutes(app: Express): void {
   }));
 
   app.delete("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
+    // Task #1035 — Rydd opp DNS-record hos leverandøren når en front
+    // slettes, slik at vi ikke samler opp foreldreløse CNAME-records og
+    // slug-en kan gjenbrukes umiddelbart.
+    //
+    // VIKTIG: vi må bare rive ned DNS-recorden når selve front-slettingen
+    // faktisk lykkes. `store.deleteFront` returnerer `false` for default-
+    // fronten (den nektes slettet) — å fjerne DNS-recorden i det tilfellet
+    // ville ført til at den aktive default-fronten plutselig mistet
+    // subdomenet sitt. Derfor henter vi fronten først (for å få record-id),
+    // gjør slettingen, og kjører DNS-ryddingen ETTER at slettingen er
+    // bekreftet OK.
+    const front = await store.getFrontById(req.params.id);
     const ok = await store.deleteFront(req.params.id);
     if (!ok) return res.status(400).json({ error: "Kan ikke slette default-fronten" });
     invalidateFrontCache(req.params.id);
+
+    if (front) {
+      try {
+        const progress = (front.provisioningProgress ?? {}) as Record<
+          string,
+          { data?: { recordId?: string } }
+        >;
+        const recordId = progress.dns_subdomain?.data?.recordId;
+        const removal = await removePartnerSubdomain(front.slug, recordId);
+        if (removal.status === "failed") {
+          logger.warn("Fronts", "DNS-rydding feilet ved sletting av front (fortsetter)", {
+            frontId: front.id,
+            slug: front.slug,
+            error: removal.error,
+          });
+        }
+      } catch (err: unknown) {
+        // removePartnerSubdomain skal ikke kaste, men ekstra sikkerhetsnett.
+        logger.warn("Fronts", "DNS-rydding kastet ved sletting av front (fortsetter)", {
+          frontId: front.id,
+          slug: front.slug,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
     res.json({ ok: true });
   }));
 
@@ -252,6 +373,30 @@ export function registerFrontsRoutes(app: Express): void {
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
     invalidateFrontCache(req.params.id);
     res.json(front);
+  }));
+
+  // ----- Task #1024 — Per-front lavt-lager-varslings-konfig -----
+  //
+  // GET returnerer effektiv konfig (med default fylt inn) slik at admin-UI
+  // alltid har konkrete verdier å rendre. PATCH validerer mot Zod og lagrer
+  // hele lowStock-blokken (delvis merge på topp-nivå).
+  app.get("/api/admin/fronts/:id/alert-settings", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const parsed = frontAlertSettingsSchema.parse(front.alertSettings ?? {});
+    res.json({
+      frontId: front.id,
+      lowStock: parsed.lowStock ?? DEFAULT_FRONT_LOW_STOCK_ALERT,
+    });
+  }));
+
+  app.patch("/api/admin/fronts/:id/alert-settings", requireAdmin, asyncHandler(async (req, res) => {
+    const body = z.object({ lowStock: frontLowStockAlertSchema }).parse(req.body);
+    const front = await store.patchFrontAlertSettings(req.params.id, { lowStock: body.lowStock });
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    invalidateFrontCache(req.params.id);
+    const parsed = frontAlertSettingsSchema.parse(front.alertSettings ?? {});
+    res.json({ frontId: front.id, lowStock: parsed.lowStock });
   }));
 
   // Hvit-merket admin-config (delvis merge).

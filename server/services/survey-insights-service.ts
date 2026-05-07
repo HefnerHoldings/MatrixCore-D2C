@@ -8,7 +8,7 @@
 // Funksjonene er rene — front-eierskap håndheves av routene som kaller
 // dem inn (admin-surveys.ts).
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { ensureSurveyOfferTables } from "./survey-offers-ensure";
 import {
@@ -539,6 +539,523 @@ export async function buildSurveyInsightsCsv(survey: Survey): Promise<string> {
   return "\uFEFF" + lines.join("\n");
 }
 
+// =====================================================================
+// Task #874 — Per-spørsmål-aggregat + fritekst-feed for admin-Undersokelser-siden.
+//
+// Beregner snitt-score per kvantitativt spørsmål (star/nps) for valgt
+// dato-vindu + samme lengde forrige periode (delta-trend), pluss en
+// fritekst-feed med kunde-alias, dato og rating (snitt av star-svarene
+// i samme respons). Front-scope håndheves av kalleren (route-handler).
+// =====================================================================
+
+const NB_MONTH_SHORT = [
+  "jan", "feb", "mar", "apr", "mai", "jun",
+  "jul", "aug", "sep", "okt", "nov", "des",
+];
+
+function fmtNbDate(d: Date): string {
+  const day = d.getUTCDate();
+  const month = NB_MONTH_SHORT[d.getUTCMonth()] ?? String(d.getUTCMonth() + 1);
+  return `${day}. ${month}`;
+}
+
+function shortAlias(seed: string | null | undefined, fallback: string): string {
+  const src = (seed ?? fallback ?? "").trim();
+  if (!src) return "Anonym";
+  // Stabil 4-sifret hash av seed → "Kunde XXXX". Ikke kryptografisk —
+  // kun for å unngå å avsløre rå customerId i admin-feeden.
+  let h = 0;
+  for (let i = 0; i < src.length; i++) {
+    h = (h * 31 + src.charCodeAt(i)) | 0;
+  }
+  const num = Math.abs(h) % 10000;
+  return `Kunde ${String(num).padStart(4, "0")}`;
+}
+
+export interface QuestionScoreRow {
+  id: string;
+  text: string;
+  type: "star" | "nps" | string;
+  current: number;
+  previous: number;
+  responseCount: number;
+  previousCount: number;
+}
+
+// Task #876 — sentiment + tema kommer fra `survey_responses.aiBucket`
+// (sentiment-bucket) og `survey_responses.aiSentiment` (tema-bucket),
+// populert av `processSurveySentimentBucketing`-jobben. Vi defaulter til
+// `noytral`/`annet` for rader som ikke er klassifisert ennå, slik at UI
+// alltid kan rendre filterbrikker uten å måtte håndtere null.
+export type SurveySentimentKey =
+  | "veldig_positiv"
+  | "positiv"
+  | "noytral"
+  | "negativ"
+  | "krever_oppfolging";
+export type SurveyThemeKey =
+  | "leveranse"
+  | "pris"
+  | "smak"
+  | "kundeservice"
+  | "produkt"
+  | "annet";
+
+export interface FreetextCommentRow {
+  id: string;
+  iso: string;
+  createdAt: string;
+  date: string;
+  frontId: string;
+  frontSlug: string | null;
+  customerAlias: string;
+  rating: number;
+  text: string;
+  questionId: string;
+  sentiment: SurveySentimentKey;
+  theme: SurveyThemeKey;
+}
+
+const VALID_SENTIMENTS: ReadonlySet<SurveySentimentKey> = new Set([
+  "veldig_positiv", "positiv", "noytral", "negativ", "krever_oppfolging",
+]);
+const VALID_THEMES: ReadonlySet<SurveyThemeKey> = new Set([
+  "leveranse", "pris", "smak", "kundeservice", "produkt", "annet",
+]);
+function coerceSentiment(v: unknown): SurveySentimentKey {
+  return typeof v === "string" && VALID_SENTIMENTS.has(v as SurveySentimentKey)
+    ? (v as SurveySentimentKey)
+    : "noytral";
+}
+function coerceTheme(v: unknown): SurveyThemeKey {
+  return typeof v === "string" && VALID_THEMES.has(v as SurveyThemeKey)
+    ? (v as SurveyThemeKey)
+    : "annet";
+}
+
+export interface SurveyQuestionFeedResult {
+  windowStart: string;
+  windowEnd: string;
+  previousStart: string;
+  previousEnd: string;
+  questions: QuestionScoreRow[];
+  comments: FreetextCommentRow[];
+}
+
+/**
+ * Henter per-spørsmål-snitt og fritekst-feed for valgt front + tids-vindu.
+ * Window = (now - weeks*7d, now]. Forrige periode = samme lengde rett før.
+ *
+ * Front-scope håndheves utenfor — `frontId === null` betyr "alle fronter".
+ */
+export async function computeSurveyQuestionFeed(args: {
+  frontId: string | null;
+  weeks: number;
+  commentLimit?: number;
+}): Promise<SurveyQuestionFeedResult> {
+  const { fronts } = await import("@shared/schema");
+  const weeks = Math.max(1, Math.min(52, Math.round(args.weeks)));
+  const commentLimit = Math.max(1, Math.min(500, args.commentLimit ?? 200));
+
+  const now = new Date();
+  const windowEnd = now;
+  const windowStart = new Date(now.getTime() - weeks * 7 * 24 * 60 * 60 * 1000);
+  const previousEnd = windowStart;
+  const previousStart = new Date(previousEnd.getTime() - weeks * 7 * 24 * 60 * 60 * 1000);
+
+  // Hent alle responser i begge perioder, scoped på front hvis satt.
+  const respWhere = args.frontId
+    ? and(eq(surveyResponses.frontId, args.frontId), gte(surveyResponses.completedAt, previousStart))
+    : gte(surveyResponses.completedAt, previousStart);
+  const responses = await db
+    .select()
+    .from(surveyResponses)
+    .where(respWhere)
+    .orderBy(desc(surveyResponses.completedAt));
+
+  // Bygg spørsmåls-katalog fra alle versjoner som responsene refererer til.
+  // Komposittnøkkel `${versionId}::${questionId}` slik at samme questionId
+  // i flere versjoner ikke kollapses (tekst/type kan ha endret seg på tvers
+  // av versjoner — vi må holde aggregatene atskilt for korrekt snitt/trend).
+  const versionIds = Array.from(new Set(responses.map((r) => r.versionId).filter(Boolean)));
+  const compositeKey = (versionId: string | null | undefined, qid: string): string =>
+    `${versionId ?? "_"}::${qid}`;
+  const questionMeta = new Map<string, { text: string; type: string; versionId: string | null; questionId: string }>();
+  // Sekundær-rekkefølge: bevar første gang vi ser en `versionId` (slik at vi
+  // kan sortere spørsmåls-radene i graf-rekkefølge per versjon).
+  const versionOrder: string[] = [];
+  const orderByVersion = new Map<string, string[]>();
+  if (versionIds.length > 0) {
+    const versionRows = await db
+      .select({ id: surveyVersions.id, graph: surveyVersions.graphJson })
+      .from(surveyVersions)
+      .where(inArray(surveyVersions.id, versionIds));
+    for (const v of versionRows) {
+      versionOrder.push(v.id);
+      const ord: string[] = [];
+      orderByVersion.set(v.id, ord);
+      const nodes = ((v.graph as { nodes?: GraphNodeLike[] } | null)?.nodes ?? []) as GraphNodeLike[];
+      for (const n of nodes) {
+        if (n.kind !== "question") continue;
+        const id = n.id;
+        if (!id) continue;
+        const key = compositeKey(v.id, id);
+        if (questionMeta.has(key)) continue;
+        const text = n.questionText ?? n.label ?? id;
+        const type = n.questionType ?? "star";
+        questionMeta.set(key, { text, type, versionId: v.id, questionId: id });
+        ord.push(key);
+      }
+    }
+  }
+
+  // Hent invitasjoner (for kunde-alias) som tilhører responsenes invitationId.
+  const invitationIds = Array.from(
+    new Set(responses.map((r) => r.invitationId).filter((x): x is string => !!x)),
+  );
+  const invitationById = new Map<
+    string,
+    { customerId: string | null; customerEmail: string | null; customerPhone: string | null }
+  >();
+  if (invitationIds.length > 0) {
+    const invs = await db
+      .select({
+        id: surveyInvitations.id,
+        customerId: surveyInvitations.customerId,
+        customerEmail: surveyInvitations.customerEmail,
+        customerPhone: surveyInvitations.customerPhone,
+      })
+      .from(surveyInvitations)
+      .where(inArray(surveyInvitations.id, invitationIds));
+    for (const i of invs) {
+      invitationById.set(i.id, {
+        customerId: i.customerId ?? null,
+        customerEmail: i.customerEmail ?? null,
+        customerPhone: i.customerPhone ?? null,
+      });
+    }
+  }
+
+  // Slug-oppslag for fronter (slik at fritekst-feeden kan vise frontSlug
+  // på tvers av "alle fronter"-modus).
+  const frontIds = Array.from(new Set(responses.map((r) => r.frontId).filter(Boolean)));
+  const frontSlugById = new Map<string, string>();
+  if (frontIds.length > 0) {
+    const rows = await db
+      .select({ id: fronts.id, slug: fronts.slug })
+      .from(fronts)
+      .where(inArray(fronts.id, frontIds));
+    for (const r of rows) frontSlugById.set(r.id, r.slug);
+  }
+
+  // Per-spørsmål akkumulator (current + previous bøtter), keyed by
+  // versionId+questionId-komposittnøkkel.
+  type Acc = { sumCur: number; cntCur: number; sumPrev: number; cntPrev: number };
+  const perQ = new Map<string, Acc>();
+
+  function bucketFor(key: string): Acc {
+    let a = perQ.get(key);
+    if (!a) {
+      a = { sumCur: 0, cntCur: 0, sumPrev: 0, cntPrev: 0 };
+      perQ.set(key, a);
+    }
+    return a;
+  }
+
+  const comments: FreetextCommentRow[] = [];
+
+  for (const r of responses) {
+    const completed = r.completedAt instanceof Date ? r.completedAt : new Date(String(r.completedAt));
+    const inCurrent = completed >= windowStart && completed <= windowEnd;
+    const inPrevious = completed >= previousStart && completed < previousEnd;
+    if (!inCurrent && !inPrevious) continue;
+
+    const stars = asRecord(r.starScores);
+    // Per-spørsmål-aggregering — alltid keyet på (versionId, questionId)
+    // slik at samme questionId i ulike versjoner aldri kollapses sammen.
+    let starSum = 0;
+    let starCount = 0;
+    for (const [qid, raw] of Object.entries(stars)) {
+      const v = parseNumeric(raw);
+      if (v == null) continue;
+      const key = compositeKey(r.versionId, qid);
+      const acc = bucketFor(key);
+      if (inCurrent) { acc.sumCur += v; acc.cntCur += 1; }
+      else { acc.sumPrev += v; acc.cntPrev += 1; }
+      // For rating-snitt på samme respons (kun star-spørsmål, ikke nps).
+      const meta = questionMeta.get(key);
+      if (!meta || meta.type !== "nps") {
+        starSum += v;
+        starCount += 1;
+      }
+    }
+
+    // Fritekst-feed (kun nåværende periode).
+    if (!inCurrent) continue;
+    const free = asRecord(r.freeText);
+    if (Object.keys(free).length === 0) continue;
+    const inv = r.invitationId ? invitationById.get(r.invitationId) : undefined;
+    const aliasSeed =
+      inv?.customerId ?? inv?.customerEmail ?? inv?.customerPhone ?? r.invitationId ?? r.id;
+    const customerAlias = shortAlias(aliasSeed, r.id);
+    const rating = starCount > 0 ? Math.round((starSum / starCount) * 10) / 10 : 0;
+    const iso = isoWeekLabel(completed);
+    const createdAtIso = completed.toISOString();
+    const dateLabel = fmtNbDate(completed);
+    const frontSlug = frontSlugById.get(r.frontId) ?? null;
+
+    for (const [qid, raw] of Object.entries(free)) {
+      const text = typeof raw === "string" ? raw.trim() : "";
+      if (!text) continue;
+      comments.push({
+        id: `${r.id}:${qid}`,
+        iso,
+        createdAt: createdAtIso,
+        date: dateLabel,
+        frontId: r.frontId,
+        frontSlug,
+        customerAlias,
+        rating,
+        text,
+        questionId: qid,
+        sentiment: coerceSentiment(r.aiBucket),
+        theme: coerceTheme(r.aiSentiment),
+      });
+      if (comments.length >= commentLimit) break;
+    }
+    if (comments.length >= commentLimit) break;
+  }
+
+  // Bygg per-spørsmål-rader. Sortér primært etter graf-rekkefølge per
+  // versjon (versionOrder → orderByVersion), deretter eventuelle keys som
+  // bare fins i responsene men ikke i en kjent versjon.
+  const questionOrder: string[] = [];
+  const seen = new Set<string>();
+  for (const v of versionOrder) {
+    for (const k of orderByVersion.get(v) ?? []) {
+      if (!seen.has(k)) { questionOrder.push(k); seen.add(k); }
+    }
+  }
+  for (const k of perQ.keys()) {
+    if (!seen.has(k)) { questionOrder.push(k); seen.add(k); }
+  }
+  const questions: QuestionScoreRow[] = questionOrder
+    .map<QuestionScoreRow | null>((key) => {
+      const acc = perQ.get(key);
+      if (!acc || (acc.cntCur === 0 && acc.cntPrev === 0)) return null;
+      const meta = questionMeta.get(key);
+      // Display-id = komposittnøkkel slik at React-keys og data-testid forblir
+      // unike når samme questionId fins i flere versjoner.
+      const [, qidPart] = key.split("::");
+      return {
+        id: key,
+        text: meta?.text ?? qidPart ?? key,
+        type: meta?.type ?? "star",
+        current: acc.cntCur > 0 ? acc.sumCur / acc.cntCur : 0,
+        previous: acc.cntPrev > 0 ? acc.sumPrev / acc.cntPrev : 0,
+        responseCount: acc.cntCur,
+        previousCount: acc.cntPrev,
+      };
+    })
+    .filter((x): x is QuestionScoreRow => x !== null);
+
+  return {
+    windowStart: windowStart.toISOString(),
+    windowEnd: windowEnd.toISOString(),
+    previousStart: previousStart.toISOString(),
+    previousEnd: previousEnd.toISOString(),
+    questions,
+    comments,
+  };
+}
+
+// Task #855 — NPS- og snitt-trend over tid med valgbart vindu.
+//
+// Returnerer ukentlige eller månedlige bøtter avhengig av valgt vindu:
+//   - "4w"  → siste 4 uker, ukentlig
+//   - "3m"  → siste 3 måneder, ukentlig
+//   - "12m" → siste 12 måneder, månedlig
+//
+// Hver bøtte har både NPS og snitt-overall (gjennomsnitt av alle
+// star-svar i perioden) så front kan tegne to linjer i samme kurve.
+export type SurveyTrendWindow = "4w" | "3m" | "12m";
+export type SurveyTrendBucket = "week" | "month";
+
+export interface SurveyTrendPoint {
+  periodStart: string;          // ISO-dato
+  periodLabel: string;          // "2026-W18" eller "2026-05"
+  responses: number;            // antall NPS-svar i perioden
+  starResponses: number;        // antall star-svar (1..5) i perioden
+  promoters: number;
+  passives: number;
+  detractors: number;
+  nps: number | null;
+  averageOverall: number | null;
+}
+
+export interface SurveyTrend {
+  window: SurveyTrendWindow;
+  bucket: SurveyTrendBucket;
+  from: string;                 // ISO start på vinduet
+  to: string;                   // ISO slutt (nå)
+  points: SurveyTrendPoint[];   // sortert kronologisk, alle bøtter (også tomme)
+  npsDelta: number | null;      // siste − nest siste (null hvis < 2 punkter med NPS)
+  averageDelta: number | null;  // tilsvarende for snitt-overall
+}
+
+function monthStartUtc(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+}
+
+function monthLabel(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function addWeeksUtc(d: Date, n: number): Date {
+  const x = new Date(d.getTime());
+  x.setUTCDate(x.getUTCDate() + n * 7);
+  return x;
+}
+
+function addMonthsUtc(d: Date, n: number): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
+}
+
+function windowConfig(window: SurveyTrendWindow): { bucket: SurveyTrendBucket; from: Date } {
+  const now = new Date();
+  if (window === "12m") {
+    const start = monthStartUtc(now);
+    return { bucket: "month", from: addMonthsUtc(start, -11) };
+  }
+  if (window === "3m") {
+    const start = isoWeekStartUtc(now);
+    return { bucket: "week", from: addWeeksUtc(start, -12) };
+  }
+  // default 4w
+  const start = isoWeekStartUtc(now);
+  return { bucket: "week", from: addWeeksUtc(start, -3) };
+}
+
+export async function computeSurveyTrend(
+  survey: Survey,
+  window: SurveyTrendWindow = "3m",
+): Promise<SurveyTrend> {
+  const { bucket, from } = windowConfig(window);
+  const now = new Date();
+
+  const { nodes } = await loadSurveyGraph(survey);
+  const questionById = new Map<string, GraphNodeLike>(
+    nodes.filter((n) => n.kind === "question").map((q) => [q.id, q] as const),
+  );
+
+  const responses = await db
+    .select()
+    .from(surveyResponses)
+    .where(eq(surveyResponses.surveyId, survey.id))
+    .orderBy(desc(surveyResponses.completedAt));
+
+  // Bygg tomme bøtter for hele vinduet, slik at kurven viser perioder
+  // uten svar som "—" istedenfor å hoppe over dem.
+  type Bucket = {
+    periodStart: Date;
+    label: string;
+    promoters: number;
+    passives: number;
+    detractors: number;
+    responses: number;
+    starSum: number;
+    starCount: number;
+  };
+  const buckets = new Map<string, Bucket>();
+  if (bucket === "week") {
+    let cur = isoWeekStartUtc(from);
+    const endExclusive = addWeeksUtc(isoWeekStartUtc(now), 1);
+    while (cur < endExclusive) {
+      const key = cur.toISOString();
+      buckets.set(key, {
+        periodStart: new Date(cur.getTime()),
+        label: isoWeekLabel(cur),
+        promoters: 0, passives: 0, detractors: 0,
+        responses: 0, starSum: 0, starCount: 0,
+      });
+      cur = addWeeksUtc(cur, 1);
+    }
+  } else {
+    let cur = monthStartUtc(from);
+    const endExclusive = addMonthsUtc(monthStartUtc(now), 1);
+    while (cur < endExclusive) {
+      const key = cur.toISOString();
+      buckets.set(key, {
+        periodStart: new Date(cur.getTime()),
+        label: monthLabel(cur),
+        promoters: 0, passives: 0, detractors: 0,
+        responses: 0, starSum: 0, starCount: 0,
+      });
+      cur = addMonthsUtc(cur, 1);
+    }
+  }
+
+  const fromMs = from.getTime();
+  for (const r of responses) {
+    const completed = r.completedAt instanceof Date ? r.completedAt : new Date(String(r.completedAt));
+    if (completed.getTime() < fromMs) continue;
+    const periodStart = bucket === "week" ? isoWeekStartUtc(completed) : monthStartUtc(completed);
+    const key = periodStart.toISOString();
+    const b = buckets.get(key);
+    if (!b) continue;
+    const stars = asRecord(r.starScores);
+    for (const [qid, raw] of Object.entries(stars)) {
+      const v = parseNumeric(raw);
+      if (v == null) continue;
+      const q = questionById.get(qid);
+      if (q?.questionType === "nps") {
+        // Tell hver NPS-svar individuelt (samme semantikk som
+        // `computeSurveyInsights` over): én NPS-respons per svar, slik
+        // at promoter/passive/detractor og nevneren er konsistente
+        // også for undersøkelser med flere NPS-spørsmål.
+        const score = Math.max(0, Math.min(10, Math.round(v)));
+        b.responses += 1;
+        if (score >= 9) b.promoters += 1;
+        else if (score >= 7) b.passives += 1;
+        else b.detractors += 1;
+      } else {
+        b.starSum += v;
+        b.starCount += 1;
+      }
+    }
+  }
+
+  const points: SurveyTrendPoint[] = Array.from(buckets.values())
+    .sort((a, b) => a.periodStart.getTime() - b.periodStart.getTime())
+    .map((b) => ({
+      periodStart: b.periodStart.toISOString(),
+      periodLabel: b.label,
+      responses: b.responses,
+      starResponses: b.starCount,
+      promoters: b.promoters,
+      passives: b.passives,
+      detractors: b.detractors,
+      nps: b.responses > 0 ? Math.round(((b.promoters - b.detractors) / b.responses) * 100) : null,
+      averageOverall: b.starCount > 0 ? b.starSum / b.starCount : null,
+    }));
+
+  function lastTwoDelta(get: (p: SurveyTrendPoint) => number | null): number | null {
+    const valued = points.map(get).filter((v): v is number => v != null);
+    if (valued.length < 2) return null;
+    return Number((valued[valued.length - 1] - valued[valued.length - 2]).toFixed(2));
+  }
+
+  return {
+    window,
+    bucket,
+    from: from.toISOString(),
+    to: now.toISOString(),
+    points,
+    npsDelta: lastTwoDelta((p) => p.nps),
+    averageDelta: lastTwoDelta((p) => p.averageOverall),
+  };
+}
+
 // Re-eksport for tester.
-export const __test__ = { tierForOffer, CANONICAL_OFFER_TIERS };
+export const __test__ = { tierForOffer, CANONICAL_OFFER_TIERS, shortAlias };
 export type { Survey, SurveyResponse };

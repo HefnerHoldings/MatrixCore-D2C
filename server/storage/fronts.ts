@@ -18,8 +18,85 @@ import {
   frontThemeOverrides, type FrontThemeOverride, type InsertFrontThemeOverride,
   blockDefinitions, type BlockDefinition, type InsertBlockDefinition,
   blockVariants, type BlockVariant, type InsertBlockVariant,
+  storefrontHealthProbes, type StorefrontHealthProbe, type InsertStorefrontHealthProbe,
   SYSTEM_SETTING_KEYS,
 } from "@shared/schema";
+
+// ----- storefront_health_probes (Task #910) -----
+//
+// Hver kjøring av live-statussjekken (`processStorefrontHealthCheck`)
+// skriver én rad her, og rader eldre enn 30 dager trimmes etter hver
+// skriv. Brukes av StorefrontDeploy-panelet til å vise tidslinje og
+// uptime siste 24t/7d.
+//
+// Tabellen opprettes også av `migrations/0027_storefront_health_probes.sql`
+// for miljøer som kjører `drizzle-kit migrate`. Denne ensure-funksjonen
+// er for miljøer som kun bruker `db:push` eller hopper over migreringer
+// (typisk førstegangs-deploy etter at task #910 lander).
+export async function ensureStorefrontHealthProbesTable(): Promise<void> {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "storefront_health_probes" (
+      "id"          varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      "probed_at"   timestamp NOT NULL DEFAULT now(),
+      "ok"          boolean NOT NULL,
+      "status"      integer,
+      "error"       text,
+      "duration_ms" integer,
+      "url"         text
+    )
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS "storefront_health_probes_probed_at_idx"
+    ON "storefront_health_probes" ("probed_at")
+  `);
+}
+
+export async function insertStorefrontHealthProbe(
+  data: InsertStorefrontHealthProbe,
+): Promise<StorefrontHealthProbe> {
+  const [row] = await db.insert(storefrontHealthProbes).values(data).returning();
+  return row;
+}
+
+export async function listStorefrontHealthProbes(limit = 50): Promise<StorefrontHealthProbe[]> {
+  return db
+    .select()
+    .from(storefrontHealthProbes)
+    .orderBy(desc(storefrontHealthProbes.probedAt))
+    .limit(limit);
+}
+
+export async function trimStorefrontHealthProbes(retentionDays = 30): Promise<number> {
+  const result = await db.execute(sql`
+    DELETE FROM storefront_health_probes
+    WHERE probed_at < NOW() - (${retentionDays} || ' days')::interval
+  `);
+  return (result as { rowCount?: number }).rowCount ?? 0;
+}
+
+export async function computeStorefrontHealthUptime(): Promise<{
+  last24h: { total: number; ok: number; uptime: number | null };
+  last7d:  { total: number; ok: number; uptime: number | null };
+}> {
+  const rows = await db.execute(sql`
+    SELECT
+      COUNT(*) FILTER (WHERE probed_at >= NOW() - INTERVAL '24 hours')                              AS total_24h,
+      COUNT(*) FILTER (WHERE probed_at >= NOW() - INTERVAL '24 hours' AND ok = true)                AS ok_24h,
+      COUNT(*) FILTER (WHERE probed_at >= NOW() - INTERVAL '7 days')                                AS total_7d,
+      COUNT(*) FILTER (WHERE probed_at >= NOW() - INTERVAL '7 days'  AND ok = true)                 AS ok_7d
+    FROM storefront_health_probes
+  `);
+  const r = (rows as { rows: Array<Record<string, unknown>> }).rows[0] ?? {};
+  const num = (v: unknown): number => (typeof v === "number" ? v : Number(v ?? 0));
+  const t24 = num(r.total_24h);
+  const o24 = num(r.ok_24h);
+  const t7  = num(r.total_7d);
+  const o7  = num(r.ok_7d);
+  return {
+    last24h: { total: t24, ok: o24, uptime: t24 > 0 ? o24 / t24 : null },
+    last7d:  { total: t7,  ok: o7,  uptime: t7  > 0 ? o7  / t7  : null },
+  };
+}
 
 // ----- system_settings -----
 export async function getSystemSetting<T = unknown>(key: string): Promise<T | null> {
@@ -126,6 +203,26 @@ export async function ensureFrontProvisioningColumns(): Promise<void> {
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_checked_at TIMESTAMP`);
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_status TEXT`);
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_detail TEXT`);
+  // Task #1024 — per-front varslings-konfig (lavt-lager osv).
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS alert_settings JSONB DEFAULT '{}'::jsonb`);
+}
+
+// Task #1024 — Patch per-front alert_settings (delvis merge på topp-nivå).
+export async function patchFrontAlertSettings(
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<Front | undefined> {
+  const existing = await getFrontById(id);
+  if (!existing) return undefined;
+  const merged = {
+    ...((existing.alertSettings as Record<string, unknown> | null) ?? {}),
+    ...patch,
+  };
+  const [row] = await db.update(fronts)
+    .set({ alertSettings: merged, updatedAt: new Date() })
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
 }
 
 // Task #483 — Patch provisjonerings-progress for én front. Merger inn de nye

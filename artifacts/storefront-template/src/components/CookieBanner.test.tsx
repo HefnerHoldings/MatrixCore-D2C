@@ -1,12 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
 import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
+import {
+  __COOKIE_CONSENT_STORAGE_KEY__,
+  loadCookieConsent,
+  deriveCookieConsentVersion,
+} from "@/lib/cookie-consent";
 
 const getCookieBannerMock = vi.fn();
+const recordCookieConsentMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     getCookieBanner: (...args: unknown[]) => getCookieBannerMock(...args),
+    recordCookieConsent: (...args: unknown[]) => recordCookieConsentMock(...args),
   },
 }));
 
@@ -38,12 +45,16 @@ const sampleConfig = {
 describe("<CookieBanner /> — feature_disabled-banner", () => {
   beforeEach(() => {
     getCookieBannerMock.mockReset();
+    recordCookieConsentMock.mockReset();
+    recordCookieConsentMock.mockResolvedValue({});
+    window.localStorage.clear();
     setAdminPreviewFlag(undefined);
   });
 
   afterEach(() => {
     cleanup();
     setAdminPreviewFlag(undefined);
+    window.localStorage.clear();
   });
 
   it("rendrer ingenting (default) når sdk.getCookieBanner kaster FeatureDisabledError('cookie_banner')", async () => {
@@ -130,12 +141,16 @@ describe("<CookieBanner /> — feature_disabled-banner", () => {
 describe("<CookieBanner /> — auto-detekt admin-preview (Task #583)", () => {
   beforeEach(() => {
     getCookieBannerMock.mockReset();
+    recordCookieConsentMock.mockReset();
+    recordCookieConsentMock.mockResolvedValue({});
+    window.localStorage.clear();
     setAdminPreviewFlag(undefined);
   });
 
   afterEach(() => {
     cleanup();
     setAdminPreviewFlag(undefined);
+    window.localStorage.clear();
   });
 
   it("viser disabled-banneret automatisk når window.__MATRIXCORE__.adminPreview = true", async () => {
@@ -180,5 +195,127 @@ describe("<CookieBanner /> — auto-detekt admin-preview (Task #583)", () => {
       screen.queryByTestId("banner-cookie_banner-disabled"),
     ).not.toBeInTheDocument();
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("<CookieBanner /> — persistens av samtykke (Task #862)", () => {
+  beforeEach(() => {
+    getCookieBannerMock.mockReset();
+    recordCookieConsentMock.mockReset();
+    recordCookieConsentMock.mockResolvedValue({});
+    window.localStorage.clear();
+    setAdminPreviewFlag(undefined);
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+    setAdminPreviewFlag(undefined);
+  });
+
+  it("lagrer 'accepted' og rapporterer til back-end når brukeren klikker Godta alle", async () => {
+    getCookieBannerMock.mockResolvedValue(sampleConfig);
+    render(<CookieBanner />);
+
+    fireEvent.click(await screen.findByTestId("button-cookie-accept"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("banner-cookie-content")).not.toBeInTheDocument(),
+    );
+    const stored = loadCookieConsent(deriveCookieConsentVersion(sampleConfig.categories));
+    expect(stored).not.toBeNull();
+    expect(stored!.choice).toBe("accepted");
+    expect(stored!.categories).toEqual({ necessary: true, marketing: true });
+    expect(recordCookieConsentMock).toHaveBeenCalledWith({
+      accepted: true,
+      categories: { necessary: true, marketing: true },
+    });
+  });
+
+  it("lagrer 'rejected' med kun nødvendige kategorier når brukeren klikker Avvis", async () => {
+    getCookieBannerMock.mockResolvedValue(sampleConfig);
+    render(<CookieBanner />);
+
+    fireEvent.click(await screen.findByTestId("button-cookie-reject"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("banner-cookie-content")).not.toBeInTheDocument(),
+    );
+    const stored = loadCookieConsent(deriveCookieConsentVersion(sampleConfig.categories));
+    expect(stored!.choice).toBe("rejected");
+    expect(stored!.categories).toEqual({ necessary: true, marketing: false });
+    expect(recordCookieConsentMock).toHaveBeenCalledWith({
+      accepted: false,
+      categories: { necessary: true, marketing: false },
+    });
+  });
+
+  it("Tilpass åpner kategori-panel og lagrer per-kategori-valg", async () => {
+    getCookieBannerMock.mockResolvedValue(sampleConfig);
+    render(<CookieBanner />);
+
+    fireEvent.click(await screen.findByTestId("button-cookie-customize"));
+    expect(screen.getByTestId("panel-cookie-customize")).toBeInTheDocument();
+
+    const necessary = screen.getByTestId("checkbox-cookie-category-necessary") as HTMLInputElement;
+    const marketing = screen.getByTestId("checkbox-cookie-category-marketing") as HTMLInputElement;
+    expect(necessary.disabled).toBe(true);
+    expect(marketing.checked).toBe(false);
+
+    fireEvent.click(marketing);
+    fireEvent.click(screen.getByTestId("button-cookie-save"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("banner-cookie-content")).not.toBeInTheDocument(),
+    );
+    const stored = loadCookieConsent(deriveCookieConsentVersion(sampleConfig.categories));
+    expect(stored!.choice).toBe("customized");
+    expect(stored!.categories).toEqual({ necessary: true, marketing: true });
+    expect(recordCookieConsentMock).toHaveBeenCalledWith({
+      accepted: true,
+      categories: { necessary: true, marketing: true },
+    });
+  });
+
+  it("vises ikke ved neste mount når besøkeren allerede har lagret et gyldig valg", async () => {
+    getCookieBannerMock.mockResolvedValue(sampleConfig);
+    const version = deriveCookieConsentVersion(sampleConfig.categories);
+    window.localStorage.setItem(
+      __COOKIE_CONSENT_STORAGE_KEY__,
+      JSON.stringify({
+        choice: "accepted",
+        categories: { necessary: true, marketing: true },
+        version,
+        savedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+
+    const { container } = render(<CookieBanner />);
+
+    await waitFor(() => expect(getCookieBannerMock).toHaveBeenCalled());
+    // Etter at konfigen kommer tilbake skal komponenten umiddelbart skjule banneret.
+    await waitFor(() =>
+      expect(screen.queryByTestId("banner-cookie-content")).not.toBeInTheDocument(),
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("vises på nytt når lagret valg har en annen kategori-versjon", async () => {
+    getCookieBannerMock.mockResolvedValue(sampleConfig);
+    window.localStorage.setItem(
+      __COOKIE_CONSENT_STORAGE_KEY__,
+      JSON.stringify({
+        choice: "accepted",
+        categories: { necessary: true },
+        version: "necessary:1", // gammel konfig uten marketing-kategorien
+        savedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+
+    render(<CookieBanner />);
+
+    expect(await screen.findByTestId("banner-cookie-content")).toBeInTheDocument();
   });
 });

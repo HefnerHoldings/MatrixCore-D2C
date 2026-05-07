@@ -125,7 +125,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Siste ordre</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {data.ordre.map((o, i) => (
+              {(data.ordre ?? []).map((o, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2 text-[12px]" data-testid={`row-ordre-${o.id}`}>
                   <span className="font-mono text-slate-700">{o.id}</span>
                   <span className="text-slate-700 truncate flex-1 mx-3 text-right">{o.produkt}</span>
@@ -138,7 +138,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidligere anmeldelser</div>
             <ul className="space-y-1.5">
-              {data.tidligere.map((a, i) => (
+              {(data.tidligere ?? []).map((a, i) => (
                 <li key={i} className="flex items-center justify-between text-[12px] px-3 py-2 border border-slate-100 rounded-md" data-testid={`row-tidligere-${i}`}>
                   <span className="text-amber-500">{"★".repeat(a.rating)}<span className="text-slate-200">{"★".repeat(5 - a.rating)}</span></span>
                   <span className="text-slate-700 truncate flex-1 mx-3">{a.produkt}</span>

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from "react";
 import { useRoute, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { CurrencyPill } from "@/components/CurrencyPill";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
@@ -40,6 +41,15 @@ export default function Product() {
   // annet produkt (samme komponent-instans, ny slug) sender et nytt
   // event. `useTracking` håndterer tracking_pixels-feature-gaten.
   const viewItemSentForRef = useRef<string | null>(null);
+  // Task #921 — scroll-depth-tracking. Fyrer `view_item_scroll` på 50%
+  // og 90% av produkt-siden, maksimalt én gang per terskel per
+  // produkt-mount. Refen holder hvilke terskler som er fyrt for
+  // gjeldende `${slug}|${productId}`-nøkkel; den nullstilles når
+  // produktet (eller slug) bytter slik at neste produkt får friske
+  // terskler. Vi gater på samme nøkkel som `view_item` for å unngå at
+  // en mellom-render under route-bytte sender event med utdatert
+  // payload.
+  const scrollSentForRef = useRef<{ key: string; thresholds: Set<number> } | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -90,6 +100,81 @@ export default function Product() {
     });
   }, [product, slug, track]);
 
+  // Task #921 — scroll-depth-tracking. Setter opp en scroll-listener
+  // når produktet er lastet og fyrer `view_item_scroll` på 50% og 90%
+  // av side-høyden. Hver terskel fyres maksimalt én gang per
+  // produkt-mount; navigasjon til et annet produkt (samme
+  // komponent-instans) gir nye, ferske terskler. `useTracking`
+  // håndterer tracking_pixels-feature-gaten — er den slått av blir
+  // alle videre kall no-ops.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!product || !slug) return;
+    if (product.slug !== slug) return;
+    const key = `${slug}|${product.id}`;
+    if (scrollSentForRef.current?.key !== key) {
+      scrollSentForRef.current = { key, thresholds: new Set() };
+    }
+
+    const thresholds = [50, 90] as const;
+
+    function computeDepthPct(): number {
+      const doc = document.documentElement;
+      const body = document.body;
+      const scrollTop = window.scrollY || doc.scrollTop || body.scrollTop || 0;
+      const viewport = window.innerHeight || doc.clientHeight || 0;
+      const fullHeight = Math.max(
+        doc.scrollHeight,
+        body.scrollHeight,
+        doc.offsetHeight,
+        body.offsetHeight,
+      );
+      const scrollable = Math.max(fullHeight - viewport, 0);
+      if (scrollable <= 0) {
+        // Siden er kortere enn viewporten — det er ingen reell
+        // scroll-interaksjon å spore, så vi returnerer -1 for å
+        // markere "ikke målbar". Data-teamet vil ikke ha kunstige
+        // 100%-events som skiller "engasjert leser" fra "korte sider".
+        return -1;
+      }
+      const pct = ((scrollTop + viewport) / fullHeight) * 100;
+      return Math.min(100, Math.max(0, pct));
+    }
+
+    function check() {
+      const state = scrollSentForRef.current;
+      if (!state || state.key !== key) return;
+      const depth = computeDepthPct();
+      for (const t of thresholds) {
+        if (depth >= t && !state.thresholds.has(t)) {
+          state.thresholds.add(t);
+          void track({
+            eventName: "view_item_scroll",
+            url: window.location.pathname,
+            valueMinor: product!.priceMinor,
+            currency: product!.currency,
+            payload: {
+              productId: product!.id,
+              productSlug: product!.slug,
+              threshold: t,
+            },
+          });
+        }
+      }
+    }
+
+    // Vi sjekker IKKE ved mount — `view_item_scroll` skal måle reell
+    // scroll-engasjement, ikke bare det at sida ble lastet (der har
+    // vi allerede `view_item`). Første reelle scroll/resize utløser
+    // sjekk og terskel-fyring.
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [product, slug, track]);
+
   if (error) return <div data-testid="text-product-error">Fant ikke produktet ({error}).</div>;
   if (!product) return <div data-testid="text-product-loading">Laster …</div>;
 
@@ -126,7 +211,14 @@ export default function Product() {
       <DesignSlot id="product-summary" label="Produkt-sammendrag" hint="Navn, kort beskrivelse, pris og hovedhandling.">
         <h1 data-testid="text-product-name">{product.name}</h1>
         <p data-testid="text-product-description">{product.shortDescription}</p>
-        <p><strong data-testid="text-product-price">{formatPrice(product.priceMinor, product.currency)}</strong></p>
+        <p style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <strong data-testid="text-product-price">{formatPrice(product.priceMinor, product.currency)}</strong>
+          {/* Task #919 — diskret valuta-pille rett ved pris-elementet
+              som åpner samme picker som headeren/kassen. Skjult når
+              fronten kun støtter én valuta (CurrencyPill håndterer
+              gating selv). */}
+          <CurrencyPill testIdSuffix="product" />
+        </p>
 
         {/* Task #622 — stjerne-visning per produkt. Server returnerer
             null når det ikke finnes godkjente anmeldelser; vi skiller
@@ -136,6 +228,12 @@ export default function Product() {
           <ProductStars average={product.rating.average} count={product.rating.count} />
         )}
 
+        {/* I admin-preview viser vi et FeatureOffBanner når try_on er
+            av, så pilot-redaktører ser at "Se på meg" er skrudd av —
+            sluttkunder får fortsatt ingenting. */}
+        {adminPreview && caps?.features.try_on === false && (
+          <FeatureOffBanner feature="try_on" />
+        )}
         {/* "Se på meg"-knapp gated på try_on-feature. */}
         {caps?.features.try_on === true && (
           <button
@@ -231,6 +329,7 @@ export default function Product() {
 // som fall-back om galleriet er tomt — det skjer for kunder som
 // fortsatt bruker en eldre admin-oppsett uten `product_images`-rader).
 // Klikk på en thumbnail bytter hovedbildet uten å re-laste sida.
+// Task #929 — Klikk på hovedbildet åpner lightbox (zoom + navigasjon).
 function ProductGallery({
   product,
   activeIdx,
@@ -247,6 +346,14 @@ function ProductGallery({
       : gallery;
   const safeIdx = Math.min(Math.max(activeIdx, 0), Math.max(fallbackImage.length - 1, 0));
   const active = fallbackImage[safeIdx] ?? null;
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const mainBtnRef = useRef<HTMLButtonElement | null>(null);
+  const openLightbox = () => setLightboxOpen(true);
+  const closeLightbox = () => {
+    setLightboxOpen(false);
+    // Returner fokus til hovedbildet — kreves for tilgjengelighet.
+    requestAnimationFrame(() => mainBtnRef.current?.focus());
+  };
 
   if (!active) {
     return (
@@ -271,19 +378,38 @@ function ProductGallery({
 
   return (
     <div data-testid={`product-gallery-${product.slug}`}>
-      <img
-        src={active.url}
-        alt={active.alt ?? product.name}
-        data-testid={`img-product-${product.slug}`}
+      <button
+        ref={mainBtnRef}
+        type="button"
+        onClick={openLightbox}
+        data-testid={`button-open-lightbox-${product.slug}`}
+        aria-label={`Åpne større visning av ${active.alt ?? product.name}`}
         style={{
           display: "block",
+          padding: 0,
+          margin: 0,
+          border: 0,
+          background: "transparent",
           width: "100%",
           maxWidth: 640,
-          height: "auto",
+          cursor: "zoom-in",
           borderRadius: 8,
-          objectFit: "cover",
+          overflow: "hidden",
         }}
-      />
+      >
+        <img
+          src={active.url}
+          alt={active.alt ?? product.name}
+          data-testid={`img-product-${product.slug}`}
+          style={{
+            display: "block",
+            width: "100%",
+            height: "auto",
+            borderRadius: 8,
+            objectFit: "cover",
+          }}
+        />
+      </button>
       {fallbackImage.length > 1 && (
         <div
           data-testid={`thumbs-product-${product.slug}`}
@@ -331,6 +457,317 @@ function ProductGallery({
           })}
         </div>
       )}
+      {lightboxOpen && (
+        <ProductLightbox
+          images={fallbackImage}
+          activeIdx={safeIdx}
+          onSelectIdx={onSelectIdx}
+          onClose={closeLightbox}
+          productName={product.name}
+        />
+      )}
+    </div>
+  );
+}
+
+// Task #929 — Lightbox med tastatur-/sveip-navigasjon, hover-zoom på
+// desktop og pinch-zoom på touch. Fokus-felle holder Tab inne i
+// dialogen, ESC og bakgrunnsklikk lukker, og fokus returneres til
+// hovedbildet i kallende komponent.
+function ProductLightbox({
+  images,
+  activeIdx,
+  onSelectIdx,
+  onClose,
+  productName,
+}: {
+  images: { url: string; alt: string | null }[];
+  activeIdx: number;
+  onSelectIdx: (idx: number) => void;
+  onClose: () => void;
+  productName: string;
+}) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const zoomWrapRef = useRef<HTMLDivElement | null>(null);
+  const zoomImgRef = useRef<HTMLImageElement | null>(null);
+  const [hoverZoom, setHoverZoom] = useState(false);
+  const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
+  const [pinchScale, setPinchScale] = useState(1);
+  const pinchStartRef = useRef<{ dist: number; scale: number } | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const total = images.length;
+  const current = images[activeIdx];
+
+  const goPrev = () => onSelectIdx((activeIdx - 1 + total) % total);
+  const goNext = () => onSelectIdx((activeIdx + 1) % total);
+
+  // Tastatur: ESC lukker, piler navigerer, Tab er fokus-fellet.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === "ArrowLeft" && total > 1) {
+        e.preventDefault();
+        goPrev();
+        return;
+      }
+      if (e.key === "ArrowRight" && total > 1) {
+        e.preventDefault();
+        goNext();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button, [href], [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && activeEl === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && activeEl === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [activeIdx, total, onClose]);
+
+  // Lås body-scroll mens dialogen er åpen, og sett initial fokus.
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeBtnRef.current?.focus();
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  // Reset zoom når brukeren bytter bilde.
+  useEffect(() => {
+    setPinchScale(1);
+    setZoomPos({ x: 50, y: 50 });
+  }, [activeIdx]);
+
+  function onMouseMove(e: ReactMouseEvent<HTMLDivElement>) {
+    if (!zoomWrapRef.current) return;
+    const rect = zoomWrapRef.current.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    setZoomPos({
+      x: Math.max(0, Math.min(100, x)),
+      y: Math.max(0, Math.min(100, y)),
+    });
+  }
+
+  function onTouchStart(e: ReactTouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartRef.current = {
+        dist: Math.hypot(dx, dy),
+        scale: pinchScale,
+      };
+      swipeStartRef.current = null;
+    } else if (e.touches.length === 1) {
+      swipeStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      };
+    }
+  }
+
+  function onTouchMove(e: ReactTouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 2 && pinchStartRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const ratio = dist / pinchStartRef.current.dist;
+      const next = Math.max(1, Math.min(4, pinchStartRef.current.scale * ratio));
+      setPinchScale(next);
+    }
+  }
+
+  function onTouchEnd(e: ReactTouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 0 && pinchStartRef.current) {
+      pinchStartRef.current = null;
+      return;
+    }
+    // Sveip — kun når vi ikke er i pinch-zoom-modus.
+    if (
+      pinchScale === 1 &&
+      swipeStartRef.current &&
+      e.changedTouches.length > 0 &&
+      total > 1
+    ) {
+      const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
+      const dy = e.changedTouches[0].clientY - swipeStartRef.current.y;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+        if (dx < 0) goNext();
+        else goPrev();
+      }
+      swipeStartRef.current = null;
+    }
+  }
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Forstørret visning av ${productName}`}
+      data-testid="lightbox-product"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(15, 23, 42, 0.92)",
+        zIndex: 1000,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <button
+        ref={closeBtnRef}
+        type="button"
+        onClick={onClose}
+        data-testid="button-lightbox-close"
+        aria-label="Lukk forstørret visning"
+        style={{
+          position: "absolute",
+          top: 12,
+          right: 12,
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          border: "1px solid rgba(255,255,255,0.4)",
+          background: "rgba(0,0,0,0.4)",
+          color: "white",
+          fontSize: 20,
+          cursor: "pointer",
+        }}
+      >
+        ×
+      </button>
+      {total > 1 && (
+        <button
+          type="button"
+          onClick={goPrev}
+          data-testid="button-lightbox-prev"
+          aria-label="Forrige bilde"
+          style={{
+            position: "absolute",
+            left: 12,
+            top: "50%",
+            transform: "translateY(-50%)",
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            border: "1px solid rgba(255,255,255,0.4)",
+            background: "rgba(0,0,0,0.4)",
+            color: "white",
+            fontSize: 22,
+            cursor: "pointer",
+          }}
+        >
+          ‹
+        </button>
+      )}
+      <div
+        ref={zoomWrapRef}
+        onMouseEnter={() => setHoverZoom(true)}
+        onMouseLeave={() => setHoverZoom(false)}
+        onMouseMove={onMouseMove}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        data-testid="lightbox-zoom-area"
+        style={{
+          maxWidth: "min(90vw, 1100px)",
+          maxHeight: "85vh",
+          overflow: "hidden",
+          touchAction: "none",
+          cursor: hoverZoom ? "zoom-out" : "zoom-in",
+          background: "#000",
+          borderRadius: 8,
+        }}
+      >
+        <img
+          ref={zoomImgRef}
+          src={current.url}
+          alt={current.alt ?? productName}
+          data-testid="img-lightbox-active"
+          style={{
+            display: "block",
+            maxWidth: "min(90vw, 1100px)",
+            maxHeight: "85vh",
+            width: "auto",
+            height: "auto",
+            transition: pinchScale === 1 ? "transform 120ms ease-out" : "none",
+            transform: hoverZoom
+              ? `scale(2)`
+              : pinchScale > 1
+                ? `scale(${pinchScale})`
+                : "scale(1)",
+            transformOrigin: hoverZoom
+              ? `${zoomPos.x}% ${zoomPos.y}%`
+              : "center center",
+          }}
+        />
+      </div>
+      {total > 1 && (
+        <button
+          type="button"
+          onClick={goNext}
+          data-testid="button-lightbox-next"
+          aria-label="Neste bilde"
+          style={{
+            position: "absolute",
+            right: 12,
+            top: "50%",
+            transform: "translateY(-50%)",
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            border: "1px solid rgba(255,255,255,0.4)",
+            background: "rgba(0,0,0,0.4)",
+            color: "white",
+            fontSize: 22,
+            cursor: "pointer",
+          }}
+        >
+          ›
+        </button>
+      )}
+      {total > 1 && (
+        <div
+          data-testid="text-lightbox-counter"
+          style={{
+            position: "absolute",
+            bottom: 16,
+            color: "white",
+            fontSize: 13,
+            background: "rgba(0,0,0,0.5)",
+            padding: "4px 10px",
+            borderRadius: 12,
+          }}
+        >
+          {activeIdx + 1} / {total}
+        </div>
+      )}
     </div>
   );
 }
@@ -341,7 +778,11 @@ function BundlesForProduct({ productId }: { productId: string }) {
   // `track` er stabil (useCallback med [] deps i useTracking) så vi
   // kan trygt referere den her uten å trigge re-render-løkker.
   const { track } = useTracking();
-  if (loading || disabled) return null;
+  if (loading) return null;
+  // Når SDK-et returnerer `feature_disabled` for "bundles" lar vi
+  // BundleBlock selv håndtere admin-preview-banneret (samme mønster
+  // som CookieBanner/TrackingRoot — sluttkunden ser fortsatt ingenting).
+  if (disabled) return <BundleBlock bundles={[]} disabled />;
 
   const onAddBundle = (b: BundleViewModel) => {
     addBundleToCart({
@@ -414,35 +855,130 @@ function ExpressCheckoutButtons({
   const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [, setLocation] = useLocation();
   const { locale, currency: displayCurrency } = useI18n();
+  // Task #766 — Apple Pay-knappen er midlertidig deaktivert: vi har
+  // implementert wallet-arket via Web PaymentRequest API, men ingen av
+  // PSP-adaptrene (Stripe/Vipps/Klarna/Kustom) har enda en metode for
+  // å autorisere et Apple Pay payment-token på serversiden. Å vise
+  // knappen uten å faktisk belaste kortet ville vært å lyve overfor
+  // kunden og brutt Apple sine retningslinjer. Knappen reaktiveres når
+  // backend-wallet-integrasjonen er på plass (oppfølging #1370 utvidet
+  // til å dekke hele wallet→PSP-flyten).
+  const APPLE_PAY_BACKEND_READY = false;
   const applePaySupported =
+    APPLE_PAY_BACKEND_READY &&
     typeof window !== "undefined" &&
-    typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
-      .ApplePaySession?.canMakePayments === "function";
+    typeof window.PaymentRequest === "function";
 
-  async function start(provider: "vipps" | "applepay") {
-    setBusy(provider);
+  async function startVipps() {
+    setBusy("vipps");
+    setMsg(null);
+    setError(null);
+    try {
+      // Først lager vi en checkout-draft slik at server-siden får logget
+      // express-intensjonen og at klienten ser autoritativ totalpris før
+      // brukeren sendes ut av siden.
+      const draft = await sdk.createCheckoutDraft({
+        lines: [{ productId, qty: 1 }],
+        customer: {},
+        displayCurrency,
+        displayLocale: locale,
+      });
+      const result = await sdk.startExpressCheckout({
+        lines: [{ productId, qty: 1 }],
+        provider: "vipps",
+        // Send draft-totalen som autoritativt beløp; server avviser hvis
+        // re-prisingen ikke matcher.
+        expectedTotalMinor: draft.totalMinor,
+        successPath: "/takk/:orderId",
+        cancelPath: "/produkt",
+        displayCurrency,
+        displayLocale: locale,
+      });
+      setMsg(`Vipps hurtigkjøp (${priceText}) — draft ${draft.draftId}, sender deg til Vipps…`);
+      // Naviger ut av SPA — Vipps tar over og redirecter tilbake til
+      // /takk/:orderId via successUrl ved fullført betaling.
+      window.location.href = result.redirectUrl;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(null);
+    }
+  }
+
+  async function startApplePay() {
+    setBusy("applepay");
     setMsg(null);
     setError(null);
     try {
       const draft = await sdk.createCheckoutDraft({
         lines: [{ productId, qty: 1 }],
         customer: {},
-        // Task #828 — express-flytene må også sende valgt valuta/locale
-        // så ordren lagres med samme display_currency/display_locale.
         displayCurrency,
         displayLocale: locale,
       });
-      setMsg(
-        provider === "vipps"
-          ? `Vipps hurtigkjøp klar (${priceText}) — draft ${draft.draftId}.`
-          : `Apple Pay klar (${priceText}) — draft ${draft.draftId}.`,
-      );
+      if (typeof window.PaymentRequest !== "function") {
+        throw new Error("Apple Pay er ikke tilgjengelig på denne enheten.");
+      }
+      const totalKr = (draft.totalMinor / 100).toFixed(2);
+      const methods: PaymentMethodData[] = [
+        {
+          supportedMethods: "https://apple.com/apple-pay",
+          data: {
+            version: 3,
+            merchantIdentifier: "merchant.matrixcore.royaltan",
+            merchantCapabilities: ["supports3DS"],
+            supportedNetworks: ["visa", "masterCard", "amex"],
+            countryCode: "NO",
+          },
+        },
+      ];
+      const details: PaymentDetailsInit = {
+        total: { label: "Royal Tan", amount: { currency: draft.currency, value: totalKr } },
+      };
+      const pr = new window.PaymentRequest(methods, details, {
+        requestPayerName: true,
+        requestPayerEmail: true,
+        requestPayerPhone: true,
+        requestShipping: true,
+        shippingType: "shipping",
+      });
+      const response = await pr.show();
+      // Plukk kontakt-/leverings-data fra wallet-arket og lever en ekte
+      // ordre via vanlig submitCheckout — Apple Pay-arket er kun en
+      // hurtig-vei rundt skjemaet, ikke rundt vår ordreflyt.
+      const ship = response.shippingAddress as PaymentAddress | null;
+      const fullName = ship?.recipient ?? response.payerName ?? "Apple Pay-kunde";
+      const [firstName, ...rest] = fullName.split(" ");
+      const lastName = rest.join(" ") || firstName;
+      const submit = await sdk.submitCheckout({
+        lines: [{ productId, qty: 1 }],
+        customer: {
+          email: response.payerEmail ?? "apple-pay@matrixcore.no",
+          firstName: firstName || "Apple",
+          lastName: lastName || "Pay",
+          phone: response.payerPhone ?? "+47-APPLEPAY",
+          address: ship?.addressLine?.join(", ") ?? "Apple Pay",
+          zipCode: ship?.postalCode ?? "0000",
+          city: ship?.city ?? "Oslo",
+          country: ship?.country ?? "NO",
+        },
+        displayCurrency,
+        displayLocale: locale,
+      });
+      await response.complete("success");
+      setMsg(`Apple Pay fullført — ordre ${submit.orderId}.`);
+      setLocation(`/takk/${encodeURIComponent(submit.orderId)}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
+  }
+
+  function start(provider: "vipps" | "applepay") {
+    if (provider === "vipps") return startVipps();
+    return startApplePay();
   }
   return (
     <div

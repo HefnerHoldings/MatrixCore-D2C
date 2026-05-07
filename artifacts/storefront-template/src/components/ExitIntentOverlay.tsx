@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useExitIntent } from "@/hooks/useExitIntent";
 import { useExitIntentConfig } from "@/hooks/useExitIntentConfig";
 import { sdk } from "@/lib/sdk";
+import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { useAdminPreview } from "@/hooks/useAdminPreview";
 import type { ExitIntentConfig, ConsentRequest } from "@matrixcore/storefront-sdk";
 
 export type { ExitIntentConfig, ConsentRequest };
@@ -30,6 +32,10 @@ export interface ExitIntentOverlayProps {
    * bekreftet (eller null hvis ingen kode er konfigurert).
    */
   submitEmail?: (email: string, code: string | null) => Promise<ExitIntentSubmitResult>;
+  /** Eksplisitt overstyring av admin-preview-modus. Default
+   *  (undefined) leser `window.__MATRIXCORE__.adminPreview` via
+   *  `useAdminPreview()`. Samme mønster som `CookieBanner`/`TrackingRoot`. */
+  previewDisabled?: boolean;
 }
 
 async function defaultSubmitEmail(
@@ -44,11 +50,13 @@ async function defaultSubmitEmail(
   return { code: res.code };
 }
 
-export function ExitIntentOverlay({ config: configProp, forceOpen, submitEmail }: ExitIntentOverlayProps = {}) {
+export function ExitIntentOverlay({ config: configProp, forceOpen, submitEmail, previewDisabled }: ExitIntentOverlayProps = {}) {
   const fetched = useExitIntentConfig(
     configProp ? { loader: async () => configProp } : undefined,
   );
   const config = configProp ?? fetched.config;
+  const adminPreview = useAdminPreview();
+  const showDisabledBanner = previewDisabled ?? adminPreview;
 
   const [open, setOpen] = useState<boolean>(Boolean(forceOpen));
   const [email, setEmail] = useState("");
@@ -58,6 +66,13 @@ export function ExitIntentOverlay({ config: configProp, forceOpen, submitEmail }
 
   useExitIntent(() => setOpen(true), { enabled: Boolean(config?.enabled) });
 
+  // Når SDK-et returnerer `feature_disabled` for "exit_intent" viser vi
+  // et FeatureOffBanner i admin-preview så pilot-redaktører ser at
+  // funksjonen er av — sluttkunder får fortsatt ingenting.
+  if (fetched.disabled && !configProp) {
+    if (!showDisabledBanner) return null;
+    return <FeatureOffBanner feature="exit_intent" />;
+  }
   if (!config) return null;
   if (!config.enabled || !open) return null;
 

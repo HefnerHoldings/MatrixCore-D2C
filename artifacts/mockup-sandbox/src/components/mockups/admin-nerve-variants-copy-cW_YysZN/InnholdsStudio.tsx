@@ -182,7 +182,7 @@ export default function InnholdsStudio() {
               </tr>
             </thead>
             <tbody>
-              {reviewArticles.map((r) => {
+              {(reviewArticles ?? []).map((r) => {
                 const status = reviewStatus(r);
                 const ai = r.aiQualityScore;
                 const seo = r.seoScore;

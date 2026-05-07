@@ -54,9 +54,9 @@ export default function KunderLastingSkeleton() {
           <div className="h-3 bg-slate-200 rounded w-20" />
           <div className="h-3 bg-slate-200 rounded w-24" />
         </div>
-        {radBredder.map((rad, i) => (
+        {(radBredder ?? []).map((rad, i) => (
           <div key={i} className="grid grid-cols-5 gap-4 px-5 py-3 border-b border-slate-50 animate-pulse" data-testid={`skeleton-rad-${i}`}>
-            {rad.map((b, j) => (
+            {(rad ?? []).map((b, j) => (
               <div key={j} className={`h-4 bg-slate-200 rounded ${b}`} />
             ))}
           </div>

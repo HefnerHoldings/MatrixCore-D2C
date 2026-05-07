@@ -58,17 +58,38 @@ export interface LowStockReportResult {
 }
 
 let lastLowStockReportRunDate: string | null = null;
+let osloClockOverride: { osloDate: string; osloHour: number } | null = null;
 
-function osloDateAndHour(): { osloDate: string; osloHour: number } {
+type SendGenericEmailFn = (params: {
+  to: string;
+  subject: string;
+  html?: string;
+  text?: string;
+  type?: string;
+  relatedEntityType?: string;
+  relatedEntityId?: string;
+  metadata?: Record<string, unknown>;
+  frontId?: string | null;
+}) => Promise<{ ok: boolean; error?: string }>;
+let sendEmailOverride: SendGenericEmailFn | null = null;
+
+function osloDateAndHour(): { osloDate: string; osloHour: number; osloWeekday: number } {
+  if (osloClockOverride) {
+    return { ...osloClockOverride, osloWeekday: 0 };
+  }
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Oslo",
     year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", hour12: false,
+    hour: "2-digit", hour12: false, weekday: "short",
   }).formatToParts(new Date());
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  // Map weekday-kort til 0=søn..6=lør (matcher schemaets weeklyDay).
+  const wkMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const osloWeekday = wkMap[get("weekday")] ?? new Date().getUTCDay();
   return {
     osloDate: `${get("year")}-${get("month")}-${get("day")}`,
     osloHour: parseInt(get("hour"), 10),
+    osloWeekday,
   };
 }
 
@@ -94,19 +115,27 @@ function escapeHtml(value: string): string {
 async function loadLowStockForFront(
   frontId: string,
   includeNullFront: boolean,
+  minThresholdOverride: number | null,
 ): Promise<LowStockSku[]> {
   const { db } = await import("../db");
   const { sql } = await import("drizzle-orm");
 
   // Aggreger pr SKU på tvers av lokasjoner som tilhører fronten. Bruk
   // COALESCE for å falle tilbake til konservativ terskel når
-  // product_inventory ikke har rad for SKU-en.
+  // product_inventory ikke har rad for SKU-en. Task #1024: hvis fronten
+  // har satt en `minThresholdOverride`, brukes GREATEST(per-sku, override)
+  // som effektiv terskel — partneren får varsel tidligere uten at vi
+  // dropper SKU-er med høyere per-sku-grense.
+  const override = minThresholdOverride ?? 0;
   const rows = await db.execute(sql`
     SELECT
       s.sku AS sku,
       pi.product_name AS product_name,
       SUM(s.quantity)::int AS qty,
-      COALESCE(pi.low_stock_threshold, ${FALLBACK_LOW_STOCK_THRESHOLD})::int AS threshold
+      GREATEST(
+        COALESCE(pi.low_stock_threshold, ${FALLBACK_LOW_STOCK_THRESHOLD}),
+        ${override}
+      )::int AS threshold
     FROM stock_per_warehouse s
     JOIN warehouses w ON w.id = s.warehouse_id
     LEFT JOIN product_inventory pi ON pi.sku = s.sku
@@ -116,7 +145,10 @@ async function loadLowStockForFront(
         OR (w.front_id IS NULL AND ${includeNullFront})
       )
     GROUP BY s.sku, pi.product_name, pi.low_stock_threshold
-    HAVING SUM(s.quantity) <= COALESCE(pi.low_stock_threshold, ${FALLBACK_LOW_STOCK_THRESHOLD})
+    HAVING SUM(s.quantity) <= GREATEST(
+      COALESCE(pi.low_stock_threshold, ${FALLBACK_LOW_STOCK_THRESHOLD}),
+      ${override}
+    )
     ORDER BY SUM(s.quantity) ASC, s.sku ASC
     LIMIT ${SKU_LIMIT_PER_FRONT}
   `);
@@ -303,19 +335,18 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
     noRecipients: 0,
   };
 
-  const { osloDate, osloHour } = osloDateAndHour();
-  if (osloHour !== 6) return result;
-  if (lastLowStockReportRunDate === osloDate) return result;
+  const { osloDate, osloHour, osloWeekday } = osloDateAndHour();
 
   try {
     const { db } = await import("../db");
     const { sql, and, eq, gte } = await import("drizzle-orm");
-    const { fronts, automationRuns } = await import("@shared/schema");
+    const { fronts, automationRuns, frontAlertSettingsSchema, DEFAULT_FRONT_LOW_STOCK_ALERT } = await import("@shared/schema");
 
     const activeFronts = await db.select({
       id: fronts.id,
       name: fronts.name,
       isDefault: fronts.isDefault,
+      alertSettings: fronts.alertSettings,
     }).from(fronts)
       .where(eq(fronts.isActive, true));
 
@@ -325,8 +356,42 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
     for (const front of activeFronts) {
       const isDefault = front.isDefault === true;
 
-      // Cooldown: én rapport pr. (front, oslo-dato).
-      const since = new Date(Date.now() - 23 * 60 * 60 * 1000);
+      // Task #1024 — Per-front varslings-konfig. Tom/manglende verdi
+      // faller tilbake til `DEFAULT_FRONT_LOW_STOCK_ALERT` (06:00 daglig).
+      // Ugyldig konfig logges men tar ikke ned jobben — vi bruker default.
+      let lowStockCfg = DEFAULT_FRONT_LOW_STOCK_ALERT;
+      try {
+        const parsed = frontAlertSettingsSchema.parse(front.alertSettings ?? {});
+        lowStockCfg = parsed.lowStock;
+      } catch (err) {
+        logger.warn("LowStockReport", `Ugyldig alert_settings for ${front.name} — bruker default`, {
+          frontId: front.id, error: String(err),
+        });
+      }
+
+      // Hopp av hvis fronten har skrudd av varslene helt.
+      if (lowStockCfg.frequency === "off") {
+        result.skipped++;
+        continue;
+      }
+
+      // Time-vindu pr. front (default 6).
+      if (osloHour !== lowStockCfg.osloHour) {
+        result.skipped++;
+        continue;
+      }
+
+      // Ukentlig: kjør kun på valgt ukedag.
+      if (lowStockCfg.frequency === "weekly" && osloWeekday !== lowStockCfg.weeklyDay) {
+        result.skipped++;
+        continue;
+      }
+
+      // Cooldown: én rapport pr. (front, oslo-dato) for daily; for weekly
+      // sjekker vi 6 dager bakover slik at en ekstra hourly-tikk ikke
+      // dupliserer.
+      const cooldownHours = lowStockCfg.frequency === "weekly" ? 6 * 24 + 23 : 23;
+      const since = new Date(Date.now() - cooldownHours * 60 * 60 * 1000);
       const existing = await db.select({ id: automationRuns.id })
         .from(automationRuns)
         .where(and(
@@ -342,7 +407,7 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
 
       let lowSkus: LowStockSku[];
       try {
-        lowSkus = await loadLowStockForFront(front.id, isDefault);
+        lowSkus = await loadLowStockForFront(front.id, isDefault, lowStockCfg.minThresholdOverride);
       } catch (err) {
         logger.error("LowStockReport", `Lager-aggregat feilet for ${front.name}`, { error: String(err) });
         await db.insert(automationRuns).values({
@@ -405,7 +470,8 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
         lowSkus,
       });
 
-      const { sendGenericEmail } = await import("../email");
+      const sendGenericEmail = sendEmailOverride
+        ?? (await import("../email")).sendGenericEmail;
       let sent = 0;
       let failed = 0;
       for (const rcpt of recipients) {
@@ -478,7 +544,12 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
       }
     }
 
+    // Task #1024 — pr-front cooldown ligger nå i automation_runs (sjekkes
+    // pr. iterasjon over). Den globale `lastLowStockReportRunDate`-låsen
+    // ville gjort det umulig for to fronter å varsles på ulike timer
+    // samme dag, så den er fjernet.
     lastLowStockReportRunDate = osloDate;
+    void lastLowStockReportRunDate;
     logger.info(
       "LowStockReport",
       `Ferdig: ${result.reportsBuilt}/${result.fronts} fronter med varsler, ${result.emailsSent} e-post sendt, ${result.emailsFailed} feilet, ${result.skipped} hoppet over, ${result.noRecipients} uten mottakere`,
@@ -493,4 +564,22 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
 /** Test-only: nullstill in-process idempotens-flagget. */
 export function __resetLowStockReportLastRun(): void {
   lastLowStockReportRunDate = null;
+}
+
+/** Test-only: overstyr Oslo-klokka slik at jobben kan trigges utenfor
+ *  06:xx-vinduet i tester. Send `null` for å slå av overstyringen og
+ *  falle tilbake til ekte klokke. */
+export function __setLowStockReportOsloClockOverride(
+  override: { osloDate: string; osloHour: number } | null,
+): void {
+  osloClockOverride = override;
+}
+
+/** Test-only: overstyr `sendGenericEmail`-implementasjonen slik at
+ *  integrasjonstester kan fange e-post-payload uten ekte Resend-kall.
+ *  Send `null` for å nullstille til prod-implementasjonen. */
+export function __setLowStockReportSendEmailOverride(
+  impl: SendGenericEmailFn | null,
+): void {
+  sendEmailOverride = impl;
 }

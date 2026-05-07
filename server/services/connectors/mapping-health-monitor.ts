@@ -35,35 +35,26 @@ import {
 import { adminNotifications } from "@shared/schema/system";
 import { extractValue, applyTransform, type Transform } from "./mapping-evaluator";
 import { recordAudit } from "./audit";
+import { ensureCriticalConnectorIndexes } from "./schema-self-heal";
 import { logger } from "../../logger";
 
 const TAG = "MappingHealthMonitor";
 
 const SAMPLE_WINDOW = 100;
 
-// Task #580 — selv-helbredende schema-sjekk for `connector_mapping_alerts`.
-// Insert-en under bruker `onConflictDoNothing({ target: mappingId })`, som
-// krever at det finnes et unikt index/constraint på `mapping_id`. Schemaet i
-// `shared/schema/connectors.ts` deklarerer
-// `uniqueIndex("connector_mapping_alerts_mapping_uq").on(mappingId)`, men i
-// miljøer der `drizzle-kit push` enten ikke har rukket å opprette indeksen
-// (f.eks. fordi en tidligere prompt blokkerte) feiler ON CONFLICT med
-// "there is no unique or exclusion constraint matching the ON CONFLICT
-// specification" og INGEN alarmer blir skrevet. Vi sikrer derfor selv at
-// index-en finnes før første monitor-kjøring i prosessen. `IF NOT EXISTS`
-// gjør operasjonen idempotent og trygg å repetere.
-let schemaEnsured = false;
-async function ensureMappingAlertsSchema(): Promise<void> {
-  if (schemaEnsured) return;
+// Task #580 / Task #877 — selv-helbredende schema-sjekk for
+// `connector_mapping_alerts` er nå konsolidert i `schema-self-heal.ts`
+// sammen med alle andre kritiske connector-indekser. Den lokale ensure-
+// funksjonen her dekker derfor KUN ack-kolonnene (Task #988), som ikke
+// er en index og dermed ikke hører hjemme i `CRITICAL_CONNECTOR_INDEXES`.
+// `runMappingHealthMonitor` kaller `ensureCriticalConnectorIndexes()`
+// først for unique-indexen som ON CONFLICT lener seg på, og deretter
+// `ensureMappingAlertColumns()` for ack-kolonnene. Begge er memoisert
+// pr. prosess.
+let columnsEnsured = false;
+async function ensureMappingAlertColumns(): Promise<void> {
+  if (columnsEnsured) return;
   try {
-    await db.execute(sql`
-      CREATE UNIQUE INDEX IF NOT EXISTS connector_mapping_alerts_mapping_uq
-      ON connector_mapping_alerts (mapping_id)
-    `);
-    await db.execute(sql`
-      CREATE INDEX IF NOT EXISTS connector_mapping_alerts_connector_idx
-      ON connector_mapping_alerts (connector_id)
-    `);
     // Task #988 — sørg for at ack-kolonnene finnes i miljøer der
     // `drizzle-kit push` ikke har rukket å oppdatere tabellen. Dette
     // gjør at ack-API-et virker på første request uten manuelt schema-
@@ -75,13 +66,13 @@ async function ensureMappingAlertsSchema(): Promise<void> {
         ADD COLUMN IF NOT EXISTS ack_comment text,
         ADD COLUMN IF NOT EXISTS snooze_until timestamp
     `);
-    schemaEnsured = true;
+    columnsEnsured = true;
   } catch (err) {
     // Ikke fatal — DB kan f.eks. mangle tabellen helt i et nyoppsatt miljø,
     // og da vil de senere insert-ene uansett feile på en mer talende måte.
     // Vi logger og lar runMappingHealthMonitor fortsette så feilen blir
     // synlig i samme telemetri som før.
-    logger.warn(TAG, "ensureMappingAlertsSchema feilet", {
+    logger.warn(TAG, "ensureMappingAlertColumns feilet", {
       error: err instanceof Error ? err.message : String(err),
     });
   }
@@ -180,6 +171,14 @@ export interface MonitorRunSummary {
   recoveries: number;
   stillAlerting: number;
   /**
+   * Task #999 — antall alarmer som hadde utløpt snooze (snoozeUntil < now)
+   * mens ackedAt fortsatt var satt og regelen fortsatt var under terskel.
+   * For disse er ack-feltene nullstilt og en oppfølgings-notification
+   * sendt slik at drift faktisk får et nytt pling i stedet for at alarmen
+   * stille kommer tilbake i default-listen.
+   */
+  snoozeExpiredReminders: number;
+  /**
    * Task #1003 — antall historikk-rader som denne kjøringen ryddet bort
    * fordi de var eldre enn `historyRetentionDays`. 0 hvis kjøringen
    * hoppet over opprydningen pga. rate-limit.
@@ -254,6 +253,7 @@ export async function runMappingHealthMonitor(): Promise<MonitorRunSummary> {
     newAlerts: 0,
     recoveries: 0,
     stillAlerting: 0,
+    snoozeExpiredReminders: 0,
     historyRowsDeleted: 0,
     config,
   };
@@ -263,9 +263,12 @@ export async function runMappingHealthMonitor(): Promise<MonitorRunSummary> {
   // ikke kjører delete på hvert 5-minutters monitor-kall.
   summary.historyRowsDeleted = await cleanupMappingAlertHistory();
 
-  // Task #580 — sørg for at unik-indeksen for ON CONFLICT-mål eksisterer
-  // før vi gjør den første insert-en. Idempotent og memoisert.
-  await ensureMappingAlertsSchema();
+  // Task #580 / Task #877 — sørg for at unik-indeksen for ON CONFLICT-mål
+  // eksisterer før vi gjør den første insert-en, samt at ack-kolonnene
+  // (Task #988) finnes. Index-helperen er konsolidert i schema-self-heal.ts;
+  // begge ensure-kallene er idempotente og memoisert pr. prosess.
+  await ensureCriticalConnectorIndexes();
+  await ensureMappingAlertColumns();
 
   const connectors = await db
     .select({
@@ -372,6 +375,37 @@ async function scanConnector(
     }
 
     if (isUnhealthy && existingAlert) {
+      // Task #999 — hvis drift har kvittert ut alarmen med en snooze, og
+      // snoozen nå er utløpt mens regelen fortsatt er under terskel, så
+      // sender vi en oppfølgings-notification og nullstiller ack-feltene
+      // slik at alarmen er fersk igjen i default-listen. Uten dette ville
+      // alarmen kommet stille tilbake og bare blitt synlig for noen som
+      // tilfeldigvis åpnet fanen.
+      const now = Date.now();
+      const snoozeExpired = existingAlert.snoozeUntil != null
+        && existingAlert.snoozeUntil.getTime() < now
+        && existingAlert.ackedAt != null;
+      if (snoozeExpired) {
+        await sendSnoozeExpiredNotification(connector, m, health, config);
+        await db
+          .update(connectorMappingAlerts)
+          .set({
+            ackedAt: null,
+            ackedBy: null,
+            ackComment: null,
+            snoozeUntil: null,
+            // Oppdater også snapshot + triggeredAt slik at alarmen
+            // fremstår som ny i UI-en (sortering på triggeredAt).
+            hitRate: Math.round(health.hitRate * 10_000),
+            evaluated: health.evaluated,
+            hits: health.hits,
+            thresholdBp: Math.round(config.threshold * 10_000),
+            triggeredAt: new Date(now),
+          })
+          .where(eq(connectorMappingAlerts.mappingId, m.id));
+        summary.snoozeExpiredReminders++;
+        continue;
+      }
       summary.stillAlerting++;
       continue;
     }
@@ -457,6 +491,63 @@ async function sendAlertNotification(
   });
 
   logger.warn(TAG, "mapping under terskel — alarm sendt", {
+    connectorId: connector.id,
+    mappingId: mapping.id,
+    hitRate: health.hitRate,
+    threshold: config.threshold,
+  });
+}
+
+async function sendSnoozeExpiredNotification(
+  connector: { id: string; kind: string; provider: string; displayName: string | null },
+  mapping: { id: string; sourceEventType: string; sourcePath: string; targetEvent: string },
+  health: MappingHealth,
+  config: MonitorConfig,
+): Promise<void> {
+  // Task #999 — egen "snooze utløpt" notification slik at drift skjønner
+  // at det ikke er en helt ny alarm, men den samme regelen som de allerede
+  // har sett på og kvittert ut for en periode. Bruker eget prefix i tittel
+  // og en setning som forklarer at snoozen er utløpt.
+  const title = `Snooze utløpt — fortsatt under terskel: ${health.connectorLabel}`;
+  const message = [
+    `Mapping-regelen "${mapping.sourcePath}" → "${mapping.targetEvent}" ble kvittert ut, men snoozen er utløpt `
+      + `og treffer fortsatt kun ${formatPercent(health.hitRate)} `
+      + `av siste ${health.evaluated} webhooks (${health.hits}/${health.evaluated}).`,
+    `Terskelen er ${formatPercent(config.threshold)}.`,
+    `Alarmen er gjort fersk igjen — ta en ny kikk eller eskaler til leverandøren.`,
+  ].join(" ");
+
+  try {
+    await db.insert(adminNotifications).values({
+      type: "connector_mapping_health",
+      title,
+      message,
+      link: `/admin/_shell/koblinger?connector=${connector.id}&tab=mappings`,
+    });
+  } catch (err) {
+    logger.warn(TAG, "createAdminNotification (snooze-expired) feilet", {
+      mappingId: mapping.id,
+      error: String(err),
+    });
+  }
+
+  await recordAudit({
+    connectorId: connector.id,
+    action: "mapping_updated",
+    details: {
+      reason: "mapping_health_snooze_expired",
+      mappingId: mapping.id,
+      sourceEventType: mapping.sourceEventType,
+      sourcePath: mapping.sourcePath,
+      targetEvent: mapping.targetEvent,
+      hitRate: health.hitRate,
+      evaluated: health.evaluated,
+      hits: health.hits,
+      threshold: config.threshold,
+    },
+  });
+
+  logger.warn(TAG, "snooze utløpt — påminnelse sendt", {
     connectorId: connector.id,
     mappingId: mapping.id,
     hitRate: health.hitRate,

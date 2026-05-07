@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { AdminEmptyState } from "./_states";
 import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer";
@@ -44,6 +44,22 @@ function statusText(s: string): string {
   return s;
 }
 
+// Task #1101 — `basePrice` lagres i mindre enhet (øre) av store-importen.
+// Vi viser kr med norsk tallformat + valuta-suffiks. Tom pris vises som
+// "—" slik at uimporterte produkter er tydelige (ikke "0 kr" som ville
+// vært misvisende).
+function formatPrice(basePrice: number | null | undefined, currency: string | null | undefined): string {
+  if (basePrice === null || basePrice === undefined) return "—";
+  const kr = basePrice / 100;
+  const formatted = kr.toLocaleString("nb-NO", {
+    minimumFractionDigits: kr % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return `${formatted} ${currency || "NOK"}`;
+}
+
+type SortMode = "updated" | "price-asc" | "price-desc";
+
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
   return (
     <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
@@ -56,7 +72,28 @@ export default function Produkter() {
 
   const all = productsQ.data || [];
   const stats = statsQ.data;
-  const visible = useMemo(() => all.slice(0, 8), [all]);
+  const [sortMode, setSortMode] = useState<SortMode>("updated");
+
+  // Task #1101 — sortering på pris. Produkter uten basePrice plasseres
+  // alltid sist (uavhengig av retning) slik at den importerte katalogen
+  // er sammenligningsbar.
+  const sorted = useMemo(() => {
+    const copy = [...all];
+    if (sortMode === "updated") {
+      copy.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    } else {
+      const dir = sortMode === "price-asc" ? 1 : -1;
+      copy.sort((a, b) => {
+        const av = a.basePrice;
+        const bv = b.basePrice;
+        if (av === null || av === undefined) return bv === null || bv === undefined ? 0 : 1;
+        if (bv === null || bv === undefined) return -1;
+        return (av - bv) * dir;
+      });
+    }
+    return copy;
+  }, [all, sortMode]);
+  const visible = useMemo(() => sorted.slice(0, 8), [sorted]);
 
   const filterChips: { label: string; active?: boolean }[] = [
     { label: "Alle", active: true },
@@ -73,7 +110,7 @@ export default function Produkter() {
   const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
     const p = all.find((x: ProductRow) => x.id === id);
     if (!p) return null;
-    return { id: p.id, navn: p.name, sku: p.slug, pris: "—", lager: statusText(p.status), initialer: initialsFor(p.name), grad: gradientFor(p.slug) };
+    return { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: initialsFor(p.name), grad: gradientFor(p.slug) };
   }, [all]);
   const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const onNavSelect = useNerveNavSelect();
@@ -144,6 +181,24 @@ export default function Produkter() {
                 </button>
               ))}
             </div>
+            <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
+              <span className="text-[10px] uppercase tracking-wide text-slate-400 mr-1">Sortér</span>
+              {([
+                { key: "updated", label: "Sist endret" },
+                { key: "price-asc", label: "Pris ↑" },
+                { key: "price-desc", label: "Pris ↓" },
+              ] as { key: SortMode; label: string }[]).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setSortMode(opt.key)}
+                  className={`text-[11px] px-2.5 py-1 rounded-full border ${sortMode === opt.key ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                  data-testid={`chip-sort-${opt.key}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         }
       >
@@ -161,15 +216,39 @@ export default function Produkter() {
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => setValgtProdukt({ id: p.id, navn: p.name, sku: p.slug, pris: "—", lager: statusText(p.status), initialer: init, grad }, p.id)}
+                  onClick={() => setValgtProdukt({ id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: init, grad }, p.id)}
                   className="text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 transition bg-white"
                   data-testid={`card-produkt-${p.id}`}
                 >
-                  <div className={`w-full aspect-square rounded-md bg-gradient-to-br ${grad} grid place-items-center mb-3`}>
-                    <span className="text-white text-2xl font-bold tracking-tight drop-shadow-sm">{init}</span>
+                  <div className={`relative w-full aspect-square rounded-md bg-gradient-to-br ${grad} grid place-items-center mb-3 overflow-hidden`}>
+                    {p.primaryImageUrl ? (
+                      <img
+                        src={p.primaryImageUrl}
+                        alt={p.name}
+                        loading="lazy"
+                        className="absolute inset-0 w-full h-full object-cover"
+                        data-testid={`img-produkt-${p.id}`}
+                      />
+                    ) : (
+                      <>
+                        <span className="text-white text-2xl font-bold tracking-tight drop-shadow-sm">{init}</span>
+                        <span
+                          className="absolute bottom-1 right-1 text-[9px] uppercase tracking-wider bg-white/90 text-slate-600 rounded px-1.5 py-0.5 font-semibold"
+                          data-testid={`badge-no-image-${p.id}`}
+                        >
+                          Mangler bilde
+                        </span>
+                      </>
+                    )}
                   </div>
                   <div className="font-medium text-sm text-slate-800 truncate">{p.name}</div>
                   <div className="text-[10px] text-slate-400 mt-0.5">slug: {p.slug}</div>
+                  <div
+                    className={`mt-1.5 text-sm font-semibold ${p.basePrice === null || p.basePrice === undefined ? "text-slate-400" : "text-slate-800"}`}
+                    data-testid={`text-pris-${p.id}`}
+                  >
+                    {formatPrice(p.basePrice, p.currency)}
+                  </div>
                   <div className="flex items-center justify-between mt-2">
                     <div className="text-[11px] text-slate-500">{formatRelative(p.updatedAt)}</div>
                     <StatusPill tone={statusTone(p.status)}>{statusText(p.status)}</StatusPill>
@@ -191,6 +270,12 @@ export default function Produkter() {
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-slate-800 truncate">{r.name}</div>
                   <div className="text-[11px] text-slate-500 mt-0.5">slug: {r.slug} · {formatRelative(r.updatedAt)}</div>
+                </div>
+                <div
+                  className={`text-[12px] tabular-nums ${r.basePrice === null || r.basePrice === undefined ? "text-slate-400" : "text-slate-700 font-medium"}`}
+                  data-testid={`text-pris-oppdatering-${r.id}`}
+                >
+                  {formatPrice(r.basePrice, r.currency)}
                 </div>
                 <StatusPill tone={statusTone(r.status)}>{statusText(r.status)}</StatusPill>
               </li>

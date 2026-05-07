@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/admin/TrackingTimeline";
 import { EmailNotificationPill } from "@/components/admin/EmailNotificationPill";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 // Task #1044 — re-sendings-historikk fra audit-loggen, returneres
 // av GET /api/admin/withdrawals/:id sammen med tracking-events.
@@ -181,12 +182,13 @@ export default function Returbehandling() {
   // mistet eller slettet bekreftelsen. Overstyrer dispatcher-en sin
   // idempotens-lås på server. Audit-loggføres automatisk.
   const resendLabelMut = useMutation({
-    mutationFn: async (vars: { id: string }): Promise<{ ok: boolean; recipient: string; attachmentIncluded: boolean }> => {
+    mutationFn: async (vars: { id: string; recipientOverride?: string }): Promise<{ ok: boolean; recipient: string; attachmentIncluded: boolean }> => {
+      const body = vars.recipientOverride ? { recipientOverride: vars.recipientOverride } : {};
       const res = await fetch(`/api/admin/withdrawals/${vars.id}/return-label/resend`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(body),
       });
       if (!res.ok) {
         const text = await res.text().catch(() => "");
@@ -205,11 +207,35 @@ export default function Returbehandling() {
       if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
       if (data.attachmentIncluded === false) parts.push("uten PDF-vedlegg");
       toast({ title: "Returlapp-e-post sendt på nytt", description: parts.join(" · ") || undefined });
+      setResendDialog(null);
     },
     onError: (err: Error) => {
       toast({ title: "Kunne ikke sende på nytt", description: err.message, variant: "destructive" });
     },
   });
+
+  // Task #1043 — dialog for å valgfritt overstyre mottaker-e-post
+  // når kunden har byttet adresse eller skrev feil i checkout.
+  const [resendDialog, setResendDialog] = useState<{ id: string; defaultEmail: string } | null>(null);
+  const [resendRecipient, setResendRecipient] = useState("");
+  const [resendError, setResendError] = useState<string | null>(null);
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const openResendDialog = (id: string, defaultEmail: string) => {
+    setResendRecipient(defaultEmail);
+    setResendError(null);
+    setResendDialog({ id, defaultEmail });
+  };
+  const submitResend = () => {
+    if (!resendDialog) return;
+    const trimmed = resendRecipient.trim();
+    if (!trimmed || !emailRegex.test(trimmed)) {
+      setResendError("Skriv inn en gyldig e-postadresse.");
+      return;
+    }
+    setResendError(null);
+    const override = trimmed === resendDialog.defaultEmail.trim() ? undefined : trimmed;
+    resendLabelMut.mutate({ id: resendDialog.id, recipientOverride: override });
+  };
 
   // Task #611 — retry fraktlapp-bestilling når PostNord/Bring var nede
   // under create-flyt eller ordren manglet adresse. Idempotent på server.
@@ -466,10 +492,8 @@ export default function Returbehandling() {
                                 <button
                                   disabled={resendLabelMut.isPending && resendLabelMut.variables?.id === w.id}
                                   onClick={() => {
-                                    const epost = customer?.email || order?.email || "kunden";
-                                    if (window.confirm(`Send returlappen til ${epost} på nytt? Audit-loggføres.`)) {
-                                      resendLabelMut.mutate({ id: w.id });
-                                    }
+                                    const epost = customer?.email || order?.email || "";
+                                    openResendDialog(w.id, epost);
                                   }}
                                   className="text-[11px] border border-slate-300 text-slate-700 rounded px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
                                   data-testid={`btn-resend-return-label-${w.id}`}
@@ -623,6 +647,59 @@ export default function Returbehandling() {
           </ul>
         </Card>
       </div>
+      <Dialog
+        open={!!resendDialog}
+        onOpenChange={(o) => { if (!o && !resendLabelMut.isPending) setResendDialog(null); }}
+      >
+        <DialogContent className="max-w-md" data-testid="dialog-resend-return-label">
+          <DialogHeader>
+            <DialogTitle>Send returlapp på nytt</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">
+              Bekreft mottaker. Endrer du adressen sendes returlappen til den nye adressen i stedet, men kundens lagrede e-post oppdateres ikke.
+            </p>
+            <label className="block text-xs font-medium text-slate-700">
+              Mottaker-e-post
+              <input
+                type="email"
+                value={resendRecipient}
+                onChange={(e) => { setResendRecipient(e.target.value); if (resendError) setResendError(null); }}
+                onKeyDown={(e) => { if (e.key === "Enter") submitResend(); }}
+                className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-slate-500"
+                data-testid="input-resend-return-recipient"
+                autoFocus
+              />
+            </label>
+            {resendError && (
+              <p className="text-xs text-red-600" data-testid="text-resend-return-error">{resendError}</p>
+            )}
+            <div className="text-[11px] text-slate-500">
+              Audit-loggføres. Standard er kundens e-post ({resendDialog?.defaultEmail || "ingen"}).
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setResendDialog(null)}
+              disabled={resendLabelMut.isPending}
+              className="px-3 py-1.5 text-sm border border-slate-300 rounded text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              data-testid="button-resend-return-cancel"
+            >
+              Avbryt
+            </button>
+            <button
+              type="button"
+              onClick={submitResend}
+              disabled={resendLabelMut.isPending}
+              className={`px-3 py-1.5 text-sm rounded text-white disabled:opacity-50 ${accent.bg} hover:brightness-95`}
+              data-testid="button-resend-return-confirm"
+            >
+              {resendLabelMut.isPending ? "Sender…" : "Send på nytt"}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </NerveShell>
   );
 }

@@ -73,7 +73,7 @@ export default function ArtikkelDetalj() {
   const aktivitet = useMemo<AktivitetEntry[]>(() => {
     if (!article) return [];
     const lagret = loadJSON<LagretHistorikk[]>(`artikkel-historikk:${article.id}`, []);
-    const fraEditor: AktivitetEntry[] = lagret.map((h) => ({
+    const fraEditor: AktivitetEntry[] = (lagret ?? []).map((h) => ({
       type: "endring",
       ts: h.ts ?? parseTidToTs(h.tid),
       tid: h.tid,
@@ -129,7 +129,7 @@ export default function ArtikkelDetalj() {
   const excerptParas = useMemo(() => {
     if (!article) return [];
     if (article.content) {
-      return article.content.split(/\n\n+/).map((p) => p.trim()).filter(Boolean).slice(0, 3);
+      return (article.content ?? "").split(/\n\n+/).map((p) => p.trim()).filter(Boolean).slice(0, 3);
     }
     if (article.excerpt) {
       return [article.excerpt];
@@ -174,14 +174,14 @@ export default function ArtikkelDetalj() {
 
           <div className="bg-white rounded-lg border border-slate-200 px-4">
             <div className="flex gap-1 flex-wrap">
-              {faner.map((f) => {
+              {(faner ?? []).map((f) => {
                 const aktiv = aktivFane === f;
                 return (
                   <button
                     key={f}
                     onClick={() => setAktivFane(f)}
                     className={`text-[12px] px-3 py-3 border-b-2 transition ${aktiv ? `${accent.text} border-violet-600 font-semibold` : "border-transparent text-slate-500 hover:text-slate-800"}`}
-                    data-testid={`tab-artikkel-${f.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                    data-testid={`tab-artikkel-${(f ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
                   >
                     {f}{aktiv ? " ●" : ""}{f === "Aktivitet" && aktivitet.length ? ` (${aktivitet.length})` : ""}
                   </button>
@@ -216,7 +216,7 @@ export default function ArtikkelDetalj() {
                   data-testid="filter-artikkel-avsender"
                 >
                   <option value="alle">Alle avsendere</option>
-                  {avsendere.map((a) => (
+                  {(avsendere ?? []).map((a) => (
                     <option key={a} value={a}>{a}</option>
                   ))}
                 </select>
@@ -228,7 +228,7 @@ export default function ArtikkelDetalj() {
                 </div>
               ) : (
                 <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
-                  {filtrert.map((e, i) => (
+                  {(filtrert ?? []).map((e, i) => (
                     <li key={i} className="relative" data-testid={`aktivitet-artikkel-${i}`}>
                       <span className={`absolute -left-[22px] top-0.5 w-4 h-4 rounded-full grid place-items-center text-[10px] ${typePillTone[e.type]}`}>{typeIkon[e.type]}</span>
                       <div className="flex items-center gap-2 mb-0.5 flex-wrap">
@@ -250,7 +250,7 @@ export default function ArtikkelDetalj() {
                 <div className="text-[12px] text-slate-500">Artikkelen har ingen lagret tekst ennå.</div>
               ) : (
                 <div className="space-y-3 text-[13px] text-slate-700 leading-relaxed">
-                  {excerptParas.map((p, i) => (
+                  {(excerptParas ?? []).map((p, i) => (
                     <p key={i}>{p}</p>
                   ))}
                 </div>
@@ -263,7 +263,7 @@ export default function ArtikkelDetalj() {
                   <Donut value={article!.seoScore ?? 0} label={article!.seoScore !== null && article!.seoScore !== undefined ? String(article!.seoScore) : "—"} sub="SEO-SCORE" color={accent.hex} size={120} />
                 </div>
                 <div className="space-y-2">
-                  {svakheter.map((s, i) => (
+                  {(svakheter ?? []).map((s, i) => (
                     <div key={i} className="border border-slate-200 rounded-md p-2.5" data-testid={`svakhet-${i}`}>
                       <div className="text-[11px] text-slate-700 leading-snug mb-1.5">{s.tekst}</div>
                       <button className={`text-[10px] ${accent.bg} text-white px-2 py-1 rounded font-medium`} data-testid={`btn-fiks-ai-${i}`}>Fiks med AI ↻</button>

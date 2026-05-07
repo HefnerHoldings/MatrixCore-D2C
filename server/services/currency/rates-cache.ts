@@ -7,6 +7,12 @@
 // SELECT-er per ordrebekreftelse-/faktura-flyt uten å risikere å vise
 // utdaterte kurser.
 //
+// Task #995 — `GET /api/storefront/v1/locales` brukte fortsatt et direkte
+// `listLatestRates()` per storefront-sidelast. Vi eksponerer nå også de
+// rå radene (`getCachedRateRows`) gjennom samme cache slik at
+// locales-endepunktet kan dele cache, TTL og invalidering med kvitterings-/
+// faktura-flyten.
+//
 // Modul-scope state er trygt nok — vi kjører én Node-prosess per repl,
 // og cachen er kun en read-cache (ingen mutasjon). `invalidateRatesCache()`
 // kalles fra `syncEcbRates` og admin-`upsertRate`-routen så friske kurser
@@ -18,6 +24,7 @@ import type { CurrencyRate } from "@shared/schema";
 export const RATES_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min
 
 interface CacheEntry {
+  rows: CurrencyRate[];
   table: RatesTable;
   expiresAt: number;
 }
@@ -25,7 +32,7 @@ interface CacheEntry {
 type RatesFetcher = () => Promise<CurrencyRate[]>;
 
 let cached: CacheEntry | null = null;
-let inFlight: Promise<RatesTable> | null = null;
+let inFlight: Promise<CacheEntry> | null = null;
 // Generasjons-teller: bumpes av `invalidateRatesCache()` slik at en
 // pågående fetch startet før invalideringen IKKE får skrive sitt
 // (potensielt utdaterte) resultat tilbake i cachen. Uten dette ville
@@ -39,6 +46,40 @@ let fetcher: RatesFetcher = async () => {
   return listLatestRates();
 };
 
+const EMPTY_ENTRY: CacheEntry = { rows: [], table: {}, expiresAt: 0 };
+
+async function loadEntry(): Promise<CacheEntry> {
+  const now = Date.now();
+  if (cached && cached.expiresAt > now) return cached;
+  if (inFlight) return inFlight;
+
+  const startGen = generation;
+  inFlight = (async () => {
+    try {
+      const rows = await fetcher();
+      const table = buildRatesTable(rows);
+      const entry: CacheEntry = { rows, table, expiresAt: Date.now() + RATES_CACHE_TTL_MS };
+      // Hvis cachen ble invalidert mens vi hentet, IKKE skriv det
+      // (potensielt utdaterte) resultatet inn — neste kall vil heller
+      // utløse en ny fetch så friske kurser brukes umiddelbart.
+      if (generation === startGen) {
+        cached = entry;
+      }
+      return entry;
+    } catch (err) {
+      // Logg én gang per feil — ikke cache resultatet, så neste kall
+      // forsøker DB på nytt (men vi returnerer tom tabell akkurat nå
+      // så formatPriceWithBase faller tilbake til base-valuta).
+      console.error("[RatesCache] Failed to load currency rates:", err);
+      return EMPTY_ENTRY;
+    } finally {
+      inFlight = null;
+    }
+  })();
+
+  return inFlight;
+}
+
 /**
  * Henter kurs-tabellen, enten fra cache eller via `listLatestRates()`.
  * Samtidige kall mens cachen er kald deler én pågående DB-fetch
@@ -48,34 +89,19 @@ let fetcher: RatesFetcher = async () => {
  * (formatPriceWithBase) faller tilbake til base-valuta uten å kaste.
  */
 export async function getCachedRatesTable(): Promise<RatesTable> {
-  const now = Date.now();
-  if (cached && cached.expiresAt > now) return cached.table;
-  if (inFlight) return inFlight;
+  const entry = await loadEntry();
+  return entry.table;
+}
 
-  const startGen = generation;
-  inFlight = (async () => {
-    try {
-      const rows = await fetcher();
-      const table = buildRatesTable(rows);
-      // Hvis cachen ble invalidert mens vi hentet, IKKE skriv det
-      // (potensielt utdaterte) resultatet inn — neste kall vil heller
-      // utløse en ny fetch så friske kurser brukes umiddelbart.
-      if (generation === startGen) {
-        cached = { table, expiresAt: Date.now() + RATES_CACHE_TTL_MS };
-      }
-      return table;
-    } catch (err) {
-      // Logg én gang per feil — ikke cache resultatet, så neste kall
-      // forsøker DB på nytt (men vi returnerer tom tabell akkurat nå
-      // så formatPriceWithBase faller tilbake til base-valuta).
-      console.error("[RatesCache] Failed to load currency rates:", err);
-      return {};
-    } finally {
-      inFlight = null;
-    }
-  })();
-
-  return inFlight;
+/**
+ * Task #995 — henter de rå kurs-radene gjennom samme cache som
+ * `getCachedRatesTable()`. Brukes av `/api/storefront/v1/locales` så
+ * hver storefront-sidelast slipper et direkte DB-treff. Returnerer en
+ * tom liste hvis DB-oppslaget feiler.
+ */
+export async function getCachedRateRows(): Promise<CurrencyRate[]> {
+  const entry = await loadEntry();
+  return entry.rows;
 }
 
 /**

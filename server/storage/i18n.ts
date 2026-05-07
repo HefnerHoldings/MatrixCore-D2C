@@ -4,7 +4,7 @@
 // `display_currency` på orders og oppretter de tre nye tabellene hvis de
 // mangler — kalles fra `registerRoutes()` ved oppstart, idempotent.
 import { db } from "../db";
-import { eq, and, sql, isNull, desc } from "drizzle-orm";
+import { eq, and, sql, isNull, desc, gte, lte, type SQL } from "drizzle-orm";
 import {
   currencyRates, type CurrencyRate, type InsertCurrencyRate,
   frontLocales, type FrontLocaleRow, type InsertFrontLocale,
@@ -110,6 +110,33 @@ export async function listLatestRates(base?: string): Promise<CurrencyRate[]> {
   return (result.rows ?? result) as unknown as CurrencyRate[];
 }
 
+// Task #942 — Historikk-listing for revisjon. Returnerer alle rader i
+// `currency_rates` filtrert på (base, quote, dato-intervall). Sortert
+// nyeste først (effective_date desc, fetched_at desc) slik at finansteamet
+// ser den siste raden for en gitt dag øverst når de blar bakover. Tar
+// `limit` for å unngå at en åpen spørring drar ned hele tabellen.
+export interface RatesHistoryFilter {
+  base?: string;
+  quote?: string;
+  from?: string;  // YYYY-MM-DD inklusiv
+  to?: string;    // YYYY-MM-DD inklusiv
+  limit?: number;
+}
+
+export async function listRatesHistory(filter: RatesHistoryFilter = {}): Promise<CurrencyRate[]> {
+  const conditions: SQL[] = [];
+  if (filter.base) conditions.push(eq(currencyRates.baseCurrency, filter.base));
+  if (filter.quote) conditions.push(eq(currencyRates.quoteCurrency, filter.quote));
+  if (filter.from) conditions.push(gte(currencyRates.effectiveDate, filter.from));
+  if (filter.to) conditions.push(lte(currencyRates.effectiveDate, filter.to));
+  const limit = Math.min(Math.max(filter.limit ?? 1000, 1), 10000);
+  const where = conditions.length ? and(...conditions) : sql`true`;
+  return db.select().from(currencyRates)
+    .where(where)
+    .orderBy(desc(currencyRates.effectiveDate), desc(currencyRates.fetchedAt))
+    .limit(limit);
+}
+
 export async function upsertRate(input: InsertCurrencyRate): Promise<CurrencyRate> {
   const [row] = await db.insert(currencyRates).values(input)
     .onConflictDoUpdate({
@@ -212,6 +239,48 @@ export async function getI18nStringById(id: string): Promise<I18nString | null> 
 export async function deleteI18nString(id: string): Promise<boolean> {
   const result = await db.delete(i18nStrings).where(eq(i18nStrings.id, id));
   return (result.rowCount ?? 0) > 0;
+}
+
+// Task #927 — bulk import. Tar inn en liste {locale, key, value} for én
+// scope (frontId eller NULL=global). Tom/whitespace value betyr "slett
+// override" (faller tilbake til DEFAULT). Returnerer counts pr. operasjon.
+export async function bulkApplyI18nStrings(
+  frontId: string | null,
+  entries: Array<{ locale: string; key: string; value: string }>,
+  updatedBy: string | null,
+): Promise<{ upserted: number; deleted: number; skipped: number }> {
+  let upserted = 0;
+  let deleted = 0;
+  let skipped = 0;
+  // Last eksisterende rader for scope én gang så vi kan finne IDer for
+  // sletting uten å spørre per rad.
+  const existing = await listI18nStrings(frontId);
+  const existingByKey = new Map<string, I18nString>();
+  for (const r of existing) existingByKey.set(`${r.locale}|${r.key}`, r);
+
+  for (const entry of entries) {
+    const trimmed = (entry.value ?? "").trim();
+    const compositeKey = `${entry.locale}|${entry.key}`;
+    if (trimmed === "") {
+      const existingRow = existingByKey.get(compositeKey);
+      if (existingRow) {
+        await deleteI18nString(existingRow.id);
+        deleted += 1;
+      } else {
+        skipped += 1;
+      }
+      continue;
+    }
+    await upsertI18nString({
+      frontId,
+      locale: entry.locale,
+      key: entry.key,
+      value: trimmed,
+      updatedBy,
+    });
+    upserted += 1;
+  }
+  return { upserted, deleted, skipped };
 }
 
 // Slå sammen DEFAULT_I18N_STRINGS + global (frontId=NULL) + per-front

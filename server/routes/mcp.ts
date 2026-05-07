@@ -5,10 +5,11 @@ import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import crypto from "crypto";
 import { db } from "../db";
-import { eq, sql, and, ilike, or, inArray } from "drizzle-orm";
+import { eq, sql, and, ilike, or, inArray, desc } from "drizzle-orm";
 import { products, productInventory } from "@shared/schema/intelligence";
 import { fronts } from "@shared/schema/fronts";
 import { mcpClients, mcpActionLog, frontProducts, MCP_SCOPES, type McpScope, type McpClient } from "@shared/schema/mcp";
+import { auditLogs } from "@shared/schema";
 import { systemSettings } from "@shared/schema/fronts";
 import {
   mcpAuth,
@@ -345,24 +346,26 @@ const TOOL_DEFS = [
 // ---------------------------------------------------------------------
 function clientAllowlist(client: McpClient): string[] {
   // Tenant-katalog-grense: hvilke produkt-ID-er klienten har lov til å
-  // se. Tomt array = klienten har ingen produkter godkjent ennå (og
-  // skal derfor få tomme resultater fra alle katalog-verktøy).
+  // se. Etter Task #1081 betyr tomt array "hele frontens katalog" —
+  // selve front-koblingen (front_products) er da den autoritative
+  // grensen. Et ikke-tomt array virker som en valgfri innsnevring (f.eks.
+  // til en pilot-SKU).
   return (client.allowedProductIds as string[] | null) ?? [];
 }
 
 async function tool_search_catalog(client: McpClient, params: unknown): Promise<unknown> {
   const args = z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(25).default(10) }).parse(params);
   const allowed = clientAllowlist(client);
-  if (allowed.length === 0) {
-    return { count: 0, products: [], note: "No products are whitelisted for this client. Ask the admin to allow products in the MCP-klienter panel." };
-  }
   const like = `%${args.query.replace(/[%_]/g, "")}%`;
-  // Tenant-katalog-grense (Task #761): join mot front_products på
+  // Tenant-katalog-grense (Task #761 + #1081): join mot front_products på
   // client.frontId så vi kun returnerer produkter som ER eksponert på
-  // klientens front. Defense-in-depth selv om allowedProductIds normalt
-  // er ⊆ front_products (validert ved create/patch). Hvis admin senere
-  // fjerner et produkt fra fronten skal det forsvinne fra søk uavhengig
-  // av en stale allowlist.
+  // klientens front. Hvis allowedProductIds er satt brukes den som en
+  // ekstra innsnevring (f.eks. pilot-SKU). Tom liste = hele fronten.
+  const whereClauses = [
+    eq(products.status, "active"),
+    or(ilike(products.name, like), ilike(products.slug, like)),
+  ];
+  if (allowed.length > 0) whereClauses.push(inArray(products.id, allowed));
   const rows = await db
     .select({ id: products.id, name: products.name, slug: products.slug, description: products.description, status: products.status })
     .from(products)
@@ -370,11 +373,7 @@ async function tool_search_catalog(client: McpClient, params: unknown): Promise<
       eq(frontProducts.productId, products.id),
       eq(frontProducts.frontId, client.frontId),
     ))
-    .where(and(
-      eq(products.status, "active"),
-      inArray(products.id, allowed),
-      or(ilike(products.name, like), ilike(products.slug, like)),
-    ))
+    .where(and(...whereClauses))
     .limit(args.limit);
   if (rows.length === 0) return { count: 0, products: [] };
 
@@ -413,16 +412,16 @@ async function tool_search_catalog(client: McpClient, params: unknown): Promise<
 async function tool_get_product(client: McpClient, params: unknown): Promise<unknown> {
   const args = z.object({ id_or_slug: z.string().min(1).max(200) }).parse(params);
   const allowed = clientAllowlist(client);
-  if (allowed.length === 0) {
-    const e: Error & { code?: string } = new Error("No products are whitelisted for this client.");
-    e.code = "forbidden";
-    throw e;
-  }
-  // Tenant-katalog-grense (Task #761): join mot front_products på
+  // Tenant-katalog-grense (Task #761 + #1081): join mot front_products på
   // client.frontId så vi 404-er for produkter som ikke er eksponert på
-  // klientens front, selv om allowlist-en skulle inneholde id-en. Skjul
-  // også forskjellen mellom "ikke på fronten" og "finnes ikke" — agenten
-  // skal ikke kunne probe katalogen via 404 vs forbidden.
+  // klientens front. Hvis allowedProductIds er satt brukes den som en
+  // ekstra innsnevring; tom liste = hele fronten. Skjul forskjellen
+  // mellom "ikke på fronten" og "finnes ikke" — agenten skal ikke kunne
+  // probe katalogen via 404 vs forbidden.
+  const whereClauses = [
+    or(eq(products.id, args.id_or_slug), eq(products.slug, args.id_or_slug)),
+  ];
+  if (allowed.length > 0) whereClauses.push(inArray(products.id, allowed));
   const [row] = await db
     .select({
       id: products.id,
@@ -436,10 +435,7 @@ async function tool_get_product(client: McpClient, params: unknown): Promise<unk
       eq(frontProducts.productId, products.id),
       eq(frontProducts.frontId, client.frontId),
     ))
-    .where(and(
-      or(eq(products.id, args.id_or_slug), eq(products.slug, args.id_or_slug)),
-      inArray(products.id, allowed),
-    ))
+    .where(and(...whereClauses))
     .limit(1);
   if (!row) {
     const e: Error & { code?: string } = new Error("Product not found");
@@ -473,11 +469,6 @@ async function tool_add_to_cart(client: McpClient, params: unknown): Promise<unk
   }).parse(params);
 
   const allowed = clientAllowlist(client);
-  if (allowed.length === 0) {
-    const e: Error & { code?: string } = new Error("No products are whitelisted for this client.");
-    e.code = "forbidden";
-    throw e;
-  }
   const [invRow] = await db.select().from(productInventory).where(eq(productInventory.sku, args.sku)).limit(1);
   if (!invRow) {
     const e: Error & { code?: string } = new Error(`SKU not found: ${args.sku}`);
@@ -489,17 +480,19 @@ async function tool_add_to_cart(client: McpClient, params: unknown): Promise<unk
     e.code = "invalid_sku";
     throw e;
   }
-  if (!allowed.includes(invRow.productId)) {
-    // Cross-tenant SKU. Returner 'not_found' (ikke 'forbidden') for å
-    // unngå å lekke at SKU-en finnes i en annen tenant.
+  if (allowed.length > 0 && !allowed.includes(invRow.productId)) {
+    // Innsnevret allowlist (Task #1081): SKU-en er ikke i pilot-listen.
+    // Returner 'not_found' (ikke 'forbidden') for å unngå å lekke at
+    // SKU-en finnes i en annen tenant — eller utenfor pilot-utvalget.
     const e: Error & { code?: string } = new Error(`SKU not found: ${args.sku}`);
     e.code = "not_found";
     throw e;
   }
-  // Defense-in-depth: produktet må også være på fronten i front_products,
-  // selv om allowedProductIds normalt er ⊆ front_products (validert ved
-  // create/patch). Hvis admin senere fjerner et produkt fra fronten skal
-  // ny add_to_cart blokkeres uavhengig av en gammel allowlist-cache.
+  // Tenant-katalog-grense (Task #761 + #1081): produktet MÅ ligge i
+  // front_products for klientens front. Når allowlist er tom er dette
+  // den eneste grensen; når allowlist er satt er den en innsnevring
+  // oppå front-koblingen. Hvis admin senere fjerner et produkt fra
+  // fronten blir nye add_to_cart blokkert uavhengig av allowlist.
   const [onFront] = await db
     .select({ productId: frontProducts.productId })
     .from(frontProducts)
@@ -1347,6 +1340,40 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
     res.json({ ok: true, rows });
   }));
 
+  // ---- Admin: allowlist-trim historikk per klient (Task #1082) ----
+  // Returnerer audit-rader med action `mcp_client.allowlist_trimmed` for én
+  // gitt MCP-klient slik at admin enkelt ser hvilke SKUer som ble fjernet
+  // fra klientens allowlist (og når) som følge av en katalog-endring på
+  // fronten.
+  app.get("/api/admin/mcp/clients/:id/allowlist-trims", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const limit = Math.min(100, Math.max(1, parseInt((req.query.limit as string) || "20", 10)));
+    const [client] = await db.select().from(mcpClients).where(eq(mcpClients.id, id)).limit(1);
+    if (!client) {
+      res.status(404).json({ ok: false, error: "Client not found" });
+      return;
+    }
+    if (!userCanAccessFront(req, client.frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    const rows = await db.select({
+      id: auditLogs.id,
+      adminUser: auditLogs.adminUser,
+      details: auditLogs.details,
+      createdAt: auditLogs.createdAt,
+    })
+      .from(auditLogs)
+      .where(and(
+        eq(auditLogs.entityType, "mcp_client"),
+        eq(auditLogs.entityId, id),
+        eq(auditLogs.action, "mcp_client.allowlist_trimmed"),
+      ))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(limit);
+    res.json({ ok: true, rows });
+  }));
+
   // Produkter på en gitt front (autoritativt — allowlist må være ⊆ dette).
   app.get("/api/admin/mcp/fronts/:frontId/products", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
     const frontId = String(req.params.frontId);
@@ -1396,13 +1423,23 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
       await db.insert(frontProducts).values(parsed.data.productIds.map((pid) => ({ frontId, productId: pid })));
     }
     // Trim klient-allowlister på denne fronten så de fortsatt er ⊆ ny katalog.
+    // Hver berørt klient får én `mcp_client.allowlist_trimmed`-audit slik at
+    // det er sporbart hvilke SKUer som forsvant og hvorfor (Task #1082).
     const allowedSet = new Set(parsed.data.productIds);
     const clientsOnFront = await db.select().from(mcpClients).where(eq(mcpClients.frontId, frontId));
     for (const c of clientsOnFront) {
       const cur = (c.allowedProductIds as string[] | null) ?? [];
       const trimmed = cur.filter((id) => allowedSet.has(id));
       if (trimmed.length !== cur.length) {
+        const removed = cur.filter((id) => !allowedSet.has(id));
         await db.update(mcpClients).set({ allowedProductIds: trimmed, updatedAt: new Date() }).where(eq(mcpClients.id, c.id));
+        await logAudit(req, "mcp_client.allowlist_trimmed", "mcp_client", c.id, {
+          frontId,
+          reason: "front_catalog_changed",
+          before: cur,
+          after: trimmed,
+          removed,
+        });
       }
     }
     invalidateMcpClientCache();

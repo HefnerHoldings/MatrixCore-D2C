@@ -1,5 +1,6 @@
 import { Route, Switch, Link } from "wouter";
 import { Suspense, lazy } from "react";
+import AdminDebugBanner from "./components/AdminDebugBanner";
 
 const Home = lazy(() => import("./pages/Home"));
 const SlikFungererDet = lazy(() => import("./pages/SlikFungererDet"));
@@ -75,6 +76,8 @@ export default function App() {
           <Link href="/angrerett-retur">Angrerett &amp; retur</Link>
         </nav>
       </footer>
+
+      <AdminDebugBanner />
     </div>
   );
 }

@@ -45,7 +45,7 @@ function padTekst(navn: string, antall: number, prisPerStk: number): string {
 
 function buildProduktLinjer(detalj: OrdreDetalj): { linjer: RecLine[]; sumProdukter: number } {
   let sumProdukter = 0;
-  const linjer: RecLine[] = detalj.linjer.map((l: Linje) => {
+  const linjer: RecLine[] = (detalj.linjer ?? []).map((l: Linje) => {
     const sumNok = parseBelopTallNok(l.sum);
     sumProdukter += sumNok;
     const prisPerStk = l.antall > 0 ? sumNok / l.antall : sumNok;
@@ -260,13 +260,13 @@ export default function KvitteringMal() {
         <Sep />
 
         <div className="space-y-1">
-          {linjer.map((l, i) => <Row key={i} l={l} />)}
+          {(linjer ?? []).map((l, i) => <Row key={i} l={l} />)}
         </div>
 
         <Sep />
 
         <div className="space-y-1">
-          {totaler.map((l, i) => <Row key={i} l={l} />)}
+          {(totaler ?? []).map((l, i) => <Row key={i} l={l} />)}
           <div className="flex items-baseline justify-between gap-3 text-[12px] font-bold">
             <span>TOTAL</span>
             <span className="tabular-nums" data-testid="text-kvittering-total">{formatNok(total)},00</span>

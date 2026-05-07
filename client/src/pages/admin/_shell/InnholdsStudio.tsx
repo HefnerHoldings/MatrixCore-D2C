@@ -249,7 +249,10 @@ function Next24Timeline({
   pendingAction: string | null;
   onAutoFill: () => void;
   pendingAutoFill: boolean;
-  onReschedule: (articleId: string, newScheduledAtIso: string) => void;
+  onReschedule: (
+    target: { kind: "article"; articleId: string } | { kind: "plan-item"; planItemId: string },
+    newScheduledAtIso: string,
+  ) => void;
   rescheduleError: string | null;
 }) {
   const nowMs = new Date(nowIso).getTime();
@@ -263,7 +266,9 @@ function Next24Timeline({
   const axisRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState<
     | {
-        articleId: string;
+        target:
+          | { kind: "article"; articleId: string }
+          | { kind: "plan-item"; planItemId: string };
         itemId: string;
         startClientX: number;
         startPct: number;
@@ -298,7 +303,7 @@ function Next24Timeline({
         const moved = Math.abs(e.clientX - dragging.startClientX) > 2;
         if (moved) {
           const newMs = nowMs + (clamped / 100) * span;
-          onReschedule(dragging.articleId, new Date(newMs).toISOString());
+          onReschedule(dragging.target, new Date(newMs).toISOString());
         }
       }
       setDragging(null);
@@ -426,10 +431,12 @@ function Next24Timeline({
             : isAiQueue
               ? "AI-leveranse"
               : "Planlagt publisering";
-          // Bare planlagte publiseringer (med articleId, type='scheduled') kan
-          // dras. AI-kø-ETA og auto-fyll-prikker har ikke en redigerbar
-          // scheduledAt på artikkelen.
-          const isDraggable = it.type === "scheduled" && !!it.articleId;
+          // Planlagte publiseringer (artikkel.scheduledAt) og auto-fyll-prikker
+          // (contentPlanItems.publishDate) kan dras. AI-kø-ETA-prikker er
+          // avledet og har ikke en egen redigerbar tid.
+          const isDraggable =
+            (it.type === "scheduled" && !!it.articleId) ||
+            (it.type === "autofill_planned" && !!it.planItemId);
           const isThisDragging = dragging?.itemId === it.id;
           // Vis dynamisk ETA-tooltip mens vi drar.
           const liveEta =
@@ -448,7 +455,14 @@ function Next24Timeline({
                 if (!isThisDragging) onItemClick(it);
               }}
               onPointerDown={(e) => {
-                if (!isDraggable || !it.articleId) return;
+                if (!isDraggable) return;
+                const target =
+                  it.type === "scheduled" && it.articleId
+                    ? ({ kind: "article", articleId: it.articleId } as const)
+                    : it.type === "autofill_planned" && it.planItemId
+                      ? ({ kind: "plan-item", planItemId: it.planItemId } as const)
+                      : null;
+                if (!target) return;
                 e.preventDefault();
                 const axis = axisRef.current;
                 const rect = axis?.getBoundingClientRect();
@@ -456,7 +470,7 @@ function Next24Timeline({
                   ? ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100
                   : basePct;
                 setDragging({
-                  articleId: it.articleId,
+                  target,
                   itemId: it.id,
                   startClientX: e.clientX,
                   startPct,
@@ -483,7 +497,7 @@ function Next24Timeline({
         </div>
       )}
       <div className="text-[10px] text-slate-400 mt-1" data-testid="hint-timeline-drag">
-        Tips: Dra en blå/rosa prikk langs tidslinjen for å omplanlegge publiseringen.
+        Tips: Dra en blå/rosa prikk for å omplanlegge publiseringen, eller en grå auto-fyll-prikk for å justere når innholdet skal genereres.
       </div>
 
       {/* Risiko-handlinger */}
@@ -609,11 +623,31 @@ export default function InnholdsStudio() {
   const [upcomingError, setUpcomingError] = useState<string | null>(null);
   const [upcomingAutoFillPending, setUpcomingAutoFillPending] = useState(false);
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+  // Task #1158 — Angre-toast etter omplanlegging fra tidslinjen.
+  const [undoToast, setUndoToast] = useState<
+    | { articleId: string; previousScheduledAt: string; newScheduledAt: string }
+    | null
+  >(null);
 
-  // Task #1155 — drag-and-drop reschedule.
+  // Task #1155 + #1157 — drag-and-drop reschedule for både artikler
+  // (scheduledAt) og auto-fyll-plan-items (publishDate).
+  type RescheduleTarget =
+    | { kind: "article"; articleId: string }
+    | { kind: "plan-item"; planItemId: string };
   const upcomingRescheduleMut = useMutation({
-    mutationFn: async ({ articleId, scheduledAt }: { articleId: string; scheduledAt: string }) => {
-      const res = await fetch(`/api/admin/content/upcoming/${articleId}/reschedule`, {
+    mutationFn: async ({
+      target,
+      scheduledAt,
+    }: {
+      target: RescheduleTarget;
+      scheduledAt: string;
+      isUndo?: boolean;
+    }) => {
+      const url =
+        target.kind === "article"
+          ? `/api/admin/content/upcoming/${target.articleId}/reschedule`
+          : `/api/admin/content/upcoming/plan-item/${target.planItemId}/reschedule`;
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -625,33 +659,79 @@ export default function InnholdsStudio() {
       }
       return res.json() as Promise<{ success: true; scheduledAt: string }>;
     },
-    onMutate: async ({ articleId, scheduledAt }) => {
+    onMutate: async ({ target, scheduledAt }) => {
       setRescheduleError(null);
       const queryKey = ["/api/admin/content/upcoming?hours=24"];
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<ContentUpcomingResponse>(queryKey);
+      // Snappshot av forrige scheduledAt for ev. Angre-toast (kun fra
+      // 'scheduled'-prikker for artikler — det er disse som faktisk kan dras
+      // og angres). Auto-fyll-plan-items har ikke en meningsfull undo.
+      const previousScheduledItem =
+        target.kind === "article"
+          ? previous?.items.find(
+              (it) => it.articleId === target.articleId && it.type === "scheduled",
+            )
+          : undefined;
+      const previousScheduledAt = previousScheduledItem?.eta ?? null;
       if (previous) {
-        // Optimistisk: oppdater alle items med matchende articleId (både
-        // 'scheduled' og 'ai_queue_eta' deler samme scheduledAt-anker).
+        // Optimistisk: oppdater matchende items. For artikler oppdaterer vi
+        // både 'scheduled' og 'ai_queue_eta' (deler scheduledAt-anker). For
+        // plan-items oppdaterer vi auto-fyll-prikken.
         const next: ContentUpcomingResponse = {
           ...previous,
           items: previous.items
-            .map((it) => (it.articleId === articleId ? { ...it, eta: scheduledAt } : it))
+            .map((it) => {
+              if (target.kind === "article" && it.articleId === target.articleId) {
+                return { ...it, eta: scheduledAt };
+              }
+              if (target.kind === "plan-item" && it.planItemId === target.planItemId) {
+                return { ...it, eta: scheduledAt };
+              }
+              return it;
+            })
             .sort((a, b) => new Date(a.eta).getTime() - new Date(b.eta).getTime()),
         };
         queryClient.setQueryData(queryKey, next);
       }
-      return { previous };
+      return { previous, previousScheduledAt };
+    },
+    onSuccess: (_data, vars, ctx) => {
+      // Vis Angre-toast kun for vanlige drops (ikke når brukeren selv klikker
+      // Angre) og kun når vi faktisk har en forrige scheduledAt å gå tilbake til.
+      if (vars.isUndo) {
+        setUndoToast(null);
+        return;
+      }
+      if (
+        vars.target.kind === "article" &&
+        ctx?.previousScheduledAt &&
+        ctx.previousScheduledAt !== vars.scheduledAt
+      ) {
+        setUndoToast({
+          articleId: vars.target.articleId,
+          previousScheduledAt: ctx.previousScheduledAt,
+          newScheduledAt: vars.scheduledAt,
+        });
+      }
     },
     onError: (e, _vars, ctx) => {
       const queryKey = ["/api/admin/content/upcoming?hours=24"];
       if (ctx?.previous) queryClient.setQueryData(queryKey, ctx.previous);
       setRescheduleError(e instanceof Error ? e.message : String(e));
+      setUndoToast(null);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/upcoming?hours=24"] });
     },
   });
+
+  // Task #1158 — Auto-skjul Angre-toast etter 8 sekunder.
+  useEffect(() => {
+    if (!undoToast) return;
+    const t = window.setTimeout(() => setUndoToast(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [undoToast]);
 
   const upcomingActionMut = useMutation({
     mutationFn: async ({ articleId, action }: { articleId: string; action: "image" | "source" | "postpone" }) => {
@@ -1027,8 +1107,8 @@ export default function InnholdsStudio() {
           pendingAction={pendingUpcomingAction}
           onAutoFill={() => upcomingAutoFillMut.mutate()}
           pendingAutoFill={upcomingAutoFillPending}
-          onReschedule={(articleId, scheduledAt) =>
-            upcomingRescheduleMut.mutate({ articleId, scheduledAt })
+          onReschedule={(target, scheduledAt) =>
+            upcomingRescheduleMut.mutate({ target, scheduledAt })
           }
           rescheduleError={rescheduleError}
         />
@@ -1436,6 +1516,36 @@ export default function InnholdsStudio() {
           )}
         </Card>
       </div>
+      {/* Task #1158 — Angre-toast etter omplanlegging fra tidslinjen */}
+      {undoToast && (
+        <div
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-slate-900 text-white text-[12px] rounded-lg shadow-xl px-4 py-2.5"
+          data-testid="toast-reschedule-undo"
+          role="status"
+          aria-live="polite"
+        >
+          <span data-testid="text-reschedule-undo-body">
+            Flyttet til {formatRelative(undoToast.newScheduledAt)}
+          </span>
+          <span aria-hidden className="text-slate-500">·</span>
+          <button
+            type="button"
+            onClick={() => {
+              const t = undoToast;
+              setUndoToast(null);
+              upcomingRescheduleMut.mutate({
+                target: { kind: "article", articleId: t.articleId },
+                scheduledAt: t.previousScheduledAt,
+                isUndo: true,
+              });
+            }}
+            className="text-violet-300 hover:text-violet-200 font-semibold"
+            data-testid="btn-reschedule-undo"
+          >
+            Angre
+          </button>
+        </div>
+      )}
     </NerveShell>
   );
 }

@@ -27,6 +27,7 @@ import { ensureSurveyOfferTables } from "./survey-offers-ensure";
 import {
   computeSurveyInsights,
   buildSurveyInsightsCsv,
+  computeSurveyQuestionFeed,
 } from "./survey-insights-service";
 
 const SHOULD_SKIP = !process.env.DATABASE_URL;
@@ -341,5 +342,124 @@ describe("survey-insights-service integration", { skip: SHOULD_SKIP }, () => {
     assert.ok(csv.includes("NPS;40"));
     assert.ok(csv.includes("Promoters;3"));
     assert.ok(csv.includes("Detractors;1"));
+  });
+});
+
+// =============================================================
+// Task #874 — Per-spørsmål-aggregat MÅ keyes på (versionId, questionId).
+// To versjoner som gjenbruker samme questionId med ulik tekst/type
+// skal aldri kollapses til én rad — verken i metadata eller score.
+// =============================================================
+describe("computeSurveyQuestionFeed: aggregering per (versionId, questionId)", { skip: SHOULD_SKIP }, () => {
+  let frontId: string;
+  let surveyId: string;
+  const versionIds: string[] = [];
+  const SHARED_QID = "q-shared";
+
+  before(async () => {
+    const [front] = await db
+      .insert(fronts)
+      .values({ slug: `t874-${Date.now()}`, name: "T874 versjons-isolat" })
+      .returning();
+    frontId = front.id;
+
+    const [survey] = await db
+      .insert(surveys)
+      .values({ frontId, slug: `t874-${Date.now()}`, title: "T874", status: "active" })
+      .returning();
+    surveyId = survey.id;
+
+    // V1: SHARED_QID = star (1..5), tekst A.
+    const [v1] = await db
+      .insert(surveyVersions)
+      .values({
+        surveyId,
+        version: 1,
+        graphJson: {
+          nodes: [
+            { id: SHARED_QID, kind: "question", questionType: "star", questionText: "Hvor fornøyd? (V1)" },
+          ],
+          edges: [],
+        } as unknown as Record<string, unknown>,
+        publishedAt: new Date(),
+      })
+      .returning();
+    versionIds.push(v1.id);
+
+    // V2: SAMME SHARED_QID, men nå er det et NPS-spørsmål med ny tekst.
+    const [v2] = await db
+      .insert(surveyVersions)
+      .values({
+        surveyId,
+        version: 2,
+        graphJson: {
+          nodes: [
+            { id: SHARED_QID, kind: "question", questionType: "nps", questionText: "Vil du anbefale? (V2)" },
+          ],
+          edges: [],
+        } as unknown as Record<string, unknown>,
+        publishedAt: new Date(),
+      })
+      .returning();
+    versionIds.push(v2.id);
+
+    // En respons mot V1 (star=2) og en mot V2 (nps=10) — innenfor nåværende vindu.
+    const now = new Date();
+    await db.insert(surveyResponses).values([
+      {
+        surveyId,
+        versionId: v1.id,
+        frontId,
+        starScores: { [SHARED_QID]: 2 } as unknown as Record<string, number>,
+        freeText: {} as unknown as Record<string, string>,
+        choices: {} as unknown as Record<string, unknown>,
+        completedAt: new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000),
+      },
+      {
+        surveyId,
+        versionId: v2.id,
+        frontId,
+        starScores: { [SHARED_QID]: 10 } as unknown as Record<string, number>,
+        freeText: {} as unknown as Record<string, string>,
+        choices: {} as unknown as Record<string, unknown>,
+        completedAt: new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000),
+      },
+    ]);
+  });
+
+  after(async () => {
+    await db.delete(surveyResponses).where(eq(surveyResponses.surveyId, surveyId));
+    for (const vId of versionIds) {
+      await db.delete(surveyVersions).where(eq(surveyVersions.id, vId));
+    }
+    await db.delete(surveys).where(eq(surveys.id, surveyId));
+    await db.delete(fronts).where(eq(fronts.id, frontId));
+  });
+
+  it("samme questionId i to versjoner gir to separate rader (ulik tekst/type/snitt)", async () => {
+    const result = await computeSurveyQuestionFeed({ frontId, weeks: 4 });
+    const rows = result.questions;
+    assert.equal(rows.length, 2, "to versjoner = to separate rader");
+
+    const v1Row = rows.find((r) => r.text.includes("(V1)"));
+    const v2Row = rows.find((r) => r.text.includes("(V2)"));
+    assert.ok(v1Row, "V1-raden må finnes med original-tekst");
+    assert.ok(v2Row, "V2-raden må finnes med ny tekst");
+
+    assert.equal(v1Row!.type, "star");
+    assert.equal(v2Row!.type, "nps");
+
+    // Snittene skal ikke være sammenslått: V1=2, V2=10. Hvis aggregeringen
+    // hadde brukt kun questionId ville begge rader vist (2+10)/2 = 6.
+    assert.equal(v1Row!.current, 2, "V1-snitt skal kun inneholde V1-respons");
+    assert.equal(v2Row!.current, 10, "V2-snitt skal kun inneholde V2-respons");
+    assert.equal(v1Row!.responseCount, 1);
+    assert.equal(v2Row!.responseCount, 1);
+
+    // Display-id skal være komposittnøkkel (versionId::questionId), slik at
+    // React-keys forblir unike og data-testid kan fortsatt brukes.
+    assert.ok(v1Row!.id.endsWith(`::${SHARED_QID}`));
+    assert.ok(v2Row!.id.endsWith(`::${SHARED_QID}`));
+    assert.notEqual(v1Row!.id, v2Row!.id, "id-er må være ulike på tvers av versjoner");
   });
 });

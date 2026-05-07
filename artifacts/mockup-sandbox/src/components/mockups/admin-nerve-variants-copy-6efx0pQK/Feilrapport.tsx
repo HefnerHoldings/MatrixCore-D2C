@@ -63,7 +63,7 @@ const platformColor: Record<string, { mark: string; color: string }> = {
 };
 
 function classify(message: string): { severity: ErrorSeverity; kategori: ErrorKategori } {
-  const m = message.toLowerCase();
+  const m = (message ?? "").toLowerCase();
   if (m.includes("401") || m.includes("unauthorized") || m.includes("auth")) {
     return { severity: "kritisk", kategori: "auth" };
   }
@@ -108,7 +108,7 @@ export default function Feilrapport() {
   const errors = useMemo<ErrorRow[]>(() => {
     const out: ErrorRow[] = [];
     for (const r of wooQ.data ?? []) {
-      if (r.status.toLowerCase() !== "failed" && !r.errors) continue;
+      if ((r.status ?? "").toLowerCase() !== "failed" && !r.errors) continue;
       const cls = classify(r.errors ?? r.status);
       const platform = platformColor.WooCommerce;
       out.push({
@@ -125,7 +125,7 @@ export default function Feilrapport() {
       });
     }
     for (const r of wbQ.data ?? []) {
-      if (r.status.toLowerCase() !== "failed" && !r.errorMessage) continue;
+      if ((r.status ?? "").toLowerCase() !== "failed" && !r.errorMessage) continue;
       const cls = classify(r.errorMessage ?? r.status);
       const key = (r.platform ?? "").toLowerCase();
       const platform = platformColor[key] ?? { mark: (r.platform ?? "?")[0]?.toUpperCase() ?? "?", color: "#64748B" };
@@ -145,7 +145,7 @@ export default function Feilrapport() {
     for (const c of connQ.data ?? []) {
       const errs = c.consecutiveErrors ?? 0;
       if (errs <= 0 && !c.errorMessage) continue;
-      const platform = platformColor[c.platform.toLowerCase()] ?? { mark: c.platform[0].toUpperCase(), color: "#64748B" };
+      const platform = platformColor[(c.platform ?? "").toLowerCase()] ?? { mark: (c.platform[0] ?? "").toUpperCase(), color: "#64748B" };
       const sev: ErrorSeverity = errs >= 3 ? "kritisk" : "varsel";
       out.push({
         id: `conn-${c.id}`,
@@ -252,7 +252,7 @@ export default function Feilrapport() {
 
       <Card title="Filtre">
         <div className="flex flex-wrap gap-2" data-testid="filter-severity-row">
-          {sevFilters.map((f) => (
+          {(sevFilters ?? []).map((f) => (
             <button
               key={f.id}
               onClick={() => setSeverityFilter(f.id)}
@@ -311,7 +311,7 @@ export default function Feilrapport() {
         )}
         {!isLoading && !error && errors.length > 0 && (
           <div className="divide-y divide-slate-100" data-testid="list-errors">
-            {filtered.map((e) => {
+            {(filtered ?? []).map((e) => {
               const isOpen = openId === e.id;
               return (
                 <div key={e.id} data-testid={`row-error-${e.id}`}>

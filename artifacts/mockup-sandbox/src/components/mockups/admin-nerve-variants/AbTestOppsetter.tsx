@@ -225,7 +225,7 @@ export default function AbTestOppsetter() {
                 </tr>
               </thead>
               <tbody>
-                {all.map((t) => {
+                {(all ?? []).map((t) => {
                   const lab = statusLabel(t.status);
                   const running = isRunning(t.status);
                   return (

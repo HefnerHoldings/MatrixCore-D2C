@@ -15,11 +15,13 @@ import {
   useContentAutoFillToday,
   useSiteSettings,
   useSystemStats,
+  useUpdateSiteSettingsMutation,
   type AdminApiKeyRow,
   type AdminUser,
   type ContentAutoFillSettingsDto,
 } from "@/hooks/useAdminApi";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SiteSettings } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.cyan;
 
@@ -298,6 +300,126 @@ function AutoFyllAiKoCard() {
   );
 }
 
+type EnvironmentsResponse = { environments: { key: "prod" | "staging" | "dev"; host: string | null }[] };
+
+function MiljoerCard() {
+  const settingsQ = useSiteSettings();
+  const envQ = useQuery<EnvironmentsResponse>({
+    queryKey: ["/api/admin/environments"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/environments", { credentials: "include" });
+      if (!res.ok) throw new Error(`environments: ${res.status}`);
+      return (await res.json()) as EnvironmentsResponse;
+    },
+  });
+  const updateMut = useUpdateSiteSettingsMutation();
+  const [draft, setDraft] = useState<{ envProdHost: string; envStagingHost: string; envDevHost: string } | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (settingsQ.data && draft === null) {
+      setDraft({
+        envProdHost: settingsQ.data.envProdHost ?? "",
+        envStagingHost: settingsQ.data.envStagingHost ?? "",
+        envDevHost: settingsQ.data.envDevHost ?? "",
+      });
+    }
+  }, [settingsQ.data, draft]);
+
+  const effectiveByKey = useMemo(() => {
+    const map = new Map<"prod" | "staging" | "dev", string | null>();
+    for (const e of envQ.data?.environments ?? []) map.set(e.key, e.host);
+    return map;
+  }, [envQ.data]);
+
+  const fields: Array<{ key: "envProdHost" | "envStagingHost" | "envDevHost"; envKey: "prod" | "staging" | "dev"; label: string; placeholder: string; tone: string }> = [
+    { key: "envProdHost",    envKey: "prod",    label: "Produksjon (PROD)", placeholder: "f.eks. royaltan.no",        tone: "emerald" },
+    { key: "envStagingHost", envKey: "staging", label: "Staging",            placeholder: "f.eks. staging.royaltan.no", tone: "amber" },
+    { key: "envDevHost",     envKey: "dev",     label: "Utvikling (DEV)",    placeholder: "f.eks. dev.royaltan.no",     tone: "cyan" },
+  ];
+
+  const dirty = !!(settingsQ.data && draft && (
+    (settingsQ.data.envProdHost ?? "") !== draft.envProdHost ||
+    (settingsQ.data.envStagingHost ?? "") !== draft.envStagingHost ||
+    (settingsQ.data.envDevHost ?? "") !== draft.envDevHost
+  ));
+
+  const save = async () => {
+    if (!draft) return;
+    setError(null);
+    try {
+      await updateMut.mutateAsync({
+        envProdHost: draft.envProdHost.trim() || null,
+        envStagingHost: draft.envStagingHost.trim() || null,
+        envDevHost: draft.envDevHost.trim() || null,
+      } as Partial<SiteSettings>);
+      setSavedAt(Date.now());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <Card
+      title="Miljøer"
+      subtitle="Verts-navn for PROD / STAGING / DEV som brukes i miljø-velgeren i topbaren"
+      className="col-span-12"
+      action={
+        <div className="flex items-center gap-2">
+          {savedAt && !dirty && <span className="text-[11px] text-emerald-600" data-testid="text-envs-saved">Lagret</span>}
+          <button
+            type="button"
+            disabled={!dirty || updateMut.isPending}
+            onClick={save}
+            className={`text-[11px] px-3 py-1.5 rounded-md border ${dirty ? "bg-cyan-600 text-white border-cyan-600 hover:bg-cyan-700" : "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"}`}
+            data-testid="btn-save-environments"
+          >
+            {updateMut.isPending ? "Lagrer …" : "Lagre miljøer"}
+          </button>
+        </div>
+      }
+    >
+      {settingsQ.isLoading || !draft ? (
+        <div className="text-[12px] text-slate-500">Laster …</div>
+      ) : (
+        <div className="grid grid-cols-3 gap-3">
+          {fields.map((f) => {
+            const effective = effectiveByKey.get(f.envKey);
+            const overrideSet = (draft[f.key] ?? "").trim().length > 0;
+            return (
+              <div key={f.key} className="rounded-lg border border-slate-200 p-3 bg-white">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor={`input-${f.key}`}>{f.label}</label>
+                  <StatusPill tone={overrideSet ? "info" : "neutral"}>
+                    {overrideSet ? "Overstyrt" : "Runtime"}
+                  </StatusPill>
+                </div>
+                <input
+                  id={`input-${f.key}`}
+                  type="text"
+                  value={draft[f.key]}
+                  onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
+                  placeholder={f.placeholder}
+                  className="w-full text-sm border border-slate-200 rounded-md px-2 py-1.5 font-mono"
+                  data-testid={`input-${f.key}`}
+                />
+                <div className="text-[11px] text-slate-500 mt-1.5" data-testid={`text-effective-${f.envKey}`}>
+                  Aktivt: <span className="font-mono text-slate-700">{effective ?? "ikke konfigurert"}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="text-[11px] text-slate-500 mt-3">
+        Tom verdi nullstiller overstyringen og lar runtime-fallback (REPLIT_DOMAINS / REPLIT_DEV_DOMAIN) ta over.
+      </div>
+      {error && <div className="text-[12px] text-red-600 mt-2" data-testid="text-envs-error">{error}</div>}
+    </Card>
+  );
+}
+
 export default function Innstillinger() {
   const settings = useSiteSettings();
   const sites = useAdminSites();
@@ -476,6 +598,10 @@ export default function Innstillinger() {
 
       <div className="grid grid-cols-12 gap-4">
         <AutoFyllAiKoCard />
+      </div>
+
+      <div className="grid grid-cols-12 gap-4">
+        <MiljoerCard />
       </div>
 
       <div className="grid grid-cols-12 gap-4">

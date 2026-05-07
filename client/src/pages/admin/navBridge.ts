@@ -35,7 +35,7 @@ type NavTarget =
   /** Open an overlay drawer via search-param without changing route. */
   | { kind: "overlayParam"; param: string; value: string };
 
-const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> = {
+export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> = {
   _global: {
     // matrixcore-rail på sub-sider
     start: { kind: "root" },
@@ -122,6 +122,7 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     prod: { kind: "hubPage", hub: "nettbutikk", page: "prod" },
     lager: { kind: "hubPage", hub: "nettbutikk", page: "lager" },
     anm: { kind: "hubPage", hub: "nettbutikk", page: "anm" },
+    sokeanalyse: { kind: "hubPage", hub: "nettbutikk", page: "sokeanalyse" },
     review: { kind: "hubPage", hub: "nettbutikk", page: "anm" },
     kunder: { kind: "hubPage", hub: "nettbutikk", page: "kunder" },
     // Task #607 — "Segmenter" peker nå til en kanonisk hub-side
@@ -243,6 +244,72 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     "engine-tenants": { kind: "hubPage", hub: "koblinger", page: "engine-tenants" },
     integrasjoner: { kind: "hubPage", hub: "koblinger", page: "integrasjoner" },
   },
+};
+
+/**
+ * Whitelist for `HUB_NAV_MAPS`-entries som *bevisst* står oppført selv om
+ * ingen sidebar-/palette-bygger emitter id-en lenger. Brukes av
+ * `__tests__/navBridge.dead-shortcuts.test.ts` (Task #1030) som ellers vil
+ * feile på orphaned entries.
+ *
+ * Hver hub har sin egen whitelist. `_global` brukes for id-er som matches
+ * uavhengig av currentNerveHub. Legg ALLTID til en kommentar som forklarer
+ * hvorfor entry-en beholdes (f.eks. dyp-lenkings-alias fra en eldre URL,
+ * eller en click-handler i en spesifikk komponent som ikke er en nav-bygger).
+ */
+export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly string[]> = {
+  _global: [
+    // Hub-snarvei-rail (matrixcore-rail på sub-sider). Disse id-ene har
+    // historisk vært emittet fra en sekundær venstrekolonne som speiler
+    // top-hub-stripen. Beholdes som direkte alias slik at gamle bookmarks
+    // og eksterne lenker fortsatt navigerer riktig hvis raden gjeninnføres.
+    "hub-nett",
+    "hub-innhold",
+    "hub-marked",
+    "hub-kobl",
+    // "Tilbake til MatrixCore"-snarvei fra matrixcore-rail.
+    "core",
+  ],
+  matrixcore: [
+    // MatrixCore-startside hub-tiles. `MatrixCorePanel` ruter selve
+    // tile-klikket via hub-strippen (`useNerveHubSelect`) i dag, men
+    // bridge-mappingen beholdes for click-handlers/snarveier som fortsatt
+    // emitter disse via `useNerveNavSelect(id, "matrixcore")`.
+    "puls", "kunder", "abo", "plass", "studio",
+  ],
+  nettbutikk: [
+    // `review` er et alias for `anm` (Anmeldelser) — beholdes som dyp-
+    // lenkings-alias fra eldre URL-er og fra Innhold-hubens review-kø som
+    // tidligere kunne navigere på tvers av hubs.
+    "review",
+    // Task #966 (IA-rydding) — under-faner som etter konsolidering bor
+    // som tabs i parent-hubene istedet for egne sidebar-rader. URL-ene
+    // virker fortsatt via /admin/nettbutikk/<slug> og bridge-mappingen
+    // beholdes for click-handlers/snarveier som dyp-lenker direkte til
+    // fanen (Abonnement-kampanjer/-planer, Refusjoner, Gavekort + saldo,
+    // Bank-import-matching, Adferds-profiler/-signaturer, Innkjøps-ordrer,
+    // Pris-import).
+    "abo-kampanjer", "abo-planer",
+    "ref",
+    "gavekort", "gavekort-saldo",
+    "regnskap-import",
+    "fraud-profiles", "fraud-signatures",
+    "innkjop", "pris-import",
+  ],
+  innhold: [
+    // `ai` (AI-assistent / Innholds-AI) emittes ikke fra `innholdNav`
+    // lenger etter at AI-flatene ble samlet i MatrixCore. Bridge-mappingen
+    // beholdes som dyp-lenkings-alias for /admin/innhold/ai.
+    "ai",
+  ],
+  marked: [
+    // Plattform-snarveier til KoblingerHub. `meta`/`google`/`tiktok`
+    // emittes ikke fra `markedNav` lenger, men fra annonse-kort i
+    // marked-flatene (KampanjeDetalj, MarkedsPlassen) som routerer videre
+    // til riktig kobling med kontekst-paramene `hub=marked&source=…`.
+    "meta", "google", "tiktok",
+  ],
+  koblinger: [],
 };
 
 function lookupNavTarget(id: string, currentNerveHub?: NerveHubKey): NavTarget | undefined {

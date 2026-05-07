@@ -1,59 +1,83 @@
 # Royal Tan Command Center
 
-Royal Tan is a luxury e-commerce platform for subscription-based beta-carotene supplements, aiming to maximize conversion and streamline operations through various integrated portals.
+Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-carotene supplements, aiming to maximize conversion and streamline operations.
 
 ## Run & Operate
 
-- **Run Dev Server:** `npm run dev`
-- **Build:** `npm run build`
-- **Typecheck:** `npm run typecheck`
-- **Database Push:** `npm run db:push`
-- **Database Migrate:** `npx drizzle-kit migrate`
-- **Tests:** `bash scripts/run-tests.sh` (backend & storefront)
-- **Environment Variables:** `WOOCOMMERCE_URL`, `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET`, `POSTNORD_API_KEY`, `BRING_API_UID`, `BRING_API_KEY`, `BRING_CUSTOMER_NUMBER`, `RESEND_WEBHOOK_SECRET`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` (valgfri — aktiverer Twilio Verify), `ADMIN_USERNAME`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CACHE_TRANSPORT`, `STOREFRONT_BOOTSTRAP_ADMIN_URL`.
+- **Run Dev Server**: `npm run dev`
+- **Build**: `npm run build`
+- **Typecheck**: `npm run typecheck`
+- **Database Push**: `npm run db:push -- --force` (use `--force` to bypass interactive prompts; `scripts/db-push-noninteractive.sh` handles this for automation)
+- **Environment Variables**:
+    - `POSTGRES_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`
+    - `WOOCOMMERCE_URL`, `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET` (fallback)
+    - `RESEND_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`
+    - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
+    - `REPLIT_CONNECTORS_HOSTNAME`
+    - `ADMIN_USERNAME` (for dev auto-login)
+    - `STOREFRONT_PUBLIC_URL`, `STOREFRONT_ADMIN_BASE_URL` (for decoupled storefront)
+
+**Environment Variables:**
+- `WOOCOMMERCE_URL`, `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET`
+- `POSTNORD_API_KEY`, `POSTNORD_API_BASE_URL`, `POSTNORD_SERVICE_CODE`, `POSTNORD_SANDBOX`
+- `BRING_API_UID`, `BRING_API_KEY`, `BRING_CUSTOMER_NUMBER`, `BRING_API_BASE_URL`, `BRING_PRODUCT_CODE`, `BRING_SANDBOX`
+- `SHIPPING_FROM_NAME`, `SHIPPING_FROM_STREET`, `SHIPPING_FROM_ZIP`, `SHIPPING_FROM_CITY`, `SHIPPING_FROM_COUNTRY`, `SHIPPING_FROM_EMAIL`, `SHIPPING_FROM_PHONE`, `SHIPPING_DEFAULT_CARRIER`, `SHIPPING_DEFAULT_WEIGHT_GRAMS`
+- `ADMIN_USERNAME`, `RESEND_WEBHOOK_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `TWILIO_STATUS_CALLBACK_URL`
+- `STOREFRONT_BOOTSTRAP_ADMIN_URL`, `STOREFRONT_DEPLOY_ALLOW_INSECURE`, `ADMIN_EMAIL`
 
 ## Stack
 
-- **Frontend:** React 19, TypeScript, Vite 7, Tailwind CSS v4, shadcn/ui, TanStack React Query, wouter.
-- **Backend:** Node.js, Express, TypeScript.
-- **ORM:** Drizzle ORM (PostgreSQL).
-- **Validation:** Zod.
-- **AI:** Anthropic Claude, OpenAI GPT-4o, TensorFlow.js, ml-kmeans.
-- **Build Tool:** Vite.
-- **Video Processing:** Remotion (server-side), fluent-ffmpeg.
+- **Frontend**: React 19, TypeScript, Vite 7, Tailwind CSS v4, shadcn/ui, TanStack React Query, wouter.
+- **Backend**: Node.js, Express, TypeScript.
+- **Database**: PostgreSQL, Drizzle ORM.
+- **AI/ML**: Anthropic Claude, OpenAI GPT-4o, TensorFlow.js, ml-kmeans.
+- **Image/Video**: Sharp, Remotion, fluent-ffmpeg.
+- **Other**: Puppeteer (web scraping), geoip-lite, ua-parser-js.
 
 ## Where things live
 
-- **Client Source:** `client/src/` (aliased as `@/`)
-- **Shared Code:** `shared/` (aliased as `@shared/`)
-- **Database Schemas:** `shared/schema/` (e.g., `shared/schema/orders.ts`, `shared/schema/content.ts`)
-- **API Routes:** `server/routes/`
-- **Business Logic Services:** `server/services/`
-- **Migrations:** `migrations/`
-- **Storefront SDK:** `packages/storefront-sdk/`
-- **Royal Tan Storefront:** `artifacts/storefront-royal-tan/`
-- **Storefront Contracts:** `shared/contracts/storefront-v1.ts`
+- **Client Source:** `client/` (admin, customer portal, public status page)
+- **Server Source:** `server/` (backend logic, routes, services, scheduler)
+- **Shared Code:** `shared/` (shared types, Zod schemas, Drizzle ORM schemas)
+- **Database Schemas (Source of Truth):** `shared/schema/` (e.g., `shared/schema/orders.ts`, `shared/schema/content.ts`)
+- **API Contracts (Storefront):** `shared/contracts/storefront-v1.ts`
+- **UI Theme Files:** `client/src/index.css` (global luxury theme), admin uses scoped CSS (`.admin-nerve-scope`).
+- **Admin UI Components (NerveShell):** `client/src/pages/admin/_shell/`
+- **External Mockups:** `artifacts/mockup-sandbox/`
+- **Storefront Template:** `artifacts/storefront-template/`
+- **Storefront Implementations:** `artifacts/storefront-royal-tan/`
+- **Architecture Decisions:** `docs/architecture/`
+- **Internal Storefront SDK:** `packages/storefront-sdk/`
+- **Database Migrations:** `migrations/`
+- **Scheduler Jobs:** `server/scheduler/`
+- **Email Templates:** `server/email-templates-defaults.ts`
+- **SMS Templates:** `server/sms-templates-defaults.ts`
+- **AI Prompts:** `server/services/ai-prompts-store.ts`
 
 ## Architecture decisions
 
-- **Multi-Front Architecture:** Designed to support multiple customer-facing storefronts from a single admin platform, ensuring a global customer graph for cross-front fraud detection and analytics.
-- **AI-First Approach:** Deep integration of AI (Anthropic Claude, OpenAI GPT-4o) across content generation, ad creation, customer intelligence, and an interactive AI assistant (Orb AI).
-- **Modular Monorepo:** Frontend and backend are distinct but coexist in a monorepo, allowing shared types and efficient development while enabling separate deployment.
-- **Layered Caching & Idempotency:** Extensive use of caching (in-memory, PostgreSQL NOTIFY for cross-process invalidation) and idempotent operations across payment gateways, email dispatches, and inventory updates for performance and reliability.
-- **Strict Data Model for Financials:** Detailed schema for invoicing, accounting, and payment matching (including KID, NS 4102, 3PL integration) ensures legal compliance and financial accuracy.
+- **Multi-Front Architecture**: Supports multiple customer-facing storefronts (e.g., Royal Tan, Vita Pura) managed from a single admin backend, allowing for shared customer graph and cross-front fraud detection.
+- **Decoupled Storefront**: The Royal Tan storefront is a physically separated Vite app, built and deployed independently from the admin panel, communicating via a formal API contract (`/api/storefront/v1`).
+- **AI-First Approach**: Deep integration of AI (Claude, GPT-4o) across content generation, ad creation, customer support (Orb AI), and analytics, with automatic fallback mechanisms.
+- **Sequential Checkout Pipeline**: A robust, multi-stage checkout process incorporating bot protection, Zod validation, identity graph scoring, fraud detection (behavioral engine), SMS verification, credit policy evaluation, and a tracking firewall.
+- **Shared Cache Abstraction**: Employs a `SharedCache` abstraction with pluggable transport layers (Postgres LISTEN/NOTIFY) for cross-process cache invalidation, supporting horizontal scaling.
 
 ## Product
 
-- **E-commerce:** Single-product subscription, automated order processing, fraud detection, WooCommerce integration, CLV/RFM analysis, abandoned cart recovery, Norwegian specific lookups.
-- **AI Systems:** Orb AI Assistant, AI-powered content generation, Creative Studio for ads, Creative Intelligence Engines, Intelligent Brand Gallery, AI-driven quality gates for visuals, AI Visibility Dashboard.
-- **Campaign Management:** AI-powered campaign page engine, article-to-campaign automation, admin panel (MatrixCORE) for sales, content, marketing, and analytics.
-- **Customer Hub:** 360° customer profiles, order history, tracking timelines, communication logs, AI recommendations.
-- **Partner Portals:** External portals for ad partners with tracking and brand gallery access.
-- **Automated Workflows:** Configurable content pipeline (Autopilot), visual workflow builder (iPaaS engine) for triggers, actions, and conditions.
-- **Self-Service Customer Portal:** `/min-side` for subscription management, order history, and self-service actions (pause, skip, cancel).
-- **Behavioral Fraud Engine:** Collects browser signals, aggregates session metrics, and scores visitors to detect and block fraudulent activities.
-- **Faktura-verifisering:** 2-stegs fakturakjøp med SMS-kode (Twilio Verify-støttet, fallback til egen kode-flyt) + nummer-oppslag som auto-fyller navn/adresse via det eksisterende `/api/order/lookup`-systemet (signert engangs-token + rate-limit). Aktiveres per front via `invoice_verification`-feature.
-- **Satisfaction Survey System:** Customizable surveys with visual builder, AI assistance, approval queue for UGC, and integrated reward (gift card) system.
+- **E-commerce**: Single-product subscription, automated order processing, CLV/RFM analysis, abandoned cart recovery.
+- **AI-Powered Creative Suite**: AI-driven content generation, ad creation (Kreativt Verksted), brandbook generation, and creative intelligence engines.
+- **Admin Panel (MatrixCORE)**: Comprehensive dashboard with modules for sales, marketing, content automation (Autopilot), creative intelligence, and analytics. Features the Orb AI assistant.
+- **Customer Hub**: 360° customer profiles with order history, tracking timelines, communication logs, and AI recommendations.
+- **Marketing Automation**: Visual workflow builder (iPaaS engine) for triggers, actions, conditions, splits, transformations, and cross-channel campaigns (email, SMS, push).
+- **Payment Gateway Integration**: Adapter pattern for multiple PSPs (Stripe, Vipps, Klarna) with idempotent webhooks and seamless billing integration.
+- **Customer Self-Service Portal (`/min-side`)**: Subscribers can view/manage subscriptions, order history, returns, and update personal info.
+- **Satisfaction Survey System**: Visual builder with AI assistance, AI-powered sentiment analysis, UGC approval queues with gift card rewards, reporting, and A/B testing.
+- **Ads Partners System**: Admin-side management and external portal for ad partners.
+- **Content Pipeline (Autopilot)**: Automated content generation from keyword research to publication, SEO scoring, and internal linking.
+- **Review System**: Product and video reviews with admin management.
+- **Inventory Management**: Multi-warehouse, bundles, purchase orders, bulk price import, audit logs.
+- **Billing & Accounting**: Sequential invoice numbering, KID generation, PDF invoices, 3PL integration (PostNord, Bring), NS 4102 accounting, automated payment matching.
+- **Marketing Orchestration**: Drag-and-drop flow builder, push notifications, cross-channel sending, campaign publishing to Meta/Google/TikTok.
 
 ## User preferences
 
@@ -61,30 +85,38 @@ Royal Tan is a luxury e-commerce platform for subscription-based beta-carotene s
 
 ## Gotchas
 
-- **Drizzle DB Sync:** `npm run db:push` can be interactive; use `scripts/db-push-noninteractive.sh` for automation or `npx drizzle-kit migrate` for explicit migrations.
-- **Vite HMR:** Disabled for WebSocket compatibility; changes require manual refresh.
-- **WooCommerce Fallback:** `WOOCOMMERCE_URL`/`WOOCOMMERCE_CONSUMER_KEY`/`WOOCOMMERCE_CONSUMER_SECRET` are fallback env vars, primary credentials are in the `sites` table.
-- **Stripe API Versioning:** Avoid pinning `apiVersion` in Stripe adapters as SDK types may not align with `LatestApiVersion`.
-- **`updatedAt` Columns:** `orders` table does not have an `updatedAt` column; do not include it in update statements.
-- **Admin CSS Scoping:** Global CSS rules for public pages can leak into the admin interface if not properly scoped with `.admin-nerve-scope`.
-- **React Deduplication:** When embedding sandbox components, ensure React instances are deduped to avoid `useContext` errors.
+- **DB Schema Drift:** `npm run db:push -- --force` is the canonical way to apply schema changes. `scripts/db-push-noninteractive.sh` handles this for automation. Avoid manual `psql` unless absolutely necessary; ensure changes are reflected in Drizzle schema files.
+- **Drizzle DDL Limitations:** Column renames and complex schema changes can block `db:push`, sometimes requiring direct SQL `ALTER TABLE` statements. The `orders` table does not have an `updatedAt` column; do not include it in update operations.
+- **Vite HMR Conflicts:** Vite HMR is disabled (`hmr: false`) to prevent conflicts with WebSocket servers (`/ws`, `/ws/orb-realtime`); manual refresh may be needed for some client-side changes.
+- **SSRF Guards:** External URL lookups include robust SSRF protection; `WOO_ALLOW_INSECURE_URL=true` or `STOREFRONT_DEPLOY_ALLOW_INSECURE=true` can bypass locally.
+- **Webhook Secrets:** `RESEND_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`, and `KLARNA_WEBHOOK_SECRET` are crucial for webhook verification in production.
+- **Klarna Webhooks:** Do not have signing; rely on a shared bearer token.
+- **Twilio DLR:** Twilio DLR route is fail-closed; if `TWILIO_AUTH_TOKEN` is not configured, it returns 503 for unsigned requests.
+- **Vipps Recurring:** `agreementId` must be present in subscription metadata for renewals.
+- **Stripe API Versioning:** Avoid pinning `apiVersion` in the Stripe adapter; let the SDK pick up the default.
+- **Tracking Event Kinds:** Use specific event kinds like `purchase_pixel` and `purchase_capi` for tracking, not generic `"purchase"`.
+- **Tracking Firewall:** Checkout pipeline includes a tracking firewall that queues or discards tracking events based on fraud scores.
+- **Rate Limiting:** Be aware of API rate limits for Twilio, Resend, Anthropic, and OpenAI.
+- **Feature Flags:** Storefront features are controlled by per-front feature flags (`front_feature_flags` table).
+- **Cache Invalidation:** Changes to products, product images, economics, or inventory require invalidating the `storefront-list-cache` for immediate reflection on the storefront.
+- **AI Model Costs:** OpenAI GPT-4o usage can incur significant costs; monitor AI-powered features.
+- **Admin CSS Isolation:** Global CSS in `client/src/index.css` applies luxury styling; admin-specific styling is scoped via `.admin-nerve-scope` to prevent leakage. Ensure `@source` directives in `client/src/index.css` correctly point to admin component files for Tailwind.
+- **FFmpeg Concurrency:** FFmpeg render jobs are limited to 2 parallel executions to prevent server overload.
+- **WooCommerce Config:** Environment variables are fallback; primary config is in the `sites` table.
+- **Fraud Engine Column Update:** `composite_fraud_score` and `signature_match_ids` on `orders` are updated via raw SQL due to not being in Drizzle schema.
+- **React Deduplication:** When integrating sandbox components, ensure React and related libraries are deduplicated to avoid `useContext` errors due to multiple React instances.
+- **Connector Weekly Report:** Mandag 07:xx Europe/Oslo via `runHourlyTasks`; idempotent pr. ISO-uke i `automation_runs` (kind=`connector_weekly_report`). Konfig under `system_settings.CONNECTOR_WEEKLY_REPORT`. CSV-vedlegg sendes via `getResendClient()` (eksportert fra `server/email.ts`).
+- **Scroll-engasjement:** Produkt-side scroll-dybde (`touchpoints.scroll_depth_max` der `page ~* '/produkt/<slug>'`) brukes som retargeting-signal (`reached_product_scroll_50/90` i `segment-service.ts`) og som re-rank-vekt i same-order-anbefalinger. Tjeneste: `server/services/scroll-engagement-service.ts`. Doks: `docs/architecture/scroll-engagement-signal.md`.
 
 ## Pointers
 
-- **AI Provider Integration:** `server/services/ai-provider.ts`
-- **WooCommerce Integration:** `server/services/woocommerce.ts`
-- **SMS-verifisering (kode + Twilio Verify):** `server/services/sms-verification.ts`, `server/services/twilio-verify-adapter.ts`
-- **Nummer-oppslag (InTouch/NROP/Woo + signert token):** `server/woocommerce.ts` (`lookupCustomerByPhone`), `server/routes/orders.ts` (`/api/order/lookup` + `/lookup-token`), `server/security/lookup-token.ts`
-- **Shipping Adapters:** `server/services/shipping/index.ts`
-- **Email Templates:** `server/email-templates-defaults.ts`
-- **SMS Templates:** `server/sms-templates-defaults.ts`
-- **Drizzle ORM Documentation:** [https://orm.drizzle.team/docs/overview](https://orm.drizzle.team/docs/overview)
-- **Tailwind CSS Documentation:** [https://tailwindcss.com/docs](https://tailwindcss.com/docs)
-- **React Query Documentation:** [https://tanstack.com/query/latest/docs/react/overview](https://tanstack.com/query/latest/docs/react/overview)
-- **Node.js Express Documentation:** [https://expressjs.com/](https://expressjs.com/)
-- **Vite Documentation:** [https://vitejs.dev/](https://vitejs.dev/)
-- **Stripe API Documentation:** [https://stripe.com/docs/api](https://stripe.com/docs/api)
-- **Vipps Developer Portal:** [https://developer.vipps.no/](https://developer.vipps.no/)
-- **Klarna API Reference:** [https://docs.klarna.com/](https://docs.klarna.com/)
-- **PostgreSQL Documentation:** [https://www.postgresql.org/docs/](https://www.postgresql.org/docs/)
-- **Architecture Documentation:** `docs/architecture/`
+- **AI Prompt Templates**: `server/services/ai-prompts-store.ts`
+- **Multi-Front Architecture Documentation**: `docs/architecture/00-overview.md`, `01-multi-front.md`, `02-data-model.md`
+- **Checkout Pipeline Design**: `docs/architecture/03-checkout-pipeline.md`, `07-fraud-and-identity.md`
+- **Email & Withdrawal Architecture**: `docs/architecture/03b-email-and-withdrawal.md`
+- **Invoice Lifecycle**: `docs/architecture/04-invoice-lifecycle.md`
+- **3PL Integration**: `docs/architecture/05-3pl-integration.md`
+- **Accounting Principles**: `docs/architecture/06-accounting.md`
+- **Storefront vs. Admin Decoupling**: `docs/architecture/14-front-vs-admin.md`
+- **Satisfaction Survey Design**: `.local/analyse-tilfredshet-undersokelse-2026.md`
+- **Test Command**: `bash scripts/run-tests.sh` (runs all server and storefront tests)

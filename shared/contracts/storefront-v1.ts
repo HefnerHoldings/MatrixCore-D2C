@@ -142,6 +142,11 @@ export type ArticleListResponse = z.infer<typeof articleListResponse>;
 // Task #710 — `portalBg`/`portalCard`/`portalCardDeep` lar tenant
 // overstyre portalens shell-farger (lys/mørk/egendefinert). Alle tre er
 // nullable; portalen faller tilbake til default-mørk hvis de mangler.
+//
+// Task #1032 — `portalText`/`portalTextMuted`/`portalBorder` følger
+// samme mønster slik at lys-shell ikke ender med default-hvit tekst på
+// lys bakgrunn. Alle nullable; portalen faller tilbake til default-mørk
+// kontrastsett (#FFFFFF / #A8A29E / #292524) når de mangler.
 export const theme = z.object({
   frontId: uuid,
   frontSlug: slug,
@@ -156,6 +161,9 @@ export const theme = z.object({
   portalBg: z.string().nullable().default(null),
   portalCard: z.string().nullable().default(null),
   portalCardDeep: z.string().nullable().default(null),
+  portalText: z.string().nullable().default(null),
+  portalTextMuted: z.string().nullable().default(null),
+  portalBorder: z.string().nullable().default(null),
   brandingExtra: z.record(z.unknown()).default({}),
 });
 export type Theme = z.infer<typeof theme>;
@@ -301,8 +309,50 @@ export const checkoutSubmitRequest = z.object({
   // saldo + max-prosent, og avviser dersom kunden ikke har gyldig
   // session eller ordren er en abo-fornyelse.
   redeemPoints: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  // 2-stegs faktura-verifisering: når fronten har skrudd på
+  // `invoice_verification`-featuren krever serveren et signert engangs-
+  // token herfra (mintes av POST /api/checkout/sms/confirm). Token-en
+  // bindes til kundens telefonnummer og forfaller etter 5 min. Klienten
+  // viser PhoneVerificationPanel som første steg i kassen og putter
+  // resultatet hit på siste submit. Bypass siste 90 dager + andre
+  // payment-metoder ignorerer feltet.
+  verificationToken: z.string().min(8).max(256).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
+
+// Task #766 — Express-kasse start. Klienten sender de samme line-radene
+// (med `unitPriceMinor`/`bundleId`) som en checkout-draft, sammen med
+// `expectedTotalMinor` fra det forrige draft-svaret. Server re-priser med
+// nøyaktig samme logikk som /checkout/drafts og avviser hvis totalen
+// ikke matcher — slik at Vipps-arket ALDRI viser et beløp som avviker
+// fra det kunden så i kassen. Server oppretter en placeholder-ordre +
+// order_items (Vipps fyller inn ekte kundedata via webhook ved
+// completion) og initierer Vipps eCom v2 redirect-flyt.
+export const expressCheckoutStartRequest = z.object({
+  lines: z.array(cartLine).min(1),
+  provider: z.enum(["vipps"]),
+  // Autoritativ totalsum fra forrige checkoutDraft-svar. Server avviser
+  // requesten hvis re-prising ikke gir nøyaktig samme beløp.
+  expectedTotalMinor: moneyMinor,
+  // Relativ path på storefronten — server bygger absolutt URL via
+  // konfigurert front-domene (ikke fra request-Origin) for å hindre
+  // open-redirect via forfalsket header. `:orderId` byttes ut med
+  // faktisk ordre-id før den sendes til PSP.
+  successPath: z.string().min(1).max(500),
+  cancelPath: z.string().min(1).max(500),
+  displayCurrency: z.string().length(3).nullable().optional(),
+  displayLocale: z.string().min(2).max(10).nullable().optional(),
+});
+export type ExpressCheckoutStartRequest = z.infer<typeof expressCheckoutStartRequest>;
+
+export const expressCheckoutStartResponse = z.object({
+  orderId: uuid,
+  redirectUrl: z.string().url(),
+  provider: z.string(),
+  amountMinor: moneyMinor,
+  currency: z.string().length(3),
+});
+export type ExpressCheckoutStartResponse = z.infer<typeof expressCheckoutStartResponse>;
 
 export const checkoutSubmitResponse = z.object({
   orderId: uuid,
@@ -603,6 +653,10 @@ export const bundleComponent = z.object({
   componentSku: z.string(),
   quantity: z.number().int().positive(),
   productId: uuid.nullable(),
+  // Task #939: katalog-slug for komponenten — gjør det mulig for fronten
+  // å rendre /produkt/:slug-lenker direkte uten ekstra `listProducts`-
+  // oppslag. NULL hvis komponenten ikke er knyttet til et katalog-produkt.
+  productSlug: z.string().nullable(),
   name: z.string().nullable(),
   unitPriceMinor: moneyMinor.nullable(),
 });
@@ -664,6 +718,33 @@ export const segmentHeroResponse = z.object({
   }),
 });
 export type SegmentHeroResponse = z.infer<typeof segmentHeroResponse>;
+
+// Task #1511 — Kampanje-LP fra LandingsBygger (`/api/lp/:slug`).
+// Storefront/preview velger riktig segment-variant per request og merger
+// `contentBySegment[returning|subscriber]` over base-`content`. I responsen
+// er `content` allerede den resolvede varianten (anonymous = base), og
+// `_resolvedSegment` viser hvilket segment som ble valgt — slik at fronten
+// kan rendre uten å gjenta valget. `contentBySegment` ekskluderes fra
+// responsen for å unngå at sensitive segment-tekster lekker til feil
+// publikum.
+export const campaignPageSection = z.object({
+  id: z.string(),
+  type: z.string(),
+  order: z.number(),
+  content: z.record(z.unknown()),
+});
+export type CampaignPageSectionResponse = z.infer<typeof campaignPageSection>;
+
+export const campaignPageResponse = z.object({
+  id: z.string(),
+  slug: z.string(),
+  title: z.string(),
+  status: z.string(),
+  pageType: z.string(),
+  sections: z.array(campaignPageSection),
+  _resolvedSegment: segmentKey,
+});
+export type CampaignPageResponse = z.infer<typeof campaignPageResponse>;
 
 // ---------------------------------------------------------------------
 // (l) Quiz — produktquiz med svar-persist (Task #772) + admin-konfig
@@ -868,6 +949,10 @@ export const STOREFRONT_ROUTES = {
   // Checkout / ordre (b)
   checkoutDraft:      { method: "POST", path: "/checkout/drafts" },
   checkoutSubmit:     { method: "POST", path: "/checkout/submit" },
+  // Task #766 — express-kasse (Vipps redirect). Apple Pay går helt
+  // klient-side via PaymentRequest + checkoutSubmit, så vi trenger ingen
+  // egen rute for det.
+  checkoutExpressStart: { method: "POST", path: "/checkout/express-start" },
   orderConfirmation:  { method: "GET",  path: "/orders/:orderId" },
   // Task #767 — same-order-add: legg en vare til en eksisterende ordre
   // i samme fakturagrunnlag (uten ny kasse, uten nytt fraktgebyr).

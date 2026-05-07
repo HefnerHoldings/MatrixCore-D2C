@@ -132,6 +132,26 @@ export const articles = pgTable("articles", {
   // denne kopien. Per-front overrides (title/slug/featuredImageUrl) bevares.
   // Default false — opt-in per kopi via Cross-front sync-panelet.
   autoRepush: boolean("auto_repush").default(false).notNull(),
+  // Task #1231 — Sporer når kopien sist ble pushet (manuelt eller automatisk)
+  // fra kilden. Sammenlignes med `updatedAt` for å avgjøre om kopien er
+  // lokalt redigert siden forrige push. Settes til now() ved opprettelse
+  // av kopien og oppdateres ved hver vellykket push (manuell eller auto).
+  // NULL behandles konservativt som "ukjent baseline" → auto-repush hopper
+  // over (skal i praksis ikke oppstå etter migrasjon 0028 som backfiller
+  // eksisterende kopier til created_at). Hvis updatedAt > denne, har en
+  // partner-redaktør gjort lokale endringer; auto-repush hopper da over og
+  // logger en `cross_front_repush_auto_skipped`-audit-rad.
+  // Task #1230 — Samme kolonne brukes av CrossFrontSyncIndicator for å vise
+  // "Sist auto-synket: ..." per kopi og trigge toast når en lagring har
+  // forplantet seg til kopiene.
+  lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
+  // Task #1492 — Pause auto-sync midlertidig på kilden.
+  // Settes på en kilde-rad (sourceArticleId IS NULL) når editor jobber med
+  // en større omskrivning og ikke vil at hver mellomlagring skal forplante
+  // seg til alle kopier. Mens true hopper `autoRepushArticle` over alle
+  // pushes for denne kilden uavhengig av per-kopi `autoRepush`-flagg.
+  // Default false — opt-in via knapp i CrossFrontSyncIndicator.
+  autoRepushPaused: boolean("auto_repush_paused").default(false).notNull(),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),

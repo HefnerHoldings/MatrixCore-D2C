@@ -157,7 +157,7 @@ export default function Sider() {
               </tr>
             </thead>
             <tbody>
-              {sider.map((s, i) => (
+              {(sider ?? []).map((s, i) => (
                 <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60" data-testid={`row-page-${i}`}>
                   <td className="py-2.5 font-medium text-slate-800">
                     <div className="flex items-center gap-2">
@@ -192,7 +192,7 @@ export default function Sider() {
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-ab-tests">Se alle →</button>}
         >
           <ul className="divide-y divide-slate-100">
-            {abTester.map((t, i) => (
+            {(abTester ?? []).map((t, i) => (
               <li key={i} className="py-3 first:pt-0 last:pb-0" data-testid={`row-ab-test-${i}`}>
                 <div className="flex items-center justify-between mb-2">
                   <div className="text-sm font-medium text-slate-800">{t.side}</div>
@@ -227,7 +227,7 @@ export default function Sider() {
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-browse-templates">Bla i alle →</button>}
         >
           <div className="grid grid-cols-3 gap-3">
-            {maler.map((m, i) => (
+            {(maler ?? []).map((m, i) => (
               <button
                 key={i}
                 className="text-left rounded-md border border-slate-200 hover:border-violet-300 hover:shadow-sm transition overflow-hidden bg-white"

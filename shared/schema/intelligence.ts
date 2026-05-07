@@ -711,3 +711,52 @@ export const insertAiPulseInsightSchema = createInsertSchema(aiPulseInsights).om
 });
 export type InsertAiPulseInsight = z.infer<typeof insertAiPulseInsightSchema>;
 export type AiPulseInsight = typeof aiPulseInsights.$inferSelect;
+
+// Task #922 — Per-produkt funnel-events fra storefront (`view_item`,
+// `add_to_cart`, `begin_checkout`). Persisteres fra `/tracking/event`
+// når payload inneholder en `productSlug`, slik at admin-rapporten kan
+// vise konverteringstrakten View → Cart → Purchase per produkt.
+//
+// Purchase-tallet hentes fra `order_items` (autoritativ kilde) og slås
+// sammen med disse event-tallene per `productSlug`.
+//
+// Task #1411 — `view_item_scroll` mottas på wire med
+// `payload.threshold ∈ {50, 90}` og lagres som `view_item_scroll_50` /
+// `view_item_scroll_90` i `event_name`-kolonnen, slik at vi slipper en
+// schema-migrering for å legge til en egen `threshold`-kolonne. Aggregat-
+// spørringen i `storefront-analytics.ts` plukker dem opp via prefiks.
+export const STOREFRONT_PRODUCT_EVENT_NAMES = [
+  "view_item",
+  "add_to_cart",
+  "begin_checkout",
+  "view_item_scroll",
+] as const;
+export type StorefrontProductEventName = typeof STOREFRONT_PRODUCT_EVENT_NAMES[number];
+
+/** Lovlige scroll-terskler for `view_item_scroll`. Andre verdier ignoreres. */
+export const STOREFRONT_SCROLL_THRESHOLDS = [50, 90] as const;
+export type StorefrontScrollThreshold = typeof STOREFRONT_SCROLL_THRESHOLDS[number];
+
+export const storefrontProductEvents = pgTable("storefront_product_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  eventName: text("event_name").notNull(),
+  productSlug: text("product_slug").notNull(),
+  productId: varchar("product_id"),
+  sessionId: varchar("session_id"),
+  visitorHash: text("visitor_hash"),
+  customerId: varchar("customer_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("sfp_events_front_idx").on(table.frontId),
+  index("sfp_events_event_idx").on(table.eventName),
+  index("sfp_events_product_idx").on(table.productSlug),
+  index("sfp_events_created_idx").on(table.createdAt),
+]);
+
+export const insertStorefrontProductEventSchema = createInsertSchema(storefrontProductEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertStorefrontProductEvent = z.infer<typeof insertStorefrontProductEventSchema>;
+export type StorefrontProductEvent = typeof storefrontProductEvents.$inferSelect;

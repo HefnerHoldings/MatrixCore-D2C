@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 
 const accent = ACCENTS.violet;
 
@@ -613,7 +614,7 @@ export default function VippsBetalinger() {
       pageCrumbs={["Koblinger", "Betalinger", "Vipps"]}
       pageTitle="Betalinger (Vipps)"
       pageSubtitle="Per-front Vipps ePayment + Recurring konfigurasjon, transaksjonslogg og refusjon"
-      nav={koblingerNav("vipps")}
+      nav={useKoblingerNav("vipps")}
       accent={accent}
     >
       <VippsBetalingerPanel />

@@ -9,6 +9,7 @@ import {
   useBadgeCounts,
   useActionItems,
   useAdminUserPrefs,
+  reorderFavoriteRoutes,
   toggleFavoriteRoute,
   type SidebarHubKey,
   type GlobalSearchCustomerHit,
@@ -18,6 +19,23 @@ import {
   type GlobalSearchSubscription,
   type GlobalSearchSignal,
 } from "@/hooks/useAdminApi";
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useToast } from "@/hooks/use-toast";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,7 +47,7 @@ const TOUR_SEEN_KEY = "matrix_tour_seen";
 
 export type NavSection = {
   label: string;
-  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean; requiresSuperAdmin?: boolean }[];
+  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean; requiresSuperAdmin?: boolean; notConfigured?: boolean; notConfiguredHint?: string }[];
 };
 
 export type NerveNavSelectHandler = (id: string, currentHub?: HubKey) => void;
@@ -184,6 +202,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "lager",    label: "Lager",              icon: <span>▦</span>, active: isActive("lager") },
         { id: "bundles",  label: "Bundles & kit",      icon: <span>◇</span>, active: isActive("bundles") },
         { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, active: isActive("anm") },
+        // Task #937 — Søke-analyse: topp-spørringer + CTR fra Sok-siden.
+        { id: "sokeanalyse", label: "Søke-analyse",    icon: <span>⌕</span>, active: isActive("sokeanalyse") },
       ],
     },
     {
@@ -224,7 +244,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
   ];
 }
 
-type ActiveMatch = string | ((id: string) => boolean) | null | undefined;
+export type ActiveMatch = string | ((id: string) => boolean) | null | undefined;
 
 function matcher(active: ActiveMatch): (id: string) => boolean {
   if (typeof active === "function") return active;
@@ -821,12 +841,49 @@ const ROUTE_LABELS_PALETTE: Record<string, string> = {
   "/admin/marked": "Markedsføring",
   "/admin/koblinger": "Koblinger",
 };
+// Task #1181 — Sortable wrapper for favoritt-rader i shell-paletten. Bruker en
+// render-prop slik at handle-bindings kan vises inni rad-markup uten å måtte
+// dele opp DOM-strukturen.
+function ShellSortableFavRow({
+  id,
+  children,
+}: {
+  id: string;
+  children: (handleProps: { attributes: Record<string, unknown>; listeners: Record<string, unknown> | undefined }) => React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.6 : 1,
+  };
+  return (
+    <div ref={setNodeRef} style={style} data-testid={`shell-fav-sortable-${id}`}>
+      {children({ attributes: attributes as Record<string, unknown>, listeners: listeners as Record<string, unknown> | undefined })}
+    </div>
+  );
+}
+
 function labelForAdminRoute(path: string): string {
   if (ROUTE_LABELS_PALETTE[path]) return ROUTE_LABELS_PALETTE[path];
   const parts = path.split("/").filter(Boolean);
   if (parts.length >= 3) return `${parts[1]} → ${parts.slice(2).join(" → ")}`;
   if (parts.length === 2) return parts[1];
   return path;
+}
+
+// Task #1182 — utled HubKey fra første path-segment under /admin slik at
+// favoritt-/nylig-rader i ⌘K-paletten kan farges med samme hub-markør som
+// de statiske Hubs-radene. `/admin` (uten segment) regnes som MatrixCore.
+function hubFromAdminPath(path: string): HubKey | undefined {
+  const parts = path.split("/").filter(Boolean);
+  if (parts[0] !== "admin") return undefined;
+  if (parts.length < 2) return "matrixcore";
+  const seg = parts[1];
+  if (seg === "nettbutikk" || seg === "innhold" || seg === "marked" || seg === "koblinger") {
+    return seg;
+  }
+  return "matrixcore";
 }
 
 const STATIC_PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
@@ -916,6 +973,41 @@ export function NerveShell({
     retry: false,
   });
   const envHostsData = envHostsQ.data ?? null;
+
+  // Task #944 — Henter ekte build-info fra `/api/admin/build-info` slik at
+  // miljø-velgeren og system-status-footeren viser faktisk app-versjon
+  // (fra package.json) og siste deploy (fra git-commit / build-mtime /
+  // env-overstyring). Mens query-en laster viser UI-et "—" i stedet for
+  // en hardkodet placeholder.
+  type BuildInfoResponse = {
+    version: string;
+    lastDeployAt: string;
+    commitSha: string | null;
+    source: "env" | "git" | "dist-mtime" | "process-start";
+  };
+  const buildInfoQ = useQuery<BuildInfoResponse>({
+    queryKey: ["/api/admin/build-info"],
+    queryFn: async (): Promise<BuildInfoResponse> => {
+      const res = await fetch("/api/admin/build-info", { credentials: "include" });
+      if (!res.ok) throw new Error(`build-info: ${res.status}`);
+      return res.json();
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const buildInfo = buildInfoQ.data ?? null;
+  const buildVersionLabel = buildInfo ? `v${buildInfo.version}` : "—";
+  const buildDeployLabel = useMemo(() => {
+    if (!buildInfo) return "—";
+    const d = new Date(buildInfo.lastDeployAt);
+    if (Number.isNaN(d.getTime())) return "—";
+    const months = ["JAN", "FEB", "MAR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DES"];
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = months[d.getMonth()];
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${dd} ${mm} ${hh}:${mi}`;
+  }, [buildInfo]);
   const onPaletteSelect = useNervePaletteSelect();
 
   // Task #336 — Live sidebar-tellere fra `/api/admin/sidebar-counts`. Polls
@@ -1288,12 +1380,53 @@ export function NerveShell({
   // (`KommandoPalett.tsx`) bruker, slik at ⌘K viser samme lista uansett
   // hvor den åpnes fra.
   const userPrefsQ = useAdminUserPrefs();
-  const userFavorites = userPrefsQ.data?.favorites ?? [];
+  const serverFavoritesRaw = userPrefsQ.data?.favorites ?? null;
+  // Task #1181 — optimistisk lokal rekkefølge på favoritter for drag-and-drop /
+  // Alt+↑↓. Resettes så snart server-data faktisk endrer seg.
+  const [localFavOrder, setLocalFavOrder] = useState<string[] | null>(null);
+  useEffect(() => { setLocalFavOrder(null); }, [serverFavoritesRaw?.join("|")]);
+  const userFavorites = useMemo(() => {
+    const base = serverFavoritesRaw ?? [];
+    if (!localFavOrder) return base;
+    const baseSet = new Set(base);
+    const ordered = localFavOrder.filter((p) => baseSet.has(p));
+    const seen = new Set(ordered);
+    for (const p of base) if (!seen.has(p)) ordered.push(p);
+    return ordered;
+  }, [serverFavoritesRaw, localFavOrder]);
   const userRecentRoutes = userPrefsQ.data?.recentRoutes ?? [];
   const toggleFavoritePath = async (path: string) => {
     const isFav = userFavorites.includes(path);
     await toggleFavoriteRoute(path, isFav ? "remove" : "add");
     queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+  };
+  const persistFavoriteOrder = (next: string[]) => {
+    const previous = localFavOrder;
+    setLocalFavOrder(next);
+    void reorderFavoriteRoutes(next).then((ok) => {
+      if (!ok) {
+        setLocalFavOrder(previous);
+        toast({
+          title: "Kunne ikke lagre rekkefølgen",
+          description: "Favorittene ble rullet tilbake. Prøv igjen.",
+          variant: "destructive",
+        });
+        return;
+      }
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+    });
+  };
+  const favDndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const onFavDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const oldIdx = userFavorites.indexOf(String(active.id));
+    const newIdx = userFavorites.indexOf(String(over.id));
+    if (oldIdx < 0 || newIdx < 0) return;
+    persistFavoriteOrder(arrayMove(userFavorites, oldIdx, newIdx));
   };
 
   // Flat palette list — dynamiske live-treff når brukeren søker, ellers
@@ -1340,14 +1473,15 @@ export function NerveShell({
     }
     // Tomt/for kort søk → vis brukerens favoritter og nylig besøkte ruter
     // først (Task #1111), deretter statiske Hubs og Handlinger.
-    userFavorites.forEach((path, i) => {
+    userFavorites.forEach((path) => {
       out.push({
         groupLabel: "Favoritter",
         item: {
-          id: `fav-${i}-${path}`,
+          id: `fav-${path}`,
           label: labelForAdminRoute(path),
           sub: path,
           kind: "page",
+          hub: hubFromAdminPath(path),
           href: path,
           favoriteKey: path,
         },
@@ -1367,6 +1501,7 @@ export function NerveShell({
             label: labelForAdminRoute(path),
             sub: path,
             kind: "page",
+            hub: hubFromAdminPath(path),
             href: path,
             favoriteKey: path,
           },
@@ -1403,6 +1538,22 @@ export function NerveShell({
         return;
       }
       if (!paletteOpen) return;
+      // Task #1181 — Alt+↑/↓ flytter valgt favoritt opp/ned uten å forlate
+      // paletten, så reorder kan gjøres uten musa.
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        const sel = flatPalette[paletteIdx];
+        const favKey = sel?.item?.favoriteKey;
+        if (sel?.groupLabel === "Favoritter" && favKey && userFavorites.includes(favKey)) {
+          e.preventDefault();
+          const idx = userFavorites.indexOf(favKey);
+          const target = e.key === "ArrowUp" ? idx - 1 : idx + 1;
+          if (target < 0 || target >= userFavorites.length) return;
+          persistFavoriteOrder(arrayMove(userFavorites, idx, target));
+          const delta = target - idx;
+          setPaletteIdx((i) => Math.max(0, Math.min(flatPalette.length - 1, i + delta)));
+          return;
+        }
+      }
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setPaletteIdx((i) => Math.min(i + 1, Math.max(0, flatPalette.length - 1)));
@@ -1436,7 +1587,7 @@ export function NerveShell({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [paletteOpen, flatPalette, paletteIdx, onPaletteSelect]);
+  }, [paletteOpen, flatPalette, paletteIdx, onPaletteSelect, userFavorites]);
 
   // Click outside to close env/sources/workspace dropdowns
   useEffect(() => {
@@ -1950,8 +2101,8 @@ export function NerveShell({
                   })}
                 </div>
                 <div className="px-4 py-2.5 border-t border-white/5 text-[10px] font-mono text-zinc-500 tracking-wider flex items-center justify-between">
-                  <span>Sist deploy: 24 APR 18:42</span>
-                  <span className="text-zinc-600">v2.4.1</span>
+                  <span data-testid="text-env-last-deploy">Sist deploy: {buildDeployLabel}</span>
+                  <span className="text-zinc-600" data-testid="text-env-version">{buildVersionLabel}</span>
                 </div>
               </div>
             )}
@@ -2192,10 +2343,13 @@ export function NerveShell({
                       data-testid={`nav-${it.id}`}
                       type="button"
                       onClick={onNavSelect ? () => onNavSelect(it.id, activeHub) : undefined}
+                      title={it.notConfigured ? (it.notConfiguredHint ?? "Ikke konfigurert ennå — klikk for å sette opp") : undefined}
                       className={`group relative w-full flex items-center gap-3 px-3 py-2 rounded-md text-[13px] transition-all ${
                         it.active
                           ? "text-white"
-                          : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                          : it.notConfigured
+                            ? "text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.03]"
+                            : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
                       }`}
                       style={
                         it.active
@@ -2224,7 +2378,17 @@ export function NerveShell({
                         {it.icon}
                       </span>
                       <span className="flex-1 text-left tracking-tight">{it.label}</span>
+                      {it.notConfigured && !it.active && (
+                        <span
+                          data-testid={`badge-not-configured-${it.id}`}
+                          className="text-[8px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm font-mono"
+                          style={{ background: "rgba(255,255,255,0.04)", color: "rgb(113 113 122)", border: "1px solid rgba(255,255,255,0.06)" }}
+                        >
+                          ikke konfigurert
+                        </span>
+                      )}
                       {(() => {
+                        if (it.notConfigured) return null;
                         const live = computeBadge(it.id);
                         if (live?.isError) {
                           // Task #799 — eksponer kilden til feilen i tooltip
@@ -2389,7 +2553,7 @@ export function NerveShell({
               </span>
               SYSTEM ONLINE
             </div>
-            <div className="text-zinc-600 font-mono">v2.4.1</div>
+            <div className="text-zinc-600 font-mono" data-testid="text-system-version">{buildVersionLabel}</div>
           </div>
           <div className="mt-2 grid grid-cols-3 gap-1">
             {[78, 92, 64].map((v, i) => (
@@ -2611,12 +2775,20 @@ export function NerveShell({
                 </div>
               )}
               {(() => {
-                let lastGroup = "";
-                let runningIdx = -1;
-                return flatPalette.map(({ groupLabel, item }) => {
-                  runningIdx += 1;
-                  const showHeader = groupLabel !== lastGroup;
-                  lastGroup = groupLabel;
+                // Task #1181 — Grupper flatPalette etter groupLabel slik at vi
+                // kan wrappe Favoritter-gruppa i DndContext og rendre alle
+                // items i sortable-kontekst (rest beholder gammel logikk).
+                type Run = { label: string; items: { item: PaletteItem; idx: number }[] };
+                const runs: Run[] = [];
+                flatPalette.forEach(({ groupLabel, item }, idx) => {
+                  const last = runs[runs.length - 1];
+                  if (!last || last.label !== groupLabel) {
+                    runs.push({ label: groupLabel, items: [{ item, idx }] });
+                  } else {
+                    last.items.push({ item, idx });
+                  }
+                });
+                const renderItem = (item: PaletteItem, runningIdx: number, dragHandle?: React.ReactNode) => {
                   const active = runningIdx === paletteIdx;
                   const hubColor = item.hub ? HUBS.find((h) => h.key === item.hub)?.color : undefined;
                   const kindIcon =
@@ -2624,80 +2796,130 @@ export function NerveShell({
                     item.kind === "customer" ? "○" :
                     item.kind === "order" ? "#" :
                     item.kind === "article" ? "¶" : "→";
+                  const favKey = item.favoriteKey ?? (item.href && item.href.startsWith("/admin") ? item.href : null);
+                  const isFav = favKey ? userFavorites.includes(favKey) : false;
                   return (
-                    <div key={item.id}>
-                      {showHeader && (
-                        <div className="px-4 pt-3 pb-1 text-[9px] font-mono tracking-[0.25em] text-zinc-600 uppercase">{groupLabel}</div>
-                      )}
-                      <div
-                        className="mx-1 my-0.5 rounded-md flex items-center transition"
-                        style={{
-                          background: active ? "rgba(255,255,255,0.06)" : "transparent",
-                          boxShadow: active ? "inset 0 0 0 1px rgba(255,255,255,0.08)" : "none",
+                    <div
+                      className="mx-1 my-0.5 rounded-md flex items-center transition"
+                      style={{
+                        background: active ? "rgba(255,255,255,0.06)" : "transparent",
+                        boxShadow: active ? "inset 0 0 0 1px rgba(255,255,255,0.08)" : "none",
+                      }}
+                      onMouseEnter={() => setPaletteIdx(runningIdx)}
+                    >
+                      {dragHandle}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onPaletteSelect) onPaletteSelect(item);
+                          setPaletteOpen(false);
                         }}
-                        onMouseEnter={() => setPaletteIdx(runningIdx)}
+                        className="flex-1 min-w-0 text-left px-3 py-2 flex items-center gap-3"
+                        data-testid={`palette-item-${item.id}`}
+                        role="option"
+                        aria-selected={active}
                       >
+                        <span
+                          className="w-7 h-7 rounded grid place-items-center text-[12px] shrink-0 font-mono"
+                          style={{
+                            background: hubColor ? `${hubColor}1f` : "rgba(255,255,255,0.06)",
+                            color: hubColor || "#a1a1aa",
+                            boxShadow: hubColor ? `inset 0 0 0 1px ${hubColor}33` : "inset 0 0 0 1px rgba(255,255,255,0.06)",
+                          }}
+                          aria-hidden="true"
+                        >
+                          {kindIcon}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[13px] text-zinc-100 truncate">{item.label}</span>
+                          {item.sub && <span className="block text-[10px] text-zinc-500 truncate font-mono">{item.sub}</span>}
+                        </span>
+                        {item.shortcut && (
+                          <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.04] rounded px-1.5 py-0.5 leading-none shrink-0" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>
+                            {item.shortcut}
+                          </kbd>
+                        )}
+                        {active && (
+                          <span className="text-[9px] font-mono text-zinc-500 shrink-0 ml-1">↵</span>
+                        )}
+                      </button>
+                      {favKey && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (onPaletteSelect) onPaletteSelect(item);
-                            setPaletteOpen(false);
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleFavoritePath(favKey);
                           }}
-                          className="flex-1 min-w-0 text-left px-3 py-2 flex items-center gap-3"
-                          data-testid={`palette-item-${item.id}`}
-                          role="option"
-                          aria-selected={active}
+                          className={`shrink-0 mr-2 ml-1 text-[12px] leading-none px-1.5 py-1 rounded border transition ${
+                            isFav
+                              ? "border-amber-400/60 text-amber-300 hover:text-amber-200"
+                              : "border-white/10 text-zinc-500 hover:text-zinc-200 hover:border-white/30"
+                          }`}
+                          data-testid={`btn-palette-fav-${item.id}`}
+                          title={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
+                          aria-label={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
+                          aria-pressed={isFav}
                         >
-                          <span
-                            className="w-7 h-7 rounded grid place-items-center text-[12px] shrink-0 font-mono"
-                            style={{
-                              background: hubColor ? `${hubColor}1f` : "rgba(255,255,255,0.06)",
-                              color: hubColor || "#a1a1aa",
-                              boxShadow: hubColor ? `inset 0 0 0 1px ${hubColor}33` : "inset 0 0 0 1px rgba(255,255,255,0.06)",
-                            }}
-                            aria-hidden="true"
-                          >
-                            {kindIcon}
-                          </span>
-                          <span className="flex-1 min-w-0">
-                            <span className="block text-[13px] text-zinc-100 truncate">{item.label}</span>
-                            {item.sub && <span className="block text-[10px] text-zinc-500 truncate font-mono">{item.sub}</span>}
-                          </span>
-                          {item.shortcut && (
-                            <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.04] rounded px-1.5 py-0.5 leading-none shrink-0" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>
-                              {item.shortcut}
-                            </kbd>
-                          )}
-                          {active && (
-                            <span className="text-[9px] font-mono text-zinc-500 shrink-0 ml-1">↵</span>
-                          )}
+                          ★
                         </button>
-                        {(() => {
-                          const favKey = item.favoriteKey ?? (item.href && item.href.startsWith("/admin") ? item.href : null);
-                          if (!favKey) return null;
-                          const isFav = userFavorites.includes(favKey);
-                          return (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void toggleFavoritePath(favKey);
-                              }}
-                              className={`shrink-0 mr-2 ml-1 text-[12px] leading-none px-1.5 py-1 rounded border transition ${
-                                isFav
-                                  ? "border-amber-400/60 text-amber-300 hover:text-amber-200"
-                                  : "border-white/10 text-zinc-500 hover:text-zinc-200 hover:border-white/30"
-                              }`}
-                              data-testid={`btn-palette-fav-${item.id}`}
-                              title={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
-                              aria-label={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
-                              aria-pressed={isFav}
-                            >
-                              ★
-                            </button>
-                          );
-                        })()}
+                      )}
+                    </div>
+                  );
+                };
+                return runs.map((run) => {
+                  const isFavGroup = run.label === "Favoritter";
+                  const header = (
+                    <div className="px-4 pt-3 pb-1 text-[9px] font-mono tracking-[0.25em] text-zinc-600 uppercase flex items-center gap-2">
+                      <span>{run.label}</span>
+                      {isFavGroup && userFavorites.length > 1 && (
+                        <span className="text-[8px] tracking-normal normal-case text-zinc-600 font-mono" data-testid="hint-shell-fav-reorder">
+                          dra · alt+↑↓
+                        </span>
+                      )}
+                    </div>
+                  );
+                  if (!isFavGroup) {
+                    return (
+                      <div key={`run-${run.label}`}>
+                        {header}
+                        {run.items.map(({ item, idx }) => (
+                          <div key={item.id}>{renderItem(item, idx)}</div>
+                        ))}
                       </div>
+                    );
+                  }
+                  return (
+                    <div key={`run-${run.label}`}>
+                      {header}
+                      <DndContext sensors={favDndSensors} collisionDetection={closestCenter} onDragEnd={onFavDragEnd}>
+                        <SortableContext items={userFavorites} strategy={verticalListSortingStrategy}>
+                          <div data-testid="list-shell-favorites">
+                            {run.items.map(({ item, idx }) => {
+                              const sortableId = item.favoriteKey ?? null;
+                              if (!sortableId) {
+                                return <div key={item.id}>{renderItem(item, idx)}</div>;
+                              }
+                              return (
+                                <ShellSortableFavRow key={item.id} id={sortableId}>
+                                  {(handleProps) => renderItem(item, idx, (
+                                    <button
+                                      type="button"
+                                      className="text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing px-2 select-none touch-none"
+                                      aria-label="Dra for å endre rekkefølge"
+                                      title="Dra for å endre rekkefølge"
+                                      data-testid={`drag-handle-shell-fav-${sortableId}`}
+                                      {...handleProps.attributes}
+                                      {...handleProps.listeners}
+                                    >
+                                      ⋮⋮
+                                    </button>
+                                  ))}
+                                </ShellSortableFavRow>
+                              );
+                            })}
+                          </div>
+                        </SortableContext>
+                      </DndContext>
                     </div>
                   );
                 });

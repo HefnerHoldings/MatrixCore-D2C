@@ -168,7 +168,7 @@ export default function InnholdsAutomatikk() {
               </tr>
             </thead>
             <tbody>
-              {pipelines.map((p, i) => (
+              {(pipelines ?? []).map((p, i) => (
                 <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60" data-testid={`row-pipeline-${i}`}>
                   <td className="py-2.5 font-medium text-slate-800">
                     <div className="truncate max-w-[200px]">{p.navn}</div>
@@ -216,7 +216,7 @@ export default function InnholdsAutomatikk() {
           )}
           {sugQ.isSuccess && queue.length > 0 && (
             <ul className="divide-y divide-slate-100">
-              {queue.map((k, i) => (
+              {(queue ?? []).map((k, i) => (
                 <li key={`${k.type}-${i}`} className="py-3 first:pt-0 last:pb-0" data-testid={`row-queue-${i}`}>
                   <div className="flex items-start justify-between gap-3 mb-1">
                     <div className="min-w-0">
@@ -259,14 +259,14 @@ export default function InnholdsAutomatikk() {
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-open-calendar">Åpne →</button>}
         >
           <div className="grid grid-cols-7 gap-1.5">
-            {kalender.map((c, i) => {
-              const max = Math.max(...kalender.map((k) => k.n));
+            {(kalender ?? []).map((c, i) => {
+              const max = Math.max(...(kalender ?? []).map((k) => k.n));
               const pct = (c.n / max) * 100;
               return (
                 <div
                   key={i}
                   className={`rounded-md border p-2 text-center ${c.today ? "border-violet-500 bg-violet-50" : "border-slate-200 bg-white"}`}
-                  data-testid={`day-${c.dag.toLowerCase()}`}
+                  data-testid={`day-${(c.dag ?? "").toLowerCase()}`}
                 >
                   <div className={`text-[10px] tracking-wider uppercase font-semibold ${c.today ? "text-violet-700" : "text-slate-500"}`}>{c.dag}</div>
                   <div className={`text-lg font-bold tabular-nums mt-1 ${c.today ? "text-violet-700" : "text-slate-800"}`}>{c.n}</div>
@@ -289,7 +289,7 @@ export default function InnholdsAutomatikk() {
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-edit-rules">Rediger regler →</button>}
         >
           <ul className="divide-y divide-slate-100">
-            {regler.map((r, i) => (
+            {(regler ?? []).map((r, i) => (
               <li key={i} className="py-3 first:pt-0 last:pb-0 flex items-start gap-4" data-testid={`row-rule-${i}`}>
                 <button
                   type="button"

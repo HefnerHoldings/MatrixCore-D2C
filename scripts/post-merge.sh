@@ -19,28 +19,14 @@ if bash "$SCRIPT_DIR/db-push-noninteractive.sh" 2>&1; then
   echo "[post-merge] drizzle-kit push succeeded"
   push_success=true
 else
-  echo "[post-merge] drizzle-kit push failed, trying fallback..."
-
-  if npx drizzle-kit generate 2>&1; then
-    echo "[post-merge] drizzle-kit generate succeeded, applying migrations in order..."
-
-    migration_applied=false
-    for migration_file in $(ls migrations/*.sql 2>/dev/null | sort); do
-      echo "[post-merge] Applying migration: $migration_file"
-      if psql "$DATABASE_URL" -f "$migration_file" 2>&1; then
-        echo "[post-merge] Applied: $migration_file"
-        migration_applied=true
-      else
-        echo "[post-merge] Failed to apply: $migration_file (non-fatal, continuing)"
-      fi
-    done
-
-    if [ "$migration_applied" = true ]; then
-      push_success=true
-    fi
-  else
-    echo "[post-merge] drizzle-kit generate also failed (non-fatal)"
-  fi
+  echo "[post-merge] drizzle-kit push failed (non-fatal)"
+  # Task #605: tidligere `drizzle-kit generate`-fallback er fjernet sammen
+  # med `migrations/`-mappen. Snapshot-kjeden under `migrations/meta/` var
+  # måneder bak `shared/schema/*` og fikk `generate` til å produsere falske
+  # "no schema changes"-rapporter (oppdaget i Task #599 da
+  # `tenant_registry.api_key_hash` stille forsvant fra diff-en). Med
+  # `db-push-noninteractive.sh` som pålitelig primær-kanal er fallbacken
+  # mer misvisende enn nyttig — vi faller heller ned til safety DDL under.
 fi
 
 if [ "$push_success" = false ]; then

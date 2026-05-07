@@ -52,6 +52,11 @@ interface FrontFormState {
   portalBg: string;
   portalCard: string;
   portalCardDeep: string;
+  // Task #1032 — Tekst-/muted-/border-farger så lys-shell får riktig
+  // kontrast. Samme «tom = arver default-mørk»-konvensjon som over.
+  portalText: string;
+  portalTextMuted: string;
+  portalBorder: string;
   // Holder hele brandingExtra-objektet så vi ikke mister felt vi ikke
   // kjenner til (f.eks. headingFont, fonts, faviconUrl) når vi lagrer.
   brandingExtra: Record<string, unknown>;
@@ -64,17 +69,29 @@ interface FrontFormState {
   isActive: boolean;
 }
 
-// Task #710 — Preset-paletter for portal-shell. Admin kan velge
-// "Mørk"/"Lys" med ett klikk eller skrive inn egne hex-verdier.
-const PORTAL_SHELL_PRESETS: Record<"dark" | "light", { bg: string; card: string; deep: string }> = {
-  dark:  { bg: "#0C0C0C", card: "#242424", deep: "#1A1A1A" },
-  light: { bg: "#F7F6F2", card: "#FFFFFF", deep: "#EFEDE7" },
+// Task #710 + #1032 — Preset-paletter for portal-shell. Admin kan velge
+// "Mørk"/"Lys" med ett klikk eller skrive inn egne hex-verdier. Lys-
+// preset-en fyller også inn passende tekst-/muted-/border-farger så
+// lys bakgrunn ikke ender med default-hvit tekst (lavkontrast).
+const PORTAL_SHELL_PRESETS: Record<"dark" | "light", {
+  bg: string; card: string; deep: string;
+  text: string; textMuted: string; border: string;
+}> = {
+  dark:  {
+    bg: "#0C0C0C", card: "#242424", deep: "#1A1A1A",
+    text: "#FFFFFF", textMuted: "#A8A29E", border: "#292524",
+  },
+  light: {
+    bg: "#F7F6F2", card: "#FFFFFF", deep: "#EFEDE7",
+    text: "#1F2937", textMuted: "#64748B", border: "#E5E7EB",
+  },
 };
 
 const EMPTY_FORM: FrontFormState = {
   name: "", slug: "", domain: "", hostAliases: "",
   primaryColor: "#0891B2", logoUrl: "",
   portalBg: "", portalCard: "", portalCardDeep: "",
+  portalText: "", portalTextMuted: "", portalBorder: "",
   brandingExtra: {},
   companyProfileId: "", trackingProfileId: "",
   emailSenderProfileId: "", smsSenderProfileId: "",
@@ -100,6 +117,9 @@ function frontToForm(f: FrontRow): FrontFormState {
     portalBg: readHexFromExtra(extra, "portalBg"),
     portalCard: readHexFromExtra(extra, "portalCard"),
     portalCardDeep: readHexFromExtra(extra, "portalCardDeep"),
+    portalText: readHexFromExtra(extra, "portalText"),
+    portalTextMuted: readHexFromExtra(extra, "portalTextMuted"),
+    portalBorder: readHexFromExtra(extra, "portalBorder"),
     brandingExtra: extra,
     companyProfileId: f.companyProfileId ?? "",
     trackingProfileId: f.trackingProfileId ?? "",
@@ -122,6 +142,9 @@ function mergedBrandingExtra(form: FrontFormState): Record<string, unknown> {
     ["portalBg", form.portalBg],
     ["portalCard", form.portalCard],
     ["portalCardDeep", form.portalCardDeep],
+    ["portalText", form.portalText],
+    ["portalTextMuted", form.portalTextMuted],
+    ["portalBorder", form.portalBorder],
   ] as const) {
     const trimmed = raw.trim();
     if (trimmed && HEX_RE.test(trimmed)) {
@@ -490,7 +513,7 @@ function FrontEditorModal(props: EditorProps) {
               <div className="flex items-center justify-between mb-2">
                 <div>
                   <div className="text-[12px] font-medium text-slate-700">Portal-shell</div>
-                  <div className="text-[11px] text-slate-500">Bakgrunns- og kort-farger i partner-portalen. La feltene stå tomme for å bruke default-mørk.</div>
+                  <div className="text-[11px] text-slate-500">Bakgrunns-, kort-, tekst- og border-farger i partner-portalen. La feltene stå tomme for å bruke default-mørk.</div>
                 </div>
                 <div className="flex gap-1">
                   <button
@@ -500,6 +523,9 @@ function FrontEditorModal(props: EditorProps) {
                       portalBg: PORTAL_SHELL_PRESETS.dark.bg,
                       portalCard: PORTAL_SHELL_PRESETS.dark.card,
                       portalCardDeep: PORTAL_SHELL_PRESETS.dark.deep,
+                      portalText: PORTAL_SHELL_PRESETS.dark.text,
+                      portalTextMuted: PORTAL_SHELL_PRESETS.dark.textMuted,
+                      portalBorder: PORTAL_SHELL_PRESETS.dark.border,
                     }))}
                     className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
                     data-testid="btn-shell-preset-dark"
@@ -513,6 +539,9 @@ function FrontEditorModal(props: EditorProps) {
                       portalBg: PORTAL_SHELL_PRESETS.light.bg,
                       portalCard: PORTAL_SHELL_PRESETS.light.card,
                       portalCardDeep: PORTAL_SHELL_PRESETS.light.deep,
+                      portalText: PORTAL_SHELL_PRESETS.light.text,
+                      portalTextMuted: PORTAL_SHELL_PRESETS.light.textMuted,
+                      portalBorder: PORTAL_SHELL_PRESETS.light.border,
                     }))}
                     className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
                     data-testid="btn-shell-preset-light"
@@ -521,7 +550,11 @@ function FrontEditorModal(props: EditorProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setForm((f) => ({ ...f, portalBg: "", portalCard: "", portalCardDeep: "" }))}
+                    onClick={() => setForm((f) => ({
+                      ...f,
+                      portalBg: "", portalCard: "", portalCardDeep: "",
+                      portalText: "", portalTextMuted: "", portalBorder: "",
+                    }))}
                     className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
                     data-testid="btn-shell-preset-clear"
                   >
@@ -552,6 +585,40 @@ function FrontEditorModal(props: EditorProps) {
                   testId="input-shell-card-deep"
                 />
               </div>
+              {/* Task #1032 — Tekst-/muted-/border-farger. Egen rad så
+                  presentasjonen står klart adskilt fra bakgrunns-/kort-feltene. */}
+              <div className="grid grid-cols-3 gap-3 mt-2">
+                <ShellColorField
+                  label="Tekst"
+                  value={form.portalText}
+                  onChange={(v) => setForm((f) => ({ ...f, portalText: v }))}
+                  placeholder="#FFFFFF"
+                  testId="input-shell-text"
+                />
+                <ShellColorField
+                  label="Tekst (svak)"
+                  value={form.portalTextMuted}
+                  onChange={(v) => setForm((f) => ({ ...f, portalTextMuted: v }))}
+                  placeholder="#A8A29E"
+                  testId="input-shell-text-muted"
+                />
+                <ShellColorField
+                  label="Border"
+                  value={form.portalBorder}
+                  onChange={(v) => setForm((f) => ({ ...f, portalBorder: v }))}
+                  placeholder="#292524"
+                  testId="input-shell-border"
+                />
+              </div>
+              {/* Task #1031 — Live forhåndsvisning av portal-shell */}
+              <ShellPreview
+                bg={form.portalBg}
+                card={form.portalCard}
+                deep={form.portalCardDeep}
+                accent={form.primaryColor}
+                logoUrl={form.logoUrl}
+                name={form.name}
+              />
             </div>
           </section>
 
@@ -679,6 +746,154 @@ function ShellColorField(props: {
       )}
     </label>
   );
+}
+
+// Task #1031 — Live forhåndsvisning av portal-shell. Viser typisk shell-layout
+// (header + sidekort + dyp-kort) med admin-valgte farger i sanntid. Tomme felt
+// faller tilbake til default-mørk slik at preview matcher det portalen vil
+// rendre med samme tilstand.
+function ShellPreview(props: {
+  bg: string;
+  card: string;
+  deep: string;
+  accent: string;
+  logoUrl: string;
+  name: string;
+}) {
+  const bg = props.bg && HEX_RE.test(props.bg) ? props.bg : PORTAL_SHELL_PRESETS.dark.bg;
+  const card = props.card && HEX_RE.test(props.card) ? props.card : PORTAL_SHELL_PRESETS.dark.card;
+  const deep = props.deep && HEX_RE.test(props.deep) ? props.deep : PORTAL_SHELL_PRESETS.dark.deep;
+  const accent = HEX_RE.test(props.accent) ? props.accent : "#0891B2";
+  const text = isDarkHex(bg) ? "#F5F5F4" : "#1F2937";
+  const cardText = isDarkHex(card) ? "#F5F5F4" : "#1F2937";
+  const muted = isDarkHex(bg) ? "rgba(245,245,244,0.55)" : "rgba(31,41,55,0.55)";
+  const cardMuted = isDarkHex(card) ? "rgba(245,245,244,0.55)" : "rgba(31,41,55,0.55)";
+  const border = isDarkHex(card) ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
+  const portalName = props.name.trim() || "Partner-portal";
+  return (
+    <div className="mt-3" data-testid="preview-shell">
+      <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Forhåndsvisning</div>
+      <div
+        className="rounded-lg border border-slate-200 overflow-hidden"
+        style={{ background: bg, color: text }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-3 py-2"
+          style={{ borderBottom: `1px solid ${border}` }}
+          data-testid="preview-shell-header"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {props.logoUrl ? (
+              <img src={props.logoUrl} alt="" className="h-5 w-5 rounded object-cover" />
+            ) : (
+              <div
+                className="h-5 w-5 rounded grid place-items-center text-[10px] font-semibold text-white shrink-0"
+                style={{ background: accent }}
+              >
+                {portalName.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+            <div className="text-[12px] font-semibold truncate">{portalName}</div>
+          </div>
+          <div
+            className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+            style={{ background: accent, color: "#fff" }}
+          >
+            Pro
+          </div>
+        </div>
+        {/* Body: sidekort + dyp-kort */}
+        <div className="grid grid-cols-3 gap-2 p-3">
+          <div
+            className="col-span-1 rounded-md p-2 space-y-1.5"
+            style={{ background: card, color: cardText }}
+            data-testid="preview-shell-side"
+          >
+            <div className="text-[10px] font-semibold opacity-80">Meny</div>
+            {["Oversikt", "Kampanjer", "Rapporter"].map((label, i) => (
+              <div
+                key={label}
+                className="flex items-center gap-1.5 text-[10px] rounded px-1.5 py-1"
+                style={i === 0 ? { background: accent, color: "#fff" } : { color: cardText }}
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ background: i === 0 ? "#fff" : accent }}
+                />
+                {label}
+              </div>
+            ))}
+          </div>
+          <div
+            className="col-span-2 rounded-md p-2.5 flex flex-col gap-2"
+            style={{ background: deep, color: isDarkHex(deep) ? "#F5F5F4" : "#1F2937" }}
+            data-testid="preview-shell-deep"
+          >
+            <div className="flex items-center justify-between">
+              <div className="text-[11px] font-semibold">Kampanje-resultater</div>
+              <div
+                className="text-[9px] px-1.5 py-0.5 rounded"
+                style={{ background: accent, color: "#fff" }}
+              >
+                Live
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { k: "Visninger", v: "12,4k" },
+                { k: "Klikk", v: "842" },
+                { k: "CR", v: "6,8%" },
+              ].map((m) => (
+                <div
+                  key={m.k}
+                  className="rounded px-1.5 py-1"
+                  style={{ background: card, color: cardText }}
+                >
+                  <div className="text-[8px] uppercase tracking-wider" style={{ color: cardMuted }}>{m.k}</div>
+                  <div className="text-[11px] font-semibold">{m.v}</div>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-1.5">
+              <div
+                className="text-[10px] px-2 py-1 rounded font-medium"
+                style={{ background: accent, color: "#fff" }}
+              >
+                Ny kampanje
+              </div>
+              <div
+                className="text-[10px] px-2 py-1 rounded"
+                style={{ background: card, color: cardText, border: `1px solid ${border}` }}
+              >
+                Eksporter
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="px-3 pb-2 text-[9px]" style={{ color: muted }}>
+          Demo-data — preview oppdateres mens du endrer fargene.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function isDarkHex(hex: string): boolean {
+  // Standard relativ luminans (sRGB) — under 0.5 anses som mørkt slik at vi
+  // kan velge lys tekst-farge for tilstrekkelig kontrast i preview-en.
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex);
+  if (!m) return true;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 0xff;
+  const g = (n >> 8) & 0xff;
+  const b = n & 0xff;
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const L = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return L < 0.5;
 }
 
 function ProfileSelect(props: {

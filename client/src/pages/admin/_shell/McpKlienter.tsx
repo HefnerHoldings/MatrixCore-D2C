@@ -486,8 +486,11 @@ function CreateClientModal({ fronts, onClose, onCreated }: { fronts: FrontOption
             </div>
           </div>
           <div>
-            <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">PRODUKT-ALLOWLIST (TENANT-GRENSE)</div>
-            <p className="text-[11px] text-slate-500 mb-1.5">Klienten kan kun se og kjøpe produktene du krysser av her. Tomt = klienten ser ingen produkter.</p>
+            <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">PRODUKT-ALLOWLIST (VALGFRI INNSNEVRING)</div>
+            <p className="text-[11px] text-slate-500 mb-1.5">
+              <strong>Tom liste = hele frontens katalog</strong> (klienten ser alt fronten eksponerer).
+              Kryss av produkter kun hvis du vil <em>begrense</em> klienten til et utvalg (f.eks. en pilot-SKU).
+            </p>
             <div className="border border-slate-200 rounded max-h-40 overflow-y-auto p-2 text-[12px]" data-testid="list-mcp-products">
               {productsQ.isLoading ? (
                 <div className="text-slate-400 text-center py-2">Laster produkter…</div>
@@ -687,10 +690,12 @@ function ClientDrawer({ clientId, onClose, onRevealKey }: { clientId: string; on
           </div>
 
           <div className="pt-4 border-t border-slate-200">
-            <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-2">PRODUKT-ALLOWLIST (TENANT-GRENSE)</div>
+            <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-2">PRODUKT-ALLOWLIST (VALGFRI INNSNEVRING)</div>
             <p className="text-[11px] text-slate-500 mb-2">
-              Klienten ser kun produktene som er krysset av. Tomt = klienten ser ingenting.
-              {row.allowedProductIds.length > 0 ? ` (${row.allowedProductIds.length} valgt)` : " (ingen valgt — agenten vil få tomme søk)"}
+              <strong>Tom liste = hele frontens katalog.</strong> Kryss kun av hvis du vil begrense klienten til et utvalg (f.eks. en pilot-SKU).
+              {row.allowedProductIds.length > 0
+                ? ` (${row.allowedProductIds.length} valgt — innsnevret pilot-modus)`
+                : " (ingen valgt — klienten ser hele frontens katalog)"}
             </p>
             <div className="border border-slate-200 rounded max-h-48 overflow-y-auto p-2 text-[12px] mb-3" data-testid="list-mcp-drawer-products">
               {productsQ.isLoading ? (
@@ -724,10 +729,94 @@ function ClientDrawer({ clientId, onClose, onRevealKey }: { clientId: string; on
           </div>
 
           <div className="pt-4 border-t border-slate-200">
+            <AllowlistTrimsCard clientId={row.id} allProducts={allProducts} />
+          </div>
+
+          <div className="pt-4 border-t border-slate-200">
             <ActionLogCard clientFilter={row.id} />
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Allowlist-trim historikk (Task #1082)
+// Viser når klientens allowlist har blitt trimmet pga. en katalog-endring
+// på fronten, og hvilke SKUer som forsvant. Slik kan klient-oppsett
+// revideres etter at admin endrer hvilke produkter som ligger på fronten.
+// ---------------------------------------------------------------------
+interface AllowlistTrimRow {
+  id: string;
+  adminUser: string;
+  details: {
+    frontId?: string;
+    reason?: string;
+    before?: string[];
+    after?: string[];
+    removed?: string[];
+  } | null;
+  createdAt: string;
+}
+
+function AllowlistTrimsCard({ clientId, allProducts }: { clientId: string; allProducts: ProductOption[] }) {
+  const url = `/api/admin/mcp/clients/${encodeURIComponent(clientId)}/allowlist-trims?limit=20`;
+  const q = useQuery<{ ok: boolean; rows: AllowlistTrimRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+  const rows = q.data?.rows ?? [];
+  const productLabel = (id: string): string => {
+    const p = allProducts.find((x) => x.id === id);
+    return p ? `${p.slug}` : id;
+  };
+
+  return (
+    <div data-testid="card-mcp-allowlist-trims">
+      <div className="text-[11px] font-mono tracking-wider text-slate-500 mb-2">ALLOWLIST-TRIM HISTORIKK</div>
+      <p className="text-[11px] text-slate-500 mb-2">
+        SKUer som er fjernet fra klientens allowlist fordi fronten sin produktkatalog ble endret.
+        Bruk dette til å revidere klient-oppsettet hvis et produkt plutselig forsvant.
+      </p>
+      {q.isLoading ? (
+        <div className="text-sm text-slate-500 py-4 text-center">Laster…</div>
+      ) : rows.length === 0 ? (
+        <div className="text-[12px] text-slate-500 py-3 text-center" data-testid="text-mcp-trims-tom">
+          Ingen trim-hendelser registrert.
+        </div>
+      ) : (
+        <ul className="space-y-2" data-testid="list-mcp-allowlist-trims">
+          {rows.map((r) => {
+            const removed = r.details?.removed ?? [];
+            const before = r.details?.before ?? [];
+            const after = r.details?.after ?? [];
+            return (
+              <li
+                key={r.id}
+                className="border border-slate-200 rounded p-3 text-[12px] bg-amber-50/40"
+                data-testid={`row-mcp-trim-${r.id}`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-mono tracking-wider text-amber-700">
+                    {removed.length} SKU{removed.length === 1 ? "" : "ER"} FJERNET
+                  </span>
+                  <span className="text-[11px] text-slate-500">{formatRelative(r.createdAt)}</span>
+                </div>
+                <div className="text-slate-700">
+                  <span className="text-[10px] font-mono tracking-wider text-slate-500">FJERNET: </span>
+                  <span className="font-mono text-[11px]" data-testid={`text-mcp-trim-removed-${r.id}`}>
+                    {removed.length > 0 ? removed.map(productLabel).join(", ") : "—"}
+                  </span>
+                </div>
+                <div className="text-slate-500 text-[11px] mt-1">
+                  Før: {before.length} · Etter: {after.length}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }
@@ -864,10 +953,11 @@ Content-Type: application/json`}</pre>
           <section>
             <h3 className="text-[11px] font-mono tracking-wider text-slate-500 mb-1">6. TENANT-ISOLASJON</h3>
             <p>
-              Hver API-nøkkel er bundet til én front OG en eksplisitt produkt-allowlist. Klienten kan aldri
-              se eller handle på produkter utenfor allowlisten — heller ikke ved å sende en eksplisitt
-              SKU/slug fra en annen tenant. Cart og checkout sjekker også at kurven tilhører riktig
-              klient/front før den brukes.
+              Hver API-nøkkel er bundet til én front. Klienten ser automatisk hele frontens katalog
+              (front_products) — admin trenger ikke vedlikeholde en egen liste. Hvis du vil begrense
+              klienten til et utvalg (f.eks. en pilot-SKU) kan du sette en valgfri produkt-allowlist;
+              klienten ser da kun snittet av fronten og allowlisten. Cart og checkout sjekker også at
+              kurven tilhører riktig klient/front før den brukes.
             </p>
           </section>
         </div>

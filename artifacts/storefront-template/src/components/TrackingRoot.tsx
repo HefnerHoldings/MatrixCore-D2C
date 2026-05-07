@@ -15,11 +15,13 @@
 // samme tab ikke teller den samme landingen flere ganger ved
 // klient-rerender.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useTracking } from "@/hooks/useTracking";
 import { useAdminPreview } from "@/hooks/useAdminPreview";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { sdk } from "@/lib/sdk";
+import type { FrontCapabilities } from "@matrixcore/storefront-sdk";
 
 const REF_VISIT_DEDUP_KEY = "matrixcore.referralVisitsSent";
 
@@ -63,13 +65,50 @@ export interface TrackingRootProps {
    *  ser at admin har slått av sporing. I prod (default `false`) rendres
    *  fortsatt `null` — sluttkunder skal aldri se status-banner. */
   previewDisabled?: boolean;
+  /** Task #1278 — egendefinert overskrift for tomt-tilstands-banneret.
+   *  Når undefined faller komponenten tilbake til
+   *  `frontCapabilities.disabledMessages.tracking_pixels` hvis admin har
+   *  satt den, og deretter til `FeatureOffBanner`-default. */
+  disabledTitle?: string;
+  /** Task #1278 — egendefinert under-tekst for tomt-tilstands-banneret.
+   *  Når undefined faller komponenten tilbake til
+   *  `frontCapabilities.disabledDescriptions.tracking_pixels` hvis admin
+   *  har satt den, og deretter til `FeatureOffBanner`-default. */
+  disabledDescription?: string;
 }
 
-export function TrackingRoot({ previewDisabled }: TrackingRootProps = {}) {
+export function TrackingRoot({
+  previewDisabled,
+  disabledTitle,
+  disabledDescription,
+}: TrackingRootProps = {}) {
   const [location] = useLocation();
   const { track, status } = useTracking();
   const adminPreview = useAdminPreview();
   const showDisabledBanner = previewDisabled ?? adminPreview;
+  const [caps, setCaps] = useState<FrontCapabilities | null>(null);
+
+  // Task #1278 — hent fronten sin disabledMessages/disabledDescriptions for
+  // `tracking_pixels` slik at pilot-redaktører kan forklare hvorfor sporing
+  // er av (GDPR-vurdering, midlertidig pause osv.) gjennom samme admin-felt
+  // som CookieBanner og de andre feature-bannerne. Vi henter kun når
+  // banneret faktisk kan komme til å vises (admin-preview), så live
+  // storefront slipper et ekstra rundetur.
+  useEffect(() => {
+    if (!showDisabledBanner) return;
+    let cancelled = false;
+    sdk
+      .getCapabilities()
+      .then((c) => {
+        if (!cancelled) setCaps(c);
+      })
+      .catch(() => {
+        /* caps-feil skal ikke ta ned siden — fall tilbake til default-tekst */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showDisabledBanner]);
 
   useEffect(() => {
     void track({ eventName: "page_view", url: location });
@@ -114,7 +153,16 @@ export function TrackingRoot({ previewDisabled }: TrackingRootProps = {}) {
   // = false) rendrer fortsatt ingenting — ingen pilot-banner for
   // sluttkunder. Samme mønster som CookieBanner/Task #583.
   if (showDisabledBanner && status === "disabled") {
-    return <FeatureOffBanner feature="tracking_pixels" />;
+    const capsTitle = caps?.disabledMessages?.tracking_pixels?.trim() || undefined;
+    const capsDescription =
+      caps?.disabledDescriptions?.tracking_pixels?.trim() || undefined;
+    return (
+      <FeatureOffBanner
+        feature="tracking_pixels"
+        title={disabledTitle ?? capsTitle}
+        description={disabledDescription ?? capsDescription}
+      />
+    );
   }
 
   return null;

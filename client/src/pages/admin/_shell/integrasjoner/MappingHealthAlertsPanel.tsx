@@ -19,6 +19,7 @@ import { formatTriggeredAt } from "./formatters";
 import { AckDialog } from "./AckDialog";
 import { RecurringAlertsSection } from "./RecurringAlertsSection";
 import { ResolvedAlertsHistorySection } from "./ResolvedAlertsHistorySection";
+import { WeeklyReportSettingsCard } from "./WeeklyReportSettingsCard";
 
 export function MappingHealthAlertsPanel({
   installedById,
@@ -313,7 +314,12 @@ export function MappingHealthAlertsPanel({
                     }}
                   >
                     <div>
-                      Kvittert ut av <code>{a.ackedBy ?? "ukjent"}</code> {formatTriggeredAt(a.ackedAt!)}
+                      Kvittert ut av{" "}
+                      <code
+                        data-testid={`text-ack-by-${a.mappingId}`}
+                        title={a.ackedByName && a.ackedBy ? a.ackedBy : undefined}
+                      >{a.ackedByName ?? a.ackedBy ?? "ukjent"}</code>{" "}
+                      {formatTriggeredAt(a.ackedAt!)}
                       {snoozeActive ? <> · skjult til {formatTriggeredAt(a.snoozeUntil!)}</> : null}
                       {a.ackedAt && !snoozeActive && a.snoozeUntil ? <> · snooze utløpt</> : null}
                     </div>
@@ -391,6 +397,9 @@ export function MappingHealthAlertsPanel({
         installedById={installedById}
         onOpenMapping={onOpenMapping}
       />
+
+      {/* ---------- Task #1014: Ukentlig CSV-rapport på e-post ---------- */}
+      <WeeklyReportSettingsCard />
 
       {/* ---------- Task #989: Historikk over friskmeldte alarmer ---------- */}
       <ResolvedAlertsHistorySection

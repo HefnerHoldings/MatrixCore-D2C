@@ -22,6 +22,8 @@ import {
   users,
 } from "@shared/schema";
 import { sql, eq, and, gte, ne, inArray } from "drizzle-orm";
+import { z } from "zod";
+import { setSystemSetting } from "../storage/fronts";
 
 const CACHE_TTL_MS = 30_000;
 let cache: { at: number; data: SidebarCountsResponse } | null = null;
@@ -234,7 +236,14 @@ export function registerSidebarCountsRoutes(app: Express) {
         cardBrand?: string;
         cardLast4?: string;
         cardExpiry?: string;
+        usageLimits?: {
+          aiGenerations?: number;
+          apiCalls?: number;
+          storageGb?: number;
+          users?: number;
+        };
       };
+      const limits = value?.usageLimits ?? {};
       return res.json({
         plan: value?.plan ?? null,
         monthlyAmountOre: typeof value?.monthlyAmountOre === "number" ? value.monthlyAmountOre : null,
@@ -243,11 +252,49 @@ export function registerSidebarCountsRoutes(app: Express) {
         cardBrand: value?.cardBrand ?? null,
         cardLast4: value?.cardLast4 ?? null,
         cardExpiry: value?.cardExpiry ?? null,
+        usageLimits: {
+          aiGenerations: typeof limits.aiGenerations === "number" ? limits.aiGenerations : null,
+          apiCalls: typeof limits.apiCalls === "number" ? limits.apiCalls : null,
+          storageGb: typeof limits.storageGb === "number" ? limits.storageGb : null,
+          users: typeof limits.users === "number" ? limits.users : null,
+        },
         configured: !!row,
       });
     } catch (err) {
       console.error("[platform-billing] failed", err);
       return res.status(500).json({ error: "Klarte ikke hente plattform-fakturering" });
+    }
+  });
+
+  const usageLimitsSchema = z.object({
+    aiGenerations: z.number().int().nonnegative().nullable(),
+    apiCalls: z.number().int().nonnegative().nullable(),
+    storageGb: z.number().nonnegative().nullable(),
+    users: z.number().int().nonnegative().nullable(),
+  });
+
+  app.put("/api/admin/platform-billing/usage-limits", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = usageLimitsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "invalid_payload", details: parsed.error.issues });
+    }
+    try {
+      const [existing] = await db
+        .select()
+        .from(systemSettings)
+        .where(eq(systemSettings.key, "platform_billing"))
+        .limit(1);
+      const previous = (existing?.value ?? {}) as Record<string, unknown>;
+      const cleanLimits: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed.data)) {
+        if (v != null) cleanLimits[k] = v;
+      }
+      const next = { ...previous, usageLimits: cleanLimits };
+      await setSystemSetting("platform_billing", next);
+      return res.json({ ok: true, usageLimits: parsed.data });
+    } catch (err) {
+      console.error("[platform-billing/usage-limits] failed", err);
+      return res.status(500).json({ error: "Klarte ikke lagre forbruks-tak" });
     }
   });
 

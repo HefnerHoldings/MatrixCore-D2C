@@ -16,7 +16,7 @@
 //     leser front-rad først, deretter global, deretter DEFAULT.
 //   * "Global fallback" — krever superadmin uten egen frontId. Brukes
 //     når en endring skal gjelde alle fronter.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, innholdNav } from "./_shell";
 import { LoadingPanel, ErrorBanner, describeError } from "./_states";
@@ -24,6 +24,49 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { apiRequest } from "@/lib/queryClient";
 import { DEFAULT_I18N_STRINGS, SUPPORTED_LOCALES, type SupportedLocale } from "@shared/schema";
+
+// ---- CSV-hjelpere (Task #927) ------------------------------------------
+// Minimal RFC 4180-encoder/parser. Vi bruker ikke et bibliotek for å
+// holde bundlestørrelsen nede — formatet er kjent og smalt (4 kolonner).
+function csvEscape(value: string): string {
+  if (/[",\n\r]/.test(value)) {
+    return '"' + value.replace(/"/g, '""') + '"';
+  }
+  return value;
+}
+
+function buildCsv(rows: string[][]): string {
+  return rows.map((r) => r.map(csvEscape).join(",")).join("\r\n");
+}
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let cur: string[] = [];
+  let field = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else {
+      if (ch === '"') inQuotes = true;
+      else if (ch === ",") { cur.push(field); field = ""; }
+      else if (ch === "\r") { /* skip, handled by \n */ }
+      else if (ch === "\n") { cur.push(field); rows.push(cur); cur = []; field = ""; }
+      else field += ch;
+    }
+  }
+  if (field !== "" || cur.length > 0) {
+    cur.push(field);
+    rows.push(cur);
+  }
+  return rows;
+}
 
 const accent = ACCENTS.violet;
 
@@ -157,6 +200,128 @@ export default function Sprak() {
   );
 }
 
+// Task #927 — Diff-preview før import. Viser hva som blir lagt til,
+// endret eller slettet, og gir bruker mulighet til å avbryte før vi
+// faktisk skriver til serveren.
+function ImportDiffPreview({
+  diff,
+  isPending,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  diff: {
+    added: Array<{ locale: string; key: string; value: string }>;
+    changed: Array<{ locale: string; key: string; from: string; to: string }>;
+    deleted: Array<{ locale: string; key: string; from: string }>;
+    unchanged: number;
+    invalid: Array<{ row: number; reason: string }>;
+  };
+  isPending: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const totalChanges = diff.added.length + diff.changed.length + diff.deleted.length;
+  return (
+    <div
+      className="mb-3 border border-violet-700/50 rounded bg-zinc-900/60 p-3"
+      data-testid="panel-import-preview"
+    >
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-sm font-medium text-violet-200">CSV-importforhåndsvisning</div>
+        <div className="text-xs text-zinc-400">
+          <span data-testid="text-diff-added">+{diff.added.length} ny</span>
+          <span className="mx-2">·</span>
+          <span data-testid="text-diff-changed">~{diff.changed.length} endret</span>
+          <span className="mx-2">·</span>
+          <span data-testid="text-diff-deleted">−{diff.deleted.length} fjernet</span>
+          <span className="mx-2">·</span>
+          <span data-testid="text-diff-unchanged">{diff.unchanged} uendret</span>
+          {diff.invalid.length > 0 && (
+            <>
+              <span className="mx-2">·</span>
+              <span className="text-red-300" data-testid="text-diff-invalid">
+                {diff.invalid.length} ugyldig
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+
+      {diff.invalid.length > 0 && (
+        <div className="text-xs text-red-300 mb-2 max-h-24 overflow-y-auto">
+          {diff.invalid.slice(0, 20).map((iv, i) => (
+            <div key={i}>Rad {iv.row}: {iv.reason}</div>
+          ))}
+          {diff.invalid.length > 20 && <div>… og {diff.invalid.length - 20} flere</div>}
+        </div>
+      )}
+
+      <div className="grid grid-cols-3 gap-2 text-xs max-h-64 overflow-y-auto">
+        <DiffColumn title="Nye overstyringer" tone="text-emerald-300" rows={diff.added.map((r) => ({
+          head: `${r.locale} · ${r.key}`, body: r.value,
+        }))} testId="list-diff-added" />
+        <DiffColumn title="Endrede" tone="text-amber-300" rows={diff.changed.map((r) => ({
+          head: `${r.locale} · ${r.key}`, body: `${r.from}\n→ ${r.to}`,
+        }))} testId="list-diff-changed" />
+        <DiffColumn title="Slettet (faller tilbake til default)" tone="text-red-300" rows={diff.deleted.map((r) => ({
+          head: `${r.locale} · ${r.key}`, body: r.from,
+        }))} testId="list-diff-deleted" />
+      </div>
+
+      {error && (
+        <div className="mt-2"><ErrorBanner detail={error} /></div>
+      )}
+
+      <div className="flex justify-end gap-2 mt-3">
+        <button
+          type="button"
+          data-testid="button-import-cancel"
+          onClick={onCancel}
+          disabled={isPending}
+          className="px-3 py-1 text-xs text-zinc-300 hover:text-white"
+        >
+          Avbryt
+        </button>
+        <button
+          type="button"
+          data-testid="button-import-confirm"
+          onClick={onConfirm}
+          disabled={isPending || totalChanges === 0}
+          className="px-3 py-1 bg-violet-700 hover:bg-violet-600 rounded text-xs disabled:opacity-40"
+        >
+          {isPending ? "Importerer …" : totalChanges === 0 ? "Ingen endringer" : `Bekreft ${totalChanges} endringer`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DiffColumn({
+  title, tone, rows, testId,
+}: {
+  title: string; tone: string; rows: Array<{ head: string; body: string }>; testId: string;
+}) {
+  return (
+    <div data-testid={testId}>
+      <div className={`font-medium mb-1 ${tone}`}>{title} ({rows.length})</div>
+      <div className="space-y-1">
+        {rows.slice(0, 50).map((r, i) => (
+          <div key={i} className="border border-zinc-800 rounded p-1">
+            <div className="font-mono text-[10px] text-zinc-400">{r.head}</div>
+            <div className="whitespace-pre-wrap text-zinc-200 break-words">{r.body}</div>
+          </div>
+        ))}
+        {rows.length > 50 && (
+          <div className="text-zinc-500">… og {rows.length - 50} flere</div>
+        )}
+        {rows.length === 0 && <div className="text-zinc-600 italic">Ingen</div>}
+      </div>
+    </div>
+  );
+}
+
 function StringsEditor({
   targetId,
   locale,
@@ -198,6 +363,20 @@ function StringsEditor({
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
 
+  // Task #927 — CSV import/export state.
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importPreview, setImportPreview] = useState<null | {
+    rows: Array<{ locale: string; key: string; value: string }>;
+    diff: {
+      added: Array<{ locale: string; key: string; value: string }>;
+      changed: Array<{ locale: string; key: string; from: string; to: string }>;
+      deleted: Array<{ locale: string; key: string; from: string }>;
+      unchanged: number;
+      invalid: Array<{ row: number; reason: string }>;
+    };
+  }>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
   // Nullstill ulagrede endringer når brukeren bytter locale eller front —
   // ellers kunne en draft skrevet inn for nb-NO bli lagret mot sv-SE eller
   // mot en annen front. Code review (Task #882) flagget dette som UX-/data-
@@ -228,6 +407,133 @@ function StringsEditor({
     },
     onError: () => setSavingKey(null),
   });
+
+  // Task #927 — last alle (locale, key) for valgt scope (på tvers av
+  // locales) for CSV-eksport og import-baseline. Bruker eget endepunkt
+  // for å unngå 5x runder mot per-locale-listen.
+  const allStringsQuery = useQuery({
+    queryKey: ["/api/admin/i18n/fronts", targetId, "strings", "all"],
+    queryFn: () =>
+      fetchJson<I18nRow[]>(`/api/admin/i18n/fronts/${targetId}/strings/all`),
+  });
+
+  const bulkImport = useMutation({
+    mutationFn: async (rows: Array<{ locale: string; key: string; value: string }>) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/i18n/fronts/${targetId}/strings/bulk`,
+        { rows },
+      );
+      return res.json() as Promise<{ upserted: number; deleted: number; skipped: number }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/i18n/fronts", targetId] });
+      setImportPreview(null);
+      setImportError(null);
+    },
+  });
+
+  function handleExportCsv() {
+    const rows = allStringsQuery.data ?? [];
+    // Bygg map (locale|key) -> override.
+    const overrideMap = new Map<string, string>();
+    for (const r of rows) overrideMap.set(`${r.locale}|${r.key}`, r.value);
+    // Samlede nøkler = union av DEFAULT-katalogen og eksisterende
+    // overrides (custom keys skal være med).
+    const keySet = new Set<string>();
+    for (const loc of SUPPORTED_LOCALES) {
+      for (const k of Object.keys(DEFAULT_I18N_STRINGS[loc] ?? {})) keySet.add(k);
+    }
+    for (const r of rows) keySet.add(r.key);
+    const keys = Array.from(keySet).sort();
+    const header = ["key", "locale", "default", "override"];
+    const out: string[][] = [header];
+    for (const k of keys) {
+      for (const loc of SUPPORTED_LOCALES) {
+        const def = (DEFAULT_I18N_STRINGS[loc] ?? {})[k] ?? "";
+        const override = overrideMap.get(`${loc}|${k}`) ?? "";
+        out.push([k, loc, def, override]);
+      }
+    }
+    const csv = "\uFEFF" + buildCsv(out); // BOM for Excel-kompatibilitet
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `i18n-${scope === "global" ? "global" : targetId}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function handleFilePicked(file: File) {
+    setImportError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        let text = String(reader.result ?? "");
+        if (text.charCodeAt(0) === 0xfeff) text = text.slice(1); // strip BOM
+        const parsed = parseCsv(text).filter((r) => r.length > 0 && !(r.length === 1 && r[0] === ""));
+        if (parsed.length === 0) {
+          setImportError("CSV-en er tom.");
+          return;
+        }
+        const header = parsed[0].map((h) => h.trim().toLowerCase());
+        const idxKey = header.indexOf("key");
+        const idxLocale = header.indexOf("locale");
+        const idxOverride = header.indexOf("override");
+        if (idxKey < 0 || idxLocale < 0 || idxOverride < 0) {
+          setImportError("Mangler påkrevde kolonner: key, locale, override.");
+          return;
+        }
+        const supported = new Set<string>(SUPPORTED_LOCALES);
+        const overrideRows = (allStringsQuery.data ?? []);
+        const overrideMap = new Map<string, string>();
+        for (const r of overrideRows) overrideMap.set(`${r.locale}|${r.key}`, r.value);
+
+        const validRows: Array<{ locale: string; key: string; value: string }> = [];
+        const invalid: Array<{ row: number; reason: string }> = [];
+        for (let i = 1; i < parsed.length; i++) {
+          const cells = parsed[i];
+          const key = (cells[idxKey] ?? "").trim();
+          const locale = (cells[idxLocale] ?? "").trim();
+          const value = cells[idxOverride] ?? "";
+          if (!key) { invalid.push({ row: i + 1, reason: "Tom 'key'" }); continue; }
+          if (!supported.has(locale)) { invalid.push({ row: i + 1, reason: `Ukjent locale '${locale}'` }); continue; }
+          if (value.length > 2000) { invalid.push({ row: i + 1, reason: "Verdi > 2000 tegn" }); continue; }
+          validRows.push({ key, locale, value });
+        }
+
+        const added: Array<{ locale: string; key: string; value: string }> = [];
+        const changed: Array<{ locale: string; key: string; from: string; to: string }> = [];
+        const deleted: Array<{ locale: string; key: string; from: string }> = [];
+        let unchanged = 0;
+        for (const r of validRows) {
+          const existing = overrideMap.get(`${r.locale}|${r.key}`);
+          const trimmed = r.value.trim();
+          if (trimmed === "") {
+            if (existing != null) deleted.push({ locale: r.locale, key: r.key, from: existing });
+            else unchanged += 1;
+          } else if (existing == null) {
+            added.push({ locale: r.locale, key: r.key, value: trimmed });
+          } else if (existing !== trimmed) {
+            changed.push({ locale: r.locale, key: r.key, from: existing, to: trimmed });
+          } else {
+            unchanged += 1;
+          }
+        }
+        setImportPreview({
+          rows: validRows,
+          diff: { added, changed, deleted, unchanged, invalid },
+        });
+      } catch (err) {
+        setImportError(err instanceof Error ? err.message : String(err));
+      }
+    };
+    reader.onerror = () => setImportError("Klarte ikke å lese filen.");
+    reader.readAsText(file, "utf-8");
+  }
 
   const remove = useMutation({
     mutationFn: async (id: string) =>
@@ -279,18 +585,66 @@ function StringsEditor({
     <Card
       title={`Tekster (${scope === "global" ? "Global fallback" : "Front"} · ${locale})`}
     >
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
         <input
           data-testid="input-filter"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filtrer på nøkkel eller default-tekst …"
-          className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm"
+          className="flex-1 min-w-[200px] bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm"
         />
         <span className="text-xs text-zinc-500" data-testid="text-count">
           {filtered.length} / {allKeys.length} nøkler
         </span>
+        <button
+          type="button"
+          data-testid="button-export-csv"
+          onClick={handleExportCsv}
+          disabled={allStringsQuery.isLoading}
+          className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-xs disabled:opacity-40"
+          title="Last ned alle nøkler × locales som CSV"
+        >
+          Eksporter CSV
+        </button>
+        <button
+          type="button"
+          data-testid="button-import-csv"
+          onClick={() => fileInputRef.current?.click()}
+          className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-xs"
+          title="Last opp CSV (samme format som eksport)"
+        >
+          Importer CSV
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".csv,text/csv"
+          data-testid="input-file-csv"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFilePicked(file);
+            // tillat re-valg av samme fil
+            e.target.value = "";
+          }}
+        />
       </div>
+
+      {importError && (
+        <div className="mb-3" data-testid="banner-import-error">
+          <ErrorBanner detail={importError} />
+        </div>
+      )}
+
+      {importPreview && (
+        <ImportDiffPreview
+          diff={importPreview.diff}
+          isPending={bulkImport.isPending}
+          error={bulkImport.error ? describeError(bulkImport.error) : null}
+          onCancel={() => { setImportPreview(null); setImportError(null); }}
+          onConfirm={() => bulkImport.mutate(importPreview.rows)}
+        />
+      )}
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-testid="table-strings">

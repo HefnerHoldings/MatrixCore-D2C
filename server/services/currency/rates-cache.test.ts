@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import type { CurrencyRate } from "@shared/schema";
 import {
   getCachedRatesTable,
+  getCachedRateRows,
   invalidateRatesCache,
   _setRatesFetcherForTests,
 } from "./rates-cache";
@@ -101,6 +102,23 @@ describe("rates-cache", () => {
     // Neste kall skal trigge en ny fetch (ingen cached entry å treffe).
     await getCachedRatesTable();
     assert.equal(s.calls, 2, "post-invalidering kall skal hente på nytt, ikke gjenbruke utdatert in-flight-resultat");
+  });
+
+  it("getCachedRateRows deler cache med getCachedRatesTable", async () => {
+    const s = spy();
+    _setRatesFetcherForTests(s.fn);
+
+    const table = await getCachedRatesTable();
+    const rows = await getCachedRateRows();
+
+    assert.equal(s.calls, 1, "rows og table skal dele én DB-fetch");
+    assert.equal(rows.length, SAMPLE_ROWS.length);
+    assert.equal(rows[0].baseCurrency, "NOK");
+    assert.ok(Object.keys(table).length > 0);
+
+    invalidateRatesCache();
+    await getCachedRateRows();
+    assert.equal(s.calls, 2, "invalidering tvinger ny fetch også for rows");
   });
 
   it("DB-feil returnerer tom tabell og caches IKKE (neste kall prøver igjen)", async () => {

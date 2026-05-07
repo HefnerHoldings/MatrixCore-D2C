@@ -70,11 +70,11 @@ export default function SyncLoggStaleData() {
         subtitle="Siste 24 timer — sortert etter nyeste først"
         action={
           <div className="flex gap-1.5">
-            {filterChips.map((c, i) => (
+            {(filterChips ?? []).map((c, i) => (
               <button
                 key={i}
                 className={`text-[11px] px-2.5 py-1 rounded-full border ${c.active ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
-                data-testid={`chip-sync-filter-${c.label.toLowerCase()}`}
+                data-testid={`chip-sync-filter-${(c.label ?? "").toLowerCase()}`}
               >
                 {c.label} ({c.count})
               </button>
@@ -94,7 +94,7 @@ export default function SyncLoggStaleData() {
             </tr>
           </thead>
           <tbody>
-            {rader.map((r, i) => {
+            {(rader ?? []).map((r, i) => {
               const cfg = statusPill[r.status];
               return (
                 <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-sync-${i}`}>

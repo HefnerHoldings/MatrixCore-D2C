@@ -1,8 +1,10 @@
 import type { Express, Request } from "express";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { db } from "../db";
-import { eq, desc, and } from "drizzle-orm";
-import { campaignPages, insertCampaignPageSchema } from "@shared/schema";
+import { eq, desc, and, inArray } from "drizzle-orm";
+import { campaignPages, insertCampaignPageSchema, subscriptions as subscriptionsTable } from "@shared/schema";
+import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
+import type { CampaignPageSection } from "@shared/schema";
 import { z } from "zod";
 import {
   generateCampaignPageContent,
@@ -44,6 +46,72 @@ async function markLandingPagePublished(req: Request, slug: string): Promise<voi
   }
 }
 
+// Task #1511 — Storefront-rendrede landingssider må velge segment-variant
+// per request. `CampaignPageSection.contentBySegment` skrives fra
+// LandingsBygger, men `/api/lp/:slug` returnerte tidligere hele page-raden
+// uten å plukke variant. Vi følger samme mønster som `/segment-hero`:
+//   1. Aktiv kunde-sesjon med aktivt abonnement → "subscriber".
+//   2. Kunde-sesjon uten aktivt abonnement       → "returning".
+//   3. Eksplisitt `?segment=…` (admin-preview).
+//   4. `mc_segment`-cookie fra forrige besøk    → "returning"/"subscriber".
+//   5. Default                                   → "anonymous".
+async function resolveRequestSegment(req: Request): Promise<SegmentKey> {
+  const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+  if (customerId) {
+    try {
+      const activeSub = await db
+        .select({ id: subscriptionsTable.id })
+        .from(subscriptionsTable)
+        .where(and(
+          eq(subscriptionsTable.customerId, customerId),
+          inArray(subscriptionsTable.status, ["active", "trialing"]),
+        ))
+        .limit(1);
+      return activeSub.length > 0 ? "subscriber" : "returning";
+    } catch (err) {
+      logger.warn("CampaignPages", "subscription-oppslag for segment feilet", { err: String(err) });
+    }
+  }
+  const querySeg = typeof req.query.segment === "string" ? req.query.segment : null;
+  const cookieHeader = req.headers.cookie ?? "";
+  const cookieRaw = /(?:^|;\s*)mc_segment=([^;]+)/.exec(cookieHeader)?.[1] ?? null;
+  // Bruker-kontrollert cookie kan være ugyldig URI-encoded; vi vil ikke
+  // 500'e LP-ruten på sånn input — fall tilbake til rå verdi og la
+  // segmentKeySchema avvise den.
+  let cookieSeg: string | null = cookieRaw;
+  if (cookieRaw) {
+    try { cookieSeg = decodeURIComponent(cookieRaw); } catch { cookieSeg = cookieRaw; }
+  }
+  const candidate = querySeg || cookieSeg;
+  if (candidate) {
+    const validated = segmentKeySchema.safeParse(candidate);
+    if (validated.success) return validated.data;
+  }
+  return "anonymous";
+}
+
+// Anvend segment-variant per `sections[*]`. Variantene lagres som partielle
+// overstyringer (kun ikke-tomme felter), så vi merger over `content` og
+// faller tilbake til base for manglende felter — samme semantikk som
+// SegmentHero. `contentBySegment` strippes fra responsen så fronten ikke
+// trenger å gjenta valget. Vi inkluderer `_resolvedSegment` for å
+// tydeliggjøre hvilken variant som ble valgt (nyttig for logging/preview).
+export function applySegmentToPage<T extends { sections?: CampaignPageSection[] | null }>(
+  page: T,
+  segment: SegmentKey,
+): T & { _resolvedSegment: SegmentKey } {
+  const sections = (page.sections ?? []).map((sec) => {
+    const variant = segment === "anonymous" ? null : sec.contentBySegment?.[segment] ?? null;
+    const baseContent = (sec.content ?? {}) as Record<string, unknown>;
+    const merged = variant && typeof variant === "object"
+      ? { ...baseContent, ...(variant as Record<string, unknown>) }
+      : baseContent;
+    const { contentBySegment: _drop, ...rest } = sec;
+    return { ...rest, content: merged } as CampaignPageSection;
+  });
+  return { ...page, sections, _resolvedSegment: segment };
+}
+
 export function registerCampaignPageRoutes(app: Express) {
   app.get("/api/campaign-pages", requireAdmin, async (_req, res) => {
     try {
@@ -81,7 +149,8 @@ export function registerCampaignPageRoutes(app: Express) {
       await db.update(campaignPages)
         .set({ views: (page.views || 0) + 1 })
         .where(eq(campaignPages.id, page.id));
-      res.json(page);
+      const segment = await resolveRequestSegment(req);
+      res.json(applySegmentToPage(page, segment));
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch landing page" });
     }
@@ -91,7 +160,8 @@ export function registerCampaignPageRoutes(app: Express) {
     try {
       const [page] = await db.select().from(campaignPages).where(eq(campaignPages.slug, req.params.slug));
       if (!page) return res.status(404).json({ error: "Page not found" });
-      res.json(page);
+      const segment = await resolveRequestSegment(req);
+      res.json(applySegmentToPage(page, segment));
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch landing page preview" });
     }

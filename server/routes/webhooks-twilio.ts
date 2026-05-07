@@ -7,6 +7,14 @@
 import type { Express, Request, Response } from "express";
 import express from "express";
 import twilio from "twilio";
+import { and, desc, eq, or } from "drizzle-orm";
+import { db } from "../db";
+import {
+  surveyApprovalQueue,
+  surveyResponses,
+  surveyInvitations,
+  surveyOpenOffers,
+} from "@shared/schema";
 import { storage } from "../storage";
 import { logger } from "../logger";
 import { getTwilioAuthToken, formatNorwegianPhone } from "../sms";
@@ -24,15 +32,28 @@ function expectedCallbackUrl(req: Request): string {
   return `${req.protocol}://${req.get("host")}${req.originalUrl}`;
 }
 
+// Task #908 — egen URL for inbound-SMS-webhooken. Twilio signerer den
+// faktiske URL-en de POST-er til, så vi må kunne overstyre eksplisitt i
+// prod og falle tilbake til base-URL i dev. Twilio Console må peke på
+// `${PUBLIC_BASE_URL}/api/webhooks/twilio-inbound`.
+function expectedInboundUrl(req: Request): string {
+  const explicit = process.env.TWILIO_INBOUND_URL;
+  if (explicit) return explicit;
+  const base = process.env.PUBLIC_BASE_URL || process.env.BASE_URL;
+  if (base) return `${base.replace(/\/+$/, "")}/api/webhooks/twilio-inbound`;
+  return `${req.protocol}://${req.get("host")}${req.originalUrl}`;
+}
+
 function verifyTwilioSignature(
   req: Request,
   authToken: string,
   params: Record<string, string>,
+  url?: string,
 ): boolean {
   const sig = req.header("x-twilio-signature");
   if (!sig) return false;
-  const url = expectedCallbackUrl(req);
-  return twilio.validateRequest(authToken, sig, url, params);
+  const target = url ?? expectedCallbackUrl(req);
+  return twilio.validateRequest(authToken, sig, target, params);
 }
 
 export function registerTwilioWebhookRoutes(app: Express): void {
@@ -134,6 +155,159 @@ export function registerTwilioWebhookRoutes(app: Express): void {
         res.status(200).type("text/xml").send("<Response/>");
       } catch (err: unknown) {
         logger.error(TAG, "DLR handler crash", { error: String(err) });
+        res.status(500).type("text/xml").send("<Response/>");
+      }
+    },
+  );
+
+  // =====================================================================
+  // Task #908 — Inbound-SMS-webhook. Twilio kaller denne når kunden
+  // svarer på en SMS vi sendte fra negativ-svar-køen. Vi matcher
+  // kundens telefonnummer mot siste åpne support_followup-rad i
+  // godkjennings-køen, og lagrer svaret i communication_logs slik at
+  // hele dialogen blir synlig i Godkjennings-kø + Kunde-Hub.
+  //
+  // Twilio Console må peke MessagingServiceWebhook /
+  // PhoneNumber.SmsWebhook til
+  // `${PUBLIC_BASE_URL}/api/webhooks/twilio-inbound` (eller
+  // TWILIO_INBOUND_URL).
+  // =====================================================================
+  app.post(
+    "/api/webhooks/twilio-inbound",
+    express.urlencoded({ extended: false, limit: "256kb" }),
+    async (req: Request, res: Response) => {
+      try {
+        const params = (req.body ?? {}) as Record<string, string>;
+
+        // Fail-closed signaturverifisering — samme avtale som DLR.
+        const authToken = await getTwilioAuthToken();
+        if (!authToken) {
+          logger.warn(TAG, "no Twilio auth token available — rejecting inbound SMS");
+          res.status(503).type("text/xml").send("<Response/>");
+          return;
+        }
+        if (!verifyTwilioSignature(req, authToken, params, expectedInboundUrl(req))) {
+          logger.warn(TAG, "inbound signature verification failed", {
+            sid: params.MessageSid,
+          });
+          res.status(401).type("text/xml").send("<Response/>");
+          return;
+        }
+
+        const messageSid = String(params.MessageSid ?? params.SmsSid ?? "");
+        const fromRaw = String(params.From ?? "").trim();
+        const toNumber = String(params.To ?? "").trim();
+        const body = String(params.Body ?? "");
+        if (!fromRaw) {
+          res.status(400).type("text/xml").send("<Response/>");
+          return;
+        }
+
+        // Normaliser til E.164 så oppslag mot invitations.customer_phone /
+        // offers.customer_phone treffer uavhengig av format.
+        let fromNumber = fromRaw;
+        try {
+          fromNumber = formatNorwegianPhone(fromRaw);
+        } catch {
+          // behold rå-formatet hvis normalisering feiler
+        }
+
+        // Finn siste åpne support_followup-rad hvor kundens telefon
+        // matcher. Vi joiner via survey_responses → invitations/offers
+        // siden telefonen kan være lagret begge steder.
+        const candidates = await db
+          .select({
+            queueId: surveyApprovalQueue.id,
+            responseId: surveyResponses.id,
+            frontId: surveyApprovalQueue.frontId,
+            invitationPhone: surveyInvitations.customerPhone,
+            offerPhone: surveyOpenOffers.customerPhone,
+            createdAt: surveyApprovalQueue.createdAt,
+          })
+          .from(surveyApprovalQueue)
+          .innerJoin(surveyResponses, eq(surveyResponses.id, surveyApprovalQueue.subjectId))
+          .leftJoin(surveyInvitations, eq(surveyInvitations.id, surveyResponses.invitationId))
+          .leftJoin(surveyOpenOffers, eq(surveyOpenOffers.id, surveyApprovalQueue.offerId))
+          .where(
+            and(
+              eq(surveyApprovalQueue.kind, "support_followup"),
+              eq(surveyApprovalQueue.status, "pending"),
+              or(
+                eq(surveyInvitations.customerPhone, fromNumber),
+                eq(surveyOpenOffers.customerPhone, fromNumber),
+              ),
+            ),
+          )
+          .orderBy(desc(surveyApprovalQueue.createdAt))
+          .limit(1);
+
+        const match = candidates[0] ?? null;
+
+        if (!match) {
+          // Ukjent avsender — logg likevel som inbound-SMS i
+          // communication_logs (uten kobling) slik at vi har sporbarhet,
+          // og svar 200 så Twilio ikke retrier.
+          logger.info(TAG, "inbound SMS without matching open support_followup", {
+            from: fromNumber,
+            messageSid,
+          });
+          try {
+            await storage.createCommunicationLog({
+              channel: "sms",
+              type: "inbound_sms_unmatched",
+              recipientAddress: toNumber || "unknown",
+              recipientName: null,
+              senderAddress: fromNumber,
+              subject: null,
+              textContent: body,
+              status: "received",
+              relatedEntityType: null,
+              relatedEntityId: null,
+              metadata: {
+                providerSid: messageSid,
+                direction: "inbound",
+                from: fromNumber,
+                to: toNumber,
+              },
+            });
+          } catch (logErr) {
+            logger.warn(TAG, "unmatched inbound log failed", { e: String(logErr) });
+          }
+          res.status(200).type("text/xml").send("<Response/>");
+          return;
+        }
+
+        try {
+          await storage.createCommunicationLog({
+            channel: "sms",
+            type: "survey_negative_followup_sms_inbound",
+            recipientAddress: toNumber || "unknown",
+            recipientName: null,
+            senderAddress: fromNumber,
+            subject: null,
+            textContent: body,
+            status: "received",
+            relatedEntityType: "survey_response",
+            relatedEntityId: match.responseId,
+            metadata: {
+              providerSid: messageSid,
+              direction: "inbound",
+              queueId: match.queueId,
+              frontId: match.frontId,
+              from: fromNumber,
+              to: toNumber,
+            },
+          });
+        } catch (logErr) {
+          logger.error(TAG, "inbound communication_log persist failed", {
+            e: String(logErr),
+            providerSid: messageSid,
+          });
+        }
+
+        res.status(200).type("text/xml").send("<Response/>");
+      } catch (err: unknown) {
+        logger.error(TAG, "inbound handler crash", { error: String(err) });
         res.status(500).type("text/xml").send("<Response/>");
       }
     },

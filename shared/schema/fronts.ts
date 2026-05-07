@@ -47,6 +47,12 @@ export const SYSTEM_SETTING_KEYS = {
   // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,
   // terskler og dedup-vindu). Lagres som JSONB i system_settings.
   DRIFTSKO_ALERTS: "driftsko_alerts",
+  // Task #890 — Persisterer siste kjøring av consent-duplikat-vakten
+  // (Task #593) slik at admin-konsollen kan vise "sist kjørt" og current-
+  // count uten å grave i loggene, og slik at status overlever
+  // prosess-restart (modul-globalen `lastConsentDuplicateScanAt` i
+  // driftsko-alerts.ts gjør det ikke).
+  CONSENT_DUPLICATE_GUARD_STATUS: "consent_duplicate_guard_status",
   // Task #609 — Overstyringer for Kaptein-AI sin system-prompt. Lagres som
   // JSONB med { rolePersona, brandVoice, additionalGuidelines, updatedAt,
   // updatedBy }. `buildSystemPrompt` i server/kaptein-context.ts smelter
@@ -71,6 +77,10 @@ export const SYSTEM_SETTING_KEYS = {
   // Brukes av scheduleren til å sammenligne forrige kjøring med
   // gjeldende slik at vi kun varsler ved ekte status-overganger.
   TRACKING_HEALTH_WATCH: "tracking_health_watch",
+  // Task #1014 — Konfig for ukentlig "topp gjentakende mappinger"-rapport.
+  // Skjema: connectorWeeklyReportSettingsSchema
+  // (`server/scheduler/connector-weekly-report.ts`).
+  CONNECTOR_WEEKLY_REPORT: "connector_weekly_report",
 } as const;
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både
@@ -108,6 +118,20 @@ export const EMPTY_KAPTEIN_VOICE_OVERRIDE: KapteinVoiceOverride = {
 // (default 3) opprettes et `storefront_down`-varsel i drift-innboksen
 // (admin_notifications) og en rød pil i venstre rail. `health.lastAlertAt`
 // brukes som dedup-markør slik at vi ikke spam-er nye varsler hver tikk.
+//
+// Task #909 — `escalationContacts` lar drift sette en mottakerliste som
+// får SMS (Twilio) + e-post (Resend) når terskelen krysses og når storefronten
+// kommer tilbake igjen, slik at utfall som skjer i helger/natt blir vekket
+// noen om uten at en admin må være logget inn. Hver kontakt har valgfritt
+// e-post OG/eller telefon — minst én må være satt for at raden skal brukes.
+export const storefrontEscalationContactSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().max(100).default(""),
+  email: z.string().trim().max(200).default(""),
+  phone: z.string().trim().max(30).default(""),
+});
+export type StorefrontEscalationContact = z.infer<typeof storefrontEscalationContactSchema>;
+
 export const storefrontHealthConfigSchema = z.object({
   enabled: z.boolean().default(true),
   intervalMinutes: z.number().int().min(1).max(1440).default(5),
@@ -121,6 +145,7 @@ export const storefrontHealthConfigSchema = z.object({
   lastFailureAt: z.string().nullable().default(null),
   consecutiveFailures: z.number().int().min(0).default(0),
   lastAlertAt: z.string().nullable().default(null),
+  escalationContacts: z.array(storefrontEscalationContactSchema).default([]),
 });
 export type StorefrontHealthConfig = z.infer<typeof storefrontHealthConfigSchema>;
 export const EMPTY_STOREFRONT_HEALTH_CONFIG: StorefrontHealthConfig = {
@@ -136,6 +161,7 @@ export const EMPTY_STOREFRONT_HEALTH_CONFIG: StorefrontHealthConfig = {
   lastFailureAt: null,
   consecutiveFailures: 0,
   lastAlertAt: null,
+  escalationContacts: [],
 };
 
 export const storefrontDeployConfigSchema = z.object({
@@ -165,6 +191,37 @@ export const EMPTY_STOREFRONT_DEPLOY_CONFIG: StorefrontDeployConfig = {
   lastRestartBy: null,
   health: EMPTY_STOREFRONT_HEALTH_CONFIG,
 };
+
+// =====================================================================
+// storefront_health_probes — Task #910.
+//
+// Hver kjøring av `processStorefrontHealthCheck` skriver én rad her,
+// slik at drift kan se utfalls-historikk over tid (mønster: hver natt?
+// akutt?). `health.lastProbe*`-feltene over viser bare siste tikk —
+// denne tabellen gir tidslinjen og uptime-prosent.
+//
+// Trimming: scheduleren sletter rader eldre enn 30 dager etter hver
+// skriv slik at tabellen ikke vokser ut av kontroll. Indeks på
+// `probedAt DESC` så både list-spørringen og trimmingen er rask.
+// =====================================================================
+export const storefrontHealthProbes = pgTable("storefront_health_probes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  probedAt: timestamp("probed_at").defaultNow().notNull(),
+  ok: boolean("ok").notNull(),
+  status: integer("status"),
+  error: text("error"),
+  durationMs: integer("duration_ms"),
+  url: text("url"),
+}, (table) => [
+  index("storefront_health_probes_probed_at_idx").on(table.probedAt),
+]);
+
+export const insertStorefrontHealthProbeSchema = createInsertSchema(storefrontHealthProbes).omit({
+  id: true,
+  probedAt: true,
+});
+export type InsertStorefrontHealthProbe = z.infer<typeof insertStorefrontHealthProbeSchema>;
+export type StorefrontHealthProbe = typeof storefrontHealthProbes.$inferSelect;
 
 export const PLATFORM_MODES = ["woo_only", "hybrid", "standalone"] as const;
 export type PlatformMode = typeof PLATFORM_MODES[number];
@@ -228,6 +285,11 @@ export const fronts = pgTable("fronts", {
   contractCheckedAt: timestamp("contract_checked_at"),
   contractStatus: text("contract_status"), // "ok" | "failed" | null
   contractDetail: text("contract_detail"),
+  // Task #1024 — Per-front varslings-konfig (lavt-lager etc). JSONB slik at
+  // nye varslingsknapper kan legges til uten ny migrasjon. Skjema:
+  // `frontAlertSettingsSchema`. Default `{}` betyr "arv standard"
+  // (daglig 06:00 Oslo, ingen treshold-overstyring).
+  alertSettings: jsonb("alert_settings").default(sql`'{}'::jsonb`),
   // Task #753 — Vipps Checkout → Kustom-migrasjon (tvunget Q2-Q4 2026).
   // `checkoutProvider` styrer hvilken checkout-leverandør front bruker:
   //   "vipps_checkout" (legacy, default) | "kustom" (ny etter migrasjon).
@@ -294,30 +356,44 @@ export type FrontProvisioningProgress = Partial<Record<FrontProvisioningStepId, 
 // pr. front via `brandingExtra` uten ny build. Alle tre er valgfrie —
 // hvis de ikke er satt bruker portalen sin default-mørke shell.
 //
+// Task #1032 — Utvider med tekst-/muted-/border-farger så lys-shell ikke
+// blir lavkontrast (lys bakgrunn med default-hvit tekst). Alle tre nye
+// felt er også valgfrie hex-strenger; portalen faller tilbake til
+// default-mørk når de ikke er satt.
+//
 // Vi typer dem som hex (#RRGGBB) — admin-UI gjør validering før save,
 // og portal-koden faller tilbake til default ved ugyldige verdier slik
 // at en feilkonfigurasjon aldri tar ned portalen.
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Forventer hex-farge på formen #RRGGBB");
 
 export const portalShellColorsSchema = z.object({
-  portalBg:       hexColor.optional(),
-  portalCard:     hexColor.optional(),
-  portalCardDeep: hexColor.optional(),
+  portalBg:        hexColor.optional(),
+  portalCard:      hexColor.optional(),
+  portalCardDeep:  hexColor.optional(),
+  portalText:      hexColor.optional(),
+  portalTextMuted: hexColor.optional(),
+  portalBorder:    hexColor.optional(),
 });
 export type PortalShellColors = z.infer<typeof portalShellColorsSchema>;
 
 // Default-mørk (det som har vært hardkodet i portalen).
 export const DEFAULT_PORTAL_SHELL_DARK: Required<PortalShellColors> = {
-  portalBg:       "#0C0C0C",
-  portalCard:     "#242424",
-  portalCardDeep: "#1A1A1A",
+  portalBg:        "#0C0C0C",
+  portalCard:      "#242424",
+  portalCardDeep:  "#1A1A1A",
+  portalText:      "#FFFFFF",
+  portalTextMuted: "#A8A29E",
+  portalBorder:    "#292524",
 };
 
 // Lys-preset som admin kan velge med ett klikk.
 export const DEFAULT_PORTAL_SHELL_LIGHT: Required<PortalShellColors> = {
-  portalBg:       "#F7F6F2",
-  portalCard:     "#FFFFFF",
-  portalCardDeep: "#EFEDE7",
+  portalBg:        "#F7F6F2",
+  portalCard:      "#FFFFFF",
+  portalCardDeep:  "#EFEDE7",
+  portalText:      "#1F2937",
+  portalTextMuted: "#64748B",
+  portalBorder:    "#E5E7EB",
 };
 
 // Hvit-merket admin-config (alle felt valgfri).
@@ -328,6 +404,44 @@ export interface FrontWhiteLabelConfig {
   // Eventuell egen tagline som vises i admin-shell.
   adminTagline?: string | null;
 }
+
+// Task #1024 — Per-front lavt-lager-varslings-konfig.
+//
+// `frequency` styrer om varselet sendes hver Oslo-dato ("daily"), kun på
+// `weeklyDay` (0=søn..6=lør, default 1=mandag) i Oslo, eller helt av.
+// `osloHour` overstyrer 06-vinduet — tillater at f.eks. en partner får
+// varsel kl. 09 lokal tid. `minThresholdOverride` brukes som golv:
+// effektiv terskel pr SKU = MAX(per-sku-threshold, override). Dette
+// betyr at en partner som setter "10" får varsel ved ≤10 selv om
+// product_inventory har ≤5 — altså tidligere enn standard, slik
+// brifet i Task #1024 ber om.
+export const FRONT_ALERT_FREQUENCIES = ["daily", "weekly", "off"] as const;
+export type FrontAlertFrequency = typeof FRONT_ALERT_FREQUENCIES[number];
+
+export const frontLowStockAlertSchema = z.object({
+  frequency: z.enum(FRONT_ALERT_FREQUENCIES).default("daily"),
+  osloHour: z.number().int().min(0).max(23).default(6),
+  weeklyDay: z.number().int().min(0).max(6).default(1),
+  minThresholdOverride: z.number().int().min(0).max(10000).nullable().default(null),
+});
+export type FrontLowStockAlert = z.infer<typeof frontLowStockAlertSchema>;
+
+export const frontAlertSettingsSchema = z.object({
+  lowStock: frontLowStockAlertSchema.optional().default({
+    frequency: "daily",
+    osloHour: 6,
+    weeklyDay: 1,
+    minThresholdOverride: null,
+  }),
+});
+export type FrontAlertSettings = z.infer<typeof frontAlertSettingsSchema>;
+
+export const DEFAULT_FRONT_LOW_STOCK_ALERT: FrontLowStockAlert = {
+  frequency: "daily",
+  osloHour: 6,
+  weeklyDay: 1,
+  minThresholdOverride: null,
+};
 
 export const insertFrontSchema = createInsertSchema(fronts).omit({
   id: true,
@@ -919,6 +1033,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "survey_ai_assistant",  // AI-assistent + sentiment-evaluator i undersøkelse-byggeren (Task #843)
   "vita_pura_satisfaction_survey_2026", // Aktiverer Vita Pura kunde-tilfredshets-undersøkelse 2026 (Task #845)
   "invoice_verification", // Krev SMS-kode + nummer-oppslag før fakturakjøp slipper gjennom (Task #225 utvidelse)
+  "min_side_gift_cards",  // Vis kundens gavekort med saldo + utløp på Min side (Task #945)
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -985,6 +1100,11 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   // og kunden må taste koden for å fullføre. Brukes til å stoppe ID-tyveri
   // og falske bestillinger der noen oppgir andres navn/adresse.
   { key: "invoice_verification", label: "Faktura-verifisering (SMS + oppslag)", description: "2-stegs faktura-checkout: SMS-kode + automatisk nummer-oppslag (navn/adresse forhåndsfylles). Anbefalt på alle fronter som tilbyr fakturakjøp.", defaultEnabled: false, severity: "recommended" },
+  // Task #945 — «Mine gavekort»-seksjon på /min-side. Viser kundens
+  // aktive gavekort (maskert kode, saldo, utløpsdato) med «Utløper
+  // snart»-merke for kort som utløper innen 30/7 dager. Eier kan slå
+  // seksjonen av per front (f.eks. fronter som ikke selger gavekort).
+  { key: "min_side_gift_cards", label: "Mine gavekort på Min side", description: "Vis kundens aktive gavekort med saldo, maskert kode og utløpsdato på /min-side. Kort som utløper innen 30 dager får et «Utløper snart»-merke.", defaultEnabled: true, severity: "optional" },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {

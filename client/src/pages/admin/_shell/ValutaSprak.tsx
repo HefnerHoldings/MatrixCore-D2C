@@ -290,12 +290,18 @@ function KurserTab() {
     queryKey: ["/api/admin/i18n/rates"],
     queryFn: () => fetchJson<RateRow[]>("/api/admin/i18n/rates"),
   });
+  // Task #942 — invalidér både siste-kurser og historikk-cachen så
+  // revisjons-panelet umiddelbart viser nye rader etter sync/manuell skriv.
+  const invalidateRates = () => {
+    qc.invalidateQueries({ queryKey: ["/api/admin/i18n/rates"] });
+    qc.invalidateQueries({ queryKey: ["/api/admin/i18n/rates/history"] });
+  };
   const sync = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/admin/i18n/rates/sync", {});
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/i18n/rates"] }),
+    onSuccess: invalidateRates,
   });
   const [form, setForm] = useState({ baseCurrency: "NOK", quoteCurrency: "EUR", rate: "0.085" });
   const manual = useMutation({
@@ -303,7 +309,7 @@ function KurserTab() {
       const res = await apiRequest("POST", "/api/admin/i18n/rates", form);
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/i18n/rates"] }),
+    onSuccess: invalidateRates,
   });
 
   return (
@@ -376,7 +382,132 @@ function KurserTab() {
           </table>
         )}
       </Card>
+
+      <KursHistorikk />
     </div>
+  );
+}
+
+// Task #942 — Historikk-panel for revisjon. Viser alle ECB/manuelle rader
+// (read-only) per valuta-par og dato-intervall, slik at finansteamet kan
+// finne hvilken kurs som var aktiv da en gammel ordre / refusjon ble
+// bokført. CSV-eksport for regnskap.
+function KursHistorikk() {
+  const today = new Date().toISOString().slice(0, 10);
+  const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const [filter, setFilter] = useState<{ base: string; quote: string; from: string; to: string }>({
+    base: "",
+    quote: "",
+    from: monthAgo,
+    to: today,
+  });
+
+  const params = useMemo(() => {
+    const sp = new URLSearchParams();
+    if (filter.base) sp.set("base", filter.base);
+    if (filter.quote) sp.set("quote", filter.quote);
+    if (filter.from) sp.set("from", filter.from);
+    if (filter.to) sp.set("to", filter.to);
+    sp.set("limit", "2000");
+    return sp.toString();
+  }, [filter]);
+
+  const historyQuery = useQuery({
+    queryKey: ["/api/admin/i18n/rates/history", params],
+    queryFn: () => fetchJson<RateRow[]>(`/api/admin/i18n/rates/history?${params}`),
+  });
+
+  const csvHref = `/api/admin/i18n/rates/history?${params}&format=csv`;
+
+  return (
+    <Card title="Historikk (revisjon)">
+      <div className="grid grid-cols-12 gap-2 mb-3 text-sm items-end">
+        <label className="col-span-2 flex flex-col">
+          <span className="text-xs text-zinc-400 mb-1">Base</span>
+          <select
+            data-testid="select-history-base"
+            value={filter.base}
+            onChange={e => setFilter({ ...filter, base: e.target.value })}
+            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+          >
+            <option value="">(alle)</option>
+            {SUPPORTED_CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        <label className="col-span-2 flex flex-col">
+          <span className="text-xs text-zinc-400 mb-1">Quote</span>
+          <select
+            data-testid="select-history-quote"
+            value={filter.quote}
+            onChange={e => setFilter({ ...filter, quote: e.target.value })}
+            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+          >
+            <option value="">(alle)</option>
+            {SUPPORTED_CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        <label className="col-span-3 flex flex-col">
+          <span className="text-xs text-zinc-400 mb-1">Fra dato</span>
+          <input
+            type="date"
+            data-testid="input-history-from"
+            value={filter.from}
+            onChange={e => setFilter({ ...filter, from: e.target.value })}
+            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+          />
+        </label>
+        <label className="col-span-3 flex flex-col">
+          <span className="text-xs text-zinc-400 mb-1">Til dato</span>
+          <input
+            type="date"
+            data-testid="input-history-to"
+            value={filter.to}
+            onChange={e => setFilter({ ...filter, to: e.target.value })}
+            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+          />
+        </label>
+        <a
+          data-testid="link-history-csv"
+          href={csvHref}
+          className="col-span-2 text-center px-3 py-1 bg-zinc-700 hover:bg-zinc-600 rounded text-sm"
+        >
+          Last ned CSV
+        </a>
+      </div>
+
+      {historyQuery.isLoading ? <LoadingPanel /> : historyQuery.error ? (
+        <ErrorBanner detail={describeError(historyQuery.error)} />
+      ) : (
+        <div className="max-h-96 overflow-auto">
+          <table className="w-full text-sm" data-testid="table-rates-history">
+            <thead className="text-xs text-zinc-400 sticky top-0 bg-zinc-950">
+              <tr>
+                <th className="text-left p-1">Dato</th>
+                <th className="text-left p-1">Par</th>
+                <th className="text-right p-1">Kurs</th>
+                <th className="text-left p-1">Kilde</th>
+                <th className="text-left p-1">Hentet</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(historyQuery.data ?? []).map(r => (
+                <tr key={r.id} className="border-t border-zinc-800" data-testid={`row-history-${r.id}`}>
+                  <td className="p-1 font-mono text-xs">{r.effectiveDate}</td>
+                  <td className="p-1">{r.baseCurrency} → {r.quoteCurrency}</td>
+                  <td className="p-1 text-right font-mono">{Number(r.rate).toFixed(6)}</td>
+                  <td className="p-1">{r.source}</td>
+                  <td className="p-1 text-xs text-zinc-400">{r.fetchedAt ? new Date(r.fetchedAt).toLocaleString("nb-NO") : "—"}</td>
+                </tr>
+              ))}
+              {(historyQuery.data ?? []).length === 0 && (
+                <tr><td colSpan={5} className="p-4 text-center text-zinc-500">Ingen rader for valgt filter.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-[10px] text-zinc-500 mt-2">Read-only. Historiske rader kan ikke redigeres — manuelle overstyringer skjer øverst i "Manuell override".</p>
+    </Card>
   );
 }
 

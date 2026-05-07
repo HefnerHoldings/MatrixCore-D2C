@@ -307,6 +307,258 @@ async function vercelProvision(fqdn: string, target: string): Promise<DnsProvisi
 }
 
 // ---------------------------------------------------------------------------
+// Removal-adaptere (Task #1035)
+// ---------------------------------------------------------------------------
+// Når en front slettes ønsker vi å rive ned `<slug>.partner.matrixcore.no`
+// hos leverandøren slik at vi ikke samler opp foreldreløse CNAME-records.
+// Begge adaptere er idempotente: 404 fra leverandøren behandles som suksess
+// (recorden var allerede borte — ønsket sluttilstand).
+
+export type DnsRemovalStatus =
+  | "removed"   // Record ble fjernet av oss nå
+  | "absent"    // Record fantes ikke (idempotent)
+  | "skipped"   // Provider = noop / ikke konfigurert / ugyldig slug
+  | "failed";   // API-kall feilet
+
+export interface DnsRemovalResult {
+  provider: DnsProviderName;
+  status: DnsRemovalStatus;
+  fqdn: string;
+  /** Cloudflare record-id vi forsøkte å slette (når kjent). */
+  recordId?: string;
+  /** Menneske-lesbar feilmelding når status="failed". */
+  error?: string;
+  /** Provider-respons for debugging. */
+  providerResponse?: unknown;
+}
+
+/**
+ * Slett en CNAME for et partner-subdomene hos Cloudflare.
+ *
+ * Vi prøver primært å bruke `recordId` (som vi lagret i
+ * `provisioningProgress.dns_subdomain.data.recordId` ved opprettelse). Hvis
+ * den mangler eller leverandøren returnerer 404 på den, gjør vi et
+ * lookup på `?name=<fqdn>&type=CNAME` og sletter alle treff. 404 → absent.
+ */
+async function cloudflareRemove(fqdn: string, recordId: string | undefined): Promise<DnsRemovalResult> {
+  const token = (process.env.CLOUDFLARE_API_TOKEN ?? "").trim();
+  const zoneId = (process.env.CLOUDFLARE_ZONE_ID ?? "").trim();
+  const baseUrl = `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zoneId)}/dns_records`;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  };
+
+  // 1) Forsøk direkte slett mot lagret record-id.
+  if (recordId) {
+    try {
+      const res = await fetchWithTimeout(`${baseUrl}/${encodeURIComponent(recordId)}`, {
+        method: "DELETE",
+        headers,
+      });
+      if (res.status === 404) {
+        // Record finnes ikke lenger — fortsett til lookup-stien for å
+        // håndtere tilfellet der id-en var stale men en ny record finnes.
+      } else {
+        const body = (await res.json().catch(() => ({}))) as CloudflareEnvelope<unknown>;
+        if (res.ok && body.success !== false) {
+          return { provider: "cloudflare", status: "removed", fqdn, recordId };
+        }
+        // 81044 = "Record does not exist" → idempotent absent.
+        if (body.errors?.some((e) => e.code === 81044 || e.code === 7003)) {
+          // Fall gjennom til lookup — det _kan_ finnes en annen record
+          // med samme navn (manuelt opprettet) vi også skal rive ned.
+        } else if (!res.ok) {
+          // Logg-verdig feil, men prøv likevel lookup-stien som fallback.
+          logger.warn("DnsProvisioner", "Cloudflare DELETE by id feilet, prøver lookup", {
+            fqdn,
+            recordId,
+            status: res.status,
+            errors: body.errors,
+          });
+        }
+      }
+    } catch (err: unknown) {
+      logger.warn("DnsProvisioner", "Cloudflare DELETE by id kastet, prøver lookup", {
+        fqdn,
+        recordId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // 2) Lookup → slett alle CNAME-records med samme navn.
+  try {
+    const lookupRes = await fetchWithTimeout(
+      `${baseUrl}?name=${encodeURIComponent(fqdn)}&type=CNAME`,
+      { headers },
+    );
+    const lookupBody = (await lookupRes.json().catch(() => ({}))) as CloudflareEnvelope<CloudflareRecord[]>;
+    if (!lookupRes.ok || !lookupBody.success) {
+      const message = lookupBody.errors?.map((e) => `${e.code}: ${e.message}`).join("; ")
+        ?? `HTTP ${lookupRes.status}`;
+      // 404 på lookup tolkes som absent.
+      if (lookupRes.status === 404) {
+        return { provider: "cloudflare", status: "absent", fqdn, recordId };
+      }
+      return {
+        provider: "cloudflare",
+        status: "failed",
+        fqdn,
+        recordId,
+        error: message,
+        providerResponse: lookupBody,
+      };
+    }
+    const records = Array.isArray(lookupBody.result) ? lookupBody.result : [];
+    if (records.length === 0) {
+      return { provider: "cloudflare", status: "absent", fqdn, recordId };
+    }
+    let removed = 0;
+    for (const rec of records) {
+      const delRes = await fetchWithTimeout(`${baseUrl}/${encodeURIComponent(rec.id)}`, {
+        method: "DELETE",
+        headers,
+      });
+      const delBody = (await delRes.json().catch(() => ({}))) as CloudflareEnvelope<unknown>;
+      if (delRes.ok && delBody.success !== false) {
+        removed += 1;
+        continue;
+      }
+      if (delRes.status === 404 || delBody.errors?.some((e) => e.code === 81044 || e.code === 7003)) {
+        // Allerede borte — tell ikke som feil.
+        continue;
+      }
+      const message = delBody.errors?.map((e) => `${e.code}: ${e.message}`).join("; ")
+        ?? `HTTP ${delRes.status}`;
+      return {
+        provider: "cloudflare",
+        status: "failed",
+        fqdn,
+        recordId: rec.id,
+        error: message,
+        providerResponse: delBody,
+      };
+    }
+    return {
+      provider: "cloudflare",
+      status: removed > 0 ? "removed" : "absent",
+      fqdn,
+      recordId,
+    };
+  } catch (err: unknown) {
+    return {
+      provider: "cloudflare",
+      status: "failed",
+      fqdn,
+      recordId,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * Slett et partner-domene fra Vercel-prosjektet.
+ * API: DELETE https://api.vercel.com/v9/projects/{projectId}/domains/{domain}
+ * 404 → absent (idempotent).
+ */
+async function vercelRemove(fqdn: string): Promise<DnsRemovalResult> {
+  const token = (process.env.VERCEL_API_TOKEN ?? "").trim();
+  const projectId = (process.env.VERCEL_PROJECT_ID ?? "").trim();
+  const teamId = (process.env.VERCEL_TEAM_ID ?? "").trim();
+  const teamQuery = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+  const url = `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${encodeURIComponent(fqdn)}${teamQuery}`;
+
+  try {
+    const res = await fetchWithTimeout(url, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    });
+    if (res.status === 404) {
+      return { provider: "vercel", status: "absent", fqdn };
+    }
+    if (res.ok || res.status === 204) {
+      return { provider: "vercel", status: "removed", fqdn };
+    }
+    const body = (await res.json().catch(() => ({}))) as VercelDomainResponse;
+    // Noen Vercel-feilkoder som også betyr "borte allerede".
+    if (body.error?.code === "not_found" || body.error?.code === "domain_not_found") {
+      return { provider: "vercel", status: "absent", fqdn };
+    }
+    return {
+      provider: "vercel",
+      status: "failed",
+      fqdn,
+      error: body.error?.message ?? `HTTP ${res.status}`,
+      providerResponse: body,
+    };
+  } catch (err: unknown) {
+    return {
+      provider: "vercel",
+      status: "failed",
+      fqdn,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * Hovedinngang for DNS-opprydding ved sletting av en front (Task #1035).
+ * Returnerer alltid; kaster aldri. Idempotent — 404 fra leverandøren
+ * tolkes som suksess (status="absent").
+ *
+ * `recordId` er Cloudflare-record-id-en vi lagret ved opprettelse
+ * (`provisioningProgress.dns_subdomain.data.recordId`). Hvis den mangler
+ * faller vi tilbake til lookup-by-name.
+ */
+export async function removePartnerSubdomain(
+  slug: string,
+  recordId?: string,
+): Promise<DnsRemovalResult> {
+  const provider = getConfiguredProvider();
+  const fqdn = partnerSubdomainFor(slug);
+
+  if (!isValidPartnerSlug(slug)) {
+    return {
+      provider,
+      status: "skipped",
+      fqdn,
+      error: "Ugyldig slug for partner-subdomene",
+    };
+  }
+
+  if (provider === "noop" || !isDnsProviderConfigured()) {
+    logger.info("DnsProvisioner", `Hopper over auto-DNS-rydding for ${fqdn} (provider=${provider})`, {
+      configured: isDnsProviderConfigured(),
+    });
+    return { provider, status: "skipped", fqdn };
+  }
+
+  let result: DnsRemovalResult;
+  if (provider === "cloudflare") {
+    result = await cloudflareRemove(fqdn, recordId);
+  } else {
+    result = await vercelRemove(fqdn);
+  }
+
+  if (result.status === "failed") {
+    logger.error("DnsProvisioner", `DNS-rydding feilet for ${fqdn}`, {
+      provider,
+      error: result.error,
+    });
+  } else {
+    logger.info("DnsProvisioner", `DNS-${result.status} for ${fqdn}`, {
+      provider,
+      recordId: result.recordId,
+    });
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
 // Hovedinngang — velger adapter, validerer slug, og logger resultatet.
 // Returnerer alltid; kaster aldri.
 // ---------------------------------------------------------------------------

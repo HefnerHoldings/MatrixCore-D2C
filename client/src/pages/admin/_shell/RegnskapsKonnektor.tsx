@@ -4,7 +4,8 @@
 // Task #228 (T7).
 
 import { useEffect, useMemo, useState } from "react";
-import { NerveShell, koblingerNav, Card, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, Card, StatusPill, ACCENTS } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.violet;
@@ -197,7 +198,7 @@ export default function RegnskapsKonnektor() {
       pageCrumbs={["Koblinger", "Infrastruktur", "Regnskaps-system"]}
       pageTitle="Regnskaps-system-konnektorer"
       pageSubtitle="Pushing av samle-bilag og kundespesifikasjoner ut til Tripletex, Fiken, PowerOffice m.fl. — eller eksport til CSV/SIE/SAF-T."
-      nav={koblingerNav("regnskap")}
+      nav={useKoblingerNav("regnskap")}
       accent={accent}
     >
       {error && (

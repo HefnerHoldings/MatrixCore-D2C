@@ -72,10 +72,17 @@ const seeded: {
   campaignId?: string;
   // Task #654 — egne fixtures for SEO og AI-pulse.
   seoArticleId?: string;
+  // Task #672 — ekstra SEO-artikkel med lav score brukt av terskel-filter-testene.
+  seoLowScoreArticleId?: string;
   aiPulseId?: string;
   // Task #673 — ekstra pulse-rader brukt av severity/status-filter-testene.
   aiPulseWarnId?: string;
   aiPulseInfoActedId?: string;
+  // Task #1522 — tre ordre med forskjellig orderValue brukt av
+  // multi-condition-filter-testene (intervall: low/in-range/high).
+  orderLowId?: string;
+  orderMidId?: string;
+  orderHighId?: string;
 } = {};
 
 before(async () => {
@@ -178,6 +185,26 @@ before(async () => {
     .returning({ id: articles.id });
   seeded.seoArticleId = seoA?.id;
 
+  // Task #672 — én ekstra SEO-artikkel med _lav_ score-profil. Brukes
+  // av terskel-filter-testene under for å verifisere at `seoScore`/
+  // `llmScore`-min/max faktisk inkluderer/ekskluderer rader på riktig
+  // side av grensen. Falt innenfor 30-dagers-vinduet.
+  const [seoLow] = await db
+    .insert(articles)
+    .values({
+      title: `SEO-Lavscore ${RUN_TAG}`,
+      slug: `seo-lavscore-${RUN_TAG}`,
+      content: "Trenger SEO-arbeid.",
+      status: "published",
+      publishedAt: new Date(),
+      seoScore: 45,
+      readabilityScore: 50,
+      llmScore: 60,
+      lastScoredAt: new Date(),
+    })
+    .returning({ id: articles.id });
+  seeded.seoLowScoreArticleId = seoLow?.id;
+
   // Task #654 — AI-pulse fra `ai_pulse_insights`. createdAt defaultes
   // til now() så raden faller innenfor 30-dagers-vinduet uten ekstra
   // håndtering. dateKey er ikke unique-constrained — én tag per kjøring
@@ -229,6 +256,59 @@ before(async () => {
     })
     .returning({ id: aiPulseInsights.id });
   seeded.aiPulseInfoActedId = actedInsight?.id;
+
+  // Task #1522 — tre ordre med klart adskilte orderValue-er. Brukes av
+  // multi-condition-filter-testene under for å verifisere at admin kan
+  // ANDe `orderValue >= X AND orderValue <= Y` på samme felt-key og at
+  // kun raden i intervallet returneres.
+  const t1522Tag = `t1522_${RUN_TAG.slice(-8)}`;
+  const [oLow] = await db
+    .insert(orders)
+    .values({
+      wooOrderId: `woo-${t1522Tag}-low`,
+      firstName: "Lav",
+      lastName: "Verdi",
+      email: `${t1522Tag}-low@example.test`,
+      phone: `+47${t1522Tag.slice(-7)}1`,
+      orderValue: 50,
+      wooStatus: "processing",
+      paymentStatus: "paid",
+      utmCampaign: t1522Tag,
+    })
+    .returning({ id: orders.id });
+  seeded.orderLowId = oLow?.id;
+
+  const [oMid] = await db
+    .insert(orders)
+    .values({
+      wooOrderId: `woo-${t1522Tag}-mid`,
+      firstName: "Mid",
+      lastName: "Verdi",
+      email: `${t1522Tag}-mid@example.test`,
+      phone: `+47${t1522Tag.slice(-7)}2`,
+      orderValue: 300,
+      wooStatus: "processing",
+      paymentStatus: "paid",
+      utmCampaign: t1522Tag,
+    })
+    .returning({ id: orders.id });
+  seeded.orderMidId = oMid?.id;
+
+  const [oHigh] = await db
+    .insert(orders)
+    .values({
+      wooOrderId: `woo-${t1522Tag}-high`,
+      firstName: "Høy",
+      lastName: "Verdi",
+      email: `${t1522Tag}-high@example.test`,
+      phone: `+47${t1522Tag.slice(-7)}3`,
+      orderValue: 5000,
+      wooStatus: "processing",
+      paymentStatus: "paid",
+      utmCampaign: t1522Tag,
+    })
+    .returning({ id: orders.id });
+  seeded.orderHighId = oHigh?.id;
 });
 
 after(async () => {
@@ -237,11 +317,15 @@ after(async () => {
   if (seeded.customerId)     await db.delete(customers).where(eq(customers.id, seeded.customerId)).catch(() => {});
   if (seeded.articleId)      await db.delete(articles).where(eq(articles.id, seeded.articleId)).catch(() => {});
   if (seeded.seoArticleId)   await db.delete(articles).where(eq(articles.id, seeded.seoArticleId)).catch(() => {});
+  if (seeded.seoLowScoreArticleId) await db.delete(articles).where(eq(articles.id, seeded.seoLowScoreArticleId)).catch(() => {});
   if (seeded.productId)      await db.delete(products).where(eq(products.id, seeded.productId)).catch(() => {});
   if (seeded.campaignId)     await db.delete(adCampaigns).where(eq(adCampaigns.id, seeded.campaignId)).catch(() => {});
   if (seeded.aiPulseId)          await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseId)).catch(() => {});
   if (seeded.aiPulseWarnId)      await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseWarnId)).catch(() => {});
   if (seeded.aiPulseInfoActedId) await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseInfoActedId)).catch(() => {});
+  if (seeded.orderLowId)  await db.delete(orders).where(eq(orders.id, seeded.orderLowId)).catch(() => {});
+  if (seeded.orderMidId)  await db.delete(orders).where(eq(orders.id, seeded.orderMidId)).catch(() => {});
+  if (seeded.orderHighId) await db.delete(orders).where(eq(orders.id, seeded.orderHighId)).catch(() => {});
 });
 
 function makeDef(dataSource: ReportDataSource, columns?: string[]): ReportDefinition {
@@ -523,4 +607,194 @@ test("generateReportRows: blandet input — gyldige verdier brukes, ugyldige ign
   // Bare den gyldige "alert" skal regne som filter-input.
   assert.equal(ours.length, 1);
   assert.equal(ours[0].severity, "alert");
+});
+
+// Task #672 — `filters.seoScore` / `llmScore` / `readabilityScore` styrer
+// terskel-WHERE-klausulen for SEO-rapporten. Vi seedet to artikler — én
+// med høy score-profil (87/72/91) og én med lav (45/50/60) — og verifiserer
+// at min/max-grenser inkluderer/ekskluderer riktig artikkel.
+function makeSeoDef(filters: Record<string, unknown>): ReportDefinition {
+  return {
+    ...makeDef("seo"),
+    filters: { columns: ["id", "seoScore", "readabilityScore", "llmScore"], ...filters },
+  };
+}
+
+function ourSeoRows(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  // Filtrer ned til kun våre to seedede artikler (RUN_TAG-uniqueness gir
+  // oss en stabil måte å plukke ut akkurat våre rader på i en delt DB).
+  return rows.filter(
+    (r) => r.id === seeded.seoArticleId || r.id === seeded.seoLowScoreArticleId,
+  );
+}
+
+test("generateReportRows: seo uten terskel-filter returnerer begge seedete artikler", async () => {
+  const report = await __testApi.generateReportRows(makeSeoDef({}));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 2, `forventet begge seedede SEO-artikler, fikk ${ours.length}`);
+});
+
+test("generateReportRows: filters.seoScore.min=70 inkluderer høy-score (87), ekskluderer lav-score (45)", async () => {
+  // Speiler task-eksempelet "topp-artikler å lære av" — admin setter
+  // en min-grense for å se kun artikler over en bestemt skår.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: 70 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1, `forventet 1 rad (seoScore>=70), fikk ${ours.length}`);
+  assert.equal(ours[0].id, seeded.seoArticleId, "kun høy-score-artikkelen skal være med");
+  assert.equal(ours[0].seoScore, 87);
+});
+
+test("generateReportRows: filters.seoScore.max=70 inkluderer lav-score (45), ekskluderer høy-score (87)", async () => {
+  // Speiler task-eksempelet "artikler som trenger oppmerksomhet" —
+  // admin setter en max-grense for å se kun artikler under terskelen.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { max: 70 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1, `forventet 1 rad (seoScore<=70), fikk ${ours.length}`);
+  assert.equal(ours[0].id, seeded.seoLowScoreArticleId, "kun lav-score-artikkelen skal være med");
+  assert.equal(ours[0].seoScore, 45);
+});
+
+test("generateReportRows: filters.seoScore.min=40 og max=90 inkluderer begge artiklene (begge i spennet)", async () => {
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: 40, max: 90 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 2, "begge artiklene ligger i [40, 90]-spennet");
+});
+
+test("generateReportRows: filters.llmScore.min=90 ekskluderer lav-score-artikkelen", async () => {
+  // llmScore: høy=91, lav=60 → kun høy-score-artikkelen passerer 90+.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    llmScore: { min: 90 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].id, seeded.seoArticleId);
+  assert.equal(ours[0].llmScore, 91);
+});
+
+test("generateReportRows: kombinert seoScore.min + llmScore.min legges som AND", async () => {
+  // Begge betingelsene må være sanne — kun høy-score-artikkelen
+  // (87, 91) tilfredsstiller seoScore>=70 OG llmScore>=80.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: 70 },
+    llmScore: { min: 80 },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1, "kun høy-score-artikkelen passerer begge tersklene");
+  assert.equal(ours[0].id, seeded.seoArticleId);
+});
+
+test("generateReportRows: ugyldige terskel-verdier ignoreres (parser-validering)", async () => {
+  // Bare søppel som min/max → skal oppføre seg som ingen filter, ellers
+  // ville en ubrukelig WHERE skjult alle radene.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: "ikke-et-tall", max: "" },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 2, "ugyldige verdier → ingen WHERE → begge rader");
+});
+
+test("generateReportRows: numerisk-strenger fra UI-input parses og brukes som tall", async () => {
+  // <input type="number"> i React produserer typisk strenger; sjekk at
+  // runneren tolker dem som tall.
+  const report = await __testApi.generateReportRows(makeSeoDef({
+    seoScore: { min: "70" },
+  }));
+  const ours = ourSeoRows(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].id, seeded.seoArticleId);
+});
+
+// ---------------------------------------------------------------------
+// Task #1522 — Multi-condition filtre via `filters.conditions[]`.
+// Verifiserer ende-til-ende mot ekte Postgres at admin kan ANDe flere
+// rader på samme felt-key (intervall) og at kun rader i intervallet
+// returneres. Dekker også at legacy single-key-formen fortsatt fungerer.
+// ---------------------------------------------------------------------
+
+const T1522_TAG = `t1522_${RUN_TAG.slice(-8)}`;
+
+function makeOrdersConditionsDef(filters: Record<string, unknown>): ReportDefinition {
+  return {
+    ...makeDef("orders"),
+    // Tag våre rader via utmCampaign så vi kan plukke dem ut uten å
+    // bli støyet av andre fixtures eller historiske ordre.
+    filters: { columns: ["id", "wooOrderId", "orderValue", "utmCampaign"], ...filters },
+  };
+}
+
+function ourT1522Orders(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  return rows.filter((r) => r.utmCampaign === T1522_TAG);
+}
+
+test("generateReportRows: filters.conditions med gte+lte på samme key returnerer kun raden i intervallet", async () => {
+  // Tre seedede ordre: 50, 300, 5000. Intervall [100, 500] → kun 300.
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    conditions: [
+      { key: "minOrderValue", op: "gte", value: 100 },
+      { key: "minOrderValue", op: "lte", value: 500 },
+    ],
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 1, `forventet 1 rad i [100, 500], fikk ${ours.length}: ${JSON.stringify(ours.map((r) => r.orderValue))}`);
+  assert.equal(ours[0].id, seeded.orderMidId);
+  assert.equal(ours[0].orderValue, 300);
+});
+
+test("generateReportRows: filters.conditions ekskluderer rader utenfor intervallet (low og high)", async () => {
+  // Smalere intervall som ekskluderer alle tre — verifiserer at low (50)
+  // og high (5000) ikke smyger seg inn ved en feil.
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    conditions: [
+      { key: "minOrderValue", op: "gte", value: 1000 },
+      { key: "minOrderValue", op: "lte", value: 2000 },
+    ],
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 0, `forventet 0 rader i [1000, 2000], fikk ${ours.length}`);
+});
+
+test("generateReportRows: filters.conditions med ukjent op faller tilbake til default (gte) → bare rader >= verdien", async () => {
+  // Ukjent op for number-felt → resolveConditions normaliserer til
+  // default (gte). Med value=400 forventer vi kun 5000-raden (300<400,
+  // 50<400, 5000>=400).
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    conditions: [{ key: "minOrderValue", op: "fooBar", value: 400 }],
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].id, seeded.orderHighId);
+});
+
+test("generateReportRows: filters.conditions med ugyldig type-kombo droppes (string-felt med tall-verdi → ingen WHERE for den raden)", async () => {
+  // wooStatus er et string-felt — en tall-verdi skal droppes. Den eneste
+  // gyldige conditions-raden er gte 100 → kun 300- og 5000-radene matcher.
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    conditions: [
+      { key: "wooStatus", op: "eq", value: 42 }, // ugyldig — droppes
+      { key: "minOrderValue", op: "gte", value: 100 },
+    ],
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 2, `forventet 2 rader (>=100), fikk ${ours.length}`);
+  const values = ours.map((r) => r.orderValue).sort((a, b) => Number(a) - Number(b));
+  assert.deepEqual(values, [300, 5000]);
+});
+
+test("generateReportRows: legacy single-key-filtre fungerer fortsatt når `conditions[]` mangler", async () => {
+  // Lagrede rapporter fra før task #1332 har bare `filters[key] = value`.
+  // Runneren må fortsatt anvende dem via `resolveFilterFields`-stien.
+  // minOrderValue=400 → kun 5000-raden av våre tre.
+  const report = await __testApi.generateReportRows(makeOrdersConditionsDef({
+    minOrderValue: 400,
+  }));
+  const ours = ourT1522Orders(report.rows);
+  assert.equal(ours.length, 1, `legacy-filter skal fortsatt skille radene; fikk ${ours.length}`);
+  assert.equal(ours[0].id, seeded.orderHighId);
+  assert.equal(ours[0].orderValue, 5000);
 });

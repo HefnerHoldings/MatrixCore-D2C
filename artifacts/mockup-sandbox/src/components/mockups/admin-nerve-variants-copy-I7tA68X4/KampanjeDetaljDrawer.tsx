@@ -142,7 +142,7 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Topp annonser</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {data.annonser.map((a, i) => (
+              {(data.annonser ?? []).map((a, i) => (
                 <li key={i} className="flex items-center gap-3 px-3 py-2.5" data-testid={`row-annonse-${i}`}>
                   <div className={`w-9 h-9 rounded bg-gradient-to-br ${a.grad} shrink-0`} />
                   <div className="flex-1 min-w-0">
@@ -164,7 +164,7 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Målgrupper</div>
             <ul className="space-y-1.5">
-              {data.malgrupper.map((m, i) => (
+              {(data.malgrupper ?? []).map((m, i) => (
                 <li key={i} className="flex items-center gap-3" data-testid={`row-malgruppe-${i}`}>
                   <div className="w-32 text-[12px] text-slate-700 truncate">{m.navn}</div>
                   <div className="flex-1 h-1.5 bg-slate-100 rounded">

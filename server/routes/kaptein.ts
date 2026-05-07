@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createHash } from "crypto";
 import OpenAI from "openai";
 import { storage } from "../storage";
 import { logger } from "../logger";
@@ -23,6 +24,26 @@ import {
 import { requireAdmin } from "../auth";
 
 const router = Router();
+
+// Task #1186 — Stabil, kort hash av en AI-stemme-overstyring. Vi normaliserer
+// først til et fullt objekt (med tomme strenger der noe er udefinert) og
+// serialiserer feltene i fast rekkefølge slik at samme verdi alltid gir
+// samme hash, uavhengig av nøkkelrekkefølge i JSON-en. Tom overstyring gir
+// hash-en `none` slik at admin kjapt ser at "ingenting var konfigurert".
+function hashKapteinVoiceOverride(value: KapteinVoiceOverride | null | undefined): string {
+  const merged = { ...EMPTY_KAPTEIN_VOICE_OVERRIDE, ...(value ?? {}) };
+  const isEmpty =
+    !merged.rolePersona.trim() &&
+    !merged.brandVoice.trim() &&
+    !merged.additionalGuidelines.trim();
+  if (isEmpty) return "none";
+  const canonical = JSON.stringify({
+    rolePersona: merged.rolePersona,
+    brandVoice: merged.brandVoice,
+    additionalGuidelines: merged.additionalGuidelines,
+  });
+  return createHash("sha256").update(canonical).digest("hex").slice(0, 8);
+}
 
 router.post("/chat", async (req, res) => {
   try {
@@ -148,12 +169,19 @@ router.post("/chat", async (req, res) => {
       }
     }
 
+    // Task #1186 — Lagre hvilken AI-stemme-overstyring som var aktiv da
+    // svaret ble produsert. Det er denne hash-en som senere lar admin se
+    // om "Kjør på nytt"-resultatet er en reell endring eller bare samme
+    // stemme om igjen.
+    const voiceVersionHash = hashKapteinVoiceOverride(voiceOverride);
     await storage.createAiConversation({
       sessionId,
       role: "assistant",
       content: responseText,
       toolCalls: toolResults.length > 0 ? toolResults : undefined,
       activeTab: tab,
+      voiceVersionHash,
+      voiceOverride: { ...EMPTY_KAPTEIN_VOICE_OVERRIDE, ...voiceOverride },
     });
 
     res.json({
@@ -376,7 +404,8 @@ router.get("/recent-responses", requireAdmin, async (_req, res) => {
   try {
     const rows = (await db.execute(sql`
       WITH recent_assistant AS (
-        SELECT id, session_id, content, active_tab, created_at
+        SELECT id, session_id, content, active_tab, created_at,
+               voice_version_hash, voice_override
         FROM ai_conversations
         WHERE role = 'assistant'
           AND session_id LIKE 'kaptein-%'
@@ -391,6 +420,8 @@ router.get("/recent-responses", requireAdmin, async (_req, res) => {
         ra.content AS assistant_content,
         ra.active_tab,
         ra.created_at,
+        ra.voice_version_hash,
+        ra.voice_override,
         (
           SELECT u.content
           FROM ai_conversations u
@@ -408,19 +439,31 @@ router.get("/recent-responses", requireAdmin, async (_req, res) => {
       assistant_content: string;
       active_tab: string | null;
       created_at: string;
+      voice_version_hash: string | null;
+      voice_override: KapteinVoiceOverride | null;
       user_prompt: string | null;
     }>;
 
-    res.json(
-      rows.map((r) => ({
+    // Task #1186 — Returner gjeldende AI-stemme-hash sammen med radene slik
+    // at klienten kan markere hvilke svar som ble produsert med dagens
+    // stemme (ingen reell forskjell forventet ved "Kjør på nytt") vs.
+    // eldre versjoner.
+    const currentOverride = await loadKapteinVoiceOverride();
+    const currentVoiceVersionHash = hashKapteinVoiceOverride(currentOverride);
+
+    res.json({
+      currentVoiceVersionHash,
+      responses: rows.map((r) => ({
         id: r.id,
         sessionId: r.session_id,
         userPrompt: r.user_prompt,
         assistantResponse: r.assistant_content,
         activeTab: r.active_tab,
         createdAt: r.created_at,
+        voiceVersionHash: r.voice_version_hash,
+        voiceOverride: r.voice_override,
       })),
-    );
+    });
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Unknown error";
     logger.error("Kaptein recent-responses error", msg);

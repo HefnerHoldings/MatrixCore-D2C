@@ -32,6 +32,14 @@ export interface PortalTheme {
   portalBg: string | null;
   portalCard: string | null;
   portalCardDeep: string | null;
+  /**
+   * Task #1032 — Tekst-/muted-/border-farger pr. tenant slik at lys-shell
+   * får riktig kontrast (lys bakgrunn ⇒ mørk tekst). Server-validert hex
+   * eller null; null ⇒ default-mørk i `applyThemeVariables`.
+   */
+  portalText: string | null;
+  portalTextMuted: string | null;
+  portalBorder: string | null;
   /** Sant så lenge første theme-fetch ikke har returnert. */
   isLoading: boolean;
 }
@@ -41,6 +49,11 @@ export interface PortalTheme {
 export const DEFAULT_PORTAL_BG = "#0C0C0C";
 export const DEFAULT_PORTAL_CARD = "#242424";
 export const DEFAULT_PORTAL_CARD_DEEP = "#1A1A1A";
+// Task #1032 — Default-mørk kontrastsett. Match `DEFAULT_PORTAL_SHELL_DARK`
+// i `shared/schema/fronts.ts` slik at server og portal er enige.
+export const DEFAULT_PORTAL_TEXT = "#FFFFFF";
+export const DEFAULT_PORTAL_TEXT_MUTED = "#A8A29E";
+export const DEFAULT_PORTAL_BORDER = "#292524";
 
 // Default-fargene er bevisst nøytrale grå-toner — ikke knyttet til noen
 // spesifikk partner. Portalen ser fortsatt riktig ut hvis theme-kallet
@@ -54,6 +67,9 @@ export const DEFAULT_THEME: PortalTheme = {
   portalBg: null,
   portalCard: null,
   portalCardDeep: null,
+  portalText: null,
+  portalTextMuted: null,
+  portalBorder: null,
   isLoading: true,
 };
 
@@ -66,6 +82,9 @@ interface ThemeApiResponse {
   portalBg?: string | null;
   portalCard?: string | null;
   portalCardDeep?: string | null;
+  portalText?: string | null;
+  portalTextMuted?: string | null;
+  portalBorder?: string | null;
 }
 
 // Modul-cache: holder responsen mellom mounts/re-renders. Vi laster
@@ -96,6 +115,9 @@ async function fetchTheme(): Promise<PortalTheme> {
         portalBg: data.portalBg ?? null,
         portalCard: data.portalCard ?? null,
         portalCardDeep: data.portalCardDeep ?? null,
+        portalText: data.portalText ?? null,
+        portalTextMuted: data.portalTextMuted ?? null,
+        portalBorder: data.portalBorder ?? null,
         isLoading: false,
       };
       cachedTheme = theme;
@@ -148,6 +170,13 @@ function applyThemeVariables(theme: PortalTheme) {
   root.style.setProperty("--portal-bg",        theme.portalBg        ?? DEFAULT_PORTAL_BG);
   root.style.setProperty("--portal-card",      theme.portalCard      ?? DEFAULT_PORTAL_CARD);
   root.style.setProperty("--portal-card-deep", theme.portalCardDeep  ?? DEFAULT_PORTAL_CARD_DEEP);
+  // Task #1032 — Tekst-/muted-/border-fargene styres også per tenant
+  // slik at lys-shell ikke ender med default-hvit tekst på lys bakgrunn.
+  // Når server returnerer null brukes default-mørk så portalen aldri
+  // står uten farge.
+  root.style.setProperty("--portal-text",       theme.portalText       ?? DEFAULT_PORTAL_TEXT);
+  root.style.setProperty("--portal-text-muted", theme.portalTextMuted  ?? DEFAULT_PORTAL_TEXT_MUTED);
+  root.style.setProperty("--portal-border",     theme.portalBorder     ?? DEFAULT_PORTAL_BORDER);
   if (theme.frontName) {
     document.title = `${theme.frontName} Portal`;
   }

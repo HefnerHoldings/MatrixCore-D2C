@@ -205,7 +205,7 @@ async function runQuickTasks(): Promise<void> {
     // Task #1138 — Auto-fyll AI-kø fra SEO-radar og cluster-gap.
     const { processContentAutoFillJob } = await import("./content-autofill-runner");
     const { processReportDefinitionsJob } = await import("./report-definitions-runner");
-    const { processAutomationFlowsJob } = await import("./automation-flows-runner");
+    const { processAutomationFlowsJob, processPendingAutomationStepsJob } = await import("./automation-flows-runner");
     // Task #784 — Smart inbox-AI signal-generator. Kjøres maks hvert
     // 15. min via en intern guard slik at vi ikke spammer (runQuickTasks
     // ticker hvert 5. min).
@@ -217,6 +217,8 @@ async function runQuickTasks(): Promise<void> {
     const { processSurveyInvitationDispatch } = await import("./survey-invitation-dispatcher");
     // Reminder + utløp + drift-alert for åpne survey-tilbud.
     const { processSurveyOfferReminders } = await import("./survey-offer-reminder-dispatcher");
+    // Task #876 — AI-sentiment + tema-bucketing av nye fritekst-svar.
+    const { processSurveySentimentBucketing } = await import("./survey-sentiment-bucketing");
     // Task #900 — Live-statussjekk av storefront. Pinger /healthz hvert
     // X. min (default 5) og varsler drift når terskelen for mislykkede
     // sjekker passeres. Egen intern guard, så å kalle hvert quick-tick
@@ -246,14 +248,16 @@ async function runQuickTasks(): Promise<void> {
       processContentAutoFillJob(),
       processReportDefinitionsJob(),
       processAutomationFlowsJob(),
+      processPendingAutomationStepsJob(),
       runInboxSignalsTick(),
       processQuizOfferReminders(),
       processSurveyInvitationDispatch(),
       processSurveyOfferReminders(),
+      processSurveySentimentBucketing(),
       processStorefrontHealthCheck(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "StorefrontHealthCheck"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -313,6 +317,10 @@ async function runHourlyTasks(): Promise<void> {
     // (med fallback til default-fronten for warehouses uten front_id).
     // No-op'er utenfor 06:xx Oslo, samme vindu som natt-rapporten.
     const { processLowStockReport } = await import("./low-stock-report");
+    // Task #1014 — ukentlig "topp gjentakende mappinger"-rapport på e-post
+    // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
+    // automation_runs, så å kalle den hver time er trygt.
+    const { processConnectorWeeklyReport } = await import("./connector-weekly-report");
     // Task #1127 — flusher AI-copilot-køede subscription_winback-rader
     // (communication_logs) og inkasso_notice-rader (invoice_reminders)
     // som mangler faktisk e-postutsending. Begge er idempotente.
@@ -325,6 +333,16 @@ async function runHourlyTasks(): Promise<void> {
     // en integrasjon plutselig går over til feilstatus. Egen intern
     // guard så vi ikke spammer ved hyppige tikk.
     const { processTrackingHealthWatch } = await import("./tracking-health-watch");
+    // Task #941 — varsler drift når nyeste ECB-kurs er > 24t gammel
+    // (eller helt mangler). Egen modul-state for throttling så vi ikke
+    // spammer ved langvarige ECB-utfall. Kjøres sekvensielt ETTER
+    // ECB-refresh slik at en vellykket recovery i denne tikken ikke
+    // utløser et falsk stale-varsel pga. parallell race.
+    const { processEcbRateStaleWatch } = await import("./ecb-rate-stale-watch");
+    const ecbRateRefreshAndStaleCheck = (async () => {
+      await processEcbRateRefresh();
+      await processEcbRateStaleWatch();
+    })();
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -334,15 +352,16 @@ async function runHourlyTasks(): Promise<void> {
       pollAllShipmentTracking(),
       (await import("./ai-pulse-prewarm")).runAiPulsePrewarm(),
       processDailyNightReport(),
-      processEcbRateRefresh(),
+      ecbRateRefreshAndStaleCheck,
       processLowStockReport(),
       processCommunicationOutboxFlush(),
       processInvoiceRemindersFlush(),
       processAutoAssignReview(),
       processTrackingHealthWatch(),
+      processConnectorWeeklyReport(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefresh", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -409,7 +428,7 @@ async function runDailyTasks(): Promise<void> {
     // korrekte uavhengig av om en admin åpner rapporten.
     const { markExpiredGiftCards } = await import("../services/gift-card-balance-service");
     const expireGiftCardsTask = (async () => {
-      const count = await markExpiredGiftCards();
+      const count = await markExpiredGiftCards(new Date(), "scheduler");
       logger.info("Scheduler", `GiftCardExpiry: markerte ${count} kort som utløpt`);
       return count;
     })();

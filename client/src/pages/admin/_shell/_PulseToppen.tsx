@@ -352,6 +352,93 @@ function DriftChip({
   );
 }
 
+// Task #933 — Popover på YoY-badgen i Salgs-pulsen viser fjorårs-omsetning
+// + antall sammenlignede dagsbøtter, så brukeren raskt kan vurdere om
+// %-endringen er reell. Gjenbruker samme interaksjonsmønster som
+// DeltaArrow: hover/fokus/tap åpner, klikk utenfor + Escape lukker, og
+// teksten ligger alltid i DOM via aria-describedby for skjermlesere.
+function YoyBadge({
+  deltaPct,
+  priorRevenue,
+  priorBucketCount,
+}: {
+  deltaPct: number;
+  priorRevenue: number;
+  priorBucketCount: number;
+}) {
+  const wrapperRef = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const tooltipId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointer = (e: PointerEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointer);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointer);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
+
+  const isUp = deltaPct >= 0;
+  const previousLabel = `I fjor (samme 30d-vindu): kr ${formatNok(priorRevenue)} over ${priorBucketCount} ${priorBucketCount === 1 ? "dag" : "dager"}`;
+
+  return (
+    <span ref={wrapperRef} className="relative inline-flex">
+      <span
+        data-testid="pulse-yoy-badge"
+        role="button"
+        tabIndex={0}
+        aria-describedby={tooltipId}
+        aria-expanded={open}
+        onPointerEnter={(e) => {
+          if (e.pointerType !== "touch") setOpen(true);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== "touch") setOpen(false);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen((v) => !v);
+          }
+        }}
+        className={`text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-sm ${
+          isUp ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+        }`}
+      >
+        {isUp ? "+" : ""}{deltaPct} % vs i fjor
+      </span>
+      <span id={tooltipId} className="sr-only">
+        {previousLabel}
+      </span>
+      {open && (
+        <span
+          role="tooltip"
+          aria-hidden="true"
+          data-testid="pulse-yoy-badge-tooltip"
+          className="absolute z-50 left-1/2 -translate-x-1/2 top-full mt-1 whitespace-nowrap rounded-md bg-slate-900 text-white text-[11px] px-2.5 py-1.5 shadow-lg pointer-events-none"
+        >
+          {previousLabel}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export default function PulseToppen() {
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
@@ -470,16 +557,11 @@ export default function PulseToppen() {
                   30 dager
                 </span>
                 {yoyDeltaPct != null && (
-                  <span
-                    data-testid="pulse-yoy-badge"
-                    className={`text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium ${
-                      yoyDeltaPct >= 0
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-rose-100 text-rose-800"
-                    }`}
-                  >
-                    {yoyDeltaPct >= 0 ? "+" : ""}{yoyDeltaPct} % vs i fjor
-                  </span>
+                  <YoyBadge
+                    deltaPct={yoyDeltaPct}
+                    priorRevenue={priorTotalRevenue}
+                    priorBucketCount={priorDailyRevenue.length}
+                  />
                 )}
               </div>
               <p className="text-[11px] text-slate-500">

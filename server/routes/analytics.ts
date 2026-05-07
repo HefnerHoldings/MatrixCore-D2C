@@ -182,6 +182,54 @@ export function registerAnalyticsRoutes(app: Express) {
     }
   });
 
+  // Task #922 — Per-produkt View → Cart → Purchase-trakt. Drives av
+  // `storefront_product_events` (view_item / add_to_cart / begin_checkout)
+  // joined med `order_items` for autoritative kjøpstall. Brukes av
+  // "Konverteringstrakt per produkt"-kortet i Salgs-rapporten.
+  app.get("/api/analytics/product-funnel", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const { getProductFunnel } = await import("../services/storefront-analytics");
+      const result = await getProductFunnel(days);
+      res.json(result);
+    } catch (error) {
+      console.error("Product funnel error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produkt-trakten" });
+    }
+  });
+
+  // Task #1411 — Scroll-engasjement per produkt. Aggregerer
+  // `view_item_scroll_50` / `view_item_scroll_90` mot `view_item` slik
+  // at innholds-teamet kan se hvilke produkt-sider som "bouncer" tidlig.
+  // Støtter både `days` (default 30) og eksplisitt `from`/`to` for
+  // dato-filter i UI.
+  app.get("/api/analytics/product-scroll-engagement", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const fromRaw = typeof req.query.from === "string" ? req.query.from : undefined;
+      const toRaw = typeof req.query.to === "string" ? req.query.to : undefined;
+      const fromDate = fromRaw ? new Date(fromRaw) : undefined;
+      const toDate = toRaw ? new Date(toRaw) : undefined;
+      if (fromDate && Number.isNaN(fromDate.getTime())) {
+        return res.status(400).json({ error: "Ugyldig from-dato" });
+      }
+      if (toDate && Number.isNaN(toDate.getTime())) {
+        return res.status(400).json({ error: "Ugyldig to-dato" });
+      }
+      const { getProductScrollEngagement } = await import("../services/storefront-analytics");
+      const result = await getProductScrollEngagement(days, {
+        from: fromDate,
+        to: toDate,
+      });
+      // Korte cache-perioder; tallene oppdateres når nye events kommer inn.
+      res.setHeader("Cache-Control", "no-store");
+      res.json(result);
+    } catch (error) {
+      console.error("Product scroll engagement error:", error);
+      res.status(500).json({ error: "Kunne ikke hente scroll-engasjement" });
+    }
+  });
+
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
@@ -508,6 +556,47 @@ export function registerAnalyticsRoutes(app: Express) {
     } catch (error) {
       console.error("Traffic-conversion error:", error);
       res.status(500).json({ error: "Kunne ikke hente trafikk-konverterings-rapport" });
+    }
+  });
+
+  // Task #1161 — CSV-eksport av samme rapport. Markedsteamet bruker den
+  // til styre-møter og månedsrapporter. Gjenbruker access-control-logikken
+  // og vindu-clampet fra JSON-endepunktet over for å unngå drift.
+  app.get("/api/analytics/traffic-conversion.csv", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const role = req.session.role;
+      const sessionFrontId = req.session.frontId ?? null;
+      const queryFrontId = (req.query.frontId as string | undefined) ?? null;
+      let frontId: string | null;
+      if (role === "superadmin") {
+        if (queryFrontId === null) frontId = sessionFrontId;
+        else if (queryFrontId === "" || queryFrontId === "all") frontId = null;
+        else frontId = queryFrontId;
+      } else {
+        if (!sessionFrontId) {
+          return res.status(403).json({
+            error: "Ingen aktiv front for denne brukeren — kan ikke eksportere rapporten",
+          });
+        }
+        frontId = sessionFrontId;
+      }
+      const { getTrafficConversionReport, buildTrafficConversionCsv } = await import(
+        "../services/traffic-conversion-service"
+      );
+      const report = await getTrafficConversionReport(days, frontId);
+      const csv = buildTrafficConversionCsv(report);
+      // Filnavn: `seo-llm-konvertering-30d-2026-05-05.csv`. Datoen er
+      // siste dag i vinduet (i dag, UTC) — gir en tydelig "snapshot per
+      // dato"-konvensjon for arkivering.
+      const today = new Date().toISOString().slice(0, 10);
+      const filename = `seo-llm-konvertering-${days}d-${today}.csv`;
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(csv);
+    } catch (error) {
+      console.error("Traffic-conversion CSV error:", error);
+      res.status(500).json({ error: "Kunne ikke eksportere trafikk-konverterings-rapport" });
     }
   });
 

@@ -87,15 +87,15 @@ export default function HurtigtastModal() {
           </div>
 
           <div className="grid grid-cols-3 gap-8 px-6 py-6">
-            {groups.map((g) => (
-              <div key={g.title} data-testid={`group-shortcut-${g.title.toLowerCase()}`}>
+            {(groups ?? []).map((g) => (
+              <div key={g.title} data-testid={`group-shortcut-${(g.title ?? "").toLowerCase()}`}>
                 <div className="text-[10px] tracking-wider text-slate-500 uppercase font-semibold mb-3">{g.title}</div>
                 <ul className="space-y-2.5">
-                  {g.rows.map((r, i) => (
-                    <li key={i} className="flex items-center justify-between gap-3" data-testid={`row-shortcut-${g.title.toLowerCase()}-${i}`}>
+                  {(g.rows ?? []).map((r, i) => (
+                    <li key={i} className="flex items-center justify-between gap-3" data-testid={`row-shortcut-${(g.title ?? "").toLowerCase()}-${i}`}>
                       <span className="text-[13px] text-slate-700">{r.label}</span>
                       <span className="flex items-center gap-1 shrink-0">
-                        {r.keys.map((k, ki) => (
+                        {(r.keys ?? []).map((k, ki) => (
                           <Kbd key={ki}>{k}</Kbd>
                         ))}
                       </span>

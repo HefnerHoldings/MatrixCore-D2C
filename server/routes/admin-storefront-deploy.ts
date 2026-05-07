@@ -46,6 +46,8 @@ import { logger } from "../logger";
 import {
   getSystemSetting,
   setSystemSetting,
+  listStorefrontHealthProbes,
+  computeStorefrontHealthUptime,
 } from "../storage/fronts";
 import { createAuditLog, getAuditLogs } from "../storage/system";
 import {
@@ -470,6 +472,31 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
   app.get("/api/admin/storefront-deploy", requireAdmin, asyncHandler(async (_req, res) => {
     const cfg = await loadConfig();
     const events = await getAuditLogs({ entityType: AUDIT_ENTITY, limit: 20 });
+    // Task #913 — Egen "Restart-historikk"-tidslinje. Filtrerer på de fire
+    // restart-relaterte action-typene slik at drift kan se sekvens (trigger
+    // → completed/failed → manuell bekreft) uten å scrolle gjennom alle
+    // update/test-events.
+    // Egen spørring per datasett — hvis siste RESTART_COMPLETED ligger
+    // utenfor de 10 nyeste restart-eventene (mange feilforsøk på rad), må
+    // KPI-en fortsatt finne den ekte sist-verifiserte timestampen.
+    const [restartEvents, lastVerifiedRestart] = await Promise.all([
+      getAuditLogs({
+        entityType: AUDIT_ENTITY,
+        actionsIn: [
+          ACTIONS.RESTART_TRIGGERED,
+          ACTIONS.RESTART_COMPLETED,
+          ACTIONS.RESTART_FAILED,
+          ACTIONS.CONFIRM_RESTART,
+        ],
+        limit: 10,
+      }),
+      getAuditLogs({
+        entityType: AUDIT_ENTITY,
+        action: ACTIONS.RESTART_COMPLETED,
+        limit: 1,
+      }),
+    ]);
+    const lastVerifiedRestartAt = lastVerifiedRestart[0]?.createdAt ?? null;
     const liveUrl = process.env.STOREFRONT_PUBLIC_URL ?? "";
     const live = liveUrl ? await probeStorefront(liveUrl) : null;
     const health = mergedHealth(cfg);
@@ -496,12 +523,33 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
       },
     };
     const hook = readRestartHookConfig();
+    // Task #910 — siste 50 prober + uptime-prosent siste 24t/7d. Lese-
+    // kallene er best-effort: hvis tabellen mangler (typisk i test som
+    // ikke har kjørt db:push) eller spørringen feiler, leverer vi tomme
+    // verdier slik at panelet fortsatt rendres.
+    let probes: Awaited<ReturnType<typeof listStorefrontHealthProbes>> = [];
+    let uptime: Awaited<ReturnType<typeof computeStorefrontHealthUptime>> = {
+      last24h: { total: 0, ok: 0, uptime: null },
+      last7d:  { total: 0, ok: 0, uptime: null },
+    };
+    try {
+      [probes, uptime] = await Promise.all([
+        listStorefrontHealthProbes(50),
+        computeStorefrontHealthUptime(),
+      ]);
+    } catch (err) {
+      logger.warn(TAG, "Klarte ikke lese probe-historikk", { error: String(err) });
+    }
     res.json({
       config: cfg,
       events,
+      restartEvents,
+      lastVerifiedRestartAt,
       live,
       health,
       healthEffective: effective,
+      probes,
+      uptime,
       env: {
         STOREFRONT_PUBLIC_URL: liveUrl || null,
         STOREFRONT_ADMIN_BASE_URL: process.env.STOREFRONT_ADMIN_BASE_URL ?? null,
@@ -625,24 +673,72 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
     res.json(result);
   }));
 
-  // PATCH /health-config — drift redigerer intervall, terskel, av/på.
-  // Env-variabler vinner fortsatt over disse verdiene (vises i UI).
+  // PATCH /health-config — drift redigerer intervall, terskel, av/på, og
+  // (Task #909) eskalerings-mottakere som får SMS + e-post når storefronten
+  // er nede / oppe igjen. Env-variabler vinner fortsatt over intervall/
+  // terskel/aktiv-flagget (vises i UI).
   app.patch("/api/admin/storefront-deploy/health-config", requireAdmin, asyncHandler(async (req, res) => {
+    const escalationContactInput = z.object({
+      id: z.string().trim().min(1).max(60).optional(),
+      name: z.string().trim().max(100).optional().default(""),
+      email: z.string().trim().max(200).optional().default(""),
+      phone: z.string().trim().max(30).optional().default(""),
+    });
     const schema = z.object({
       enabled: z.boolean().optional(),
       intervalMinutes: z.number().int().min(1).max(1440).optional(),
       failureThreshold: z.number().int().min(1).max(20).optional(),
+      escalationContacts: z.array(escalationContactInput).max(20).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "invalid_payload", details: parsed.error.issues });
       return;
     }
+
+    // Normaliser eskalerings-listen: trim, valider e-post-syntax, krev at
+    // hver rad har minst én av (e-post, telefon), generér id hvis mangler.
+    let normalizedContacts: StorefrontHealthConfig["escalationContacts"] | undefined;
+    if (parsed.data.escalationContacts !== undefined) {
+      const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      normalizedContacts = [];
+      const usedIds = new Set<string>();
+      for (let i = 0; i < parsed.data.escalationContacts.length; i++) {
+        const raw = parsed.data.escalationContacts[i]!;
+        const email = (raw.email ?? "").trim();
+        const phone = (raw.phone ?? "").trim();
+        const name = (raw.name ?? "").trim();
+        if (email === "" && phone === "") {
+          res.status(400).json({
+            error: "invalid_payload",
+            message: `Mottaker ${i + 1} må ha minst e-post eller telefonnummer.`,
+          });
+          return;
+        }
+        if (email !== "" && !emailRe.test(email)) {
+          res.status(400).json({
+            error: "invalid_payload",
+            message: `Mottaker ${i + 1} har ugyldig e-postadresse: ${email}`,
+          });
+          return;
+        }
+        let id = (raw.id ?? "").trim();
+        if (id === "" || usedIds.has(id)) {
+          id = `c_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2, 8)}`;
+        }
+        usedIds.add(id);
+        normalizedContacts.push({ id, name, email, phone });
+      }
+    }
+
     const cfg = await loadConfig();
     const prevHealth = mergedHealth(cfg);
     const nextHealth: StorefrontHealthConfig = {
       ...prevHealth,
-      ...parsed.data,
+      ...(parsed.data.enabled !== undefined ? { enabled: parsed.data.enabled } : {}),
+      ...(parsed.data.intervalMinutes !== undefined ? { intervalMinutes: parsed.data.intervalMinutes } : {}),
+      ...(parsed.data.failureThreshold !== undefined ? { failureThreshold: parsed.data.failureThreshold } : {}),
+      ...(normalizedContacts !== undefined ? { escalationContacts: normalizedContacts } : {}),
     };
     const next: StorefrontDeployConfig = { ...cfg, health: nextHealth };
     await setSystemSetting(SYSTEM_SETTING_KEYS.STOREFRONT_DEPLOY_CONFIG, next);
@@ -657,11 +753,13 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
           enabled: prevHealth.enabled,
           intervalMinutes: prevHealth.intervalMinutes,
           failureThreshold: prevHealth.failureThreshold,
+          escalationContactCount: (prevHealth.escalationContacts ?? []).length,
         },
         to: {
           enabled: nextHealth.enabled,
           intervalMinutes: nextHealth.intervalMinutes,
           failureThreshold: nextHealth.failureThreshold,
+          escalationContactCount: nextHealth.escalationContacts.length,
         },
       },
       ipAddress: clientIp(req),
@@ -671,6 +769,7 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
       enabled: nextHealth.enabled,
       intervalMinutes: nextHealth.intervalMinutes,
       failureThreshold: nextHealth.failureThreshold,
+      escalationContactCount: nextHealth.escalationContacts.length,
     });
     res.json({ health: nextHealth });
   }));

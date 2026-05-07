@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, koblingerNav } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import {
   useMarketingConnections,
   useSnippets,
@@ -237,7 +238,7 @@ export default function SporingsSnippets() {
       pageCrumbs={["Koblinger", "Infrastruktur", "Sporings-snippets"]}
       pageTitle="Sporings-snippets"
       pageSubtitle="Tredjeparts-piksler og analytiske tagger som injiseres på nettstedet"
-      nav={koblingerNav("tracking")}
+      nav={useKoblingerNav("tracking")}
       accent={accent}
       headerActions={
         <button

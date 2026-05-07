@@ -108,7 +108,7 @@ export default function Gavekort() {
             <div>
               <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Design-preview</div>
               <div className="grid grid-cols-3 gap-2">
-                {designVarianter.map((d) => (
+                {(designVarianter ?? []).map((d) => (
                   <button
                     key={d.id}
                     className={`relative rounded-md p-3 text-white text-[11px] aspect-[7/4] flex flex-col justify-between transition ${d.aktiv ? `ring-2 ${accent.ring}` : "ring-1 ring-slate-200"}`}
@@ -126,7 +126,7 @@ export default function Gavekort() {
             <div>
               <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Faste valører</div>
               <div className="flex flex-wrap gap-2">
-                {valorer.map((v, i) => (
+                {(valorer ?? []).map((v, i) => (
                   <button
                     key={i}
                     className={`text-[12px] px-3 py-1.5 rounded-md border ${v.paa ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500"}`}
@@ -155,7 +155,7 @@ export default function Gavekort() {
             <div>
               <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Levering & varsler</div>
               <ul className="divide-y divide-slate-100">
-                {innstillingToggles.map((t, i) => (
+                {(innstillingToggles ?? []).map((t, i) => (
                   <li key={i} className="py-2.5 flex items-start gap-3 first:pt-0 last:pb-0">
                     <button
                       className={`relative w-9 h-5 rounded-full shrink-0 transition ${t.paa ? accent.bg : "bg-slate-200"}`}

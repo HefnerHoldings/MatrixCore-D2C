@@ -52,7 +52,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
             <div>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-3">Velg kampanje-type</div>
               <div className="grid grid-cols-2 gap-3">
-                {kort.map((k) => (
+                {(kort ?? []).map((k) => (
                   <button
                     key={k.id}
                     className={`relative text-left p-4 rounded-lg border transition ${k.valgt ? "border-slate-900 bg-slate-50 ring-2 ring-slate-900/5" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"}`}
@@ -72,7 +72,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
             </div>
 
             <div className="grid grid-cols-3 gap-3">
-              {info.map((i, idx) => (
+              {(info ?? []).map((i, idx) => (
                 <div key={idx} className="rounded-md border border-slate-200 p-3" data-testid={`info-${idx}`}>
                   <div className="text-base text-slate-700">{i.ikon}</div>
                   <div className="text-[12px] font-semibold text-slate-800 mt-1">{i.tittel}</div>

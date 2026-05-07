@@ -1186,6 +1186,14 @@ export function interpolateTemplate(template: string, variables: Record<string, 
   });
 }
 
+// Task #993 — `*Formatted`-strenger nedenfor er PLACEHOLDERS i NOK/nb-NO
+// for at preview/test-send fra mal-editoren skal kunne rendre noe
+// fornuftig uten ekstra parametere. Når admin velger en annen
+// visnings-valuta i editoren, blir disse strengene overskrevet
+// dynamisk via `buildSingleAmountVar`/`buildOrderPriceVars` i
+// `server/routes/email-templates.ts` (se `applyCurrencyToSampleVars`).
+// Endrer du beløpet i en `*Formatted`-streng her må du også oppdatere
+// `SAMPLE_AMOUNT_MAP_MINOR` i samme rute-fil.
 export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   order_pending: { firstName: "Ola" },
   order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "Royal Tan 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", productPriceFormatted: "kr 399", shippingPriceFormatted: "kr 0", totalPriceFormatted: "kr 399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side", referralCode: "OLA-7K2P", referralUrl: "https://betakaroten.plus/verv?code=OLA-7K2P", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Royal Tan Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },

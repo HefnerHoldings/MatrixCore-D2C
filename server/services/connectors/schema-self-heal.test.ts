@@ -98,6 +98,68 @@ describe("schema-self-heal: kritiske connector-indekser", { skip: SKIP }, () => 
     }
   });
 
+  it("isolerer feil pr. indeks: én feilende indeks blokkerer ikke de andre (Task #877)", async () => {
+    // Reproduser et state der én indeks ikke kan opprettes (preeksisterende
+    // duplikat-rader som bryter UNIQUE-kravet) og verifiser at de øvrige
+    // indeksene fortsatt opprettes. Vi velger
+    // `webhook_inbox_dedupe_uq` som "saboterende" indeks fordi vi har
+    // kontroll på radene i `webhook_inbox` for testen.
+    await ensureCriticalConnectorIndexes();
+    _resetSchemaEnsuredForTests();
+    await dropIndex("webhook_inbox_dedupe_uq");
+
+    // Lag en connector og to webhook_inbox-rader som har samme
+    // (connectorId, externalEventId) — dette gjør UNIQUE-opprettelsen
+    // umulig.
+    const [installed] = await db.insert(connectorsInstalled).values({
+      kind: "data",
+      provider: "self-heal-isolation-test",
+      displayName: "Isolation-test",
+      status: "inactive",
+      config: {},
+    }).returning();
+
+    const dupEventId = `dup-evt-${Date.now()}`;
+    try {
+      const baseRow = {
+        connectorId: installed.id,
+        kind: "data",
+        provider: "self-heal-isolation-test",
+        externalEventId: dupEventId,
+        eventType: "test.dup",
+        status: "pending" as const,
+        rawPayload: { id: dupEventId } as unknown as Record<string, unknown>,
+      };
+      await db.insert(webhookInbox).values(baseRow);
+      await db.insert(webhookInbox).values(baseRow);
+
+      // Drop alle de andre indeksene for å verifisere at ensure fortsatt
+      // oppretter dem selv om saboterende-indeksen feiler.
+      const others = CRITICAL_CONNECTOR_INDEXES.filter((s) => s.name !== "webhook_inbox_dedupe_uq");
+      for (const spec of others) {
+        await dropIndex(spec.name);
+      }
+
+      // Skal IKKE kaste — feilen pr. spec blir logget og loopen
+      // fortsetter til de gjenstående.
+      await ensureCriticalConnectorIndexes();
+
+      // Saboterende-indeksen kunne ikke opprettes — det er forventet.
+      assert.equal(await indexExists("webhook_inbox_dedupe_uq"), false);
+      // Alle de andre indeksene skal være på plass — særlig
+      // `connector_secrets_connector_key_uq` og
+      // `connector_mapping_alerts_mapping_uq` som setSecret/monitor
+      // lener seg på.
+      for (const spec of others) {
+        assert.equal(await indexExists(spec.name), true,
+          `${spec.name} skal være opprettet selv om en annen indeks feilet`);
+      }
+    } finally {
+      await db.delete(webhookInbox).where(eq(webhookInbox.connectorId, installed.id));
+      await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, installed.id));
+    }
+  });
+
   it("etter ensure fungerer ON CONFLICT på webhook_inbox_dedupe_uq", async () => {
     await ensureCriticalConnectorIndexes();
 

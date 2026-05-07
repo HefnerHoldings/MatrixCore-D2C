@@ -161,6 +161,11 @@ export interface ReplaceLandingBlockInput {
   position?: number;
   props?: Record<string, unknown> | null;
   styling?: Record<string, unknown> | null;
+  // Task #1119 — Per-segment overstyring (returning/subscriber).
+  propsBySegment?: {
+    returning?: Record<string, unknown> | null;
+    subscriber?: Record<string, unknown> | null;
+  } | null;
 }
 
 function isAllowedKind(kind: string): kind is CampaignLandingBlockKind {
@@ -192,6 +197,7 @@ export async function replaceCampaignLandingBlocks(
       position: typeof b.position === "number" ? b.position : i,
       props: (b.props ?? {}) as Record<string, unknown>,
       styling: (b.styling ?? null) as Record<string, unknown> | null,
+      propsBySegment: b.propsBySegment ?? null,
     }));
     return tx.insert(campaignLandingBlocks).values(rows).returning();
   });

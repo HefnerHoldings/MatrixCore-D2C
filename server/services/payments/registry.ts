@@ -166,16 +166,16 @@ export async function resolveProvider(frontId: string | null, provider: string):
 
   let cfg = await loadConfig(frontId, provider);
   if (!cfg && provider === "vipps_senere") {
-    // Task #822 — Vipps Senere er en stub uten ekte PSP-integrasjon. Vi
-    // krever ingen payment_providers-rad: admin-toggle i Delbetaling og
-    // senere er nok for at adapteren skal kunne resolves (alle kall
-    // kaster 501 til Vipps lanserer ekte API).
+    // Task #835 — Vipps Senere uten konfigurasjons-rad faller tilbake til
+    // en stub-adapter (alle PSP-kall returnerer 501). Når admin har lagt
+    // inn ekte Vipps-creds (clientId/secret/MSN/subscriptionKey) i
+    // `payment_providers` → vipps_senere, brukes ekte API-kall mot Vipps.
     cfg = {
       providerAccountId: `stub:vipps_senere:${frontId ?? "default"}`,
       mode: "test",
       publishableKey: null,
-      secretKey: "stub",
-      webhookSecret: "stub",
+      secretKey: "",
+      webhookSecret: "",
       config: {},
       frontId,
     };
@@ -257,13 +257,22 @@ export async function resolveProvider(frontId: string | null, provider: string):
       enabledProducts,
     });
   } else if (provider === "vipps_senere") {
-    // Task #822 — Vipps Senere er registrert som stub. Konfig-raden trenger
-    // ingen ekte secrets, men vi krever en provider-account-id (gen_random
-    // når admin trykker "aktiver"). Adapteren kaster 501 på alle kall.
+    // Task #835 — Vipps Senere bruker samme Vipps ePayment v1-API som
+    // den vanlige Vipps-adapteren. Hvis full credentials er konfigurert
+    // (clientId + clientSecret + subscriptionKey + MSN), gjør adapteren
+    // ekte HTTP-kall mot Vipps. Mangler noen, faller adapteren tilbake
+    // til stub-modus (501 på alle PSP-metoder) — samme atferd som før
+    // produktet var åpnet for vår merchant.
+    const c = cfg.config ?? {};
     adapter = new VippsSenereAdapter({
       frontId: cfg.frontId,
       providerAccountId: cfg.providerAccountId,
       mode: cfg.mode,
+      clientId: String(c.clientId ?? ""),
+      clientSecret: cfg.secretKey,
+      subscriptionKey: String(c.subscriptionKey ?? ""),
+      merchantSerialNumber: String(c.merchantSerialNumber ?? ""),
+      webhookSecret: cfg.webhookSecret,
     });
   } else {
     throw new PaymentProviderError(`provider ${provider} not implemented`, "provider_not_implemented", 501);

@@ -16,7 +16,7 @@
 import { and, eq, gt, gte, isNotNull, lt, sql } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
-import { giftCards, customers, type GiftCard } from "@shared/schema";
+import { giftCards, customers, giftCardReminderEvents, type GiftCard } from "@shared/schema";
 import { ensureGiftCardBalanceTables } from "../services/gift-card-balance-ensure";
 import { sendGiftCardExpiryReminderEmail } from "../services/gift-card-email";
 import { maskCode } from "../services/gift-card-balance-service";
@@ -163,11 +163,33 @@ async function processThreshold(
     }
 
     try {
-      await sender({
+      const sendResult = await sender({
         card,
         recipientEmail: email,
         thresholdDays: threshold,
       });
+      // Task #947 — logg event-rad slik at Resend webhook (delivered/opened)
+      // kan kobles til kortet via messageId, og admin-rapporten kan måle
+      // konvertering pr terskel. Best-effort: feiler vi her er sendingen
+      // allerede ute, så vi vil heller miste én rad enn å sende på nytt.
+      try {
+        await db.insert(giftCardReminderEvents).values({
+          giftCardId: card.id,
+          thresholdDays: threshold,
+          messageId: sendResult?.messageId ?? null,
+          frontId: card.issuedFrontId ?? null,
+          recipientEmail: email,
+          balanceAtSendOre: card.currentBalanceOre,
+          expiresAt: card.expiresAt ?? null,
+          sentAt: now,
+        });
+      } catch (logErr) {
+        logger.warn(TAG, "logging av reminder-event feilet", {
+          err: logErr instanceof Error ? logErr.message : String(logErr),
+          cardId: card.id,
+          threshold,
+        });
+      }
       // KUN ved vellykket sending markerer vi terskelen som sendt slik
       // at en midlertidig Resend-feil ikke "brenner" varselet.
       try {

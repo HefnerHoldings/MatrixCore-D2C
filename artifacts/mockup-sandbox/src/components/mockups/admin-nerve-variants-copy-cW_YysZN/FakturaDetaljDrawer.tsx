@@ -208,7 +208,7 @@ export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
               </div>
             ) : (
               <ul className="text-[12px] divide-y divide-slate-100 border border-slate-100 rounded-md">
-                {hendelser.map((h, i) => (
+                {(hendelser ?? []).map((h, i) => (
                   <li key={h.id} className="flex items-start gap-3 px-3 py-2.5" data-testid={`drawer-hendelse-${i}`}>
                     <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 grid place-items-center text-[11px] shrink-0 mt-0.5" aria-hidden>✓</span>
                     <div className="flex-1 min-w-0">

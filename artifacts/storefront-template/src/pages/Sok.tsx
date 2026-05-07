@@ -2,7 +2,7 @@
 // substring-match i navn og kort-beskrivelse, og fyrer `product_click`
 // med `source: "search_result"` når kunden klikker et resultat.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
@@ -40,6 +40,32 @@ export default function Sok() {
   }, []);
 
   const results = useMemo(() => products.filter((p) => matches(p, query)), [products, query]);
+
+  // Task #937 — Fyr `search_performed` (impression) når en spørring har
+  // stabilisert seg i 600 ms. Brukes som denominator for CTR i admin-
+  // rapporten. Vi sender én event per unik (query, resultCount)-par
+  // innen samme sesjon for å unngå spam ved hver tastetrykk.
+  const lastSearchKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    if (products.length === 0) return; // Vent til katalogen er lastet.
+    const key = `${trimmed.toLowerCase()}|${results.length}`;
+    if (lastSearchKeyRef.current === key) return;
+    const t = window.setTimeout(() => {
+      if (lastSearchKeyRef.current === key) return;
+      lastSearchKeyRef.current = key;
+      void track({
+        eventName: "search_performed",
+        url: typeof window !== "undefined" ? window.location.pathname : null,
+        payload: {
+          query: trimmed,
+          resultCount: results.length,
+        },
+      });
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [query, results.length, products.length, track]);
 
   return (
     <section data-testid="page-search">

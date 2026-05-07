@@ -49,7 +49,7 @@ const roleTone: Record<Role, "info" | "warn" | "ok" | "neutral"> = {
 };
 
 const initials = (name: string) =>
-  name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  (name ?? "").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 const memberColors = ["#0891B2", "#7C3AED", "#DB2777", "#059669", "#F59E0B", "#3B82F6", "#A855F7", "#EC4899", "#10B981", "#6366F1", "#F43F5E", "#0EA5E9"];
 
@@ -109,13 +109,13 @@ export default function TeamRoller() {
 
       <div className="border-b border-slate-200">
         <div className="flex gap-6 -mb-px">
-          {tabs.map((t, i) => {
+          {(tabs ?? []).map((t, i) => {
             const active = i === 1;
             return (
               <button
                 key={t}
                 className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
-                data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                data-testid={`tab-${(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
               >
                 {t}
               </button>
@@ -183,7 +183,7 @@ export default function TeamRoller() {
               </tr>
             </thead>
             <tbody>
-              {members.map((m, i) => (
+              {(members ?? []).map((m, i) => (
                 <tr
                   key={m.email}
                   className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
@@ -225,17 +225,17 @@ export default function TeamRoller() {
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
               <tr>
                 <th className="text-left py-2 w-24">Rolle</th>
-                {areas.map((a) => (
+                {(areas ?? []).map((a) => (
                   <th key={a} className="text-center font-medium">{a}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {roles.map((r) => (
-                <tr key={r} className="border-b border-slate-50 last:border-0" data-testid={`row-role-${r.toLowerCase()}`}>
+              {(roles ?? []).map((r) => (
+                <tr key={r} className="border-b border-slate-50 last:border-0" data-testid={`row-role-${(r ?? "").toLowerCase()}`}>
                   <td className="py-2.5"><StatusPill tone={roleTone[r]}>{r}</StatusPill></td>
-                  {matrix[r].map((c, i) => (
-                    <td key={i} className="text-center" data-testid={`cell-${r.toLowerCase()}-${areas[i].toLowerCase()}`}>
+                  {(matrix[r] ?? []).map((c, i) => (
+                    <td key={i} className="text-center" data-testid={`cell-${(r ?? "").toLowerCase()}-${(areas[i] ?? "").toLowerCase()}`}>
                       <CellGlyph c={c} />
                     </td>
                   ))}

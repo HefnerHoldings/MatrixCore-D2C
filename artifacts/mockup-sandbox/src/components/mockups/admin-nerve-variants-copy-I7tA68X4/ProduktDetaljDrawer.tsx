@@ -102,7 +102,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Bilder · {data.bilder.length}</div>
             <div className="grid grid-cols-4 gap-2">
-              {data.bilder.map((g, i) => (
+              {(data.bilder ?? []).map((g, i) => (
                 <div
                   key={i}
                   className={`aspect-square rounded-md border border-slate-200 bg-gradient-to-br ${g}`}
@@ -122,7 +122,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Varianter · {data.varianter.length}</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {data.varianter.map((v, i) => (
+              {(data.varianter ?? []).map((v, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2" data-testid={`row-variant-${i}`}>
                   <div className="min-w-0">
                     <div className="text-sm text-slate-800 truncate">{v.navn}</div>
@@ -142,7 +142,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Spesifikasjoner</div>
             <table className="w-full text-[12px]">
               <tbody>
-                {data.spec.map((s, i) => (
+                {(data.spec ?? []).map((s, i) => (
                   <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`spec-row-${i}`}>
                     <td className="py-2 text-slate-500 w-1/3">{s.k}</td>
                     <td className="py-2 text-slate-800 font-medium">{s.v}</td>
@@ -163,8 +163,8 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Publisert på</div>
               <div className="rounded-md border border-slate-200 px-2.5 py-2 flex items-center gap-2">
-                {data.plattformer.map((p, i) => (
-                  <span key={i} className="flex items-center gap-1.5" data-testid={`plattform-${p.mark.toLowerCase()}`}>
+                {(data.plattformer ?? []).map((p, i) => (
+                  <span key={i} className="flex items-center gap-1.5" data-testid={`plattform-${(p.mark ?? "").toLowerCase()}`}>
                     <span className={`inline-grid place-items-center w-4 h-4 rounded text-[9px] font-bold text-white ${p.bg}`}>{p.mark}</span>
                     <span className="text-[11px] text-slate-600">{p.navn}</span>
                   </span>

@@ -17,6 +17,7 @@ import { mirrorPspRefund } from "./mirror-psp-refund";
 import { logger } from "../../logger";
 import { recordCheckoutSuccess } from "../../checkout/checkout-provider-resolver";
 import { paymentEventBus } from "./payment-event-bus";
+import { getVippsProviderOverride } from "./vipps-provider-override";
 
 const TAG = "VippsWebhookHandler";
 
@@ -184,7 +185,7 @@ export async function handleVippsEvent(
   try {
     await db.insert(paymentEvents).values({
       frontId,
-      paymentMethodCode: "vipps",
+      paymentMethodCode: getVippsProviderOverride("vipps"),
       eventType: replay ? `replay:${eventType}` : eventType,
       providerEventId: eventId,
       reference: pickReference(event),
@@ -221,8 +222,13 @@ export async function handleVippsEvent(
 }
 
 async function findPayment(reference: string): Promise<Payment | null> {
+  // Task #835 — Vipps Senere gjenbruker dispatcheren via
+  // `setVippsProviderOverride("vipps_senere")`, så `payments`-lookup må
+  // ta hensyn til hvilken provider-streng som er aktiv i nåværende
+  // async-kjede. Default er `"vipps"` som bevarer eksisterende oppførsel.
+  const provider = getVippsProviderOverride("vipps");
   const rows = await db.select().from(payments).where(
-    and(eq(payments.provider, "vipps"), eq(payments.providerPaymentIntentId, reference)),
+    and(eq(payments.provider, provider), eq(payments.providerPaymentIntentId, reference)),
   ).limit(1);
   return rows[0] ?? null;
 }

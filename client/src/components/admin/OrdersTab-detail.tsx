@@ -276,10 +276,11 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
   // mistet eller slettet bekreftelsen. Overstyrer dispatcher-en sin
   // idempotens-lås på server. Audit-loggføres automatisk.
   const resendLabelMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (vars: { recipientOverride?: string } = {}) => {
+      const body = vars.recipientOverride ? { recipientOverride: vars.recipientOverride } : {};
       return apiRequest<{ ok: boolean; recipient: string; attachmentIncluded: boolean }>(
         `/api/admin/orders/${order.id}/shipping-label/resend`,
-        { method: "POST", body: JSON.stringify({}) },
+        { method: "POST", body: JSON.stringify(body) },
       );
     },
     onSuccess: (data) => {
@@ -293,6 +294,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
         title: "Fraktlapp-e-post sendt på nytt",
         description: parts.join(" · ") || undefined,
       });
+      setResendDialogOpen(false);
     },
     onError: (err) => {
       toast({
@@ -302,6 +304,28 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       });
     },
   });
+
+  // Task #1043 — dialog for å valgfritt overstyre mottaker-e-post
+  // når kunden har byttet adresse eller skrev feil under checkout.
+  const [resendDialogOpen, setResendDialogOpen] = useState(false);
+  const [resendRecipient, setResendRecipient] = useState("");
+  const [resendError, setResendError] = useState<string | null>(null);
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const openResendDialog = () => {
+    setResendRecipient(order.email ?? "");
+    setResendError(null);
+    setResendDialogOpen(true);
+  };
+  const submitResend = () => {
+    const trimmed = resendRecipient.trim();
+    if (!trimmed || !emailRegex.test(trimmed)) {
+      setResendError("Skriv inn en gyldig e-postadresse.");
+      return;
+    }
+    setResendError(null);
+    const override = trimmed === (order.email ?? "").trim() ? undefined : trimmed;
+    resendLabelMutation.mutate({ recipientOverride: override });
+  };
 
   const generateLabelMutation = useMutation({
     mutationFn: async (vars: { carrier?: "postnord" | "bring" }) => {
@@ -875,11 +899,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   {/* Task #628 — «Send på nytt» når kunden har mistet e-posten. */}
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(`Send fraktlapp-e-posten til ${order.email} på nytt? Audit-loggføres.`)) {
-                        resendLabelMutation.mutate();
-                      }
-                    }}
+                    onClick={openResendDialog}
                     disabled={resendLabelMutation.isPending}
                     className="inline-flex items-center gap-1.5 text-[12px] text-stone-700 border border-stone-300 px-2 py-1 hover:bg-stone-100 disabled:opacity-50"
                     data-testid="button-resend-shipping-label"
@@ -1077,6 +1097,57 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
           </div>
         </div>
       </DialogContent>
+      <Dialog open={resendDialogOpen} onOpenChange={(o) => { if (!resendLabelMutation.isPending) setResendDialogOpen(o); }}>
+        <DialogContent className="max-w-md" data-testid="dialog-resend-shipping-label">
+          <DialogHeader>
+            <DialogTitle>Send fraktlapp på nytt</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-stone-600">
+              Bekreft mottaker. Endrer du adressen sendes fraktlappen til den nye adressen i stedet, men kundens lagrede e-post oppdateres ikke.
+            </p>
+            <label className="block text-xs font-medium text-stone-700">
+              Mottaker-e-post
+              <input
+                type="email"
+                value={resendRecipient}
+                onChange={(e) => { setResendRecipient(e.target.value); if (resendError) setResendError(null); }}
+                onKeyDown={(e) => { if (e.key === "Enter") submitResend(); }}
+                className="mt-1 w-full border border-stone-300 px-2 py-1.5 text-sm focus:outline-none focus:border-[#D4AF37]"
+                data-testid="input-resend-recipient"
+                autoFocus
+              />
+            </label>
+            {resendError && (
+              <p className="text-xs text-red-600" data-testid="text-resend-error">{resendError}</p>
+            )}
+            <div className="text-[11px] text-stone-500">
+              Audit-loggføres. Standard er ordrens e-post ({order.email || "ingen"}).
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setResendDialogOpen(false)}
+              disabled={resendLabelMutation.isPending}
+              className="px-3 py-1.5 text-sm border border-stone-300 text-stone-700 hover:bg-stone-100 disabled:opacity-50"
+              data-testid="button-resend-cancel"
+            >
+              Avbryt
+            </button>
+            <button
+              type="button"
+              onClick={submitResend}
+              disabled={resendLabelMutation.isPending}
+              className="px-3 py-1.5 text-sm bg-[#D4AF37] text-white hover:brightness-95 disabled:opacity-50 inline-flex items-center gap-1.5"
+              data-testid="button-resend-confirm"
+            >
+              {resendLabelMutation.isPending && <Loader2 size={12} className="animate-spin" />}
+              Send på nytt
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

@@ -80,8 +80,23 @@ async function getResendCreds(): Promise<ResendCreds> {
 // Bygger en e-post fra en logg-rad og sender via Resend. Returnerer
 // {messageId} ved suksess. Brukes både fra single-retry og bulk-retry.
 async function resendFromLog(log: CommunicationLog): Promise<{ messageId: string | null }> {
+  if (log.channel === "sms") {
+    // Task #996 — SMS-retry: bruker lagret textContent som body. Sender via
+    // samme Twilio-klient som sendGenericSms, men uten å skrive ny rad
+    // (markCommunicationLogResult oppdaterer originalraden).
+    if (!log.textContent) {
+      throw new Error("SMS-rad mangler text_content — kan ikke sende på nytt");
+    }
+    const { sendSmsRaw } = await import("../sms");
+    const { providerSid } = await sendSmsRaw({
+      to: log.recipientAddress,
+      body: log.textContent,
+      from: log.senderAddress ?? undefined,
+    });
+    return { messageId: providerSid };
+  }
   if (log.channel !== "email") {
-    throw new Error(`Kan ikke sende på nytt: kanal '${log.channel}' støttes ikke (kun e-post i denne iterasjonen)`);
+    throw new Error(`Kan ikke sende på nytt: kanal '${log.channel}' støttes ikke`);
   }
   if (!log.htmlContent && !log.textContent) {
     throw new Error("Logg-rad mangler html_content/text_content — kan ikke gjenoppbygges");

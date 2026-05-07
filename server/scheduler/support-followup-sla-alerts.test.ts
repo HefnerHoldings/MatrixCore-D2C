@@ -17,6 +17,9 @@ import { fileURLToPath } from "node:url";
 import {
   __testHelpers,
   buildSupportSlaLink,
+  buildSupportSlaEmailUrl,
+  buildSupportSlaEmailHtml,
+  resolveSupportRecipients,
 } from "./support-followup-sla-alerts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -86,6 +89,95 @@ test("scheduler-listen registrerer SupportFollowupSlaAlerts som daglig oppgave",
   // Etiketten brukes til å logge feilede jobber — må stemme med
   // posisjonen i Promise.allSettled-arrayen.
   assert.match(src, /"SupportFollowupSlaAlerts"/);
+});
+
+test("buildSupportSlaEmailUrl: legger på PUBLIC_BASE_URL hvis satt", () => {
+  const before = process.env.PUBLIC_BASE_URL;
+  process.env.PUBLIC_BASE_URL = "https://admin.example.com/";
+  try {
+    const url = buildSupportSlaEmailUrl("queue-42");
+    assert.equal(url, "https://admin.example.com/admin/marked/godkjennings-ko?tab=support&id=queue-42");
+  } finally {
+    if (before === undefined) delete process.env.PUBLIC_BASE_URL;
+    else process.env.PUBLIC_BASE_URL = before;
+  }
+});
+
+test("buildSupportSlaEmailUrl: faller tilbake til relativ path uten env", () => {
+  const beforePublic = process.env.PUBLIC_BASE_URL;
+  const beforeBase = process.env.BASE_URL;
+  delete process.env.PUBLIC_BASE_URL;
+  delete process.env.BASE_URL;
+  try {
+    const url = buildSupportSlaEmailUrl("q");
+    assert.equal(url, "/admin/marked/godkjennings-ko?tab=support&id=q");
+  } finally {
+    if (beforePublic !== undefined) process.env.PUBLIC_BASE_URL = beforePublic;
+    if (beforeBase !== undefined) process.env.BASE_URL = beforeBase;
+  }
+});
+
+test("buildSupportSlaEmailHtml: inneholder tittel, melding og deep-link-knapp", () => {
+  const html = buildSupportSlaEmailHtml({
+    title: "Negativ-svar-sak over SLA",
+    message: "En negativ-svar-sak har vært i kø i 9 dager.",
+    url: "https://admin.example.com/admin/marked/godkjennings-ko?tab=support&id=q1",
+  });
+  assert.match(html, /Negativ-svar-sak over SLA/);
+  assert.match(html, /9 dager/);
+  assert.match(html, /href="https:\/\/admin\.example\.com\/admin\/marked\/godkjennings-ko\?tab=support&amp;id=q1"/);
+  assert.match(html, /Åpne i Godkjennings-køen/);
+});
+
+test("buildSupportSlaEmailHtml: HTML-escaper potensielt farlig input", () => {
+  const html = buildSupportSlaEmailHtml({
+    title: "<script>alert(1)</script>",
+    message: "tag & co \"quote\" 'apos'",
+    url: "https://x.test/?a=1&b=2",
+  });
+  assert.ok(!html.includes("<script>alert(1)</script>"), "rå <script> må escapes");
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /tag &amp; co &quot;quote&quot; &#39;apos&#39;/);
+  assert.match(html, /a=1&amp;b=2/);
+});
+
+test("resolveSupportRecipients: tom uten env", () => {
+  const before = { s: process.env.SUPPORT_EMAIL, a: process.env.ADMIN_EMAIL };
+  delete process.env.SUPPORT_EMAIL;
+  delete process.env.ADMIN_EMAIL;
+  try {
+    assert.deepEqual(resolveSupportRecipients(), []);
+  } finally {
+    if (before.s !== undefined) process.env.SUPPORT_EMAIL = before.s;
+    if (before.a !== undefined) process.env.ADMIN_EMAIL = before.a;
+  }
+});
+
+test("resolveSupportRecipients: splitter komma-liste og de-duper case-insensitivt", () => {
+  const before = { s: process.env.SUPPORT_EMAIL, a: process.env.ADMIN_EMAIL };
+  process.env.SUPPORT_EMAIL = "ops@example.com, support@example.com,Ops@Example.com";
+  delete process.env.ADMIN_EMAIL;
+  try {
+    const out = resolveSupportRecipients();
+    assert.deepEqual(out, ["ops@example.com", "support@example.com"]);
+  } finally {
+    if (before.s !== undefined) process.env.SUPPORT_EMAIL = before.s;
+    else delete process.env.SUPPORT_EMAIL;
+    if (before.a !== undefined) process.env.ADMIN_EMAIL = before.a;
+  }
+});
+
+test("resolveSupportRecipients: faller tilbake til ADMIN_EMAIL", () => {
+  const before = { s: process.env.SUPPORT_EMAIL, a: process.env.ADMIN_EMAIL };
+  delete process.env.SUPPORT_EMAIL;
+  process.env.ADMIN_EMAIL = "andre@example.com";
+  try {
+    assert.deepEqual(resolveSupportRecipients(), ["andre@example.com"]);
+  } finally {
+    if (before.s !== undefined) process.env.SUPPORT_EMAIL = before.s;
+    if (before.a !== undefined) process.env.ADMIN_EMAIL = before.a;
+    else delete process.env.ADMIN_EMAIL;
+  }
 });
 
 test("notifications.ts har egen NotificationType for support_sla_breach", () => {

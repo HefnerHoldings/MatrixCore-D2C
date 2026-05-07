@@ -12,6 +12,17 @@
 // bruke vanlig `fetch` for alt utenfor kontrakten.
 
 import { z } from "zod";
+
+// Task #1054 — sikker richtext-rendering. Re-eksporter Markdown-parser
+// og URL-sanitizer slik at storefronts kan importere alt fra SDK-en.
+export {
+  parseMarkdown,
+  parseInline,
+  sanitizeUrl,
+  type BlockNode as MarkdownBlockNode,
+  type InlineNode as MarkdownInlineNode,
+} from "./markdown";
+
 import {
   STOREFRONT_API_BASE,
   STOREFRONT_ROUTES,
@@ -27,6 +38,9 @@ import {
   checkoutDraftResponse,
   checkoutSubmitRequest,
   checkoutSubmitResponse,
+  expressCheckoutStartRequest,
+  expressCheckoutStartResponse,
+  type ExpressCheckoutStartRequest,
   orderConfirmationResponse,
   orderAddLineRequest,
   type OrderAddLineRequest,
@@ -362,6 +376,20 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         checkoutSubmitResponse,
         idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       ),
+    // Task #766 — Express-kasse (Vipps redirect). Server oppretter en
+    // placeholder-ordre med stub-kunde og returnerer Vipps eCom v2
+    // redirect-URL. Klienten gjør så `window.location.href = redirectUrl`.
+    // Apple Pay går ikke via dette endepunktet — det åpner Web
+    // PaymentRequest-arket lokalt og kaller `submitCheckout` med
+    // wallet-data etter at brukeren autoriserer.
+    startExpressCheckout: (body: ExpressCheckoutStartRequest, idempotencyKey?: string) =>
+      post(
+        STOREFRONT_ROUTES.checkoutExpressStart.path,
+        body,
+        expressCheckoutStartRequest,
+        expressCheckoutStartResponse,
+        idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      ),
     getOrderConfirmation: (orderId: string) =>
       get(
         STOREFRONT_ROUTES.orderConfirmation.path.replace(":orderId", encodeURIComponent(orderId)),
@@ -387,6 +415,30 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     // ---- Samtykker ----
     submitConsent: (body: ConsentRequest) =>
       post(STOREFRONT_ROUTES.consentSubmit.path, body, consentRequest, z.unknown()),
+
+    /** Task #862 — Rapportér besøkerens cookie-valg til back-end slik at
+     *  admin har audit-spor på samtykker. Dette er en tynn wrapper rundt
+     *  `submitConsent` med `kind: "cookies"` — `granted` reflekterer om
+     *  brukeren godtok minst én ikke-nødvendig kategori. Detaljert
+     *  per-kategori-state lagres lokalt av storefront-template (se
+     *  `cookie-consent.ts`); back-end loggen er én rad per valg. */
+    recordCookieConsent: (input: {
+      accepted: boolean;
+      categories?: Record<string, boolean>;
+      customerId?: string | null;
+      orderId?: string | null;
+    }) =>
+      post(
+        STOREFRONT_ROUTES.consentSubmit.path,
+        {
+          kind: "cookies" as const,
+          granted: input.accepted,
+          customerId: input.customerId ?? null,
+          orderId: input.orderId ?? null,
+        },
+        consentRequest,
+        z.unknown(),
+      ),
 
     // ---- Tracking ----
     trackEvent: (body: TrackingEventRequest) =>

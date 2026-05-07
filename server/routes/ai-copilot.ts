@@ -151,6 +151,25 @@ export function registerAiCopilotRoutes(app: Express): void {
     }
   });
 
+  app.post("/api/admin/ai-copilot/previews", requireAdmin, async (req, res) => {
+    const parse = z
+      .object({ ids: z.array(idSchema).min(1).max(20) })
+      .safeParse(req.body ?? {});
+    if (!parse.success) return res.status(400).json({ error: "Ugyldig body" });
+    const previews: Record<string, { count: number; examples: string[]; warning?: string } | { error: string }> = {};
+    await Promise.all(
+      parse.data.ids.map(async (id) => {
+        try {
+          previews[id] = await previewSuggestion({ id, adminRole: roleFor(req) });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          previews[id] = { error: msg };
+        }
+      }),
+    );
+    res.json({ previews });
+  });
+
   app.post("/api/admin/ai-copilot/:id/preview", requireAdmin, async (req, res) => {
     const idParse = idSchema.safeParse(req.params.id);
     if (!idParse.success) return res.status(400).json({ error: "Ugyldig id" });

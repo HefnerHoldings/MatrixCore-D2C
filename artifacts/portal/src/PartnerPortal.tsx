@@ -141,21 +141,21 @@ function WrongTenantScreen({
       className="min-h-screen bg-[var(--portal-bg)] flex items-center justify-center px-4"
       data-testid="screen-wrong-tenant"
     >
-      <div className="w-full max-w-md bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-6 text-center">
+      <div className="w-full max-w-md bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-6 text-center">
         <div className="mx-auto mb-4 h-12 w-12 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
           <AlertTriangle size={24} className="text-amber-400" />
         </div>
         <h1
-          className="text-lg font-bold text-white mb-2"
+          className="text-lg font-bold text-[var(--portal-text)] mb-2"
           data-testid="text-wrong-tenant-title"
         >
           Du tilhører {targetName} Portal
         </h1>
         <p
-          className="text-sm text-stone-400 mb-5"
+          className="text-sm text-[var(--portal-text-muted)] mb-5"
           data-testid="text-wrong-tenant-body"
         >
-          Du er logget inn på <span className="text-white">{currentFrontName} Portal</span>,
+          Du er logget inn på <span className="text-[var(--portal-text)]">{currentFrontName} Portal</span>,
           men kontoen din ({email}) hører til {targetName}. Bytt til
           riktig portal for å se kampanjene dine.
         </p>
@@ -170,7 +170,7 @@ function WrongTenantScreen({
           </a>
         ) : (
           <p
-            className="text-xs text-stone-500 italic"
+            className="text-xs text-[var(--portal-text-muted)] italic"
             data-testid="text-no-portal-url"
           >
             Vi har ikke en lenke til riktig portal — kontakt support.
@@ -179,7 +179,7 @@ function WrongTenantScreen({
         {onLogout && (
           <button
             onClick={onLogout}
-            className="mt-3 inline-flex items-center justify-center gap-1.5 text-xs text-stone-400 hover:text-white transition-colors"
+            className="mt-3 inline-flex items-center justify-center gap-1.5 text-xs text-[var(--portal-text-muted)] hover:text-[var(--portal-text)] transition-colors"
             data-testid="button-wrong-tenant-logout"
           >
             <LogOut size={14} />
@@ -254,15 +254,15 @@ function LoginForm({ onSuccess }: { onSuccess: () => void }) {
           <div className="flex justify-center mb-4">
             <BrandMark theme={theme} size="lg" />
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight" data-testid="text-portal-title">
+          <h1 className="text-2xl font-bold text-[var(--portal-text)] tracking-tight" data-testid="text-portal-title">
             {theme.frontName} Portal
           </h1>
-          <p className="text-sm text-stone-400 mt-1">Logg inn for å se dine kampanjer</p>
+          <p className="text-sm text-[var(--portal-text-muted)] mt-1">Logg inn for å se dine kampanjer</p>
         </div>
 
         <form
           onSubmit={(e) => { e.preventDefault(); setError(""); loginMutation.mutate(); }}
-          className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-6 space-y-4"
+          className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-6 space-y-4"
         >
           {error && (
             <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded px-3 py-2" data-testid="text-login-error">
@@ -270,24 +270,24 @@ function LoginForm({ onSuccess }: { onSuccess: () => void }) {
             </div>
           )}
           <div>
-            <label className="block text-xs font-medium text-stone-400 mb-1.5">E-post</label>
+            <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5">E-post</label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)] transition-colors"
+              className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)] transition-colors"
               placeholder="partner@firma.no"
               required
               data-testid="input-email"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-stone-400 mb-1.5">Passord</label>
+            <label className="block text-xs font-medium text-[var(--portal-text-muted)] mb-1.5">Passord</label>
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-[var(--portal-accent)] transition-colors"
+              className="w-full bg-[var(--portal-card-deep)] border border-[var(--portal-border)] rounded px-3 py-2 text-[var(--portal-text)] text-sm focus:outline-none focus:border-[var(--portal-accent)] transition-colors"
               placeholder="••••••••"
               required
               data-testid="input-password"
@@ -334,17 +334,17 @@ function Sidebar({
         onClick={onToggle}
       />
       <aside
-        className={`fixed top-0 left-0 h-full w-64 bg-[var(--portal-card)] border-r border-stone-700/50 z-50 flex flex-col transition-transform lg:translate-x-0 ${isOpen ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed top-0 left-0 h-full w-64 bg-[var(--portal-card)] border-r border-[var(--portal-border)] z-50 flex flex-col transition-transform lg:translate-x-0 ${isOpen ? "translate-x-0" : "-translate-x-full"}`}
         data-testid="sidebar"
       >
-        <div className="p-4 border-b border-stone-700/50">
+        <div className="p-4 border-b border-[var(--portal-border)]">
           <div className="flex items-center gap-3">
             <BrandMark theme={theme} size="sm" />
             <div className="min-w-0">
-              <p className="text-xs font-bold text-white truncate" data-testid="text-brand-name">
+              <p className="text-xs font-bold text-[var(--portal-text)] truncate" data-testid="text-brand-name">
                 {theme.frontName} Portal
               </p>
-              <p className="text-[10px] text-stone-500 truncate">{partner.name}</p>
+              <p className="text-[10px] text-[var(--portal-text-muted)] truncate">{partner.name}</p>
             </div>
           </div>
         </div>
@@ -360,7 +360,7 @@ function Sidebar({
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
                   active
                     ? "bg-[var(--portal-accent)]/10 text-[var(--portal-accent)] font-medium"
-                    : "text-stone-400 hover:text-white hover:bg-stone-700/30"
+                    : "text-[var(--portal-text-muted)] hover:text-[var(--portal-text)] hover:bg-stone-700/30"
                 }`}
                 data-testid={`nav-${item.id}`}
               >
@@ -372,8 +372,8 @@ function Sidebar({
           })}
         </nav>
 
-        <div className="p-3 border-t border-stone-700/50">
-          <div className="text-[10px] text-stone-500 mb-2 px-1 truncate">{partner.email}</div>
+        <div className="p-3 border-t border-[var(--portal-border)]">
+          <div className="text-[10px] text-[var(--portal-text-muted)] mb-2 px-1 truncate">{partner.email}</div>
         </div>
       </aside>
     </>
@@ -439,23 +439,23 @@ function PortalLayout({
       />
 
       <div className="lg:ml-64">
-        <header className="sticky top-0 z-30 bg-[var(--portal-card-deep)] border-b border-stone-700/50">
+        <header className="sticky top-0 z-30 bg-[var(--portal-card-deep)] border-b border-[var(--portal-border)]">
           <div className="px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setSidebarOpen(!sidebarOpen)}
-                className="lg:hidden text-stone-400 hover:text-white"
+                className="lg:hidden text-[var(--portal-text-muted)] hover:text-[var(--portal-text)]"
                 data-testid="button-menu"
               >
                 {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
               </button>
-              <h1 className="text-sm font-bold text-white capitalize" data-testid="text-section-title">
+              <h1 className="text-sm font-bold text-[var(--portal-text)] capitalize" data-testid="text-section-title">
                 {NAV_ITEMS.find(n => n.id === activeSection)?.label || "Oversikt"}
               </h1>
             </div>
             <button
               onClick={() => logoutMutation.mutate()}
-              className="flex items-center gap-1.5 text-xs text-stone-400 hover:text-white transition-colors"
+              className="flex items-center gap-1.5 text-xs text-[var(--portal-text-muted)] hover:text-[var(--portal-text)] transition-colors"
               data-testid="button-logout"
             >
               <LogOut size={14} />
@@ -492,7 +492,7 @@ export default function PartnerPortal() {
       <div className="min-h-screen bg-[var(--portal-bg)] flex items-center justify-center">
         <div className="text-center">
           <div className="w-10 h-10 mx-auto mb-3 border-2 border-[var(--portal-accent)]/20 border-t-[var(--portal-accent)] rounded-full animate-spin" />
-          <p className="text-stone-400 text-sm" data-testid="text-loading-portal">
+          <p className="text-[var(--portal-text-muted)] text-sm" data-testid="text-loading-portal">
             Laster {theme.frontName} Portal...
           </p>
         </div>

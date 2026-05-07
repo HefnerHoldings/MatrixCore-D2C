@@ -141,7 +141,7 @@ export function registerOrderRoutes(app: Express) {
   function buildAdminOrdersOptions(req: Parameters<typeof requireAdmin>[0]): AdminOptionsResult {
     const q = req.query as Record<string, unknown>;
     const sortByRaw = typeof q.sortBy === "string" ? q.sortBy : "createdAt";
-    const allowedSort = new Set(["createdAt", "orderValue", "status", "customer", "fraudScore"]);
+    const allowedSort = new Set(["createdAt", "orderValue", "status", "customer", "fraudScore", "displayCurrency"]);
     const sortBy = (allowedSort.has(sortByRaw) ? sortByRaw : "createdAt") as AdminOptionsResult extends infer T ? T extends { sortBy?: infer S } ? S : never : never;
     const sortDir = q.sortDir === "asc" ? "asc" : "desc";
     const customerType = q.customerType === "new" || q.customerType === "returning" || q.customerType === "subscriber"
@@ -229,6 +229,24 @@ export function registerOrderRoutes(app: Express) {
     } catch (error) {
       console.error("Admin orders fetch error:", error);
       res.status(500).json({ error: "Kunne ikke hente ordre" });
+    }
+  });
+
+  // Task #932 — antall ordrer per visningsvaluta. Speiler øvrige filtre
+  // (status, source, dato, ...) men dropper `displayCurrency` slik at
+  // Valuta-chipsene kan vise hvor mange ordrer hver valuta har, også når
+  // bare én valuta er valgt. Returnerer `{ rows: [{ currency, count }] }`.
+  app.get("/api/admin/orders/currency-breakdown", requireAdmin, async (req, res) => {
+    try {
+      const opts = buildAdminOrdersOptions(req);
+      // Ignorer paginering — vi vil ha aggregat over hele datasettet.
+      delete (opts as Record<string, unknown>).limit;
+      delete (opts as Record<string, unknown>).offset;
+      const rows = await storage.getOrderCurrencyBreakdown(opts);
+      res.json({ rows });
+    } catch (error) {
+      console.error("Admin orders currency breakdown error:", error);
+      res.status(500).json({ error: "Kunne ikke hente valuta-fordeling" });
     }
   });
 
@@ -855,7 +873,47 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
         return res.status(429).json({ error: "For mange forespørsler. Prøv igjen om 2 minutter." });
       }
 
-      const { utmCampaign, utmTerm, utmContent, utmId, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration } = req.body;
+      const { utmCampaign, utmTerm, utmContent, utmId, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration, verificationToken } = req.body;
+
+      // 2-stegs faktura-verifisering: når fronten har skrudd på
+      // `invoice_verification`-featuren krever vi en gyldig SMS-token
+      // (mintet av POST /api/checkout/sms/confirm) på faktura-kjøp.
+      // Royal Tan sender ikke `paymentMethod` — vi behandler missing/
+      // empty som "invoice" som er default for faktura-fronten. Bypass
+      // siste 90 dager (`hasValidBypass`) hopper over kravet for
+      // returnerende kunder.
+      const effectivePaymentMethod = (typeof paymentMethod === "string" && paymentMethod.length > 0)
+        ? paymentMethod.toLowerCase()
+        : "invoice";
+      const checkoutFrontId = (req as Request & { front?: { front?: { id?: string } } }).front?.front?.id ?? null;
+      if (effectivePaymentMethod === "invoice" && checkoutFrontId) {
+        try {
+          const { isFrontFeatureEnabled } = await import("../services/front-features");
+          const verifGateOn = await isFrontFeatureEnabled(checkoutFrontId, "invoice_verification");
+          if (verifGateOn) {
+            const { consumeConfirmationToken, hasValidBypass } = await import("../services/sms-verification");
+            const bypassed = await hasValidBypass(parsed.data.phone);
+            if (!bypassed) {
+              const tok = typeof verificationToken === "string" ? verificationToken : "";
+              const consumed = tok ? await consumeConfirmationToken(tok, parsed.data.phone) : { ok: false };
+              if (!consumed.ok) {
+                logger.warn("Order", "Invoice-checkout avvist: SMS-verifisering mangler/ugyldig", {
+                  frontId: checkoutFrontId,
+                  phone: parsed.data.phone,
+                });
+                return res.status(403).json({
+                  error: "verification_required",
+                  message: "Fakturakjøpet må SMS-verifiseres. Gå tilbake og bekreft koden.",
+                });
+              }
+            }
+          }
+        } catch (err) {
+          logger.error("Order", "invoice_verification-gate feilet — slipper igjennom for å ikke blokkere salg", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
       // Task #836 — kundens valgte BNPL-metode (Klarna pay_now/pay_later/
       // pay_over_time eller Vipps Senere) blir audit-logget her, og
       // returneres i respons-bodyen slik at klienten kan videresende

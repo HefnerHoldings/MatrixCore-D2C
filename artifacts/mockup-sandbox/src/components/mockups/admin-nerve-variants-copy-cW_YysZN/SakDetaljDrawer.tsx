@@ -93,7 +93,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                 <div className="text-sm font-medium text-slate-900 truncate">{r.navn}</div>
                 <div className="text-[11px] text-slate-500 truncate" data-testid="text-kontakt-info">{data.kontakt.epost} · {data.kontakt.telefon}</div>
               </div>
-              <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-700">{data.klubb === "Platina" ? "VIP" : data.klubb.toUpperCase()}</span>
+              <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-700">{data.klubb === "Platina" ? "VIP" : (data.klubb ?? "").toUpperCase()}</span>
             </div>
             <div className="grid grid-cols-3 gap-2 mt-3 text-center">
               <div>
@@ -121,7 +121,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Samtale</div>
             <ul className="space-y-2">
-              {data.samtale.map((m, i) => (
+              {(data.samtale ?? []).map((m, i) => (
                 <li
                   key={i}
                   className={`flex ${m.fra === "kunde" ? "justify-start" : "justify-end"}`}

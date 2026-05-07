@@ -504,14 +504,47 @@ export default function GodkjenningsKo(): JSX.Element {
                   {detail.communications.length > 0 && (
                     <div style={{ marginBottom: 10, padding: 10, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 6 }}>
                       <div style={{ fontWeight: 600, marginBottom: 6 }}>Kommunikasjons-tråd</div>
-                      <div style={{ maxHeight: 220, overflowY: "auto", fontSize: "0.82rem" }}>
-                        {detail.communications.map((c) => (
-                          <div key={c.id} style={{ borderBottom: "1px solid #e2e8f0", padding: "6px 0" }} data-testid={`row-comm-${c.id}`}>
-                            <div style={{ color: "#475569" }}>{formatDate(c.createdAt)} · {c.channel}/{c.type} · <em>{c.status}</em></div>
-                            {c.subject && <div><strong>{c.subject}</strong></div>}
-                            {c.textContent && <div style={{ whiteSpace: "pre-wrap", color: "#334155" }}>{c.textContent}</div>}
-                          </div>
-                        ))}
+                      <div style={{ maxHeight: 240, overflowY: "auto", fontSize: "0.82rem" }}>
+                        {detail.communications.map((c) => {
+                          // Task #908 — skill inbound (kunde→oss) fra outbound
+                          // (oss→kunde) med pil + farge. Inbound-rader kommer
+                          // fra Twilio inbound-webhooken og har metadata.direction
+                          // === "inbound"; alt annet behandles som outbound.
+                          const direction = (c.metadata as { direction?: string } | null)?.direction;
+                          const isInbound = direction === "inbound" || c.type?.includes("_inbound");
+                          const arrow = isInbound ? "←" : "→";
+                          const dirLabel = isInbound ? "Fra kunde" : "Til kunde";
+                          const bg = isInbound ? "#ecfdf5" : "#eff6ff";
+                          const border = isInbound ? "#a7f3d0" : "#bfdbfe";
+                          const dirColor = isInbound ? "#047857" : "#1d4ed8";
+                          return (
+                            <div
+                              key={c.id}
+                              style={{
+                                borderBottom: "1px solid #e2e8f0",
+                                padding: "8px",
+                                marginBottom: 6,
+                                background: bg,
+                                border: `1px solid ${border}`,
+                                borderRadius: 4,
+                              }}
+                              data-testid={`row-comm-${c.id}`}
+                              data-direction={isInbound ? "inbound" : "outbound"}
+                            >
+                              <div style={{ color: "#475569", display: "flex", gap: 6, alignItems: "center" }}>
+                                <span
+                                  style={{ color: dirColor, fontWeight: 700 }}
+                                  data-testid={`badge-direction-${c.id}`}
+                                >
+                                  {arrow} {dirLabel}
+                                </span>
+                                <span>· {formatDate(c.createdAt)} · {c.channel}/{c.type} · <em>{c.status}</em></span>
+                              </div>
+                              {c.subject && <div><strong>{c.subject}</strong></div>}
+                              {c.textContent && <div style={{ whiteSpace: "pre-wrap", color: "#334155", marginTop: 4 }}>{c.textContent}</div>}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   )}

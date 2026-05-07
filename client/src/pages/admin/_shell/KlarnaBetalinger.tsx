@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 
 const accent = ACCENTS.violet;
 
@@ -536,7 +537,7 @@ export default function KlarnaBetalinger() {
       pageCrumbs={["Koblinger", "Betalinger", "Klarna"]}
       pageTitle="Betalinger (Klarna)"
       pageSubtitle="Per-front Klarna Checkout + Order Management. Pay now / later / over time."
-      nav={koblingerNav("klarna")}
+      nav={useKoblingerNav("klarna")}
       accent={accent}
     >
       <KlarnaBetalingerPanel />

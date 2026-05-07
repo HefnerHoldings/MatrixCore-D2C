@@ -221,6 +221,87 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     cleanup();
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
+    try {
+      window.localStorage.removeItem("admin:integrasjoner:recurring-filter:v1");
+    } catch {
+      /* ignore */
+    }
+  });
+
+  it("Task #1012: husker valgt connector-filter og vindu mellom besøk via localStorage", async () => {
+    const { fetchMock, calls } = makeFetchStub({
+      withoutAcked: [friskmeldtItem],
+      withAcked: [friskmeldtItem, kvittertItem],
+    });
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+
+    // Første besøk: default "Alle" + 7 dager.
+    const first = renderSection();
+    void first;
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(1));
+    expect(calls[0]).toContain("days=7");
+    expect(calls[0]).not.toContain("connectorId=");
+
+    // Velg en connector og bytt vindu til 30 dager.
+    const select = screen.getByTestId(
+      "select-recurring-connector-filter",
+    ) as HTMLSelectElement;
+    await act(async () => {
+      fireEvent.change(select, { target: { value: CONNECTOR_ID } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("button-recurring-window-30"));
+    });
+    await waitFor(() => {
+      const last = calls[calls.length - 1];
+      expect(last).toContain(`connectorId=${CONNECTOR_ID}`);
+      expect(last).toContain("days=30");
+    });
+
+    // Verifiser at valget er skrevet til localStorage.
+    const stored = window.localStorage.getItem(
+      "admin:integrasjoner:recurring-filter:v1",
+    );
+    expect(stored).not.toBeNull();
+    expect(JSON.parse(stored!)).toEqual({
+      connectorId: CONNECTOR_ID,
+      days: 30,
+    });
+
+    // Simuler full sideoppdatering ved å unmounte og montere på nytt.
+    cleanup();
+    calls.length = 0;
+    renderSection();
+
+    // Default-fetchen etter "remount" må bruke det lagrede filteret.
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(1));
+    expect(calls[0]).toContain(`connectorId=${CONNECTOR_ID}`);
+    expect(calls[0]).toContain("days=30");
+    const selectAfter = screen.getByTestId(
+      "select-recurring-connector-filter",
+    ) as HTMLSelectElement;
+    expect(selectAfter.value).toBe(CONNECTOR_ID);
+  });
+
+  it("Task #1012: faller tilbake til 'Alle' + 7 dager når localStorage er tom eller korrupt", async () => {
+    window.localStorage.setItem(
+      "admin:integrasjoner:recurring-filter:v1",
+      "{ this is not json",
+    );
+    const { fetchMock, calls } = makeFetchStub({
+      withoutAcked: [friskmeldtItem],
+    });
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+
+    renderSection();
+
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(1));
+    expect(calls[0]).toContain("days=7");
+    expect(calls[0]).not.toContain("connectorId=");
+    const select = screen.getByTestId(
+      "select-recurring-connector-filter",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("");
   });
 
   it("sender includeAcked=1 til API-et først når toggle er PÅ (ikke i default-fetchen)", async () => {

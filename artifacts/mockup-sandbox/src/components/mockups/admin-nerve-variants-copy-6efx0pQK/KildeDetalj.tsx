@@ -175,11 +175,11 @@ export default function KildeDetalj() {
           }
         >
           <dl className="divide-y divide-slate-100 text-sm">
-            {detaljer.map((d) => (
+            {(detaljer ?? []).map((d) => (
               <div
                 key={d.label}
                 className="grid grid-cols-3 gap-4 py-2.5 first:pt-0 last:pb-0"
-                data-testid={`row-detail-${d.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                data-testid={`row-detail-${(d.label ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
               >
                 <dt className="text-[11px] uppercase tracking-[0.15em] text-slate-500 font-mono pt-0.5">
                   {d.label}
@@ -212,7 +212,7 @@ export default function KildeDetalj() {
                 Skopes
               </dt>
               <dd className="col-span-2 flex flex-wrap gap-1.5">
-                {skopes.map((s) => (
+                {(skopes ?? []).map((s) => (
                   <span
                     key={s}
                     className={`text-[11px] font-mono px-2 py-0.5 rounded ${accent.soft} ${accent.text}`}
@@ -235,11 +235,11 @@ export default function KildeDetalj() {
           }
         >
           <ul className="space-y-3">
-            {helsesjekker.map((h) => (
+            {(helsesjekker ?? []).map((h) => (
               <li
                 key={h.label}
                 className="flex items-start gap-3"
-                data-testid={`row-health-${h.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                data-testid={`row-health-${(h.label ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
               >
                 <HealthDot tone={h.status as "ok" | "warn" | "crit"} />
                 <div className="flex-1 min-w-0">
@@ -279,7 +279,7 @@ export default function KildeDetalj() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {mapping.map((m, i) => (
+              {(mapping ?? []).map((m, i) => (
                 <tr
                   key={m.from}
                   className="hover:bg-slate-50 transition"

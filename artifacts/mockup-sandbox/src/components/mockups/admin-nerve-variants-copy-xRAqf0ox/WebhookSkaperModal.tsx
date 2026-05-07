@@ -70,7 +70,7 @@ export function WebhookSkaperModalOverlay({ onClose }: { onClose: () => void }) 
             <div>
               <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1.5">Hendelser</label>
               <div className="border border-slate-200 rounded-md divide-y divide-slate-100">
-                {hendelser.map((h) => (
+                {(hendelser ?? []).map((h) => (
                   <label key={h.id} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 cursor-pointer" data-testid={`checkbox-hendelse-${h.id}`}>
                     <input type="checkbox" defaultChecked={h.valgt} className="w-4 h-4 rounded border-slate-300" />
                     <div className="flex-1">
@@ -98,7 +98,7 @@ export function WebhookSkaperModalOverlay({ onClose }: { onClose: () => void }) 
             <div>
               <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1.5">Retry-policy</label>
               <select className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400" data-testid="select-retry">
-                {retryAlternativer.map((r) => <option key={r}>{r}</option>)}
+                {(retryAlternativer ?? []).map((r) => <option key={r}>{r}</option>)}
               </select>
             </div>
 

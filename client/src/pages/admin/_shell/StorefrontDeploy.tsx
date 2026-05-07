@@ -26,6 +26,11 @@ import {
   Info,
   HeartPulse,
   Zap,
+  Mail,
+  Phone,
+  Trash2,
+  Plus,
+  Bell,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { Input } from "@/components/ui/input";
@@ -37,7 +42,19 @@ import {
   EMPTY_STOREFRONT_HEALTH_CONFIG,
   type StorefrontDeployConfig,
   type StorefrontHealthConfig,
+  type StorefrontEscalationContact,
 } from "@shared/schema/fronts";
+
+interface DraftEscalationContact {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+}
+
+function makeContactId(): string {
+  return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
 
 const accent = ACCENTS.cyan;
 
@@ -91,14 +108,39 @@ interface RestartResult {
   config: StorefrontDeployConfig;
 }
 
+// Task #910 — én rad i probe-historikken (storefront_health_probes).
+interface ProbeRow {
+  id: string;
+  probedAt: string;
+  ok: boolean;
+  status: number | null;
+  error: string | null;
+  durationMs: number | null;
+  url: string | null;
+}
+
+// Task #910 — uptime-prosent siste 24t/7d, regnet ut i SQL.
+interface UptimeWindow {
+  total: number;
+  ok: number;
+  uptime: number | null;
+}
+
 interface DeployConfigResponse {
   config: StorefrontDeployConfig;
   events: AuditEvent[];
+  // Task #913 — egne restart-events (siste 10) for dedikert tidslinje.
+  restartEvents: AuditEvent[];
+  // ISO-tidspunkt for nyeste verifiserte restart, eller null hvis aldri.
+  lastVerifiedRestartAt: string | null;
   live: ProbeResult | null;
   // Task #900 — siste live-statussjekk-snapshot fra bakgrunnsjobben.
   health: StorefrontHealthConfig;
   // Task #900 — effektive verdier inkl. eventuelle env-overrides.
   healthEffective: HealthEffective;
+  // Task #910 — historikk + uptime-aggregat fra storefront_health_probes.
+  probes: ProbeRow[];
+  uptime: { last24h: UptimeWindow; last7d: UptimeWindow };
   env: {
     STOREFRONT_PUBLIC_URL: string | null;
     STOREFRONT_ADMIN_BASE_URL: string | null;
@@ -126,6 +168,127 @@ function formatTime(iso: string | null): string {
   }
 }
 
+// Task #913 — relativ tid på norsk for "Sist verifisert restart: 2 timer siden".
+function formatRelative(iso: string | null): string {
+  if (!iso) return "aldri";
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return "—";
+  const diff = Date.now() - then;
+  if (diff < 0) return "nå";
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return `${sec} sek siden`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} ${min === 1 ? "minutt" : "minutter"} siden`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} ${hr === 1 ? "time" : "timer"} siden`;
+  const d = Math.floor(hr / 24);
+  if (d < 30) return `${d} ${d === 1 ? "dag" : "dager"} siden`;
+  const mo = Math.floor(d / 30);
+  if (mo < 12) return `${mo} ${mo === 1 ? "måned" : "måneder"} siden`;
+  const yr = Math.floor(mo / 12);
+  return `${yr} ${yr === 1 ? "år" : "år"} siden`;
+}
+
+// Task #913 — labels + ikon-tone for restart-events i tidslinjen.
+type RestartActionMeta = {
+  label: string;
+  tone: "ok" | "fail" | "manual" | "trigger";
+};
+
+function restartActionMeta(action: string): RestartActionMeta {
+  const a = action.replace(/^storefront_deploy\./, "");
+  switch (a) {
+    case "restart_completed":
+      return { label: "Restart verifisert", tone: "ok" };
+    case "restart_failed":
+      return { label: "Restart feilet", tone: "fail" };
+    case "restart_triggered":
+      return { label: "Restart trigget", tone: "trigger" };
+    case "confirm_restart":
+      return { label: "Manuelt bekreftet", tone: "manual" };
+    default:
+      return { label: a, tone: "trigger" };
+  }
+}
+
+// Task #1382 — Pakk ut hook-status, polling-utfall og feilmelding fra
+// `details`-blobben slik at hver rad i restart-historikken kan vise
+// strukturerte felter i stedet for en JSON-streng.
+interface RestartEventDetails {
+  hookStatus: number | null;
+  hookMethod: string | null;
+  pollOutcome: string | null;
+  pollAttempts: number | null;
+  pollMs: number | null;
+  errorMessage: string | null;
+  phase: string | null;
+}
+
+function pickNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function pickString(value: unknown): string | null {
+  if (typeof value === "string" && value.trim() !== "") return value;
+  return null;
+}
+
+function extractRestartDetails(
+  action: string,
+  details: Record<string, unknown> | null,
+): RestartEventDetails {
+  const d = (details ?? {}) as Record<string, unknown>;
+  const a = action.replace(/^storefront_deploy\./, "");
+  const phase = pickString(d.phase);
+  // hookStatus ligger på toppnivå for både RESTART_FAILED(phase=hook) og
+  // RESTART_COMPLETED (lagret som `hookStatus`).
+  const hookStatus =
+    pickNumber(d.hookStatus) ??
+    (phase === "hook" ? pickNumber(d.status) : null);
+  const hookMethod = pickString(d.hookMethod);
+  const pollAttempts = pickNumber(d.attempts);
+  const pollMs = pickNumber(d.totalMs);
+  const errorMessage = pickString(d.error);
+
+  let pollOutcome: string | null = null;
+  if (a === "restart_completed") {
+    pollOutcome =
+      pollAttempts != null
+        ? `Verifisert (${pollAttempts} forsøk${pollMs != null ? `, ${pollMs}ms` : ""})`
+        : "Verifisert";
+  } else if (a === "restart_failed") {
+    if (phase === "hook") {
+      pollOutcome = "Avbrutt før polling";
+    } else if (phase === "poll") {
+      pollOutcome =
+        pollAttempts != null
+          ? `Timeout etter ${pollAttempts} forsøk${pollMs != null ? ` (${pollMs}ms)` : ""}`
+          : "Timeout";
+    } else {
+      pollOutcome = "Feilet";
+    }
+  } else if (a === "restart_triggered") {
+    pollOutcome = "Venter på /healthz";
+  } else if (a === "confirm_restart") {
+    pollOutcome = "Bekreftet manuelt";
+  }
+
+  return {
+    hookStatus,
+    hookMethod,
+    pollOutcome,
+    pollAttempts,
+    pollMs,
+    errorMessage,
+    phase,
+  };
+}
+
 function StorefrontDeployPanel() {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -147,6 +310,8 @@ function StorefrontDeployPanel() {
   const [healthEnabled, setHealthEnabled] = useState<boolean | null>(null);
   const [healthInterval, setHealthInterval] = useState<string | null>(null);
   const [healthThreshold, setHealthThreshold] = useState<string | null>(null);
+  // Task #909 — Lokal redigering av eskalerings-mottakere. `null` = uendret.
+  const [escalationDraft, setEscalationDraft] = useState<DraftEscalationContact[] | null>(null);
   const [restartResult, setRestartResult] = useState<RestartResult | null>(null);
 
   const formAdminBaseUrl = adminBaseUrl ?? initial.adminBaseUrl ?? "";
@@ -232,8 +397,14 @@ function StorefrontDeployPanel() {
   });
 
   // Task #900 — Lagrer health-config (intervall, terskel, av/på).
+  // Task #909 — `escalationContacts` lagres samtidig: drift redigerer
+  // mottakerlisten i samme kort og trykker "Lagre".
   const saveHealthMutation = useMutation({
-    mutationFn: (payload: Partial<Pick<StorefrontHealthConfig, "enabled" | "intervalMinutes" | "failureThreshold">>) =>
+    mutationFn: (
+      payload: Partial<Pick<StorefrontHealthConfig, "enabled" | "intervalMinutes" | "failureThreshold">> & {
+        escalationContacts?: StorefrontEscalationContact[];
+      },
+    ) =>
       apiRequest<{ health: StorefrontHealthConfig }>(
         "/api/admin/storefront-deploy/health-config",
         { method: "PATCH", body: JSON.stringify(payload) },
@@ -243,6 +414,7 @@ function StorefrontDeployPanel() {
       setHealthEnabled(null);
       setHealthInterval(null);
       setHealthThreshold(null);
+      setEscalationDraft(null);
       qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
     },
     onError: (err: unknown) => {
@@ -449,7 +621,18 @@ function StorefrontDeployPanel() {
                   Sett <code className="font-mono">STOREFRONT_RESTART_HOOK_URL</code> (og evt.{" "}
                   <code className="font-mono">STOREFRONT_RESTART_HOOK_TOKEN</code>) på admin-
                   serveren for å aktivere "Restart nå"-knappen — uten den må drift restarte
-                  storefront-deploymenten manuelt og bekrefte her.
+                  storefront-deploymenten manuelt og bekrefte her. Se drift-guiden{" "}
+                  <a
+                    href="/docs/architecture/15-storefront-restart-hook.md"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono underline font-medium text-amber-900 hover:text-amber-950"
+                    data-testid="link-restart-hook-guide"
+                  >
+                    docs/architecture/15-storefront-restart-hook.md
+                  </a>{" "}
+                  for payload-format (<code className="font-mono">{`{ reason, adminUser, adminBaseUrl, frontSlug, requestedAt }`}</code>),
+                  Replit Deployments-oppsett, end-to-end-test og sikkerhetsanbefalinger.
                 </div>
               </div>
             )}
@@ -572,6 +755,8 @@ function StorefrontDeployPanel() {
         )}
       </Card>
 
+      <LegacyForwardsPanel />
+
       {(() => {
         // Task #900 — Live-statussjekk-kort: viser siste mislykkede sjekk,
         // teller på "siste utfall på rad", konfig-form for intervall/terskel/
@@ -585,10 +770,29 @@ function StorefrontDeployPanel() {
         const thresholdNum = Number.parseInt(formThreshold, 10);
         const intervalValid = Number.isFinite(intervalNum) && intervalNum >= 1 && intervalNum <= 1440;
         const thresholdValid = Number.isFinite(thresholdNum) && thresholdNum >= 1 && thresholdNum <= 20;
+        // Task #909 — eskalerings-kontakter draft + dirty-sjekk.
+        const savedContacts: DraftEscalationContact[] = (health.escalationContacts ?? []).map((c) => ({
+          id: c.id,
+          name: c.name ?? "",
+          email: c.email ?? "",
+          phone: c.phone ?? "",
+        }));
+        const formContacts: DraftEscalationContact[] = escalationDraft ?? savedContacts;
+        const escalationDirty =
+          escalationDraft !== null &&
+          (formContacts.length !== savedContacts.length ||
+            formContacts.some((c, i) => {
+              const s = savedContacts[i];
+              return !s || s.id !== c.id || s.name !== c.name || s.email !== c.email || s.phone !== c.phone;
+            }));
+        const escalationValid = formContacts.every(
+          (c) => (c.email ?? "").trim() !== "" || (c.phone ?? "").trim() !== "",
+        );
         const dirtyHealth =
           formEnabled !== health.enabled ||
           (intervalValid && intervalNum !== health.intervalMinutes) ||
-          (thresholdValid && thresholdNum !== health.failureThreshold);
+          (thresholdValid && thresholdNum !== health.failureThreshold) ||
+          escalationDirty;
         const failures = health.consecutiveFailures ?? 0;
         const isDown = failures >= eff.failureThreshold && eff.failureThreshold >= 1;
         const noUrl = !data.env.STOREFRONT_PUBLIC_URL;
@@ -679,6 +883,154 @@ function StorefrontDeployPanel() {
                 </dd>
               </dl>
 
+              {/* Task #910 — uptime-prosent siste 24t/7d + tidslinje med
+                  siste 50 prober. Gir drift mønster-kontekst (hver natt?
+                  akutt?) når de åpner panelet etter et utfall. */}
+              <div
+                className="border-t border-stone-100 pt-4 space-y-3"
+                data-testid="block-health-history"
+              >
+                <div className="text-xs font-medium text-stone-700">
+                  Utfalls-historikk
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["last24h", "last7d"] as const).map((key) => {
+                    const w = data.uptime[key];
+                    const label = key === "last24h" ? "Siste 24 timer" : "Siste 7 dager";
+                    const failed = Math.max(0, w.total - w.ok);
+                    const pctText =
+                      w.uptime == null ? "—" : `${(w.uptime * 100).toFixed(w.uptime >= 0.999 ? 2 : 1)}%`;
+                    const tone =
+                      w.uptime == null
+                        ? "text-stone-500"
+                        : w.uptime >= 0.999
+                          ? "text-emerald-700"
+                          : w.uptime >= 0.95
+                            ? "text-amber-700"
+                            : "text-red-700";
+                    return (
+                      <div
+                        key={key}
+                        className="border border-stone-200 bg-stone-50 px-3 py-2"
+                        data-testid={`block-uptime-${key}`}
+                      >
+                        <div className="text-[10px] uppercase tracking-wide text-stone-500">
+                          {label}
+                        </div>
+                        <div
+                          className={`mt-0.5 font-mono text-lg font-semibold ${tone}`}
+                          data-testid={`text-uptime-${key}`}
+                        >
+                          {pctText}
+                        </div>
+                        <div className="text-[11px] text-stone-500 mt-0.5">
+                          {w.total === 0 ? (
+                            "Ingen prober ennå"
+                          ) : (
+                            <>
+                              {w.ok}/{w.total} OK
+                              {failed > 0 && (
+                                <span className="text-red-700"> · {failed} feil</span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <div className="text-[11px] text-stone-500 mb-1">
+                    Tidslinje — siste {data.probes.length} prober
+                    {data.probes.length === 0 && " (ingen historikk ennå)"}
+                  </div>
+                  <div
+                    className="flex items-end gap-[2px] h-6 border border-stone-200 bg-white px-1 py-0.5"
+                    data-testid="block-probe-timeline"
+                  >
+                    {data.probes.length === 0 ? (
+                      <div className="text-[10px] text-stone-400 self-center px-2">
+                        Tidslinjen fylles etter hvert som bakgrunnsjobben kjører.
+                      </div>
+                    ) : (
+                      // Eldste til venstre, nyeste til høyre — derfor reversert.
+                      [...data.probes].reverse().map((p) => (
+                        <div
+                          key={p.id}
+                          className={`flex-1 min-w-[3px] max-w-[8px] h-full ${
+                            p.ok ? "bg-emerald-500" : "bg-red-500"
+                          }`}
+                          title={`${formatTime(p.probedAt)} — ${p.ok ? "OK" : "FEIL"}${
+                            p.status != null ? ` (HTTP ${p.status})` : ""
+                          }${p.durationMs != null ? `, ${p.durationMs}ms` : ""}${
+                            p.error ? ` — ${p.error}` : ""
+                          }`}
+                          data-testid={`probe-bar-${p.id}`}
+                        />
+                      ))
+                    )}
+                  </div>
+                  <div className="flex justify-between text-[10px] text-stone-400 mt-1">
+                    <span>Eldst</span>
+                    <span>Nyest</span>
+                  </div>
+                </div>
+
+                {data.probes.length > 0 && (
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-[11px] text-stone-600 hover:text-stone-800">
+                      Vis detaljert historikk
+                    </summary>
+                    <div className="overflow-x-auto mt-2">
+                      <table
+                        className="w-full text-[11px]"
+                        data-testid="table-probe-history"
+                      >
+                        <thead>
+                          <tr className="text-left text-stone-500 border-b border-stone-200">
+                            <th className="py-1 pr-3 font-medium">Når</th>
+                            <th className="py-1 pr-3 font-medium">Status</th>
+                            <th className="py-1 pr-3 font-medium">HTTP</th>
+                            <th className="py-1 pr-3 font-medium">ms</th>
+                            <th className="py-1 font-medium">Feil</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.probes.map((p) => (
+                            <tr
+                              key={p.id}
+                              className="border-b border-stone-100 align-top"
+                              data-testid={`row-probe-${p.id}`}
+                            >
+                              <td className="py-1 pr-3 text-stone-700 whitespace-nowrap font-mono">
+                                {formatTime(p.probedAt)}
+                              </td>
+                              <td className="py-1 pr-3 whitespace-nowrap">
+                                {p.ok ? (
+                                  <span className="text-emerald-700">OK</span>
+                                ) : (
+                                  <span className="text-red-700">FEIL</span>
+                                )}
+                              </td>
+                              <td className="py-1 pr-3 text-stone-600 font-mono">
+                                {p.status ?? "—"}
+                              </td>
+                              <td className="py-1 pr-3 text-stone-600 font-mono">
+                                {p.durationMs ?? "—"}
+                              </td>
+                              <td className="py-1 text-stone-600 break-all">
+                                {p.error ?? <span className="text-stone-400">—</span>}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
+                )}
+              </div>
+
               <div className="border-t border-stone-100 pt-4 space-y-3">
                 <div className="text-xs font-medium text-stone-700">Innstillinger</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -743,12 +1095,23 @@ function StorefrontDeployPanel() {
                         enabled: formEnabled,
                         intervalMinutes: intervalNum,
                         failureThreshold: thresholdNum,
+                        ...(escalationDirty
+                          ? {
+                              escalationContacts: formContacts.map((c) => ({
+                                id: c.id,
+                                name: c.name.trim(),
+                                email: c.email.trim(),
+                                phone: c.phone.trim(),
+                              })),
+                            }
+                          : {}),
                       })
                     }
                     disabled={
                       !dirtyHealth ||
                       !intervalValid ||
                       !thresholdValid ||
+                      !escalationValid ||
                       saveHealthMutation.isPending
                     }
                     className="bg-cyan-700 hover:bg-cyan-800 text-white"
@@ -769,6 +1132,7 @@ function StorefrontDeployPanel() {
                         setHealthEnabled(null);
                         setHealthInterval(null);
                         setHealthThreshold(null);
+                        setEscalationDraft(null);
                       }}
                       disabled={saveHealthMutation.isPending}
                       className="text-stone-500"
@@ -776,6 +1140,126 @@ function StorefrontDeployPanel() {
                     >
                       Forkast
                     </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Task #909 — Eskalerings-mottakere: SMS + e-post på utfall/recovery */}
+              <div className="border-t border-stone-100 pt-4 space-y-3">
+                <div className="flex items-start gap-2">
+                  <Bell size={14} className="text-stone-500 mt-0.5" />
+                  <div>
+                    <div className="text-xs font-medium text-stone-700">
+                      Eskalerings-mottakere
+                    </div>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      Får SMS og/eller e-post når storefronten krysser feil-terskelen, og en
+                      closing-melding når den svarer igjen. Hver rad må ha minst e-post eller
+                      telefon. Logges i kommunikasjons-historikken.
+                    </p>
+                  </div>
+                </div>
+
+                {formContacts.length === 0 ? (
+                  <div
+                    className="text-[11px] text-stone-500 border border-dashed border-stone-200 p-3 bg-stone-50"
+                    data-testid="text-no-escalation-contacts"
+                  >
+                    Ingen mottakere konfigurert. Drift får ikke SMS/e-post — kun varsel i
+                    admin-innboksen.
+                  </div>
+                ) : (
+                  <div className="space-y-2" data-testid="list-escalation-contacts">
+                    {formContacts.map((contact, idx) => {
+                      const rowInvalid =
+                        contact.email.trim() === "" && contact.phone.trim() === "";
+                      const updateField = (field: keyof DraftEscalationContact, value: string) => {
+                        const next = [...formContacts];
+                        next[idx] = { ...next[idx]!, [field]: value };
+                        setEscalationDraft(next);
+                      };
+                      return (
+                        <div
+                          key={contact.id}
+                          className={`grid grid-cols-1 md:grid-cols-[1fr_1.2fr_1fr_auto] gap-2 items-start border p-2 ${
+                            rowInvalid ? "border-red-200 bg-red-50" : "border-stone-200 bg-white"
+                          }`}
+                          data-testid={`row-escalation-contact-${contact.id}`}
+                        >
+                          <Input
+                            value={contact.name}
+                            onChange={(e) => updateField("name", e.target.value)}
+                            placeholder="Navn (valgfri)"
+                            className="text-xs"
+                            data-testid={`input-contact-name-${contact.id}`}
+                          />
+                          <div className="relative">
+                            <Mail
+                              size={12}
+                              className="absolute left-2 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none"
+                            />
+                            <Input
+                              type="email"
+                              value={contact.email}
+                              onChange={(e) => updateField("email", e.target.value)}
+                              placeholder="navn@firma.no"
+                              className="text-xs font-mono pl-7"
+                              data-testid={`input-contact-email-${contact.id}`}
+                            />
+                          </div>
+                          <div className="relative">
+                            <Phone
+                              size={12}
+                              className="absolute left-2 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none"
+                            />
+                            <Input
+                              type="tel"
+                              value={contact.phone}
+                              onChange={(e) => updateField("phone", e.target.value)}
+                              placeholder="+47 …"
+                              className="text-xs font-mono pl-7"
+                              data-testid={`input-contact-phone-${contact.id}`}
+                            />
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              const next = formContacts.filter((_, i) => i !== idx);
+                              setEscalationDraft(next);
+                            }}
+                            className="text-red-700 hover:bg-red-50"
+                            data-testid={`button-remove-contact-${contact.id}`}
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const next = [
+                        ...formContacts,
+                        { id: makeContactId(), name: "", email: "", phone: "" },
+                      ];
+                      setEscalationDraft(next);
+                    }}
+                    disabled={formContacts.length >= 20 || saveHealthMutation.isPending}
+                    data-testid="button-add-escalation-contact"
+                  >
+                    <Plus size={14} className="mr-2" />
+                    Legg til mottaker
+                  </Button>
+                  {!escalationValid && (
+                    <span className="text-[11px] text-red-700" data-testid="text-escalation-invalid">
+                      Hver mottaker må ha minst e-post eller telefon.
+                    </span>
                   )}
                 </div>
               </div>
@@ -992,6 +1476,143 @@ function StorefrontDeployPanel() {
         </div>
       </Card>
 
+      {/* Task #913 — Dedikert "Restart-historikk"-tidslinje. Filtrerer
+          eventene som handler om selve restart-flyten slik at drift raskt
+          kan se sekvens (trigget → completed/failed → manuell bekreft)
+          uten å scrolle gjennom alle update/test-rader nedenfor. */}
+      <Card
+        title="Restart-historikk"
+        subtitle="Siste 10 restart-relaterte hendelser (trigger, verifisert, feilet, manuell bekreftet)."
+        action={
+          <div
+            className="text-[11px] text-stone-600 border border-stone-200 bg-stone-50 px-2.5 py-1"
+            data-testid="text-last-verified-restart"
+          >
+            <span className="text-stone-500">Sist verifisert restart:</span>{" "}
+            <span className="font-mono text-stone-800">
+              {formatRelative(data.lastVerifiedRestartAt)}
+            </span>
+            {data.lastVerifiedRestartAt && (
+              <span className="text-stone-400 ml-1">
+                ({formatTime(data.lastVerifiedRestartAt)})
+              </span>
+            )}
+          </div>
+        }
+      >
+        {data.restartEvents.length === 0 ? (
+          <div className="text-xs text-stone-500" data-testid="text-no-restart-events">
+            Ingen restart-hendelser logget ennå.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table
+              className="w-full text-xs border-collapse"
+              data-testid="table-restart-events"
+            >
+              <thead>
+                <tr className="text-left text-stone-500 border-b border-stone-200">
+                  <th className="py-2 pr-3 font-medium">Når</th>
+                  <th className="py-2 pr-3 font-medium">Hendelse</th>
+                  <th className="py-2 pr-3 font-medium">Av</th>
+                  <th className="py-2 pr-3 font-medium">Hook</th>
+                  <th className="py-2 pr-3 font-medium">Polling</th>
+                  <th className="py-2 font-medium">Feilmelding</th>
+                </tr>
+              </thead>
+              <tbody data-testid="list-restart-events">
+                {data.restartEvents.map((ev) => {
+                  const meta = restartActionMeta(ev.action);
+                  const det = extractRestartDetails(ev.action, ev.details);
+                  const labelTone =
+                    meta.tone === "ok"
+                      ? "text-emerald-700"
+                      : meta.tone === "fail"
+                        ? "text-red-700"
+                        : meta.tone === "manual"
+                          ? "text-stone-700"
+                          : "text-amber-700";
+                  const Icon =
+                    meta.tone === "ok"
+                      ? CheckCircle2
+                      : meta.tone === "fail"
+                        ? AlertCircle
+                        : meta.tone === "manual"
+                          ? Info
+                          : Zap;
+                  const hookCell =
+                    det.hookStatus != null
+                      ? `HTTP ${det.hookStatus}`
+                      : meta.tone === "manual"
+                        ? "—"
+                        : det.hookMethod
+                          ? det.hookMethod
+                          : "—";
+                  return (
+                    <tr
+                      key={ev.id}
+                      className="border-b border-stone-100 align-top hover:bg-stone-50"
+                      data-testid={`row-restart-event-${ev.id}`}
+                    >
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        <div
+                          className="font-mono text-[11px] text-stone-700"
+                          data-testid={`text-restart-time-${ev.id}`}
+                        >
+                          {formatTime(ev.createdAt)}
+                        </div>
+                        <div className="text-[10px] text-stone-500">
+                          {formatRelative(ev.createdAt)}
+                        </div>
+                      </td>
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-semibold ${labelTone}`}
+                          data-testid={`label-restart-${ev.id}`}
+                        >
+                          <Icon size={12} />
+                          {meta.label}
+                        </span>
+                      </td>
+                      <td
+                        className="py-2 pr-3 text-stone-700 whitespace-nowrap"
+                        data-testid={`text-restart-user-${ev.id}`}
+                      >
+                        {ev.adminUser ?? <span className="text-stone-400">—</span>}
+                      </td>
+                      <td
+                        className="py-2 pr-3 text-stone-700 whitespace-nowrap font-mono text-[11px]"
+                        data-testid={`text-restart-hook-${ev.id}`}
+                      >
+                        {hookCell}
+                      </td>
+                      <td
+                        className="py-2 pr-3 text-stone-700"
+                        data-testid={`text-restart-poll-${ev.id}`}
+                      >
+                        {det.pollOutcome ?? <span className="text-stone-400">—</span>}
+                      </td>
+                      <td
+                        className="py-2 text-stone-600 break-words max-w-xs"
+                        data-testid={`text-restart-error-${ev.id}`}
+                      >
+                        {det.errorMessage ? (
+                          <span className="font-mono text-[10px] text-red-700">
+                            {det.errorMessage}
+                          </span>
+                        ) : (
+                          <span className="text-stone-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
       <Card
         title="Endrings-historikk"
         subtitle="Siste 20 endringer av storefront-deploy-konfig (audit-logg)."
@@ -1138,6 +1759,169 @@ function StorefrontDeployPanel() {
         </div>
       )}
     </div>
+  );
+}
+
+// Task #585 — Panel som viser hvilke v1-endepunkter som fortsatt
+// round-tripper gjennom legacy-koden. Drift bruker tabellen til å
+// vurdere hvilke endepunkter som trygt kan løftes ut av legacy-stien
+// (når sparkline trender mot 0 over 24t).
+interface LegacyForwardEndpoint {
+  endpoint: string;
+  lastHour: number;
+  last24h: number;
+  total: number;
+  hourly: number[];
+}
+interface LegacyForwardSnapshot {
+  startedAt: string;
+  hours: number;
+  endpoints: LegacyForwardEndpoint[];
+}
+
+function Sparkline({ values }: { values: number[] }) {
+  const w = 96;
+  const h = 22;
+  const max = Math.max(1, ...values);
+  const step = values.length > 1 ? w / (values.length - 1) : w;
+  const points = values
+    .map((v, i) => `${(i * step).toFixed(2)},${(h - (v / max) * (h - 2) - 1).toFixed(2)}`)
+    .join(" ");
+  return (
+    <svg width={w} height={h} className="block" aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={points}
+      />
+    </svg>
+  );
+}
+
+function trendIndicator(hourly: number[]): { label: string; tone: "down" | "up" | "flat" } {
+  if (hourly.length < 4) return { label: "—", tone: "flat" };
+  const half = Math.floor(hourly.length / 2);
+  const first = hourly.slice(0, half).reduce((a, b) => a + b, 0);
+  const second = hourly.slice(half).reduce((a, b) => a + b, 0);
+  if (first === 0 && second === 0) return { label: "ingen trafikk", tone: "flat" };
+  if (second < first) return { label: "trender ned ↓", tone: "down" };
+  if (second > first) return { label: "trender opp ↑", tone: "up" };
+  return { label: "stabil →", tone: "flat" };
+}
+
+function LegacyForwardsPanel() {
+  const { data, isLoading, error, refetch, isFetching } = useQuery<LegacyForwardSnapshot>({
+    queryKey: ["/api/admin/storefront-legacy-forwards"],
+    queryFn: () => apiRequest<LegacyForwardSnapshot>("/api/admin/storefront-legacy-forwards"),
+    refetchInterval: 30_000,
+  });
+
+  return (
+    <Card
+      title="V1-endepunkter som fortsatt bruker legacy-kode"
+      subtitle={
+        data
+          ? `Tellere siden ${formatTime(data.startedAt)} (in-memory, nullstilles ved restart). Rullerende ${data.hours}t-vindu.`
+          : "Telemetri for callLegacy-forwarding."
+      }
+      action={
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          data-testid="button-refresh-legacy-forwards"
+        >
+          {isFetching ? (
+            <Loader2 size={14} className="animate-spin mr-2" />
+          ) : (
+            <RefreshCw size={14} className="mr-2" />
+          )}
+          Oppdater
+        </Button>
+      }
+    >
+      {isLoading ? (
+        <div className="text-xs text-stone-500" data-testid="text-legacy-forwards-loading">
+          Laster…
+        </div>
+      ) : error ? (
+        <div className="text-xs text-red-700" data-testid="text-legacy-forwards-error">
+          Kunne ikke hente telemetri: {error instanceof Error ? error.message : "ukjent feil"}
+        </div>
+      ) : !data || data.endpoints.length === 0 ? (
+        <div
+          className="flex items-start gap-2 text-xs text-stone-500"
+          data-testid="text-legacy-forwards-empty"
+        >
+          <Info size={14} className="text-stone-400 mt-0.5" />
+          <div>
+            Ingen v1-kall har gått gjennom legacy-koden siden prosess-start. Det er
+            et godt tegn — sunset av legacy-stien kan vurderes.
+          </div>
+        </div>
+      ) : (
+        <div className="overflow-x-auto" data-testid="block-legacy-forwards">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-stone-500 border-b border-stone-200">
+                <th className="py-2 pr-3 font-medium">V1-endepunkt</th>
+                <th className="py-2 px-3 font-medium text-right">Siste time</th>
+                <th className="py-2 px-3 font-medium text-right">Siste 24t</th>
+                <th className="py-2 px-3 font-medium text-right">Totalt</th>
+                <th className="py-2 px-3 font-medium">Trend (24t)</th>
+                <th className="py-2 pl-3 font-medium">Indikator</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.endpoints.map((ep) => {
+                const trend = trendIndicator(ep.hourly);
+                const toneClass =
+                  trend.tone === "down"
+                    ? "text-emerald-700"
+                    : trend.tone === "up"
+                      ? "text-red-700"
+                      : "text-stone-500";
+                return (
+                  <tr
+                    key={ep.endpoint}
+                    className="border-b border-stone-100 last:border-b-0"
+                    data-testid={`row-legacy-forward-${ep.endpoint.replace(/[^a-z0-9]+/gi, "_")}`}
+                  >
+                    <td className="py-2 pr-3 font-mono text-stone-800">{ep.endpoint}</td>
+                    <td
+                      className="py-2 px-3 text-right font-mono"
+                      data-testid={`text-legacy-last-hour-${ep.endpoint.replace(/[^a-z0-9]+/gi, "_")}`}
+                    >
+                      {ep.lastHour}
+                    </td>
+                    <td
+                      className="py-2 px-3 text-right font-mono"
+                      data-testid={`text-legacy-last-24h-${ep.endpoint.replace(/[^a-z0-9]+/gi, "_")}`}
+                    >
+                      {ep.last24h}
+                    </td>
+                    <td
+                      className="py-2 px-3 text-right font-mono"
+                      data-testid={`text-legacy-total-${ep.endpoint.replace(/[^a-z0-9]+/gi, "_")}`}
+                    >
+                      {ep.total}
+                    </td>
+                    <td className={`py-2 px-3 ${toneClass}`}>
+                      <Sparkline values={ep.hourly} />
+                    </td>
+                    <td className={`py-2 pl-3 ${toneClass}`}>{trend.label}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }
 

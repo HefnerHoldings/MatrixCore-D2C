@@ -1,5 +1,8 @@
 // Task #563 — CookieBanner-komponent for storefront-template.
 // Task #583 — auto-detekt admin-preview via runtime-flagg.
+// Task #862 — persistér besøkerens valg i localStorage så banneret ikke
+//             dukker opp på nytt ved hvert sidebytte, og rapportér valget
+//             til back-end via `sdk.recordCookieConsent`.
 //
 // Kaller `sdk.getCookieBanner()` ved mount og fanger
 // `FeatureDisabledError("cookie_banner")` deterministisk via
@@ -19,7 +22,7 @@
 // eller `false` vinner den over runtime-flagget; er den `undefined`
 // (default) brukes auto-deteksjonen.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { useAdminPreview } from "@/hooks/useAdminPreview";
@@ -27,6 +30,11 @@ import {
   isFeatureDisabled,
   type CookieBannerConfig,
 } from "@matrixcore/storefront-sdk";
+import {
+  deriveCookieConsentVersion,
+  loadCookieConsent,
+  saveCookieConsent,
+} from "@/lib/cookie-consent";
 
 export interface CookieBannerProps {
   /** Eksplisitt overstyring av admin-preview-modus. Default (undefined)
@@ -50,17 +58,37 @@ type State =
   | { kind: "disabled" }
   | { kind: "error" };
 
+function defaultsFor(config: CookieBannerConfig): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const c of config.categories) out[c.key] = c.required;
+  return out;
+}
+
 export function CookieBanner({ previewDisabled, disabledTitle, disabledDescription }: CookieBannerProps = {}) {
   const adminPreview = useAdminPreview();
   const showDisabledBanner = previewDisabled ?? adminPreview;
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [dismissed, setDismissed] = useState<boolean>(false);
+  const [showCustomize, setShowCustomize] = useState<boolean>(false);
+  const [selection, setSelection] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let cancelled = false;
     sdk
       .getCookieBanner()
       .then((config) => {
-        if (!cancelled) setState({ kind: "ready", config });
+        if (cancelled) return;
+        setState({ kind: "ready", config });
+        // Skjul banneret umiddelbart hvis besøkeren allerede har gitt
+        // et gyldig samtykke for nåværende kategori-oppsett.
+        const version = deriveCookieConsentVersion(config.categories);
+        const stored = loadCookieConsent(version);
+        if (stored) {
+          setDismissed(true);
+          setSelection(stored.categories);
+        } else {
+          setSelection(defaultsFor(config));
+        }
       })
       .catch((e) => {
         if (cancelled) return;
@@ -77,6 +105,56 @@ export function CookieBanner({ previewDisabled, disabledTitle, disabledDescripti
     };
   }, []);
 
+  const config = state.kind === "ready" ? state.config : null;
+  const version = useMemo(
+    () => (config ? deriveCookieConsentVersion(config.categories) : ""),
+    [config],
+  );
+
+  function persist(choice: "accepted" | "rejected" | "customized", categories: Record<string, boolean>) {
+    if (!config) return;
+    saveCookieConsent({ choice, categories, version });
+    setDismissed(true);
+    setShowCustomize(false);
+    const accepted = config.categories.some((c) => !c.required && categories[c.key]);
+    // Fire-and-forget — front-en skal aldri henge på consent-loggingen.
+    sdk
+      .recordCookieConsent({ accepted: choice === "accepted" ? true : accepted, categories })
+      .catch((err) => {
+        console.warn("recordCookieConsent failed", err);
+      });
+  }
+
+  function handleAcceptAll() {
+    if (!config) return;
+    const next: Record<string, boolean> = {};
+    for (const c of config.categories) next[c.key] = true;
+    persist("accepted", next);
+  }
+
+  function handleRejectAll() {
+    if (!config) return;
+    const next: Record<string, boolean> = {};
+    for (const c of config.categories) next[c.key] = c.required;
+    persist("rejected", next);
+  }
+
+  function handleCustomize() {
+    setShowCustomize(true);
+  }
+
+  function handleSaveCustom() {
+    if (!config) return;
+    const next: Record<string, boolean> = {};
+    for (const c of config.categories) next[c.key] = c.required ? true : !!selection[c.key];
+    persist("customized", next);
+  }
+
+  function toggleCategory(key: string, required: boolean, value: boolean) {
+    if (required) return;
+    setSelection((prev) => ({ ...prev, [key]: value }));
+  }
+
   if (state.kind === "disabled") {
     if (!showDisabledBanner) return null;
     return <FeatureOffBanner feature="cookie_banner" title={disabledTitle} description={disabledDescription} />;
@@ -84,8 +162,8 @@ export function CookieBanner({ previewDisabled, disabledTitle, disabledDescripti
 
   if (state.kind !== "ready") return null;
   if (!state.config.enabled) return null;
+  if (dismissed) return null;
 
-  const { config } = state;
   return (
     <aside
       role="dialog"
@@ -95,8 +173,8 @@ export function CookieBanner({ previewDisabled, disabledTitle, disabledDescripti
         position: "fixed",
         left: 16,
         right: 16,
-        bottom: config.position === "top" ? "auto" : 16,
-        top: config.position === "top" ? 16 : "auto",
+        bottom: config!.position === "top" ? "auto" : 16,
+        top: config!.position === "top" ? 16 : "auto",
         background: "#fff",
         border: "1px solid #d9d9d9",
         borderRadius: 6,
@@ -107,18 +185,50 @@ export function CookieBanner({ previewDisabled, disabledTitle, disabledDescripti
     >
       <p data-testid="text-cookie-categories">
         Vi bruker informasjonskapsler for:{" "}
-        {config.categories.map((c) => c.label).join(", ")}.
+        {config!.categories.map((c) => c.label).join(", ")}.
       </p>
+      {showCustomize && (
+        <div data-testid="panel-cookie-customize" style={{ marginTop: 8, display: "grid", gap: 6 }}>
+          {config!.categories.map((c) => (
+            <label
+              key={c.key}
+              data-testid={`row-cookie-category-${c.key}`}
+              style={{ display: "flex", alignItems: "center", gap: 8 }}
+            >
+              <input
+                type="checkbox"
+                data-testid={`checkbox-cookie-category-${c.key}`}
+                checked={c.required ? true : !!selection[c.key]}
+                disabled={c.required}
+                onChange={(e) => toggleCategory(c.key, c.required, e.target.checked)}
+              />
+              <span data-testid={`text-cookie-category-${c.key}`}>
+                {c.label}
+                {c.required ? " (nødvendig)" : ""}
+              </span>
+              {c.description && (
+                <span style={{ color: "#666", fontSize: 12 }}>{c.description}</span>
+              )}
+            </label>
+          ))}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-        <button type="button" data-testid="button-cookie-accept">
-          {config.acceptAllLabel}
+        <button type="button" data-testid="button-cookie-accept" onClick={handleAcceptAll}>
+          {config!.acceptAllLabel}
         </button>
-        <button type="button" data-testid="button-cookie-reject">
-          {config.rejectAllLabel}
+        <button type="button" data-testid="button-cookie-reject" onClick={handleRejectAll}>
+          {config!.rejectAllLabel}
         </button>
-        <button type="button" data-testid="button-cookie-customize">
-          {config.customizeLabel}
-        </button>
+        {!showCustomize ? (
+          <button type="button" data-testid="button-cookie-customize" onClick={handleCustomize}>
+            {config!.customizeLabel}
+          </button>
+        ) : (
+          <button type="button" data-testid="button-cookie-save" onClick={handleSaveCustom}>
+            Lagre valg
+          </button>
+        )}
       </div>
     </aside>
   );

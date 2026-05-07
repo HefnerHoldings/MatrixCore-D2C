@@ -158,11 +158,11 @@ export default function Lojalitetsprogram() {
           {statsQ.isError && <StateNote testId="state-niva-error" tone="warn">Feil: {(statsQ.error as Error).message}</StateNote>}
           {stats && (
             <ul className="space-y-3">
-              {nivaaer.map((n) => (
-                <li key={n.key} className={`rounded-md border border-slate-200 p-3 ${n.bg}/40`} data-testid={`niva-${n.key.toLowerCase()}`}>
+              {(nivaaer ?? []).map((n) => (
+                <li key={n.key} className={`rounded-md border border-slate-200 p-3 ${n.bg}/40`} data-testid={`niva-${(n.key ?? "").toLowerCase()}`}>
                   <div className="flex items-center justify-between mb-1">
                     <div className="flex items-center gap-2">
-                      <span className={`text-[10px] font-bold tracking-wider px-2 py-0.5 rounded ${n.bg} ${n.fg}`}>{n.key.toUpperCase()}</span>
+                      <span className={`text-[10px] font-bold tracking-wider px-2 py-0.5 rounded ${n.bg} ${n.fg}`}>{(n.key ?? "").toUpperCase()}</span>
                       <span className="text-[11px] text-slate-500">{n.range}</span>
                     </div>
                     <span className="text-[12px] font-semibold tabular-nums text-slate-700">{n.medlemmer.toLocaleString("nb-NO")}</span>
@@ -199,7 +199,7 @@ export default function Lojalitetsprogram() {
                 </tr>
               </thead>
               <tbody>
-                {topp.map((c) => {
+                {(topp ?? []).map((c) => {
                   const m = buildMedlem(c);
                   const slug = slugifyMedlem(m.navn);
                   const activate = () => setValgtMedlem(m, m.id);
@@ -248,7 +248,7 @@ export default function Lojalitetsprogram() {
         <Card title="Omsetnings-trend som proxy for poeng-aktivitet" subtitle="Siste 12 mnd (kNOK)" className="col-span-7">
           {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
           {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
-          {revenue && <LineChart series={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 3))} />}
+          {revenue && <LineChart series={(revenue.current ?? []).map((v) => Math.round(v / 1000))} color={accent.hex} labels={(revenue.labels ?? []).map((l) => l.slice(0, 3))} />}
           <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
             Reelle poeng-tall krever lojalitets-tabell. Denne grafen viser omsetning som peker mot bruker-engasjement.
           </div>
@@ -256,7 +256,7 @@ export default function Lojalitetsprogram() {
 
         <Card title="Belønnings-katalog (visuell)" subtitle="Lagring krever backend" className="col-span-5">
           <ul className="divide-y divide-slate-100">
-            {belonninger.map((b, i) => (
+            {(belonninger ?? []).map((b, i) => (
               <li key={i} className="py-3 flex items-center gap-3 first:pt-0 last:pb-0" data-testid={`row-belonning-${i}`}>
                 <div className={`w-9 h-9 rounded-md ${accent.soft} ${accent.text} grid place-items-center text-sm shrink-0`}>★</div>
                 <div className="flex-1 min-w-0">

@@ -11,6 +11,8 @@
 
 import { Link } from "wouter";
 import { useI18n } from "@/lib/i18n";
+import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { useAdminPreview } from "@/hooks/useAdminPreview";
 
 export interface BundleComponentItem {
   componentSku: string;
@@ -51,6 +53,18 @@ export interface BundleBlockProps {
   /** Tom-tilstand: ingen render hvis 0 bundles og hideWhenEmpty=true. */
   hideWhenEmpty?: boolean;
   currency?: string;
+  /**
+   * Settes til `true` av kalleren når SDK-et har returnert
+   * `feature_disabled` for `bundles`-featuren. I admin-preview
+   * (eller når `previewDisabled` er satt eksplisitt) viser vi da et
+   * `FeatureOffBanner` så pilot-redaktører ser at funksjonen er av —
+   * sluttkunder får fortsatt ingenting.
+   */
+  disabled?: boolean;
+  /** Eksplisitt overstyring av admin-preview-modus. Default
+   *  (undefined) leser `window.__MATRIXCORE__.adminPreview` via
+   *  `useAdminPreview()`. Samme mønster som `CookieBanner`/`TrackingRoot`. */
+  previewDisabled?: boolean;
 }
 
 function sumComponentPrice(b: BundleViewModel): number {
@@ -70,10 +84,18 @@ export function BundleBlock({
   heading = "Kjøpes ofte sammen",
   hideWhenEmpty = true,
   currency = "NOK",
+  disabled = false,
+  previewDisabled,
 }: BundleBlockProps) {
   const { formatPrice } = useI18n();
+  const adminPreview = useAdminPreview();
+  const showDisabledBanner = previewDisabled ?? adminPreview;
   const fmt = (minor: number | null | undefined): string =>
     minor == null ? "—" : formatPrice(minor, currency);
+  if (disabled) {
+    if (!showDisabledBanner) return null;
+    return <FeatureOffBanner feature="bundles" />;
+  }
   if (bundles.length === 0) {
     if (hideWhenEmpty) return null;
     return (

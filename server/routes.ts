@@ -99,6 +99,7 @@ import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
 import { registerAdminTrackingConfigRoutes } from "./routes/admin-tracking-config";
 import { registerAdminReferralReportRoutes } from "./routes/admin-referral-report";
+import { registerAdminSearchAnalyticsRoutes } from "./routes/admin-search-analytics";
 import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
@@ -147,11 +148,13 @@ import { registerAdminAiPromptsRoutes } from "./routes/admin-ai-prompts";
 import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
 import { registerStorefrontSurveyOffersRoutes } from "./routes/storefront-survey-offers";
 import { registerAdminSurveyApprovalRoutes } from "./routes/admin-survey-approvals";
+import { registerAdminSurveyResponseFlagRoutes } from "./routes/admin-survey-response-flags";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import {
   registerAdminStorefrontDeployRoutes,
   registerStorefrontDeployBootstrapRoute,
 } from "./routes/admin-storefront-deploy";
+import { registerAdminLegacyForwardsRoutes } from "./routes/admin-legacy-forwards";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
 import { registerStoreImportRoutes } from "./routes/store-import";
@@ -428,6 +431,18 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #910 — sørg for at storefront_health_probes-tabellen finnes
+  // (live-statussjekken skriver dit hver tikk og admin-panelet leser
+  // tidslinje + uptime). Egen try/catch så et tabell-problem ikke
+  // forhindrer resten av oppstarten.
+  try {
+    const frontsStore = await import("./storage/fronts");
+    await frontsStore.ensureStorefrontHealthProbesTable();
+    logger.info("StorefrontHealth", "storefront_health_probes verified");
+  } catch (err: unknown) {
+    logger.error("StorefrontHealth", "ensureStorefrontHealthProbesTable failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #741 — sørg for at source_platform/source_id-kolonner finnes på
   // products/customers/orders + at store_import_jobs-tabellen finnes.
   try {
@@ -567,11 +582,14 @@ export async function registerRoutes(
   registerStorefrontSurveysRoutes(app);
   registerStorefrontSurveyOffersRoutes(app);
   registerAdminSurveyApprovalRoutes(app);
+  registerAdminSurveyResponseFlagRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
   // Task #575 — Drift kan endre storefront sin admin-base-URL fra UI-en
   // istedenfor å SSH-e inn. Public bootstrap-endepunktet leses av
   // storefront-prosessen ved oppstart hvis env ikke er satt direkte.
   registerAdminStorefrontDeployRoutes(app);
+  // Task #585 — admin-API for å lese telemetri om v1→legacy forwarding.
+  registerAdminLegacyForwardsRoutes(app);
   registerStorefrontDeployBootstrapRoute(app);
   // Task #821 — Multi-valuta + multi-locale.
   try {
@@ -891,11 +909,24 @@ export async function registerRoutes(
   app.get("/api/health", asyncHandler(async (_req, res) => {
     try {
       await pool.query('SELECT 1');
+      // Task #941 — Rapporter "degraded" når valutakursene er > 24t gamle
+      // (eller mangler), slik at uptime-monitorer/admin-dashboards ser at
+      // konverterte priser ikke kan stoles på selv om DB-en er oppe.
+      const { getCurrencyConversionHealth } = await import("./scheduler/ecb-rate-stale-watch");
+      const currency = await getCurrencyConversionHealth();
+      const status = currency.ok ? "ok" : "degraded";
       res.json({
-        status: "ok",
+        status,
         uptime: process.uptime(),
         dbConnected: true,
         timestamp: new Date().toISOString(),
+        currency: {
+          ok: currency.ok,
+          status: currency.status,
+          newestRateFetchedAt: currency.newestRateFetchedAt,
+          ageMs: currency.ageMs,
+          thresholdMs: currency.thresholdMs,
+        },
       });
     } catch {
       res.status(503).json({
@@ -986,6 +1017,7 @@ export async function registerRoutes(
   registerAdminServicesRoutes(app);
   registerAdminTrackingConfigRoutes(app);
   registerAdminReferralReportRoutes(app);
+  registerAdminSearchAnalyticsRoutes(app);
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);

@@ -57,6 +57,36 @@ interface InsightsNpsTrendPoint {
   nps: number | null;
 }
 
+type TrendWindow = "4w" | "3m" | "12m";
+
+interface TrendPoint {
+  periodStart: string;
+  periodLabel: string;
+  responses: number;
+  starResponses: number;
+  promoters: number;
+  passives: number;
+  detractors: number;
+  nps: number | null;
+  averageOverall: number | null;
+}
+
+interface TrendResponse {
+  window: TrendWindow;
+  bucket: "week" | "month";
+  from: string;
+  to: string;
+  points: TrendPoint[];
+  npsDelta: number | null;
+  averageDelta: number | null;
+}
+
+const TREND_WINDOWS: Array<{ value: TrendWindow; label: string }> = [
+  { value: "4w", label: "4 uker" },
+  { value: "3m", label: "3 mnd" },
+  { value: "12m", label: "12 mnd" },
+];
+
 interface InsightsOffer {
   rewardLabel: string;
   rewardOre: number;
@@ -121,6 +151,9 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
   const [loadingInsights, setLoadingInsights] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentimentFilter, setSentimentFilter] = useState<string>("alle");
+  const [trendWindow, setTrendWindow] = useState<TrendWindow>("3m");
+  const [trend, setTrend] = useState<TrendResponse | null>(null);
+  const [loadingTrend, setLoadingTrend] = useState(false);
 
   // Hent listen av undersøkelser. Foretrekker en med slug som inneholder
   // "tilfredshet" eller "vita" — det er Vita Pura-undersøkelsen 2026 som
@@ -158,6 +191,18 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
       .finally(() => !cancelled && setLoadingInsights(false));
     return () => { cancelled = true; };
   }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedId) { setTrend(null); return; }
+    let cancelled = false;
+    setLoadingTrend(true);
+    setError(null);
+    api<TrendResponse>(`/api/admin/surveys/${selectedId}/insights/trend?window=${trendWindow}`)
+      .then((d) => !cancelled && setTrend(d))
+      .catch((e) => !cancelled && setError(String(e)))
+      .finally(() => !cancelled && setLoadingTrend(false));
+    return () => { cancelled = true; };
+  }, [selectedId, trendWindow]);
 
   const filteredFreeText = useMemo(() => {
     if (!insights) return [];
@@ -268,73 +313,130 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
           </div>
 
           <Card
-            title="NPS-trend (ukentlig)"
+            title="NPS- og snitt-trend over tid"
             action={
-              insights.npsTrendDelta != null && (
-                <span
-                  className={`text-[12px] font-medium ${insights.npsTrendDelta >= 0 ? "text-emerald-600" : "text-rose-600"}`}
-                  data-testid="text-nps-trend-delta"
-                >
-                  {insights.npsTrendDelta >= 0 ? "▲" : "▼"} {Math.abs(insights.npsTrendDelta)} vs. forrige uke
-                </span>
-              )
+              <div className="flex items-center gap-2">
+                {trend && trend.npsDelta != null && (
+                  <span
+                    className={`text-[12px] font-medium ${trend.npsDelta >= 0 ? "text-emerald-600" : "text-rose-600"}`}
+                    data-testid="text-trend-nps-delta"
+                  >
+                    NPS {trend.npsDelta >= 0 ? "▲" : "▼"} {Math.abs(trend.npsDelta)}
+                  </span>
+                )}
+                {trend && trend.averageDelta != null && (
+                  <span
+                    className={`text-[12px] font-medium ${trend.averageDelta >= 0 ? "text-emerald-600" : "text-rose-600"}`}
+                    data-testid="text-trend-avg-delta"
+                  >
+                    Snitt {trend.averageDelta >= 0 ? "▲" : "▼"} {Math.abs(trend.averageDelta).toFixed(2)}
+                  </span>
+                )}
+                <div className="inline-flex border border-slate-200 rounded-md overflow-hidden" role="tablist">
+                  {TREND_WINDOWS.map((w) => (
+                    <button
+                      type="button"
+                      key={w.value}
+                      onClick={() => setTrendWindow(w.value)}
+                      className={`text-[11px] px-2 py-1 ${trendWindow === w.value ? `${accent.bg} text-white` : "bg-white text-slate-600 hover:bg-slate-50"}`}
+                      data-testid={`button-trend-window-${w.value}`}
+                      aria-pressed={trendWindow === w.value}
+                    >
+                      {w.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             }
             className="mb-4"
           >
-            {insights.npsTrend.length === 0 ? (
-              <p className="text-sm text-slate-500" data-testid="text-nps-trend-empty">
-                Ingen NPS-svar registrert ennå — trenden vises her etter hvert som responser kommer inn.
+            {loadingTrend && !trend && (
+              <p className="text-sm text-slate-500" data-testid="text-trend-loading">Henter trend …</p>
+            )}
+            {trend && trend.points.every((p) => p.nps == null && p.averageOverall == null) ? (
+              <p className="text-sm text-slate-500" data-testid="text-trend-empty">
+                Ingen svar i valgt vindu — trenden vises her etter hvert som responser kommer inn.
               </p>
-            ) : (
+            ) : trend && (
               <>
                 {(() => {
-                  const points = insights.npsTrend.filter((p) => p.nps != null) as Array<InsightsNpsTrendPoint & { nps: number }>;
-                  if (points.length === 0) return null;
+                  const points = trend.points;
                   const W = 600;
-                  const H = 120;
-                  const pad = 24;
-                  const min = Math.min(-20, ...points.map((p) => p.nps));
-                  const max = Math.max(60, ...points.map((p) => p.nps));
-                  const range = max - min || 1;
+                  const H = 160;
+                  const pad = 28;
+                  const npsColor = accent.hex ?? "#ec4899";
+                  const avgColor = "#0ea5e9";
+                  const npsVals = points.map((p) => p.nps).filter((v): v is number => v != null);
+                  const npsMin = Math.min(-20, ...npsVals);
+                  const npsMax = Math.max(60, ...npsVals);
+                  const npsRange = npsMax - npsMin || 1;
+                  const avgMin = 1;
+                  const avgMax = 5;
+                  const avgRange = avgMax - avgMin || 1;
                   const stepX = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
-                  const xy = (i: number, v: number) => [
-                    pad + i * stepX,
-                    pad + (H - pad * 2) * (1 - (v - min) / range),
-                  ];
-                  const path = points.map((p, i) => {
-                    const [x, y] = xy(i, p.nps);
-                    return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-                  }).join(" ");
-                  const zeroY = pad + (H - pad * 2) * (1 - (0 - min) / range);
+                  const xOf = (i: number) => pad + i * stepX;
+                  const yNps = (v: number) => pad + (H - pad * 2) * (1 - (v - npsMin) / npsRange);
+                  const yAvg = (v: number) => pad + (H - pad * 2) * (1 - (v - avgMin) / avgRange);
+                  function buildPath(get: (p: TrendPoint) => number | null, y: (v: number) => number): string {
+                    const parts: string[] = [];
+                    let pen = false;
+                    points.forEach((p, i) => {
+                      const v = get(p);
+                      if (v == null) { pen = false; return; }
+                      parts.push(`${pen ? "L" : "M"}${xOf(i).toFixed(1)},${y(v).toFixed(1)}`);
+                      pen = true;
+                    });
+                    return parts.join(" ");
+                  }
+                  const npsPath = buildPath((p) => p.nps, yNps);
+                  const avgPath = buildPath((p) => p.averageOverall, yAvg);
+                  const zeroY = yNps(0);
+                  // Vis et utvalg av x-akse-etiketter (max 8) for å unngå overlap.
+                  const labelStride = Math.max(1, Math.ceil(points.length / 8));
                   return (
                     <svg
-                      viewBox={`0 0 ${W} ${H}`}
-                      className="w-full h-32"
+                      viewBox={`0 0 ${W} ${H + 18}`}
+                      className="w-full h-44"
                       preserveAspectRatio="none"
-                      data-testid="chart-nps-trend"
+                      data-testid="chart-trend"
                     >
                       <line x1={pad} y1={zeroY} x2={W - pad} y2={zeroY} stroke="#e2e8f0" strokeDasharray="3 3" />
-                      <path d={path} fill="none" stroke={accent.hex ?? "#ec4899"} strokeWidth="2" />
-                      {points.map((p, i) => {
-                        const [x, y] = xy(i, p.nps);
-                        return (
-                          <g key={p.periodStart}>
-                            <circle cx={x} cy={y} r={3} fill={accent.hex ?? "#ec4899"} />
-                            <title>{`${p.periodLabel}: NPS ${p.nps} (n=${p.responses})`}</title>
-                          </g>
-                        );
-                      })}
+                      {npsPath && <path d={npsPath} fill="none" stroke={npsColor} strokeWidth="2" />}
+                      {avgPath && <path d={avgPath} fill="none" stroke={avgColor} strokeWidth="2" strokeDasharray="4 3" />}
+                      {points.map((p, i) => (
+                        <g key={`pt-${p.periodStart}`}>
+                          {p.nps != null && (
+                            <circle cx={xOf(i)} cy={yNps(p.nps)} r={3} fill={npsColor}>
+                              <title>{`${p.periodLabel}: NPS ${p.nps} (n=${p.responses})`}</title>
+                            </circle>
+                          )}
+                          {p.averageOverall != null && (
+                            <circle cx={xOf(i)} cy={yAvg(p.averageOverall)} r={3} fill={avgColor}>
+                              <title>{`${p.periodLabel}: Snitt ${p.averageOverall.toFixed(2)} (n=${p.starResponses})`}</title>
+                            </circle>
+                          )}
+                          {i % labelStride === 0 && (
+                            <text x={xOf(i)} y={H + 12} textAnchor="middle" fontSize="9" fill="#64748b">
+                              {p.periodLabel}
+                            </text>
+                          )}
+                        </g>
+                      ))}
                     </svg>
                   );
                 })()}
-                <div className="grid grid-cols-6 gap-1 text-[10px] text-slate-500 mt-1">
-                  {insights.npsTrend.slice(-6).map((p) => (
-                    <div key={p.periodStart} className="text-center" data-testid={`text-trend-${p.periodLabel}`}>
-                      <div>{p.periodLabel}</div>
-                      <div className="font-semibold text-slate-700">{p.nps != null ? p.nps : "—"}</div>
-                      <div>n={p.responses}</div>
-                    </div>
-                  ))}
+                <div className="flex items-center gap-4 text-[11px] text-slate-600 mt-1">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="inline-block w-3 h-[2px]" style={{ background: accent.hex ?? "#ec4899" }} />
+                    NPS (venstre, –20 til +60)
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="inline-block w-3 h-[2px] border-t border-dashed" style={{ borderColor: "#0ea5e9" }} />
+                    Snitt overall (1–5)
+                  </span>
+                  <span className="text-slate-400 ml-auto">
+                    {trend.bucket === "week" ? "Ukentlige bøtter" : "Månedlige bøtter"} · {trend.points.length} perioder
+                  </span>
                 </div>
               </>
             )}

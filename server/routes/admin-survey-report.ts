@@ -25,14 +25,17 @@ import {
   surveyApprovalQueue,
   surveyUgcSubmissions,
   surveyInterviewIntents,
+  surveySubjectVariantAudit,
   giftCards,
   fronts,
+  products,
   SENTIMENT_BUCKETS,
   type SentimentBucket,
 } from "@shared/schema";
 import { ensureSurveyTables } from "../services/surveys-ensure";
 import { ensureSurveyOfferTables } from "../services/survey-offers-ensure";
 import { runTemplate } from "../services/ai-prompts-store";
+import { computeSurveyQuestionFeed } from "../services/survey-insights-service";
 
 const TAG = "AdminSurveyReport";
 
@@ -339,6 +342,164 @@ export function decorateWeeklyAggregateRows(
 }
 
 // =====================================================================
+// Task #859 — Sammenligning av flere undersøkelser side-om-side.
+//
+// Eier velger 2-4 undersøkelser i admin og får KPI-tabell hvor hver
+// undersøkelse er en kolonne. Den første velgte undersøkelsen er
+// referansen ("baseline"). For proporsjons-baserte KPI-er (åpne-rate,
+// svar-rate, andel positive/negative) brukes to-proporsjons-z-test mot
+// baselinen for å markere signifikant bedre/dårligere (p<0.05). For NPS
+// gir vi en retnings-indikator når delta er substansielt (≥5 poeng).
+// =====================================================================
+export type ComparisonSignificance = "baseline" | "better" | "worse" | "ns" | "directional_up" | "directional_down" | "na";
+
+export interface ComparisonKpiCell {
+  value: number | null;
+  display: string;
+  numerator?: number;
+  denominator?: number;
+  delta?: number | null;
+  significance: ComparisonSignificance;
+  pValue?: number | null;
+}
+
+export interface ComparisonRow {
+  surveyId: string;
+  title: string;
+  slug: string;
+  status: string;
+  invitationsSent: ComparisonKpiCell;
+  openRate: ComparisonKpiCell;
+  completionRate: ComparisonKpiCell;
+  npsScore: ComparisonKpiCell;
+  positiveShare: ComparisonKpiCell;
+  negativeShare: ComparisonKpiCell;
+  responses: number;
+  isBaseline: boolean;
+}
+
+export interface ComparisonInputEntry {
+  surveyId: string;
+  title: string;
+  slug: string;
+  status: string;
+  invitationsSent: number;
+  invitationsOpened: number;
+  invitationsAnswered: number;
+  npsScore: number | null;
+  responses: number;
+  positives: number;
+  negatives: number;
+}
+
+function fmtPctCmp(p: number | null): string {
+  if (p === null || !Number.isFinite(p)) return "—";
+  return `${(p * 100).toFixed(1)}%`;
+}
+function fmtNumCmp(n: number | null, digits = 1): string {
+  if (n === null || !Number.isFinite(n)) return "—";
+  return n.toFixed(digits);
+}
+
+function classifyProportion(
+  numA: number, denA: number,
+  numB: number, denB: number,
+  baselineRate: number,
+  thisRate: number,
+): { significance: ComparisonSignificance; pValue: number | null } {
+  if (denA === 0 || denB === 0) return { significance: "na", pValue: null };
+  const z = twoProportionZ(numA, denA, numB, denB);
+  if (!z) return { significance: "ns", pValue: null };
+  if (z.p < 0.05) {
+    return { significance: thisRate > baselineRate ? "better" : "worse", pValue: z.p };
+  }
+  return { significance: "ns", pValue: z.p };
+}
+
+export function buildSurveyComparison(entries: ComparisonInputEntry[]): ComparisonRow[] {
+  if (entries.length === 0) return [];
+  const baseline = entries[0];
+  const baseOpen = baseline.invitationsSent > 0 ? baseline.invitationsOpened / baseline.invitationsSent : 0;
+  const baseCompl = baseline.invitationsSent > 0 ? baseline.invitationsAnswered / baseline.invitationsSent : 0;
+  const basePos = baseline.responses > 0 ? baseline.positives / baseline.responses : 0;
+  const baseNeg = baseline.responses > 0 ? baseline.negatives / baseline.responses : 0;
+
+  return entries.map((e, idx): ComparisonRow => {
+    const isBaseline = idx === 0;
+    const openRate = e.invitationsSent > 0 ? e.invitationsOpened / e.invitationsSent : 0;
+    const complRate = e.invitationsSent > 0 ? e.invitationsAnswered / e.invitationsSent : 0;
+    const posShare = e.responses > 0 ? e.positives / e.responses : 0;
+    const negShare = e.responses > 0 ? e.negatives / e.responses : 0;
+
+    const openCell: ComparisonKpiCell = isBaseline
+      ? { value: openRate, display: fmtPctCmp(openRate), numerator: e.invitationsOpened, denominator: e.invitationsSent, significance: "baseline" }
+      : (() => {
+          const c = classifyProportion(e.invitationsOpened, e.invitationsSent, baseline.invitationsOpened, baseline.invitationsSent, baseOpen, openRate);
+          return { value: openRate, display: fmtPctCmp(openRate), numerator: e.invitationsOpened, denominator: e.invitationsSent, delta: openRate - baseOpen, ...c };
+        })();
+
+    const complCell: ComparisonKpiCell = isBaseline
+      ? { value: complRate, display: fmtPctCmp(complRate), numerator: e.invitationsAnswered, denominator: e.invitationsSent, significance: "baseline" }
+      : (() => {
+          const c = classifyProportion(e.invitationsAnswered, e.invitationsSent, baseline.invitationsAnswered, baseline.invitationsSent, baseCompl, complRate);
+          return { value: complRate, display: fmtPctCmp(complRate), numerator: e.invitationsAnswered, denominator: e.invitationsSent, delta: complRate - baseCompl, ...c };
+        })();
+
+    const posCell: ComparisonKpiCell = isBaseline
+      ? { value: posShare, display: fmtPctCmp(posShare), numerator: e.positives, denominator: e.responses, significance: "baseline" }
+      : (() => {
+          const c = classifyProportion(e.positives, e.responses, baseline.positives, baseline.responses, basePos, posShare);
+          return { value: posShare, display: fmtPctCmp(posShare), numerator: e.positives, denominator: e.responses, delta: posShare - basePos, ...c };
+        })();
+
+    const negCell: ComparisonKpiCell = isBaseline
+      ? { value: negShare, display: fmtPctCmp(negShare), numerator: e.negatives, denominator: e.responses, significance: "baseline" }
+      : (() => {
+          const c = classifyProportion(e.negatives, e.responses, baseline.negatives, baseline.responses, baseNeg, negShare);
+          // For "negativ andel" er lavere bedre — flip retning.
+          let sig = c.significance;
+          if (sig === "better") sig = "worse";
+          else if (sig === "worse") sig = "better";
+          return { value: negShare, display: fmtPctCmp(negShare), numerator: e.negatives, denominator: e.responses, delta: negShare - baseNeg, significance: sig, pValue: c.pValue };
+        })();
+
+    let npsCell: ComparisonKpiCell;
+    if (isBaseline) {
+      npsCell = { value: e.npsScore, display: fmtNumCmp(e.npsScore, 1), significance: "baseline" };
+    } else if (e.npsScore === null || baseline.npsScore === null) {
+      npsCell = { value: e.npsScore, display: fmtNumCmp(e.npsScore, 1), significance: "na", delta: null };
+    } else {
+      const delta = e.npsScore - baseline.npsScore;
+      let significance: ComparisonSignificance = "ns";
+      if (Math.abs(delta) >= 5) significance = delta > 0 ? "directional_up" : "directional_down";
+      npsCell = { value: e.npsScore, display: fmtNumCmp(e.npsScore, 1), delta, significance };
+    }
+
+    const sentCell: ComparisonKpiCell = {
+      value: e.invitationsSent,
+      display: e.invitationsSent.toString(),
+      significance: isBaseline ? "baseline" : "na",
+      delta: isBaseline ? undefined : e.invitationsSent - baseline.invitationsSent,
+    };
+
+    return {
+      surveyId: e.surveyId,
+      title: e.title,
+      slug: e.slug,
+      status: e.status,
+      invitationsSent: sentCell,
+      openRate: openCell,
+      completionRate: complCell,
+      npsScore: npsCell,
+      positiveShare: posCell,
+      negativeShare: negCell,
+      responses: e.responses,
+      isBaseline,
+    };
+  });
+}
+
+// =====================================================================
 // CSV-helper
 // =====================================================================
 export function csvEscape(value: unknown): string {
@@ -354,6 +515,53 @@ export function rowsToCsv(header: string[], rows: Array<Array<unknown>>): string
     lines.push(row.map(csvEscape).join(","));
   }
   return lines.join("\n");
+}
+
+// =====================================================================
+// Task #872 — CSV-eksport av per-uke-aggregatet (samme kolonner som
+// "Status per uke"-tabellen i Undersokelser.tsx). Filename-konvensjon:
+//   satisfaction-weekly-<front>-<weeks>uker.csv
+// hvor <front> er slug-en for valgt front, eller "alle" når superadmin
+// har bedt om hele bakside-aggregatet.
+// =====================================================================
+export function buildWeeklyAggregateCsv(rows: WeeklySurveyAggregateRow[]): string {
+  const header = [
+    "Uke",
+    "ISO-uke",
+    "Uke-start",
+    "Invitasjoner",
+    "Påminnelser",
+    "Svar før",
+    "Svar etter",
+    "Svar totalt",
+    "Svar-%",
+  ];
+  const dataRows = rows.map((r) => {
+    const tot = r.svarFor + r.svarEtter;
+    const pct = r.invitasjoner > 0
+      ? `${((tot / r.invitasjoner) * 100).toFixed(1).replace(".", ",")}%`
+      : "";
+    return [r.uke, r.isoWeek, r.weekStart, r.invitasjoner, r.paaminnelser, r.svarFor, r.svarEtter, tot, pct];
+  });
+  return rowsToCsv(header, dataRows);
+}
+
+export function buildWeeklyAggregateFilename(frontSlug: string | null, weeks: number): string {
+  const front = (frontSlug && frontSlug.trim()) ? frontSlug.trim() : "alle";
+  const safeFront = front.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "alle";
+  return `satisfaction-weekly-${safeFront}-${weeks}uker.csv`;
+}
+
+function sendWeeklyAggregateCsv(
+  res: Response,
+  args: { frontSlug: string | null; weeks: number; rows: WeeklySurveyAggregateRow[] },
+): Response {
+  const csv = buildWeeklyAggregateCsv(args.rows);
+  const filename = buildWeeklyAggregateFilename(args.frontSlug, args.weeks);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  // BOM så Excel åpner UTF-8 med æøå korrekt.
+  return res.send("\ufeff" + csv);
 }
 
 // =====================================================================
@@ -645,11 +853,54 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([date, v]) => ({ date, score: v.n > 0 ? Math.round((v.sum / v.n) * 100) / 100 : 0, count: v.n }));
 
+      // Task #867 — hent variant-konfig-endringer i samme periode slik at
+      // sentiment-trend-grafen kan markere når en endring inntraff.
+      const auditRows = await db
+        .select({
+          id: surveySubjectVariantAudit.id,
+          createdAt: surveySubjectVariantAudit.createdAt,
+          actorName: surveySubjectVariantAudit.actorName,
+          actorId: surveySubjectVariantAudit.actorId,
+          diff: surveySubjectVariantAudit.diffJson,
+        })
+        .from(surveySubjectVariantAudit)
+        .where(and(
+          eq(surveySubjectVariantAudit.surveyId, survey.id),
+          gte(surveySubjectVariantAudit.createdAt, since),
+        ))
+        .orderBy(desc(surveySubjectVariantAudit.createdAt));
+      const configChanges = auditRows.map((r) => {
+        const created = r.createdAt instanceof Date ? r.createdAt : new Date(r.createdAt as unknown as string);
+        const d = (r.diff ?? {}) as {
+          added?: Array<{ key: string }>;
+          removed?: Array<{ key: string }>;
+          changed?: Array<{ key: string; fields: string[] }>;
+        };
+        const parts: string[] = [];
+        if (d.added && d.added.length > 0) parts.push(`+${d.added.length} ny${d.added.length === 1 ? "" : "e"}`);
+        if (d.removed && d.removed.length > 0) parts.push(`−${d.removed.length} fjernet`);
+        if (d.changed && d.changed.length > 0) parts.push(`${d.changed.length} endret`);
+        return {
+          id: r.id,
+          at: created.toISOString(),
+          date: created.toISOString().slice(0, 10),
+          actorName: r.actorName,
+          actorId: r.actorId,
+          summary: parts.join(", ") || "ingen endring",
+          changedKeys: [
+            ...(d.added ?? []).map((v) => v.key),
+            ...(d.removed ?? []).map((v) => v.key),
+            ...(d.changed ?? []).map((v) => v.key),
+          ],
+        };
+      });
+
       res.json({
         survey: { id: survey.id, title: survey.title, slug: survey.slug, frontId: survey.frontId, status: survey.status },
         days,
         totals,
         subjectVariants,
+        configChanges,
         questionDistribution,
         sentimentTrend,
         approvalQueue: {
@@ -846,6 +1097,136 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
     }
   });
 
+  // Task #859 — Sammenligning av flere undersøkelser side-om-side.
+  app.get("/api/admin/surveys-compare", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const idsRaw = typeof req.query.ids === "string" ? req.query.ids : "";
+      const ids = Array.from(new Set(idsRaw.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 4);
+      if (ids.length < 2) {
+        return res.status(400).json({ error: "min_two_surveys", message: "Velg minst 2 undersøkelser" });
+      }
+      const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+      const entries: ComparisonInputEntry[] = [];
+      for (const id of ids) {
+        const [s] = await db.select().from(surveysTable).where(eq(surveysTable.id, id)).limit(1);
+        if (!s) continue;
+        if (!userCanAccessFront(req, s.frontId)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+        const [invs, resps] = await Promise.all([
+          db.select().from(surveyInvitations).where(and(eq(surveyInvitations.surveyId, s.id), gte(surveyInvitations.createdAt, since))),
+          db.select().from(surveyResponses).where(and(eq(surveyResponses.surveyId, s.id), gte(surveyResponses.completedAt, since))),
+        ]);
+        const totals = aggregateReportTotals({
+          invitations: invs.map((i) => ({ status: i.status, openedAt: i.openedAt, answeredAt: i.answeredAt })),
+          responses: resps.map((r) => ({ starScores: r.starScores, aiBucket: r.aiBucket })),
+          offers: [],
+          approvedGiftCardsOreById: new Map(),
+        });
+        const positives = (totals.sentimentDistribution.veldig_positiv ?? 0) + (totals.sentimentDistribution.positiv ?? 0);
+        const negatives = (totals.sentimentDistribution.negativ ?? 0) + (totals.sentimentDistribution.krever_oppfolging ?? 0);
+        entries.push({
+          surveyId: s.id, title: s.title, slug: s.slug, status: s.status,
+          invitationsSent: totals.invitationsSent,
+          invitationsOpened: totals.invitationsOpened,
+          invitationsAnswered: totals.invitationsAnswered,
+          npsScore: totals.npsScore,
+          responses: resps.length,
+          positives, negatives,
+        });
+      }
+      if (entries.length < 2) {
+        return res.status(400).json({ error: "min_two_surveys", message: "Velg minst 2 gyldige undersøkelser" });
+      }
+      const rows = buildSurveyComparison(entries);
+      res.json({ days, baselineId: entries[0]?.surveyId ?? null, rows });
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-compare feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #859 — Eksport av sammenligning til CSV/XLSX.
+  app.get("/api/admin/surveys-compare-export.:format(csv|xlsx)", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const idsRaw = typeof req.query.ids === "string" ? req.query.ids : "";
+      const ids = Array.from(new Set(idsRaw.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 4);
+      if (ids.length < 2) {
+        return res.status(400).json({ error: "min_two_surveys" });
+      }
+      const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const format = req.params.format as "csv" | "xlsx";
+
+      const entries: ComparisonInputEntry[] = [];
+      for (const id of ids) {
+        const [s] = await db.select().from(surveysTable).where(eq(surveysTable.id, id)).limit(1);
+        if (!s) continue;
+        if (!userCanAccessFront(req, s.frontId)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+        const [invs, resps] = await Promise.all([
+          db.select().from(surveyInvitations).where(and(eq(surveyInvitations.surveyId, s.id), gte(surveyInvitations.createdAt, since))),
+          db.select().from(surveyResponses).where(and(eq(surveyResponses.surveyId, s.id), gte(surveyResponses.completedAt, since))),
+        ]);
+        const totals = aggregateReportTotals({
+          invitations: invs.map((i) => ({ status: i.status, openedAt: i.openedAt, answeredAt: i.answeredAt })),
+          responses: resps.map((r) => ({ starScores: r.starScores, aiBucket: r.aiBucket })),
+          offers: [],
+          approvedGiftCardsOreById: new Map(),
+        });
+        const positives = (totals.sentimentDistribution.veldig_positiv ?? 0) + (totals.sentimentDistribution.positiv ?? 0);
+        const negatives = (totals.sentimentDistribution.negativ ?? 0) + (totals.sentimentDistribution.krever_oppfolging ?? 0);
+        entries.push({
+          surveyId: s.id, title: s.title, slug: s.slug, status: s.status,
+          invitationsSent: totals.invitationsSent,
+          invitationsOpened: totals.invitationsOpened,
+          invitationsAnswered: totals.invitationsAnswered,
+          npsScore: totals.npsScore,
+          responses: resps.length,
+          positives, negatives,
+        });
+      }
+      if (entries.length < 2) {
+        return res.status(400).json({ error: "min_two_surveys" });
+      }
+      const rows = buildSurveyComparison(entries);
+      const header = ["kpi", ...rows.map((r) => `${r.title} (${r.slug})${r.isBaseline ? " [baseline]" : ""}`)];
+      const dataRows: Array<Array<unknown>> = [
+        ["Invitasjoner sendt", ...rows.map((r) => r.invitationsSent.display)],
+        ["Åpne-rate", ...rows.map((r) => `${r.openRate.display}${r.isBaseline ? "" : ` (${r.openRate.significance})`}`)],
+        ["Svar-rate", ...rows.map((r) => `${r.completionRate.display}${r.isBaseline ? "" : ` (${r.completionRate.significance})`}`)],
+        ["NPS", ...rows.map((r) => `${r.npsScore.display}${r.isBaseline ? "" : ` (${r.npsScore.significance})`}`)],
+        ["Andel positive", ...rows.map((r) => `${r.positiveShare.display}${r.isBaseline ? "" : ` (${r.positiveShare.significance})`}`)],
+        ["Andel negative", ...rows.map((r) => `${r.negativeShare.display}${r.isBaseline ? "" : ` (${r.negativeShare.significance})`}`)],
+        ["Antall svar i perioden", ...rows.map((r) => r.responses)],
+      ];
+      const filenameBase = `tilfredshet-sammenligning-${days}d`;
+      if (format === "csv") {
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${filenameBase}.csv"`);
+        res.send(rowsToCsv(header, dataRows));
+        return;
+      }
+      const XLSX = await import("xlsx");
+      const data = [header, ...dataRows.map((r) => r.map((v) => v ?? ""))];
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "sammenligning");
+      const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="${filenameBase}.xlsx"`);
+      res.send(buf);
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-compare-export feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
   // Hjemskjerm-widget-data: åpne godkjenninger + nye svar i dag + 30d NPS-trend.
   app.get("/api/admin/surveys-widget-summary", requireAdmin, async (req: Request, res: Response) => {
     try {
@@ -892,17 +1273,75 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
     }
   });
 
+  // Task #871 — Liste over produkter som faktisk har survey-invitasjoner,
+  // brukt av Undersokelser-dashbordet for å fylle produkt-velgeren. Filtreres
+  // per front (samme regler som weekly-aggregate-endepunktet) slik at ikke-
+  // superadmins kun ser produkter som er knyttet til invitasjoner i deres
+  // egen front.
+  app.get("/api/admin/surveys-products-list", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const session = sessionOf(req);
+      const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
+
+      let frontIdFilter: string | null = null;
+      const wantsAll = requestedFront === "" || requestedFront === "all" || requestedFront === "alle";
+      if (session.role !== "superadmin") {
+        if (!session.frontId) return res.json({ rows: [] });
+        frontIdFilter = session.frontId;
+      } else if (!wantsAll) {
+        const [f] = await db.select({ id: fronts.id }).from(fronts).where(eq(fronts.slug, requestedFront)).limit(1);
+        if (!f) return res.json({ rows: [] });
+        if (!userCanAccessFront(req, f.id)) return res.status(403).json({ error: "forbidden" });
+        frontIdFilter = f.id;
+      }
+
+      const filterParts: ReturnType<typeof sql>[] = [sql`si.product_id IS NOT NULL`];
+      if (frontIdFilter) filterParts.push(sql`si.front_id = ${frontIdFilter}`);
+      const whereClause = filterParts.reduce<ReturnType<typeof sql>>(
+        (acc, part, i) => (i === 0 ? part : sql`${acc} AND ${part}`),
+        sql``,
+      );
+
+      const result = await db.execute(sql`
+        SELECT p.id AS id, p.slug AS slug, p.name AS name,
+               COUNT(DISTINCT si.id)::int AS invitation_count
+          FROM survey_invitations si
+          JOIN products p ON p.id = si.product_id
+         WHERE ${whereClause}
+         GROUP BY p.id, p.slug, p.name
+         ORDER BY invitation_count DESC, p.name ASC
+         LIMIT 200
+      `);
+      const rows = ((result as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? []).map((r) => ({
+        id: String(r.id ?? ""),
+        slug: String(r.slug ?? ""),
+        name: String(r.name ?? ""),
+        invitationCount: Number(r.invitation_count ?? 0),
+      }));
+      res.json({ rows });
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-products-list feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
   // Task #860 — Per-uke aggregat for tilfredshets-undersøkelse-dashbordet.
-  // Query: ?front=<slug|all>&weeks=<1-52>
+  // Query: ?front=<slug|all>&weeks=<1-52>&product=<slug|id|all>
   // Front-scope:
   //   - Superadmin (uten frontId i session) kan be om "all" eller en spesifikk slug.
   //   - Andre admin-roller låses til sin egen frontId (uavhengig av query-param).
+  // Task #871 — valgfritt produkt-filter (slug eller id). Filtrerer
+  // invitasjoner til de som er knyttet til ett bestemt produkt/SKU.
   app.get("/api/admin/surveys-weekly-aggregate", requireAdmin, async (req: Request, res: Response) => {
     try {
       await ensureSurveyTables();
       const session = sessionOf(req);
       const weeks = Math.max(1, Math.min(52, Number(req.query.weeks) || 8));
       const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
+      const format = (typeof req.query.format === "string" ? req.query.format.toLowerCase() : "json").trim();
+      const wantsCsv = format === "csv";
+      const requestedProduct = typeof req.query.product === "string" ? req.query.product.trim() : "";
 
       // Resolve frontId-filter. Mockup-en sender "alle"/"all"/"" for hele
       // bakside-aggregatet. Ikke-superadmin får alltid sin egen frontId.
@@ -912,7 +1351,10 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
 
       if (session.role !== "superadmin") {
         if (!session.frontId) {
-          return res.json({ front: null, frontSlug: null, weeks, rows: [] });
+          if (wantsCsv) {
+            return sendWeeklyAggregateCsv(res, { frontSlug: null, weeks, rows: [] });
+          }
+          return res.json({ front: null, frontSlug: null, weeks, product: null, productSlug: null, productName: null, rows: [] });
         }
         frontIdFilter = session.frontId;
         const [f] = await db.select({ slug: fronts.slug }).from(fronts).where(eq(fronts.id, session.frontId)).limit(1);
@@ -921,13 +1363,56 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         // Superadmin har bedt om en spesifikk front via slug.
         const [f] = await db.select({ id: fronts.id, slug: fronts.slug }).from(fronts).where(eq(fronts.slug, requestedFront)).limit(1);
         if (!f) {
-          return res.json({ front: null, frontSlug: requestedFront, weeks, rows: [] });
+          if (wantsCsv) {
+            return sendWeeklyAggregateCsv(res, { frontSlug: requestedFront, weeks, rows: [] });
+          }
+          return res.json({ front: null, frontSlug: requestedFront, weeks, product: null, productSlug: null, productName: null, rows: [] });
         }
         if (!userCanAccessFront(req, f.id)) {
           return res.status(403).json({ error: "forbidden" });
         }
         frontIdFilter = f.id;
         frontSlug = f.slug;
+      }
+
+      // Resolve produkt-filter. Aksepterer både slug og id; "alle"/"all"/"" = ingen filter.
+      // Task #871-hardening — produktet må faktisk ha minst én invitasjon
+      // innenfor admin-ens effektive front-scope; ellers returnerer vi
+      // tomt resultat uten å lekke produkt-metadata på tvers av fronter.
+      let productIdFilter: string | null = null;
+      let productSlug: string | null = null;
+      let productName: string | null = null;
+      const wantsAllProducts = requestedProduct === "" || requestedProduct === "all" || requestedProduct === "alle";
+      if (!wantsAllProducts) {
+        const scopeFilter = frontIdFilter
+          ? sql`AND si.front_id = ${frontIdFilter}`
+          : sql``;
+        const lookup = await db.execute(sql`
+          SELECT p.id AS id, p.slug AS slug, p.name AS name
+            FROM products p
+           WHERE (p.slug = ${requestedProduct} OR p.id = ${requestedProduct})
+             AND EXISTS (
+               SELECT 1 FROM survey_invitations si
+                WHERE si.product_id = p.id
+                  ${scopeFilter}
+             )
+           LIMIT 1
+        `);
+        const row = ((lookup as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [])[0];
+        if (!row) {
+          return res.json({
+            front: frontIdFilter,
+            frontSlug,
+            weeks,
+            product: null,
+            productSlug: null,
+            productName: null,
+            rows: [],
+          });
+        }
+        productIdFilter = String(row.id);
+        productSlug = String(row.slug);
+        productName = String(row.name);
       }
 
       // Cutoff = mandag i ISO-uka som ligger `weeks - 1` uker bakover, slik at
@@ -943,6 +1428,9 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       ];
       if (frontIdFilter) {
         filterParts.push(sql`si.front_id = ${frontIdFilter}`);
+      }
+      if (productIdFilter) {
+        filterParts.push(sql`si.product_id = ${productIdFilter}`);
       }
       const whereClause = filterParts.reduce<ReturnType<typeof sql>>((acc, part, i) => {
         return i === 0 ? part : sql`${acc} AND ${part}`;
@@ -981,14 +1469,82 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       }));
       const rows = decorateWeeklyAggregateRows(rawRows);
 
+      if (wantsCsv) {
+        return sendWeeklyAggregateCsv(res, { frontSlug, weeks, rows });
+      }
+
       res.json({
         front: frontIdFilter,
         frontSlug,
         weeks,
+        product: productIdFilter,
+        productSlug,
+        productName,
         rows,
       });
     } catch (err) {
       logger.error(TAG, "GET /api/admin/surveys-weekly-aggregate feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #874 — Per-spørsmål-snitt + fritekst-feed for admin-Undersokelser-siden.
+  // Query: ?front=<slug|all>&weeks=<1-52>
+  // Front-scope:
+  //   - Superadmin (uten frontId i session) kan be om "all" eller en spesifikk slug.
+  //   - Andre admin-roller låses til sin egen frontId (uavhengig av query-param).
+  app.get("/api/admin/surveys-question-feed", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const session = sessionOf(req);
+      const weeks = Math.max(1, Math.min(52, Number(req.query.weeks) || 8));
+      const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
+      const wantsAll = requestedFront === "" || requestedFront === "all" || requestedFront === "alle";
+
+      let frontIdFilter: string | null = null;
+      let frontSlug: string | null = null;
+
+      if (session.role !== "superadmin") {
+        if (!session.frontId) {
+          return res.json({
+            front: null, frontSlug: null, weeks,
+            windowStart: null, windowEnd: null, previousStart: null, previousEnd: null,
+            questions: [], comments: [],
+          });
+        }
+        frontIdFilter = session.frontId;
+        const [f] = await db.select({ slug: fronts.slug }).from(fronts).where(eq(fronts.id, session.frontId)).limit(1);
+        frontSlug = f?.slug ?? null;
+      } else if (!wantsAll) {
+        const [f] = await db.select({ id: fronts.id, slug: fronts.slug }).from(fronts).where(eq(fronts.slug, requestedFront)).limit(1);
+        if (!f) {
+          return res.json({
+            front: null, frontSlug: requestedFront, weeks,
+            windowStart: null, windowEnd: null, previousStart: null, previousEnd: null,
+            questions: [], comments: [],
+          });
+        }
+        if (!userCanAccessFront(req, f.id)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+        frontIdFilter = f.id;
+        frontSlug = f.slug;
+      }
+
+      const result = await computeSurveyQuestionFeed({ frontId: frontIdFilter, weeks });
+      res.json({
+        front: frontIdFilter,
+        frontSlug,
+        weeks,
+        windowStart: result.windowStart,
+        windowEnd: result.windowEnd,
+        previousStart: result.previousStart,
+        previousEnd: result.previousEnd,
+        questions: result.questions,
+        comments: result.comments,
+      });
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-question-feed feilet", { err: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });

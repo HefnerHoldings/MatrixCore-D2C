@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.violet;
@@ -550,7 +551,7 @@ export default function StripeBetalinger() {
       pageCrumbs={["Koblinger", "Betalinger"]}
       pageTitle="Betalinger (Stripe)"
       pageSubtitle="Per-front PSP-konfigurasjon, transaksjonslogg og refusjon"
-      nav={koblingerNav("betalinger")}
+      nav={useKoblingerNav("betalinger")}
       accent={accent}
     >
       <StripeBetalingerPanel />

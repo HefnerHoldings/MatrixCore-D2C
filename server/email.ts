@@ -194,7 +194,10 @@ async function getCredentials() {
   return { apiKey: connectionSettings.settings.api_key, fromEmail: connectionSettings.settings.from_email };
 }
 
-async function getResendClient() {
+// Task #1014 — eksportert slik at scheduler-jobber (f.eks. ukentlig
+// connector-rapport) kan sende e-post med vedlegg via Resend-klienten
+// direkte. `sendGenericEmail` støtter ikke `attachments`.
+export async function getResendClient() {
   const { apiKey, fromEmail } = await getCredentials();
   return { client: new Resend(apiKey), fromEmail };
 }

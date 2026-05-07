@@ -85,7 +85,7 @@ export function ChurnRisikoDetaljDrawerOverlay({ onClose, record }: { onClose: (
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Bruks-trend (siste 7 perioder)</div>
             <div className="flex items-end gap-1 h-20 bg-slate-50 border border-slate-100 rounded-md p-3">
-              {r.trend.map((v, i) => (
+              {(r.trend ?? []).map((v, i) => (
                 <div key={i} className="flex-1 bg-rose-400 rounded-sm" style={{ height: `${(v / max) * 100}%` }} />
               ))}
             </div>

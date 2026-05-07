@@ -741,7 +741,30 @@ export function registerAdminModulesRoutes(app: Express): void {
         db.select().from(automationFlows).where(cond).orderBy(desc(automationFlows.createdAt)).limit(pageSize).offset(offset),
         db.select({ c: sql<number>`count(*)::int` }).from(automationFlows).where(cond),
       ]);
-      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+      // Task #1314 — Berik flow-listen med `currentFailureStreak` slik at
+      // UI-en kan vise samme streak-tall som Orb-varselet uten å åpne
+      // kjørings-loggen. Vi henter de ~20 nyeste runs per flow i parallel
+      // (pageSize er typisk 25, så ≤25 små indekserte queries) og kjører
+      // de gjennom samme `computeFailureStreak`-helper som
+      // automation-runner-en bruker — UI og notifikasjon må alltid være
+      // enige om streak-tellingen.
+      const STREAK_WINDOW = 20;
+      const { computeFailureStreak } = await import("../services/automation/failure-streak");
+      const streakByFlow = new Map<string, number>();
+      await Promise.all(rows.map(async (f) => {
+        const recent = await db
+          .select({ id: automationRuns.id, status: automationRuns.status })
+          .from(automationRuns)
+          .where(and(
+            eq(automationRuns.kind, "automation_flow"),
+            eq(automationRuns.referenceId, f.id),
+          ))
+          .orderBy(desc(automationRuns.startedAt))
+          .limit(STREAK_WINDOW);
+        streakByFlow.set(f.id, computeFailureStreak(recent.map((r) => ({ id: r.id, status: r.status }))));
+      }));
+      const enriched = rows.map((r) => ({ ...r, currentFailureStreak: streakByFlow.get(r.id) ?? 0 }));
+      res.json({ rows: enriched, page, pageSize, total: totalRow[0]?.c ?? 0 });
     } catch (err) { fail(res, "GET automation/flows", err); }
   });
 
@@ -1124,6 +1147,101 @@ export function registerAdminModulesRoutes(app: Express): void {
         throw err;
       }
     } catch (err) { fail(res, "POST gift-cards/void", err); }
+  });
+
+  // -----------------------------------------------------------------
+  // Task #947 — Påminnelses-rapport.
+  // Returnerer per terskel (og valgfritt per front): utsendt, levert,
+  // åpnet og brukt-før-utløp + konvertering. "Brukt før utløp" = en
+  // redeem-transaksjon på samme kort etter sentAt og før expiresAt
+  // (eller fortsatt aktiv hvis kortet ikke har en utløpsdato).
+  // -----------------------------------------------------------------
+  app.get("/api/admin/gift-cards/reminders/report", requireAdmin, async (req, res) => {
+    try {
+      await (await import("../services/gift-card-balance-ensure")).ensureGiftCardBalanceTables();
+      const requesterFrontId = getFrontId(req);
+      const explicitFrontId = (req.query.frontId as string)?.trim() || null;
+      // Front-bundne admins ser kun egen front. Super-admin (uten front)
+      // kan filtrere via ?frontId=… for å sammenligne, eller utelate for
+      // å se aggregat på tvers.
+      const filterFrontId = requesterFrontId ?? explicitFrontId;
+
+      const perThresholdRows = await db.execute(sql`
+        SELECT
+          e.threshold_days AS threshold_days,
+          e.front_id       AS front_id,
+          COUNT(*)::int    AS sent,
+          COUNT(e.delivered_at)::int AS delivered,
+          COUNT(e.opened_at)::int    AS opened,
+          COUNT(e.bounced_at)::int   AS bounced,
+          COUNT(*) FILTER (
+            WHERE EXISTS (
+              SELECT 1 FROM gift_card_transactions t
+              WHERE t.gift_card_id = e.gift_card_id
+                AND t.kind = 'redeem'
+                AND t.created_at >= e.sent_at
+                AND (e.expires_at IS NULL OR t.created_at <= e.expires_at)
+            )
+          )::int AS used_before_expiry
+        FROM gift_card_reminder_events e
+        ${filterFrontId ? sql`WHERE e.front_id = ${filterFrontId}` : sql``}
+        GROUP BY e.threshold_days, e.front_id
+        ORDER BY e.threshold_days DESC, e.front_id NULLS LAST
+      `);
+
+      type Row = {
+        threshold_days: number;
+        front_id: string | null;
+        sent: number;
+        delivered: number;
+        opened: number;
+        bounced: number;
+        used_before_expiry: number;
+      };
+      const rows = (perThresholdRows.rows as unknown as Row[]).map((r) => ({
+        thresholdDays: Number(r.threshold_days),
+        frontId: r.front_id ?? null,
+        sent: Number(r.sent ?? 0),
+        delivered: Number(r.delivered ?? 0),
+        opened: Number(r.opened ?? 0),
+        bounced: Number(r.bounced ?? 0),
+        usedBeforeExpiry: Number(r.used_before_expiry ?? 0),
+        openRate: Number(r.sent) > 0 ? Number(r.opened) / Number(r.sent) : 0,
+        conversionRate: Number(r.sent) > 0 ? Number(r.used_before_expiry) / Number(r.sent) : 0,
+      }));
+
+      // Aggregat per terskel på tvers av fronter — gjør UI-en enklere
+      // når super-admin ikke filtrerer.
+      const byThresholdMap = new Map<number, {
+        thresholdDays: number;
+        sent: number; delivered: number; opened: number; bounced: number; usedBeforeExpiry: number;
+      }>();
+      for (const r of rows) {
+        const cur = byThresholdMap.get(r.thresholdDays) ?? {
+          thresholdDays: r.thresholdDays,
+          sent: 0, delivered: 0, opened: 0, bounced: 0, usedBeforeExpiry: 0,
+        };
+        cur.sent += r.sent;
+        cur.delivered += r.delivered;
+        cur.opened += r.opened;
+        cur.bounced += r.bounced;
+        cur.usedBeforeExpiry += r.usedBeforeExpiry;
+        byThresholdMap.set(r.thresholdDays, cur);
+      }
+      const byThreshold = Array.from(byThresholdMap.values())
+        .map((t) => ({
+          ...t,
+          openRate: t.sent > 0 ? t.opened / t.sent : 0,
+          conversionRate: t.sent > 0 ? t.usedBeforeExpiry / t.sent : 0,
+        }))
+        .sort((a, b) => b.thresholdDays - a.thresholdDays);
+
+      res.json({
+        frontFilter: filterFrontId,
+        byThreshold,
+        byThresholdAndFront: rows,
+      });
+    } catch (err) { fail(res, "GET gift-cards/reminders/report", err); }
   });
 
   // =================================================================

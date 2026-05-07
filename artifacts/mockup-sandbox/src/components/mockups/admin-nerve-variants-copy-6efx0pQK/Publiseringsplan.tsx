@@ -254,12 +254,12 @@ export default function Publiseringsplan() {
         {planQ.isError && <StateNote testId="state-plan-detail-error">Kunne ikke hente plan-detaljer.</StateNote>}
         {currentPlan && (
           <div className="grid grid-cols-7 gap-px bg-slate-200 border border-slate-200 rounded overflow-hidden">
-            {ukedager.map((u) => (
+            {(ukedager ?? []).map((u) => (
               <div key={u} className="bg-slate-50 text-[10px] tracking-wider uppercase text-slate-500 font-semibold py-2 text-center">
                 {u}
               </div>
             ))}
-            {cells.map((day, i) => (
+            {(cells ?? []).map((day, i) => (
               <div
                 key={day.key}
                 className={`min-h-[100px] p-1.5 ${day.mute ? "bg-slate-50/60" : "bg-white"} ${day.today ? "ring-2 ring-violet-500 ring-inset" : ""}`}
@@ -308,7 +308,7 @@ export default function Publiseringsplan() {
           )}
           {planQ.isSuccess && upcoming.length > 0 && (
             <ul className="divide-y divide-slate-100">
-              {upcoming.map((k) => {
+              {(upcoming ?? []).map((k) => {
                 const ts = trackInfo(k.track);
                 const status = statusInfo(k.status);
                 const dt = new Date(k.publishDate);
@@ -349,7 +349,7 @@ export default function Publiseringsplan() {
           {planQ.isSuccess && capacity.length > 0 && (
             <>
               <div className="space-y-3">
-                {capacity.map((u, i) => {
+                {(capacity ?? []).map((u, i) => {
                   const total = u.planlagt + u.ledig;
                   const pct = total > 0 ? (u.planlagt / total) * 100 : 0;
                   return (
@@ -370,7 +370,7 @@ export default function Publiseringsplan() {
                 })}
               </div>
               <div className="mt-4 pt-3 border-t border-slate-100">
-                <Bars data={capacity.map((c) => c.planlagt)} color={accent.hex} labels={capacity.map((c) => c.label)} height={80} />
+                <Bars data={(capacity ?? []).map((c) => c.planlagt)} color={accent.hex} labels={(capacity ?? []).map((c) => c.label)} height={80} />
               </div>
             </>
           )}

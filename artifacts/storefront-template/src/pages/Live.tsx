@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
-import { isFeatureDisabled, type LiveShowPublic, type LiveShowOverlay, type LiveShowLiveResponse } from "@matrixcore/storefront-sdk";
+import { isFeatureDisabled, type FrontCapabilities, type LiveShowPublic, type LiveShowOverlay, type LiveShowLiveResponse } from "@matrixcore/storefront-sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 
 const REACTION_EMOJIS = ["❤️", "🔥", "👏", "😍", "😂", "🛍️"];
@@ -36,6 +36,9 @@ export default function Live() {
   const [show, setShow] = useState<LiveShowPublic | null>(null);
   const [loading, setLoading] = useState(true);
   const [featureOff, setFeatureOff] = useState(false);
+  // Task #1486 — hent fronten sin disabledMessages/disabledDescriptions for
+  // `live_shopping` slik at admin kan overstyre teksten i feature-off-banneret.
+  const [caps, setCaps] = useState<FrontCapabilities | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -49,6 +52,16 @@ export default function Live() {
   const [chatBusy, setChatBusy] = useState(false);
   const seenReactionsRef = useRef<Set<string>>(new Set());
   const [floatingReactions, setFloatingReactions] = useState<Array<{ id: string; emoji: string }>>([]);
+
+  // Hent fronten sine capabilities for å lese admin-overstyrt tekst i
+  // feature-off-banneret (samme mønster som Portal/Product/Checkout).
+  useEffect(() => {
+    let cancelled = false;
+    sdk.getCapabilities()
+      .then((c) => { if (!cancelled) setCaps(c); })
+      .catch(() => { /* best-effort — banneret faller tilbake til default */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // Hent konfig.
   useEffect(() => {
@@ -233,7 +246,13 @@ export default function Live() {
   }
 
   if (loading) return <section data-testid="page-live-loading"><p>Laster sending …</p></section>;
-  if (featureOff) return <FeatureOffBanner feature="live_shopping" message="Live-shopping er ikke aktivert for denne butikken." />;
+  if (featureOff) {
+    // Task #1486 — la admin overstyre tekst i preview-banneret. Tomme/whitespace-
+    // verdier ignoreres slik at FeatureOffBanner faller tilbake til default-tekst.
+    const liveCustomTitle = caps?.disabledMessages?.live_shopping?.trim() || undefined;
+    const liveCustomDescription = caps?.disabledDescriptions?.live_shopping?.trim() || undefined;
+    return <FeatureOffBanner feature="live_shopping" title={liveCustomTitle} description={liveCustomDescription} />;
+  }
   if (error || !show) {
     return (
       <section data-testid="page-live-error">

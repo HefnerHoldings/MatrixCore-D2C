@@ -612,6 +612,76 @@ export function aggregateTrafficConversion(
 }
 
 // ---------------------------------------------------------------------------
+// CSV-eksport (Task #1161) — bygger CSV-tekst med to seksjoner: kanal-tabell
+// og topp landingssider. Eksportert som ren helper slik at unit-tester kan
+// verifisere både kolonner, formel-injection-beskyttelse og UTF-8 BOM uten
+// å booting Express. Re-bruker samme `TrafficConversionReport`-form som
+// frontend rendrer, så CSV og skjerm er garantert konsistente.
+// ---------------------------------------------------------------------------
+
+const CSV_FORMULA_TRIGGER = /^[=+\-@\t\r\n]/;
+function csvCell(raw: unknown): string {
+  if (raw === null || raw === undefined) return "";
+  const s = typeof raw === "string" ? raw : String(raw);
+  // Nøytraliser formel-injection — `=HYPERLINK(...)` o.l. skal ikke
+  // utføres når en revisor åpner CSV-en i Excel/Numbers/LibreOffice.
+  const safe = CSV_FORMULA_TRIGGER.test(s) ? `\t${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+function groupLabel(group: "seo" | "llm" | "annet"): string {
+  if (group === "seo") return "SEO";
+  if (group === "llm") return "LLM";
+  return "Annet";
+}
+
+export function buildTrafficConversionCsv(report: TrafficConversionReport): string {
+  const lines: string[] = [];
+  const row = (cells: unknown[]) => lines.push(cells.map(csvCell).join(","));
+
+  row([`SEO & LLM trafikk-til-konvertering — siste ${report.windowDays} dager`]);
+  row([]);
+
+  // --- Seksjon 1: kanal-tabell ---
+  row(["Kanal-tabell"]);
+  row(["Gruppe", "Kanal", "Sesjoner", "Konverteringer", "Konv-rate %", "Omsetning (NOK)", "AOV (NOK)"]);
+  for (const c of report.channelSplit) {
+    row([
+      groupLabel(c.group),
+      c.channel,
+      c.sessions,
+      c.conversions,
+      c.conversionRate.toFixed(2).replace(".", ","),
+      Math.round(c.revenue),
+      c.aov,
+    ]);
+  }
+  row([]);
+
+  // --- Seksjon 2: topp landingssider ---
+  row(["Topp landingssider"]);
+  row(["Side", "Primær gruppe", "Primær kanal", "Sesjoner", "Konverteringer", "Omsetning (NOK)", "Topp søkeord (GSC)"]);
+  for (const p of report.topPages) {
+    const kw = p.keywords
+      .map((k) => `${k.query} (${k.clicks})`)
+      .join(" · ");
+    row([
+      p.pageUrl,
+      groupLabel(p.primarySource),
+      p.primaryChannel,
+      p.sessions,
+      p.conversions,
+      Math.round(p.revenue),
+      kw,
+    ]);
+  }
+
+  // BOM for at Excel åpner æøå riktig + CRLF for at de fleste verktøy
+  // håndterer linje-skift som forventet.
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
+}
+
+// ---------------------------------------------------------------------------
 // DB-laget — henter rader og kaller helperen.
 // ---------------------------------------------------------------------------
 

@@ -77,7 +77,7 @@ export default function AiAssistent() {
       aiInsights.push({
         tone: "mulighet",
         label: "DIALOG-LENGDE",
-        text: `Snitt ${avgMessages.toFixed(1)} meldinger per samtale`,
+        text: `Snitt ${(avgMessages ?? 0).toFixed(1)} meldinger per samtale`,
         sub: "Optimalisér prompts hvis dialoger blir for lange uten verdi.",
       });
     }
@@ -126,7 +126,7 @@ export default function AiAssistent() {
           <KpiCard accent={accent} label="SAMTALER" value={String(totalChats)} sub="totalt" icon="◇" />
           <KpiCard accent={accent} label="ENGASJERTE" value={`${engagementRate}%`} sub={`${engaged} av ${totalChats}`} icon="◐" />
           <KpiCard accent={accent} label="KONVERTERTE" value={String(converted)} sub={`${conversionRate}% rate`} deltaTone="up" icon="✓" />
-          <KpiCard accent={accent} label="SNITT MELDINGER" value={avgMessages != null ? avgMessages.toFixed(1) : "—"} sub="per samtale" icon="≡" />
+          <KpiCard accent={accent} label="SNITT MELDINGER" value={avgMessages != null ? (avgMessages ?? 0).toFixed(1) : "—"} sub="per samtale" icon="≡" />
         </div>
       )}
 
@@ -173,7 +173,7 @@ export default function AiAssistent() {
 
         <Card title="Hurtig-spørsmål" subtitle="Klikk for å sende" className="col-span-4">
           <div className="space-y-1.5">
-            {quickPrompts.map((p, i) => (
+            {(quickPrompts ?? []).map((p, i) => (
               <button
                 key={i}
                 className="w-full text-left text-[12px] px-3 py-2 rounded-md border border-slate-200 hover:border-cyan-300 hover:bg-cyan-50 transition text-slate-700"
@@ -187,7 +187,7 @@ export default function AiAssistent() {
 
         <Card title="Verktøy AI har" subtitle="Tilgjengelige handlinger" className="col-span-12">
           <ul className="grid grid-cols-2 gap-3">
-            {tools.map((t, i) => (
+            {(tools ?? []).map((t, i) => (
               <li key={i} className="flex items-start gap-2.5 border border-slate-100 rounded-md p-3" data-testid={`tool-${i}`}>
                 <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
                 <div className="flex-1 min-w-0">

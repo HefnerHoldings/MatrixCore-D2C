@@ -42,7 +42,7 @@ export function WebhooksPanel({ embedded = false }: { embedded?: boolean } = {})
     const aktive = rows.filter((r) => r.isActive).length;
     const feilede = rows.filter((r) => (r.failureCount ?? 0) > 0).length;
     const platformer = new Set(
-      rows.map((r) => {
+      (rows ?? []).map((r) => {
         try {
           return new URL(r.url).hostname;
         } catch {
@@ -270,7 +270,7 @@ function WebhooksPanelBody({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {rows.map((r, i) => {
+                  {(rows ?? []).map((r, i) => {
                     const tone = bucketTone(r);
                     return (
                       <tr
@@ -353,7 +353,7 @@ function RecentDeliveriesCard({ webhookId, webhookName }: { webhookId: string; w
         )}
         {deliveries.length > 0 && (
           <ul className="divide-y divide-slate-100">
-            {deliveries.map((d) => {
+            {(deliveries ?? []).map((d) => {
               const tone: "ok" | "warn" | "crit" = d.success ? "ok" : (d.responseStatus ?? 0) >= 500 ? "crit" : "warn";
               return (
                 <li key={d.id} className="py-2.5 grid grid-cols-12 gap-3 items-center" data-testid={`row-delivery-${d.id}`}>

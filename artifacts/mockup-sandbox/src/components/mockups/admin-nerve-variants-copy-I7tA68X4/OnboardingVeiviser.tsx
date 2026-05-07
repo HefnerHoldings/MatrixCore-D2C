@@ -18,7 +18,7 @@ export default function OnboardingVeiviser() {
           </div>
         </div>
         <nav className="flex-1 px-4 py-6 space-y-1.5">
-          {steps.map((s) => {
+          {(steps ?? []).map((s) => {
             const active = s.state === "active";
             const done = s.state === "done";
             return (

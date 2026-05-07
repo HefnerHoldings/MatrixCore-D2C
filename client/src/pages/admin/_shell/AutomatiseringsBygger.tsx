@@ -12,7 +12,7 @@
 // markør. Vi legger på `x/y/label` for canvas-rendering — runner
 // ignorerer disse feltene. Etter "Kjør nå" leser vi siste run-detaljer
 // og fargelegger noder som faktisk ble besøkt.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav, runStatusPill,
@@ -65,6 +65,15 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
     return Math.max(2, Math.min(20, Math.floor(v)));
   })();
   const [failureStreakThreshold, setFailureStreakThreshold] = useState<number>(initialThreshold);
+  // Task #1313 — Pause-bryter for streak-varsling. Lagres på
+  // settings.failureStreakAlertsPaused og brukes av runner-en til å
+  // hoppe over maybeNotifyFailureStreak helt. Selve flowen kjører
+  // som vanlig — det er kun varslingen som er pauset.
+  const initialAlertsPaused = (() => {
+    const s = editing?.settings as Record<string, unknown> | undefined;
+    return s?.failureStreakAlertsPaused === true;
+  })();
+  const [failureStreakAlertsPaused, setFailureStreakAlertsPaused] = useState<boolean>(initialAlertsPaused);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,14 +112,27 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
               min={2}
               max={20}
               value={failureStreakThreshold}
+              disabled={failureStreakAlertsPaused}
               onChange={(e) => {
                 const n = Math.floor(Number(e.target.value));
                 if (Number.isFinite(n)) setFailureStreakThreshold(Math.max(2, Math.min(20, n)));
               }}
-              className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2"
+              className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2 disabled:bg-slate-50 disabled:text-slate-400"
               data-testid="input-autoflow-failure-streak-threshold"
             />
             <div className="text-[11px] text-slate-500 mt-1">Send admin-varsel når flow-en feiler dette antall ganger på rad. Tillatt: 2–20.</div>
+            <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={failureStreakAlertsPaused}
+                onChange={(e) => setFailureStreakAlertsPaused(e.target.checked)}
+                data-testid="checkbox-autoflow-failure-streak-paused"
+              />
+              Pause streak-varsling
+            </label>
+            <div className="text-[11px] text-slate-500 mt-1">
+              Slå på for testflows eller flows med kjent ustabil integrasjon. Selve flowen kjører som vanlig — kun varslene er pauset. Husk å skru på igjen.
+            </div>
           </div>
           {error && <div className="text-[12px] text-rose-600" data-testid="text-autoflow-error">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
@@ -125,7 +147,7 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
                   const existingSettings = (editing?.settings && typeof editing.settings === "object")
                     ? (editing.settings as Record<string, unknown>)
                     : {};
-                  const settings = { ...existingSettings, failureStreakThreshold };
+                  const settings = { ...existingSettings, failureStreakThreshold, failureStreakAlertsPaused };
                   const body = { name: name.trim(), trigger, description: description || null, isActive, settings };
                   if (editing) await adminModulesApi.updateAutomationFlow(editing.id, body);
                   else await adminModulesApi.createAutomationFlow(body);
@@ -152,10 +174,11 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
 
 type CanvasNode = {
   id: string;
-  type: "trigger" | "action" | "branch";
+  type: "trigger" | "action" | "branch" | "delay";
   kind?: string;          // for trigger: "order_created" | "cart_abandoned" | "manual"
                            // for action:  "send_email" | "send_sms" | "log"
                            // for branch:  "if" (kun én variant per nå)
+                           // for delay:   "wait" (config: { amount, unit })
   label?: string;
   config?: Record<string, unknown>;
   x: number;
@@ -244,6 +267,12 @@ const ACTION_PALETTE: Array<{ kind: string; label: string; icon: string; hint: s
 ];
 const BRANCH_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
   { kind: "if", label: "Sjekk (if/else)", icon: "?", hint: "Forgren basert på context-felt" },
+];
+// Task #656 — Vent-noder. Engine pauser flow-en på en delay-node og
+// scheduler-jobben (`processPendingAutomationStepsJob`) plukker opp
+// fortsettelsene når `scheduledAt` har passert. Config: { amount, unit }.
+const DELAY_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
+  { kind: "wait", label: "Vent (timer/dager)", icon: "⏱", hint: "Sov flow-en før neste steg" },
 ];
 const TRIGGER_LABELS: Record<string, string> = {
   manual: "Manuell",
@@ -393,6 +422,13 @@ type DragGuides = {
   draggedY: number;
   draggedW: number;
   draggedH: number;
+  // Task #698 — Sekundære hjelpelinjer for medlems-noder under område-
+  // drag. Disse inneholder kun rå koordinater (ingen edge-/nabo-meta) og
+  // gjengis med tynnere/dottet stil slik at admin ser hvilke individuelle
+  // medlemmer som kolliderer med naboer uten at det kveler den primære
+  // område-rammen sin signalering.
+  memberVertical?: number[];
+  memberHorizontal?: number[];
 };
 
 const VERTICAL_EDGE_ORDER: VerticalGuideEdge[] = ["V", "M", "H"];
@@ -491,6 +527,48 @@ function computeDragGuides(dragged: SnapRect, others: SnapRect[]): DragGuides {
     draggedY: dragged.y,
     draggedW: dw,
     draggedH: dh,
+  };
+}
+
+// Task #698 — Lette hjelpelinjer for medlems-noder under område-drag.
+// Gir kun deduplikerte x-/y-koordinater der minst én av medlemmene
+// snapper mot kantene/midten til en utenfor-rekt (annet område eller
+// ikke-medlems-node). Vi sporer ikke edge/nabo-metadata her — disse
+// linjene er sekundære og rendres i en tynnere stil. Vi filtrerer også
+// ut x-/y-verdier som allerede vises som primær (område-)hjelpelinje
+// slik at samme linje ikke tegnes to ganger.
+function computeMemberDragGuides(
+  members: SnapRect[],
+  others: SnapRect[],
+  excludeX: Set<number>,
+  excludeY: Set<number>,
+): { vertical: number[]; horizontal: number[] } {
+  const vertSet = new Set<number>();
+  const horzSet = new Set<number>();
+  if (members.length === 0 || others.length === 0) return { vertical: [], horizontal: [] };
+  // Pre-bygger member-id-sett så vi raskt kan utelukke medlemmer fra
+  // others-listen (de skal ikke snappe mot seg selv eller hverandre).
+  const memberIds = new Set(members.map((m) => m.id));
+  const filteredOthers = others.filter((o) => !memberIds.has(o.id));
+  for (const m of members) {
+    const mw = nodeW(m), mh = nodeH(m);
+    const mXs = [m.x, m.x + mw / 2, m.x + mw];
+    const mYs = [m.y, m.y + mh / 2, m.y + mh];
+    for (const o of filteredOthers) {
+      const ow = nodeW(o), oh = nodeH(o);
+      const oXs = [o.x, o.x + ow / 2, o.x + ow];
+      const oYs = [o.y, o.y + oh / 2, o.y + oh];
+      for (const mx of mXs) for (const ox of oXs) {
+        if (Math.abs(mx - ox) <= GUIDE_TOLERANCE) vertSet.add(ox);
+      }
+      for (const my of mYs) for (const oy of oYs) {
+        if (Math.abs(my - oy) <= GUIDE_TOLERANCE) horzSet.add(oy);
+      }
+    }
+  }
+  return {
+    vertical: [...vertSet].filter((x) => !excludeX.has(x)),
+    horizontal: [...horzSet].filter((y) => !excludeY.has(y)),
   };
 }
 
@@ -934,9 +1012,15 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
   // overlapper med eksisterende noder som hadde x/y).
   let needsAutoLayout = false;
   const nodes: CanvasNode[] = rawNodes.map((n, i) => {
-    const rawType = n.type === "trigger" || n.type === "branch" ? n.type : "action";
+    const rawType = n.type === "trigger" || n.type === "branch" || n.type === "delay" ? n.type : "action";
     const type = rawType as CanvasNode["type"];
-    const fallbackKind = type === "trigger" ? flow.trigger : type === "branch" ? "if" : "log";
+    const fallbackKind = type === "trigger"
+      ? flow.trigger
+      : type === "branch"
+        ? "if"
+        : type === "delay"
+          ? "wait"
+          : "log";
     const hasX = typeof n.x === "number";
     const hasY = typeof n.y === "number";
     if (!hasX || !hasY) needsAutoLayout = true;
@@ -1002,6 +1086,7 @@ function nodeLabel(n: CanvasNode): string {
   if (n.label) return n.label;
   if (n.type === "trigger") return TRIGGER_LABELS[n.kind ?? "manual"] ?? n.kind ?? "Trigger";
   if (n.type === "branch") return BRANCH_PALETTE.find((b) => b.kind === n.kind)?.label ?? "Sjekk";
+  if (n.type === "delay") return DELAY_PALETTE.find((d) => d.kind === n.kind)?.label ?? "Vent";
   const found = ACTION_PALETTE.find((a) => a.kind === n.kind);
   return found ? found.label : (n.kind ?? "Handling");
 }
@@ -1009,12 +1094,14 @@ function nodeLabel(n: CanvasNode): string {
 function nodeIcon(n: CanvasNode): string {
   if (n.type === "trigger") return "◉";
   if (n.type === "branch") return "?";
+  if (n.type === "delay") return DELAY_PALETTE.find((d) => d.kind === n.kind)?.icon ?? "⏱";
   return ACTION_PALETTE.find((a) => a.kind === n.kind)?.icon ?? "▢";
 }
 
 function nodeTypeLabel(t: CanvasNode["type"]): string {
   if (t === "trigger") return "Trigger";
   if (t === "branch") return "Sjekk";
+  if (t === "delay") return "Vent";
   return "Handling";
 }
 
@@ -1138,6 +1225,15 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     perNode: Record<string, { x: number; y: number; w: number; h: number }>;
   } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  // Task #687 — Mini-kart. canvasSize sporer canvas-elementets faktiske
+  // viewport-bredde/høyde slik at vi kan tegne en ramme rundt det
+  // synlige området i mini-kartet og rotere ev. resize. minimapVisible
+  // styrer skjul/vis (lagres ikke — admin sin lokale preferanse pr.
+  // editor-økt). minimapDragRef holder pågående drag i mini-kartet
+  // (klikk eller drag = pan i hovedcanvas).
+  const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [minimapVisible, setMinimapVisible] = useState(true);
+  const minimapDragRef = useRef<{ active: boolean } | null>(null);
   // Task #657 — Kjørings-logg-fane. Per-flow runs leses via samme
   // /api/admin/automation/runs-endepunkt (limit=50, referenceId=flow.id).
   // Parent kaller refresh() → invalidate("/api/admin/automation/runs")
@@ -1211,6 +1307,25 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
   const [spaceDown, setSpaceDown] = useState(false);
   const spaceDownRef = useRef(false);
   useEffect(() => { spaceDownRef.current = spaceDown; }, [spaceDown]);
+  // Task #687 — Hold canvasSize i synk med faktisk DOM-størrelse, slik
+  // at mini-kartets viewport-ramme er korrekt også når vinduet
+  // resizes eller inspector-panelet endrer bredde.
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      setCanvasSize({ w: r.width, h: r.height });
+    };
+    update();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
   const panStateRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
   // Baseline-snapshot for dirty-deteksjon. Oppdateres etter vellykket
   // lagring slik at "Save → Run nå" kan kjøres uten å lukke editoren.
@@ -1397,7 +1512,31 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     if (dragAreaId) {
       const d = areas.find((a) => a.id === dragAreaId);
       if (!d) return null;
-      return computeDragGuides(d, areas);
+      const base = computeDragGuides(d, areas);
+      // Task #698 — Hvis admin drar et område med medlems-noder, vis
+      // også sekundære hjelpelinjer for de individuelle medlemmene mot
+      // naboområder og ikke-medlems-noder. Medlemskap låses ved drag-
+      // start i dragAreaStartRef (samme regel som snap-deltaen), så et
+      // nabo-område som krysses underveis ikke "stjeler" noder her
+      // heller. Vi ekskluderer x/y som allerede vises som primær
+      // område-linje for å unngå dobbel-render.
+      const memberIds = dragAreaStartRef.current?.areaId === dragAreaId
+        ? dragAreaStartRef.current?.memberIds ?? []
+        : [];
+      if (memberIds.length === 0) return base;
+      const memberSet = new Set(memberIds);
+      const members = nodes.filter((n) => memberSet.has(n.id));
+      const otherAreas = areas.filter((a) => a.id !== dragAreaId);
+      const nonMemberNodes = nodes.filter((n) => !memberSet.has(n.id));
+      const excludeX = new Set(base.vertical.map((g) => g.x));
+      const excludeY = new Set(base.horizontal.map((g) => g.y));
+      const member = computeMemberDragGuides(
+        members,
+        [...nonMemberNodes, ...otherAreas],
+        excludeX,
+        excludeY,
+      );
+      return { ...base, memberVertical: member.vertical, memberHorizontal: member.horizontal };
     }
     if (resizeId) {
       // Task #696 — Hvis multi-resize er aktiv, bygg en syntetisk gruppe-
@@ -1474,6 +1613,41 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     return out;
   }, [dragGuides]);
 
+  // Task #690 — Live "hvem blokkerer dropp-cellen"-overlay.
+  // Mens admin drar en node viser vi en svak skygge over alle andre
+  // noders bbox (de cellene som er opptatt), og en sterkere rose-tone
+  // over de som den dratte noden faktisk overlapper akkurat nå —
+  // altså de som ville utløst auto-bump fra Task #685 hvis admin
+  // slapp her. Den dratte noden får i tillegg en grønn (ok) eller
+  // rose (blokkert) ramme rundt sin egen bbox + et lite badge over
+  // toppkanten, slik at signalet er åpenbart før slipp i stedet for
+  // etter at noden allerede har hoppet. Beregnes kun under drag, så
+  // overlayen forsvinner automatisk når dragId nullstilles i
+  // onPointerUpCanvas.
+  const dragBlockOverlay = useMemo(() => {
+    if (!dragId) return null;
+    const dragged = nodes.find((n) => n.id === dragId);
+    if (!dragged) return null;
+    const dw = nodeW(dragged), dh = nodeH(dragged);
+    const occupied = nodes
+      .filter((n) => n.id !== dragId)
+      .map((n) => ({
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        w: nodeW(n),
+        h: nodeH(n),
+        blocking: nodesOverlap(dragged, n),
+      }));
+    const blockerCount = occupied.reduce((acc, o) => acc + (o.blocking ? 1 : 0), 0);
+    return {
+      dragged: { x: dragged.x, y: dragged.y, w: dw, h: dh },
+      occupied,
+      ok: blockerCount === 0,
+      blockerCount,
+    };
+  }, [dragId, nodes]);
+
   // Forhåndshent siste run for å vise besøkte noder fra forrige kjøring.
   useEffect(() => {
     let cancelled = false;
@@ -1524,14 +1698,22 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
       ? (TRIGGER_LABELS[kind] ?? kind)
       : type === "branch"
         ? (BRANCH_PALETTE.find((b) => b.kind === kind)?.label ?? "Sjekk")
-        : (ACTION_PALETTE.find((a) => a.kind === kind)?.label ?? kind);
+        : type === "delay"
+          ? (DELAY_PALETTE.find((d) => d.kind === kind)?.label ?? "Vent")
+          : (ACTION_PALETTE.find((a) => a.kind === kind)?.label ?? kind);
+    // Default-config per node-type. Delay får 1 time som trygg startverdi
+    // — admin må bevisst sette dager hvis de vil ha lange ventetider.
+    const defaultConfig: Record<string, unknown> =
+      type === "branch" ? { field: "", equals: "" }
+        : type === "delay" ? { amount: 1, unit: "hours" }
+        : {};
     const n: CanvasNode = {
       id, type, kind, label,
       // Snap-fallback: nye noder havner på grid-cellene som auto-layout
       // bruker, så de ikke står "off-grid" når brukeren slipper dem.
       x: snapToGrid(72 + (nodes.length % 3) * AUTO_COL_W),
       y: snapToGrid(72 + Math.floor(nodes.length / 3) * AUTO_ROW_H),
-      config: type === "branch" ? { field: "", equals: "" } : {},
+      config: defaultConfig,
     };
     // Task #683 — Snapshot pre-mutasjon slik at admin kan angre et
     // node-tillegg fra paletten med Ctrl+Z. Vi snapshotter før
@@ -1598,6 +1780,46 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
   }
   function updateArea(id: string, patch: Partial<CanvasArea>) {
     setAreas((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  }
+  // Task #1022 — Undo for navne- og fargeendringer på områder.
+  // For navnet vil vi ikke pushe én undo-entry per tastetrykk (det ville
+  // fylt stacken med små steg). I stedet snapper vi navnet ved fokus og
+  // pusher én snapshot ved blur/Enter — men kun hvis navnet faktisk
+  // endret seg. Snapshotet inneholder det GAMLE navnet slik at Ctrl+Z
+  // ruller hele commit-en tilbake i én operasjon.
+  const areaNameEditBaselineRef = useRef<{ id: string; name: string } | null>(null);
+  function beginAreaNameEdit(id: string, name: string) {
+    areaNameEditBaselineRef.current = { id, name };
+  }
+  function commitAreaNameEdit(id: string) {
+    const baseline = areaNameEditBaselineRef.current;
+    areaNameEditBaselineRef.current = null;
+    if (!baseline || baseline.id !== id) return;
+    const current = areas.find((a) => a.id === id);
+    if (!current || current.name === baseline.name) return;
+    // Bygg snapshot som reflekterer pre-edit-tilstand (gammelt navn) —
+    // vi kan ikke bare kalle pushUndoSnapshot() siden `areas` allerede
+    // er oppdatert med det nye navnet.
+    const snapshot: EditorSnapshot = {
+      nodes: snapshotNodes(nodes),
+      areas: areas.map((a) => (a.id === id ? { ...a, name: baseline.name } : { ...a })),
+      edges: snapshotEdges(edges),
+    };
+    setUndoStack((s) => {
+      const next = [...s, snapshot];
+      if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
+      return next;
+    });
+    setRedoStack([]);
+  }
+  // Fargevalg er en diskret handling (klikk på en swatch), så vi pusher
+  // pre-snapshot synkront før vi skriver. Hopp over hvis fargen ikke
+  // faktisk endrer seg, slik at undo-stacken ikke får tomme entries.
+  function changeAreaColor(id: string, color: string) {
+    const current = areas.find((a) => a.id === id);
+    if (!current || current.color === color) return;
+    pushUndoSnapshot(nodes);
+    updateArea(id, { color });
   }
   function removeArea(id: string) {
     pushUndoSnapshot(nodes);
@@ -2272,6 +2494,56 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     }));
     setZoom(clamped);
   }
+  // Task #686 — Ctrl/⌘ + scrollehjul (og touchpad pinch, som nettlesere
+  // sender som wheel + ctrlKey) zoomer rundt musepekeren. Vanlig
+  // scrollehjul uten modifier brukes til pan i canvas. Vi må binde
+  // listeneren manuelt med { passive: false } for å kunne kalle
+  // preventDefault — Reacts onWheel er passive som standard.
+  const zoomRef = useRef(zoom);
+  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
+  // Canvas-noden er conditionally mounted (kun synlig i tab="canvas"),
+  // så et useEffect med [] vil ikke binde nytt listenere når admin
+  // bytter tab og tilbake. Vi sporer derfor selve DOM-elementet i state
+  // og rebinder via useEffect når elementet endrer seg.
+  const [canvasEl, setCanvasEl] = useState<HTMLDivElement | null>(null);
+  const setCanvasRef = useCallback((node: HTMLDivElement | null) => {
+    canvasRef.current = node;
+    setCanvasEl(node);
+  }, []);
+  useEffect(() => {
+    const el = canvasEl;
+    if (!el) return;
+    function onWheel(e: WheelEvent) {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const rect = el!.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const cur = zoomRef.current;
+        // Eksponentiell skalering gjør pinch-to-zoom jevnt og hindrer
+        // hopp ved store deltaY-verdier fra musehjul.
+        const factor = Math.exp(-e.deltaY * 0.0015);
+        const next = clampZoom(cur * factor);
+        if (next === cur) return;
+        setPan((p) => ({
+          x: mx - ((mx - p.x) / cur) * next,
+          y: my - ((my - p.y) / cur) * next,
+        }));
+        setZoom(next);
+        zoomRef.current = next;
+      } else {
+        // Pan med vanlig scrollehjul/touchpad. preventDefault hindrer at
+        // siden bak canvas scroller samtidig.
+        e.preventDefault();
+        const dx = e.deltaX;
+        const dy = e.deltaY;
+        if (dx === 0 && dy === 0) return;
+        setPan((p) => ({ x: p.x - dx, y: p.y - dy }));
+      }
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [canvasEl]);
   function onFitToScreen() {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -2507,6 +2779,23 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
               </button>
             ))}
           </div>
+          {/* Task #656 — Tidsforsinkelse. Engine pauser flow-en på en
+              delay-node og scheduler-jobben (`processPendingAutomationStepsJob`)
+              vekker den når `scheduledAt` har passert. */}
+          <div className="text-[10px] tracking-wider uppercase text-slate-500 pt-2">Tidsforsinkelse</div>
+          <div className="space-y-1.5">
+            {DELAY_PALETTE.map((d) => (
+              <button key={d.kind} onClick={() => addNode("delay", d.kind)}
+                className="w-full text-left text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 hover:bg-slate-50"
+                data-testid={`btn-add-delay-${d.kind}`}>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 grid place-items-center rounded bg-amber-50 text-amber-700 text-[11px]">{d.icon}</span>
+                  <span className="truncate">{d.label}</span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 ml-7">{d.hint}</div>
+              </button>
+            ))}
+          </div>
           {/* Task #694 — Område-palette. Ett "Nytt område" gir en
               lavterskel måte å gruppere noder visuelt. Aktive områder
               vises i listen under for rask navigasjon (klikk = velg). */}
@@ -2547,7 +2836,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
 
         {/* Canvas */}
         <div
-          ref={canvasRef}
+          ref={setCanvasRef}
           onPointerDown={onPointerDownCanvas}
           onPointerMove={onPointerMoveCanvas}
           onPointerUp={onPointerUpCanvas}
@@ -2631,6 +2920,90 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             {/* Pågående koble-strek fra valgt kilde til musepekeren — */}
             {/* utelatt for enkelhet; visuell pille på kilde-noden gir tilstrekkelig hint. */}
 
+            {/* Task #690 — Skygge over opptatte celler mens en node dras.
+                Tegnes FØR hjelpelinjene slik at dashed guides legger seg
+                oppå skyggene. Skyggene viser bbox-en til hver nabo-node
+                (slate-tone for kun "opptatt", rose-tone for de som den
+                dratte noden faktisk overlapper akkurat nå). Den dratte
+                noden får en grønn eller rose ramme + et lite "OK"/
+                "Blokkert"-badge over toppkanten, slik at admin ser før
+                slipp om plassen vil utløse auto-bump (Task #685). */}
+            {dragBlockOverlay && (
+              <g data-testid="flow-drag-block-overlay" pointerEvents="none">
+                {dragBlockOverlay.occupied.map((o) => (
+                  <rect
+                    key={`block-${o.id}`}
+                    x={o.x}
+                    y={o.y}
+                    width={o.w}
+                    height={o.h}
+                    rx={6}
+                    fill={o.blocking ? "#f43f5e" : "#94a3b8"}
+                    fillOpacity={o.blocking ? 0.22 : 0.1}
+                    stroke={o.blocking ? "#f43f5e" : "#94a3b8"}
+                    strokeOpacity={o.blocking ? 0.7 : 0.35}
+                    strokeWidth={o.blocking ? 1.5 : 1}
+                    strokeDasharray={o.blocking ? undefined : "3 3"}
+                    data-testid={`flow-drag-block-cell-${o.id}`}
+                    data-blocking={o.blocking ? "true" : "false"}
+                  />
+                ))}
+                {(() => {
+                  const d = dragBlockOverlay.dragged;
+                  const ok = dragBlockOverlay.ok;
+                  const color = ok ? "#10b981" : "#f43f5e";
+                  const label = ok
+                    ? "OK"
+                    : `Blokkert${dragBlockOverlay.blockerCount > 1 ? ` ×${dragBlockOverlay.blockerCount}` : ""}`;
+                  const badgeW = 12 + label.length * 7;
+                  const badgeX = d.x + d.w / 2 - badgeW / 2;
+                  const badgeY = Math.max(0, d.y - 22);
+                  return (
+                    <g
+                      data-testid="flow-drag-block-dragged"
+                      data-drop-state={ok ? "ok" : "blocked"}
+                    >
+                      <rect
+                        x={d.x}
+                        y={d.y}
+                        width={d.w}
+                        height={d.h}
+                        rx={8}
+                        fill="none"
+                        stroke={color}
+                        strokeWidth={2}
+                        strokeDasharray="6 4"
+                        opacity={0.9}
+                      />
+                      <g>
+                        <rect
+                          x={badgeX}
+                          y={badgeY}
+                          width={badgeW}
+                          height={18}
+                          rx={4}
+                          fill={color}
+                          stroke="#0b1220"
+                          strokeOpacity={0.15}
+                        />
+                        <text
+                          x={d.x + d.w / 2}
+                          y={badgeY + 13}
+                          textAnchor="middle"
+                          fontSize={11}
+                          fontWeight={700}
+                          fill="#ffffff"
+                          data-testid="text-flow-drag-block-status"
+                        >
+                          {label}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })()}
+              </g>
+            )}
+
             {/* Task #670 — Stiplede hjelpelinjer mens en node dras. */}
             {/* Task #688 — En liten badge på linjen viser hvilken kant av */}
             {/* den dratte noden som låste seg (V/M/H eller T/M/B). Når */}
@@ -2641,10 +3014,44 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             {/* hjelpelinjen når brukeren slipper. */}
             {dragGuides && (
               <g data-testid="flow-drag-guides">
+                {/* Task #698 — Sekundære hjelpelinjer for medlems-noder */}
+                {/* under område-drag. Tegnet under primær-linjene slik */}
+                {/* at badgene på område-grensen forblir lesbare. Bruker */}
+                {/* tynnere stiplet (1 px, "2 4") og lavere opacity, og */}
+                {/* en kjøligere lilla-tone for å tydelig skille fra de */}
+                {/* primære cyan/amber område-linjene. */}
+                {dragGuides.memberVertical?.map((x, i) => (
+                  <line
+                    key={`gmv-${i}-${x}`}
+                    x1={x} y1={0} x2={x} y2="100%"
+                    stroke="#a78bfa" strokeWidth={1}
+                    strokeDasharray="2 4" opacity={0.55}
+                    data-testid={`flow-guide-member-v-${x}`}
+                  />
+                ))}
+                {dragGuides.memberHorizontal?.map((y, i) => (
+                  <line
+                    key={`gmh-${i}-${y}`}
+                    x1={0} y1={y} x2="100%" y2={y}
+                    stroke="#a78bfa" strokeWidth={1}
+                    strokeDasharray="2 4" opacity={0.55}
+                    data-testid={`flow-guide-member-h-${y}`}
+                  />
+                ))}
                 {dragGuides.vertical.map((g, i) => {
                   const multi = g.edges.length > 1;
                   const color = multi ? "#f59e0b" : "#06b6d4";
-                  const label = g.edges.join("+");
+                  const draggedLabel = g.edges.join("+");
+                  // Task #701 — Inkluder også nabo-kanten(e) i badgen så
+                  // admin ser hele match-paret ("H↔V") uten å sjekke
+                  // nabo-noden. Når flere naboer/kanter matcher samme
+                  // linje slås de sammen og sorteres etter V/M/H-rekken.
+                  const neighborEdgeSet = new Set<VerticalGuideEdge>();
+                  for (const n of g.neighbors) for (const e of n.edges) neighborEdgeSet.add(e);
+                  const neighborEdges = VERTICAL_EDGE_ORDER.filter((e) => neighborEdgeSet.has(e));
+                  const label = neighborEdges.length > 0
+                    ? `${draggedLabel}↔${neighborEdges.join("/")}`
+                    : draggedLabel;
                   const labelY = Math.max(12, dragGuides.draggedY + dragGuides.draggedH / 2);
                   const badgeW = 10 + label.length * 7;
                   return (
@@ -2674,7 +3081,15 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                 {dragGuides.horizontal.map((g, i) => {
                   const multi = g.edges.length > 1;
                   const color = multi ? "#f59e0b" : "#06b6d4";
-                  const label = g.edges.join("+");
+                  const draggedLabel = g.edges.join("+");
+                  // Task #701 — Samme syntaks som vertikal-badgen, men med
+                  // T/M/B for nabo-kanten (f.eks. "T↔B" eller "M↔T/B").
+                  const neighborEdgeSet = new Set<HorizontalGuideEdge>();
+                  for (const n of g.neighbors) for (const e of n.edges) neighborEdgeSet.add(e);
+                  const neighborEdges = HORIZONTAL_EDGE_ORDER.filter((e) => neighborEdgeSet.has(e));
+                  const label = neighborEdges.length > 0
+                    ? `${draggedLabel}↔${neighborEdges.join("/")}`
+                    : draggedLabel;
                   const labelX = Math.max(20, dragGuides.draggedX + dragGuides.draggedW / 2);
                   const badgeW = 10 + label.length * 7;
                   return (
@@ -2888,7 +3303,9 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                 ? "bg-cyan-50 border-cyan-200"
                 : n.type === "branch"
                   ? "bg-purple-50 border-purple-200"
-                  : "bg-white border-slate-200";
+                  : n.type === "delay"
+                    ? "bg-amber-50 border-amber-200"
+                    : "bg-white border-slate-200";
             const isBranch = n.type === "branch";
             const nw = nodeW(n);
             const nh = nodeH(n);
@@ -3104,6 +3521,133 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
               Pan-modus — drag for å flytte canvas
             </div>
           )}
+          {/* Task #687 — Mini-kart nede til høyre. Tegner alle noder
+              skalert ned + en ramme rundt det synlige området. Klikk/
+              drag i mini-kartet flytter pan-posisjonen i hovedcanvas.
+              Verdens-bounds beregnes som union av nodene OG det
+              synlige området, slik at viewport-rammen alltid får plass
+              i mini-kartet uansett hvor langt admin har pannet. */}
+          {minimapVisible ? (() => {
+            const MINI_W = 208;
+            const MINI_H = 144;
+            const MINI_PAD = 10;
+            const cw = canvasSize.w || 1;
+            const ch = canvasSize.h || 1;
+            // Verdens-bounds: union av noder og synlig viewport.
+            let nMinX = 0, nMinY = 0, nMaxX = 200, nMaxY = 200;
+            if (nodes.length > 0) {
+              nMinX = Math.min(...nodes.map((n) => n.x));
+              nMinY = Math.min(...nodes.map((n) => n.y));
+              nMaxX = Math.max(...nodes.map((n) => n.x + nodeW(n)));
+              nMaxY = Math.max(...nodes.map((n) => n.y + nodeH(n)));
+            }
+            const vMinX = -pan.x / zoom;
+            const vMinY = -pan.y / zoom;
+            const vMaxX = (cw - pan.x) / zoom;
+            const vMaxY = (ch - pan.y) / zoom;
+            const minX = Math.min(nMinX, vMinX);
+            const minY = Math.min(nMinY, vMinY);
+            const maxX = Math.max(nMaxX, vMaxX);
+            const maxY = Math.max(nMaxY, vMaxY);
+            const worldW = Math.max(1, maxX - minX);
+            const worldH = Math.max(1, maxY - minY);
+            const innerW = MINI_W - MINI_PAD * 2;
+            const innerH = MINI_H - MINI_PAD * 2;
+            const scale = Math.min(innerW / worldW, innerH / worldH);
+            const offX = MINI_PAD + (innerW - worldW * scale) / 2 - minX * scale;
+            const offY = MINI_PAD + (innerH - worldH * scale) / 2 - minY * scale;
+            // Konverter klikk på mini-kartet → pan slik at det punktet
+            // havner i sentrum av hovedcanvas-viewporten.
+            const panToMinimapPoint = (mx: number, my: number) => {
+              const worldX = (mx - offX) / scale;
+              const worldY = (my - offY) / scale;
+              setPan({ x: cw / 2 - worldX * zoom, y: ch / 2 - worldY * zoom });
+            };
+            const onMiniPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              minimapDragRef.current = { active: true };
+              (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+              panToMinimapPoint(e.clientX - r.left, e.clientY - r.top);
+            };
+            const onMiniPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+              if (!minimapDragRef.current?.active) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              panToMinimapPoint(e.clientX - r.left, e.clientY - r.top);
+            };
+            const onMiniPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+              minimapDragRef.current = null;
+              (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
+            };
+            const nodeFill = (n: CanvasNode) =>
+              n.type === "trigger" ? "#67e8f9"
+              : n.type === "branch" ? "#d8b4fe"
+              : "#86efac";
+            const vx = offX + vMinX * scale;
+            const vy = offY + vMinY * scale;
+            const vw = (vMaxX - vMinX) * scale;
+            const vh = (vMaxY - vMinY) * scale;
+            return (
+              <div
+                className="absolute bottom-3 right-3 bg-white/95 border border-slate-200 rounded-md shadow-md overflow-hidden"
+                style={{ width: MINI_W }}
+                data-testid="flow-minimap"
+              >
+                <div className="flex items-center justify-between px-2 py-1 border-b border-slate-200 bg-slate-50">
+                  <span className="text-[10px] font-medium tracking-wider uppercase text-slate-500">Mini-kart</span>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setMinimapVisible(false); }}
+                    className="text-[11px] text-slate-500 hover:text-slate-800 px-1 leading-none"
+                    title="Skjul mini-kart"
+                    data-testid="btn-flow-minimap-hide"
+                  >×</button>
+                </div>
+                <svg
+                  width={MINI_W}
+                  height={MINI_H}
+                  className="block bg-slate-50 cursor-crosshair touch-none select-none"
+                  onPointerDown={onMiniPointerDown}
+                  onPointerMove={onMiniPointerMove}
+                  onPointerUp={onMiniPointerUp}
+                  onPointerCancel={onMiniPointerUp}
+                  data-testid="svg-flow-minimap"
+                >
+                  {nodes.map((n) => (
+                    <rect
+                      key={n.id}
+                      x={offX + n.x * scale}
+                      y={offY + n.y * scale}
+                      width={Math.max(2, nodeW(n) * scale)}
+                      height={Math.max(2, nodeH(n) * scale)}
+                      rx={1.5}
+                      fill={nodeFill(n)}
+                      stroke={n.id === selectedId ? "#0891b2" : "#94a3b8"}
+                      strokeWidth={n.id === selectedId ? 1.2 : 0.6}
+                      data-testid={`flow-minimap-node-${n.id}`}
+                    />
+                  ))}
+                  <rect
+                    x={vx}
+                    y={vy}
+                    width={Math.max(4, vw)}
+                    height={Math.max(4, vh)}
+                    fill="rgba(8, 145, 178, 0.10)"
+                    stroke="#0891b2"
+                    strokeWidth={1.2}
+                    pointerEvents="none"
+                    data-testid="flow-minimap-viewport"
+                  />
+                </svg>
+              </div>
+            );
+          })() : (
+            <button
+              onClick={(e) => { e.stopPropagation(); setMinimapVisible(true); }}
+              className="absolute bottom-3 right-3 text-[11px] bg-white/95 border border-slate-200 rounded-md shadow-md px-2 py-1 text-slate-700 hover:bg-slate-50"
+              title="Vis mini-kart"
+              data-testid="btn-flow-minimap-show"
+            >Vis mini-kart</button>
+          )}
         </div>
 
         {/* Inspector */}
@@ -3121,7 +3665,15 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                   <label className="text-[10px] tracking-wider uppercase text-slate-500">Navn</label>
                   <input
                     value={a.name}
+                    onFocus={() => beginAreaNameEdit(a.id, a.name)}
                     onChange={(e) => updateArea(a.id, { name: e.target.value })}
+                    onBlur={() => commitAreaNameEdit(a.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        (e.currentTarget as HTMLInputElement).blur();
+                      }
+                    }}
                     className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
                     data-testid="input-area-name"
                   />
@@ -3132,7 +3684,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                     {AREA_COLORS.map((c) => (
                       <button
                         key={c.value}
-                        onClick={() => updateArea(a.id, { color: c.value })}
+                        onClick={() => changeAreaColor(a.id, c.value)}
                         title={c.label}
                         aria-label={c.label}
                         className={`w-6 h-6 rounded-md border ${a.color === c.value ? "ring-2 ring-cyan-500 border-white" : "border-slate-200"}`}
@@ -3219,6 +3771,33 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                   />
                   <div className="text-[11px] text-slate-500">
                     Bruk «Ja →» / «Nei →» på selve noden for å koble grenene. Tomt felt = alltid Ja.
+                  </div>
+                </>
+              )}
+              {selected.type === "delay" && (
+                <>
+                  <ConfigField
+                    label="Antall"
+                    value={String(cfg.amount ?? "1")}
+                    onChange={(v) => updateNodeConfig(selected.id, "amount", v)}
+                    placeholder="1"
+                    testId="input-node-config-delay-amount"
+                  />
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-slate-600">Enhet</label>
+                    <select
+                      className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 bg-white"
+                      value={String(cfg.unit ?? "hours")}
+                      onChange={(e) => updateNodeConfig(selected.id, "unit", e.target.value)}
+                      data-testid="select-node-config-delay-unit"
+                    >
+                      <option value="minutes">Minutter</option>
+                      <option value="hours">Timer</option>
+                      <option value="days">Dager</option>
+                    </select>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Flow-en pauser her og fortsetter automatisk når ventetiden er over (sjekkes hvert 5. minutt).
                   </div>
                 </>
               )}
@@ -3349,21 +3928,46 @@ function FlowRunsPanel({
             Ingen kjøringer registrert ennå. Klikk «Kjør nå» eller vent på neste scheduler-tick.
           </div>
         )}
-        {runs.length > 0 && (
+        {runs.length > 0 && (() => {
+          // Task #1504 — Marker den første failed-runen i den AKTIVE
+          // streaken (den eldste påfølgende failure før neste
+          // completed-run, jf. server-side `computeFailureStreak`).
+          // Bare meningsfullt når vi viser den fulle, usorterte
+          // historikken (filter="all"); under "Bare feilede" eller
+          // tids-vinduer kan vi ikke skille streaken fra eldre feil
+          // og hopper derfor over markeringen.
+          let streakStartId: string | null = null;
+          let activeStreakLength = 0;
+          if (filter === "all") {
+            const failedIds: string[] = [];
+            for (const r of runs) {
+              if (r.status === "failed") failedIds.push(r.id);
+              else if (r.status === "completed") break;
+              // skipped / running bryter ikke streaken
+            }
+            if (failedIds.length >= 2) {
+              streakStartId = failedIds[failedIds.length - 1];
+              activeStreakLength = failedIds.length;
+            }
+          }
+          return (
           <ul className="divide-y divide-slate-100">
             {runs.map((r) => {
               const isActive = selectedRunId === r.id;
               const det = (r.details ?? {}) as {
                 matched?: number; executedCount?: number; failures?: number; manual?: boolean;
                 executed?: Array<{ ok?: boolean }>;
+                streakAlertSent?: boolean; streakLength?: number; streakThreshold?: number;
               };
               const failures = det.failures ?? det.executed?.filter((x) => !x.ok).length ?? 0;
               const executedCount = det.executedCount ?? det.executed?.length ?? 0;
+              const isStreakStart = streakStartId === r.id;
+              const isStreakAlert = det.streakAlertSent === true;
               return (
                 <li key={r.id}>
                   <button
                     onClick={() => onSelectRun(r)}
-                    className={`w-full text-left px-4 py-2.5 ${isActive ? "bg-cyan-50" : "hover:bg-slate-50"}`}
+                    className={`w-full text-left px-4 py-2.5 ${isActive ? "bg-cyan-50" : "hover:bg-slate-50"} ${isStreakStart ? "border-l-2 border-rose-500" : ""}`}
                     data-testid={`row-flow-run-${r.id}`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -3376,12 +3980,40 @@ function FlowRunsPanel({
                       {failures > 0 && <> {" · "}<span className="text-rose-600 font-semibold">Feil: {failures}</span></>}
                       {det.manual && <> {" · "}<span className="text-amber-700">Manuell</span></>}
                     </div>
+                    {(isStreakStart || isStreakAlert) && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {isStreakStart && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium"
+                            title={`Streaken er ${activeStreakLength} påfølgende feil totalt`}
+                            data-testid={`badge-flow-run-streak-start-${r.id}`}
+                          >
+                            ● Streak startet her · {activeStreakLength} feil totalt
+                          </span>
+                        )}
+                        {isStreakAlert && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium"
+                            title={
+                              det.streakLength != null && det.streakThreshold != null
+                                ? `Varsel sendt: ${det.streakLength} feil på rad (terskel ${det.streakThreshold})`
+                                : "Streak-varsel sendt til admin"
+                            }
+                            data-testid={`badge-flow-run-streak-alert-${r.id}`}
+                          >
+                            ▲ Streak-varsel sendt
+                            {det.streakLength != null ? ` · ${det.streakLength}` : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </button>
                 </li>
               );
             })}
           </ul>
-        )}
+          );
+        })()}
         {!loading && !isError && (canLoadMore || fetching) && (
           <div className="p-3 border-t border-slate-100">
             <button
@@ -3699,6 +4331,14 @@ export default function AutomatiseringsBygger() {
 
   const activeCount = flows.filter((f) => f.isActive).length;
   const failedCount = runs.filter((r) => r.status === "failed").length;
+  // Task #1505 — Hurtigfilter "Kun feil-streak". Bruker samme terskel
+  // (>= 2) som badge-en og Orb-varselet, slik at admin enkelt kan
+  // hoppe rett til de problematiske flowene uten å skrolle.
+  const [streakOnly, setStreakOnly] = useState(false);
+  const streakFlowCount = flows.filter((f) => (f.currentFailureStreak ?? 0) >= 2).length;
+  const visibleFlows = streakOnly
+    ? flows.filter((f) => (f.currentFailureStreak ?? 0) >= 2)
+    : flows;
 
   return (
     <NerveShell
@@ -3718,7 +4358,15 @@ export default function AutomatiseringsBygger() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE FLOWS"  value={flowsQ.isSuccess ? String(activeCount) : "—"} sub={`av ${total} totalt`} icon="↻" />
         <KpiCard accent={accent} label="KJØRINGER 50"  value={String(runs.length)} sub="siste registrert" icon="≡" />
-        <KpiCard accent={accent} label="FEILEDE"       value={String(failedCount)} sub="krever undersøkelse" icon="!" />
+        <KpiCard
+          accent={accent}
+          label="FEILEDE"
+          value={String(failedCount)}
+          sub={streakFlowCount > 0 ? `${streakFlowCount} flow${streakFlowCount === 1 ? "" : "s"} med aktiv feil-streak` : "krever undersøkelse"}
+          icon="!"
+          onClick={() => { setStreakOnly(true); setPage(1); }}
+          testId="kpi-autoflow-failed"
+        />
         <KpiCard accent={accent} label="SIDE"          value={`${page}/${totalPages}`} sub="paginering" icon="$" />
       </div>
 
@@ -3735,8 +4383,23 @@ export default function AutomatiseringsBygger() {
 
       <Card title="Flows" subtitle={`${total} ${total === 1 ? "flow" : "flows"}`}
         action={
-          <input type="text" placeholder="Søk flow…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-autoflow" />
+          <div className="flex items-center gap-2">
+            {/* Task #1505 — Hurtigfilter "Kun feil-streak". */}
+            <button
+              type="button"
+              onClick={() => { setStreakOnly((v) => { if (!v) setPage(1); return !v; }); }}
+              aria-pressed={streakOnly}
+              className={`text-[11px] rounded-full px-2.5 py-1 border transition ${streakOnly
+                ? "bg-amber-100 text-amber-800 border-amber-300"
+                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}
+              data-testid="chip-autoflow-streak-only"
+              title="Vis kun flows med to eller flere feil på rad"
+            >
+              <span aria-hidden>⚠</span> Kun feil-streak{streakFlowCount > 0 ? ` (${streakFlowCount})` : ""}
+            </button>
+            <input type="text" placeholder="Søk flow…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-autoflow" />
+          </div>
         }
       >
         {flowsQ.isLoading && <StateNote testId="state-autoflows-loading">Henter automatiseringer…</StateNote>}
@@ -3748,9 +4411,16 @@ export default function AutomatiseringsBygger() {
             <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-autoflow">Opprett din første automatisering</button>
           </div>
         )}
-        {flows.length > 0 && (
+        {flows.length > 0 && streakOnly && visibleFlows.length === 0 && (
+          <div className="py-10 text-center" data-testid="empty-autoflows-streak">
+            <div className="text-sm text-slate-700 font-medium">Ingen flows med aktiv feil-streak.</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">Alt ser rent ut akkurat nå. Slå av filteret for å se alle flows.</div>
+            <button onClick={() => setStreakOnly(false)} className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-clear-streak-filter">Vis alle flows</button>
+          </div>
+        )}
+        {visibleFlows.length > 0 && (
           <ul className="divide-y divide-slate-100">
-            {flows.map((f, i) => {
+            {visibleFlows.map((f, i) => {
               const last = lastRunByFlow.get(f.id);
               return (
                 <li key={f.id} className="py-3.5 flex items-center gap-4 hover:bg-slate-50 -mx-3 px-3 rounded transition" data-testid={`row-autoflow-${i}`}>
@@ -3759,6 +4429,18 @@ export default function AutomatiseringsBygger() {
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-slate-800" data-testid={`text-autoflow-name-${i}`}>{f.name}</span>
                       <StatusPill tone={f.isActive ? "ok" : "neutral"}>{f.isActive ? "Aktiv" : "Pauset"}</StatusPill>
+                      {(() => {
+                        // Task #1313 — Synlig påminnelse om at admin har
+                        // pauset streak-varsling for denne flowen, slik at
+                        // ingen glemmer at varslene er av.
+                        const s = f.settings as Record<string, unknown> | null | undefined;
+                        if (s?.failureStreakAlertsPaused !== true) return null;
+                        return (
+                          <span data-testid={`pill-autoflow-alerts-paused-${i}`}>
+                            <StatusPill tone="warn">Varsling pauset</StatusPill>
+                          </span>
+                        );
+                      })()}
                       {(() => {
                         // Task #636 — Felles ærlig sannhetstabell. automation_flows
                         // er event-trigget (ingen schedule-kadens), så foreldet-
@@ -3772,6 +4454,25 @@ export default function AutomatiseringsBygger() {
                         if (!pill) return null;
                         return <span data-testid={`pill-autoflow-last-${i}`}><StatusPill tone={pill.tone}>{pill.label}</StatusPill></span>;
                       })()}
+                      {/* Task #1314 — streak-badge. Tellingen kommer fra serveren
+                          (samme `computeFailureStreak` som Orb-varselet bruker), så
+                          UI og notifikasjon er alltid enige. Klikkbar — åpner flow-
+                          editoren rett på "Kjøringer"-fanen. */}
+                      {f.currentFailureStreak >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditorInitialTab("runs");
+                            setEditorFlow(f);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium rounded-full px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition"
+                          data-testid={`badge-autoflow-streak-${i}`}
+                          title="Åpne kjørings-loggen for å se feilene"
+                        >
+                          <span aria-hidden>⚠</span>
+                          {f.currentFailureStreak} feil på rad
+                        </button>
+                      )}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1" data-testid={`text-autoflow-trigger-${i}`}>
                       Utløser: {f.trigger}{f.description ? ` · ${f.description}` : ""}

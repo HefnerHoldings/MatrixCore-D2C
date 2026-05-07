@@ -33,7 +33,7 @@ function statusTone(s: string): "info" | "warn" | "ok" | "neutral" | "crit" {
 }
 
 function platformOf(o: OrderRow): "S" | "W" {
-  return (o.source && o.source.toLowerCase().includes("woo")) ? "W" : "S";
+  return (o.source && (o.source ?? "").toLowerCase().includes("woo")) ? "W" : "S";
 }
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
@@ -156,11 +156,11 @@ export default function Ordre() {
       <Card title="Ordre" subtitle={ordersQ.data ? `${visible.length} av ${all.length} hentet — sortert nyeste først` : "Henter…"} className="col-span-12"
         action={
           <div className="flex gap-1.5">
-            {filterChips.map((c, i) => (
+            {(filterChips ?? []).map((c, i) => (
               <button
                 key={i}
                 className={`text-[11px] px-2.5 py-1 rounded-full border ${c.active ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
-                data-testid={`chip-filter-${c.label.toLowerCase()}`}
+                data-testid={`chip-filter-${(c.label ?? "").toLowerCase()}`}
               >
                 {c.label} ({c.count})
               </button>
@@ -188,7 +188,7 @@ export default function Ordre() {
               </tr>
             </thead>
             <tbody>
-              {visible.map((o) => {
+              {(visible ?? []).map((o) => {
                 const display = `#${o.orderNumber || o.id.slice(0, 6).toUpperCase()}`;
                 const lab = statusLabel(o.status);
                 const navn = customerName(o);

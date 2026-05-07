@@ -219,7 +219,7 @@ export default function Anmeldelser() {
           )}
           {perProdukt.length > 0 && (
             <>
-              <Bars data={perProdukt.map(([, n]) => n)} color={accent.hex} labels={perProdukt.map(([k]) => k.slice(0, 12))} height={160} highlight={0} />
+              <Bars data={(perProdukt ?? []).map(([, n]) => n)} color={accent.hex} labels={(perProdukt ?? []).map(([k]) => k.slice(0, 12))} height={160} highlight={0} />
               <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
                 <div>Totalt: <span className="font-semibold text-slate-800">{all.length} anmeldelser</span></div>
                 <div>Topp produkt-ID: <span className="font-mono text-slate-700">{perProdukt[0][0]}</span> ({perProdukt[0][1]})</div>

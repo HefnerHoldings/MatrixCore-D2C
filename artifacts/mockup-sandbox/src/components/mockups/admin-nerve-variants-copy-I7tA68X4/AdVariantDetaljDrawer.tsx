@@ -60,7 +60,7 @@ export function AdVariantDetaljDrawerOverlay({ onClose, record }: { onClose: () 
               <span className={`text-[10px] font-mono tracking-wider px-1.5 py-0.5 rounded ${plattformChip[r.plattform]}`}>{r.plattform}</span>
               <span className="text-base font-semibold text-slate-900" data-testid="text-variant-headline">{r.headline}</span>
             </div>
-            <div className="text-[12px] text-slate-500 mt-1">AI-score <span className="font-semibold text-slate-700 tabular-nums">{r.score.toFixed(1)} / 10</span></div>
+            <div className="text-[12px] text-slate-500 mt-1">AI-score <span className="font-semibold text-slate-700 tabular-nums">{(r.score ?? 0).toFixed(1)} / 10</span></div>
           </div>
           <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
         </div>

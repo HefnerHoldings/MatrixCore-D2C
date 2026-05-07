@@ -146,7 +146,7 @@ export default function MarkedsPlassen() {
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="ROAS"
-          value={stats.isSuccess ? `${stats.data.roas.toFixed(1)}x` : stats.isError ? "—" : "…"}
+          value={stats.isSuccess ? `${(stats.data.roas ?? 0).toFixed(1)}x` : stats.isError ? "—" : "…"}
           sub={stats.isSuccess ? `Inntekt kr ${formatNok(stats.data.cumulativeRevenue)}` : "snitt 30 d"}
           delta={stats.isError ? "feil" : "live"} deltaTone={stats.isError ? "down" : "up"} icon="↗"
           onClick={goto("rapport")} testId="kpi-roas" />
@@ -170,7 +170,7 @@ export default function MarkedsPlassen() {
       {stats.isSuccess && campaigns.isSuccess ? (
         <AiInsightRow
           items={[
-            { tone: "mulighet", label: "ROAS", text: `Snitt-ROAS for huben er ${stats.data.roas.toFixed(1)}x siste 30 dager`, sub: `Inntekt fra annonse-spend: kr ${formatNok(stats.data.cumulativeRevenue)}.`, onClick: goto("rapport"), testId: "ai-insight-roas" },
+            { tone: "mulighet", label: "ROAS", text: `Snitt-ROAS for huben er ${(stats.data.roas ?? 0).toFixed(1)}x siste 30 dager`, sub: `Inntekt fra annonse-spend: kr ${formatNok(stats.data.cumulativeRevenue)}.`, onClick: goto("rapport"), testId: "ai-insight-roas" },
             { tone: stats.data.activeCampaigns > 0 ? "mulighet" : "advarsel", label: "AKTIVITET", text: `${stats.data.activeCampaigns} kampanjer aktive på tvers av ${new Set((campaigns.data ?? []).map((c) => c.platform)).size} kanaler`, sub: `${stats.data.openAds} åpne annonser, ${stats.data.activeEmailFlows} e-post-flows.`, onClick: goto("ann"), testId: "ai-insight-aktivitet" },
             { tone: stats.data.totalConversions > 0 ? "mulighet" : "kritisk", label: "KONVERTERING", text: `${stats.data.totalConversions} konverteringer registrert siste 30 dager`, sub: stats.data.totalConversions > 0 ? `Snitt-ordre kr ${formatNok(stats.data.cumulativeRevenue / Math.max(stats.data.totalConversions, 1))}.` : "Ingen konverteringer i perioden — sjekk pixel.", onClick: goto("attr"), testId: "ai-insight-konv" },
           ]}
@@ -212,9 +212,9 @@ export default function MarkedsPlassen() {
                 <div className="flex justify-center"><Donut value={Math.round(topKanalShare)} label={`${Math.round(topKanalShare)}%`} sub={(kanalRader[0]?.channel || "TOPP").toUpperCase()} color={accent.hex} /></div>
                 <ul className="text-[12px] mt-3 space-y-1.5">
                   {kanalRader.slice(0, 6).map((s) => (
-                    <li key={s.channel} className="flex items-center justify-between" data-testid={`row-kanal-${s.channel.toLowerCase()}`}>
+                    <li key={s.channel} className="flex items-center justify-between" data-testid={`row-kanal-${(s.channel ?? "").toLowerCase()}`}>
                       <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${KANAL_FARGE[s.channel] ?? "bg-slate-400"}`} />{s.channel}</span>
-                      <span className="text-slate-500 tabular-nums">{s.share.toFixed(1)}%</span>
+                      <span className="text-slate-500 tabular-nums">{(s.share ?? 0).toFixed(1)}%</span>
                     </li>
                   ))}
                 </ul>
@@ -247,7 +247,7 @@ export default function MarkedsPlassen() {
                 </tr>
               </thead>
               <tbody>
-                {sortedCampaigns.map((r, i) => {
+                {(sortedCampaigns ?? []).map((r, i) => {
                   const tone = statusFromCampaign(r);
                   const utilization = r.budget && r.budget > 0 ? Math.round(((r.spent ?? 0) / r.budget) * 100) : null;
                   return (
@@ -299,7 +299,7 @@ export default function MarkedsPlassen() {
                     <div className="text-[10px] text-slate-500">{c.orders} ordre</div>
                     <div className="flex justify-between mt-2 text-[11px]">
                       <span><span className="text-slate-500">Inntekt </span><span className="font-semibold">kr {formatNok(c.revenue)}</span></span>
-                      <span><span className="text-slate-500">Andel </span><span className={`font-semibold ${accent.text}`}>{c.share.toFixed(1)}%</span></span>
+                      <span><span className="text-slate-500">Andel </span><span className={`font-semibold ${accent.text}`}>{(c.share ?? 0).toFixed(1)}%</span></span>
                     </div>
                   </div>
                 ))}

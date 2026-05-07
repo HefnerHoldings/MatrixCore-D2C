@@ -72,6 +72,33 @@ if (!HAS_DB) {
     assert.equal(ourCalls[0].recipientEmail, card.recipientEmail);
   });
 
+  // Task #947 — verifiser at hver utsendt påminnelse logges som event-rad
+  // med messageId og terskel slik at Resend-webhook kan oppdatere status
+  // og admin-rapporten kan måle konvertering.
+  test("logger gift_card_reminder_events-rad med messageId og terskel pr send", async () => {
+    const now = new Date("2026-06-07T12:00:00Z");
+    const expiresAt = new Date(now.getTime() + 7 * 86400_000 + 3600_000);
+    const card = await issue.issueGiftCard({
+      amountOre: 40000,
+      recipientEmail: `reminder-event-${Date.now()}@test.local`,
+      expiresAt,
+    });
+
+    await svc.processGiftCardExpiryReminders(now, { sender: stubSender });
+
+    const events = await db
+      .select()
+      .from(schema.giftCardReminderEvents)
+      .where(drizzle.eq(schema.giftCardReminderEvents.giftCardId, card.id));
+    assert.equal(events.length, 1, "Forventet nøyaktig én event-rad");
+    assert.equal(events[0].thresholdDays, 7);
+    assert.equal(events[0].messageId, `mock_${card.id}_7`);
+    assert.equal(events[0].balanceAtSendOre, 40000);
+    assert.equal(events[0].recipientEmail, card.recipientEmail);
+    assert.equal(events[0].openedAt, null);
+    assert.equal(events[0].deliveredAt, null);
+  });
+
   test("idempotens: andre kjøring sender ikke ny epost for samme terskel", async () => {
     const now = new Date("2026-06-02T12:00:00Z");
     const expiresAt = new Date(now.getTime() + 30 * 86400_000 + 3600_000);

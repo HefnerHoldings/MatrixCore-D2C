@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
-import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage } from "@/hooks/useAdminApi";
+import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage, type BlockDefinitionRow } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/admin-utils";
+import { useToast } from "@/hooks/use-toast";
+import type { CampaignPageSection } from "@shared/schema";
 
 const accent = ACCENTS.violet;
+
+type CampaignPageDetail = CampaignPage & { sections?: CampaignPageSection[] };
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
   return (
@@ -23,27 +29,196 @@ function statusInfo(s: string): { label: string; tone: "ok" | "warn" | "crit" | 
 }
 
 
-// Task #482 — Blokk-bibliotek leses nå fra DB (block_definitions),
+// Task #482 — Blokk-bibliotek leses fra DB (block_definitions),
 // ikke som en hardkodet konstant. Definisjoner administreres i
 // «Innhold → Blokk-bibliotek»-siden.
 
 type BlockKind = "hero" | "text" | "product" | "usp" | "cta";
-type CanvasBlock = { id: string; navn: string; ikon: string; preview: string; kind: BlockKind };
 
-const kanvas: CanvasBlock[] = [
-  { id: "1", navn: "Topp-banner",   ikon: "◧", preview: "«Sommer 2026 — bygg din bronse uten sol»",   kind: "hero" },
-  { id: "2", navn: "Vitnesbyrd",    ikon: "★", preview: "3 kunde-sitater · Anna B., Marius O., Solveig E.", kind: "text" },
-  { id: "3", navn: "Bilde + tekst", ikon: "▤", preview: "«Slik virker Bronze Glow Drops» — produkt-shot",   kind: "product" },
-  { id: "4", navn: "Quiz",          ikon: "◇", preview: "4 spørsmål → produkt-anbefaling",            kind: "usp" },
-  { id: "5", navn: "CTA",           ikon: "→", preview: "«Kom i gang — fri frakt over 599 kr»",       kind: "cta" },
+// Task #765 / #1121 / #1119 / #1193 / #1510 — Per-segment editor for alle
+// redigerbare blokker. Tre faner (Standard / Returnerende / Abonnent).
+// Datamodellen (`CampaignPageSection.contentBySegment`) støtter dette for
+// alle blokk-typer, og sidekanvaset rendres nå direkte fra valgt sides
+// `sections[]` (#1510) slik at brukeren ser det de redigerer.
+type SegmentKey = "anonymous" | "returning" | "subscriber";
+
+const SEGMENT_TABS: Array<{ key: SegmentKey; label: string; helper: string }> = [
+  { key: "anonymous",  label: "Standard",      helper: "Vises til alle nye / utlogga besøkende. Påkrevd." },
+  { key: "returning",  label: "Returnerende",  helper: "Vises til kunder som har handlet før. Faller tilbake til Standard hvis tom." },
+  { key: "subscriber", label: "Abonnent",      helper: "Vises til aktive abonnenter. Faller tilbake til Standard hvis tom." },
 ];
+
+type FieldType = "text" | "textarea" | "color";
+type FieldDef = { key: string; label: string; type?: FieldType; mono?: boolean; placeholder?: string };
+
+const FIELDS_BY_KIND: Record<BlockKind, FieldDef[]> = {
+  hero: [
+    { key: "title",    label: "Tittel" },
+    { key: "subtitle", label: "Undertittel" },
+    { key: "image",    label: "Bilde-URL", mono: true },
+    { key: "ctaLabel", label: "CTA-tekst" },
+    { key: "ctaHref",  label: "CTA-link", mono: true },
+    { key: "bg",       label: "Bakgrunns-farge", type: "color", mono: true, placeholder: "#F5E6C8" },
+  ],
+  text: [
+    { key: "heading", label: "Overskrift" },
+    { key: "body",    label: "Brødtekst", type: "textarea" },
+  ],
+  product: [
+    { key: "heading",  label: "Produkt-tittel" },
+    { key: "body",     label: "Beskrivelse", type: "textarea" },
+    { key: "image",    label: "Bilde-URL", mono: true },
+    { key: "ctaLabel", label: "CTA-tekst" },
+  ],
+  usp: [
+    { key: "heading", label: "Overskrift" },
+    { key: "item1",   label: "USP 1" },
+    { key: "item2",   label: "USP 2" },
+    { key: "item3",   label: "USP 3" },
+  ],
+  cta: [
+    { key: "heading",  label: "Overskrift" },
+    { key: "ctaLabel", label: "CTA-tekst" },
+    { key: "ctaHref",  label: "CTA-link", mono: true },
+    { key: "bg",       label: "Bakgrunns-farge", type: "color", mono: true, placeholder: "#1F2937" },
+  ],
+};
+
+const KIND_DEFAULTS: Record<BlockKind, Record<string, string>> = {
+  hero: {
+    title: "Ny hero-tittel",
+    subtitle: "Beskriv tilbudet kort.",
+    image: "",
+    ctaLabel: "Bestill nå",
+    ctaHref: "/bestill",
+    bg: "#F5E6C8",
+  },
+  text: {
+    heading: "Ny tekst-blokk",
+    body: "Skriv inn brødtekst her.",
+  },
+  product: {
+    heading: "Produkt-tittel",
+    body: "Kort beskrivelse av produktet.",
+    image: "",
+    ctaLabel: "Se produktet",
+  },
+  usp: {
+    heading: "Hvorfor Royal Tan?",
+    item1: "USP 1",
+    item2: "USP 2",
+    item3: "USP 3",
+  },
+  cta: {
+    heading: "Klar for å starte?",
+    ctaLabel: "Kom i gang",
+    ctaHref: "/bestill",
+    bg: "#1F2937",
+  },
+};
+
+const KNOWN_KINDS = Object.keys(FIELDS_BY_KIND) as BlockKind[];
+
+function isKnownKind(t: string): t is BlockKind {
+  return (KNOWN_KINDS as string[]).includes(t);
+}
+
+function emptyValuesFor(kind: BlockKind): Record<string, string> {
+  return Object.fromEntries(FIELDS_BY_KIND[kind].map((f) => [f.key, ""]));
+}
+
+function isVariantEmpty(v: Record<string, string> | undefined): boolean {
+  if (!v) return true;
+  return Object.values(v).every((x) => !x || !x.trim());
+}
+
+function readVariantFromUnknown(
+  source: Record<string, unknown> | null | undefined,
+  fields: FieldDef[],
+): Record<string, string> {
+  if (!source || typeof source !== "object") return {};
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    const v = (source as Record<string, unknown>)[f.key];
+    if (typeof v === "string" && v.length > 0) out[f.key] = v;
+  }
+  return out;
+}
+
+type SectionPreview = { icon: string; label: string; preview: string; isFallback: boolean };
+
+function previewForSection(
+  section: CampaignPageSection,
+  segment: SegmentKey,
+  libByKind: Map<string, BlockDefinitionRow>,
+): SectionPreview {
+  const def = libByKind.get(section.type);
+  const icon = def?.icon ?? "▤";
+  const label = def?.label ?? section.type;
+  if (!isKnownKind(section.type)) {
+    return { icon, label, preview: "(ukjent blokk-type)", isFallback: false };
+  }
+  const fields = FIELDS_BY_KIND[section.type];
+  const baseVals = readVariantFromUnknown(section.content as Record<string, unknown> | null, fields);
+  const overlayRaw = segment !== "anonymous" ? (section.contentBySegment?.[segment] ?? null) : null;
+  const overlayVals = readVariantFromUnknown(overlayRaw as Record<string, unknown> | null, fields);
+  const isFallback = segment !== "anonymous" && isVariantEmpty(overlayVals);
+  const merged = { ...baseVals, ...overlayVals };
+  const cand = fields.find((f) => merged[f.key]);
+  const preview = cand ? merged[cand.key] : "(tom blokk)";
+  return { icon, label, preview, isFallback };
+}
+
+function newSectionId(): string {
+  return `sec-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+}
+
+function SegmentTabs({
+  active,
+  onChange,
+  testIdPrefix,
+}: {
+  active: SegmentKey;
+  onChange: (k: SegmentKey) => void;
+  testIdPrefix: string;
+}) {
+  return (
+    <div className="flex gap-1 mb-2 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid={`tabs-${testIdPrefix}`}>
+      {SEGMENT_TABS.map((t) => {
+        const isActive = active === t.key;
+        return (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onChange(t.key)}
+            className={`flex-1 text-[11px] font-medium rounded px-2 py-1 transition ${
+              isActive ? "bg-white text-violet-700 shadow-sm" : "text-slate-600 hover:text-slate-800"
+            }`}
+            data-testid={`tab-${testIdPrefix}-${t.key}`}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function LandingsBygger() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const pagesQ = useCampaignPages();
   const blocksQ = useBlockDefinitions({ activeOnly: true });
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
   const bibliotek = useMemo(() => blocksQ.data ?? [], [blocksQ.data]);
+  const libByKind = useMemo(() => {
+    const m = new Map<string, BlockDefinitionRow>();
+    for (const b of bibliotek) m.set(b.kind, b);
+    return m;
+  }, [bibliotek]);
   const all = useMemo(() => pagesQ.data ?? [], [pagesQ.data]);
   const drafts = useMemo(() => {
     return [...all]
@@ -53,8 +228,111 @@ export default function LandingsBygger() {
   const draftsCount = useMemo(() => all.filter((p) => p.status !== "published" && p.status !== "archived").length, [all]);
   const liveCount = useMemo(() => all.filter((p) => p.status === "published").length, [all]);
   const abPagesCount = useMemo(() => all.filter((p) => p.abVariantOf !== null).length, [all]);
-  const [selectedBlockId, setSelectedBlockId] = useState<string>(kanvas[0]!.id);
-  const selectedBlock = kanvas.find((b) => b.id === selectedBlockId) ?? kanvas[0]!;
+
+  // Task #1510 — Sidekanvas-state lever på bygger-nivå slik at både
+  // selve kanvaset og innstillings-kortet jobber mot samme valgt side
+  // og samme valgt seksjon.
+  const [pageId, setPageId] = useState<string>("");
+  const [selectedSectionId, setSelectedSectionId] = useState<string>("");
+  const [previewSegment, setPreviewSegment] = useState<SegmentKey>("anonymous");
+  const [showAddPicker, setShowAddPicker] = useState(false);
+
+  useEffect(() => {
+    if (pageId || all.length === 0) return;
+    setPageId(all[0].id);
+  }, [pageId, all]);
+
+  const pageQueryKey = useMemo(() => ["admin", "campaign-page", pageId] as const, [pageId]);
+  const pageQ = useQuery<CampaignPageDetail>({
+    queryKey: pageQueryKey,
+    queryFn: () => apiRequest<CampaignPageDetail>(`/api/campaign-pages/${pageId}`),
+    enabled: pageId.length > 0,
+  });
+
+  const sections = useMemo<CampaignPageSection[]>(
+    () => (pageQ.data?.sections ?? []) as CampaignPageSection[],
+    [pageQ.data],
+  );
+
+  useEffect(() => {
+    if (sections.length === 0) {
+      if (selectedSectionId) setSelectedSectionId("");
+      return;
+    }
+    if (!sections.some((s) => s.id === selectedSectionId)) {
+      setSelectedSectionId(sections[0].id);
+    }
+  }, [sections, selectedSectionId]);
+
+  const selectedSection = sections.find((s) => s.id === selectedSectionId) ?? null;
+
+  // Felles mutasjon for legg-til/slett/flytt — vi skriver hele
+  // sections-arrayet og ruller tilbake optimistic-cachen ved feil.
+  const updateSections = useMutation<CampaignPageDetail, Error, CampaignPageSection[]>({
+    mutationFn: async (next: CampaignPageSection[]) => {
+      if (!pageId) throw new Error("Ingen side valgt");
+      const previous = queryClient.getQueryData<CampaignPageDetail>(pageQueryKey);
+      if (previous) queryClient.setQueryData<CampaignPageDetail>(pageQueryKey, { ...previous, sections: next });
+      try {
+        return await apiRequest<CampaignPageDetail>(`/api/campaign-pages/${pageId}`, {
+          method: "PUT",
+          body: JSON.stringify({ sections: next }),
+        });
+      } catch (err) {
+        if (previous) queryClient.setQueryData(pageQueryKey, previous);
+        throw err;
+      }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData<CampaignPageDetail>(pageQueryKey, updated);
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke oppdatere sidekanvaset",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  function reorder(next: CampaignPageSection[]): CampaignPageSection[] {
+    return next.map((s, i) => ({ ...s, order: i }));
+  }
+
+  function handleAdd(kind: BlockKind) {
+    if (!pageQ.isSuccess) return;
+    const id = newSectionId();
+    const next: CampaignPageSection[] = reorder([
+      ...sections,
+      { id, type: kind, order: sections.length, content: { ...KIND_DEFAULTS[kind] } },
+    ]);
+    setSelectedSectionId(id);
+    setShowAddPicker(false);
+    updateSections.mutate(next);
+  }
+
+  function handleDelete(idx: number) {
+    if (!pageQ.isSuccess) return;
+    updateSections.mutate(reorder(sections.filter((_, i) => i !== idx)));
+  }
+
+  function handleMove(idx: number, dir: -1 | 1) {
+    if (!pageQ.isSuccess) return;
+    const j = idx + dir;
+    if (j < 0 || j >= sections.length) return;
+    const swapped = [...sections];
+    [swapped[idx], swapped[j]] = [swapped[j], swapped[idx]];
+    updateSections.mutate(reorder(swapped));
+  }
+
+  const activePage = pageQ.data;
+  const canvasTitle = activePage ? `Sidekanvas — ${activePage.title}` : "Sidekanvas";
+  const canvasSubtitle = pageQ.isSuccess
+    ? sections.length > 0
+      ? `${sections.length} blokker · klikk for å redigere`
+      : "Ingen blokker ennå"
+    : "Velg en landingsside";
+
   return (
     <NerveShell
       activeHub="innhold"
@@ -168,7 +446,7 @@ export default function LandingsBygger() {
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Blokk-bibliotek" subtitle="Dra inn på kanvas" className="col-span-3">
+        <Card title="Blokk-bibliotek" subtitle="Klikk for å legge til på siden" className="col-span-3">
           {blocksQ.isLoading && <StateNote testId="state-blocks-loading">Henter blokk-typer…</StateNote>}
           {blocksQ.isError && <StateNote testId="state-blocks-error">Kunne ikke hente blokk-typer.</StateNote>}
           {blocksQ.isSuccess && bibliotek.length === 0 && (
@@ -176,89 +454,178 @@ export default function LandingsBygger() {
           )}
           {blocksQ.isSuccess && bibliotek.length > 0 && (
             <ul className="space-y-1.5">
-              {bibliotek.map((b) => (
-                <li
-                  key={b.id}
-                  className="flex items-start gap-2 px-2 py-2 rounded border border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-grab transition"
-                  data-testid={`block-library-${b.kind}`}
-                >
-                  <span className="text-slate-400 text-[12px] font-mono pt-0.5 select-none" aria-hidden="true">≡</span>
-                  <div className="w-7 h-7 rounded bg-slate-100 grid place-items-center text-slate-600 text-[14px] shrink-0">{b.icon}</div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[12px] font-semibold text-slate-800 leading-tight">{b.label}</div>
-                    <div className="text-[10px] text-slate-500 leading-tight mt-0.5">{b.description}</div>
-                  </div>
-                </li>
-              ))}
+              {bibliotek.map((b) => {
+                const supported = isKnownKind(b.kind);
+                const disabled = !supported || !pageQ.isSuccess || updateSections.isPending;
+                return (
+                  <li key={b.id}>
+                    <button
+                      type="button"
+                      onClick={() => supported && handleAdd(b.kind as BlockKind)}
+                      disabled={disabled}
+                      className="w-full flex items-start gap-2 px-2 py-2 rounded border border-slate-200 hover:border-violet-300 hover:bg-violet-50/40 cursor-pointer transition text-left disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-slate-200 disabled:hover:bg-transparent"
+                      data-testid={`block-library-${b.kind}`}
+                      title={supported ? "Legg til på siden" : "Ikke støttet i builderen ennå"}
+                    >
+                      <span className="text-slate-400 text-[12px] font-mono pt-0.5 select-none" aria-hidden="true">+</span>
+                      <div className="w-7 h-7 rounded bg-slate-100 grid place-items-center text-slate-600 text-[14px] shrink-0">{b.icon}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[12px] font-semibold text-slate-800 leading-tight">{b.label}</div>
+                        <div className="text-[10px] text-slate-500 leading-tight mt-0.5">{b.description}</div>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Card>
 
         <Card
-          title="Sidekanvas — Sommer 2026 LP"
-          subtitle="5 blokker valgt · klikk for å redigere"
+          title={canvasTitle}
+          subtitle={canvasSubtitle}
           className="col-span-6"
-          action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-add-block">+ LEGG TIL BLOKK</button>}
+          action={
+            <button
+              type="button"
+              onClick={() => setShowAddPicker((v) => !v)}
+              disabled={!pageQ.isSuccess}
+              className={`text-[11px] ${accent.text} font-mono tracking-wider disabled:opacity-50`}
+              data-testid="btn-add-block"
+            >
+              + LEGG TIL BLOKK
+            </button>
+          }
         >
-          <ul className="space-y-2">
-            {kanvas.map((b, i) => {
-              const isActive = b.id === selectedBlockId;
-              return (
-              <li
-                key={b.id}
-                className={`relative rounded-md border-2 p-3 transition cursor-pointer ${
-                  isActive
-                    ? "border-violet-500 bg-violet-50/40 shadow-sm"
-                    : "border-slate-200 bg-white hover:border-slate-300"
-                }`}
-                onClick={() => setSelectedBlockId(b.id)}
-                data-testid={`canvas-block-${i}`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded grid place-items-center text-[14px] shrink-0 ${isActive ? "bg-violet-500 text-white" : "bg-slate-100 text-slate-600"}`}>
-                    {b.ikon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-800">{b.navn}</span>
-                      <span className="text-[10px] font-mono tracking-wider text-slate-400 uppercase">Blokk {i + 1} av {kanvas.length}</span>
-                      {isActive && <span className={`text-[10px] font-mono tracking-wider ${accent.text} uppercase`}>● Aktiv</span>}
+          <label className="block mb-2" data-testid="field-canvas-page">
+            <span className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 block mb-1">Side</span>
+            <select
+              value={pageId}
+              onChange={(e) => setPageId(e.target.value)}
+              disabled={all.length === 0}
+              className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:opacity-60"
+              data-testid="select-canvas-page"
+            >
+              {all.length === 0 && <option>Ingen sider ennå</option>}
+              {all.map((p) => (
+                <option key={p.id} value={p.id} data-testid={`option-canvas-page-${p.id}`}>
+                  {p.title} · /{p.slug}{p.status !== "published" ? ` (${p.status})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <SegmentTabs active={previewSegment} onChange={setPreviewSegment} testIdPrefix="canvas-segment" />
+          <div className="text-[11px] text-slate-500 mb-3" data-testid={`text-canvas-segment-helper-${previewSegment}`}>
+            Forhåndsvisning: {SEGMENT_TABS.find((t) => t.key === previewSegment)!.helper}
+          </div>
+
+          {pageQ.isLoading && <StateNote testId="state-canvas-loading">Henter side…</StateNote>}
+          {pageQ.isError && <StateNote testId="state-canvas-error">Kunne ikke hente siden: {String((pageQ.error as Error).message)}</StateNote>}
+
+          {showAddPicker && pageQ.isSuccess && (
+            <div className="mb-3 p-2 border border-violet-200 bg-violet-50/40 rounded" data-testid="picker-add-block">
+              <div className="text-[10px] uppercase font-mono text-slate-500 mb-1.5">Velg blokk-type</div>
+              <div className="flex flex-wrap gap-1.5">
+                {KNOWN_KINDS.map((k) => {
+                  const def = libByKind.get(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => handleAdd(k)}
+                      disabled={updateSections.isPending}
+                      className="text-[11px] border border-slate-200 bg-white rounded px-2 py-1 hover:bg-violet-100 disabled:opacity-50"
+                      data-testid={`button-add-kind-${k}`}
+                    >
+                      <span className="mr-1">{def?.icon ?? "▤"}</span>
+                      {def?.label ?? k}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {pageQ.isSuccess && sections.length === 0 && (
+            <StateNote testId="state-canvas-empty">
+              Siden har ingen blokker ennå. Bruk «+ LEGG TIL BLOKK» eller klikk på blokk-biblioteket til venstre.
+            </StateNote>
+          )}
+
+          {pageQ.isSuccess && sections.length > 0 && (
+            <ul className="space-y-2" data-testid="list-canvas-sections">
+              {sections.map((s, i) => {
+                const isActive = s.id === selectedSectionId;
+                const meta = previewForSection(s, previewSegment, libByKind);
+                return (
+                  <li
+                    key={s.id}
+                    className={`relative rounded-md border-2 p-3 transition cursor-pointer ${
+                      isActive
+                        ? "border-violet-500 bg-violet-50/40 shadow-sm"
+                        : "border-slate-200 bg-white hover:border-slate-300"
+                    }`}
+                    onClick={() => setSelectedSectionId(s.id)}
+                    data-testid={`canvas-section-${i}`}
+                    data-section-id={s.id}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`w-8 h-8 rounded grid place-items-center text-[14px] shrink-0 ${isActive ? "bg-violet-500 text-white" : "bg-slate-100 text-slate-600"}`}>
+                        {meta.icon}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-slate-800">{meta.label}</span>
+                          <span className="text-[10px] font-mono tracking-wider text-slate-400 uppercase">Blokk {i + 1} av {sections.length}</span>
+                          {isActive && <span className={`text-[10px] font-mono tracking-wider ${accent.text} uppercase`}>● Aktiv</span>}
+                          {meta.isFallback && (
+                            <span className="text-[10px] font-mono tracking-wider text-amber-600 uppercase" data-testid={`badge-canvas-fallback-${i}`}>fallback → standard</span>
+                          )}
+                        </div>
+                        <div className="text-[12px] text-slate-500 truncate mt-0.5" data-testid={`text-canvas-preview-${i}`}>{meta.preview}</div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => handleMove(i, -1)}
+                          className="w-7 h-7 rounded border border-slate-200 grid place-items-center text-slate-500 hover:bg-slate-50 disabled:opacity-30"
+                          disabled={i === 0 || updateSections.isPending}
+                          data-testid={`btn-section-up-${i}`}
+                          aria-label="Flytt opp"
+                        >
+                          <span className="text-[10px] font-mono">Opp</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMove(i, +1)}
+                          className="w-9 h-7 rounded border border-slate-200 grid place-items-center text-slate-500 hover:bg-slate-50 disabled:opacity-30"
+                          disabled={i === sections.length - 1 || updateSections.isPending}
+                          data-testid={`btn-section-down-${i}`}
+                          aria-label="Flytt ned"
+                        >
+                          <span className="text-[10px] font-mono">Ned</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(i)}
+                          className="w-7 h-7 rounded border border-rose-200 grid place-items-center text-rose-500 hover:bg-rose-50 disabled:opacity-50"
+                          disabled={updateSections.isPending}
+                          data-testid={`btn-section-delete-${i}`}
+                          aria-label="Slett blokk"
+                        >
+                          !
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-[12px] text-slate-500 truncate mt-0.5">{b.preview}</div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      className="w-7 h-7 rounded border border-slate-200 grid place-items-center text-slate-500 hover:bg-slate-50 disabled:opacity-30"
-                      disabled={i === 0}
-                      data-testid={`btn-block-up-${i}`}
-                      aria-label="Flytt opp"
-                    >
-                      <span className="text-[10px] font-mono">Opp</span>
-                    </button>
-                    <button
-                      className="w-9 h-7 rounded border border-slate-200 grid place-items-center text-slate-500 hover:bg-slate-50 disabled:opacity-30"
-                      disabled={i === kanvas.length - 1}
-                      data-testid={`btn-block-down-${i}`}
-                      aria-label="Flytt ned"
-                    >
-                      <span className="text-[10px] font-mono">Ned</span>
-                    </button>
-                    <button
-                      className="w-7 h-7 rounded border border-rose-200 grid place-items-center text-rose-500 hover:bg-rose-50"
-                      data-testid={`btn-block-delete-${i}`}
-                      aria-label="Slett blokk"
-                    >
-                      !
-                    </button>
-                  </div>
-                </div>
-              </li>
-              );
-            })}
-          </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Card>
 
-        <Card title="Innstillinger" subtitle="Side + valgt blokk" className="col-span-3">
+        <Card title="Innstillinger" subtitle={selectedSection ? "Side + valgt blokk" : "Velg en blokk"} className="col-span-3">
           <div className="space-y-5 text-sm">
             <div>
               <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Side-innstillinger</div>
@@ -306,8 +673,20 @@ export default function LandingsBygger() {
 
             <MessageMatchSection />
 
-
-            <BlockSegmentEditor block={selectedBlock} />
+            {selectedSection ? (
+              <BlockSegmentEditor
+                section={selectedSection}
+                pageId={pageId}
+                pageQ={pageQ}
+                pageQueryKey={pageQueryKey}
+              />
+            ) : (
+              <div className="border-t border-slate-100 pt-4">
+                <StateNote testId="state-no-section-selected">
+                  Ingen blokk valgt. Legg til en blokk i kanvaset for å redigere segment-varianter.
+                </StateNote>
+              </div>
+            )}
 
           </div>
         </Card>
@@ -351,223 +730,138 @@ const DEFAULT_MATCH_RULES: MatchRule[] = [
   },
 ];
 
-// Task #765 / #1121 — Per-segment editor for alle redigerbare blokker.
-// Tre faner (Standard / Returnerende / Abonnent). Datamodellen
-// (`CampaignPageSection.contentBySegment` + `landingPageBlock.propsBySegment`
-// i storefront-v1) støtter dette for alle blokker; her får UI samme tre
-// faner for hero, tekst, produkt, USP og CTA via en gjenbrukbar
-// <SegmentTabs>-komponent og en kind→fields-tabell. Tomme varianter
-// vises med fallback-hint og lagres ikke som overstyring i localStorage.
-type SegmentKey = "anonymous" | "returning" | "subscriber";
-const SEGMENT_KEYS: readonly SegmentKey[] = ["anonymous", "returning", "subscriber"] as const;
-
-const SEGMENT_TABS: Array<{ key: SegmentKey; label: string; helper: string }> = [
-  { key: "anonymous",  label: "Standard",      helper: "Vises til alle nye / utlogga besøkende. Påkrevd." },
-  { key: "returning",  label: "Returnerende",  helper: "Vises til kunder som har handlet før. Faller tilbake til Standard hvis tom." },
-  { key: "subscriber", label: "Abonnent",      helper: "Vises til aktive abonnenter. Faller tilbake til Standard hvis tom." },
-];
-
-type FieldType = "text" | "textarea" | "color";
-type FieldDef = { key: string; label: string; type?: FieldType; mono?: boolean; placeholder?: string };
-
-const FIELDS_BY_KIND: Record<BlockKind, FieldDef[]> = {
-  hero: [
-    { key: "title",    label: "Tittel" },
-    { key: "subtitle", label: "Undertittel" },
-    { key: "image",    label: "Bilde-URL", mono: true },
-    { key: "ctaLabel", label: "CTA-tekst" },
-    { key: "ctaHref",  label: "CTA-link", mono: true },
-    { key: "bg",       label: "Bakgrunns-farge", type: "color", mono: true, placeholder: "#F5E6C8" },
-  ],
-  text: [
-    { key: "heading", label: "Overskrift" },
-    { key: "body",    label: "Brødtekst", type: "textarea" },
-  ],
-  product: [
-    { key: "heading",  label: "Produkt-tittel" },
-    { key: "body",     label: "Beskrivelse", type: "textarea" },
-    { key: "image",    label: "Bilde-URL", mono: true },
-    { key: "ctaLabel", label: "CTA-tekst" },
-  ],
-  usp: [
-    { key: "heading", label: "Overskrift" },
-    { key: "item1",   label: "USP 1" },
-    { key: "item2",   label: "USP 2" },
-    { key: "item3",   label: "USP 3" },
-  ],
-  cta: [
-    { key: "heading",  label: "Overskrift" },
-    { key: "ctaLabel", label: "CTA-tekst" },
-    { key: "ctaHref",  label: "CTA-link", mono: true },
-    { key: "bg",       label: "Bakgrunns-farge", type: "color", mono: true, placeholder: "#1F2937" },
-  ],
-};
-
-const DEFAULT_ANONYMOUS_BY_BLOCK_ID: Record<string, Record<string, string>> = {
-  "1": {
-    title: "Sommer 2026 — bygg din bronse uten sol",
-    subtitle: "Bronze Glow Drops + Self-Tan Mousse — testet av Solveig E.",
-    image: "https://cdn.eksempel.no/lp/sommer26/hero.jpg",
-    ctaLabel: "Bestill nå — fri frakt",
-    ctaHref: "/sommer-2026/bestill",
-    bg: "#F5E6C8",
-  },
-  "2": {
-    heading: "«Endelig en selvbruning som ikke streker»",
-    body: "Tre kunder forteller hvordan Bronze Glow ble en del av kveldsrutinen.",
-  },
-  "3": {
-    heading: "Slik virker Bronze Glow Drops",
-    body: "4 dråper i din vanlige fuktighetskrem — utvikler farge over 3–6 timer.",
-    image: "https://cdn.eksempel.no/lp/sommer26/product.jpg",
-    ctaLabel: "Se produktet",
-  },
-  "4": {
-    heading: "Hvilken bronse passer deg?",
-    item1: "4 spørsmål · 30 sekunder",
-    item2: "Personlig produkt-anbefaling",
-    item3: "10 % rabatt etter quizen",
-  },
-  "5": {
-    heading: "Klar for sommerens bronse?",
-    ctaLabel: "Kom i gang — fri frakt over 599 kr",
-    ctaHref: "/sommer-2026/bestill",
-    bg: "#1F2937",
-  },
-};
-
-type BlockVariants = Partial<Record<SegmentKey, Record<string, string>>>;
-type AllBlockVariants = Record<string, BlockVariants>;
-
-const SEGMENT_VARIANTS_STORAGE_KEY = "landings:segmentVariants:v2";
-
-function emptyValuesFor(kind: BlockKind): Record<string, string> {
-  return Object.fromEntries(FIELDS_BY_KIND[kind].map((f) => [f.key, ""]));
-}
-
-function isVariantEmpty(v: Record<string, string> | undefined): boolean {
-  if (!v) return true;
-  return Object.values(v).every((x) => !x || !x.trim());
-}
-
-function loadAllVariants(): AllBlockVariants {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(SEGMENT_VARIANTS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed as AllBlockVariants;
-  } catch {
-    return {};
-  }
-}
-
-function SegmentTabs({
-  active,
-  onChange,
-  testIdPrefix,
+function BlockSegmentEditor({
+  section,
+  pageId,
+  pageQ,
+  pageQueryKey,
 }: {
-  active: SegmentKey;
-  onChange: (k: SegmentKey) => void;
-  testIdPrefix: string;
+  section: CampaignPageSection;
+  pageId: string;
+  pageQ: UseQueryResult<CampaignPageDetail>;
+  pageQueryKey: readonly unknown[];
 }) {
-  return (
-    <div className="flex gap-1 mb-2 border border-slate-200 rounded p-0.5 bg-slate-50" role="tablist" data-testid={`tabs-${testIdPrefix}`}>
-      {SEGMENT_TABS.map((t) => {
-        const isActive = active === t.key;
-        return (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            onClick={() => onChange(t.key)}
-            className={`flex-1 text-[11px] font-medium rounded px-2 py-1 transition ${
-              isActive ? "bg-white text-violet-700 shadow-sm" : "text-slate-600 hover:text-slate-800"
-            }`}
-            data-testid={`tab-${testIdPrefix}-${t.key}`}
-          >
-            {t.label}
-          </button>
-        );
-      })}
-    </div>
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const supported = isKnownKind(section.type);
+  const fields = useMemo(
+    () => (supported ? FIELDS_BY_KIND[section.type as BlockKind] : []),
+    [supported, section.type],
   );
-}
+  const empty = useMemo(
+    () => (supported ? emptyValuesFor(section.type as BlockKind) : {}),
+    [supported, section.type],
+  );
 
-function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
-  const [allVariants, setAllVariants] = useState<AllBlockVariants>(() => loadAllVariants());
   const [activeSegment, setActiveSegment] = useState<SegmentKey>("anonymous");
+  const [variants, setVariants] = useState<Record<SegmentKey, Record<string, string>>>({
+    anonymous: {}, returning: {}, subscriber: {},
+  });
+  const [dirty, setDirty] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const toSave: AllBlockVariants = {};
-      for (const [bid, v] of Object.entries(allVariants)) {
-        const out: BlockVariants = {};
-        for (const seg of SEGMENT_KEYS) {
-          const data = v[seg];
-          if (!data) continue;
-          if (seg === "anonymous" || !isVariantEmpty(data)) {
-            out[seg] = data;
-          }
-        }
-        if (Object.keys(out).length > 0) toSave[bid] = out;
-      }
-      window.localStorage.setItem(SEGMENT_VARIANTS_STORAGE_KEY, JSON.stringify(toSave));
-      setSavedAt(Date.now());
-    } catch { /* swallow quota / private-mode errors */ }
-  }, [allVariants]);
-
-  const empty = useMemo(() => emptyValuesFor(block.kind), [block.kind]);
-  const blockState: BlockVariants = allVariants[block.id] ?? {};
-  const anonymousValues: Record<string, string> = {
-    ...empty,
-    ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}),
-    ...(blockState.anonymous ?? {}),
-  };
-  const segmentValues: Record<string, string> =
-    activeSegment === "anonymous"
-      ? anonymousValues
-      : { ...empty, ...(blockState[activeSegment] ?? {}) };
-
-  const tab = SEGMENT_TABS.find((t) => t.key === activeSegment)!;
-  const isFallback = activeSegment !== "anonymous" && isVariantEmpty(blockState[activeSegment]);
-
-  function update(fieldKey: string, value: string) {
-    setAllVariants((prev) => {
-      const cur: BlockVariants = prev[block.id] ?? {};
-      const segCur =
-        activeSegment === "anonymous"
-          ? { ...empty, ...(DEFAULT_ANONYMOUS_BY_BLOCK_ID[block.id] ?? {}), ...(cur.anonymous ?? {}) }
-          : { ...empty, ...(cur[activeSegment] ?? {}) };
-      return {
-        ...prev,
-        [block.id]: { ...cur, [activeSegment]: { ...segCur, [fieldKey]: value } },
-      };
+    if (!supported) return;
+    setVariants({
+      anonymous: readVariantFromUnknown(section.content as Record<string, unknown> | null, fields),
+      returning: readVariantFromUnknown(section.contentBySegment?.returning ?? null, fields),
+      subscriber: readVariantFromUnknown(section.contentBySegment?.subscriber ?? null, fields),
     });
+    setDirty(false);
+    setSavedAt(null);
+    setActiveSegment("anonymous");
+  }, [supported, section.id, section.content, section.contentBySegment, fields]);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!pageQ.isSuccess || !pageQ.data) throw new Error("Kan ikke lagre før siden er hentet.");
+      if (!supported) throw new Error("Ukjent blokk-type kan ikke redigeres her.");
+      const existing: CampaignPageSection[] = (pageQ.data.sections ?? []) as CampaignPageSection[];
+      const idx = existing.findIndex((s) => s.id === section.id);
+      if (idx < 0) throw new Error("Fant ikke blokken på siden.");
+      const overrides: { returning?: Record<string, unknown>; subscriber?: Record<string, unknown> } = {};
+      if (!isVariantEmpty(variants.returning)) overrides.returning = { ...variants.returning };
+      if (!isVariantEmpty(variants.subscriber)) overrides.subscriber = { ...variants.subscriber };
+      const newSection: CampaignPageSection = {
+        id: section.id,
+        type: section.type,
+        order: existing[idx].order,
+        content: { ...empty, ...variants.anonymous },
+        ...(Object.keys(overrides).length > 0 ? { contentBySegment: overrides } : {}),
+      };
+      const next = existing.map((s, i) => (i === idx ? newSection : s));
+
+      const previous = queryClient.getQueryData<CampaignPageDetail>(pageQueryKey);
+      if (previous) queryClient.setQueryData<CampaignPageDetail>(pageQueryKey, { ...previous, sections: next });
+      try {
+        return await apiRequest<CampaignPageDetail>(`/api/campaign-pages/${pageId}`, {
+          method: "PUT",
+          body: JSON.stringify({ sections: next }),
+        });
+      } catch (err) {
+        if (previous) queryClient.setQueryData(pageQueryKey, previous);
+        throw err;
+      }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData<CampaignPageDetail>(pageQueryKey, updated);
+      setSavedAt(Date.now());
+      setDirty(false);
+      toast({ title: "Blokk-varianter lagret" });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke lagre blokk-varianter",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  if (!supported) {
+    return (
+      <div className="border-t border-slate-100 pt-4" data-testid={`section-block-segment-editor-${section.id}`}>
+        <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">
+          {section.type}-blokk
+        </div>
+        <StateNote testId={`note-block-unsupported-${section.id}`}>
+          Denne blokk-typen har ikke et redigerings-skjema her ennå.
+        </StateNote>
+      </div>
+    );
   }
 
-  const fields = FIELDS_BY_KIND[block.kind];
+  const v = variants[activeSegment] ?? {};
+  const segmentValues = { ...empty, ...v };
+  const isFallback = activeSegment !== "anonymous" && isVariantEmpty(v);
+  const tab = SEGMENT_TABS.find((t) => t.key === activeSegment)!;
+  const disableInputs = !pageQ.isSuccess;
+
+  function update(fieldKey: string, value: string) {
+    setVariants((prev) => ({
+      ...prev,
+      [activeSegment]: { ...prev[activeSegment], [fieldKey]: value },
+    }));
+    setDirty(true);
+  }
 
   return (
-    <div className="border-t border-slate-100 pt-4" data-testid={`section-block-segment-editor-${block.id}`}>
+    <div className="border-t border-slate-100 pt-4" data-testid={`section-block-segment-editor-${section.id}`}>
       <div className="flex items-center justify-between mb-2">
         <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
-          {block.navn}-blokk · varianter per segment
-          {savedAt !== null && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid={`text-block-saved-${block.id}`}>lagret</span>}
+          {section.type}-blokk · varianter per segment
+          {savedAt !== null && !dirty && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid={`text-block-saved-${section.id}`}>lagret</span>}
+          {dirty && <span className="ml-2 text-amber-600 normal-case tracking-normal" data-testid={`text-block-dirty-${section.id}`}>ulagrede endringer</span>}
         </div>
       </div>
 
-      <SegmentTabs active={activeSegment} onChange={setActiveSegment} testIdPrefix={`block-segment-${block.id}`} />
+      <SegmentTabs active={activeSegment} onChange={setActiveSegment} testIdPrefix={`block-segment-${section.id}`} />
 
-      <div className="text-[11px] text-slate-500 mb-3" data-testid={`text-block-helper-${block.id}-${activeSegment}`}>{tab.helper}</div>
+      <div className="text-[11px] text-slate-500 mb-3" data-testid={`text-block-helper-${section.id}-${activeSegment}`}>{tab.helper}</div>
 
       {isFallback && (
-        <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid={`note-block-fallback-${block.id}`}>
-          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten. Lagres ikke som overstyring.
+        <div className="text-[11px] text-amber-700 mb-3 p-2 bg-amber-50 border border-amber-100 rounded" data-testid={`note-block-fallback-${section.id}`}>
+          Tom variant — besøkere i dette segmentet vil se «Standard»-varianten. Lagres som fravær av overstyring.
         </div>
       )}
 
@@ -575,9 +869,9 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
         {fields.map((f) => {
           const value = segmentValues[f.key] ?? "";
           const isRequired = activeSegment === "anonymous" && (f.key === "title" || f.key === "heading");
-          const baseClass = `w-full ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500`;
+          const baseClass = `w-full ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50`;
           return (
-            <label className="block" key={f.key} data-testid={`field-block-${block.id}-${f.key}-${activeSegment}`}>
+            <label className="block" key={f.key} data-testid={`field-block-${section.id}-${f.key}-${activeSegment}`}>
               <span className="text-[11px] text-slate-600 block mb-1">{f.label}{isRequired ? " *" : ""}</span>
               {f.type === "textarea" ? (
                 <textarea
@@ -585,8 +879,9 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
                   value={value}
                   onChange={(e) => update(f.key, e.target.value)}
                   placeholder={f.placeholder}
+                  disabled={disableInputs}
                   className={baseClass}
-                  data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
+                  data-testid={`input-block-${section.id}-${f.key}-${activeSegment}`}
                 />
               ) : f.type === "color" ? (
                 <div className="flex items-center gap-2">
@@ -596,8 +891,9 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
                     value={value}
                     onChange={(e) => update(f.key, e.target.value)}
                     placeholder={f.placeholder}
-                    className={`flex-1 ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500`}
-                    data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
+                    disabled={disableInputs}
+                    className={`flex-1 ${f.mono ? "text-[11px] font-mono" : "text-[12px]"} border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50`}
+                    data-testid={`input-block-${section.id}-${f.key}-${activeSegment}`}
                   />
                 </div>
               ) : (
@@ -606,13 +902,26 @@ function BlockSegmentEditor({ block }: { block: CanvasBlock }) {
                   value={value}
                   onChange={(e) => update(f.key, e.target.value)}
                   placeholder={f.placeholder}
+                  disabled={disableInputs}
                   className={baseClass}
-                  data-testid={`input-block-${block.id}-${f.key}-${activeSegment}`}
+                  data-testid={`input-block-${section.id}-${f.key}-${activeSegment}`}
                 />
               )}
             </label>
           );
         })}
+      </div>
+
+      <div className="mt-3 flex justify-end">
+        <button
+          type="button"
+          onClick={() => save.mutate()}
+          disabled={!pageQ.isSuccess || save.isPending || !dirty}
+          className={`text-[12px] ${accent.bg} text-white rounded px-3 py-1.5 disabled:opacity-50`}
+          data-testid={`button-block-save-${section.id}`}
+        >
+          {save.isPending ? "Lagrer…" : "Lagre blokk-varianter"}
+        </button>
       </div>
     </div>
   );

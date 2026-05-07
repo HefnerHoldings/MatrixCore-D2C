@@ -15,6 +15,7 @@ import {
   getPartnerSubdomainTarget,
   isDnsProviderConfigured,
   provisionPartnerSubdomain,
+  removePartnerSubdomain,
 } from "./dns-provisioner";
 
 // Snapshot env-vars vi tukler med, så hver test kan starte fra et kjent state.
@@ -347,5 +348,186 @@ describe("provisionPartnerSubdomain — vercel", () => {
     const res = await provisionPartnerSubdomain("acme");
     assert.equal(res.status, "failed");
     assert.match(res.error ?? "", /Token mangler/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task #1035 — DNS-rydding ved sletting av en front
+// ---------------------------------------------------------------------------
+
+describe("removePartnerSubdomain — noop / unconfigured / ugyldig slug", () => {
+  it("noop-provider returnerer status=skipped uten å treffe nettverket", async () => {
+    setEnv({});
+    const calls = installFetchMock(() => jsonResponse({}));
+    const res = await removePartnerSubdomain("acme", "rec-1");
+    assert.equal(res.status, "skipped");
+    assert.equal(res.provider, "noop");
+    assert.equal(res.fqdn, "acme.partner.matrixcore.no");
+    assert.equal(calls.length, 0);
+  });
+
+  it("ukonfigurert cloudflare → skipped (ingen nettverkskall)", async () => {
+    setEnv({ DNS_PROVIDER: "cloudflare" });
+    const calls = installFetchMock(() => jsonResponse({}));
+    const res = await removePartnerSubdomain("acme", "rec-1");
+    assert.equal(res.status, "skipped");
+    assert.equal(calls.length, 0);
+  });
+
+  it("ugyldig slug → skipped med error-melding", async () => {
+    setEnv({ DNS_PROVIDER: "cloudflare", CLOUDFLARE_API_TOKEN: "x", CLOUDFLARE_ZONE_ID: "z" });
+    const calls = installFetchMock(() => jsonResponse({}));
+    const res = await removePartnerSubdomain("UGYLDIG SLUG", "rec-1");
+    assert.equal(res.status, "skipped");
+    assert.match(res.error ?? "", /Ugyldig slug/);
+    assert.equal(calls.length, 0);
+  });
+});
+
+describe("removePartnerSubdomain — cloudflare", () => {
+  beforeEach(() => {
+    setEnv({
+      DNS_PROVIDER: "cloudflare",
+      CLOUDFLARE_API_TOKEN: "tok",
+      CLOUDFLARE_ZONE_ID: "zone-1",
+    });
+  });
+
+  it("sletter direkte via record-id → status=removed (ett DELETE-kall)", async () => {
+    const calls = installFetchMock(() => jsonResponse({ success: true, result: { id: "rec-42" } }));
+    const res = await removePartnerSubdomain("acme", "rec-42");
+    assert.equal(res.status, "removed");
+    assert.equal(res.provider, "cloudflare");
+    assert.equal(res.fqdn, "acme.partner.matrixcore.no");
+    assert.equal(res.recordId, "rec-42");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init?.method, "DELETE");
+    assert.match(calls[0].url, /\/zones\/zone-1\/dns_records\/rec-42$/);
+    const headers = (calls[0].init?.headers ?? {}) as Record<string, string>;
+    assert.equal(headers["Authorization"], "Bearer tok");
+  });
+
+  it("404 på record-id-DELETE og tomt lookup → status=absent (idempotent)", async () => {
+    const calls = installFetchMock((call) => {
+      if (call.init?.method === "DELETE") {
+        return jsonResponse({ success: false, errors: [{ code: 7003, message: "Could not route" }] }, { status: 404 });
+      }
+      return jsonResponse({ success: true, result: [] });
+    });
+    const res = await removePartnerSubdomain("acme", "rec-stale");
+    assert.equal(res.status, "absent");
+    // Først DELETE by id, så lookup-by-name.
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].init?.method, "DELETE");
+    assert.match(calls[1].url, /name=acme\.partner\.matrixcore\.no/);
+  });
+
+  it("uten record-id: lookup → DELETE alle treff → status=removed", async () => {
+    let lookupCount = 0;
+    const calls = installFetchMock((call) => {
+      if (call.init?.method === "DELETE") {
+        return jsonResponse({ success: true, result: { id: "rec-x" } });
+      }
+      lookupCount += 1;
+      return jsonResponse({
+        success: true,
+        result: [
+          { id: "rec-a", name: "acme.partner.matrixcore.no", type: "CNAME", content: "fronts.matrixcore.no" },
+          { id: "rec-b", name: "acme.partner.matrixcore.no", type: "CNAME", content: "fronts.matrixcore.no" },
+        ],
+      });
+    });
+    const res = await removePartnerSubdomain("acme");
+    assert.equal(res.status, "removed");
+    assert.equal(lookupCount, 1);
+    // 1 lookup + 2 DELETE = 3 kall.
+    assert.equal(calls.length, 3);
+    const deletes = calls.filter((c) => c.init?.method === "DELETE");
+    assert.equal(deletes.length, 2);
+    assert.match(deletes[0].url, /\/dns_records\/rec-a$/);
+    assert.match(deletes[1].url, /\/dns_records\/rec-b$/);
+  });
+
+  it("uten record-id og tomt lookup → status=absent", async () => {
+    const calls = installFetchMock(() => jsonResponse({ success: true, result: [] }));
+    const res = await removePartnerSubdomain("acme");
+    assert.equal(res.status, "absent");
+    assert.equal(calls.length, 1);
+  });
+
+  it("API-feil ved lookup → status=failed med menneske-lesbar error", async () => {
+    installFetchMock(() =>
+      jsonResponse({ success: false, errors: [{ code: 9103, message: "Unknown X-Auth-Key" }] }, { status: 403 }),
+    );
+    const res = await removePartnerSubdomain("acme");
+    assert.equal(res.status, "failed");
+    assert.match(res.error ?? "", /9103.*Unknown/);
+  });
+
+  it("nettverksfeil under DELETE → status=failed (kaster ikke)", async () => {
+    installFetchMock(() => {
+      throw new Error("ECONNRESET");
+    });
+    const res = await removePartnerSubdomain("acme", "rec-1");
+    assert.equal(res.status, "failed");
+    assert.match(res.error ?? "", /ECONNRESET/);
+  });
+});
+
+describe("removePartnerSubdomain — vercel", () => {
+  beforeEach(() => {
+    setEnv({
+      DNS_PROVIDER: "vercel",
+      VERCEL_API_TOKEN: "vtok",
+      VERCEL_PROJECT_ID: "proj-1",
+    });
+  });
+
+  it("sletter domene via DELETE /v9 → status=removed", async () => {
+    const calls = installFetchMock(() => new Response(null, { status: 204 }));
+    const res = await removePartnerSubdomain("acme");
+    assert.equal(res.status, "removed");
+    assert.equal(res.provider, "vercel");
+    assert.equal(res.fqdn, "acme.partner.matrixcore.no");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init?.method, "DELETE");
+    assert.match(calls[0].url, /^https:\/\/api\.vercel\.com\/v9\/projects\/proj-1\/domains\/acme\.partner\.matrixcore\.no/);
+    const headers = (calls[0].init?.headers ?? {}) as Record<string, string>;
+    assert.equal(headers["Authorization"], "Bearer vtok");
+  });
+
+  it("teamId legges på som query når satt", async () => {
+    setEnv({ DNS_PROVIDER: "vercel", VERCEL_API_TOKEN: "vtok", VERCEL_PROJECT_ID: "proj-1", VERCEL_TEAM_ID: "team-9" });
+    const calls = installFetchMock(() => new Response(null, { status: 204 }));
+    await removePartnerSubdomain("acme");
+    assert.match(calls[0].url, /teamId=team-9/);
+  });
+
+  it("404 → status=absent (idempotent)", async () => {
+    installFetchMock(() => jsonResponse({ error: { code: "not_found", message: "Domain not found" } }, { status: 404 }));
+    const res = await removePartnerSubdomain("acme");
+    assert.equal(res.status, "absent");
+  });
+
+  it("body.error.code=not_found med 200 → status=absent", async () => {
+    installFetchMock(() => jsonResponse({ error: { code: "domain_not_found", message: "gone" } }, { status: 400 }));
+    const res = await removePartnerSubdomain("acme");
+    assert.equal(res.status, "absent");
+  });
+
+  it("ukjent feil → status=failed med leverandørmelding", async () => {
+    installFetchMock(() => jsonResponse({ error: { code: "forbidden", message: "Token mangler scope" } }, { status: 403 }));
+    const res = await removePartnerSubdomain("acme");
+    assert.equal(res.status, "failed");
+    assert.match(res.error ?? "", /Token mangler/);
+  });
+
+  it("nettverksfeil → status=failed (kaster ikke)", async () => {
+    installFetchMock(() => {
+      throw new Error("ETIMEDOUT");
+    });
+    const res = await removePartnerSubdomain("acme");
+    assert.equal(res.status, "failed");
+    assert.match(res.error ?? "", /ETIMEDOUT/);
   });
 });

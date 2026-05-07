@@ -85,6 +85,16 @@ export interface ProductRow {
   status: string;
   createdAt: string;
   updatedAt: string;
+  // Task #1101 — `basePrice` lagres i mindre enhet (øre) ved Woo/Shopify-
+  // import (se Task #1098). `currency` er null når kilden ikke sender
+  // den; UI defaultes til NOK ved visning. Begge er null for produkter
+  // som ennå ikke har blitt importert med pris.
+  basePrice: number | null;
+  currency: string | null;
+  // Task #949 — Primærbilde-URL beriket av admin-products-endepunktet
+  // slik at katalog-grid'et kan vise thumbnails uten å åpne drawer per
+  // rad. Null når produktet ikke har bilder ennå.
+  primaryImageUrl?: string | null;
 }
 
 export interface ProductStats {
@@ -426,6 +436,78 @@ export function useChannelSplit(days = 30) {
   return useQuery<ChannelSplitResponse>({
     queryKey: [url],
     queryFn: () => fetchJson<ChannelSplitResponse>(url),
+  });
+}
+
+// Task #922 — Per-produkt konverteringstrakt (View → Cart → Purchase).
+// Drives av `storefront_product_events` + `order_items` på server-siden
+// og brukes av Salgs-rapporten for å vise hvilke produkter som tiltrekker
+// trafikk men ikke konverterer.
+export interface ProductFunnelRow {
+  productSlug: string;
+  productName: string;
+  views: number;
+  addToCarts: number;
+  beginCheckouts: number;
+  purchases: number;
+  viewToCartRate: number | null;
+  cartToPurchaseRate: number | null;
+  viewToPurchaseRate: number | null;
+}
+
+export interface ProductFunnelResponse {
+  days: number;
+  totalViews: number;
+  totalAddToCarts: number;
+  totalPurchases: number;
+  rows: ProductFunnelRow[];
+}
+
+export function useProductFunnel(days = 30) {
+  const url = `/api/analytics/product-funnel?days=${days}`;
+  return useQuery<ProductFunnelResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ProductFunnelResponse>(url),
+  });
+}
+
+// Task #1411 — Scroll-engasjement per produkt. Viser hvor stor andel av
+// produkt-besøkene som leste til 50 % og 90 % av siden, slik at
+// innholds-teamet kan finne produkt-sider som "bouncer" tidlig.
+export interface ProductScrollRow {
+  productSlug: string;
+  productName: string;
+  views: number;
+  scroll50: number;
+  scroll90: number;
+  scroll50Rate: number | null;
+  scroll90Rate: number | null;
+}
+
+export interface ProductScrollResponse {
+  days: number;
+  totalViews: number;
+  totalScroll50: number;
+  totalScroll90: number;
+  rows: ProductScrollRow[];
+}
+
+export function useProductScrollEngagement(opts: {
+  days?: number;
+  from?: string;
+  to?: string;
+} = {}) {
+  const params = new URLSearchParams();
+  if (opts.from) params.set("from", opts.from);
+  if (opts.to) params.set("to", opts.to);
+  if (!opts.from && !opts.to) params.set("days", String(opts.days ?? 30));
+  const url = `/api/analytics/product-scroll-engagement?${params.toString()}`;
+  return useQuery<ProductScrollResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ProductScrollResponse>(url),
+    // Tallene oppdateres når nye events kommer inn — refetch periodisk
+    // så panelet føles "live" uten manuell refresh.
+    refetchInterval: 60_000,
   });
 }
 
@@ -1657,6 +1739,9 @@ export interface SiteSettings {
   seoDefaultKeywords: string | null;
   seoOgImage: string | null;
   orgNumber: string | null;
+  envProdHost: string | null;
+  envStagingHost: string | null;
+  envDevHost: string | null;
 }
 
 export function useSiteSettings() {
@@ -1677,6 +1762,7 @@ export function useUpdateSiteSettingsMutation() {
       qc.invalidateQueries({ queryKey: ["/api/admin/site-settings"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/org-settings"] });
       qc.invalidateQueries({ queryKey: ["/api/site-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/environments"] });
     },
   });
 }
@@ -2082,6 +2168,23 @@ export async function toggleFavoriteRoute(route: string, action: "add" | "remove
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ route, action }),
   }).catch(() => undefined);
+}
+
+// Task #1181 — Persist user-defined ordering of favorite admin routes shown
+// i ⌘K-paletten. Returnerer true ved suksess slik at UI kan rulle tilbake
+// og varsle brukeren hvis lagringen feiler.
+export async function reorderFavoriteRoutes(order: string[]): Promise<boolean> {
+  try {
+    const res = await fetch("/api/admin/user-prefs/favorite-order", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export interface AdminTeamMember {
@@ -3767,8 +3870,16 @@ export function useCreateRefund() {
       return res.json() as Promise<{ refund: RefundRow }>;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/admin/refunds"], exact: false });
-      qc.invalidateQueries({ queryKey: ["/api/admin/refunds/stats"] });
+      // Task #1092 — useRefunds bruker `[url]` der url er
+      // "/api/admin/refunds?…", mens stats bruker en fast nøkkel.
+      // String-elementer i React Query matches eksakt, ikke prefix, så
+      // vi må bruke predicate for å treffe alle filter-varianter.
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey[0];
+          return typeof k === "string" && k.startsWith("/api/admin/refunds");
+        },
+      });
     },
   });
 }
@@ -3792,8 +3903,15 @@ export function usePatchRefund() {
       return res.json() as Promise<{ refund: RefundRow }>;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/admin/refunds"], exact: false });
-      qc.invalidateQueries({ queryKey: ["/api/admin/refunds/stats"] });
+      // Samme predicate-mønster som useCreateRefund (Task #1092) — string
+      // queryKeys må match eksakt, så prefix-baserte invalideringer
+      // krever predicate.
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey[0];
+          return typeof k === "string" && k.startsWith("/api/admin/refunds");
+        },
+      });
     },
   });
 }
@@ -3916,6 +4034,13 @@ export function useSidebarCounts(hub: SidebarHubKey) {
   };
 }
 
+export interface PlatformUsageLimits {
+  aiGenerations: number | null;
+  apiCalls: number | null;
+  storageGb: number | null;
+  users: number | null;
+}
+
 export interface PlatformBilling {
   plan: string | null;
   monthlyAmountOre: number | null;
@@ -3924,6 +4049,7 @@ export interface PlatformBilling {
   cardBrand: string | null;
   cardLast4: string | null;
   cardExpiry: string | null;
+  usageLimits: PlatformUsageLimits;
   configured: boolean;
 }
 
@@ -3932,6 +4058,20 @@ export function usePlatformBilling() {
     queryKey: ["/api/admin/platform-billing"],
     queryFn: () => fetchJson<PlatformBilling>("/api/admin/platform-billing"),
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useUpdatePlatformUsageLimitsMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; usageLimits: PlatformUsageLimits }, Error, PlatformUsageLimits>({
+    mutationFn: async (limits) => {
+      const res = await apiRequest("PUT", "/api/admin/platform-billing/usage-limits", limits);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform-billing"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform-usage"] });
+    },
   });
 }
 
@@ -3981,7 +4121,15 @@ export function useOrderMargin(id?: string | null) {
 // Task #804 — full ordre-detalj for OrdreDetalj-drawer (linjer, tidslinje,
 // betaling, adresse, kontakt). Returnerer 404-response som NotFoundError slik
 // at drawer-en kan falle tilbake til mock-data og merke det tydelig.
-export interface OrderDetailLine { navn: string; antall: number; sum: string }
+export interface OrderDetailLine {
+  /** Task #1092 — order_items.id, brukes som `orderItemId` i partial refunds. */
+  id?: string;
+  navn: string;
+  antall: number;
+  /** Task #1092 — enhetspris i øre (brukes for å regne refusjonsbeløp). */
+  unitPriceOre?: number;
+  sum: string;
+}
 export interface OrderDetailTimeStep { tid: string; tekst: string; ferdig: boolean }
 export interface OrderDetailPayment { metode: string; ref: string }
 export interface OrderDetailAddress { gate: string; postnr: string; by: string; frakt: string }
@@ -4554,13 +4702,35 @@ export interface ReportDefinitionRow {
 }
 // Task #653 — kolonne-manifest pr. dataSource (matcher
 // `getReportColumnsManifest()` på server-siden).
+// Task #682 — typede filter-felter (string/number/date/enum) som
+// drawer-en bygger en strukturert editor av (key-dropdown + typed value-
+// input + add/remove-rader). Kontrakt matcher
+// `getReportColumnsManifest()` på server-siden.
+export type ReportFilterFieldType = "string" | "number" | "date" | "enum";
+export type ReportFilterFieldOp = "eq" | "gte" | "lte" | "contains" | "in";
+export interface ReportFilterFieldManifest {
+  key: string;
+  label: string;
+  type: ReportFilterFieldType;
+  op: ReportFilterFieldOp;
+  // Task #1332 — operatorene admin kan velge i den nye multi-rad-editoren.
+  // Tom/missing → behandle som [op] (single default).
+  allowedOps?: ReportFilterFieldOp[];
+  // Kun satt for type="enum".
+  allowed?: string[];
+}
 export interface ReportColumnsManifestRow {
   dataSource: string;
   columns: string[];
   defaultColumns: string[];
-  // Task #673 — enum-filtre (severity/status osv.) som drawer-en eksponerer
-  // som multi-select. Tom liste når dataSource ikke har enum-filtre.
+  // Task #682 — generelle typede filter-felter.
+  filterFields?: ReportFilterFieldManifest[];
+  // Task #673 — bakoverkompatibel utdrag med kun enum-feltene.
   enumFilters?: Array<{ key: string; label: string; allowed: string[] }>;
+  // Task #672 — numerisk-terskel-filtre (min/max). Tom liste når
+  // dataSource ikke har numerisk-filtre. Drawer-en eksponerer to
+  // input-felter pr. nøkkel og lagrer valg i `filters[key] = { min, max }`.
+  numericFilters?: Array<{ key: string; label: string; min: number | null; max: number | null }>;
 }
 // Task #655 — Forhåndsvisnings-respons fra
 // POST /api/admin/report-definitions/preview.
@@ -4579,6 +4749,10 @@ export interface AutomationFlowRow {
   id: string; frontId: string | null; name: string; trigger: string; description: string | null;
   isActive: boolean; nodes: unknown[]; edges: unknown[]; settings: Record<string, unknown>;
   lastRunAt: string | null; createdAt: string; updatedAt: string;
+  // Task #1314 — antall påfølgende failed-runs (samme tall som Orb-varselet
+  // bruker). 0 hvis siste run var completed/skipped/running. Gjør at flow-
+  // listen kan vise streak-badge uten å åpne kjørings-loggen.
+  currentFailureStreak: number;
 }
 export interface AutomationRunRow {
   id: string; kind: string; referenceId: string | null; frontId: string | null;
@@ -5321,7 +5495,7 @@ export interface AdminOrdersResult {
   offset: number;
 }
 
-export type AdminOrderSortBy = "createdAt" | "orderValue" | "status" | "customer" | "fraudScore";
+export type AdminOrderSortBy = "createdAt" | "orderValue" | "status" | "customer" | "fraudScore" | "displayCurrency";
 
 export interface UseOrdersListParams {
   limit?: number;
@@ -5382,6 +5556,26 @@ export function useOrdersList(params: UseOrdersListParams) {
     queryKey: [url],
     queryFn: () => fetchJson<AdminOrdersResult>(url),
     placeholderData: (prev) => prev, // beholder forrige page mens neste lastes
+    staleTime: 5_000,
+  });
+}
+
+// Task #932 — antall ordrer per visningsvaluta. Brukes til å vise telleren
+// "EUR · 12" på Valuta-chipsene i admin-ordrelisten. Dropper limit/offset
+// og selve `displayCurrency`-filteret slik at chips alltid viser totalen
+// for hver valuta innen øvrige aktive filtre.
+export interface OrdersCurrencyBreakdownResult {
+  rows: { currency: string | null; count: number }[];
+}
+
+export function useOrdersCurrencyBreakdown(params: UseOrdersListParams) {
+  const { displayCurrency: _ignored, limit: _l, offset: _o, ...rest } = params;
+  const qs = buildOrdersListQuery(rest);
+  const url = `/api/admin/orders/currency-breakdown${qs ? `?${qs}` : ""}`;
+  return useQuery<OrdersCurrencyBreakdownResult>({
+    queryKey: [url],
+    queryFn: () => fetchJson<OrdersCurrencyBreakdownResult>(url),
+    placeholderData: (prev) => prev,
     staleTime: 5_000,
   });
 }
@@ -5952,17 +6146,66 @@ export function useGiftCardTransactions(id: string | null) {
   });
 }
 
+export interface GiftCardAutoExpiryRun {
+  startedAt: string;
+  finishedAt: string | null;
+  expiredCount: number;
+  trigger: "scheduler" | "liability_report" | "manual";
+}
+
 export interface GiftCardLiabilityReport {
   rows: GiftCardLiabilityRow[];
   byMonth: Array<{ month: string; status: string; cardCount: number; outstandingBalanceOre: number }>;
   totalOutstandingOre: number;
   totalExpiredOre: number;
+  // Task #926 — siste auto-utløp-kjøring vist i liability-rapporten.
+  lastAutoExpiryRun: GiftCardAutoExpiryRun | null;
 }
 
 export function useGiftCardLiability() {
   return useQuery<GiftCardLiabilityReport>({
     queryKey: ["/api/admin/gift-cards/liability-report"],
     queryFn: () => fetchJson("/api/admin/gift-cards/liability-report"),
+  });
+}
+
+// Task #947 — Påminnelses-rapport: per terskel og front, hvor mange
+// påminnelser ble sendt, åpnet og hvor mange førte til faktisk bruk
+// av kortet før utløp.
+export interface GiftCardReminderReportRow {
+  thresholdDays: number;
+  frontId: string | null;
+  sent: number;
+  delivered: number;
+  opened: number;
+  bounced: number;
+  usedBeforeExpiry: number;
+  openRate: number;
+  conversionRate: number;
+}
+export interface GiftCardReminderAggregateRow {
+  thresholdDays: number;
+  sent: number;
+  delivered: number;
+  opened: number;
+  bounced: number;
+  usedBeforeExpiry: number;
+  openRate: number;
+  conversionRate: number;
+}
+export interface GiftCardReminderReport {
+  frontFilter: string | null;
+  byThreshold: GiftCardReminderAggregateRow[];
+  byThresholdAndFront: GiftCardReminderReportRow[];
+}
+
+export function useGiftCardReminderReport(opts: { frontId?: string | null } = {}) {
+  const sp = new URLSearchParams();
+  if (opts.frontId) sp.set("frontId", opts.frontId);
+  const url = `/api/admin/gift-cards/reminders/report${sp.toString() ? `?${sp}` : ""}`;
+  return useQuery<GiftCardReminderReport>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
   });
 }
 

@@ -63,6 +63,21 @@ interface ProductReview {
 interface ReviewProductOption {
   slug: string;
   name: string;
+  // Task #1066 — kvantum og snapshot-enhetspris (kr) fra
+  // `order_items`. 0 for katalog-fallback (allProducts).
+  quantity: number;
+  unitPrice: number;
+}
+
+// Task #1066 — Sammendrag av ordren anmeldelsen tilhører.
+// `missing=true` betyr at orderId peker på en slettet ordre.
+interface ReviewOrderSummary {
+  id: string;
+  orderNumber: string | null;
+  createdAt: string;
+  total: number;
+  currency: string | null;
+  missing: boolean;
 }
 
 interface ReviewProductOptionsResponse {
@@ -70,6 +85,7 @@ interface ReviewProductOptionsResponse {
   currentProductSlug: string | null;
   productLinkReviewed: boolean;
   orderId: string | null;
+  order: ReviewOrderSummary | null;
   orderProducts: ReviewProductOption[];
   allProducts: ReviewProductOption[];
 }
@@ -974,6 +990,26 @@ export function ReviewsTab() {
                 <div className="text-xs text-stone-500">
                   {linkDialogReview.customerName} · {linkDialogReview.customerEmail}
                 </div>
+                {/* Task #1066 — Ordrenr / dato / total ved siden av kunden,
+                    så moderator får ekstra kontekst når flere linjer
+                    har like navn. */}
+                {linkOptions?.order && !linkOptions.order.missing && (
+                  <div className="text-xs text-stone-500 mt-1" data-testid="text-link-order-summary">
+                    Ordre {linkOptions.order.orderNumber ? `#${linkOptions.order.orderNumber}` : `${linkOptions.order.id.slice(0, 8)}…`}
+                    {linkOptions.order.createdAt && (
+                      <> · {new Date(linkOptions.order.createdAt).toLocaleDateString("nb-NO", {
+                        day: "2-digit", month: "2-digit", year: "numeric",
+                      })}</>
+                    )}
+                    {" · "}
+                    {linkOptions.order.total.toLocaleString("nb-NO")} {linkOptions.order.currency || "NOK"}
+                  </div>
+                )}
+                {linkOptions?.order?.missing && (
+                  <div className="text-xs text-amber-600 mt-1" data-testid="text-link-order-missing">
+                    Ordren denne anmeldelsen var knyttet til er slettet.
+                  </div>
+                )}
               </div>
 
               {linkOptionsLoading && (
@@ -1000,8 +1036,17 @@ export function ReviewsTab() {
                             className="justify-between"
                             data-testid={`link-order-product-${p.slug}`}
                           >
-                            <span className="text-left">{p.name}</span>
-                            <span className="text-xs text-stone-400">{p.slug}</span>
+                            <span className="text-left flex-1 min-w-0 truncate">{p.name}</span>
+                            {/* Task #1066 — kvantum × snapshot-pris fra
+                                ordrelinjen, så moderator kan skille
+                                like navn. */}
+                            <span
+                              className="text-xs text-stone-500 ml-2 shrink-0"
+                              data-testid={`text-order-product-qty-${p.slug}`}
+                            >
+                              {p.quantity} × {p.unitPrice.toLocaleString("nb-NO")} kr
+                            </span>
+                            <span className="text-xs text-stone-400 ml-2 shrink-0">{p.slug}</span>
                           </Button>
                         ))}
                       </div>

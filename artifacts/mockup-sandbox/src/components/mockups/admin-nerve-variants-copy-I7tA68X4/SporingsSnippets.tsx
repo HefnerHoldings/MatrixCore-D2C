@@ -16,7 +16,7 @@ const planlagteSnippets = [
 
 export default function SporingsSnippets() {
   const connQ = useMarketingConnections();
-  const platformsConnected = new Set((connQ.data ?? []).map((c) => c.platform.toLowerCase()));
+  const platformsConnected = new Set((connQ.data ?? []).map((c) => (c.platform ?? "").toLowerCase()));
 
   return (
     <NerveShell
@@ -91,7 +91,7 @@ export default function SporingsSnippets() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {planlagteSnippets.map((s) => {
+              {(planlagteSnippets ?? []).map((s) => {
                 const koblet =
                   platformsConnected.has(s.id) ||
                   (s.id === "ga4" && platformsConnected.has("google_ads"));

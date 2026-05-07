@@ -115,18 +115,22 @@ export async function processVitaPuraSurveyTrigger(now: Date = new Date()): Prom
 
     const items = await db
       .select({
+        productId: orderItems.productId,
         productSlug: orderItems.productSlug,
         sku: orderItems.sku,
       })
       .from(orderItems)
       .where(eq(orderItems.orderId, order.id));
-    const hasCategory = items.some(
+    const qualifyingItem = items.find(
       (it) => categoryForProduct(it.productSlug ?? null, it.sku ?? null) !== null,
     );
-    if (!hasCategory) {
+    if (!qualifyingItem) {
       skipped++;
       continue;
     }
+    // Task #871 — knytt invitasjonen til det produktet som kvalifiserte
+    // ordren, slik at trend-rapporten kan filtreres per SKU.
+    const invitationProductId = qualifyingItem.productId ?? null;
 
     const email = order.email ?? null;
     const customerId = order.customerId ?? null;
@@ -197,6 +201,7 @@ export async function processVitaPuraSurveyTrigger(now: Date = new Date()): Prom
           customerEmail: email,
           customerPhone: order.phone ?? null,
           customerId,
+          productId: invitationProductId,
           status: "pending",
           subjectVariantKey: variant.key,
           state: { sourceOrderId: order.id, trigger: "vita_pura_post_purchase_30d" },

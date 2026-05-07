@@ -246,6 +246,64 @@ export function registerContentUpcomingRoutes(app: Express) {
     }
   });
 
+  // Task #1157 — reschedule for auto-fyll-prikker (contentPlanItems uten
+   // articleId). Drag-and-drop på tidslinjen oppdaterer plan-item.publishDate.
+   // Samme 24-timers vinduvalidering som artikkel-reschedule.
+   app.post(
+     "/api/admin/content/upcoming/plan-item/:planItemId/reschedule",
+     requireAdmin,
+     async (req, res) => {
+       const parse = rescheduleBody.safeParse(req.body ?? {});
+       if (!parse.success) {
+         return res.status(400).json({ error: "Ugyldig tidspunkt" });
+       }
+       const next = new Date(parse.data.scheduledAt);
+       if (Number.isNaN(next.getTime())) {
+         return res.status(400).json({ error: "Ugyldig tidspunkt" });
+       }
+       try {
+         const [row] = await db
+           .select({
+             id: contentPlanItems.id,
+             articleId: contentPlanItems.articleId,
+             status: contentPlanItems.status,
+           })
+           .from(contentPlanItems)
+           .where(eq(contentPlanItems.id, req.params.planItemId))
+           .limit(1);
+         if (!row) return res.status(404).json({ error: "Plan-element ikke funnet" });
+         if (row.articleId) {
+           return res
+             .status(409)
+             .json({ error: "Plan-element har allerede en artikkel — flytt artikkelen i stedet" });
+         }
+         if (row.status === "published") {
+           return res.status(409).json({ error: "Plan-element er allerede publisert" });
+         }
+         const now = new Date();
+         const minMs = now.getTime() - 60 * 1000;
+         const horizonMs = now.getTime() + 24 * 60 * 60 * 1000;
+         if (next.getTime() < minMs) {
+           return res.status(400).json({ error: "Kan ikke flytte bakover i tid" });
+         }
+         if (next.getTime() > horizonMs) {
+           return res
+             .status(400)
+             .json({ error: "Kan ikke flytte utenfor 24-timers vinduet" });
+         }
+         await db
+           .update(contentPlanItems)
+           .set({ publishDate: next })
+           .where(eq(contentPlanItems.id, row.id));
+         res.json({ success: true, scheduledAt: next.toISOString() });
+       } catch (e) {
+         const msg = e instanceof Error ? e.message : String(e);
+         logger.error("ContentUpcoming", `plan-item reschedule failed: ${msg}`);
+         res.status(500).json({ error: "Kunne ikke omplanlegge auto-fyll-elementet" });
+       }
+     },
+   );
+
   app.post("/api/admin/content/upcoming/:articleId/assign-source-research", requireAdmin, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.articleId);

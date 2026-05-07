@@ -107,6 +107,21 @@ export const adCampaigns = pgTable("ad_campaigns", {
   // kopien. Per-front override på `name` bevares. Default false — opt-in
   // per kopi via Cross-front sync-panelet.
   autoRepush: boolean("auto_repush").default(false).notNull(),
+  // Task #1231 — Sporer når kopien sist ble pushet (manuelt eller automatisk)
+  // fra kilden. Sammenlignes med `updatedAt` for å oppdage lokale endringer
+  // siden forrige push. NULL = aldri pushet etter opprettelse. Hvis
+  // updatedAt > denne, hopper auto-repush over kopien og logger en
+  // `cross_front_repush_auto_skipped`-audit-rad.
+  // Task #1230 — Samme kolonne brukes av CrossFrontSyncIndicator for å vise
+  // "Sist auto-synket: ..." per kopi og trigge toast når auto-sync har
+  // forplantet seg til kopiene.
+  lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
+  // Task #1492 — Pause auto-sync midlertidig på kilden. Settes på kilde-
+  // raden (sourceCampaignId IS NULL) når editor jobber med en større
+  // omskrivning. Mens true hopper `autoRepushCampaign` over alle pushes
+  // for denne kilden uavhengig av per-kopi `autoRepush`-flagg. Default
+  // false — opt-in via knapp i CrossFrontSyncIndicator.
+  autoRepushPaused: boolean("auto_repush_paused").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -238,6 +253,14 @@ export const campaignLandingBlocks = pgTable("campaign_landing_blocks", {
   kind: text("kind").notNull(),
   props: jsonb("props").notNull().default(sql`'{}'::jsonb`),
   styling: jsonb("styling"),
+  // Task #1119 — Per-segment overstyring av blokk-props (returning /
+  // subscriber). `props` er Standard (anonymous) og `propsBySegment`
+  // overstyrer per segment. Manglende segment-nøkler faller tilbake til
+  // `props` på render-tid (samme mønster som SegmentHero).
+  propsBySegment: jsonb("props_by_segment").$type<{
+    returning?: Record<string, unknown> | null;
+    subscriber?: Record<string, unknown> | null;
+  } | null>(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

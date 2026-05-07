@@ -17,6 +17,9 @@ import {
   orders,
   articles,
   insertCampaignArticleLinkSchema,
+  auditLogs,
+  users,
+  fronts,
 } from "@shared/schema";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -46,14 +49,79 @@ export function registerCampaignHubRoutes(app: Express) {
         return res.status(404).json({ error: "Kampanje ikke funnet" });
       }
 
-      const [sets, creatives, variants, landingUrls, lpPages, links] = await Promise.all([
+      const [sets, creatives, variants, landingUrls, lpPages, links, frontChangeRows] = await Promise.all([
         db.select().from(adSets).where(eq(adSets.campaignId, id)),
         db.select().from(adCreatives).where(eq(adCreatives.campaignId, id)),
         db.select().from(adCreativeVariants).where(eq(adCreativeVariants.campaignId, id)),
         db.select().from(campaignLandingPages).where(eq(campaignLandingPages.campaignId, id)),
         db.select().from(campaignPages).where(eq(campaignPages.campaignId, id)),
         db.select().from(campaignArticleLinks).where(eq(campaignArticleLinks.campaignId, id)),
+        // Task #734 — Front-bytte-historikk fra audit_logs så Kampanje-Hub
+        // kan vise hvem som byttet front, når og fra → til. Begrenset til 20
+        // siste hendelser sortert nyeste først.
+        db.select().from(auditLogs)
+          .where(and(
+            eq(auditLogs.action, "ad_campaign.front_changed"),
+            eq(auditLogs.entityType, "ad_campaign"),
+            eq(auditLogs.entityId, id),
+          ))
+          .orderBy(desc(auditLogs.createdAt))
+          .limit(20),
       ]);
+
+      // Berik front-historikken med admin-brukernavn og front-navn slik at
+      // UI kan vise menneske-lesbare verdier uten ekstra rundturer.
+      let frontHistory: Array<{
+        id: string;
+        createdAt: Date | null;
+        adminUser: string;
+        adminUserName: string | null;
+        fromFrontId: string | null;
+        fromFrontName: string | null;
+        toFrontId: string | null;
+        toFrontName: string | null;
+      }> = [];
+      if (frontChangeRows.length > 0) {
+        const adminIds = new Set<string>();
+        const frontIds = new Set<string>();
+        for (const row of frontChangeRows) {
+          if (row.adminUser) adminIds.add(row.adminUser);
+          const det = (row.details ?? {}) as Record<string, unknown>;
+          if (typeof det.fromFrontId === "string") frontIds.add(det.fromFrontId);
+          if (typeof det.toFrontId === "string") frontIds.add(det.toFrontId);
+        }
+
+        const [adminRows, frontRows] = await Promise.all([
+          adminIds.size > 0
+            ? db.select({ id: users.id, displayName: users.displayName, username: users.username })
+                .from(users).where(inArray(users.id, Array.from(adminIds)))
+            : Promise.resolve([] as Array<{ id: string; displayName: string | null; username: string }>),
+          frontIds.size > 0
+            ? db.select({ id: fronts.id, name: fronts.name })
+                .from(fronts).where(inArray(fronts.id, Array.from(frontIds)))
+            : Promise.resolve([] as Array<{ id: string; name: string }>),
+        ]);
+
+        const adminById = new Map(adminRows.map(a => [a.id, a]));
+        const frontById = new Map(frontRows.map(f => [f.id, f]));
+
+        frontHistory = frontChangeRows.map(row => {
+          const det = (row.details ?? {}) as Record<string, unknown>;
+          const fromFrontId = typeof det.fromFrontId === "string" ? det.fromFrontId : null;
+          const toFrontId = typeof det.toFrontId === "string" ? det.toFrontId : null;
+          const admin = adminById.get(row.adminUser);
+          return {
+            id: row.id,
+            createdAt: row.createdAt,
+            adminUser: row.adminUser,
+            adminUserName: admin?.displayName || admin?.username || null,
+            fromFrontId,
+            fromFrontName: fromFrontId ? (frontById.get(fromFrontId)?.name ?? null) : null,
+            toFrontId,
+            toFrontName: toFrontId ? (frontById.get(toFrontId)?.name ?? null) : null,
+          };
+        });
+      }
 
       // Linked articles (from explicit join + legacy adCampaigns.articleId)
       const articleIds = new Set<string>();
@@ -224,6 +292,7 @@ export function registerCampaignHubRoutes(app: Express) {
             || (campaign.articleId === a.id ? "primary" : "related"),
         })),
         experiments,
+        frontHistory,
         days,
       });
     } catch (error) {

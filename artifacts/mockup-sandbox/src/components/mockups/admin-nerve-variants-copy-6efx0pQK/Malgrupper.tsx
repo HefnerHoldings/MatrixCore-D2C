@@ -152,7 +152,7 @@ export default function Malgrupper() {
                   </tr>
                 </thead>
                 <tbody>
-                  {segmenter.map((s, i) => (
+                  {(segmenter ?? []).map((s, i) => (
                     <tr
                       key={s.id}
                       className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
@@ -164,7 +164,7 @@ export default function Malgrupper() {
                       <td className="text-right tabular-nums font-semibold text-slate-800">{s.antall.toLocaleString("nb-NO")}</td>
                       <td className="pl-3">
                         <div className="flex gap-1">
-                          {s.plattformer.map((p) => (
+                          {(s.plattformer ?? []).map((p) => (
                             <span
                               key={p}
                               className="w-5 h-5 rounded text-white text-[10px] grid place-items-center font-bold"
@@ -215,7 +215,7 @@ export default function Malgrupper() {
               </div>
               <div className="col-span-8">
                 <ul className="space-y-2.5">
-                  {RFM_GRUPPER.map((g, i) => {
+                  {(RFM_GRUPPER ?? []).map((g, i) => {
                     const antall = g.pickFromStats(totals);
                     const andel = totals.total > 0 ? Math.round((antall / totals.total) * 100) : 0;
                     return (

@@ -24,20 +24,32 @@ type LayoutResponse = {
   hidden: AdminHomeWidgetKey[];
   isDefault: boolean;
   updatedAt: string | null;
+  source?: "personal" | "role" | "default";
+  hasPersonal?: boolean;
+  hasRoleDefault?: boolean;
 };
 
-async function putLayout(role: AdminRole, widgets: AdminHomeWidgetKey[]): Promise<void> {
+type LayoutScope = "personal" | "role";
+
+// Task #869 — `scope` styrer om layouten lagres per bruker (default) eller
+// som rolle-default for alle brukere med samme rolle.
+async function putLayout(role: AdminRole, widgets: AdminHomeWidgetKey[], scope: LayoutScope): Promise<void> {
   const res = await fetch(`/api/admin/home/layout/${role}`, {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ widgets, hidden: [] }),
+    body: JSON.stringify({ widgets, hidden: [], scope }),
   });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Kunne ikke lagre");
 }
 
-async function resetLayout(role: AdminRole): Promise<void> {
-  const res = await fetch(`/api/admin/home/layout/${role}/reset`, { method: "POST", credentials: "include" });
+async function resetLayout(role: AdminRole, scope: LayoutScope): Promise<void> {
+  const res = await fetch(`/api/admin/home/layout/${role}/reset`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope }),
+  });
   if (!res.ok) throw new Error("Kunne ikke nullstille");
 }
 
@@ -47,6 +59,10 @@ export default function HjemskjermOppsett() {
   const isPriv = sessionRole === "superadmin" || sessionRole === "admin";
   const allowedRoles = isPriv ? ROLE_TABS : [sessionRole];
   const [activeRole, setActiveRole] = useState<AdminRole>(sessionRole);
+  // Task #869 — Velg om endringene gjelder kun deg selv (personlig) eller
+  // alle med samme rolle (rolle-default). Ikke-admins kan kun lagre
+  // personlig på sin egen rolle.
+  const [scope, setScope] = useState<LayoutScope>("personal");
   const qc = useQueryClient();
 
   useEffect(() => {
@@ -83,14 +99,19 @@ export default function HjemskjermOppsett() {
     return m;
   }, []);
 
+  // Task #869 — Hvis brukeren ikke er admin, tving "personal" som scope og
+  // ikke vis rolle-toggle. Admin kan velge fritt.
+  const effectiveScope: LayoutScope = isPriv ? scope : "personal";
+  const canSaveRoleScope = isPriv;
+
   const saveMut = useMutation({
-    mutationFn: () => putLayout(activeRole, draft),
+    mutationFn: () => putLayout(activeRole, draft, effectiveScope),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${activeRole}`] });
     },
   });
   const resetMut = useMutation({
-    mutationFn: () => resetLayout(activeRole),
+    mutationFn: () => resetLayout(activeRole, effectiveScope),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${activeRole}`] });
       setDraft([...defaultLayoutForRole(activeRole)] as AdminHomeWidgetKey[]);
@@ -142,7 +163,9 @@ export default function HjemskjermOppsett() {
       productName="MatrixCore"
       pageCrumbs={["MatrixCore", "Innstillinger", "Hjemskjerm-oppsett"]}
       pageTitle="Hjemskjerm-oppsett"
-      pageSubtitle="Velg og sortér widgets per rolle. Endringer gjelder alle brukere med samme rolle."
+      pageSubtitle={effectiveScope === "role"
+        ? "Velg og sortér widgets per rolle. Endringer gjelder alle brukere med samme rolle."
+        : "Velg og sortér widgets for din personlige hjemskjerm. Endringer gjelder kun deg."}
       nav={nav}
       accent={accent}
       activeHub="matrixcore"
@@ -172,6 +195,50 @@ export default function HjemskjermOppsett() {
           )}
         </div>
 
+        {/* Task #869 — Scope-toggle: personlig vs rolle-default. Vises kun
+            for admin/superadmin; andre roller kan kun lagre personlig. */}
+        {canSaveRoleScope && (
+          <div className="flex items-center gap-2" data-testid="scope-row">
+            <span className="text-[11px] text-slate-500 font-mono">Lagre som:</span>
+            <div
+              className="flex items-center rounded border border-slate-300 bg-white text-[11px] font-mono overflow-hidden"
+              role="group"
+              aria-label="Scope for lagring"
+            >
+              <button
+                type="button"
+                onClick={() => setScope("personal")}
+                className={`px-2.5 py-1 ${scope === "personal" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-50"}`}
+                data-testid="btn-scope-personal"
+                aria-pressed={scope === "personal"}
+              >
+                Personlig (kun deg)
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope("role")}
+                className={`px-2.5 py-1 border-l border-slate-300 ${scope === "role" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-50"}`}
+                data-testid="btn-scope-role"
+                aria-pressed={scope === "role"}
+              >
+                Rolle-default (alle)
+              </button>
+            </div>
+            <span className="text-[11px] text-slate-500" data-testid="scope-source-hint">
+              {layoutQ.data?.source === "personal"
+                ? "Du har en personlig overstyring lagret."
+                : layoutQ.data?.source === "role"
+                  ? "Vises fra rolle-default."
+                  : "Vises fra katalog-default."}
+            </span>
+          </div>
+        )}
+        {!canSaveRoleScope && (
+          <div className="text-[11px] text-slate-500" data-testid="scope-personal-only">
+            Endringer lagres som din personlige hjemskjerm.
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card
             title={`Aktivert (${draft.length})`}
@@ -184,8 +251,9 @@ export default function HjemskjermOppsett() {
                   onClick={() => resetMut.mutate()}
                   disabled={resetMut.isPending}
                   data-testid="btn-reset-layout"
+                  title={effectiveScope === "role" ? "Sletter rolle-default" : "Sletter din personlige overstyring"}
                 >
-                  ⟲ Tilbakestill
+                  ⟲ Tilbakestill {effectiveScope === "role" ? "rolle-default" : "personlig"}
                 </button>
                 <button
                   type="button"
@@ -194,7 +262,7 @@ export default function HjemskjermOppsett() {
                   disabled={!dirty || saveMut.isPending}
                   data-testid="btn-save-layout"
                 >
-                  {saveMut.isPending ? "Lagrer…" : "Lagre"}
+                  {saveMut.isPending ? "Lagrer…" : effectiveScope === "role" ? "Lagre for rolle" : "Lagre personlig"}
                 </button>
               </div>
             }
@@ -279,7 +347,9 @@ export default function HjemskjermOppsett() {
         )}
         {saveMut.isSuccess && !dirty && (
           <div className="text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2" data-testid="status-saved">
-            Layout lagret for rollen {ROLE_LABELS[activeRole as UserRole]}.
+            {effectiveScope === "role"
+              ? `Rolle-default lagret for ${ROLE_LABELS[activeRole as UserRole]}.`
+              : `Personlig hjemskjerm lagret for ${ROLE_LABELS[activeRole as UserRole]}.`}
           </div>
         )}
       </div>

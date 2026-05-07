@@ -163,7 +163,7 @@ export default function Refusjoner() {
             <div className="flex items-center gap-6">
               <Donut value={refunds.length > 0 ? Math.round(((statusBreakdown.find((x) => x[0] === "refunded")?.[1] || 0) / refunds.length) * 100) : 0} label={String(refunds.length)} sub="SAKER" color={accent.hex} />
               <ul className="flex-1 text-[12px] space-y-2">
-                {statusBreakdown.map(([s, n], i) => (
+                {(statusBreakdown ?? []).map(([s, n], i) => (
                   <li key={s} className="flex items-center justify-between" data-testid={`legend-arsak-${i}`}>
                     <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />{s}</span>
                     <span className="text-slate-500 tabular-nums">{n}</span>
@@ -179,7 +179,7 @@ export default function Refusjoner() {
             <StateNote testId="state-channel-empty">Ingen data.</StateNote>
           ) : (
             <>
-              <Bars data={channelBars.map(([, n]) => n)} color={accent.hex} labels={channelBars.map(([k]) => k)} height={160} highlight={0} />
+              <Bars data={(channelBars ?? []).map(([, n]) => n)} color={accent.hex} labels={(channelBars ?? []).map(([k]) => k)} height={160} highlight={0} />
               <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
                 Topp-kanal: <span className="font-semibold text-slate-800">{channelBars[0][0]} — {channelBars[0][1]} saker</span>
               </div>

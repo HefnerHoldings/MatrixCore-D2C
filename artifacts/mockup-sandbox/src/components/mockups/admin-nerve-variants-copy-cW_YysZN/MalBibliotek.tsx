@@ -160,12 +160,12 @@ export default function MalBibliotek() {
           <div className="flex items-center gap-3">
             <span className="text-[10px] tracking-wider text-slate-500 uppercase w-16">Kategori</span>
             <div className="flex gap-2 flex-wrap">
-              {kategorier.map((k) => (
+              {(kategorier ?? []).map((k) => (
                 <button
                   key={k}
                   onClick={() => setKategori(k)}
                   className={`text-[11px] px-2.5 py-1 rounded-md border ${kategori === k ? `${accent.bg} text-white border-transparent` : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
-                  data-testid={`filter-kategori-${k.toLowerCase().replace(/\s+/g, "-")}`}
+                  data-testid={`filter-kategori-${(k ?? "").toLowerCase().replace(/\s+/g, "-")}`}
                 >
                   {k}
                 </button>
@@ -185,7 +185,7 @@ export default function MalBibliotek() {
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              {filtrert.map((m, i) => {
+              {(filtrert ?? []).map((m, i) => {
                 const erValgt = valgt === `${m.type}-${i}`;
                 const status = statusFor(m);
                 const kat = TYPE_KATEGORI[m.type] ?? "Annet";

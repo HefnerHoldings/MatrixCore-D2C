@@ -34,7 +34,7 @@ function segmentTone(seg: string | null): "ok" | "info" | "warn" | "crit" | "neu
 
 function segmentLabel(seg: string | null): string {
   if (!seg) return "Ny";
-  const s = seg.toLowerCase();
+  const s = (seg ?? "").toLowerCase();
   if (s.includes("champ") || s === "vip") return "VIP";
   if (s.includes("loyal") || s.includes("lojal")) return "Loyal";
   if (s.includes("risk") || s.includes("risiko")) return "Risiko";
@@ -186,7 +186,7 @@ export default function KundeVerkstedet() {
                 </tr>
               </thead>
               <tbody>
-                {topp.map((r) => {
+                {(topp ?? []).map((r) => {
                   const navn = customerName(r);
                   const init = customerInitials(r);
                   const aov = r.totalOrders > 0 ? Math.round(r.totalRevenue / r.totalOrders) : 0;
@@ -217,7 +217,7 @@ export default function KundeVerkstedet() {
           <Card title="RFM-fordeling" subtitle={stats ? `${stats.total.toLocaleString("nb-NO")} kunder totalt` : "Laster…"}>
             <div className="flex justify-center"><Donut value={lonsommeAndel} label={`${lonsommeAndel}%`} sub="LØNNSOMME" color={accent.hex} /></div>
             <ul className="text-[12px] mt-3 space-y-1.5">
-              {rfmDist.map((seg, i) => (
+              {(rfmDist ?? []).map((seg, i) => (
                 <li key={i} className="flex items-center justify-between">
                   <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${seg.c}`} />{seg.l}</span>
                   <span className="text-slate-500 tabular-nums">{seg.v}</span>

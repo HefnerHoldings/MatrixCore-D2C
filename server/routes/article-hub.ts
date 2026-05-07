@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { eq, desc, and, gte, isNotNull, inArray } from "drizzle-orm";
+import { eq, desc, and, gte, isNotNull, inArray, ne } from "drizzle-orm";
 import {
   articles,
   categories,
@@ -167,6 +167,12 @@ export type QualityStatsFilters = {
   days: number;
   clusterId: string | null;
   categoryId: string | null;
+  /** Task #1027 — når satt, ekskluderes denne artikkelen fra rad-utvalget
+   *  som mater novelty-snitt og bøtte-prosenter. Frontend bruker dette i
+   *  "Denne artikkelen vs. klyngen"-panelet slik at sammenligningen ikke
+   *  inkluderer artikkelen selv (som ellers ville drøyet snittet mot sin
+   *  egen score og dempet differanse-pilen). */
+  excludeArticleId?: string | null;
 };
 
 export type NoveltyTimeseriesBucket = {
@@ -194,6 +200,12 @@ export type QualityStatsResponse = {
     counts: Record<NoveltyStatus, number>;
     percentages: Record<NoveltyStatus, number>;
     avgScore: number | null;
+    /** Task #1028 — snitt-scores for intro/konklusjon-segmenter når
+     *  artiklene har `noveltyReport.segments`. Null når ingen artikkel
+     *  i utvalget har segment-data, slik at frontend kan falle stille
+     *  tilbake i stedet for å vise 0.00 som "ekte" snitt. */
+    introAvgScore: number | null;
+    conclusionAvgScore: number | null;
     autoRegenAttempted: number;
     autoRegenSuccess: number;
   };
@@ -293,6 +305,12 @@ export function aggregateQualityStats(
   const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
   let scoreSum = 0;
   let scoreCount = 0;
+  // Task #1028 — separate akkumulator for intro/konklusjon-segmenter slik
+  // at vi kan vise per-segment-sammenligning mot klyngen i Kvalitet-tab-en.
+  let introScoreSum = 0;
+  let introScoreCount = 0;
+  let conclusionScoreSum = 0;
+  let conclusionScoreCount = 0;
   let autoRegenAttempted = 0;
   let autoRegenSuccess = 0;
 
@@ -317,6 +335,19 @@ export function aggregateQualityStats(
       if (nr.autoRegenAttempted) {
         autoRegenAttempted += 1;
         if (nr.status !== "red") autoRegenSuccess += 1;
+      }
+      // Task #1028 — segment-snitt. Eldre rapporter mangler `segments`
+      // helt, så vi går via valgfrie kjeder og hopper over ikke-numeriske
+      // verdier på samme måte som hovedscore-en over.
+      const introScore = nr.segments?.intro?.score;
+      if (typeof introScore === "number" && Number.isFinite(introScore)) {
+        introScoreSum += introScore;
+        introScoreCount += 1;
+      }
+      const conclusionScore = nr.segments?.conclusion?.score;
+      if (typeof conclusionScore === "number" && Number.isFinite(conclusionScore)) {
+        conclusionScoreSum += conclusionScore;
+        conclusionScoreCount += 1;
       }
       const computed = nr.computedAt ? new Date(nr.computedAt) : null;
       const bucketDate =
@@ -368,6 +399,12 @@ export function aggregateQualityStats(
         red: pct(noveltyCounts.red),
       },
       avgScore: scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 1000) / 1000 : null,
+      introAvgScore:
+        introScoreCount > 0 ? Math.round((introScoreSum / introScoreCount) * 1000) / 1000 : null,
+      conclusionAvgScore:
+        conclusionScoreCount > 0
+          ? Math.round((conclusionScoreSum / conclusionScoreCount) * 1000) / 1000
+          : null,
       autoRegenAttempted,
       autoRegenSuccess,
     },
@@ -395,8 +432,16 @@ export function registerArticleHubRoutes(app: Express): void {
 
       const clusterIdRaw = typeof req.query.clusterId === "string" ? req.query.clusterId : "";
       const categoryIdRaw = typeof req.query.categoryId === "string" ? req.query.categoryId : "";
+      const excludeArticleIdRaw =
+        typeof req.query.excludeArticleId === "string" ? req.query.excludeArticleId : "";
       const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
       const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
+      // Task #1027 — frontend sender artikkelens id i "Denne vs. klyngen"-
+      // panelet. Vi ekskluderer raden i DB-spørringen slik at den ikke drar
+      // sitt eget snitt og bøtte-prosenter (rapporten sammenlignes mot et
+      // rent baseline-utvalg).
+      const excludeArticleId =
+        excludeArticleIdRaw && isValidId(excludeArticleIdRaw) ? excludeArticleIdRaw : null;
 
       // Task #649 — DB-vinduet er kalenderbasert i UTC og samkjørt med
       // bøttene som `aggregateQualityStats` produserer (begge bruker
@@ -425,7 +470,7 @@ export function registerArticleHubRoutes(app: Express): void {
         }
       }
 
-      const filters = { days, clusterId, categoryId };
+      const filters: QualityStatsFilters = { days, clusterId, categoryId, excludeArticleId };
 
       // Task #664 — pipeline-versjon-bytter i samme vindu. Hentes uavhengig
       // av artikkel-filteret (klynge/kategori) siden en pipeline-endring er
@@ -445,6 +490,8 @@ export function registerArticleHubRoutes(app: Express): void {
         isNotNull(articles.noveltyReport),
       ];
       if (categoryId) conditions.push(eq(articles.categoryId, categoryId));
+      // Task #1027 — ekskluder den åpne artikkelen fra klynge-snittet/bøttene.
+      if (excludeArticleId) conditions.push(ne(articles.id, excludeArticleId));
       if (clusterArticleIds !== null) {
         if (clusterArticleIds.length === 0) {
           // Ingen artikler i klyngen → tomt resultat uten ekstra DB-runde.
@@ -505,6 +552,12 @@ export function registerArticleHubRoutes(app: Express): void {
       const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
       const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
 
+      // Task #1026 — `?all=1` bestiller HELE artikkellisten i stedet for de
+      // første 200. Brukes av CSV-eksporten i Kvalitets-dashbordet slik at
+      // redaksjonen får komplette rapporter også for store widget-buckets.
+      // UI-listen lar fortsatt være å sette flagget og får topp-200 som før.
+      const wantsAll = req.query.all === "1" || req.query.all === "true";
+
       const since = new Date();
       since.setDate(since.getDate() - days);
 
@@ -557,7 +610,10 @@ export function registerArticleHubRoutes(app: Express): void {
         })
         .from(articles)
         .where(and(...conditions))
-        .limit(2000);
+        // Task #1026 — bump scan-taket når CSV-eksporten ber om hele settet
+        // (`?all=1`). 2000 dekker UI-en (som uansett bare trenger 200), men
+        // CSV må kunne romme hele bucket-en for store kataloger.
+        .limit(wantsAll ? 50000 : 2000);
 
       // Lookup tabell for kategori- og klynge-navn brukt i drill-down listen.
       const categoryIds = Array.from(new Set(rows.map(r => r.categoryId).filter((v): v is string => !!v)));
@@ -644,9 +700,13 @@ export function registerArticleHubRoutes(app: Express): void {
         return b.updatedAt.getTime() - a.updatedAt.getTime();
       });
 
+      // Task #1026 — UI-en henter topp-200; CSV-eksporten setter `?all=1`
+      // og får hele settet slik at "last ned CSV" faktisk gir komplette
+      // rapporter, ikke en stille avkortet liste.
+      const limited = wantsAll ? matches : matches.slice(0, 200);
       res.json({
         filters: { days, clusterId, categoryId, widgetType },
-        articles: matches.slice(0, 200).map(m => ({
+        articles: limited.map(m => ({
           ...m,
           updatedAt: m.updatedAt.toISOString(),
         })),

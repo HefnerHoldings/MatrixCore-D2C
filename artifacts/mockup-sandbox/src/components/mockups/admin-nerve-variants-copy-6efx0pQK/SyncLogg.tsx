@@ -13,7 +13,7 @@ const accent = ACCENTS.emerald;
 type EventStatus = "ok" | "warn" | "crit";
 
 function statusBucket(status: string): EventStatus {
-  const s = status.toLowerCase();
+  const s = (status ?? "").toLowerCase();
   if (s === "completed" || s === "success" || s === "ok") return "ok";
   if (s === "failed" || s === "error") return "crit";
   return "warn";
@@ -64,7 +64,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
   };
 
   const combined: Combined[] = useMemo(() => {
-    const woo: Combined[] = wooRows.map((r) => ({
+    const woo: Combined[] = (wooRows ?? []).map((r) => ({
       id: `woo-${r.id}`,
       source: "WooCommerce",
       sourceMark: "W",
@@ -83,10 +83,10 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
       startedAt: r.startedAt,
       duration: r.duration,
     }));
-    const wb: Combined[] = wbRows.map((r) => ({
+    const wb: Combined[] = (wbRows ?? []).map((r) => ({
       id: `wb-${r.id}`,
       source: r.platform || "Webhook",
-      sourceMark: (r.platform || "W")[0].toUpperCase(),
+      sourceMark:( (r.platform || "W")[0] ?? "").toUpperCase(),
       sourceColor: "#0EA5E9",
       syncType: r.platform ? `${r.platform}.webhook` : "webhook",
       status: statusBucket(r.status),
@@ -112,7 +112,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
     const warn = combined.filter((c) => c.status === "warn").length;
     const since24h = Date.now() - 24 * 3600 * 1000;
     const last24h = combined.filter((c) => new Date(c.startedAt).getTime() >= since24h).length;
-    const durs = combined.map((c) => c.duration ?? 0).filter((d) => d > 0);
+    const durs = (combined ?? []).map((c) => c.duration ?? 0).filter((d) => d > 0);
     const avgMs = durs.length > 0 ? Math.round(durs.reduce((a, b) => a + b, 0) / durs.length) : 0;
     return { total, ok, failed, warn, last24h, avgMs };
   }, [combined]);
@@ -139,8 +139,8 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
     }
     const entries = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
     return {
-      data: entries.map(([, v]) => v),
-      labels: entries.map(([k]) => k),
+      data: (entries ?? []).map(([, v]) => v),
+      labels: (entries ?? []).map(([k]) => k),
     };
   }, [combined]);
 
@@ -237,7 +237,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
         }
       >
         <div className="flex flex-wrap items-center gap-3 pb-4 mb-4 border-b border-slate-100">
-          <FilterDropdown label="Kilde" value={`Alle (${new Set(combined.map((c) => c.source)).size})`} testid="filter-kilde" />
+          <FilterDropdown label="Kilde" value={`Alle (${new Set((combined ?? []).map((c) => c.source)).size})`} testid="filter-kilde" />
           <FilterDropdown label="Event-type" value="Alle" testid="filter-type" />
           <div className="flex items-center gap-1" data-testid="filter-status-buttons">
             {(["alle", "ok", "warn", "crit"] as const).map((id) => (
@@ -296,7 +296,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((c) => (
+                {(filtered ?? []).map((c) => (
                   <tr
                     key={c.id}
                     className="hover:bg-slate-50 transition"
@@ -385,11 +385,11 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
               <>
                 <Bars data={errorBreakdown.data} color={accent.hex} labels={errorBreakdown.labels} height={140} highlight={0} />
                 <ul className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100 space-y-1.5">
-                  {errorBreakdown.data.map((v, i) => (
+                  {(errorBreakdown.data ?? []).map((v, i) => (
                     <li
                       key={errorBreakdown.labels[i]}
                       className="flex items-center justify-between"
-                      data-testid={`row-error-${errorBreakdown.labels[i].toLowerCase()}`}
+                      data-testid={`row-error-${(errorBreakdown.labels[i] ?? "").toLowerCase()}`}
                     >
                       <span className="flex items-center gap-2">
                         <span

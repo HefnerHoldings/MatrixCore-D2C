@@ -2,8 +2,85 @@ import { Router, type Request, type Response } from "express";
 import { storage } from "../storage";
 import { DEFAULT_TEMPLATES, getDefaultTemplate, interpolateTemplate, SAMPLE_DATA } from "../email-templates-defaults";
 import { requireAdmin } from "../auth";
+import { buildSingleAmountVar, buildOrderPriceVars } from "../email";
+import { SUPPORTED_CURRENCIES, SUPPORTED_LOCALES, type SupportedCurrency, type SupportedLocale } from "@shared/schema/i18n";
 
 const router = Router();
+
+// Task #993 — Hvilke `*Formatted`-vars i SAMPLE_DATA som skal bygges
+// dynamisk når admin velger en annen visnings-valuta i mal-editoren.
+// Beløpene er i NOK minor units (øre) — samme verdier som
+// `*Formatted`-placeholderne i `SAMPLE_DATA`. Holdes i sync manuelt.
+type AmountField = { var: string; amountMinor: number };
+const SAMPLE_AMOUNT_MAP_MINOR: Record<string, AmountField[]> = {
+  // order_confirmation håndteres via buildOrderPriceVars (3 felter)
+  invoice_issued: [{ var: "invoiceTotalFormatted", amountMinor: 39900 }],
+  withdrawal_approved: [{ var: "refundAmountFormatted", amountMinor: 39900 }],
+  refund_receipt: [{ var: "refundAmountFormatted", amountMinor: 39900 }],
+  refund_approved: [{ var: "refundAmountFormatted", amountMinor: 39900 }],
+  refund_rejected: [{ var: "refundAmountFormatted", amountMinor: 39900 }],
+  refund_received: [{ var: "refundAmountFormatted", amountMinor: 39900 }],
+  order_addition: [
+    { var: "addedLineTotalFormatted", amountMinor: 54900 },
+    { var: "previousTotalFormatted", amountMinor: 39900 },
+    { var: "newTotalFormatted", amountMinor: 94800 },
+  ],
+  inkasso_notice: [{ var: "invoiceTotalFormatted", amountMinor: 64400 }],
+};
+
+function isSupportedCurrency(v: unknown): v is SupportedCurrency {
+  return typeof v === "string" && (SUPPORTED_CURRENCIES as readonly string[]).includes(v);
+}
+
+function isSupportedLocale(v: unknown): v is SupportedLocale {
+  return typeof v === "string" && (SUPPORTED_LOCALES as readonly string[]).includes(v);
+}
+
+// Task #993 — Bygg `*Formatted`-vars dynamisk via samme helpers som
+// produksjons-utsendelsene bruker, slik at admin ser hvordan e-posten
+// faktisk vil se ut for utenlandske kunder før den går ut.
+async function applyCurrencyToSampleVars(
+  type: string,
+  baseSample: Record<string, string>,
+  displayCurrency: string | null,
+  locale: string,
+): Promise<Record<string, string>> {
+  // Ingen displayCurrency eller NOK valgt → behold de hardkodede placeholders.
+  if (!displayCurrency || displayCurrency.toUpperCase() === "NOK") {
+    return baseSample;
+  }
+  const merged = { ...baseSample };
+  try {
+    if (type === "order_confirmation") {
+      const vars = await buildOrderPriceVars({
+        productPrice: 399,
+        shippingPrice: 0,
+        totalPrice: 399,
+        orderCurrency: "NOK",
+        displayCurrency,
+        locale,
+      });
+      merged.productPriceFormatted = vars.productPriceFormatted;
+      merged.shippingPriceFormatted = vars.shippingPriceFormatted;
+      merged.totalPriceFormatted = vars.totalPriceFormatted;
+      return merged;
+    }
+    const fields = SAMPLE_AMOUNT_MAP_MINOR[type];
+    if (!fields) return merged;
+    for (const f of fields) {
+      merged[f.var] = await buildSingleAmountVar({
+        amountMinor: f.amountMinor,
+        orderCurrency: "NOK",
+        displayCurrency,
+        locale,
+      });
+    }
+    return merged;
+  } catch (err) {
+    console.warn("[EmailTemplates] applyCurrencyToSampleVars failed, falling back:", err);
+    return baseSample;
+  }
+}
 
 // Task #796 — alle e-postmal-endepunkt krever admin. Tidligere
 // var disse uten autorisasjon, slik at hvem som helst kunne
@@ -156,11 +233,15 @@ router.post("/api/admin/email-templates/:type/preview", async (req: Request, res
       return res.status(404).json({ error: "Template type not found" });
     }
 
-    const { subject, htmlContent } = req.body;
+    const { subject, htmlContent, displayCurrency, locale } = req.body;
     const subjectToRender = subject || def.subject;
     const htmlToRender = htmlContent || def.htmlContent;
 
-    const sampleVars = SAMPLE_DATA[type] || {};
+    const ccy = isSupportedCurrency(displayCurrency) ? displayCurrency : null;
+    const loc = isSupportedLocale(locale) ? locale : "nb-NO";
+
+    const baseVars = SAMPLE_DATA[type] || {};
+    const sampleVars = await applyCurrencyToSampleVars(type, baseVars, ccy, loc);
 
     res.json({
       subject: interpolateTemplate(subjectToRender, sampleVars),
@@ -175,7 +256,7 @@ router.post("/api/admin/email-templates/:type/preview", async (req: Request, res
 router.post("/api/admin/email-templates/:type/test", async (req: Request, res: Response) => {
   try {
     const { type } = req.params;
-    const { email, subject: bodySubject, htmlContent: bodyHtml } = req.body;
+    const { email, subject: bodySubject, htmlContent: bodyHtml, displayCurrency, locale } = req.body;
     if (!email) {
       return res.status(400).json({ error: "Email address is required" });
     }
@@ -188,9 +269,14 @@ router.post("/api/admin/email-templates/:type/test", async (req: Request, res: R
     const dbTemplate = await storage.getEmailTemplateByType(type);
     const subjectTpl = bodySubject ?? dbTemplate?.subject ?? def.subject;
     const htmlTpl = bodyHtml ?? dbTemplate?.htmlContent ?? def.htmlContent;
-    const sampleVars = SAMPLE_DATA[type] || {};
 
-    const renderedSubject = `[TEST] ${interpolateTemplate(subjectTpl, sampleVars)}`;
+    const ccy = isSupportedCurrency(displayCurrency) ? displayCurrency : null;
+    const loc = isSupportedLocale(locale) ? locale : "nb-NO";
+    const baseVars = SAMPLE_DATA[type] || {};
+    const sampleVars = await applyCurrencyToSampleVars(type, baseVars, ccy, loc);
+
+    const ccySuffix = ccy && ccy !== "NOK" ? ` (${ccy}/${loc})` : "";
+    const renderedSubject = `[TEST${ccySuffix}] ${interpolateTemplate(subjectTpl, sampleVars)}`;
     const renderedHtml = interpolateTemplate(htmlTpl, sampleVars);
 
     const { Resend } = await import('resend');

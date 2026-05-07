@@ -7,16 +7,21 @@ import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
 const createCheckoutDraftMock = vi.fn();
 const listBundlesMock = vi.fn();
 const getCapabilitiesMock = vi.fn();
+const getLocalesMock = vi.fn();
+const getI18nStringsMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     createCheckoutDraft: (...args: unknown[]) => createCheckoutDraftMock(...args),
     listBundles: (...args: unknown[]) => listBundlesMock(...args),
     getCapabilities: (...args: unknown[]) => getCapabilitiesMock(...args),
+    getLocales: (...args: unknown[]) => getLocalesMock(...args),
+    getI18nStrings: (...args: unknown[]) => getI18nStringsMock(...args),
   },
 }));
 
 import Checkout from "./Checkout";
+import { I18nProvider } from "@/lib/i18n";
 
 // Cart-linje-shape (uten å importere modulen direkte) — vi
 // pre-populerer sessionStorage før render slik at Checkout-komponenten
@@ -378,6 +383,43 @@ describe("<Checkout /> — subscriptions feature_disabled-banner", () => {
     }
   });
 
+  it("viser banner-bundles-disabled i admin-preview når sdk.listBundles kaster FeatureDisabledError('bundles')", async () => {
+    // Task #1277 — pilot-redaktører skal se i kassen at bundle-
+    // upsellen er av, selv om suggestedBundles-listen er tom.
+    const w = window as unknown as { __MATRIXCORE__?: { adminPreview?: boolean } };
+    w.__MATRIXCORE__ = { adminPreview: true };
+    try {
+      listBundlesMock.mockReset();
+      listBundlesMock.mockRejectedValue(
+        new FeatureDisabledError("bundles", "demo", "Av"),
+      );
+      getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
+
+      renderAt("/kasse");
+
+      expect(
+        await screen.findByTestId("banner-bundles-disabled"),
+      ).toBeInTheDocument();
+    } finally {
+      delete w.__MATRIXCORE__;
+    }
+  });
+
+  it("viser ikke banner-bundles-disabled i live storefront (adminPreview=false) selv om bundles er av", async () => {
+    listBundlesMock.mockReset();
+    listBundlesMock.mockRejectedValue(
+      new FeatureDisabledError("bundles", "demo", "Av"),
+    );
+    getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
+
+    renderAt("/kasse");
+
+    await waitFor(() => expect(listBundlesMock).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("banner-bundles-disabled"),
+    ).not.toBeInTheDocument();
+  });
+
   it("viser ikke banneret i live storefront (adminPreview=false) selv om caps.features.checkout=false", async () => {
     // Live oppførsel: banneret skal kun komme etter at server faktisk
     // avviser createCheckoutDraft — slik at ingen pilot-banner lekker
@@ -414,6 +456,132 @@ describe("<Checkout /> — subscriptions feature_disabled-banner", () => {
     // Den generelle checkout-disabled-banneret skal ikke vises samtidig.
     expect(
       screen.queryByTestId("banner-checkout-disabled"),
+    ).not.toBeInTheDocument();
+  });
+});
+
+// Task #920 — visningsvaluta-velgeren i kassen.
+//
+// Vi sender `displayCurrency` til `sdk.createCheckoutDraft` så
+// `orders.display_currency` blir lagret med kundens valgte valuta. Disse
+// testene hindrer en regresjon der en framtidig refaktor av
+// `useI18n`/picker-render-gating stille kunne droppe feltet og lagre
+// `displayCurrency=null` igjen.
+describe("<Checkout /> — valuta-velger lagres på ordren", () => {
+  const MULTI_CURRENCY_CFG = {
+    defaultLocale: "nb-NO",
+    baseCurrency: "NOK",
+    supportedLocales: ["nb-NO"],
+    supportedCurrencies: ["NOK", "EUR"],
+    priceSuffix: {},
+    rates: [
+      { base: "NOK", quote: "EUR", rate: 0.085, fetchedAt: "2026-05-04T12:00:00.000Z" },
+    ],
+    ratesFetchedAt: "2026-05-04T12:00:00.000Z",
+  };
+
+  const SINGLE_CURRENCY_CFG = {
+    defaultLocale: "nb-NO",
+    baseCurrency: "NOK",
+    supportedLocales: ["nb-NO"],
+    supportedCurrencies: ["NOK"],
+    priceSuffix: {},
+    rates: [],
+    ratesFetchedAt: null,
+  };
+
+  beforeEach(() => {
+    createCheckoutDraftMock.mockReset();
+    listBundlesMock.mockReset();
+    getCapabilitiesMock.mockReset();
+    getLocalesMock.mockReset();
+    getI18nStringsMock.mockReset();
+    listBundlesMock.mockResolvedValue({ bundles: [] });
+    getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
+    getI18nStringsMock.mockResolvedValue({ locale: "nb-NO", strings: {} });
+    sessionStorage.clear();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  function renderWithI18n(path: string) {
+    const { hook } = memoryLocation({ path, static: true });
+    return render(
+      <I18nProvider>
+        <Router hook={hook}>
+          <Checkout />
+        </Router>
+      </I18nProvider>,
+    );
+  }
+
+  it("sender valgt valuta (EUR) til sdk.createCheckoutDraft etter picker-endring", async () => {
+    getLocalesMock.mockResolvedValue(MULTI_CURRENCY_CFG);
+    createCheckoutDraftMock.mockResolvedValue({
+      draftId: "d1",
+      totalMinor: 19900,
+      currency: "NOK",
+      expiresAt: "2026-12-31T23:59:59Z",
+    });
+
+    renderWithI18n("/kasse");
+
+    // Vent til I18nProvider har lastet konfig — picker rendres først da.
+    const select = await screen.findByTestId("select-checkout-currency");
+    fireEvent.change(select, { target: { value: "EUR" } });
+
+    await clickStart();
+
+    await waitFor(() => expect(createCheckoutDraftMock).toHaveBeenCalled());
+    const draftArg = createCheckoutDraftMock.mock.calls[0][0] as {
+      displayCurrency?: string;
+      displayLocale?: string;
+    };
+    expect(draftArg.displayCurrency).toBe("EUR");
+    expect(draftArg.displayLocale).toBe("nb-NO");
+  });
+
+  it("viser text-checkout-currency-notice kun når valgt valuta ≠ base-valuta", async () => {
+    getLocalesMock.mockResolvedValue(MULTI_CURRENCY_CFG);
+
+    renderWithI18n("/kasse");
+
+    const select = await screen.findByTestId("select-checkout-currency");
+    // Default = base-valuta (NOK) → notice skal være skjult.
+    expect(
+      screen.queryByTestId("text-checkout-currency-notice"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: "EUR" } });
+    expect(
+      await screen.findByTestId("text-checkout-currency-notice"),
+    ).toBeInTheDocument();
+
+    // Bytter tilbake til base — notice forsvinner igjen.
+    fireEvent.change(select, { target: { value: "NOK" } });
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("text-checkout-currency-notice"),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("rendrer ikke picker når fronten kun har én støttet valuta", async () => {
+    getLocalesMock.mockResolvedValue(SINGLE_CURRENCY_CFG);
+
+    renderWithI18n("/kasse");
+
+    // Vent på at konfig er lastet, og bekreft at picker forblir skjult.
+    await waitFor(() => expect(getLocalesMock).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("select-checkout-currency"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("text-checkout-currency-notice"),
     ).not.toBeInTheDocument();
   });
 });

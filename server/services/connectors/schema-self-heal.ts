@@ -1,4 +1,5 @@
 // Task #601 — Felles self-heal for kritiske connector-indekser.
+// Task #877 — Konsolidert hub for ALLE kritiske connector-indekser.
 //
 // Bakgrunn:
 //   Tasks #580 og #597 fant samme klasse av bug to ganger på rad: en
@@ -10,8 +11,8 @@
 //   tilfellet `connectors_installed`, at duplikatrader for samme
 //   (front, kind, provider) kunne snike seg inn uten at noen oppdaget det.
 //
-// Løsningen er en idempotent `CREATE UNIQUE INDEX IF NOT EXISTS` som vi kan
-// kjøre uten risiko hver gang prosessen starter, og som de individuelle
+// Løsningen er en idempotent `CREATE [UNIQUE] INDEX IF NOT EXISTS` som vi
+// kan kjøre uten risiko hver gang prosessen starter, og som de individuelle
 // runtime-stiene kan kalle proaktivt. Dette gjør at en glemt push aldri kan
 // ta ned booten eller skjule data-feil.
 //
@@ -24,15 +25,14 @@
 //      ... onConflict ...`). Funksjonen er memoisert, så gjentatte kall er
 //      gratis etter første gang.
 //
-// Vi koordinerer med to allerede etablerte selv-helbredende sjekker:
-//   - `ensureSecretStoreSchema` i `secret-store.ts` (Task #597) for
-//     `connector_secrets_connector_key_uq`.
-//   - `ensureMappingAlertsSchema` i `mapping-health-monitor.ts` (Task #580)
-//     for `connector_mapping_alerts_mapping_uq`.
-// Disse beholdes der de er for at de skal kjøres lazy ved første relevante
-// kall. Den nye helperen her dekker de gjenstående indeksene som boot-/
-// webhook-stiene lener seg på, og fungerer som det dokumenterte mønsteret
-// for nye tabeller.
+// Task #877 — historisk hadde `secret-store.ts` og `mapping-health-monitor.ts`
+// hver sin lokale `ensure*Schema`-funksjon for sine egne unique-indekser.
+// Det fungerte, men betydde at en utvikler måtte lete tre steder for å vite
+// hvilke indekser som var beskyttet, og to av dem var per-feature i stedet
+// for å bruke den delte registreringen. Vi har nå konsolidert alle
+// connector-relaterte indekser hit, og de to call-sitene delegerer
+// utelukkende til `ensureCriticalConnectorIndexes()`. Lazy-first-call-
+// oppførselen bevares fordi denne funksjonen er memoisert pr. prosess.
 
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
@@ -52,11 +52,11 @@ interface IndexSpec {
   unique: boolean;
 }
 
-// Tabellen registrerer KUN de indeksene som ikke allerede har sin egen
-// per-feature ensure-funksjon (se moduldoc-en over). Andre kritiske indekser
-// er fortsatt dekket av eksisterende `ensureSecretStoreSchema` /
-// `ensureMappingAlertsSchema`, og dupliseres ikke her for å holde
-// `pg_indexes`-støyen nede ved boot.
+// Task #877 — Sentralt register for ALLE kritiske connector-indekser.
+// Tidligere hadde `secret-store.ts` (Task #597) og `mapping-health-monitor.ts`
+// (Task #580) sine egne lokale ensure-funksjoner; disse er nå flyttet hit
+// slik at boot-loggen er forutsigbar og ingen indeks blir glemt fordi
+// vakten lever på et annet sted enn de andre.
 export const CRITICAL_CONNECTOR_INDEXES: readonly IndexSpec[] = [
   // `webhook-runner.ts` gjør `insert(webhookInbox).onConflictDoNothing({
   // target: [connectorId, externalEventId] })` for å dedup-e webhooks. Uten
@@ -81,6 +81,47 @@ export const CRITICAL_CONNECTOR_INDEXES: readonly IndexSpec[] = [
     columns: ["front_id", "kind", "provider"],
     unique: true,
   },
+  // Task #597 (konsolidert i #877) — `setSecret` bruker
+  // `onConflictDoUpdate({ target: [connectorId, key] })` for å rotere
+  // hemmeligheter idempotent. Uten denne unique-en kaster ON CONFLICT med
+  // "there is no unique or exclusion constraint…" og hele
+  // `migrateExistingSecrets`-jobben rapporterer kun `failed` uten å skrive
+  // en eneste secret til hvelven.
+  {
+    name: "connector_secrets_connector_key_uq",
+    table: "connector_secrets",
+    columns: ["connector_id", "key"],
+    unique: true,
+  },
+  // Task #597 (konsolidert i #877) — sekundær lookup-indeks. Ikke kritisk
+  // for ON CONFLICT, men `getSecrets`/`listSecretsForConnector` skanner pr.
+  // connector og uten denne får vi seq scan på en tabell som vokser pr.
+  // installert connector × pr. lagret nøkkel.
+  {
+    name: "connector_secrets_connector_idx",
+    table: "connector_secrets",
+    columns: ["connector_id"],
+    unique: false,
+  },
+  // Task #580 (konsolidert i #877) — `runMappingHealthMonitor` bruker
+  // `insert(connectorMappingAlerts).onConflictDoNothing({ target: mappingId })`
+  // for å dedup-e alarm-rader. Uten denne unique-en feiler ON CONFLICT
+  // og INGEN alarmer blir skrevet — drift mister tidlig varsling om
+  // mapping-regler som har sluttet å treffe.
+  {
+    name: "connector_mapping_alerts_mapping_uq",
+    table: "connector_mapping_alerts",
+    columns: ["mapping_id"],
+    unique: true,
+  },
+  // Task #580 (konsolidert i #877) — sekundær connector-indeks for
+  // monitor-kjøringer som henter alle aktive alarmer pr. connector.
+  {
+    name: "connector_mapping_alerts_connector_idx",
+    table: "connector_mapping_alerts",
+    columns: ["connector_id"],
+    unique: false,
+  },
 ];
 
 let schemaEnsured = false;
@@ -88,28 +129,47 @@ let schemaEnsurePromise: Promise<void> | null = null;
 
 /** Idempotent self-heal av kritiske connector-indekser. Memoisert pr.
  *  prosess: andre kall er en no-op. Trygt å kalle fra både boot og hot
- *  paths (f.eks. webhook-ingest), siden `CREATE INDEX IF NOT EXISTS`
- *  uansett er trivielt billig etter første gang. */
+ *  paths (f.eks. webhook-ingest, secret-rotering, mapping-monitor),
+ *  siden `CREATE INDEX IF NOT EXISTS` uansett er trivielt billig etter
+ *  første gang.
+ *
+ *  Task #877 — feil-isolasjon pr. indeks: hver `IndexSpec` får sitt eget
+ *  try/catch slik at en feilende index (f.eks. `connectors_installed_*_uq`
+ *  som ikke kan opprettes pga. preeksisterende duplikater) IKKE blokkerer
+ *  de andre indeksene. Dette er kritisk fordi `setSecret` og
+ *  `runMappingHealthMonitor` nå begge lener seg på denne ensure-en — uten
+ *  per-spec-isolasjon ville én ubeslektet feil kunne ta ned både secret-
+ *  rotering og mapping-alarmer. Vi memoiserer kun hvis ALLE indeksene gikk
+ *  gjennom; ved delvis suksess prøver neste call de gjenstående igjen
+ *  (CREATE INDEX IF NOT EXISTS gjør re-forsøkene gratis for de som
+ *  allerede er på plass). */
 export async function ensureCriticalConnectorIndexes(): Promise<void> {
   if (schemaEnsured) return;
   if (schemaEnsurePromise) return schemaEnsurePromise;
   schemaEnsurePromise = (async () => {
+    let allOk = true;
     try {
       for (const spec of CRITICAL_CONNECTOR_INDEXES) {
-        await createIndexIfMissing(spec);
+        try {
+          await createIndexIfMissing(spec);
+        } catch (err) {
+          // Per-indeks isolasjon: én feilende indeks (f.eks. duplikat-
+          // rader som hindrer UNIQUE-konstruksjon) skal IKKE hindre at
+          // de andre indeksene opprettes. Logg pr. spec så drift ser
+          // nøyaktig hvilken som feilet.
+          allOk = false;
+          logger.warn(TAG, "createIndexIfMissing feilet", {
+            index: spec.name,
+            table: spec.table,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
-      schemaEnsured = true;
-    } catch (err) {
-      // Ikke fatal — DB kan f.eks. mangle tabellen helt i et nyoppsatt
-      // miljø, og da vil senere insert-er uansett feile på en mer talende
-      // måte. Vi logger og lar callsite-en gå videre slik at feilen havner i
-      // samme telemetri som før. Vi nullstiller IKKE `schemaEnsured` her —
-      // vi vil ikke spinne i loop hvis en bestemt indeks aldri kan
-      // opprettes (f.eks. preeksisterende duplikater); en restart av
-      // prosessen vil prøve igjen.
-      logger.warn(TAG, "ensureCriticalConnectorIndexes feilet", {
-        error: err instanceof Error ? err.message : String(err),
-      });
+      // Memoiser KUN hvis alt gikk gjennom — ellers vil neste kall
+      // re-forsøke (billig: IF NOT EXISTS er no-op for de som allerede
+      // finnes), slik at en transient feil på én indeks kan komme i
+      // synk uten en prosess-restart.
+      if (allOk) schemaEnsured = true;
     } finally {
       schemaEnsurePromise = null;
     }

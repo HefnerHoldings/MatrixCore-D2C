@@ -135,6 +135,9 @@ export const surveyInvitations = pgTable(
     customerEmail: text("customer_email"),
     customerPhone: text("customer_phone"),
     customerId: varchar("customer_id"),
+    // Task #871 — knytter invitasjonen til produktet ordren gjaldt slik at
+    // ukentlig aggregat kan filtreres per produkt/SKU i admin-dashbordet.
+    productId: varchar("product_id"),
     status: text("status").notNull().default("pending"),
     state: jsonb("state").notNull().default(sql`'{}'::jsonb`),
     sentAt: timestamp("sent_at"),
@@ -156,6 +159,8 @@ export const surveyInvitations = pgTable(
     index("survey_invitations_status_idx").on(table.status),
     index("survey_invitations_dispatch_idx").on(table.status, table.expiresAt),
     index("survey_invitations_reminder_idx").on(table.status, table.sentAt, table.reminderSentAt),
+    // Task #871 — raske aggregat-spørringer per produkt/SKU.
+    index("survey_invitations_product_idx").on(table.productId),
   ],
 );
 export const insertSurveyInvitationSchema = createInsertSchema(surveyInvitations).omit({
@@ -597,3 +602,89 @@ export const insertSurveyQuestionLibrarySchema = createInsertSchema(surveyQuesti
 });
 export type InsertSurveyQuestionLibrary = z.infer<typeof insertSurveyQuestionLibrarySchema>;
 export type SurveyQuestionLibraryRow = typeof surveyQuestionLibrary.$inferSelect;
+
+// =====================================================================
+// Task #875 — Lest- og oppfølgings-status på fritekst-kommentarer.
+//
+// Status på en fritekst-kommentar (ett av "lest" / "oppfolging") deles
+// på tvers av redaktører og overlever oppdatering. `responseId` er
+// en stabil kommentar-ID brukt av Undersøkelser-mockupen (f.eks.
+// "c-2026-w18-vp-1"), eller en ekte survey_responses.id når UI-en
+// flyttes over på faktiske data. `frontId` brukes for tilgangs-
+// kontroll: ikke-superadmins kan kun lese/skrive flagg for sin egen
+// front.
+// =====================================================================
+export const SURVEY_RESPONSE_FLAG_STATUSES = ["lest", "oppfolging"] as const;
+export type SurveyResponseFlagStatus = typeof SURVEY_RESPONSE_FLAG_STATUSES[number];
+
+export const surveyResponseFlags = pgTable(
+  "survey_response_flags",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    responseId: varchar("response_id").notNull(),
+    frontId: varchar("front_id").notNull(),
+    status: text("status").notNull(), // lest | oppfolging
+    actorId: varchar("actor_id"),
+    actorName: text("actor_name"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("survey_response_flags_response_uq").on(table.responseId),
+    index("survey_response_flags_front_idx").on(table.frontId),
+    index("survey_response_flags_status_idx").on(table.status),
+  ],
+);
+export const insertSurveyResponseFlagSchema = createInsertSchema(surveyResponseFlags).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertSurveyResponseFlag = z.infer<typeof insertSurveyResponseFlagSchema>;
+export type SurveyResponseFlag = typeof surveyResponseFlags.$inferSelect;
+
+// Audit-logg — samme mønster som survey_approval_audit. Action er
+// "set" (status satt/endret) eller "clear" (toggle-av).
+export const surveyResponseFlagAudit = pgTable(
+  "survey_response_flag_audit",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    responseId: varchar("response_id").notNull(),
+    frontId: varchar("front_id").notNull(),
+    actorId: varchar("actor_id"),
+    actorName: text("actor_name"),
+    action: text("action").notNull(), // set | clear
+    status: text("status"),           // hvilken status som ble satt (null ved clear)
+    previousStatus: text("previous_status"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("survey_response_flag_audit_response_idx").on(table.responseId, table.createdAt),
+  ],
+);
+export type SurveyResponseFlagAudit = typeof surveyResponseFlagAudit.$inferSelect;
+
+// =====================================================================
+// Task #867 — Audit-trail for endringer i `surveys.config.subjectVariants`.
+//
+// Hver gang en eier lagrer nye varianter (vekter, emnefelt, enabled/key)
+// via PUT /api/admin/surveys/:id/subject-variants skriver vi en rad her
+// med før-/etter-snapshot og en kompakt diff slik at admin kan forklare
+// endringer i åpne-rate over tid og koble dem til sentiment-trend-grafen.
+// =====================================================================
+export const surveySubjectVariantAudit = pgTable(
+  "survey_subject_variant_audit",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    surveyId: varchar("survey_id").notNull(),
+    frontId: varchar("front_id").notNull(),
+    actorId: varchar("actor_id"),
+    actorName: text("actor_name"),
+    beforeJson: jsonb("before_json").notNull().default(sql`'[]'::jsonb`),
+    afterJson: jsonb("after_json").notNull().default(sql`'[]'::jsonb`),
+    diffJson: jsonb("diff_json").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("survey_subject_variant_audit_survey_idx").on(table.surveyId, table.createdAt),
+  ],
+);
+export type SurveySubjectVariantAudit = typeof surveySubjectVariantAudit.$inferSelect;

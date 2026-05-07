@@ -9,6 +9,86 @@ import { z } from "zod";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
 import multer from "multer";
+import { execFileSync } from "child_process";
+import { readFileSync, statSync } from "fs";
+import path from "path";
+
+// Task #944 — Build-info for miljø-velgeren i admin-shell. Beregnes én gang
+// ved modul-load (verdien er konstant for hele prosess-levetiden) slik at
+// `/api/admin/build-info` blir en billig in-memory lookup. `version` leses
+// fra `package.json`; `lastDeployAt` faller tilbake i denne rekkefølgen:
+// (1) eksplisitt env-var (`BUILD_TIMESTAMP` / `DEPLOY_TIMESTAMP`),
+// (2) HEAD-commit fra git (cwd), (3) mtime på `dist/index.cjs` for
+// produksjons-bundlen, (4) prosess-start. `commitSha` settes om git er
+// tilgjengelig — brukes ikke i UI-et i dag, men logges for debug.
+type BuildInfo = {
+  version: string;
+  lastDeployAt: string;
+  commitSha: string | null;
+  source: "env" | "git" | "dist-mtime" | "process-start";
+};
+let cachedBuildInfo: BuildInfo | null = null;
+function computeBuildInfo(): BuildInfo {
+  let version = "0.0.0";
+  try {
+    const pkgRaw = readFileSync(path.resolve(process.cwd(), "package.json"), "utf-8");
+    const pkg = JSON.parse(pkgRaw) as { version?: unknown };
+    if (typeof pkg.version === "string" && pkg.version.trim()) version = pkg.version.trim();
+  } catch {
+    // beholder default
+  }
+
+  let commitSha: string | null = null;
+  try {
+    commitSha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 1500,
+    }).toString().trim() || null;
+  } catch {
+    commitSha = null;
+  }
+
+  // 1) eksplisitt env-overstyring
+  const envTs = (process.env.BUILD_TIMESTAMP || process.env.DEPLOY_TIMESTAMP || "").trim();
+  if (envTs) {
+    const d = new Date(envTs);
+    if (!Number.isNaN(d.getTime())) {
+      return { version, lastDeployAt: d.toISOString(), commitSha, source: "env" };
+    }
+  }
+
+  // 2) git HEAD-commit-tid
+  try {
+    const iso = execFileSync("git", ["log", "-1", "--format=%cI"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 1500,
+    }).toString().trim();
+    if (iso) {
+      const d = new Date(iso);
+      if (!Number.isNaN(d.getTime())) {
+        return { version, lastDeployAt: d.toISOString(), commitSha, source: "git" };
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  // 3) build-artefakt mtime (produksjon)
+  try {
+    const s = statSync(path.resolve(process.cwd(), "dist/index.cjs"));
+    return { version, lastDeployAt: s.mtime.toISOString(), commitSha, source: "dist-mtime" };
+  } catch {
+    // fall through
+  }
+
+  // 4) prosess-start
+  const startMs = Date.now() - Math.round(process.uptime() * 1000);
+  return { version, lastDeployAt: new Date(startMs).toISOString(), commitSha, source: "process-start" };
+}
+export function getBuildInfo(): BuildInfo {
+  if (!cachedBuildInfo) cachedBuildInfo = computeBuildInfo();
+  return cachedBuildInfo;
+}
 
 const createApiKeySchema = z.object({
   name: z.string().min(1, "Navn er påkrevd").max(200),
@@ -695,6 +775,20 @@ export function registerAdminSettingsRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke hente miljø-verts", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente miljøer" });
+    }
+  });
+
+  // Task #944 — Build-info for miljø-velgeren. Verdiene er konstante for
+  // prosess-levetiden, så vi setter en lang `Cache-Control` slik at klient-
+  // queryen blir billig. requireAdmin pga at commitSha kan lekke detalj.
+  app.get("/api/admin/build-info", requireAdmin, async (_req, res) => {
+    try {
+      const info = getBuildInfo();
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.json(info);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente build-info", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente build-info" });
     }
   });
 

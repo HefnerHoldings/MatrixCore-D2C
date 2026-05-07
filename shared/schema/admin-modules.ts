@@ -256,6 +256,46 @@ export type InsertAutomationFlow = z.infer<typeof insertAutomationFlowSchema>;
 export type AutomationFlow = typeof automationFlows.$inferSelect;
 
 // ---------------------------------------------------------------------
+// 4d. Automation pending steps — Task #656.
+//     Når en flow-graf treffer en `delay`-node persisterer runneren
+//     hver downstream-edge som en separat "pending step" med en
+//     `scheduledAt`-tidsstempel. En egen scheduler-jobb plukker rader
+//     der scheduledAt <= now, sletter dem og resumerer traverseringen
+//     fra `nextNodeId` med samme `context` + `entity` som ved
+//     opprinnelig kjøring. Tabellen er bevisst slank — ingen status-
+//     felt; en rad finnes så lenge steget er "due", og slettes når det
+//     er prosessert (vellykket eller ikke). Eventuelle feil logges som
+//     vanlig automation_run-rad.
+// ---------------------------------------------------------------------
+export const automationPendingSteps = pgTable("automation_pending_steps", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  flowId: varchar("flow_id").notNull(),
+  frontId: varchar("front_id"),
+  // ID-en til delay-noden vi sov på (kun for debug/tracing).
+  delayNodeId: varchar("delay_node_id").notNull(),
+  // Neste node som skal kjøres når steget vekkes.
+  nextNodeId: varchar("next_node_id").notNull(),
+  // Snapshot av context-objektet (orderId, firstName, …) slik det så ut
+  // ved walk. Lagres som jsonb slik at vi kan resumere uten å re-spørre
+  // ordre/cart-tabellene (entiteten kan ha endret seg i mellomtiden).
+  context: jsonb("context").notNull().default(sql`'{}'::jsonb`),
+  // Samme form som EntityContext i runner-en. Null for manuelle kjøringer.
+  entity: jsonb("entity"),
+  scheduledAt: timestamp("scheduled_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("automation_pending_steps_due_idx").on(table.scheduledAt),
+  index("automation_pending_steps_flow_idx").on(table.flowId),
+]);
+
+export const insertAutomationPendingStepSchema = createInsertSchema(automationPendingSteps).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAutomationPendingStep = z.infer<typeof insertAutomationPendingStepSchema>;
+export type AutomationPendingStep = typeof automationPendingSteps.$inferSelect;
+
+// ---------------------------------------------------------------------
 // 5. Gavekort — gift_card_designs (selve gift_cards-tabellen er ute av
 //    scope, men design-malene + verdier kan administreres her).
 // ---------------------------------------------------------------------
@@ -381,6 +421,41 @@ export const insertGiftCardTransactionSchema = createInsertSchema(giftCardTransa
 });
 export type InsertGiftCardTransaction = z.infer<typeof insertGiftCardTransactionSchema>;
 export type GiftCardTransaction = typeof giftCardTransactions.$inferSelect;
+
+// Task #947 — Påminnelses-events for gavekort-utløp.
+// Hver utsendt påminnelse logges med (giftCardId, thresholdDays, messageId)
+// slik at vi kan koble Resend webhook-events (delivered/opened) til kortet,
+// og deretter måle om kortet ble brukt før utløp. Gjør konvertering per
+// terskel mulig (f.eks. droppe 30-dagers hvis bare 7-dagers gir effekt).
+export const giftCardReminderEvents = pgTable("gift_card_reminder_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  giftCardId: varchar("gift_card_id").notNull(),
+  thresholdDays: integer("threshold_days").notNull(),
+  messageId: text("message_id"),
+  // Snapshot ved sending — gjør rapporten uavhengig av senere endringer
+  // på selve gavekort-raden (saldo trekkes ned, expiresAt kan justeres).
+  frontId: varchar("front_id"),
+  recipientEmail: text("recipient_email"),
+  balanceAtSendOre: integer("balance_at_send_ore").notNull(),
+  expiresAt: timestamp("expires_at"),
+  sentAt: timestamp("sent_at").defaultNow().notNull(),
+  deliveredAt: timestamp("delivered_at"),
+  openedAt: timestamp("opened_at"),
+  bouncedAt: timestamp("bounced_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("gift_card_reminder_events_card_idx").on(table.giftCardId),
+  index("gift_card_reminder_events_message_idx").on(table.messageId),
+  index("gift_card_reminder_events_front_idx").on(table.frontId),
+  index("gift_card_reminder_events_threshold_idx").on(table.thresholdDays),
+]);
+
+export const insertGiftCardReminderEventSchema = createInsertSchema(giftCardReminderEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertGiftCardReminderEvent = z.infer<typeof insertGiftCardReminderEventSchema>;
+export type GiftCardReminderEvent = typeof giftCardReminderEvents.$inferSelect;
 
 // ---------------------------------------------------------------------
 // 6. RabattSkaper — discount_definitions.
@@ -1362,6 +1437,9 @@ export type FrontBnplConfigEvent = typeof frontBnplConfigEvents.$inferSelect;
 //
 // `admin_home_layouts` lagrer hvilke widgets en rolle ser, i hvilken
 // rekkefølge, per (front, rolle). En rad pr. (frontId | NULL, role).
+// Task #869 — utvidet med `userId`-kolonne for personlige overstyringer:
+//   userId IS NULL  → rolle-default (gjelder alle med samme rolle)
+//   userId IS NOT NULL → personlig layout som overstyrer rolle-defaulten
 // `admin_user_prefs` lagrer per-bruker UX-preferanser: nylig besøkte
 // admin-ruter (FIFO, max 12) og favoritter (bruker-styrt).
 // ---------------------------------------------------------------------
@@ -1369,15 +1447,15 @@ export const adminHomeLayouts = pgTable("admin_home_layouts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   frontId: varchar("front_id"),
   role: text("role").notNull(),
+  // Task #869 — NULL = rolle-default, satt = personlig overstyring.
+  userId: varchar("user_id"),
   widgets: text("widgets").array().notNull().default(sql`ARRAY[]::text[]`),
   hidden: text("hidden").array().notNull().default(sql`ARRAY[]::text[]`),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
   updatedBy: varchar("updated_by"),
 }, (table) => [
   index("admin_home_layouts_front_role_idx").on(table.frontId, table.role),
-  // Task #819 — sikrer at det kun finnes én layout per (front, rolle).
-  // Forhindrer duplikat-rader hvis to admins lagrer samtidig (race).
-  uniqueIndex("admin_home_layouts_front_role_uniq").on(table.frontId, table.role),
+  index("admin_home_layouts_user_idx").on(table.userId),
 ]);
 
 export const insertAdminHomeLayoutSchema = createInsertSchema(adminHomeLayouts).omit({
@@ -1457,3 +1535,48 @@ export const insertIncomeForecastSnapshotSchema = createInsertSchema(incomeForec
 });
 export type InsertIncomeForecastSnapshot = z.infer<typeof insertIncomeForecastSnapshotSchema>;
 export type IncomeForecastSnapshot = typeof incomeForecastSnapshots.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #937 — Søke-analyse: lagre on-site søk + klikk slik at editorer
+// ser hvilke spørringer som faktisk leder til produkt-klikk, og hvilke
+// som returnerer treff men ingen klikker.
+//
+// Vi lagrer to event-typer:
+//   - "search_performed" — Sok-siden har vist treff for `query` (impression)
+//   - "search_click"     — kunden klikket et spesifikt produkt fra
+//                          søkeresultatet (kommer fra `product_click`
+//                          med `source = "search_result"` i payload).
+//
+// `query_norm` er trimmet+lowercased så aggregering grupperer
+// "Tan", "tan " og "TAN" sammen. Original-tekst beholdes for visning.
+// ---------------------------------------------------------------------
+export const searchAnalyticsEvents = pgTable("search_analytics_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  eventName: text("event_name").notNull(),
+  queryText: text("query_text").notNull(),
+  queryNorm: text("query_norm").notNull(),
+  productId: varchar("product_id"),
+  productSlug: text("product_slug"),
+  resultCount: integer("result_count"),
+  visitorHash: text("visitor_hash"),
+  customerId: varchar("customer_id"),
+  url: text("url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("search_analytics_events_query_idx").on(table.queryNorm),
+  index("search_analytics_events_event_idx").on(table.eventName),
+  index("search_analytics_events_created_idx").on(table.createdAt),
+  index("search_analytics_events_front_idx").on(table.frontId),
+]);
+
+export const SEARCH_ANALYTICS_EVENT_NAMES = ["search_performed", "search_click"] as const;
+export type SearchAnalyticsEventName = typeof SEARCH_ANALYTICS_EVENT_NAMES[number];
+
+export const insertSearchAnalyticsEventSchema = createInsertSchema(searchAnalyticsEvents, {
+  eventName: z.enum(SEARCH_ANALYTICS_EVENT_NAMES),
+  queryText: z.string().min(1).max(256),
+  queryNorm: z.string().min(1).max(256),
+}).omit({ id: true, createdAt: true });
+export type InsertSearchAnalyticsEvent = z.infer<typeof insertSearchAnalyticsEventSchema>;
+export type SearchAnalyticsEvent = typeof searchAnalyticsEvents.$inferSelect;

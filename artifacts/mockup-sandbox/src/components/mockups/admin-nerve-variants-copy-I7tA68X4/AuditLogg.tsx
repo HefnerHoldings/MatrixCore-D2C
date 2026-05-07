@@ -17,18 +17,18 @@ type Sev = "info" | "warn" | "crit";
 const sevLabel: Record<Sev, string> = { info: "Info", warn: "Advarsel", crit: "Kritisk" };
 
 function severityForAction(action: string, entityType: string): Sev {
-  const a = action.toLowerCase();
+  const a = (action ?? "").toLowerCase();
   if (a.includes("delete") || a.includes("revoke")) return "crit";
   if (a.includes("update") || a.includes("change") || a.includes("disable") || a.includes("invalidate")) return "warn";
   return "info";
 }
 
 function categoryFor(action: string, entityType: string): string {
-  const a = action.toLowerCase();
+  const a = (action ?? "").toLowerCase();
   if (a.includes("login")) return "Innlogging";
   if (a.includes("delete")) return "Sletting";
-  if (entityType.toLowerCase().includes("user") || a.includes("role")) return "Tilgang";
-  if (entityType.toLowerCase().includes("ai") || a.includes("ai")) return "AI-handling";
+  if ((entityType ?? "").toLowerCase().includes("user") || a.includes("role")) return "Tilgang";
+  if ((entityType ?? "").toLowerCase().includes("ai") || a.includes("ai")) return "AI-handling";
   return "Endring";
 }
 
@@ -69,7 +69,7 @@ export default function AuditLogg() {
 
   const enriched = useMemo(
     () =>
-      allLogs.map((h) => ({
+      (allLogs ?? []).map((h) => ({
         ...h,
         sev: severityForAction(h.action, h.entityType),
         kategori: categoryFor(h.action, h.entityType),
@@ -182,13 +182,13 @@ export default function AuditLogg() {
 
       <div className="border-b border-slate-200">
         <div className="flex gap-6 -mb-px">
-          {tabs.map((t) => {
+          {(tabs ?? []).map((t) => {
             const active = t === activeTab;
             return (
               <button
                 key={t}
                 className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
-                data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                data-testid={`tab-${(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
               >
                 {t}
               </button>
@@ -225,7 +225,7 @@ export default function AuditLogg() {
               <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Bruker</label>
               <div className="border border-slate-200 rounded-md max-h-32 overflow-y-auto p-2 space-y-1">
                 {allUsers.length === 0 && <div className="text-[11px] text-slate-400">Ingen brukere funnet.</div>}
-                {allUsers.map((u, i) => (
+                {(allUsers ?? []).map((u, i) => (
                   <label key={u} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-user-${i}`}>
                     <input
                       type="checkbox"
@@ -289,7 +289,7 @@ export default function AuditLogg() {
           )}
           {!audit.isLoading && filtered.length > 0 && (
             <ul className="divide-y divide-slate-100">
-              {filtered.map((h: AuditLogEntry & { sev: Sev; kategori: string }, i) => {
+              {(filtered ?? []).map((h: AuditLogEntry & { sev: Sev; kategori: string }, i) => {
                 const farge = colorFor(h.adminUsername);
                 const initialer = initialsFor(h.adminUsername);
                 return (

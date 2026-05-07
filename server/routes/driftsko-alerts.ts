@@ -12,6 +12,7 @@ import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import {
   driftskoAlertSettingsSchema,
+  getConsentDuplicateGuardStatus,
   getDriftskoAlertSettings,
   listRecentDispatches,
   processDriftskoAlerts,
@@ -73,6 +74,20 @@ export function registerDriftskoAlertRoutes(app: Express): void {
     } catch (err) {
       logger.error("DriftskoAlerts", "POST test feilet", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke sende test-varsel" });
+    }
+  });
+
+  // Task #890 — Status-summary for consent-duplikat-vakten (Task #593).
+  // Brukes av Driftsko-konsollen for å vise siste-kjørt-tidspunkt og
+  // current-count som en liten widget, slik at operatøren slipper å lete
+  // i loggene for å bekrefte at vakten lever.
+  app.get("/api/admin/driftsko-alerts/consent-duplicate-status", requireAdmin, async (_req, res) => {
+    try {
+      const status = await getConsentDuplicateGuardStatus();
+      res.json({ status });
+    } catch (err) {
+      logger.error("DriftskoAlerts", "GET consent-duplicate-status feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente vakt-status" });
     }
   });
 

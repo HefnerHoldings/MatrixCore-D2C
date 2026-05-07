@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ACCENTS, Card, NerveShell, StatusPill } from "./_shell";
+import { useKoblingerNav } from "./useKoblingerNav";
 import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.violet;
@@ -540,7 +541,7 @@ export default function WebhookReplay() {
       pageCrumbs={["Koblinger", "Betalinger", "Webhook-replay"]}
       pageTitle="Webhook-replay"
       pageSubtitle="Kjør lagrede Vipps/Klarna-payloads gjennom handler-pipeline uten å trekke fram telefonen"
-      nav={koblingerNav("betalinger/replay")}
+      nav={useKoblingerNav("betalinger/replay")}
       accent={accent}
     >
       <WebhookReplayPanel />

@@ -48,6 +48,14 @@ export const driftskoAlertThresholdsSchema = z.object({
   // Task #447: hvor mange timer før evidenceDueBy vi varsler om en
   // dispute-frist som nærmer seg (default 72t = 3 dager).
   disputeDeadlineLeadHours: z.number().int().min(1).max(336).default(72),
+  // Task #1073: hvor gammel `fronts.checkout_last_success_at` får være før
+  // vi anser fronten som "stille" og varsler. Default 2t = fanger silent
+  // regresjoner (rotert webhook-secret etc.) før de står hele dagen.
+  frontCheckoutStaleHours: z.number().int().min(1).max(168).default(2),
+  // Task #1073: en aktiv front med null trafikk skal ikke spamme
+  // operatøren. Vi krever minst én betalt ordre i dette vinduet for at
+  // stale-varselet skal fyre. Default 24t.
+  frontCheckoutTrafficLookbackHours: z.number().int().min(1).max(168).default(24),
 });
 
 export const driftskoAlertSettingsSchema = z.object({
@@ -78,6 +86,8 @@ const DEFAULT_SETTINGS: DriftskoAlertSettings = {
     wooSyncStuckMinutes: 30,
     payoutMissingHours: 24,
     disputeDeadlineLeadHours: 72,
+    frontCheckoutStaleHours: 2,
+    frontCheckoutTrafficLookbackHours: 24,
   },
   dedupWindowMinutes: 30,
 };
@@ -235,7 +245,14 @@ export type AlertKind =
   // Task #593 — vakt mot to gjeldende consent-rader for samme identitet
   | "consent_log_duplicate_current"
   // Task #1100 — butikk-import-jobb gikk fra running → failed
-  | "store_import_failed";
+  | "store_import_failed"
+  // Task #1073 — front med trafikk men ingen vellykket checkout siste X timer
+  | "front_checkout_stale"
+  // Task #1274 — auto-DNS-provisjonering feilet eller mismatch ved
+  // front-opprettelse / re-trigger. Drift må gripe inn (rette CNAME,
+  // sjekke API-token e.l.) før wizarden kan fullføres.
+  | "dns_provision_failed"
+  | "dns_provision_mismatch";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
@@ -247,6 +264,9 @@ const KIND_LABELS: Record<AlertKind, string> = {
   survey_approval_backlog: "Survey-godkjennings-kø lar vente",
   consent_log_duplicate_current: "Dobbelt gjeldende samtykke",
   store_import_failed: "Butikk-import feilet",
+  front_checkout_stale: "Front uten vellykket checkout",
+  dns_provision_failed: "Auto-DNS feilet",
+  dns_provision_mismatch: "Auto-DNS peker feil",
 };
 
 interface AlertCandidate {
@@ -738,6 +758,111 @@ async function findConsentLogDuplicateCurrent(): Promise<AlertCandidate[]> {
   }
 }
 
+// Task #1073 — Aktive fronter som ikke har stemplet
+// `fronts.checkout_last_success_at` på en stund, men som har trafikk
+// (=ferske paid/captured/authorized-ordre). Fanger silent regresjoner
+// f.eks. når Kustom-webhook-secret er rotert feil etter migrasjon og
+// Vipps Checkout er slått av.
+//
+// Vi krever både stale checkout-stempel OG fersk ordre-trafikk for å
+// unngå å spamme operatøren for fronter som er aktive i flagget men
+// uten reell trafikk (parkerte staging-fronter etc.).
+
+interface StaleFrontRow {
+  id: string;
+  name: string;
+  slug: string;
+  checkout_provider: string | null;
+  checkout_last_success_at: Date | string | null;
+  checkout_last_success_provider: string | null;
+  recent_orders: number;
+  last_order_at: Date | string | null;
+  hours_since_success: number | null;
+}
+
+async function findStaleCheckoutFronts(
+  staleHours: number,
+  trafficLookbackHours: number,
+): Promise<AlertCandidate[]> {
+  try {
+    const rows = (await db.execute(sql`
+      WITH recent_traffic AS (
+        SELECT
+          front_id,
+          COUNT(*)::int AS recent_orders,
+          MAX(created_at) AS last_order_at
+        FROM orders
+        WHERE created_at > NOW() - (${trafficLookbackHours} || ' hours')::interval
+          AND payment_status IN ('paid', 'captured', 'authorized')
+          AND front_id IS NOT NULL
+        GROUP BY front_id
+      )
+      SELECT
+        f.id,
+        f.name,
+        f.slug,
+        f.checkout_provider,
+        f.checkout_last_success_at,
+        f.checkout_last_success_provider,
+        rt.recent_orders,
+        rt.last_order_at,
+        CASE
+          WHEN f.checkout_last_success_at IS NULL THEN NULL
+          ELSE EXTRACT(EPOCH FROM (NOW() - f.checkout_last_success_at)) / 3600.0
+        END AS hours_since_success
+      FROM fronts f
+      JOIN recent_traffic rt ON rt.front_id = f.id
+      WHERE f.is_active = TRUE
+        AND (
+          f.checkout_last_success_at IS NULL
+          OR f.checkout_last_success_at < NOW() - (${staleHours} || ' hours')::interval
+        )
+      ORDER BY f.checkout_last_success_at NULLS FIRST, f.name
+      LIMIT 20
+    `)).rows as unknown as StaleFrontRow[];
+
+    return rows.map((r) => {
+      const ageHours = r.hours_since_success != null
+        ? Math.round(Number(r.hours_since_success))
+        : null;
+      const lastOrder = r.last_order_at
+        ? new Date(r.last_order_at).toISOString()
+        : "ukjent";
+      const provider = r.checkout_provider ?? "vipps_checkout";
+      const lastProvider = r.checkout_last_success_provider ?? "—";
+      const ageLabel = ageHours == null
+        ? "aldri (siden Task #754 ble rullet ut)"
+        : `${ageHours} t (terskel ${staleHours} t)`;
+      const title = `Front "${r.name}" har ingen vellykket checkout på ${ageLabel}`;
+      const message =
+        `Aktiv provider: ${provider}. Siste vellykkede provider: ${lastProvider}.\n` +
+        `Trafikk siste ${trafficLookbackHours} t: ${r.recent_orders} betalt(e) ordre, ` +
+        `nyeste ${lastOrder}.\n\n` +
+        `Sannsynlig årsak: webhook-secret rotert feil, provider-config endret, ` +
+        `eller checkout-feil hos provider. Sjekk admin → Checkout-migrasjon for ` +
+        `denne fronten og verifisér at ${provider}-webhooks treffer ` +
+        `\`fronts.checkout_last_success_at\`-stemplet.`;
+      return {
+        kind: "front_checkout_stale" as const,
+        entityKey: r.id,
+        title,
+        message,
+        link: "/admin/_shell/checkout-migrasjon",
+        logMeta: {
+          frontId: r.id,
+          frontSlug: r.slug,
+          provider,
+          ageHours,
+          recentOrders: r.recent_orders,
+        },
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findStaleCheckoutFronts feilet", { error: String(err) });
+    return [];
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Hovedjobb
 // ---------------------------------------------------------------------------
@@ -751,6 +876,105 @@ const MIN_INTERVAL_MS = 60 * 1000;
 // piggy-backet på den per-minutt throttlen.
 let lastConsentDuplicateScanAt = 0;
 const CONSENT_DUPLICATE_INTERVAL_MS = 60 * 60 * 1000;
+export const CONSENT_DUPLICATE_INTERVAL_MS_EXPORT = CONSENT_DUPLICATE_INTERVAL_MS;
+
+// Task #890 — Persistert status om vakten, slik at Driftsko-konsollen kan
+// vise "sist kjørt"-tidspunkt og current-count uten å grave i loggene.
+// Modul-globalen `lastConsentDuplicateScanAt` resettes ved restart, så vi
+// speiler den i system_settings for å gi operatøren en sann tilstand.
+export interface ConsentDuplicateGuardStatus {
+  lastRunAt: string | null;
+  totalGroups: number;
+  totalExtraRows: number;
+  sampledGroups: number;
+  triggered: boolean;
+  forced: boolean;
+  intervalMs: number;
+  nextDueAt: string | null;
+}
+
+const consentGuardStatusSchema = z.object({
+  lastRunAt: z.string().nullable().default(null),
+  totalGroups: z.number().int().nonnegative().default(0),
+  totalExtraRows: z.number().int().nonnegative().default(0),
+  sampledGroups: z.number().int().nonnegative().default(0),
+  triggered: z.boolean().default(false),
+  forced: z.boolean().default(false),
+});
+
+async function persistConsentGuardStatus(snapshot: {
+  lastRunAt: Date;
+  totalGroups: number;
+  totalExtraRows: number;
+  sampledGroups: number;
+  triggered: boolean;
+  forced: boolean;
+}): Promise<void> {
+  try {
+    await storage.setSystemSetting(SYSTEM_SETTING_KEYS.CONSENT_DUPLICATE_GUARD_STATUS, {
+      lastRunAt: snapshot.lastRunAt.toISOString(),
+      totalGroups: snapshot.totalGroups,
+      totalExtraRows: snapshot.totalExtraRows,
+      sampledGroups: snapshot.sampledGroups,
+      triggered: snapshot.triggered,
+      forced: snapshot.forced,
+    });
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "Klarte ikke persistere consent-vakt-status", {
+      error: String(err),
+    });
+  }
+}
+
+export async function getConsentDuplicateGuardStatus(): Promise<ConsentDuplicateGuardStatus> {
+  let lastRunAt: string | null = null;
+  let totalGroups = 0;
+  let totalExtraRows = 0;
+  let sampledGroups = 0;
+  let triggered = false;
+  let forced = false;
+  try {
+    const raw = await storage.getSystemSetting<unknown>(SYSTEM_SETTING_KEYS.CONSENT_DUPLICATE_GUARD_STATUS);
+    if (raw != null) {
+      const parsed = consentGuardStatusSchema.safeParse(raw);
+      if (parsed.success) {
+        lastRunAt = parsed.data.lastRunAt;
+        totalGroups = parsed.data.totalGroups;
+        totalExtraRows = parsed.data.totalExtraRows;
+        sampledGroups = parsed.data.sampledGroups;
+        triggered = parsed.data.triggered;
+        forced = parsed.data.forced;
+      }
+    }
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "Klarte ikke lese consent-vakt-status", { error: String(err) });
+  }
+
+  // Foretrekk modul-globalens timestamp hvis den er nyere — den oppdateres
+  // synkront når skannen kjører, mens system_setting-skrivingen kan ligge
+  // bak hvis den feilet midlertidig.
+  if (lastConsentDuplicateScanAt > 0) {
+    const inMemoryIso = new Date(lastConsentDuplicateScanAt).toISOString();
+    if (!lastRunAt || new Date(inMemoryIso).getTime() > new Date(lastRunAt).getTime()) {
+      lastRunAt = inMemoryIso;
+    }
+  }
+
+  const nextDueAt = lastRunAt
+    ? new Date(new Date(lastRunAt).getTime() + CONSENT_DUPLICATE_INTERVAL_MS).toISOString()
+    : null;
+
+  return {
+    lastRunAt,
+    totalGroups,
+    totalExtraRows,
+    sampledGroups,
+    triggered,
+    forced,
+    intervalMs: CONSENT_DUPLICATE_INTERVAL_MS,
+    nextDueAt,
+  };
+}
 
 export async function processDriftskoAlerts(options: { force?: boolean } = {}): Promise<{
   scanned: number;
@@ -786,6 +1010,11 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
   // Task #447 — finans-overvåking
   candidates.push(...(await findMissingPayouts(settings.thresholds.payoutMissingHours)));
   candidates.push(...(await findDisputesNearDeadline(settings.thresholds.disputeDeadlineLeadHours)));
+  // Task #1073 — silent regresjon på checkout per front
+  candidates.push(...(await findStaleCheckoutFronts(
+    settings.thresholds.frontCheckoutStaleHours,
+    settings.thresholds.frontCheckoutTrafficLookbackHours,
+  )));
 
   // Task #593 — Consent-duplikat-vakt. Kjører maks én gang i timen, eller
   // umiddelbart hvis force er satt (admin trykker "Kjør skann nå"). Vi
@@ -804,6 +1033,17 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
         ...consentMeta,
       },
     );
+    // Task #890 — persistér status så Driftsko-konsollen kan vise siste
+    // kjøring + current-count uten å lese loggene. Vi lagrer alltid (også
+    // ved 0 funn) slik at "sist grønn"-tidspunktet er ferskt.
+    await persistConsentGuardStatus({
+      lastRunAt: new Date(now),
+      totalGroups: Number(consentMeta.totalGroups ?? 0),
+      totalExtraRows: Number(consentMeta.totalExtraRows ?? 0),
+      sampledGroups: Number(consentMeta.sampledGroups ?? 0),
+      triggered: consentCandidates.length > 0,
+      forced: Boolean(options.force),
+    });
     candidates.push(...consentCandidates);
   }
 

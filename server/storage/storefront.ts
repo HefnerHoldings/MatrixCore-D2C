@@ -746,6 +746,12 @@ export async function getStorefrontLandingPageBySlug(slug: string): Promise<Stor
         kind: row.kind,
         props: (row.props ?? {}) as Record<string, unknown>,
         ...(row.styling ? { styling: row.styling as Record<string, unknown> } : {}),
+        // Task #1119 — Per-segment overstyring lagres på blokk-raden;
+        // returneres til storefront-template som velger riktig variant
+        // via selectBlockProps().
+        ...(row.propsBySegment
+          ? { propsBySegment: row.propsBySegment as { returning?: Record<string, unknown> | null; subscriber?: Record<string, unknown> | null } }
+          : {}),
       }))
     : [
         {

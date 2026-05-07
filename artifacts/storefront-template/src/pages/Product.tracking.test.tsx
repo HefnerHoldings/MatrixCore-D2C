@@ -320,3 +320,143 @@ describe("<Product /> — view_item-tracking (Task #887)", () => {
     expect(callsOf("view_item")).toHaveLength(1);
   });
 });
+
+describe("<Product /> — view_item_scroll-tracking (Task #921)", () => {
+  // Hjelper som overstyrer scroll/viewport/dokument-størrelse slik at
+  // `computeDepthPct` returnerer ønsket prosent. jsdom har ikke layout,
+  // så vi må peke disse property-ene mot stub-verdier.
+  function setScroll({
+    scrollY,
+    innerHeight,
+    scrollHeight,
+  }: {
+    scrollY: number;
+    innerHeight: number;
+    scrollHeight: number;
+  }) {
+    Object.defineProperty(window, "scrollY", { value: scrollY, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: innerHeight, configurable: true });
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      value: scrollHeight,
+      configurable: true,
+    });
+    Object.defineProperty(document.body, "scrollHeight", {
+      value: scrollHeight,
+      configurable: true,
+    });
+  }
+
+  beforeEach(() => {
+    getProductMock.mockReset();
+    listReviewsMock.mockReset();
+    getCapabilitiesMock.mockReset();
+    listBundlesMock.mockReset();
+    trackEventMock.mockReset();
+    trackEventMock.mockResolvedValue({});
+    listReviewsMock.mockResolvedValue({ reviews: [] });
+    listBundlesMock.mockResolvedValue({ bundles: [] });
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "f1",
+      frontSlug: "demo-front",
+      features: {},
+    });
+    // Start med en lang side og brukeren helt på toppen.
+    setScroll({ scrollY: 0, innerHeight: 800, scrollHeight: 4000 });
+  });
+
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+  });
+
+  it("fyrer view_item_scroll på 50% og deretter 90%, og hver terskel maksimalt én gang per mount", async () => {
+    getProductMock.mockResolvedValue(sampleProduct);
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("text-product-name");
+    // view_item har fyrt; ingen scroll-events ennå (vi er på toppen,
+    // viewport=800 av 4000 = 20% < 50%).
+    await waitFor(() => expect(callsOf("view_item")).toHaveLength(1));
+    expect(callsOf("view_item_scroll")).toHaveLength(0);
+
+    // Scroll til 60% — 50%-tersklen skal fyre.
+    setScroll({ scrollY: 1600, innerHeight: 800, scrollHeight: 4000 });
+    window.dispatchEvent(new Event("scroll"));
+    await waitFor(() => expect(callsOf("view_item_scroll")).toHaveLength(1));
+
+    // Flere scroll-events i samme bånd skal IKKE duplisere 50%-eventet.
+    setScroll({ scrollY: 1700, innerHeight: 800, scrollHeight: 4000 });
+    window.dispatchEvent(new Event("scroll"));
+    setScroll({ scrollY: 1800, innerHeight: 800, scrollHeight: 4000 });
+    window.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(callsOf("view_item_scroll")).toHaveLength(1);
+
+    // Scroll til 95% — 90%-tersklen skal fyre.
+    setScroll({ scrollY: 3000, innerHeight: 800, scrollHeight: 4000 });
+    window.dispatchEvent(new Event("scroll"));
+    await waitFor(() => expect(callsOf("view_item_scroll")).toHaveLength(2));
+
+    // Helt til bunns — ingen ny event (begge terskler er allerede fyrt).
+    setScroll({ scrollY: 3200, innerHeight: 800, scrollHeight: 4000 });
+    window.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(callsOf("view_item_scroll")).toHaveLength(2);
+
+    const [first, second] = callsOf("view_item_scroll").map((c) => c[0] as {
+      eventName: string;
+      valueMinor: number;
+      currency: string;
+      payload: Record<string, unknown>;
+    });
+    expect(first).toMatchObject({
+      eventName: "view_item_scroll",
+      valueMinor: 12900,
+      currency: "NOK",
+    });
+    expect(first.payload).toMatchObject({
+      productId: "p1",
+      productSlug: "test-vare",
+      threshold: 50,
+    });
+    expect(second.payload).toMatchObject({ threshold: 90 });
+  });
+
+  it("fyrer ikke view_item_scroll når siden er kortere enn viewporten (ingen reell scroll)", async () => {
+    getProductMock.mockResolvedValue(sampleProduct);
+    setScroll({ scrollY: 0, innerHeight: 1000, scrollHeight: 600 });
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("text-product-name");
+    await waitFor(() => expect(callsOf("view_item")).toHaveLength(1));
+
+    // Selv etter flere scroll-events skal vi ikke logge engasjement på
+    // en side som ikke er scrollbar — det vil bare lage falsk støy
+    // som gjør det umulig å skille "leste alt" fra "kort side".
+    window.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(callsOf("view_item_scroll")).toHaveLength(0);
+  });
+
+  it("respekterer tracking_pixels-feature-gaten — scroll fyrer ikke videre kall etter at hooken er låst", async () => {
+    getProductMock.mockResolvedValue(sampleProduct);
+    // view_item-kallet feiler med FeatureDisabledError, så useTracking
+    // låser hooken og videre track-kall (også scroll) blir no-ops.
+    trackEventMock.mockReset();
+    trackEventMock.mockRejectedValueOnce({
+      name: "FeatureDisabledError",
+      feature: "tracking_pixels",
+    });
+
+    renderAt("/produkt/test-vare");
+    await waitFor(() => expect(trackEventMock).toHaveBeenCalledTimes(1));
+
+    // Scroll forbi begge terskler — ingen nye trackEvent-kall.
+    setScroll({ scrollY: 3500, innerHeight: 800, scrollHeight: 4000 });
+    window.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(trackEventMock).toHaveBeenCalledTimes(1);
+  });
+
+});

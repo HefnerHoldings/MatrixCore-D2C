@@ -3,6 +3,8 @@ import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { SegmentHero, DEFAULT_HERO_VARIANTS, type SegmentHeroVariants } from "@/components/SegmentHero";
 import { useSegmentHero } from "@/hooks/useSegmentHero";
+import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { useAdminPreview } from "@/hooks/useAdminPreview";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
@@ -57,6 +59,7 @@ export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const segmentHero = useSegmentHero();
+  const adminPreview = useAdminPreview();
   // `track` er stabil (useCallback med [] deps) — vi kan trygt sende
   // den med i onClick uten at re-renders trigger duplikat-events.
   const { track } = useTracking();
@@ -111,7 +114,16 @@ export default function Home() {
             {heroOverride}
           </h1>
         ) : (
-          <SegmentHero variants={variants} forceSegment={forceSegment} />
+          <>
+            {/* Når SDK-et returnerer `feature_disabled` for
+                "segment_personalization" viser vi et FeatureOffBanner i
+                admin-preview så pilot-redaktører ser at funksjonen er av
+                — sluttkunder får fortsatt fallback-hero-en uten banner. */}
+            {segmentHero.disabled && adminPreview && (
+              <FeatureOffBanner feature="segment_personalization" />
+            )}
+            <SegmentHero variants={variants} forceSegment={forceSegment} />
+          </>
         )}
         <p style={{ color: theme.primaryColor ?? undefined }}>
           Storefront-template kjører for fronten <code>{theme.frontSlug}</code>.

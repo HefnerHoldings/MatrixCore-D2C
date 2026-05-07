@@ -74,7 +74,7 @@ export function WebhookDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Hendelser</div>
             <div className="flex flex-wrap gap-1.5">
-              {r.events.map((ev) => (
+              {(r.events ?? []).map((ev) => (
                 <span key={ev} className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{ev}</span>
               ))}
             </div>

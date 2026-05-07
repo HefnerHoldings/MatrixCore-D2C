@@ -69,7 +69,7 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
             <div>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Synker til</div>
               <div className="flex gap-1.5 mt-1">
-                {r.plattformer.map((p) => (
+                {(r.plattformer ?? []).map((p) => (
                   <span key={p} className="w-7 h-7 rounded text-white text-[11px] grid place-items-center font-bold" style={{ background: platformBg[p] ?? "#64748B" }} title={platformLabel[p] ?? p}>
                     {p}
                   </span>

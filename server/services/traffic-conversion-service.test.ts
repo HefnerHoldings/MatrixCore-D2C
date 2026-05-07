@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   aggregateTrafficConversion,
+  buildTrafficConversionCsv,
   classifySessionForReport,
   type SessionLite,
   type OrderLite,
@@ -270,4 +271,33 @@ test("aggregator: delta beregnes som prosent vs forrige periode", () => {
   assert.equal(r.topStripe.deltas.seoSessions, 100);
   // LLM hadde 0 i begge — null (ikke uendelig)
   assert.equal(r.topStripe.deltas.llmSessions, null);
+});
+
+test("buildTrafficConversionCsv (Task #1161): genererer to seksjoner med BOM, og nøytraliserer formel-injection", () => {
+  const day = new Date("2026-05-01T10:00:00Z");
+  const sessions: SessionLite[] = [
+    s({ id: "s1", visitorId: "v1", firstSeen: day, referrer: "https://www.google.no/", landingPage: "/produkt" }),
+    s({ id: "s2", visitorId: "v2", firstSeen: day, referrer: "https://chatgpt.com/c/abc", landingPage: "=HYPERLINK(evil)" }),
+  ];
+  const orders: OrderLite[] = [
+    o({ id: "o1", visitorId: "v1", createdAt: new Date("2026-05-01T11:00:00Z"), orderValue: 499 }),
+  ];
+  const gsc: GscRowLite[] = [
+    { pageUrl: "/produkt", query: "fjell sko", clicks: 12 },
+  ];
+  const report = aggregateTrafficConversion(30, sessions, orders, [], [], gsc);
+  const csv = buildTrafficConversionCsv(report);
+
+  assert.ok(csv.startsWith("\uFEFF"), "CSV skal starte med UTF-8 BOM");
+  assert.match(csv, /Kanal-tabell/);
+  assert.match(csv, /Topp landingssider/);
+  assert.match(csv, /Google Organic/);
+  assert.match(csv, /ChatGPT/);
+  assert.match(csv, /fjell sko \(12\)/);
+  // Formel-injection-beskyttelse: en URL som starter med `=` skal
+  // prefikses med tab og pakkes inn (tab + ulovlige tegn → quoted).
+  assert.match(csv, /\t=HYPERLINK\(evil\)/);
+  assert.ok(!/(^|\r\n|,)=HYPERLINK/.test(csv), "celler skal ikke starte med = uten tab-prefiks");
+  // CRLF mellom rader.
+  assert.ok(csv.includes("\r\n"), "CSV skal bruke CRLF-linjeskift");
 });

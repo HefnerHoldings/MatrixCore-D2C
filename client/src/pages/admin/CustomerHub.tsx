@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -28,6 +28,7 @@ import {
   Activity,
   MessageSquare,
   ShieldCheck,
+  Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -184,6 +185,11 @@ interface CommunicationLog {
   relatedEntityId: string | null;
   metadata: any;
   createdAt: string;
+  // Task #996 — server-derivert flagg: true hvis raden har lagret html eller
+  // tekst som /communication-log/:id/retry kan re-sende. Lar Kunde-Hub vise
+  // generisk "Prøv igjen via utboks"-knapp for ordrebekreftelse,
+  // abandoned-cart, marketing-flows og SMS-rader uten queueId.
+  hasRetryableContent?: boolean;
 }
 
 const RFM_SEGMENTS = [
@@ -525,6 +531,7 @@ function Row({ label, value }: { label: string; value: string }) {
 function ActiveConsentsCard({ customerId }: { customerId: string }) {
   const [, setLocation] = useLocation();
   const frontsQ = useFronts();
+  const [overrideRow, setOverrideRow] = useState<ConsentRow | null>(null);
   const consentsUrl = `/api/admin/cookie-banner/_/consents?customerId=${encodeURIComponent(customerId)}&currentOnly=true&limit=50`;
   const { data, isLoading, isError } = useQuery<{ consents: ConsentRow[] }>({
     queryKey: ["customer-consents", customerId],
@@ -623,12 +630,22 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
                     <Globe size={11} className="text-stone-500" />
                     {frontName(c.frontId)}
                   </span>
-                  <span
-                    className="text-[11px] text-stone-500 shrink-0"
-                    data-testid={`text-consent-meta-${frontKey}`}
-                  >
-                    Oppdatert {formatDateTime(c.createdAt)} · kilde: {sourceLabel(c.source)}
-                  </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span
+                      className="text-[11px] text-stone-500"
+                      data-testid={`text-consent-meta-${frontKey}`}
+                    >
+                      Oppdatert {formatDateTime(c.createdAt)} · kilde: {sourceLabel(c.source)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOverrideRow(c)}
+                      className="text-[11px] font-medium text-stone-700 hover:text-stone-900 underline underline-offset-2"
+                      data-testid={`button-withdraw-consent-${frontKey}`}
+                    >
+                      Trekk tilbake
+                    </button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {enabled.length > 0 ? (
@@ -655,7 +672,137 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
           })}
         </div>
       )}
+
+      <WithdrawConsentDialog
+        customerId={customerId}
+        row={overrideRow}
+        frontLabel={overrideRow ? frontName(overrideRow.frontId) : ""}
+        onClose={() => setOverrideRow(null)}
+      />
     </div>
+  );
+}
+
+// Task #879 — bekreftelses-dialog som lar kundeservice toggle hvilke
+// kategorier kunden fortsatt skal ha aktive på en gitt front og lagrer
+// resultatet via admin-override-endepunktet.
+function WithdrawConsentDialog({
+  customerId,
+  row,
+  frontLabel,
+  onClose,
+}: {
+  customerId: string;
+  row: ConsentRow | null;
+  frontLabel: string;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [draft, setDraft] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  // Synkroniser lokal toggle-state hver gang en ny rad åpnes — vi
+  // pre-fyller med kundens nåværende verdier slik at en agent kan
+  // skru av kun det kunden ber om uten å miste andre kategorier.
+  useEffect(() => {
+    if (row) {
+      const purposes = row.purposes ?? {};
+      const seeded: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(purposes)) {
+        seeded[k] = Boolean(v);
+      }
+      // Hvis ingen kategorier finnes ennå, gi i det minste markedsføring
+      // som en toggle å skru av (vanligste support-scenarioet).
+      if (Object.keys(seeded).length === 0) seeded.marketing = false;
+      setDraft(seeded);
+      setError(null);
+    }
+  }, [row?.id]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      apiRequest<{ ok: boolean }>(`/api/admin/cookie-banner/_/consents/admin-override`, {
+        method: "POST",
+        body: JSON.stringify({
+          customerId,
+          frontId: row?.frontId ?? null,
+          purposes: draft,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["customer-consents", customerId] });
+      toast({ title: "Samtykke oppdatert", description: "Endringen er logget i audit-loggen." });
+      onClose();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const open = row !== null;
+  const handleOpenChange = (o: boolean) => {
+    if (!o && !save.isPending) onClose();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="rounded-none max-w-md" data-testid="dialog-withdraw-consent">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ShieldCheck size={16} /> Endre samtykker — {frontLabel}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <p className="text-xs text-stone-600">
+            Skru av kategoriene kunden ber om å ikke lenger motta. Endringen logges som <code>admin_override</code> i audit-loggen.
+          </p>
+          <div className="space-y-2">
+            {Object.keys(draft).length === 0 && (
+              <p className="text-sm text-stone-500 italic">Ingen kategorier å endre.</p>
+            )}
+            {Object.entries(draft).map(([key, value]) => (
+              <label
+                key={key}
+                className="flex items-center justify-between gap-3 border border-stone-200 px-3 py-2 cursor-pointer hover:bg-stone-50"
+                data-testid={`row-toggle-consent-${key}`}
+              >
+                <span className="text-sm text-stone-700 capitalize">{key}</span>
+                <input
+                  type="checkbox"
+                  checked={value}
+                  onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.checked }))}
+                  className="h-4 w-4 accent-stone-800"
+                  data-testid={`checkbox-consent-${key}`}
+                />
+              </label>
+            ))}
+          </div>
+          {error && (
+            <p className="text-xs text-red-600" data-testid="error-withdraw-consent">{error}</p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onClose()}
+            disabled={save.isPending}
+            className="rounded-none"
+            data-testid="button-cancel-withdraw"
+          >
+            Avbryt
+          </Button>
+          <Button
+            type="button"
+            onClick={() => save.mutate()}
+            disabled={save.isPending || Object.keys(draft).length === 0}
+            className="rounded-none"
+            data-testid="button-confirm-withdraw"
+          >
+            {save.isPending ? "Lagrer…" : "Lagre endring"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -864,6 +1011,20 @@ function buildSupportRetryPayload(log: CommunicationLog): {
   };
 }
 
+// Task #996 — sjekker om en feilet rad kan re-sendes via den generiske
+// utboks-retry-ruten (/api/admin/communication-log/:id/retry). Denne ruten
+// gjenoppbygger meldingen fra lagret html/text på raden, så vi krever
+// minst tekstinnhold for SMS og minst html eller tekst for e-post.
+function canRetryViaOutbox(log: CommunicationLog): boolean {
+  if (log.status !== "failed" && log.status !== "bouncing") return false;
+  if (log.channel !== "email" && log.channel !== "sms") return false;
+  // For SMS holder textContent på selve raden, for e-post stoler vi på det
+  // server-deriverte hasRetryableContent-flagget (htmlContent sendes ikke i
+  // listing-payloaden for å holde størrelsen nede).
+  if (log.channel === "sms") return Boolean(log.textContent);
+  return Boolean(log.hasRetryableContent || log.textContent);
+}
+
 function CommunicationsTab({ customerId }: { customerId: string }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -872,6 +1033,21 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
     queryFn: () => apiRequest<CommunicationLog[]>(`/api/admin/customers/${customerId}/communications`),
   });
 
+  // Task #997 — idempotency-nøkler per failed log id. Vi gjenbruker samme
+  // nøkkel innen et 30-sekunders vindu slik at dobbel-klikk fra samme
+  // bruker (eller fra to faner samtidig) blir deduplisert på serveren.
+  // Etter vinduet utløper genereres en ny nøkkel slik at en bevisst
+  // ny retry senere fortsatt går igjennom.
+  const idempotencyKeysRef = useRef<Map<string, { key: string; expiresAt: number }>>(new Map());
+  const getIdempotencyKey = (logId: string): string => {
+    const now = Date.now();
+    const existing = idempotencyKeysRef.current.get(logId);
+    if (existing && existing.expiresAt > now) return existing.key;
+    const key = `retry-${logId}-${now}-${Math.random().toString(36).slice(2, 10)}`;
+    idempotencyKeysRef.current.set(logId, { key, expiresAt: now + 30_000 });
+    return key;
+  };
+
   // Task #915 — re-poster mot /reply med samme subject/body/templateType.
   // Endepunktet logger en ny communication_logs-rad selv (med ny status),
   // så vi invalider bare query'en når mutationen fullføres.
@@ -879,14 +1055,20 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
     mutationFn: async (log: CommunicationLog) => {
       const payload = buildSupportRetryPayload(log);
       if (!payload) throw new Error("Mangler informasjon for å sende på nytt");
-      return apiRequest<{ ok: boolean; sentOk: boolean; error?: string | null }>(
+      const idempotencyKey = getIdempotencyKey(log.id);
+      return apiRequest<{ ok: boolean; sentOk: boolean; deduplicated?: boolean; error?: string | null }>(
         `/api/admin/survey-approval-queue/${payload.queueId}/reply`,
-        { method: "POST", body: JSON.stringify(payload.body) },
+        { method: "POST", body: JSON.stringify({ ...payload.body, idempotencyKey }) },
       );
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
-      if (res?.sentOk) {
+      if (res?.deduplicated) {
+        toast({
+          title: "Allerede sendt",
+          description: "Forrige forsøk er fortsatt under behandling — vi sendte ikke på nytt.",
+        });
+      } else if (res?.sentOk) {
         toast({ title: "Sendt på nytt", description: "Meldingen ble levert." });
       } else {
         toast({
@@ -897,6 +1079,43 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
       }
     },
     onError: (e: unknown) => {
+      toast({
+        title: "Kunne ikke sende på nytt",
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Task #996 — generisk retry for feilede rader uten metadata.queueId
+  // Note: /retry-ruten oppdaterer raden in-place (retryCount++, status,
+  // errorMessage) selv når Resend/Twilio-utsendingen feiler igjen — derfor
+  // inval'er vi query'en både ved suksess og feil slik at UI alltid speiler
+  // siste tilstand fra serveren.
+  // (ordrebekreftelse, abandoned-cart, marketing-flows, SMS-rader). Ruten
+  // oppdaterer den eksisterende communication_logs-raden in-place
+  // (status='sent' / 'failed' + retry_count++), så vi inval'er bare query'en.
+  const outboxRetryMutation = useMutation({
+    mutationFn: async (log: CommunicationLog) => {
+      return apiRequest<{ ok: boolean; status: string; messageId?: string | null; error?: string }>(
+        `/api/admin/communication-log/${log.id}/retry`,
+        { method: "POST" },
+      );
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
+      if (res?.status === "sent") {
+        toast({ title: "Sendt på nytt", description: "Meldingen ble levert via utboks." });
+      } else {
+        toast({
+          title: "Forsøk logget",
+          description: res?.error ? `Utsending feilet igjen: ${res.error}` : "Utsending feilet igjen — se loggen.",
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (e: unknown) => {
+      queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
       toast({
         title: "Kunne ikke sende på nytt",
         description: e instanceof Error ? e.message : String(e),
@@ -938,12 +1157,50 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
             const isFailed = log.status === "failed";
             const retryPayload = isFailed ? buildSupportRetryPayload(log) : null;
             const isRetrying = retryMutation.isPending && retryMutation.variables?.id === log.id;
+            // Task #996 — vis "Prøv igjen via utboks" når det _ikke_ finnes
+            // en queueId-basert support-retry, men raden har lagret innhold
+            // vi kan re-sende. Dekker ordrebekreftelse, abandoned-cart,
+            // marketing-flows og SMS-rader uten queueId.
+            const showOutboxRetry = isFailed && !retryPayload && canRetryViaOutbox(log);
+            const isOutboxRetrying =
+              outboxRetryMutation.isPending && outboxRetryMutation.variables?.id === log.id;
+            // Task #998 — markér rader som er generert automatisk av systemet
+            // (f.eks. "survey_negative_followup" som skrives ved submit av et
+            // negativt undersøkelses-svar) slik at første support-respondent
+            // ser eksplisitt at ingen menneskelig agent har sett saken ennå.
+            // Vi godtar både den nye metadata-markøren og selve type-koden,
+            // slik at eldre rader uten markør i metadata fortsatt får merket.
+            const meta = (log.metadata && typeof log.metadata === "object")
+              ? (log.metadata as Record<string, unknown>)
+              : null;
+            const metaSource = typeof meta?.source === "string" ? (meta.source as string) : null;
+            const metaAutoHandoff = meta?.autoHandoff === true;
+            const isAutoHandoff =
+              metaSource === "auto_handoff" ||
+              metaAutoHandoff ||
+              log.type === "survey_negative_followup";
+            const handoffTrigger = typeof meta?.handoffTrigger === "string"
+              ? (meta.handoffTrigger as string)
+              : null;
+            const handoffGeneratedAt = typeof meta?.handoffGeneratedAt === "string"
+              ? (meta.handoffGeneratedAt as string)
+              : null;
+            const handoffTooltip = isAutoHandoff
+              ? `Automatisk generert av systemet${
+                  handoffTrigger === "negative_survey_submit"
+                    ? " da kunden sendte inn et negativt tilfredshets-svar"
+                    : ""
+                }. Ingen menneskelig agent har sett saken ennå.${
+                  handoffGeneratedAt ? ` Generert ${new Date(handoffGeneratedAt).toLocaleString("nb-NO")}.` : ""
+                }`
+              : "";
             return (
               <div
                 key={log.id}
-                className={`px-5 py-3 text-sm ${isFailed ? "bg-red-50/40 border-l-4 border-red-500" : ""}`}
+                className={`px-5 py-3 text-sm ${isFailed ? "bg-red-50/40 border-l-4 border-red-500" : isAutoHandoff ? "bg-indigo-50/30 border-l-4 border-indigo-400" : ""}`}
                 data-testid={`row-comm-${log.id}`}
                 data-status={log.status}
+                data-auto-handoff={isAutoHandoff ? "true" : undefined}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -956,6 +1213,17 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                           aria-label={`Utsending feilet${log.errorMessage ? `: ${log.errorMessage}` : ""}`}
                         >
                           <AlertTriangle size={14} />
+                        </span>
+                      )}
+                      {isAutoHandoff && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-help"
+                          title={handoffTooltip}
+                          aria-label={handoffTooltip}
+                          data-testid={`badge-auto-handoff-${log.id}`}
+                        >
+                          <Bot size={11} />
+                          Automatisk handoff
                         </span>
                       )}
                       <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 ${log.channel === "email" ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>
@@ -1014,6 +1282,23 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                           <><Loader2 size={12} className="mr-1 animate-spin" /> Sender…</>
                         ) : (
                           <><RefreshCw size={12} className="mr-1" /> Prøv igjen</>
+                        )}
+                      </Button>
+                    )}
+                    {showOutboxRetry && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs border-red-300 text-red-700 hover:bg-red-50 hover:text-red-800"
+                        disabled={outboxRetryMutation.isPending}
+                        onClick={() => outboxRetryMutation.mutate(log)}
+                        data-testid={`button-comm-outbox-retry-${log.id}`}
+                        title="Re-sender meldingen via utboks-køen"
+                      >
+                        {isOutboxRetrying ? (
+                          <><Loader2 size={12} className="mr-1 animate-spin" /> Sender…</>
+                        ) : (
+                          <><RefreshCw size={12} className="mr-1" /> Prøv igjen via utboks</>
                         )}
                       </Button>
                     )}

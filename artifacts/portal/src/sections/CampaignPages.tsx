@@ -40,29 +40,29 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
   return (
     <div data-testid="panel-partner-campaign-pages">
       <div className="mb-6">
-        <h2 className="text-lg font-bold text-white" data-testid="heading-partner-campaign-pages">Kampanjesider</h2>
-        <p className="text-sm text-stone-400">Publiserte landingssider for dine kampanjer</p>
+        <h2 className="text-lg font-bold text-[var(--portal-text)]" data-testid="heading-partner-campaign-pages">Kampanjesider</h2>
+        <p className="text-sm text-[var(--portal-text-muted)]">Publiserte landingssider for dine kampanjer</p>
       </div>
 
       {pages.length === 0 ? (
-        <div className="text-center py-16 bg-[var(--portal-card)] rounded-lg border border-stone-700/50">
-          <FileText className="w-10 h-10 text-stone-600 mx-auto mb-3" />
-          <p className="text-stone-400 mb-1">Ingen kampanjesider tilgjengelig</p>
-          <p className="text-xs text-stone-500">Kampanjesider som er knyttet til dine kampanjer vil vises her.</p>
+        <div className="text-center py-16 bg-[var(--portal-card)] rounded-lg border border-[var(--portal-border)]">
+          <FileText className="w-10 h-10 text-[var(--portal-text-muted)] mx-auto mb-3" />
+          <p className="text-[var(--portal-text-muted)] mb-1">Ingen kampanjesider tilgjengelig</p>
+          <p className="text-xs text-[var(--portal-text-muted)]">Kampanjesider som er knyttet til dine kampanjer vil vises her.</p>
         </div>
       ) : (
         <div className="space-y-3">
           {pages.map((page) => (
             <div
               key={page.id}
-              className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 hover:border-stone-600 transition-colors"
+              className="bg-[var(--portal-card)] border border-[var(--portal-border)] rounded-lg p-4 hover:border-[var(--portal-border)] transition-colors"
               data-testid={`card-partner-campaign-page-${page.id}`}
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
-                  <h3 className="font-bold text-white truncate mb-1">{page.title}</h3>
-                  <div className="flex items-center gap-3 text-xs text-stone-500">
-                    <span className="bg-stone-700/50 px-2 py-0.5 rounded text-stone-400">
+                  <h3 className="font-bold text-[var(--portal-text)] truncate mb-1">{page.title}</h3>
+                  <div className="flex items-center gap-3 text-xs text-[var(--portal-text-muted)]">
+                    <span className="bg-stone-700/50 px-2 py-0.5 rounded text-[var(--portal-text-muted)]">
                       {typeLabels[page.pageType] || page.pageType}
                     </span>
                     <span className="flex items-center gap-1">
@@ -79,13 +79,13 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
                     )}
                   </div>
                   {page.seoMeta?.description && (
-                    <p className="text-xs text-stone-500 mt-2 line-clamp-2">{page.seoMeta.description}</p>
+                    <p className="text-xs text-[var(--portal-text-muted)] mt-2 line-clamp-2">{page.seoMeta.description}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={() => copyUrl(page.slug, page.id)}
-                    className="p-2 rounded-lg bg-stone-700/50 hover:bg-stone-700 text-stone-400 hover:text-white transition-colors"
+                    className="p-2 rounded-lg bg-stone-700/50 hover:bg-stone-700 text-[var(--portal-text-muted)] hover:text-[var(--portal-text)] transition-colors"
                     title="Kopier URL"
                     data-testid={`button-copy-url-${page.id}`}
                   >

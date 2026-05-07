@@ -31,7 +31,7 @@ function deltaPct(curr: number, prev: number): { text: string; tone: "up" | "dow
   if (prev === 0) return { text: curr > 0 ? "ny aktivitet vs i går" : "—", tone: curr > 0 ? "up" : "neutral" };
   const v = ((curr - prev) / prev) * 100;
   const sign = v > 0 ? "+" : "";
-  return { text: `${sign}${v.toFixed(1)}% vs i går`, tone: v >= 0 ? "up" : "down" };
+  return { text: `${sign}${(v ?? 0).toFixed(1)}% vs i går`, tone: v >= 0 ? "up" : "down" };
 }
 
 function stockTone(s: TopProductRow["stockStatus"]): "ok" | "warn" | "crit" | "neutral" {
@@ -92,8 +92,8 @@ export default function EcomKommandoSentral() {
     return deltaPct(handleI, handleY);
   }, [todayB, yestB, handleI, handleY]);
 
-  const ukeBars = snap ? snap.buckets.map((b) => b.orders) : [];
-  const ukeLabels = snap ? snap.buckets.map((b) => b.label) : [];
+  const ukeBars = snap ? (snap.buckets ?? []).map((b) => b.orders) : [];
+  const ukeLabels = snap ? (snap.buckets ?? []).map((b) => b.label) : [];
   const ukeTotal = ukeBars.reduce((s, n) => s + n, 0);
 
   const channels: ChannelSplitRow[] = chQ.data?.channels ?? [];
@@ -155,7 +155,7 @@ export default function EcomKommandoSentral() {
       const top = chQ.data.channels[0];
       items.push({
         tone: "mulighet", label: "KANAL",
-        text: `${top.channel} står for ${top.share.toFixed(0)}% av omsetningen`,
+        text: `${top.channel} står for ${(top.share ?? 0).toFixed(0)}% av omsetningen`,
         sub: `${formatNok(top.revenue)} kr siste døgn — ${top.orders} ordre.`,
         onClick: goto("rapport"), testId: "ai-insight-kanal",
       });
@@ -234,8 +234,8 @@ export default function EcomKommandoSentral() {
           )}
           {monthly && (monthly.current.some((v) => v > 0) || monthly.previous.some((v) => v > 0)) && (
             <LineChart
-              series={monthly.current.map((v) => Math.round(v / 1000))}
-              previousSeries={monthly.previous.map((v) => Math.round(v / 1000))}
+              series={(monthly.current ?? []).map((v) => Math.round(v / 1000))}
+              previousSeries={(monthly.previous ?? []).map((v) => Math.round(v / 1000))}
               color={accent.hex}
               labels={monthly.labels}
             />
@@ -279,7 +279,7 @@ export default function EcomKommandoSentral() {
                 </tr>
               </thead>
               <tbody className="text-sm">
-                {topQ.data.products.map((r) => {
+                {(topQ.data.products ?? []).map((r) => {
                   const target = r.stockStatus === "low" || r.stockStatus === "out" ? "lager" : "prod";
                   const activate = goto(target);
                   return (
@@ -297,7 +297,7 @@ export default function EcomKommandoSentral() {
                       <td className="text-right font-semibold">{formatNok(r.revenue)}</td>
                       <td className="text-right">
                         <div className="inline-block">
-                          {r.trend.length > 0 ? <Sparkline data={r.trend.map((p) => p.units)} color={accent.hex} /> : <span className="text-[10px] text-slate-400">—</span>}
+                          {r.trend.length > 0 ? <Sparkline data={(r.trend ?? []).map((p) => p.units)} color={accent.hex} /> : <span className="text-[10px] text-slate-400">—</span>}
                         </div>
                       </td>
                       <td className="text-right">

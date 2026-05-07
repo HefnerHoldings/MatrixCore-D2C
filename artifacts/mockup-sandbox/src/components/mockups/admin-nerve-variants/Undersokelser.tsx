@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "../../../hooks/useAdminApi";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 
@@ -22,7 +22,20 @@ interface WeeklyAggregateResponse {
   front: string | null;
   frontSlug: string | null;
   weeks: number;
+  product: string | null;
+  productSlug: string | null;
+  productName: string | null;
   rows: WeeklyAggregateRow[];
+}
+
+interface ProductsListRow {
+  id: string;
+  slug: string;
+  name: string;
+  invitationCount: number;
+}
+interface ProductsListResponse {
+  rows: ProductsListRow[];
 }
 
 const FRONT_LABELS: Record<FrontKey, string> = {
@@ -33,88 +46,105 @@ const FRONT_LABELS: Record<FrontKey, string> = {
 };
 
 // =============================================================
-// Snitt-score per kvantitativt spørsmål (star + nps).
-// Verdiene under er ferdig-aggregerte mockup-tall — i et ekte
-// uttrekk hentes de fra `survey_responses.starScores` per
-// `versionId` og question-id, gruppert på iso-uke + front.
+// Per-spørsmål-snitt + fritekst-feed hentes fra
+// /api/admin/surveys-question-feed (Task #874). Backend henter
+// `survey_responses.starScores` per versionId/questionId og
+// `survey_responses.freeText` for valgt front + dato-vindu, og
+// beregner trend mot forrige periode på server-siden.
 // =============================================================
-type QuantQuestion = { id: string; text: string; type: "star" | "nps" };
-const QUANT_QUESTIONS: QuantQuestion[] = [
-  { id: "q1", text: "Hvor fornøyd er du med produktet samlet sett?", type: "star" },
-  { id: "q2", text: "Hvor sannsynlig er det at du anbefaler oss til en venn?", type: "nps" },
-  { id: "q3", text: "Hvor lett var det å forstå dosering og bruk?", type: "star" },
-  { id: "q4", text: "Hvor fornøyd er du med leveransen?", type: "star" },
-  { id: "q5", text: "Hvor enkelt var det å gjennomføre kjøpet?", type: "star" },
-];
+interface QuestionScoreRow {
+  id: string;
+  text: string;
+  type: "star" | "nps" | string;
+  current: number;
+  previous: number;
+  responseCount: number;
+  previousCount: number;
+}
 
-type QuantBucket = { cur: number; prev: number; n: number };
-const QUANT_BASE: Record<Exclude<FrontKey, "alle">, Record<string, QuantBucket>> = {
-  "vita-pura": {
-    q1: { cur: 4.6, prev: 4.4, n: 312 },
-    q2: { cur: 8.4, prev: 7.9, n: 308 },
-    q3: { cur: 4.1, prev: 4.3, n: 296 },
-    q4: { cur: 4.7, prev: 4.6, n: 314 },
-    q5: { cur: 4.5, prev: 4.5, n: 311 },
-  },
-  "royal-tan": {
-    q1: { cur: 4.3, prev: 4.5, n: 71 },
-    q2: { cur: 7.8, prev: 7.6, n: 70 },
-    q3: { cur: 4.0, prev: 3.9, n: 69 },
-    q4: { cur: 4.6, prev: 4.5, n: 71 },
-    q5: { cur: 4.4, prev: 4.3, n: 70 },
-  },
-  "nordic-glow": {
-    q1: { cur: 4.5, prev: 4.4, n: 46 },
-    q2: { cur: 8.0, prev: 8.1, n: 45 },
-    q3: { cur: 4.2, prev: 4.1, n: 44 },
-    q4: { cur: 4.7, prev: 4.7, n: 46 },
-    q5: { cur: 4.5, prev: 4.4, n: 46 },
-  },
+// =============================================================
+// Task #876 — AI-sentiment + tema-bucketing.
+// Hver kommentar har nå `sentiment` (avledet av `survey_responses.aiBucket`,
+// 5-trinns skala) og `theme` (avledet av `survey_responses.aiSentiment`,
+// tema-bucket leveranse/pris/smak/kundeservice/produkt/annet).
+// Backend (`computeSurveyQuestionFeed`) defaulter ukategoriserte rader til
+// `noytral`/`annet`. Røde flagg prioriteres øverst i listen.
+// =============================================================
+type SentimentKey = "veldig_positiv" | "positiv" | "noytral" | "negativ" | "krever_oppfolging";
+type ThemeKey = "alle" | "leveranse" | "pris" | "smak" | "kundeservice" | "produkt" | "annet";
+
+const SENTIMENT_LABELS: Record<SentimentKey, string> = {
+  veldig_positiv: "Veldig positiv",
+  positiv: "Positiv",
+  noytral: "Nøytral",
+  negativ: "Negativ",
+  krever_oppfolging: "Krever oppfølging",
 };
 
-// =============================================================
-// Fritekst-kommentarer (questionId = "qf"). Hver kommentar er
-// låst til samme iso-uke som responsen, slik at dato-vinduet
-// over kan filtrere både volum-tabell og kommentar-listen.
-// =============================================================
-type Comment = {
+const SENTIMENT_FILTERS: Array<"alle" | SentimentKey> = ["alle", "veldig_positiv", "positiv", "noytral", "negativ", "krever_oppfolging"];
+
+const THEME_LABELS: Record<ThemeKey, string> = {
+  alle: "Alle temaer",
+  leveranse: "Leveranse",
+  pris: "Pris",
+  smak: "Smak",
+  kundeservice: "Kundeservice",
+  produkt: "Produkt",
+  annet: "Annet",
+};
+
+const SENTIMENT_TONE: Record<SentimentKey, { dot: string; text: string; pill: "ok" | "warn" | "neutral" | "info" }> = {
+  veldig_positiv:    { dot: "bg-emerald-500", text: "text-emerald-700", pill: "ok" },
+  positiv:           { dot: "bg-emerald-400", text: "text-emerald-700", pill: "ok" },
+  noytral:           { dot: "bg-slate-400",   text: "text-slate-600",   pill: "neutral" },
+  negativ:           { dot: "bg-amber-500",   text: "text-amber-700",   pill: "warn" },
+  krever_oppfolging: { dot: "bg-rose-500",    text: "text-rose-700",    pill: "warn" },
+};
+
+const SENTIMENT_RANK: Record<SentimentKey, number> = {
+  krever_oppfolging: 0, // røde flagg først
+  negativ: 1,
+  noytral: 3,
+  positiv: 4,
+  veldig_positiv: 5,
+};
+
+interface FreetextCommentRow {
   id: string;
   iso: string;
-  createdAt: string;   // ISO timestamp — autoritativ kronologisk sortering
-  date: string;        // human-readable (kun visning)
-  front: Exclude<FrontKey, "alle">;
+  createdAt: string;
+  date: string;
+  frontId: string;
+  frontSlug: string | null;
   customerAlias: string;
-  rating: number;      // 1..5 (snitt av star-spørsmål for samme respons)
+  rating: number;
   text: string;
-};
-const COMMENTS: Comment[] = [
-  { id: "c-2026-w18-vp-1", iso: "2026-W18", createdAt: "2026-04-29T14:12:00Z", date: "29. apr", front: "vita-pura",  customerAlias: "Kunde 1284", rating: 5, text: "Perfekt resultat etter 4 uker. Hud-en min har aldri vært bedre. Anbefaler virkelig." },
-  { id: "c-2026-w18-vp-2", iso: "2026-W18", createdAt: "2026-04-28T19:47:00Z", date: "28. apr", front: "vita-pura",  customerAlias: "Kunde 1276", rating: 2, text: "Fungerte ikke for meg — fikk utslett etter 3 dager. Sluttet å bruke det. Skulle gjerne hatt et alternativ." },
-  { id: "c-2026-w18-rt-1", iso: "2026-W18", createdAt: "2026-04-28T09:21:00Z", date: "28. apr", front: "royal-tan",  customerAlias: "Kunde 0942", rating: 4, text: "Liker fargen og det dufter godt, men flasken er litt vanskelig å holde i dusjen." },
-  { id: "c-2026-w18-ng-1", iso: "2026-W18", createdAt: "2026-04-27T16:03:00Z", date: "27. apr", front: "nordic-glow",customerAlias: "Kunde 0413", rating: 5, text: "Veldig fornøyd! Dosering var lett å forstå takket være den lille kalkulatoren på nettsiden." },
-  { id: "c-2026-w17-vp-1", iso: "2026-W17", createdAt: "2026-04-24T11:08:00Z", date: "24. apr", front: "vita-pura",  customerAlias: "Kunde 1259", rating: 3, text: "Greit produkt, men leveringen tok 8 dager. Trodde det skulle gå raskere basert på det som sto på siden." },
-  { id: "c-2026-w17-vp-2", iso: "2026-W17", createdAt: "2026-04-22T20:14:00Z", date: "22. apr", front: "vita-pura",  customerAlias: "Kunde 1244", rating: 5, text: "Beste vita-tilskuddet jeg har prøvd. Skal definitivt fortsette med abonnement." },
-  { id: "c-2026-w17-rt-1", iso: "2026-W17", createdAt: "2026-04-22T08:52:00Z", date: "22. apr", front: "royal-tan",  customerAlias: "Kunde 0934", rating: 4, text: "Fin farge og dufter behagelig. Holder ca. 4 dager før jeg må påføre på nytt." },
-  { id: "c-2026-w17-ng-1", iso: "2026-W17", createdAt: "2026-04-21T13:36:00Z", date: "21. apr", front: "nordic-glow",customerAlias: "Kunde 0407", rating: 4, text: "God effekt etter ca. 2 uker. Ønsker meg en større pakning." },
-  { id: "c-2026-w16-vp-1", iso: "2026-W16", createdAt: "2026-04-17T10:24:00Z", date: "17. apr", front: "vita-pura",  customerAlias: "Kunde 1218", rating: 1, text: "Ikke fornøyd. Pakken kom ødelagt og kundeservice svarte ikke før etter 5 dager. Dette må dere fikse." },
-  { id: "c-2026-w16-vp-2", iso: "2026-W16", createdAt: "2026-04-16T18:09:00Z", date: "16. apr", front: "vita-pura",  customerAlias: "Kunde 1203", rating: 4, text: "Bra produkt, men prisen begynner å bli litt høy med abonnement." },
-  { id: "c-2026-w16-rt-1", iso: "2026-W16", createdAt: "2026-04-15T07:41:00Z", date: "15. apr", front: "royal-tan",  customerAlias: "Kunde 0921", rating: 5, text: "Veldig naturlig farge! Ingen som ser at det er selvbruning." },
-  { id: "c-2026-w15-vp-1", iso: "2026-W15", createdAt: "2026-04-10T15:55:00Z", date: "10. apr", front: "vita-pura",  customerAlias: "Kunde 1178", rating: 2, text: "Smaken er ikke bra. Måtte slutte å ta det fordi jeg ble kvalm hver morgen." },
-  { id: "c-2026-w15-ng-1", iso: "2026-W15", createdAt: "2026-04-09T12:17:00Z", date: "9. apr",  front: "nordic-glow",customerAlias: "Kunde 0392", rating: 5, text: "Anbefaler! Hud-en glød-er etter en uke." },
-  { id: "c-2026-w14-vp-1", iso: "2026-W14", createdAt: "2026-04-03T09:48:00Z", date: "3. apr",  front: "vita-pura",  customerAlias: "Kunde 1142", rating: 3, text: "Ok produkt. Ingenting å klage på, men heller ikke noe spesielt." },
-  { id: "c-2026-w13-vp-1", iso: "2026-W13", createdAt: "2026-03-27T17:32:00Z", date: "27. mar", front: "vita-pura",  customerAlias: "Kunde 1108", rating: 5, text: "Fantastisk! Skal bestille til mor også." },
-  { id: "c-2026-w12-rt-1", iso: "2026-W12", createdAt: "2026-03-20T11:25:00Z", date: "20. mar", front: "royal-tan",  customerAlias: "Kunde 0888", rating: 4, text: "Fin farge og glir godt på huden. Kunne hatt en svakere variant også." },
-];
+  questionId: string;
+  sentiment: SentimentKey;          // fra survey_responses.aiBucket
+  theme: Exclude<ThemeKey, "alle">; // fra survey_responses.aiSentiment
+}
 
-function fmtScore(n: number, type: "star" | "nps"): string {
-  return `${n.toFixed(1).replace(".", ",")}${type === "nps" ? " / 10" : " / 5"}`;
+interface QuestionFeedResponse {
+  front: string | null;
+  frontSlug: string | null;
+  weeks: number;
+  windowStart: string | null;
+  windowEnd: string | null;
+  previousStart: string | null;
+  previousEnd: string | null;
+  questions: QuestionScoreRow[];
+  comments: FreetextCommentRow[];
+}
+
+function fmtScore(n: number, type: "star" | "nps" | string): string {
+  return `${(n ?? 0).toFixed(1).replace(".", ",")}${type === "nps" ? " / 10" : " / 5"}`;
 }
 
 function fmtDelta(cur: number, prev: number): { sign: "up" | "down" | "flat"; text: string } {
   const d = cur - prev;
   const abs = Math.abs(d);
   if (abs < 0.05) return { sign: "flat", text: "uendret" };
-  const pretty = abs.toFixed(1).replace(".", ",");
+  const pretty = (abs ?? 0).toFixed(1).replace(".", ",");
   return { sign: d > 0 ? "up" : "down", text: `${d > 0 ? "+" : "−"}${pretty}` };
 }
 
@@ -145,23 +175,118 @@ function pct(n: number, d: number): string {
   return `${((n / d) * 100).toFixed(1).replace(".", ",")}%`;
 }
 
+type FlagStatus = "lest" | "oppfolging";
+type FlagsMap = Record<string, FlagStatus | undefined>;
+interface FlagsResponse {
+  flags: Record<string, { status: FlagStatus; frontId: string; updatedAt: string; actorId: string | null }>;
+}
+
+// Task #875 — flagg-API. POST er idempotent; sender frontId fra
+// kommentaren slik at backend kan håndheve front-tilgang.
+const FLAGS_URL = "/api/admin/survey-response-flags";
+
+async function postFlag(body: { responseId: string; frontId: string; status: FlagStatus | null }): Promise<void> {
+  const res = await fetch(FLAGS_URL, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+  }
+}
+
 export default function Undersokelser() {
   const [front, setFront] = useState<FrontKey>("vita-pura");
   const [vindu, setVindu] = useState<WindowKey>("8uker");
-  const [commentStatus, setCommentStatus] = useState<Record<string, "lest" | "oppfolging" | undefined>>({});
+  // Task #871 — produkt/SKU-filter. "alle" = ingen filter (samme aggregat
+  // som før). Når et spesifikt produkt er valgt sender vi slug-en til
+  // backend som filtrerer survey_invitations.product_id.
+  const [product, setProduct] = useState<string>("alle");
+  const queryClient = useQueryClient();
+  // Task #876 — AI-sentiment + tema-filter for fritekst-listen.
+  const [sentimentFilter, setSentimentFilter] = useState<"alle" | SentimentKey>("alle");
+  const [themeFilter, setThemeFilter] = useState<ThemeKey>("alle");
 
-  const toggleStatus = (id: string, s: "lest" | "oppfolging") => {
-    setCommentStatus((prev) => ({ ...prev, [id]: prev[id] === s ? undefined : s }));
+  // Lest- og oppfølgings-flagg hentes fra DB ved load og persisteres
+  // ved toggle. Optimistisk oppdatering speiles i cachen via setQueryData.
+  const flagsQuery = useQuery<FlagsResponse>({
+    queryKey: [FLAGS_URL],
+    queryFn: () => fetchJson<FlagsResponse>(FLAGS_URL),
+    refetchInterval: 60_000,
+  });
+  const commentStatus: FlagsMap = useMemo(() => {
+    const out: FlagsMap = {};
+    const flags = flagsQuery.data?.flags ?? {};
+    for (const [k, v] of Object.entries(flags)) out[k] = v.status;
+    return out;
+  }, [flagsQuery.data]);
+
+  const flagMutation = useMutation({
+    mutationFn: postFlag,
+    onMutate: async (vars) => {
+      await queryClient.cancelQueries({ queryKey: [FLAGS_URL] });
+      const prev = queryClient.getQueryData<FlagsResponse>([FLAGS_URL]);
+      queryClient.setQueryData<FlagsResponse>([FLAGS_URL], (old) => {
+        const next: FlagsResponse = { flags: { ...(old?.flags ?? {}) } };
+        if (vars.status === null) {
+          delete next.flags[vars.responseId];
+        } else {
+          next.flags[vars.responseId] = {
+            status: vars.status,
+            frontId: vars.frontId,
+            updatedAt: new Date().toISOString(),
+            actorId: null,
+          };
+        }
+        return next;
+      });
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData([FLAGS_URL], ctx.prev);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: [FLAGS_URL] });
+    },
+  });
+
+  const toggleStatus = (id: string, frontId: string, s: FlagStatus) => {
+    const current = commentStatus[id];
+    const desired = current === s ? null : s;
+    flagMutation.mutate({ responseId: id, frontId, status: desired });
   };
 
   const weeks = WINDOW_WEEKS[vindu];
   const frontParam = front === "alle" ? "all" : front;
-  const url = `/api/admin/surveys-weekly-aggregate?front=${encodeURIComponent(frontParam)}&weeks=${weeks}`;
+  const productParam = product === "alle" ? "all" : product;
+  const url = `/api/admin/surveys-weekly-aggregate?front=${encodeURIComponent(frontParam)}&weeks=${weeks}&product=${encodeURIComponent(productParam)}`;
   const { data, isLoading, error } = useQuery<WeeklyAggregateResponse>({
     queryKey: [url],
     queryFn: () => fetchJson<WeeklyAggregateResponse>(url),
     refetchInterval: 60_000,
   });
+
+  // Produkt-velger fylles fra invitasjoner i valgt front. Henter på nytt
+  // når front-en endres slik at velgeren kun viser produkter som faktisk
+  // har invitasjoner i det aktuelle scope-et.
+  const productsUrl = `/api/admin/surveys-products-list?front=${encodeURIComponent(frontParam)}`;
+  const { data: productsData } = useQuery<ProductsListResponse>({
+    queryKey: [productsUrl],
+    queryFn: () => fetchJson<ProductsListResponse>(productsUrl),
+    refetchInterval: 5 * 60_000,
+  });
+  const productOptions = productsData?.rows ?? [];
+
+  // Hvis valgt produkt forsvinner fra listen (f.eks. når front byttes),
+  // faller vi tilbake til "alle" så vi ikke ender med tomt aggregat
+  // pga. et ubrukelig filter.
+  const selectedProductExists = product === "alle" || productOptions.some((p) => p.slug === product);
+  useEffect(() => {
+    if (!selectedProductExists) setProduct("alle");
+  }, [selectedProductExists]);
 
   const filtered: WeeklyAggregateRow[] = useMemo(() => data?.rows ?? [], [data]);
 
@@ -183,47 +308,69 @@ export default function Undersokelser() {
 
   // Bars: svar-% per uke (eldst → nyest for lesbar trend)
   const trendUker = [...filtered].reverse();
-  const trendData = trendUker.map((r) => {
+  const trendData = (trendUker ?? []).map((r) => {
     const tot = r.svarFor + r.svarEtter;
     return r.invitasjoner > 0 ? Math.round((tot / r.invitasjoner) * 1000) / 10 : 0;
   });
-  const trendLabels = trendUker.map((r) => r.isoWeek.slice(5));
+  const trendLabels = (trendUker ?? []).map((r) => r.isoWeek.slice(5));
 
   const errorMessage = error instanceof Error ? error.message : error ? String(error) : null;
   const isEmpty = !isLoading && !errorMessage && filtered.length === 0;
+  // Task #871 — egen tom-tilstand-tekst når et produkt-filter er aktivt slik
+  // at admin forstår hvorfor tabellen er tom (ingen invitasjoner for det
+  // produktet i valgt periode), ikke at hele undersøkelsen mangler data.
+  const productLabel = data?.productName ?? productOptions.find((p) => p.slug === product)?.name ?? product;
+  const emptyCopy = product !== "alle"
+    ? `Ingen invitasjoner for «${productLabel}» i valgt periode.`
+    : "Ingen invitasjoner i valgt periode.";
 
-  // Snitt-score per kvantitativt spørsmål (vektet gjennomsnitt på tvers av valgte fronter)
-  const questionStats = useMemo(() => {
-    const fronts: Exclude<FrontKey, "alle">[] =
-      front === "alle" ? ["vita-pura", "royal-tan", "nordic-glow"] : [front];
-    return QUANT_QUESTIONS.map((q) => {
-      let curSum = 0;
-      let prevSum = 0;
-      let n = 0;
-      for (const f of fronts) {
-        const b = QUANT_BASE[f][q.id];
-        if (!b) continue;
-        curSum += b.cur * b.n;
-        prevSum += b.prev * b.n;
-        n += b.n;
-      }
-      return {
-        ...q,
-        current: n > 0 ? curSum / n : 0,
-        previous: n > 0 ? prevSum / n : 0,
-        responseCount: n,
-      };
-    });
-  }, [front]);
+  // Per-spørsmål-aggregat + fritekst-feed fra ekte database (Task #874).
+  // Backend filtrerer på samme front + dato-vindu (weeks), beregner trend
+  // mot forrige periode på server-siden, og leverer kunde-alias + rating
+  // hentet fra samme respons.
+  const feedUrl = `/api/admin/surveys-question-feed?front=${encodeURIComponent(frontParam)}&weeks=${weeks}`;
+  const { data: feedData, isLoading: feedLoading, error: feedError } = useQuery<QuestionFeedResponse>({
+    queryKey: [feedUrl],
+    queryFn: () => fetchJson<QuestionFeedResponse>(feedUrl),
+    refetchInterval: 60_000,
+  });
+  const feedErrorMessage = feedError instanceof Error ? feedError.message : feedError ? String(feedError) : null;
 
-  // Fritekst-kommentarer filtrert per front + dato-vindu (samme iso-uker som tabellen).
-  const allowedIsos = useMemo(() => new Set(filtered.map((r) => r.isoWeek)), [filtered]);
+  const questionStats = useMemo(() => feedData?.questions ?? [], [feedData]);
+  // Task #876: røde flagg (krever_oppfolging + negativ) prioriteres øverst,
+  // resten sorteres kronologisk innen samme sentiment-rang. Backend (Task #874)
+  // scoper allerede kommentarene per front + dato-vindu, så vi bruker
+  // feedData.comments direkte som basis for sentiment/tema-filtreringen.
+  const baseComments = useMemo(() => feedData?.comments ?? [], [feedData]);
+
   const filteredComments = useMemo(() => {
-    const rows = front === "alle" ? COMMENTS : COMMENTS.filter((c) => c.front === front);
-    return rows
-      .filter((c) => allowedIsos.has(c.iso))
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [front, allowedIsos]);
+    return baseComments
+      .filter((c) => sentimentFilter === "alle" || c.sentiment === sentimentFilter)
+      .filter((c) => themeFilter === "alle" || c.theme === themeFilter)
+      .sort((a, b) => {
+        const rd = SENTIMENT_RANK[a.sentiment] - SENTIMENT_RANK[b.sentiment];
+        if (rd !== 0) return rd;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+  }, [baseComments, sentimentFilter, themeFilter]);
+
+  // Tellinger per sentiment + tema (basert på base, slik at filtrene viser
+  // total-volum, ikke det allerede filtrerte resultatet).
+  const sentimentCounts = useMemo(() => {
+    const counts: Record<SentimentKey, number> = {
+      veldig_positiv: 0, positiv: 0, noytral: 0, negativ: 0, krever_oppfolging: 0,
+    };
+    for (const c of baseComments) counts[c.sentiment] += 1;
+    return counts;
+  }, [baseComments]);
+  const themeCounts = useMemo(() => {
+    const counts: Record<Exclude<ThemeKey, "alle">, number> = {
+      leveranse: 0, pris: 0, smak: 0, kundeservice: 0, produkt: 0, annet: 0,
+    };
+    for (const c of baseComments) counts[c.theme] += 1;
+    return counts;
+  }, [baseComments]);
+  const redFlagCount = sentimentCounts.krever_oppfolging + sentimentCounts.negativ;
 
   const followupCount = filteredComments.filter((c) => commentStatus[c.id] === "oppfolging").length;
   const unreadCount = filteredComments.filter((c) => !commentStatus[c.id]).length;
@@ -243,6 +390,10 @@ export default function Undersokelser() {
           <button
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="btn-export-csv"
+            onClick={() => {
+              const exportUrl = `/api/admin/surveys-weekly-aggregate?front=${encodeURIComponent(frontParam)}&weeks=${weeks}&format=csv`;
+              window.location.href = exportUrl;
+            }}
           >
             ↓ Eksport CSV
           </button>
@@ -314,6 +465,22 @@ export default function Undersokelser() {
             ))}
           </div>
         </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Produkt</span>
+          <select
+            value={product}
+            onChange={(e) => setProduct(e.target.value)}
+            data-testid="select-product-filter"
+            className="text-[12px] rounded-md border border-slate-200 px-2 py-1 bg-white text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-slate-300"
+          >
+            <option value="alle">Alle produkter</option>
+            {(productOptions ?? []).map((p) => (
+              <option key={p.id} value={p.slug} data-testid={`option-product-${p.slug}`}>
+                {p.name} ({p.invitationCount.toLocaleString("no-NO")})
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="ml-auto text-[11px] text-slate-500" data-testid="text-row-count">
           {isLoading ? "Henter…" : `${filtered.length} uker · ${sum.invitasjoner.toLocaleString("no-NO")} invitasjoner`}
         </div>
@@ -359,9 +526,9 @@ export default function Undersokelser() {
         <KpiCard
           accent={accent}
           label="SVARPROSENT"
-          value={svarprosent.toFixed(1).replace(".", ",") + "%"}
+          value={(svarprosent ?? 0).toFixed(1).replace(".", ",") + "%"}
           sub="av invitasjoner"
-          delta={sum.paaminnelser > 0 ? `påminnelses-lift: ${lift.toFixed(1).replace(".", ",")}%` : "ingen påminnelser"}
+          delta={sum.paaminnelser > 0 ? `påminnelses-lift: ${(lift ?? 0).toFixed(1).replace(".", ",")}%` : "ingen påminnelser"}
           deltaTone={lift > 15 ? "up" : "neutral"}
           icon="◎"
         />
@@ -374,7 +541,7 @@ export default function Undersokelser() {
             label: "PÅMINNELSE-EFFEKT",
             text:
               sum.paaminnelser > 0
-                ? `${sum.svarEtter} av ${sum.paaminnelser} påminnelser ga svar (${lift.toFixed(1).replace(".", ",")}%)`
+                ? `${sum.svarEtter} av ${sum.paaminnelser} påminnelser ga svar (${(lift ?? 0).toFixed(1).replace(".", ",")}%)`
                 : "Ingen påminnelser sendt i valgt periode",
             sub:
               sum.paaminnelser > 0
@@ -385,7 +552,7 @@ export default function Undersokelser() {
           {
             tone: svarprosent >= 25 ? "mulighet" : "advarsel",
             label: "SVARPROSENT",
-            text: `${svarprosent.toFixed(1).replace(".", ",")}% av inviterte svarer`,
+            text: `${(svarprosent ?? 0).toFixed(1).replace(".", ",")}% av inviterte svarer`,
             sub:
               svarprosent >= 25
                 ? "Over bransje-snitt (20–25%). Hold gjeldende kadens."
@@ -398,8 +565,29 @@ export default function Undersokelser() {
       {/* Snitt-score per kvantitativt spørsmål */}
       <Card
         title="Snitt-score per spørsmål"
-        subtitle={`Aggregert for ${FRONT_LABELS[front].toLowerCase()} · trend mot forrige periode (${WINDOW_LABELS[vindu].toLowerCase()})`}
+        subtitle={`Aggregert for ${(FRONT_LABELS[front] ?? "").toLowerCase()} · trend mot forrige periode (${(WINDOW_LABELS[vindu] ?? "").toLowerCase()})`}
       >
+        {feedErrorMessage && (
+          <div
+            className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2 mb-2"
+            data-testid="text-question-feed-error"
+          >
+            Kunne ikke hente per-spørsmål-aggregat: {feedErrorMessage}
+          </div>
+        )}
+        {!feedErrorMessage && !feedLoading && questionStats.length === 0 && (
+          <div
+            className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded mb-2"
+            data-testid="text-question-feed-empty"
+          >
+            Ingen kvantitative svar i valgt periode.
+          </div>
+        )}
+        {feedLoading && questionStats.length === 0 && (
+          <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded mb-2" data-testid="text-question-feed-loading">
+            Henter snitt-score fra databasen…
+          </div>
+        )}
         <table className="w-full text-sm" data-testid="table-quant-questions">
           <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
             <tr>
@@ -412,7 +600,7 @@ export default function Undersokelser() {
             </tr>
           </thead>
           <tbody>
-            {questionStats.map((q) => {
+            {(questionStats ?? []).map((q) => {
               const max = q.type === "nps" ? 10 : 5;
               const pctFill = q.responseCount > 0 ? (q.current / max) * 100 : 0;
               const delta = fmtDelta(q.current, q.previous);
@@ -457,7 +645,7 @@ export default function Undersokelser() {
                       {delta.text}
                     </StatusPill>
                     <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
-                      forrige: {q.previous.toFixed(1).replace(".", ",")}
+                      forrige: {(q.previous ?? 0).toFixed(1).replace(".", ",")}
                     </div>
                   </td>
                 </tr>
@@ -470,9 +658,15 @@ export default function Undersokelser() {
       {/* Fritekst-kommentarer */}
       <Card
         title="Fritekst-kommentarer"
-        subtitle={`Nyeste først · ${filteredComments.length} kommentarer i valgt periode`}
+        subtitle={`AI-sortert: røde flagg først · ${filteredComments.length} kommentarer i valgt periode`}
         action={
           <div className="flex items-center gap-2 text-[11px]">
+            {redFlagCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-rose-700 font-medium" data-testid="text-comments-redflags">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                {redFlagCount} røde flagg
+              </span>
+            )}
             <span className="inline-flex items-center gap-1 text-slate-500" data-testid="text-comments-unread">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
               {unreadCount} uleste
@@ -484,34 +678,105 @@ export default function Undersokelser() {
           </div>
         }
       >
+        {/* Task #876 — AI-sentiment + tema-bucket-filter */}
+        <div className="flex flex-wrap items-center gap-3 pb-3 mb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">AI-sentiment</span>
+            <div className="inline-flex flex-wrap rounded-md border border-slate-200 overflow-hidden">
+              {(SENTIMENT_FILTERS ?? []).map((k) => {
+                const isActive = sentimentFilter === k;
+                const count = k === "alle" ? baseComments.length : sentimentCounts[k];
+                const tone = k !== "alle" ? SENTIMENT_TONE[k] : null;
+                return (
+                  <button
+                    key={k}
+                    onClick={() => setSentimentFilter(k)}
+                    data-testid={`btn-filter-sentiment-${k}`}
+                    className={`text-[11px] px-2.5 py-1 border-r border-slate-200 last:border-r-0 transition inline-flex items-center gap-1.5 ${
+                      isActive ? `${accent.bg} text-white` : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {tone && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${isActive ? "bg-white/80" : tone.dot}`} />
+                    )}
+                    <span>{k === "alle" ? "Alle" : SENTIMENT_LABELS[k]}</span>
+                    <span className={`tabular-nums text-[10px] ${isActive ? "text-white/80" : "text-slate-400"}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Tema</span>
+            <div className="inline-flex flex-wrap rounded-md border border-slate-200 overflow-hidden">
+              {(Object.keys(THEME_LABELS) as ThemeKey[]).map((k) => {
+                const isActive = themeFilter === k;
+                const count = k === "alle" ? baseComments.length : themeCounts[k];
+                return (
+                  <button
+                    key={k}
+                    onClick={() => setThemeFilter(k)}
+                    data-testid={`btn-filter-theme-${k}`}
+                    className={`text-[11px] px-2.5 py-1 border-r border-slate-200 last:border-r-0 transition inline-flex items-center gap-1.5 ${
+                      isActive ? `${accent.bg} text-white` : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span>{THEME_LABELS[k]}</span>
+                    <span className={`tabular-nums text-[10px] ${isActive ? "text-white/80" : "text-slate-400"}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {(sentimentFilter !== "alle" || themeFilter !== "alle") && (
+            <button
+              onClick={() => { setSentimentFilter("alle"); setThemeFilter("alle"); }}
+              data-testid="btn-filter-clear"
+              className="text-[11px] text-slate-500 hover:text-slate-800 underline ml-auto"
+            >
+              Nullstill filter
+            </button>
+          )}
+        </div>
+
         {filteredComments.length === 0 ? (
           <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded">
             Ingen fritekst-kommentarer i valgt periode.
           </div>
         ) : (
           <ul className="divide-y divide-slate-100" data-testid="list-comments">
-            {filteredComments.map((c) => {
+            {(filteredComments ?? []).map((c) => {
               const status = commentStatus[c.id];
               const isLest = status === "lest";
               const isOppfolging = status === "oppfolging";
-              const containerCls = isOppfolging
+              const isRedFlag = c.sentiment === "krever_oppfolging";
+              const containerCls = isRedFlag
+                ? "bg-rose-50/40 border-l-2 border-rose-400 pl-2"
+                : isOppfolging
                 ? "bg-amber-50/40"
                 : isLest
                 ? "opacity-70"
                 : "";
+              const tone = SENTIMENT_TONE[c.sentiment];
               return (
                 <li
                   key={c.id}
                   className={`py-3 px-1 ${containerCls}`}
                   data-testid={`comment-${c.id}`}
+                  data-sentiment={c.sentiment}
+                  data-theme={c.theme}
                 >
                   <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
                       <span
                         className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-700"
                         data-testid={`text-comment-front-${c.id}`}
                       >
-                        {FRONT_LABELS[c.front]}
+                        {(c.frontSlug && (FRONT_LABELS as Record<string, string>)[c.frontSlug]) ?? c.frontSlug ?? "—"}
                       </span>
                       <span className="font-medium text-slate-700" data-testid={`text-comment-customer-${c.id}`}>
                         {c.customerAlias}
@@ -522,6 +787,22 @@ export default function Undersokelser() {
                       <span data-testid={`text-comment-rating-${c.id}`}>
                         <Stars rating={c.rating} />
                       </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded ${tone.text} bg-white border border-slate-200`}
+                        data-testid={`text-comment-sentiment-${c.id}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${tone.dot}`} />
+                        {SENTIMENT_LABELS[c.sentiment]}
+                      </span>
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-600"
+                        data-testid={`text-comment-theme-${c.id}`}
+                      >
+                        {THEME_LABELS[c.theme]}
+                      </span>
+                      {isRedFlag && (
+                        <StatusPill tone="warn">⚠ Rødt flagg</StatusPill>
+                      )}
                       {isLest && (
                         <StatusPill tone="info">Lest</StatusPill>
                       )}
@@ -531,7 +812,7 @@ export default function Undersokelser() {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() => toggleStatus(c.id, "lest")}
+                        onClick={() => toggleStatus(c.id, c.frontId, "lest")}
                         data-testid={`btn-mark-read-${c.id}`}
                         className={`text-[11px] px-2 py-1 rounded border transition ${
                           isLest
@@ -542,7 +823,7 @@ export default function Undersokelser() {
                         {isLest ? "✓ Lest" : "Marker som lest"}
                       </button>
                       <button
-                        onClick={() => toggleStatus(c.id, "oppfolging")}
+                        onClick={() => toggleStatus(c.id, c.frontId, "oppfolging")}
                         data-testid={`btn-mark-followup-${c.id}`}
                         className={`text-[11px] px-2 py-1 rounded border transition ${
                           isOppfolging
@@ -570,7 +851,7 @@ export default function Undersokelser() {
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Status per uke"
-          subtitle={`Invitasjoner, påminnelser og svar (før / etter påminnelse) — ${WINDOW_LABELS[vindu].toLowerCase()}`}
+          subtitle={`Invitasjoner, påminnelser og svar (før / etter påminnelse) — ${(WINDOW_LABELS[vindu] ?? "").toLowerCase()}`}
           className="col-span-12"
         >
           <table className="w-full text-sm">
@@ -597,11 +878,11 @@ export default function Undersokelser() {
               {isEmpty && (
                 <tr>
                   <td colSpan={8} className="py-6 text-center text-[12px] text-slate-500" data-testid="row-empty">
-                    Ingen invitasjoner i valgt periode.
+                    {emptyCopy}
                   </td>
                 </tr>
               )}
-              {filtered.map((r) => {
+              {(filtered ?? []).map((r) => {
                 const tot = r.svarFor + r.svarEtter;
                 const p = r.invitasjoner > 0 ? (tot / r.invitasjoner) * 100 : 0;
                 const tone: "ok" | "warn" | "neutral" =
@@ -664,7 +945,7 @@ export default function Undersokelser() {
             <>
               <Bars data={trendData} color={accent.hex} labels={trendLabels} height={160} highlight={trendData.length - 1} />
               <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-                Snitt for valgt periode: <span className="font-semibold text-slate-800">{svarprosent.toFixed(1).replace(".", ",")}%</span>
+                Snitt for valgt periode: <span className="font-semibold text-slate-800">{(svarprosent ?? 0).toFixed(1).replace(".", ",")}%</span>
                 {" · "}Beste uke: <span className="font-semibold text-slate-800">{Math.max(...trendData).toFixed(1).replace(".", ",")}%</span>
               </div>
             </>

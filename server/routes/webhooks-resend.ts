@@ -175,6 +175,38 @@ export function registerResendWebhookRoutes(app: Express): void {
           }
         }
 
+        // Task #947 — Gavekort-påminnelser: speil event til
+        // gift_card_reminder_events slik at admin-rapport kan vise
+        // åpne-rate og konvertering pr terskel.
+        if (eventKind === "delivered" || eventKind === "opened" || eventKind === "bounced") {
+          try {
+            const { db } = await import("../db");
+            const { sql } = await import("drizzle-orm");
+            if (eventKind === "delivered") {
+              await db.execute(sql`
+                UPDATE gift_card_reminder_events
+                   SET delivered_at = COALESCE(delivered_at, ${occurredAt})
+                 WHERE message_id = ${messageId}
+              `);
+            } else if (eventKind === "opened") {
+              await db.execute(sql`
+                UPDATE gift_card_reminder_events
+                   SET opened_at = COALESCE(opened_at, ${occurredAt}),
+                       delivered_at = COALESCE(delivered_at, ${occurredAt})
+                 WHERE message_id = ${messageId}
+              `);
+            } else {
+              await db.execute(sql`
+                UPDATE gift_card_reminder_events
+                   SET bounced_at = COALESCE(bounced_at, ${occurredAt})
+                 WHERE message_id = ${messageId}
+              `);
+            }
+          } catch (err: unknown) {
+            logger.warn(TAG, "gift_card_reminder_events sync failed", { messageId, error: String(err) });
+          }
+        }
+
         // Task #846 — Survey-invitasjoner: speil event til survey_invitations
         // (openedAt + status='opened') så Tilfredshets-rapporten kan vise
         // åpne-rate per A/B-emnefelt-variant.

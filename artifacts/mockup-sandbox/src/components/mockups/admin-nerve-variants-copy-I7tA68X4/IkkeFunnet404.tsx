@@ -39,7 +39,7 @@ export default function IkkeFunnet404() {
         <div className="mt-10 text-left">
           <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Mente du:</div>
           <ul className="border border-slate-200 rounded-md divide-y divide-slate-100 bg-white">
-            {forslag.map((f) => (
+            {(forslag ?? []).map((f) => (
               <li key={f.id}>
                 <button
                   className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-slate-50 text-left"

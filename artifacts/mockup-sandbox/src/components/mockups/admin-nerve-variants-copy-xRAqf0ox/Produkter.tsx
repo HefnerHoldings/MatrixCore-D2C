@@ -26,7 +26,7 @@ function gradientFor(slug: string): string {
 }
 
 function initialsFor(name: string): string {
-  return name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase().slice(0, 2) || "P";
+  return (name ?? "").split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase().slice(0, 2) || "P";
 }
 
 function statusTone(s: string): "ok" | "warn" | "crit" | "neutral" {
@@ -133,11 +133,11 @@ export default function Produkter() {
               />
             </div>
             <div className="flex gap-1.5">
-              {filterChips.map((c, i) => (
+              {(filterChips ?? []).map((c, i) => (
                 <button
                   key={i}
                   className={`text-[11px] px-2.5 py-1 rounded-full border ${c.active ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
-                  data-testid={`chip-status-${c.label.toLowerCase()}`}
+                  data-testid={`chip-status-${(c.label ?? "").toLowerCase()}`}
                 >
                   {c.label}
                 </button>
@@ -153,7 +153,7 @@ export default function Produkter() {
         )}
         {visible.length > 0 && (
           <div className="grid grid-cols-4 gap-3">
-            {visible.map((p) => {
+            {(visible ?? []).map((p) => {
               const init = initialsFor(p.name);
               const grad = gradientFor(p.slug);
               return (
@@ -184,7 +184,7 @@ export default function Produkter() {
         {recentlyUpdated.length === 0 && <StateNote testId="state-updated-empty">Ingen oppdateringer å vise.</StateNote>}
         {recentlyUpdated.length > 0 && (
           <ul className="space-y-2.5">
-            {recentlyUpdated.map((r, i) => (
+            {(recentlyUpdated ?? []).map((r, i) => (
               <li key={r.id} className="flex items-start gap-2.5 pb-2.5 border-b border-slate-50 last:border-0 last:pb-0" data-testid={`row-oppdatering-${i}`}>
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0" />
                 <div className="flex-1 min-w-0">

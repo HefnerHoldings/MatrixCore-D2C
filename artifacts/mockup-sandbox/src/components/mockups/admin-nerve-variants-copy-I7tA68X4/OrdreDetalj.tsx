@@ -60,7 +60,7 @@ export default function OrdreDetalj() {
                 </tr>
               </thead>
               <tbody>
-                {linjer.map((l, i) => (
+                {(linjer ?? []).map((l, i) => (
                   <tr key={i} className="border-b border-slate-50" data-testid={`row-linje-${i}`}>
                     <td className="py-2.5 text-slate-800">{l.navn}</td>
                     <td className="text-right tabular-nums text-slate-600">{l.ant} stk</td>
@@ -82,7 +82,7 @@ export default function OrdreDetalj() {
 
           <Card title="Tidslinje" subtitle="Status-oppdateringer for ordren">
             <ol className="flex items-center justify-between gap-2">
-              {steg.map((s, i) => (
+              {(steg ?? []).map((s, i) => (
                 <li key={i} className="flex-1 text-center" data-testid={`step-tidslinje-${i}`}>
                   <div className={`mx-auto w-8 h-8 rounded-full grid place-items-center text-[12px] font-semibold ${s.ferdig ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-400 border border-slate-200"}`}>
                     {s.ferdig ? "✓" : i + 1}

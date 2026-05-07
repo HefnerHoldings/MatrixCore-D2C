@@ -79,6 +79,9 @@ export async function ensureSurveyTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE survey_invitations ADD COLUMN IF NOT EXISTS message_id TEXT`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_message_idx ON survey_invitations (message_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_variant_idx ON survey_invitations (survey_id, subject_variant_key)`);
+      // Task #871 — knytt invitasjon til produkt for per-SKU-aggregat.
+      await db.execute(sql`ALTER TABLE survey_invitations ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_product_idx ON survey_invitations (product_id)`);
 
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS survey_responses (
@@ -98,6 +101,22 @@ export async function ensureSurveyTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_responses_survey_idx ON survey_responses (survey_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_responses_version_idx ON survey_responses (version_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_responses_invitation_idx ON survey_responses (invitation_id)`);
+
+      // Task #867 — Audit-trail for endringer i surveys.config.subjectVariants.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS survey_subject_variant_audit (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          survey_id VARCHAR NOT NULL,
+          front_id VARCHAR NOT NULL,
+          actor_id VARCHAR,
+          actor_name TEXT,
+          before_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          after_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          diff_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_subject_variant_audit_survey_idx ON survey_subject_variant_audit (survey_id, created_at)`);
 
       // Task #845 — Spørsmåls-bibliotek per produkt-kategori.
       await db.execute(sql`

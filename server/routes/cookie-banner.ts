@@ -20,6 +20,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { cookieBannerConfig, consentLog } from "@shared/schema";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
+import { recordConsent } from "../services/consent-log";
 
 const TAG = "CookieBanner";
 
@@ -306,6 +307,56 @@ export function registerCookieBannerRoutes(app: Express): void {
       res.json({ consents: rows, filters: { currentOnly, frontId: frontId ?? null, customerId: customerId ?? null } });
     } catch (err) {
       logger.error(TAG, "consents list failed", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/cookie-banner/_/consents/admin-override — Task #879.
+  //
+  // Lar kundeservice trekke tilbake (eller endre) markedsførings-samtykke
+  // direkte fra kunde-kortet uten å åpne CMP-redaktøren eller be kunden
+  // gjøre det selv via banneret. Skriver via samme `recordConsent`-helper
+  // som banner/SDK slik at:
+  //   - merge-semantikken bevares (kategorier som ikke nevnes beholder
+  //     sin tidligere verdi),
+  //   - forrige `isCurrent`-rad demotes atomisk, og
+  //   - `source: "admin_override"` gjør endringen synlig i audit-loggen
+  //     i CMP-redaktøren.
+  const adminOverrideSchema = z.object({
+    customerId: z.string().uuid(),
+    frontId: z.string().uuid().nullable().optional(),
+    purposes: z.record(z.string().min(1).max(50), z.boolean()).refine(
+      (p) => Object.keys(p).length > 0,
+      { message: "Minst én kategori må sendes med" },
+    ),
+  });
+
+  app.post("/api/admin/cookie-banner/_/consents/admin-override", requireAdmin, async (req, res) => {
+    try {
+      const parsed = adminOverrideSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig request", details: parsed.error.format() });
+        return;
+      }
+      const { customerId, frontId, purposes } = parsed.data;
+      const result = await recordConsent({
+        customerId,
+        visitorHash: null,
+        frontId: frontId ?? null,
+        purposes,
+        source: "admin_override",
+        ip: req.ip ?? null,
+        userAgent: req.get("user-agent") ?? null,
+      });
+      logger.info(TAG, "admin override applied", {
+        customerId,
+        frontId: frontId ?? null,
+        purposes,
+        consentId: result.id,
+      });
+      res.json({ ok: true, consent: { id: result.id, createdAt: result.createdAt, purposes: result.purposes } });
+    } catch (err) {
+      logger.error(TAG, "admin override failed", { error: String(err) });
       res.status(500).json({ error: String(err) });
     }
   });

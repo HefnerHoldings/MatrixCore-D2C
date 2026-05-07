@@ -42,12 +42,62 @@ export interface SupportSlaAlertResult {
   notified: number;
   /** Antall rader vi ikke klarte å varsle pga. feil. */
   failed: number;
+  /** Task #904 — antall vellykkede e-post-sendinger til support-teamet
+   *  i dette passet. Telles per (kø-rad × mottaker) — så med N
+   *  mottakere kan denne være opptil `notified * N`. Hopper over (og
+   *  telles ikke) når SUPPORT_EMAIL/ADMIN_EMAIL ikke er satt eller når
+   *  Resend feiler. */
+  emailsSent: number;
 }
 
 /** Bygger samme deep-link som scheduler-jobben bruker. Eksportert slik at
  *  tester kan verifisere kontrakten uten å duplisere strengen. */
 export function buildSupportSlaLink(queueId: string): string {
   return `/admin/marked/godkjennings-ko?tab=support&id=${encodeURIComponent(queueId)}`;
+}
+
+/** Task #904 — bygger en absolutt URL til Godkjennings-køen for bruk i
+ *  e-post-knappen. Faller tilbake til relativ path hvis ingen base-URL er
+ *  konfigurert (e-post-klienter åpner da fortsatt lenken hvis de er
+ *  innlogget i admin), men foretrekker `PUBLIC_BASE_URL`/`BASE_URL` slik
+ *  at lenken funker uavhengig av hvor mottakeren leser e-posten. */
+export function buildSupportSlaEmailUrl(queueId: string): string {
+  const base = (process.env.PUBLIC_BASE_URL || process.env.BASE_URL || "").replace(/\/+$/, "");
+  const path = buildSupportSlaLink(queueId);
+  return base ? `${base}${path}` : path;
+}
+
+function escapeHtmlForEmail(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Task #904 — bygger HTML-kroppen for SLA-brudd-e-posten. Holder samme
+ *  tittel/melding som admin-notifikasjonen, og legger på en CTA-knapp som
+ *  går rett til Godkjennings-køen → support-fanen → den aktuelle raden. */
+export function buildSupportSlaEmailHtml(params: {
+  title: string;
+  message: string;
+  url: string;
+}): string {
+  const title = escapeHtmlForEmail(params.title);
+  const message = escapeHtmlForEmail(params.message);
+  const url = escapeHtmlForEmail(params.url);
+  return `<!doctype html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0b0b0c;color:#f5f5f5;padding:24px;margin:0">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#161618;border:1px solid #2a2a2d;border-radius:12px">
+    <tr><td style="padding:24px">
+      <p style="margin:0 0 8px;color:#C9A432;font-size:12px;letter-spacing:1px;text-transform:uppercase">MatrixCORE · Support-SLA</p>
+      <h1 style="margin:0 0 12px;font-size:18px;line-height:1.3;color:#fff">${title}</h1>
+      <p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#d6d6d6">${message}</p>
+      <p style="margin:0 0 4px"><a href="${url}" style="display:inline-block;padding:10px 16px;background:#C9A432;color:#0b0b0c;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">Åpne i Godkjennings-køen</a></p>
+      <p style="margin:16px 0 0;font-size:12px;color:#888">Eller lim inn lenken i nettleseren: <span style="color:#aaa">${url}</span></p>
+    </td></tr>
+  </table>
+</body></html>`;
 }
 
 interface QueueRowSnapshot {
@@ -67,6 +117,26 @@ function describeOverdue(row: QueueRowSnapshot, now: Date): { title: string; mes
       `En negativ-svar-sak har vært i kø i ${ageDays} dager og passerte 7-dagers-fristen ` +
       `for ${overdueDays} dag(er) siden. Åpne saken i Godkjennings-køen for å svare og lukke loopen.`,
   };
+}
+
+/** Task #904 — leser support-mottakerne fra eksisterende env-konfig.
+ *  Vi gjenbruker `ADMIN_EMAIL` (samme variabelen som brukes av andre
+ *  KPI-/drifts-mailer som novelty-quality-alerts og daily-night-report)
+ *  og støtter komma-separert liste slik at hele support-teamet kan stå
+ *  i samme variabel uten ny konfig-kanal. SUPPORT_EMAIL respekteres
+ *  først hvis den er satt (mer presis avsenderliste enn ADMIN_EMAIL).
+ *  Returnerer alltid en de-dupet liste — tom liste betyr "ikke send". */
+export function resolveSupportRecipients(): string[] {
+  const raw = (process.env.SUPPORT_EMAIL || process.env.ADMIN_EMAIL || "").trim();
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(
+      (s, i, arr) =>
+        s.length > 0 &&
+        arr.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i,
+    );
 }
 
 /** Henter neste batch av overdue support_followup-rader som *ikke*
@@ -122,6 +192,7 @@ export async function processSupportFollowupSlaAlerts(
     candidates: 0,
     notified: 0,
     failed: 0,
+    emailsSent: 0,
   };
 
   // ID-er som har feilet i create-steget i denne kjøringen. Vi
@@ -131,6 +202,14 @@ export async function processSupportFollowupSlaAlerts(
 
   try {
     const { createAdminNotification } = await import("../notifications");
+    // Task #904 — last support-mottakerne én gang per pass. Hvis env
+    // ikke er satt sender vi ingen e-post (admin-notifikasjonen står
+    // fortsatt). Vi laster `sendGenericEmail` lazy slik at testing av
+    // fetch-/describe-helperne ikke trenger Resend i tre.
+    const supportRecipients = resolveSupportRecipients();
+    const sendGenericEmail = supportRecipients.length > 0
+      ? (await import("../email")).sendGenericEmail
+      : null;
 
     for (let iter = 0; iter < MAX_ITERATIONS; iter += 1) {
       const batch = await fetchOverdueBatch(now, failedIds);
@@ -149,14 +228,64 @@ export async function processSupportFollowupSlaAlerts(
             },
             now,
           );
-          await createAdminNotification(
+          const created = await createAdminNotification(
             "support_sla_breach",
             title,
             message,
             buildSupportSlaLink(row.id),
           );
+          if (!created) {
+            // Insert feilet — la raden komme tilbake i neste pass.
+            // Ingen e-post sendes så vi ikke spammer support uten at
+            // notifikasjonen faktisk eksisterer.
+            throw new Error("createAdminNotification returnerte null");
+          }
           result.notified += 1;
           notifiedThisBatch += 1;
+
+          // Task #904 — send e-post-varsel til support-teamet parallelt.
+          // Idempotens: vi kommer kun hit én gang per kø-rad fordi
+          // NOT EXISTS-filteret over admin_notifications fjerner raden
+          // fra `fetchOverdueBatch` så snart createAdminNotification
+          // har gått igjennom. Mailen er derfor også one-shot per rad.
+          if (sendGenericEmail && supportRecipients.length > 0) {
+            const url = buildSupportSlaEmailUrl(row.id);
+            const html = buildSupportSlaEmailHtml({ title, message, url });
+            await Promise.all(
+              supportRecipients.map(async (to) => {
+                try {
+                  const send = await sendGenericEmail({
+                    to,
+                    subject: `[Support-SLA] ${title}`,
+                    html,
+                    type: "support_sla_breach",
+                    relatedEntityType: "survey_approval_queue",
+                    relatedEntityId: row.id,
+                    metadata: {
+                      queueId: row.id,
+                      frontId: row.frontId,
+                      notificationId: created.id,
+                    },
+                  });
+                  if (send.ok) {
+                    result.emailsSent += 1;
+                  } else {
+                    logger.warn(TAG, "E-post-utsending feilet", {
+                      queueId: row.id,
+                      to,
+                      error: send.error,
+                    });
+                  }
+                } catch (mailErr) {
+                  logger.error(TAG, "E-post-utsending kastet", {
+                    queueId: row.id,
+                    to,
+                    error: String(mailErr),
+                  });
+                }
+              }),
+            );
+          }
         } catch (err) {
           result.failed += 1;
           failedIds.push(row.id);
@@ -179,7 +308,7 @@ export async function processSupportFollowupSlaAlerts(
     if (result.notified > 0 || result.failed > 0) {
       logger.info(
         TAG,
-        `SLA-varsel-pass: candidates=${result.candidates} notified=${result.notified} failed=${result.failed}`,
+        `SLA-varsel-pass: candidates=${result.candidates} notified=${result.notified} failed=${result.failed} emailsSent=${result.emailsSent}`,
       );
     }
   } catch (err) {

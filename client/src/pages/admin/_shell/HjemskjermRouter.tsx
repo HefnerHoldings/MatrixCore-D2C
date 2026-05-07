@@ -1,6 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import {
   ACCENTS,
   Card,
@@ -44,7 +64,13 @@ type LayoutResponse = {
   hidden: AdminHomeWidgetKey[];
   isDefault: boolean;
   updatedAt: string | null;
+  // Task #869 — kilden til den returnerte layouten.
+  source?: "personal" | "role" | "default";
+  hasPersonal?: boolean;
+  hasRoleDefault?: boolean;
 };
+
+type LayoutScope = "personal" | "role";
 
 function useHomeLayout(role: AdminRole | null) {
   return useQuery<LayoutResponse>({
@@ -55,14 +81,28 @@ function useHomeLayout(role: AdminRole | null) {
   });
 }
 
-async function putLayout(role: AdminRole, widgets: AdminHomeWidgetKey[]): Promise<void> {
+// Task #869 — `scope` styrer om layouten lagres per bruker (default) eller
+// som rolle-default for alle med samme rolle. Sistnevnte krever admin.
+async function putLayout(role: AdminRole, widgets: AdminHomeWidgetKey[], scope: LayoutScope = "personal"): Promise<void> {
   const res = await fetch(`/api/admin/home/layout/${role}`, {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ widgets, hidden: [] }),
+    body: JSON.stringify({ widgets, hidden: [], scope }),
   });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Kunne ikke lagre");
+}
+
+// Task #869 — Nullstiller personlig overstyring slik at brukeren faller
+// tilbake til rolle-defaulten igjen.
+async function resetPersonalLayout(role: AdminRole): Promise<void> {
+  const res = await fetch(`/api/admin/home/layout/${role}/reset`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "personal" }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Kunne ikke nullstille");
 }
 
 type UserPrefsResponse = { recentRoutes: string[]; favorites: string[] };
@@ -542,6 +582,73 @@ const WIDGET_RENDERERS: Record<AdminHomeWidgetKey, () => JSX.Element> = {
   "tilfredshet": TilfredshetWidget,
 };
 
+// Task #870 — én sortable tile pr. widget. Bruker @dnd-kit/sortable så samme
+// kode dekker mus, touch og keyboard via sensorene satt opp i HjemskjermRouter.
+// Hele tile-en fungerer som drag-target (cursor-move) for å bevare den enkle
+// «trykk og dra»-opplevelsen fra HTML5-versjonen.
+function SortableWidgetTile({
+  widgetKey,
+  meta,
+  span,
+  isOver,
+  onRemove,
+  children,
+}: {
+  widgetKey: AdminHomeWidgetKey;
+  meta: AdminHomeWidgetMeta | undefined;
+  span: string;
+  isOver: boolean;
+  onRemove: () => void;
+  children: React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: widgetKey,
+  });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    touchAction: "none",
+  };
+  const editClass = `relative rounded outline-dashed outline-2 outline-offset-2 ${
+    isDragging ? "outline-cyan-500 opacity-60" : isOver ? "outline-cyan-400" : "outline-slate-300"
+  }`;
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`${span} cursor-move`}
+      data-testid={`widget-${widgetKey}`}
+      {...attributes}
+      {...listeners}
+    >
+      <div className={editClass}>
+        <div
+          className="absolute -top-2 left-2 z-10 rounded bg-slate-900 text-white text-[10px] font-mono px-1.5 py-0.5 shadow"
+          data-testid={`drag-handle-${widgetKey}`}
+        >
+          ⋮⋮ {meta?.label ?? widgetKey}
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          title={`Fjern ${meta?.label ?? widgetKey}`}
+          aria-label={`Fjern ${meta?.label ?? widgetKey}`}
+          className="absolute -top-2 -right-2 z-10 h-6 w-6 rounded-full bg-white border border-slate-300 text-rose-600 hover:bg-rose-50 hover:border-rose-300 text-[12px] leading-none font-mono shadow flex items-center justify-center"
+          data-testid={`btn-remove-widget-${widgetKey}`}
+        >
+          ✕
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function widgetSpan(meta: AdminHomeWidgetMeta | undefined): string {
   if (!meta) return "col-span-1";
   if (meta.size === "lg") return "col-span-1 md:col-span-2 xl:col-span-3";
@@ -554,7 +661,11 @@ export default function HjemskjermRouter() {
   const role = (user?.role ?? "viewer") as AdminRole;
   const layoutQ = useHomeLayout(role);
   const qc = useQueryClient();
-  const canEdit = role === "admin" || role === "superadmin";
+  // Task #869 — Alle innloggede brukere kan nå redigere sin personlige
+  // layout. Kun admin/superadmin får velge "rolle-default" som scope, men
+  // selve rediger-knappen er tilgjengelig for alle.
+  const canEdit = !!user?.id;
+  const canEditRoleDefault = role === "admin" || role === "superadmin";
 
   const widgets: AdminHomeWidgetKey[] = useMemo(() => {
     const allowed = new Set(widgetsForRole(role).map((w) => w.key));
@@ -573,16 +684,85 @@ export default function HjemskjermRouter() {
   // Lagring sender hele rekkefølgen til den eksisterende PUT-endpointet.
   // Task #868 — utvidet med add/remove direkte i edit-mode (✕ pr. tile,
   // «+ Legg til widget»-popover som viser ikke-aktiverte widgets).
+  // Task #870 — bytter fra HTML5 native drag-and-drop til @dnd-kit slik at
+  // touch-enheter (iPad/iPhone/Android) også kan flytte widgets via
+  // PointerSensor + TouchSensor. KeyboardSensor bevarer tilgjengelighet.
   const [editMode, setEditMode] = useState(false);
   const [draft, setDraft] = useState<AdminHomeWidgetKey[]>([]);
   const [dragKey, setDragKey] = useState<AdminHomeWidgetKey | null>(null);
   const [overKey, setOverKey] = useState<AdminHomeWidgetKey | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // Task #869 — Default-scope er "personal" så individuelle endringer ikke
+  // sprer seg til andre med samme rolle. Admin kan veksle til "role" for å
+  // oppdatere standard-oppsettet.
+  const [scope, setScope] = useState<LayoutScope>("personal");
+  // Task #917 — refs for klikk-utenfor-deteksjon og fokus-retur når popoveren
+  // for «+ Legg til widget» lukkes.
+  const addPopoverRef = useRef<HTMLDivElement | null>(null);
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+  // Holder styr på om lukkingen ble trigget av brukerinteraksjon (klikk-utenfor
+  // eller Esc) slik at vi kun returnerer fokus i de tilfellene — ikke når
+  // popoveren lukkes som følge av at edit-modus avsluttes eller en widget
+  // legges til.
+  const returnFocusRef = useRef(false);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  // Task #918 — undo-toasts ved fjerning av widgets. Hver toast husker
+  // widget-nøkkelen, label-en og opprinnelig index, slik at «Angre» kan
+  // sette tilen tilbake i samme posisjon i draft. Stables ved flere fjern
+  // etter hverandre, og hver toast har 5 sekunders auto-timeout.
+  type RemovedToast = {
+    id: number;
+    key: AdminHomeWidgetKey;
+    label: string;
+    index: number;
+  };
+  const [removedToasts, setRemovedToasts] = useState<RemovedToast[]>([]);
 
   // Holder draft synkronisert med server-data så lenge vi ikke aktivt redigerer.
   useEffect(() => {
     if (!editMode) setDraft(widgets);
   }, [widgets, editMode]);
+
+  // Task #917 — lukk popover ved klikk utenfor eller Esc, og returner fokus
+  // til åpne-knappen. Bruker `mousedown` for å unngå å konkurrere med
+  // tile-drag eller klikk-handlere som hub-snarveiene under.
+  useEffect(() => {
+    if (!addOpen) return;
+    const handlePointer = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (addPopoverRef.current?.contains(target)) return;
+      if (addButtonRef.current?.contains(target)) return;
+      returnFocusRef.current = true;
+      setAddOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      returnFocusRef.current = true;
+      setAddOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointer);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handlePointer);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [addOpen]);
+
+  // Task #917 — etter at popoveren har lukket pga. klikk utenfor / Esc,
+  // flytt fokus tilbake til åpne-knappen for tastatur-brukere.
+  useEffect(() => {
+    if (addOpen) return;
+    if (!returnFocusRef.current) return;
+    returnFocusRef.current = false;
+    addButtonRef.current?.focus();
+  }, [addOpen]);
 
   const dirty = useMemo(() => {
     if (draft.length !== widgets.length) return true;
@@ -590,12 +770,27 @@ export default function HjemskjermRouter() {
   }, [draft, widgets]);
 
   const saveMut = useMutation({
-    mutationFn: () => putLayout(role, draft),
+    mutationFn: () => putLayout(role, draft, scope),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${role}`] });
       setEditMode(false);
       setDragKey(null);
       setOverKey(null);
+      setRemovedToasts([]);
+    },
+  });
+
+  // Task #869 — Sletter brukerens personlige overstyring og faller tilbake
+  // til rolle-defaulten. Knappen vises kun når brukeren faktisk har en
+  // personlig layout lagret.
+  const resetPersonalMut = useMutation({
+    mutationFn: () => resetPersonalLayout(role),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${role}`] });
+      setEditMode(false);
+      setDragKey(null);
+      setOverKey(null);
+      setRemovedToasts([]);
     },
   });
 
@@ -603,6 +798,7 @@ export default function HjemskjermRouter() {
     setDraft(widgets);
     setEditMode(true);
     setAddOpen(false);
+    setScope("personal");
   };
   const cancelEdit = () => {
     setDraft(widgets);
@@ -610,12 +806,65 @@ export default function HjemskjermRouter() {
     setDragKey(null);
     setOverKey(null);
     setAddOpen(false);
+    setScope("personal");
+    setRemovedToasts([]);
   };
 
   // Task #868 — fjerner widget fra draft. Selve lagringen skjer fortsatt via
   // PUT-endpointet når brukeren trykker «Lagre layout».
+  // Task #918 — viser i tillegg en stable-bar undo-toast med 5s timeout
+  // som lar admin angre fjerningen og sette tilen tilbake i samme posisjon.
   const removeWidget = (key: AdminHomeWidgetKey) => {
-    setDraft((prev) => prev.filter((k) => k !== key));
+    const meta = metaByKey.get(key);
+    const label = meta?.label ?? key;
+    let removedIndex = -1;
+    setDraft((prev) => {
+      const idx = prev.indexOf(key);
+      if (idx === -1) return prev;
+      removedIndex = idx;
+      const next = [...prev];
+      next.splice(idx, 1);
+      return next;
+    });
+    if (removedIndex === -1) return;
+    const toastId = Date.now() + Math.floor(Math.random() * 1000);
+    const capturedIndex = removedIndex;
+    setRemovedToasts((prev) => [...prev, { id: toastId, key, label, index: capturedIndex }]);
+    window.setTimeout(() => {
+      setRemovedToasts((prev) => prev.filter((t) => t.id !== toastId));
+    }, 5000);
+  };
+  const undoRemoveWidget = (toast: RemovedToast) => {
+    setDraft((prev) => {
+      if (prev.includes(toast.key)) return prev;
+      const next = [...prev];
+      const insertAt = Math.max(0, Math.min(toast.index, next.length));
+      next.splice(insertAt, 0, toast.key);
+      return next;
+    });
+    setRemovedToasts((prev) => prev.filter((t) => t.id !== toast.id));
+  };
+  // Task #1410 — angrer alle ventende widget-fjerninger på én gang.
+  // Hver toast.index ble fanget mot draft slik den var i øyeblikket
+  // widgeten ble fjernet, så vi må replaye angringen i motsatt
+  // rekkefølge (LIFO) — det tilsvarer at admin trykker individuell
+  // «Angre» fra nyeste til eldste, og rekonstruerer eksakt forrige
+  // layout. Lukker hele toast-stabelen etterpå.
+  const undoAllRemovedWidgets = () => {
+    setDraft((prev) => {
+      const next = [...prev];
+      for (let i = removedToasts.length - 1; i >= 0; i--) {
+        const toast = removedToasts[i];
+        if (next.includes(toast.key)) continue;
+        const insertAt = Math.max(0, Math.min(toast.index, next.length));
+        next.splice(insertAt, 0, toast.key);
+      }
+      return next;
+    });
+    setRemovedToasts([]);
+  };
+  const dismissToast = (id: number) => {
+    setRemovedToasts((prev) => prev.filter((t) => t.id !== id));
   };
   // Task #868 — legger til en widget på slutten av draft. Begrenset til
   // widgets som rollen har tilgang til (allowedKeys) og ikke allerede er
@@ -623,6 +872,9 @@ export default function HjemskjermRouter() {
   const addWidget = (key: AdminHomeWidgetKey) => {
     setDraft((prev) => (prev.includes(key) ? prev : [...prev, key]));
     setAddOpen(false);
+    // Task #918 — hvis denne widgeten nylig ble fjernet, lukk tilhørende
+    // undo-toast siden brukeren har lagt den til igjen manuelt.
+    setRemovedToasts((prev) => prev.filter((t) => t.key !== key));
   };
 
   // Tilgjengelige widgets for rollen som ikke allerede ligger i draft.
@@ -631,48 +883,82 @@ export default function HjemskjermRouter() {
     return widgetsForRole(role).filter((w) => !inDraft.has(w.key));
   }, [role, draft]);
 
-  const onDragStart = (key: AdminHomeWidgetKey) => (e: React.DragEvent) => {
-    setDragKey(key);
-    e.dataTransfer.effectAllowed = "move";
-    // Kreves av Firefox for at drag skal starte i det hele tatt.
-    try { e.dataTransfer.setData("text/plain", key); } catch { /* noop */ }
+  const onDndDragStart = (e: DragStartEvent) => {
+    setDragKey(e.active.id as AdminHomeWidgetKey);
+    setOverKey(null);
   };
-  const onDragOver = (overKeyArg: AdminHomeWidgetKey) => (e: React.DragEvent) => {
-    if (!dragKey) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    if (dragKey === overKeyArg) return;
-    if (overKey !== overKeyArg) setOverKey(overKeyArg);
+  const onDndDragOver = (e: DragOverEvent) => {
+    const activeId = e.active.id as AdminHomeWidgetKey;
+    const overId = e.over?.id as AdminHomeWidgetKey | undefined;
+    if (!overId) return;
+    if (overKey !== overId) setOverKey(overId);
+    if (activeId === overId) return;
+    // Live preview: omrokker draft kontinuerlig mens brukeren drar over en
+    // annen tile, slik at den nye rekkefølgen ses umiddelbart (parity med
+    // den tidligere HTML5-implementasjonen).
     setDraft((prev) => {
-      const fromIdx = prev.indexOf(dragKey);
-      const toIdx = prev.indexOf(overKeyArg);
+      const fromIdx = prev.indexOf(activeId);
+      const toIdx = prev.indexOf(overId);
       if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
-      const next = [...prev];
-      next.splice(fromIdx, 1);
-      next.splice(toIdx, 0, dragKey);
-      return next;
+      return arrayMove(prev, fromIdx, toIdx);
     });
   };
-  const onDrop = (e: React.DragEvent) => {
-    e.preventDefault();
+  const onDndDragEnd = (_e: DragEndEvent) => {
     setDragKey(null);
     setOverKey(null);
   };
-  const onDragEnd = () => {
+  const onDndDragCancel = () => {
     setDragKey(null);
     setOverKey(null);
   };
 
   const nav = useMemo(() => matrixcoreNav("start"), []);
+  const layoutSource = layoutQ.data?.source ?? (layoutQ.data?.isDefault ? "default" : "role");
+  const hasPersonal = !!layoutQ.data?.hasPersonal;
+  // Task #869 — Subtitle reflekterer hvilken kilde layouten kommer fra:
+  //   personal → din egen overstyring, role → rolle-default, default → katalog-default.
   const subtitle = editMode
-    ? "Redigeringsmodus — dra widgets for å endre rekkefølge"
-    : layoutQ.data?.isDefault
-      ? `Rolle-tilpasset hjemskjerm — standard oppsett for ${user?.roleLabel ?? role}`
-      : `Rolle-tilpasset hjemskjerm — egen oppsett for ${user?.roleLabel ?? role}`;
+    ? scope === "role"
+      ? `Redigeringsmodus — endrer rolle-default for ${user?.roleLabel ?? role}`
+      : "Redigeringsmodus — endrer din personlige hjemskjerm"
+    : layoutSource === "personal"
+      ? `Personlig hjemskjerm — kun for deg`
+      : layoutSource === "role"
+        ? `Hjemskjerm — rolle-default for ${user?.roleLabel ?? role}`
+        : `Hjemskjerm — standard oppsett for ${user?.roleLabel ?? role}`;
 
+  const saveLabel = scope === "role" ? "Lagre for rolle" : "Lagre personlig";
   const headerActions = canEdit ? (
     editMode ? (
       <div className="flex items-center gap-2">
+        {/* Task #869 — admin/superadmin kan veksle scope ved lagring. */}
+        {canEditRoleDefault && (
+          <div
+            className="flex items-center rounded border border-slate-300 bg-white text-[11px] font-mono overflow-hidden"
+            data-testid="scope-toggle"
+            role="group"
+            aria-label="Scope for lagring"
+          >
+            <button
+              type="button"
+              onClick={() => setScope("personal")}
+              className={`px-2.5 py-1.5 ${scope === "personal" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-50"}`}
+              data-testid="btn-scope-personal"
+              aria-pressed={scope === "personal"}
+            >
+              Personlig
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope("role")}
+              className={`px-2.5 py-1.5 border-l border-slate-300 ${scope === "role" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-50"}`}
+              data-testid="btn-scope-role"
+              aria-pressed={scope === "role"}
+            >
+              Rolle-default
+            </button>
+          </div>
+        )}
         <button
           type="button"
           onClick={cancelEdit}
@@ -689,7 +975,7 @@ export default function HjemskjermRouter() {
           className={`text-[11px] font-mono px-3 py-1.5 rounded ${dirty && !saveMut.isPending ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-slate-100 text-slate-400 cursor-not-allowed"}`}
           data-testid="btn-edit-save"
         >
-          {saveMut.isPending ? "Lagrer…" : "Lagre layout"}
+          {saveMut.isPending ? "Lagrer…" : saveLabel}
         </button>
         <Link
           href="/admin/matrixcore/hjemskjerm-oppsett"
@@ -701,6 +987,24 @@ export default function HjemskjermRouter() {
       </div>
     ) : (
       <div className="flex items-center gap-2">
+        {/* Task #869 — Når brukeren har en personlig overstyring, kan de
+            tilbakestille for å falle tilbake til rolle-defaulten. */}
+        {hasPersonal && (
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm("Tilbakestille personlig hjemskjerm? Du vil få rolle-standarden tilbake.")) {
+                resetPersonalMut.mutate();
+              }
+            }}
+            disabled={resetPersonalMut.isPending}
+            className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+            data-testid="btn-reset-personal"
+            title="Slett din personlige overstyring og bruk rolle-standarden"
+          >
+            ⟲ Bruk rolle-standard
+          </button>
+        )}
         <button
           type="button"
           onClick={enterEdit}
@@ -743,7 +1047,7 @@ export default function HjemskjermRouter() {
             <div className="flex items-center justify-between gap-3">
               <span>
                 <span className="font-mono mr-2">⋮⋮</span>
-                Dra widgets for å endre rekkefølgen, fjern med ✕, eller legg til nye fra knappen til høyre. Endringer vises live, og lagres når du trykker «Lagre layout».
+                Dra widgets for å endre rekkefølgen, fjern med ✕, eller legg til nye fra knappen til høyre. Endringer vises live, og lagres {scope === "role" ? "som rolle-default for alle med samme rolle" : "som din personlige hjemskjerm"} når du trykker «Lagre».
               </span>
               <div className="flex items-center gap-2">
                 {dirty && (
@@ -751,6 +1055,7 @@ export default function HjemskjermRouter() {
                 )}
                 <div className="relative">
                   <button
+                    ref={addButtonRef}
                     type="button"
                     onClick={() => setAddOpen((v) => !v)}
                     disabled={availableToAdd.length === 0}
@@ -762,6 +1067,7 @@ export default function HjemskjermRouter() {
                   </button>
                   {addOpen && availableToAdd.length > 0 && (
                     <div
+                      ref={addPopoverRef}
                       className="absolute right-0 mt-1 w-80 max-h-80 overflow-auto rounded border border-slate-200 bg-white shadow-lg z-20"
                       data-testid="popover-add-widget"
                     >
@@ -803,60 +1109,105 @@ export default function HjemskjermRouter() {
               <span className="font-mono">{role}</span> via <Link className="text-cyan-700 hover:underline" href="/admin/matrixcore/hjemskjerm-oppsett">Hjemskjerm-oppsett</Link>.
             </div>
           </Card>
+        ) : editMode ? (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragStart={onDndDragStart}
+            onDragOver={onDndDragOver}
+            onDragEnd={onDndDragEnd}
+            onDragCancel={onDndDragCancel}
+          >
+            <SortableContext items={renderList} strategy={rectSortingStrategy}>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-widgets">
+                {renderList.map((key) => {
+                  const Renderer = WIDGET_RENDERERS[key];
+                  const meta = metaByKey.get(key);
+                  if (!Renderer) return null;
+                  return (
+                    <SortableWidgetTile
+                      key={key}
+                      widgetKey={key}
+                      meta={meta}
+                      span={widgetSpan(meta)}
+                      isOver={overKey === key && dragKey !== key}
+                      onRemove={() => removeWidget(key)}
+                    >
+                      <Renderer />
+                    </SortableWidgetTile>
+                  );
+                })}
+              </div>
+            </SortableContext>
+          </DndContext>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-widgets">
             {renderList.map((key) => {
               const Renderer = WIDGET_RENDERERS[key];
               const meta = metaByKey.get(key);
               if (!Renderer) return null;
-              const isDragging = editMode && dragKey === key;
-              const isOver = editMode && overKey === key && dragKey !== key;
-              const editClass = editMode
-                ? `relative rounded outline-dashed outline-2 outline-offset-2 ${isDragging ? "outline-cyan-500 opacity-60" : isOver ? "outline-cyan-400" : "outline-slate-300"}`
-                : "";
               return (
-                <div
-                  key={key}
-                  className={`${widgetSpan(meta)} ${editMode ? "cursor-move" : ""}`}
-                  data-testid={`widget-${key}`}
-                  draggable={editMode}
-                  onDragStart={editMode ? onDragStart(key) : undefined}
-                  onDragOver={editMode ? onDragOver(key) : undefined}
-                  onDrop={editMode ? onDrop : undefined}
-                  onDragEnd={editMode ? onDragEnd : undefined}
-                >
-                  <div className={editClass}>
-                    {editMode && (
-                      <>
-                        <div
-                          className="absolute -top-2 left-2 z-10 rounded bg-slate-900 text-white text-[10px] font-mono px-1.5 py-0.5 shadow"
-                          data-testid={`drag-handle-${key}`}
-                        >
-                          ⋮⋮ {meta?.label ?? key}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeWidget(key);
-                          }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          draggable={false}
-                          onDragStart={(e) => e.preventDefault()}
-                          title={`Fjern ${meta?.label ?? key}`}
-                          aria-label={`Fjern ${meta?.label ?? key}`}
-                          className="absolute -top-2 -right-2 z-10 h-6 w-6 rounded-full bg-white border border-slate-300 text-rose-600 hover:bg-rose-50 hover:border-rose-300 text-[12px] leading-none font-mono shadow flex items-center justify-center"
-                          data-testid={`btn-remove-widget-${key}`}
-                        >
-                          ✕
-                        </button>
-                      </>
-                    )}
-                    <Renderer />
-                  </div>
+                <div key={key} className={widgetSpan(meta)} data-testid={`widget-${key}`}>
+                  <Renderer />
                 </div>
               );
             })}
+          </div>
+        )}
+        {editMode && removedToasts.length > 0 && (
+          <div
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 pointer-events-none"
+            data-testid="stack-undo-toasts"
+          >
+            {removedToasts.length > 1 && (
+              <div
+                className="pointer-events-auto flex items-center gap-3 rounded-md bg-slate-950 text-white text-[12px] px-3 py-2 shadow-lg border border-cyan-700"
+                data-testid="bar-undo-all-removed"
+                role="status"
+              >
+                <span>
+                  <span className="font-medium">{removedToasts.length}</span> widgets fjernet
+                </span>
+                <button
+                  type="button"
+                  onClick={undoAllRemovedWidgets}
+                  className="font-mono text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
+                  data-testid="btn-undo-all-removed"
+                >
+                  Angre alle
+                </button>
+              </div>
+            )}
+            {removedToasts.map((toast) => (
+              <div
+                key={toast.id}
+                className="pointer-events-auto flex items-center gap-3 rounded-md bg-slate-900 text-white text-[12px] px-3 py-2 shadow-lg border border-slate-700"
+                data-testid={`toast-removed-${toast.key}`}
+                role="status"
+              >
+                <span className="font-mono text-slate-300">✕</span>
+                <span>
+                  <span className="font-medium">{toast.label}</span> fjernet
+                </span>
+                <button
+                  type="button"
+                  onClick={() => undoRemoveWidget(toast)}
+                  className="font-mono text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
+                  data-testid={`btn-undo-remove-${toast.key}`}
+                >
+                  Angre
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissToast(toast.id)}
+                  className="text-slate-400 hover:text-white text-[14px] leading-none"
+                  aria-label="Lukk"
+                  data-testid={`btn-dismiss-toast-${toast.key}`}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>

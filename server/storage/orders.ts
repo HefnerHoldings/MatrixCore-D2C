@@ -183,7 +183,8 @@ export type AdminOrderSortBy =
   | "orderValue"
   | "status"
   | "customer"
-  | "fraudScore";
+  | "fraudScore"
+  | "displayCurrency";
 
 export interface AdminOrderItemSummary {
   productId: string | null;
@@ -268,6 +269,7 @@ const ALLOWED_SORT_BY: Record<AdminOrderSortBy, true> = {
   status: true,
   customer: true,
   fraudScore: true,
+  displayCurrency: true,
 };
 
 // Bygger ORDER BY ut fra et hvitliste-sett (aldri direkte fra brukeren).
@@ -283,23 +285,25 @@ function adminOrdersSortFragment(sortBy: AdminOrderSortBy, sortDir: "asc" | "des
       return sql`COALESCE(NULLIF(TRIM(CONCAT_WS(' ', o.first_name, o.last_name)), ''), o.email, o.phone) ${dir} NULLS LAST, o.created_at DESC`;
     case "fraudScore":
       return sql`COALESCE(o.composite_fraud_score, o.fraud_score, 0) ${dir}, o.created_at DESC`;
+    case "displayCurrency":
+      return sql`o.display_currency ${dir} NULLS LAST, o.created_at DESC`;
     case "createdAt":
     default:
       return sql`o.created_at ${dir}`;
   }
 }
 
-export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}): Promise<AdminOrdersResult> {
-  const limit = Math.max(1, Math.min(options.limit ?? 50, 500));
-  const offset = Math.max(0, options.offset ?? 0);
-  const sortBy: AdminOrderSortBy = ALLOWED_SORT_BY[options.sortBy as AdminOrderSortBy] ? (options.sortBy as AdminOrderSortBy) : "createdAt";
-  const sortDir = options.sortDir === "asc" ? "asc" : "desc";
-
+// Bygger WHERE-fragmentene som brukes både av listOrdersForAdmin og av
+// aggregat-spørringer som getOrderCurrencyBreakdown (Task #932). `skip`
+// lar oss utelate enkelt-filtre — f.eks. dropper vi `displayCurrency` når
+// vi teller ordrer per valuta slik at chips fortsatt viser totaler for
+// valutaene som er filtrert bort.
+function buildAdminOrdersWhere(
+  options: ListOrdersForAdminOptions,
+  skip: { displayCurrency?: boolean } = {},
+): { where: ReturnType<typeof sql>[]; needsCustomerJoin: boolean } {
   const where: ReturnType<typeof sql>[] = [];
 
-  // Tenant-skoping. Standard "matrixcore" matcher schema-default; sendes
-  // eksplisitt fra ruten slik at en framtidig multi-tenant deploy ikke
-  // bytter datasett ut fra utelatt parameter.
   const tenantId = options.tenantId ?? "matrixcore";
   where.push(sql`o.tenant_id = ${tenantId}`);
 
@@ -316,10 +320,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
     where.push(sql`COALESCE(o.kind, 'online') IN (${list})`);
   }
 
-  // Task #896 — filtrer på orders.display_currency. Verdiene normaliseres
-  // til store bokstaver i ruten, men vi sammenligner uppercased her også
-  // for å unngå NULL/"eur"-feiltreff. NULL behandles som ingen treff.
-  if (options.displayCurrency && options.displayCurrency.length > 0) {
+  if (!skip.displayCurrency && options.displayCurrency && options.displayCurrency.length > 0) {
     const list = sql.join(
       options.displayCurrency.map(c => sql`${c.toUpperCase()}`),
       sql`, `,
@@ -328,7 +329,6 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
   }
 
   if (options.source && options.source.length > 0) {
-    // 'direct' matcher rader uten utm_source.
     const includesDirect = options.source.includes("direct");
     const named = options.source.filter(s => s !== "direct");
     const parts: ReturnType<typeof sql>[] = [];
@@ -389,6 +389,17 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
     )`);
   }
 
+  return { where, needsCustomerJoin: !!options.customerType };
+}
+
+export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}): Promise<AdminOrdersResult> {
+  const limit = Math.max(1, Math.min(options.limit ?? 50, 500));
+  const offset = Math.max(0, options.offset ?? 0);
+  const sortBy: AdminOrderSortBy = ALLOWED_SORT_BY[options.sortBy as AdminOrderSortBy] ? (options.sortBy as AdminOrderSortBy) : "createdAt";
+  const sortDir = options.sortDir === "asc" ? "asc" : "desc";
+
+  const { where, needsCustomerJoin } = buildAdminOrdersWhere(options);
+
   const whereClause = where.length > 0
     ? sql`WHERE ${sql.join(where, sql` AND `)}`
     : sql``;
@@ -397,7 +408,6 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
 
   // Total uten LIMIT — ren COUNT mot orders + valgfri JOIN customers når
   // customer-type-filtre brukes (ellers droppes JOIN-kostnaden).
-  const needsCustomerJoin = !!options.customerType;
   const countJoin = needsCustomerJoin
     ? sql`LEFT JOIN ${customers} c ON c.id = o.customer_id`
     : sql``;
@@ -556,6 +566,43 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
   });
 
   return { rows, total, limit, offset };
+}
+
+// Task #932 — antall ordrer per visningsvaluta. Speiler filtrene fra
+// listOrdersForAdmin, men dropper selve `displayCurrency`-filteret slik
+// at chips kan vise hvor mange ordrer hver valuta har i datasettet
+// (uavhengig av om valutaen er valgt). NULL-verdier samles under en egen
+// nøkkel slik at frontend kan rendre dem som "ukjent" hvis ønsket.
+export interface OrderCurrencyBreakdownRow {
+  currency: string | null;
+  count: number;
+}
+
+export async function getOrderCurrencyBreakdown(
+  options: ListOrdersForAdminOptions = {},
+): Promise<OrderCurrencyBreakdownRow[]> {
+  const { where, needsCustomerJoin } = buildAdminOrdersWhere(options, { displayCurrency: true });
+
+  const whereClause = where.length > 0
+    ? sql`WHERE ${sql.join(where, sql` AND `)}`
+    : sql``;
+
+  const join = needsCustomerJoin
+    ? sql`LEFT JOIN ${customers} c ON c.id = o.customer_id`
+    : sql``;
+
+  const result = await db.execute(sql`
+    SELECT UPPER(o.display_currency) AS currency, COUNT(*)::int AS count
+    FROM ${orders} o
+    ${join}
+    ${whereClause}
+    GROUP BY UPPER(o.display_currency)
+  `);
+
+  return (result.rows as Array<{ currency: string | null; count: number | string | null }>).map((r) => ({
+    currency: r.currency ?? null,
+    count: Number(r.count ?? 0),
+  }));
 }
 
 export async function getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined> {

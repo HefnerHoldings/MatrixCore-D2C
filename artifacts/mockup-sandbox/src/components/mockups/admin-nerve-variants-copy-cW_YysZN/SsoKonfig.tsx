@@ -45,7 +45,7 @@ export default function SsoKonfig() {
         <div className="col-span-8 space-y-4">
           <Card title="Identitetsleverandør (IdP)" subtitle="Velg én leverandør per organisasjon">
             <div className="grid grid-cols-3 gap-3">
-              {idps.map((p) => (
+              {(idps ?? []).map((p) => (
                 <button
                   key={p.slug}
                   className={`flex items-center gap-3 px-4 py-3 rounded-lg border text-left transition ${
@@ -108,7 +108,7 @@ export default function SsoKonfig() {
                     </tr>
                   </thead>
                   <tbody>
-                    {mappings.map((m, i) => (
+                    {(mappings ?? []).map((m, i) => (
                       <tr key={m.intern} className="border-t border-slate-200" data-testid={`row-mapping-${i}`}>
                         <td className="px-3 py-2 font-medium text-slate-800">{m.intern}</td>
                         <td className="text-center text-slate-400">{m.glyph}</td>

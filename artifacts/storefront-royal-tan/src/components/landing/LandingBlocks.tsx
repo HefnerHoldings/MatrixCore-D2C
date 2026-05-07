@@ -5,6 +5,7 @@
 
 import { Link } from "wouter";
 import type { LandingPage } from "@matrixcore/storefront-sdk";
+import { MarkdownContent } from "./RichtextMarkdown";
 
 type Block = LandingPage["blocks"][number];
 
@@ -173,16 +174,26 @@ function CtaBlock({ props, index }: { props: Record<string, unknown>; index: num
 
 function RichtextBlock({ props, index }: { props: Record<string, unknown>; index: number }) {
   const heading = str(props, "heading");
-  // Vi støtter tekst-array av paragrafer (trygt) — IKKE rå HTML, for å
-  // unngå XSS via en kompromittert admin-konto.
+  // Task #1054 — `markdown`/`body` rendres via en streng Markdown-subsett
+  // (overskrifter, lenker, lister, fet/kursiv, kode). AST-en parses i
+  // SDK-en og rendres som React-elementer her — vi bruker aldri
+  // dangerouslySetInnerHTML, og lenke-URLer går gjennom en allowlist,
+  // så `<script>`-injection eller `javascript:`-lenker er umulig.
+  // `paragraphs` (string-array) er bevart som trygg, ren-tekst-fallback
+  // for eksisterende blokker som ikke bruker markdown.
+  const markdown = str(props, "markdown") ?? str(props, "body");
   const paragraphs = strArr(props, "paragraphs");
-  const body = str(props, "body");
-  const all = paragraphs.length > 0 ? paragraphs : (body ? [body] : []);
-  if (all.length === 0 && !heading) return null;
+  const hasContent = !!markdown || paragraphs.length > 0 || !!heading;
+  if (!hasContent) return null;
   return (
     <section data-testid={`block-richtext-${index}`}>
       {heading && <h2 data-testid={`text-richtext-heading-${index}`}>{heading}</h2>}
-      {all.map((p, i) => (
+      {markdown && (
+        <div data-testid={`text-richtext-markdown-${index}`}>
+          <MarkdownContent source={markdown} testIdPrefix={`text-richtext-md-${index}`} />
+        </div>
+      )}
+      {!markdown && paragraphs.map((p, i) => (
         <p key={i} data-testid={`text-richtext-paragraph-${index}-${i}`}>{p}</p>
       ))}
     </section>

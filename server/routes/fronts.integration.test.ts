@@ -434,4 +434,101 @@ describe("Task #504 — fronts wizard ende-til-ende", { skip: SKIP }, () => {
     });
     assert.equal(res.status, 404);
   });
+
+  // -------------------------------------------------------------------------
+  // Task #1035 — DELETE skal trigge DNS-rydding HVIS slettingen lyktes,
+  // og IKKE røre DNS-leverandøren hvis fronten ikke kunne slettes
+  // (f.eks. default-fronten). Vi mocker dns-provisioner sin fetch så vi
+  // ikke treffer ekte API-er, og bekrefter samtidig at noop-providern (som
+  // er default i tester) ikke ringer ut uansett.
+  // -------------------------------------------------------------------------
+  it("Task #1035 — DELETE av en slettbar front trigger DNS-rydding (noop = ingen nettverkskall)", async () => {
+    const originalFetch = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calls.push(url);
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+
+    try {
+      const app = makeApp();
+      const slug = `del-${Date.now()}`;
+      const create = await request(app, "POST", "/api/admin/fronts", {
+        slug, name: "Slett-test", isActive: true, isDefault: false,
+      });
+      assert.equal(create.status, 201);
+      const front = create.body as { id: string };
+      // Ikke push på createdFrontIds — vi sletter den her som del av testen.
+
+      const del = await request(app, "DELETE", `/api/admin/fronts/${front.id}`);
+      assert.equal(del.status, 200);
+      assert.deepEqual(del.body, { ok: true });
+
+      // Fronten skal være borte fra DB.
+      const after = await request(app, "GET", `/api/admin/fronts/${front.id}`);
+      assert.equal(after.status, 404);
+
+      // Med default-providern (noop) skal vi ALDRI treffe nettverket — verken
+      // fra create-hooket eller fra delete-hooket.
+      assert.equal(calls.length, 0, `forventet 0 fetch-kall med noop-provider, fikk: ${calls.join(", ")}`);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("Task #1035 — DELETE av default-fronten returnerer 400 og rører IKKE DNS", async () => {
+    // Marker en eksisterende front (eller opprett en og promoter til default)
+    // og bekreft at DELETE returnerer 400 + ingen DNS-fetch-kall skjer. Vi
+    // bruker `setDefaultFront`-endepunktet for atomisk default-bytte slik at
+    // testen ikke avhenger av eksisterende DB-state.
+    const originalFetch = globalThis.fetch;
+    const calls: Array<{ url: string; method: string }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calls.push({ url, method: init?.method ?? "GET" });
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+
+    // Husk forrige default for å kunne restaurere etterpå.
+    const previousDefault = await db.select().from(fronts).where(eq(fronts.isDefault, true));
+
+    try {
+      const app = makeApp();
+      const slug = `def-${Date.now()}`;
+      const create = await request(app, "POST", "/api/admin/fronts", {
+        slug, name: "Default-test", isActive: true, isDefault: false,
+      });
+      assert.equal(create.status, 201);
+      const front = create.body as { id: string };
+      createdFrontIds.push(front.id);
+
+      // Promoter til default så DELETE blir nektet.
+      const promote = await request(app, "POST", `/api/admin/fronts/${front.id}/set-default`);
+      assert.equal(promote.status, 200);
+
+      // Tøm fetch-call-loggen — vi bryr oss bare om hva DELETE gjør.
+      calls.length = 0;
+
+      const del = await request(app, "DELETE", `/api/admin/fronts/${front.id}`);
+      assert.equal(del.status, 400);
+      assert.match(((del.body as { error?: string }).error ?? ""), /default/i);
+
+      // VIKTIG: ingen DNS-fetch-kall skal ha skjedd, ellers ville vi revet
+      // ned subdomenet til en aktiv default-front.
+      const dnsCalls = calls.filter((c) => /api\.cloudflare\.com|api\.vercel\.com/.test(c.url));
+      assert.equal(dnsCalls.length, 0, `forventet 0 DNS-leverandørkall ved nektet DELETE, fikk: ${dnsCalls.map((c) => c.url).join(", ")}`);
+
+      // Fronten må fortsatt eksistere.
+      const stillThere = await request(app, "GET", `/api/admin/fronts/${front.id}`);
+      assert.equal(stillThere.status, 200);
+    } finally {
+      globalThis.fetch = originalFetch;
+      // Restaurer forrige default så testen ikke etterlater seg state.
+      if (previousDefault[0]) {
+        await db.update(fronts).set({ isDefault: false });
+        await db.update(fronts).set({ isDefault: true }).where(eq(fronts.id, previousDefault[0].id));
+      }
+    }
+  });
 });

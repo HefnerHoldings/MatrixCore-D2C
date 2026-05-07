@@ -1,9 +1,9 @@
 import type { Express, Request, Response } from "express";
 import { storage } from "../storage";
-import { requireAdmin } from "../auth";
+import { requireAdmin, currentSessionFrontId } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
-import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges } from "@shared/schema";
+import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 
@@ -127,7 +127,7 @@ export function registerIntelligenceRoutes(app: Express) {
   // inventory sync has ever run, so the UI can show an "ikke synkronisert"
   // state. Otherwise emits real "lite på lager", "utsolgt" and "utløper snart"
   // rows.
-  app.get("/api/admin/inventory/alerts", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/inventory/alerts", requireAdmin, async (req, res) => {
     try {
       type Alert = {
         productId: string;
@@ -160,30 +160,100 @@ export function registerIntelligenceRoutes(app: Express) {
       // 30-day expiry horizon for "expiring" severity.
       const expiryHorizon = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
-      const rows = await db.select({
-        id: productInventory.id,
-        sku: productInventory.sku,
-        productName: productInventory.productName,
-        stockQuantity: productInventory.stockQuantity,
-        lowStockThreshold: productInventory.lowStockThreshold,
-        stockStatus: productInventory.stockStatus,
-        manageStock: productInventory.manageStock,
-        expiresAt: productInventory.expiresAt,
-      }).from(productInventory)
-        .where(
-          or(
-            eq(productInventory.stockStatus, "outofstock"),
-            and(
-              eq(productInventory.manageStock, true),
-              lte(productInventory.stockQuantity, productInventory.lowStockThreshold),
+      // Task #978 — Filtrer per front for partner-admins. Etter Task #717/#727/#736
+      // er hvert `warehouse` koblet til en `front_id`, og lagerbeholdning ligger
+      // i `stock_per_warehouse`. For en partner-admin (frontId i sesjon) bygger
+      // vi en per-SKU-sum av beholdning kun fra deres egne lagre, og bruker den
+      // summen mot `lowStockThreshold`. SKUer som kun har lager i andre fronter
+      // skal ikke gi varsel hos partneren. Super-admin (frontId=null) ser alle
+      // SKUer som før.
+      const sessionFrontId = currentSessionFrontId(req);
+
+      let rows: Array<{
+        id: string;
+        sku: string;
+        productName: string;
+        stockQuantity: number;
+        lowStockThreshold: number;
+        stockStatus: string;
+        manageStock: boolean;
+        expiresAt: Date | null;
+      }>;
+
+      if (sessionFrontId) {
+        // Per-front sum av stock_per_warehouse for SKUer der partner-fronten
+        // faktisk har minst ett lager med en rad for SKU-en.
+        const frontStockRows = await db.select({
+          id: productInventory.id,
+          sku: productInventory.sku,
+          productName: productInventory.productName,
+          frontStock: sql<number>`coalesce(sum(${stockPerWarehouse.quantity}), 0)::int`,
+          lowStockThreshold: productInventory.lowStockThreshold,
+          stockStatus: productInventory.stockStatus,
+          manageStock: productInventory.manageStock,
+          expiresAt: productInventory.expiresAt,
+        }).from(productInventory)
+          .innerJoin(stockPerWarehouse, eq(stockPerWarehouse.sku, productInventory.sku))
+          .innerJoin(warehouses, eq(warehouses.id, stockPerWarehouse.warehouseId))
+          .where(eq(warehouses.frontId, sessionFrontId))
+          .groupBy(
+            productInventory.id,
+            productInventory.sku,
+            productInventory.productName,
+            productInventory.lowStockThreshold,
+            productInventory.stockStatus,
+            productInventory.manageStock,
+            productInventory.expiresAt,
+          );
+
+        rows = frontStockRows
+          .filter((r) => {
+            const stock = Number(r.frontStock ?? 0);
+            const threshold = Number(r.lowStockThreshold ?? 0);
+            const isOut = stock <= 0;
+            const isLow = r.manageStock && stock <= threshold;
+            const isExpiring = r.expiresAt !== null && r.expiresAt.getTime() <= expiryHorizon.getTime();
+            return isOut || isLow || isExpiring;
+          })
+          .map((r) => ({
+            id: r.id,
+            sku: r.sku,
+            productName: r.productName,
+            stockQuantity: Number(r.frontStock ?? 0),
+            lowStockThreshold: Number(r.lowStockThreshold ?? 0),
+            // Når front-summen er 0 markerer vi som outofstock for fronten,
+            // uavhengig av WooCommerce-status (som er global).
+            stockStatus: Number(r.frontStock ?? 0) <= 0 ? "outofstock" : r.stockStatus,
+            manageStock: r.manageStock,
+            expiresAt: r.expiresAt,
+          }))
+          .sort((a, b) => a.stockQuantity - b.stockQuantity);
+      } else {
+        rows = await db.select({
+          id: productInventory.id,
+          sku: productInventory.sku,
+          productName: productInventory.productName,
+          stockQuantity: productInventory.stockQuantity,
+          lowStockThreshold: productInventory.lowStockThreshold,
+          stockStatus: productInventory.stockStatus,
+          manageStock: productInventory.manageStock,
+          expiresAt: productInventory.expiresAt,
+        }).from(productInventory)
+          .where(
+            or(
+              eq(productInventory.stockStatus, "outofstock"),
+              and(
+                eq(productInventory.manageStock, true),
+                lte(productInventory.stockQuantity, productInventory.lowStockThreshold),
+              ),
+              and(
+                sql`${productInventory.expiresAt} IS NOT NULL`,
+                lte(productInventory.expiresAt, expiryHorizon),
+              ),
             ),
-            and(
-              sql`${productInventory.expiresAt} IS NOT NULL`,
-              lte(productInventory.expiresAt, expiryHorizon),
-            ),
-          ),
-        )
-        .orderBy(productInventory.stockQuantity);
+          )
+          .orderBy(productInventory.stockQuantity);
+      }
 
       const alerts: Alert[] = rows.map((r) => {
         let severity: Alert["severity"] = "low";
@@ -226,7 +296,39 @@ export function registerIntelligenceRoutes(app: Express) {
             sql`${products.slug} ILIKE ${"%" + search + "%"}`,
           )).orderBy(desc(products.updatedAt)).limit(limit)
         : await baseQuery.orderBy(desc(products.updatedAt)).limit(limit);
-      res.json(rows);
+
+      // Task #949 — Beriker hver produktrad med `primaryImageUrl` slik at
+      // admin-tabellen kan vise et thumbnail uten å åpne drawer per rad.
+      // Vi henter primærbilde først; hvis ingen er markert primær brukes
+      // bildet med lavest sortOrder (jf. fallback i drawer/storefront).
+      let imageMap = new Map<string, string>();
+      if (rows.length > 0) {
+        const ids = rows.map((r) => r.id);
+        const imageRows = await db.select({
+          productId: productImages.productId,
+          url: productImages.url,
+          isPrimary: productImages.isPrimary,
+          sortOrder: productImages.sortOrder,
+        }).from(productImages).where(inArray(productImages.productId, ids));
+        // Velg primær først, ellers laveste sortOrder, ellers første treff.
+        const grouped = new Map<string, { url: string; isPrimary: boolean; sortOrder: number }>();
+        for (const img of imageRows) {
+          const cur = grouped.get(img.productId);
+          if (!cur) {
+            grouped.set(img.productId, { url: img.url, isPrimary: img.isPrimary, sortOrder: img.sortOrder });
+            continue;
+          }
+          if (img.isPrimary && !cur.isPrimary) {
+            grouped.set(img.productId, { url: img.url, isPrimary: img.isPrimary, sortOrder: img.sortOrder });
+          } else if (img.isPrimary === cur.isPrimary && img.sortOrder < cur.sortOrder) {
+            grouped.set(img.productId, { url: img.url, isPrimary: img.isPrimary, sortOrder: img.sortOrder });
+          }
+        }
+        imageMap = new Map(Array.from(grouped.entries()).map(([k, v]) => [k, v.url]));
+      }
+
+      const enriched = rows.map((r) => ({ ...r, primaryImageUrl: imageMap.get(r.id) ?? null }));
+      res.json(enriched);
     } catch (error) {
       console.error("Get products error:", error);
       res.status(500).json({ error: "Kunne ikke hente produkter" });
@@ -630,8 +732,12 @@ export function registerIntelligenceRoutes(app: Express) {
       };
 
       const linjer = items.map((it) => ({
+        // Task #1092 — `id` (order_items.id) er nødvendig for at admin
+        // kan bygge `lines: [{orderItemId, quantity}]` i POST /api/admin/refunds.
+        id: it.id,
         navn: it.productName,
         antall: it.quantity,
+        unitPriceOre: it.unitPrice ?? 0,
         sum: fmtBelop(it.quantity * it.unitPrice),
       }));
 
@@ -1834,6 +1940,10 @@ export function registerIntelligenceRoutes(app: Express) {
       // re-poste fritekst-svar (subject/body) mot /reply når et support-svar
       // har feilet. `htmlContent` utelates fortsatt for å holde payloaden
       // kompakt — retry bygger nytt HTML-wrappet markup på serversiden.
+      // Task #996 — `hasRetryableContent` er en server-derivert flagg som
+      // forteller Kunde-Hub om raden kan re-sendes via /communication-log/:id/retry
+      // (krever lagret html_content eller text_content). Vi sender ikke
+      // htmlContent selv (kan være stort) — kun flagget.
       const logs = await db.select({
         id: communicationLogs.id,
         channel: communicationLogs.channel,
@@ -1849,6 +1959,7 @@ export function registerIntelligenceRoutes(app: Express) {
         relatedEntityId: communicationLogs.relatedEntityId,
         metadata: communicationLogs.metadata,
         createdAt: communicationLogs.createdAt,
+        hasRetryableContent: sql<boolean>`(${communicationLogs.htmlContent} IS NOT NULL OR ${communicationLogs.textContent} IS NOT NULL)`,
       })
         .from(communicationLogs)
         .where(inArray(communicationLogs.recipientAddress, recipients))

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStatusPill } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
@@ -8,7 +8,8 @@ import {
   useReportDefinitions, useAutomationRuns, adminModulesApi,
   useReportColumnsManifest,
   type ReportDefinitionRow, type AutomationRunRow, type ReportPreviewResult,
-  type ReportColumnsManifestRow,
+  type ReportColumnsManifestRow, type ReportFilterFieldManifest,
+  type ReportFilterFieldOp,
   useGa4ByChannel,
 } from "@/hooks/useAdminApi";
 
@@ -19,19 +20,38 @@ const HUB_CRUMB: Record<HubName, string> = {
   matrixcore: "MatrixCore", nettbutikk: "Nettbutikk", innhold: "Innhold & SEO", marked: "Marked & vekst", koblinger: "Koblinger",
 };
 
-type FieldGroup = { label: string; color: string; soft: string; fields: string[]; badge?: string };
-// Task #674 — SEO og AI-PULSE speiler kolonnene som
-// `server/scheduler/report-definitions-runner.ts` eksponerer for de samme
-// datakildene, slik at felt-biblioteket viser hva som faktisk havner i
-// rapporten når admin velger "SEO" eller "AI-pulse" i drawer-en.
-const fieldGroups: FieldGroup[] = [
-  { label: "ORDRE",     color: "text-blue-700",    soft: "bg-blue-50",    fields: ["ordrenummer", "beløp", "kunde", "status", "kanal", "dato"] },
-  { label: "PRODUKT",   color: "text-emerald-700", soft: "bg-emerald-50", fields: ["navn", "SKU", "kategori", "lagerbeholdning", "pris", "kostpris"] },
-  { label: "KAMPANJE",  color: "text-pink-700",    soft: "bg-pink-50",    fields: ["navn", "ROAS", "spend", "konverteringer", "CPA", "CTR"] },
-  { label: "ARTIKKEL",  color: "text-violet-700",  soft: "bg-violet-50",  fields: ["tittel", "visninger", "CTR", "konvertering", "publisert", "forfatter"] },
-  { label: "SEO",       color: "text-sky-700",     soft: "bg-sky-50",     fields: ["id", "title", "slug", "seoScore", "readabilityScore", "llmScore", "lastScoredAt"] },
-  { label: "AI-PULSE",  color: "text-amber-700",   soft: "bg-amber-50",   fields: ["dateKey", "signalType", "severity", "title", "message", "status", "frontId"], badge: "P" },
-];
+// Task #677 — Kart fra dataSource → label brukt i Felt-bibliotek-card-en og
+// for å speile valgene i drawer-en. Holdes synkronisert med
+// `<select data-testid="select-report-datasource">` i drawer-en.
+const DATA_SOURCE_LABELS: Record<string, string> = {
+  orders: "Ordre",
+  products: "Produkter",
+  customers: "Kunder",
+  campaigns: "Kampanjer",
+  articles: "Artikler",
+  seo: "SEO",
+  ai_pulse: "AI-pulse",
+};
+
+// Task #1021 — MIME-type for HTML5 drag-and-drop payload. Bruker en custom
+// type slik at vi kan ignorere drops fra utsiden (f.eks. tekst dratt fra
+// nettleseren). Payload er JSON-stringified `{ dataSource, column }`.
+const FIELD_DRAG_MIME = "application/x-rapport-felt";
+type PendingFieldDrop = { dataSource: string; column: string };
+
+function parseFieldDrop(e: React.DragEvent): PendingFieldDrop | null {
+  const raw = e.dataTransfer.getData(FIELD_DRAG_MIME);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingFieldDrop>;
+    if (typeof parsed.dataSource === "string" && typeof parsed.column === "string") {
+      return { dataSource: parsed.dataSource, column: parsed.column };
+    }
+  } catch {
+    // ignorer
+  }
+  return null;
+}
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
   const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
@@ -39,6 +59,16 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
 }
 
 const FORMAT_TONE: Record<string, "info" | "ok" | "neutral" | "warn"> = { pdf: "info", html: "ok", csv: "neutral" };
+
+// Task #1332 — labels for per-rad operator-dropdown. Bruker matematiske
+// symboler der det er mer kompakt enn skreven tekst.
+const OP_LABELS: Record<ReportFilterFieldOp, string> = {
+  eq: "=",
+  gte: "≥",
+  lte: "≤",
+  contains: "inneholder",
+  in: "i",
+};
 
 // Task #653 — leser eksisterende `filters.columns` (kan være null/missing
 // på gamle rader) og returnerer kun strenger. Brukes for å forhåndsutfylle
@@ -50,45 +80,156 @@ function readColumnsFromFilters(filters: unknown): string[] {
   return c.filter((v): v is string => typeof v === "string");
 }
 
-// Task #673 — leser eksisterende enum-filter-verdier (f.eks. filters.severity
-// eller filters.status). Brukes til å forhåndsutfylle multi-select-velgerne
-// i drawer-en. Returnerer kun strenger.
-function readEnumFilterFromFilters(filters: unknown, key: string): string[] {
-  if (!filters || typeof filters !== "object") return [];
-  const v = (filters as Record<string, unknown>)[key];
-  if (!Array.isArray(v)) return [];
-  return v.filter((s): s is string => typeof s === "string");
+// Task #682 / #1332 — Hver filter-rad har en stabil id, valgt felt-key,
+// per-rad operator og typed value. Tillater nå flere rader pr. key, slik
+// at admin kan kombinere f.eks. `orderValue >= 100 AND orderValue <= 500`
+// uten å måtte skrive JSON.
+type FilterRowValue = string | number | string[];
+type FilterRow = {
+  id: string;
+  key: string;
+  op: ReportFilterFieldOp;
+  value: FilterRowValue;
+};
+
+let filterRowIdCounter = 0;
+function nextFilterRowId(): string {
+  filterRowIdCounter += 1;
+  return `frow-${filterRowIdCounter}`;
 }
 
-function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
+// Task #1332 — leser den nye `filters.conditions[]`-formen. Hver rad får
+// en frisk id slik at React-listen er stabil; ugyldige entries hoppes over
+// (server-en re-validerer uansett).
+function readConditionsFromFilters(filters: unknown): FilterRow[] {
+  if (!filters || typeof filters !== "object") return [];
+  const raw = (filters as Record<string, unknown>).conditions;
+  if (!Array.isArray(raw)) return [];
+  const out: FilterRow[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const c = item as Record<string, unknown>;
+    const key = typeof c.key === "string" ? c.key : null;
+    if (!key) continue;
+    const op = typeof c.op === "string" ? (c.op as ReportFilterFieldOp) : "eq";
+    let value: FilterRowValue;
+    if (Array.isArray(c.value)) {
+      value = c.value.filter((v): v is string => typeof v === "string");
+    } else if (typeof c.value === "number") {
+      value = c.value;
+    } else if (typeof c.value === "string") {
+      value = c.value;
+    } else {
+      continue;
+    }
+    out.push({ id: nextFilterRowId(), key, op, value });
+  }
+  return out;
+}
+
+// Task #1332 — leser eksisterende filter-verdier (alle nøkler unntatt
+// `columns`/`conditions`) fra et lagret `filters`-jsonb. Brukes til å
+// migrere legacy-rapporter inn i den nye rad-baserte editoren første
+// gang admin åpner dem. KRITISK: vi må kjenne til manifestets per-felt
+// `op` for å bevare original semantikk (f.eks. et tekst-felt som
+// `email` med op `contains` skal ikke degraderes til `eq` ved
+// re-lagring). Derfor tar funksjonen imot `fieldsByKey` fra manifestet
+// og bruker `def.op` som operator. For ukjente keys (datakilden er
+// fjernet eller endret) gjetter vi konservativt `eq`/`in`.
+function readLegacyFilterRows(
+  filters: unknown,
+  fieldsByKey: Record<string, ReportFilterFieldManifest>,
+): FilterRow[] {
+  if (!filters || typeof filters !== "object") return [];
+  const out: FilterRow[] = [];
+  for (const [k, v] of Object.entries(filters as Record<string, unknown>)) {
+    if (k === "columns" || k === "conditions") continue;
+    const def = fieldsByKey[k];
+    if (typeof v === "string") {
+      if (v.trim().length === 0) continue;
+      out.push({ id: nextFilterRowId(), key: k, op: def?.op ?? "eq", value: v });
+    } else if (typeof v === "number") {
+      out.push({ id: nextFilterRowId(), key: k, op: def?.op ?? "eq", value: v });
+    } else if (Array.isArray(v)) {
+      const arr = v.filter((s): s is string => typeof s === "string");
+      if (arr.length === 0) continue;
+      out.push({ id: nextFilterRowId(), key: k, op: "in", value: arr });
+    }
+    // Hopp over objekter (numericFilters `{ min, max }` håndteres separat).
+  }
+  return out;
+}
+
+// Task #672 — leser eksisterende numerisk-terskel-filter fra
+// `filters[key]` (forventet form `{ min?, max? }`) og returnerer
+// streng-input-verdier som passer i <input type="number">-felter.
+// Tom streng = "ikke satt", slik at vi ikke pusher placeholder-tall
+// videre når admin lar feltet stå tomt.
+function readNumericFilterFromFilters(filters: unknown, key: string): { min: string; max: string } {
+  const empty = { min: "", max: "" };
+  if (!filters || typeof filters !== "object") return empty;
+  const v = (filters as Record<string, unknown>)[key];
+  if (!v || typeof v !== "object" || Array.isArray(v)) return empty;
+  const obj = v as Record<string, unknown>;
+  const fmt = (x: unknown): string => {
+    if (typeof x === "number" && Number.isFinite(x)) return String(x);
+    if (typeof x === "string" && x.trim() !== "" && Number.isFinite(Number(x))) return x;
+    return "";
+  };
+  return { min: fmt(obj.min), max: fmt(obj.max) };
+}
+
+export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg, seed, pendingDrop, onConsumePendingDrop }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
+  // Task #677 — Når admin klikker et felt i Felt-bibliotek-card-en åpner vi
+  // drawer-en med en seed: hvilken dataSource som var aktiv i biblioteket og
+  // hvilke kolonner som allerede skal være avkrysset.
+  seed?: { dataSource: string; columns: string[] } | null;
+  // Task #1021 — drop fra felt-biblioteket inn i kanvas/drawer.
+  pendingDrop: PendingFieldDrop | null;
+  onConsumePendingDrop: () => void;
 }) {
   const [name, setName] = useState(editing?.name ?? "");
-  const [dataSource, setDataSource] = useState(editing?.dataSource ?? "orders");
+  const [dataSource, setDataSource] = useState(editing?.dataSource ?? seed?.dataSource ?? "orders");
   const [visualization, setVisualization] = useState(editing?.visualization ?? "line");
   const [schedule, setSchedule] = useState(editing?.schedule ?? "weekly");
   const [recipients, setRecipients] = useState((editing?.recipients ?? []).join(", "));
   const [format, setFormat] = useState(editing?.format ?? "pdf");
   // Task #653 — kolonne-valg pr. dataSource. Map dataSource → kolonneliste,
   // slik at valg ikke tapes når admin bytter datakilde og bytter tilbake.
-  const [columnsByDs, setColumnsByDs] = useState<Record<string, string[]>>(() =>
-    editing ? { [editing.dataSource]: readColumnsFromFilters(editing.filters) } : {},
-  );
-  // Task #673 — enum-filter-valg pr. dataSource pr. nøkkel
-  // ({ ai_pulse: { severity: ["high"], status: ["pending"] } }). Holdes
-  // separat fra `columnsByDs` slik at bytte av datakilde ikke skraper
-  // valg, og slik at hver enum-filter-multi-select kan toggles uavhengig.
-  const [enumFiltersByDs, setEnumFiltersByDs] = useState<Record<string, Record<string, string[]>>>(() => {
+  const [columnsByDs, setColumnsByDs] = useState<Record<string, string[]>>(() => {
+    if (editing) return { [editing.dataSource]: readColumnsFromFilters(editing.filters) };
+    if (seed) return { [seed.dataSource]: [...seed.columns] };
+    return {};
+  });
+  // Task #682 / #1332 — strukturert filter-editor pr. dataSource. Hver
+  // datakilde har sin egen ordnet liste av rader (id + key + op + value).
+  // Flere rader pr. key er tillatt slik at admin kan kombinere `gte`/
+  // `lte` (eller flere `contains`-klausuler) på samme kolonne.
+  const [filterRowsByDs, setFilterRowsByDs] = useState<Record<string, FilterRow[]>>(() => {
     if (!editing) return {};
-    // Vi vet ikke hvilke enum-keys som finnes før manifestet er hentet,
-    // men `readEnumFilterFromFilters` plukker opp arbitrære arrays. Vi
-    // forhåndslaster severity/status — dette er de eneste som finnes pr.
-    // Task #673; nye keys vil dukke opp naturlig når brukeren toggler.
-    const sev = readEnumFilterFromFilters(editing.filters, "severity");
-    const sta = readEnumFilterFromFilters(editing.filters, "status");
-    const inner: Record<string, string[]> = {};
-    if (sev.length) inner.severity = sev;
-    if (sta.length) inner.status = sta;
+    // Task #1332 — Initial state laster KUN den nye `conditions[]`-formen
+    // (som har eksplisitt op pr. rad). Legacy single-key-filtre migreres
+    // i en useEffect under, etter at manifestet er hentet — vi trenger
+    // manifestets `def.op` for å bevare original semantikk (f.eks.
+    // `contains` på tekst-felt) ved re-lagring.
+    const rows = readConditionsFromFilters(editing.filters);
+    return rows.length > 0 ? { [editing.dataSource]: rows } : {};
+  });
+  const [legacyMigrationDone, setLegacyMigrationDone] = useState(false);
+  // Task #672 — numerisk-terskel-valg pr. dataSource pr. nøkkel
+  // ({ seo: { seoScore: { min: "70", max: "" } } }). Holdes som
+  // strenger i state slik at <input type="number"> kan tømmes uten å
+  // tvinge inn en placeholder-verdi. Forhåndslaster de SEO-nøklene som
+  // pr. Task #672 har terskel-filter; nye nøkler dukker opp naturlig
+  // når manifestet utvides og brukeren skriver inn en verdi.
+  const [numericFiltersByDs, setNumericFiltersByDs] = useState<Record<string, Record<string, { min: string; max: string }>>>(() => {
+    if (!editing) return {};
+    const inner: Record<string, { min: string; max: string }> = {};
+    for (const k of ["seoScore", "readabilityScore", "llmScore"]) {
+      const v = readNumericFilterFromFilters(editing.filters, k);
+      if (v.min !== "" || v.max !== "") inner[k] = v;
+    }
     return Object.keys(inner).length > 0 ? { [editing.dataSource]: inner } : {};
   });
   const [saving, setSaving] = useState(false);
@@ -135,51 +276,259 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
     });
   };
 
-  // Task #673 — enum-filter-helpers. Selected = aktive valg pr. nøkkel
-  // for valgt dataSource. Toggle = legg til/fjern enkelt-verdi.
-  const selectedEnumValues = (key: string): string[] =>
-    enumFiltersByDs[dataSource]?.[key] ?? [];
-  const toggleEnumValue = (key: string, value: string) => {
-    setEnumFiltersByDs((prev) => {
+  // Task #682 — Helpers for den strukturerte filter-editoren. Hver rad
+  // har en `key` (valgt felt) og en typed `value`. Validering skjer per
+  // type (number må være endelig tall, date må parse, enum må ha minst
+  // én valgt verdi, string må ikke være tom).
+  const filterFieldList: ReportFilterFieldManifest[] = manifestRow?.filterFields ?? [];
+  const filterFieldsByKey = useMemo(() => {
+    const map: Record<string, ReportFilterFieldManifest> = {};
+    for (const ff of filterFieldList) map[ff.key] = ff;
+    return map;
+  }, [filterFieldList]);
+  const activeRows: FilterRow[] = filterRowsByDs[dataSource] ?? [];
+
+  // Task #1332 — Migrér legacy single-key-filtre til radstruktur når
+  // manifestet er ferdig hentet. Vi venter på manifestet for å bevare
+  // hvert felts originale operator (`def.op`) — uten dette ville
+  // tekst-felt med `contains`-semantikk blitt degradert til `eq` ved
+  // re-lagring. Kjøres én gang pr. drawer-instans og kun hvis admin
+  // ikke allerede har modifisert raden eller rapporten allerede har
+  // den nye `conditions[]`-formen.
+  useEffect(() => {
+    if (!editing || legacyMigrationDone) return;
+    if (filterFieldList.length === 0) return;
+    if (editing.dataSource !== dataSource) return;
+    setLegacyMigrationDone(true);
+    if (readConditionsFromFilters(editing.filters).length > 0) return;
+    const migrated = readLegacyFilterRows(editing.filters, filterFieldsByKey);
+    if (migrated.length === 0) return;
+    setFilterRowsByDs((prev) => {
+      if ((prev[editing.dataSource] ?? []).length > 0) return prev;
+      return { ...prev, [editing.dataSource]: migrated };
+    });
+  }, [editing, legacyMigrationDone, filterFieldList.length, filterFieldsByKey, dataSource]);
+
+  const initialValueForType = (t: ReportFilterFieldManifest["type"]): FilterRowValue =>
+    t === "enum" ? [] : "";
+
+  // Task #1332 — fall-back-operator: bruk feltets default-op hvis det er
+  // i `allowedOps`-lista, ellers første lovlige operator.
+  const defaultOpForField = (def: ReportFilterFieldManifest): ReportFilterFieldOp => {
+    const allowed = def.allowedOps ?? [def.op];
+    return allowed.includes(def.op) ? def.op : allowed[0] ?? def.op;
+  };
+
+  const updateRowsForDs = (updater: (rows: FilterRow[]) => FilterRow[]) => {
+    setFilterRowsByDs((prev) => ({
+      ...prev,
+      [dataSource]: updater(prev[dataSource] ?? []),
+    }));
+  };
+
+  const addFilterRow = () => {
+    // Velg første tilgjengelige felt — vi tillater nå duplikater, så
+    // vi favoriserer et felt som ikke allerede er brukt for å gi admin
+    // en variert default, men faller tilbake til første felt hvis alle
+    // er i bruk.
+    const usedKeys = new Set(activeRows.map((r) => r.key));
+    const candidate = filterFieldList.find((ff) => !usedKeys.has(ff.key)) ?? filterFieldList[0];
+    if (!candidate) return;
+    const newRow: FilterRow = {
+      id: nextFilterRowId(),
+      key: candidate.key,
+      op: defaultOpForField(candidate),
+      value: initialValueForType(candidate.type),
+    };
+    updateRowsForDs((rows) => [...rows, newRow]);
+  };
+
+  const removeFilterRow = (id: string) => {
+    updateRowsForDs((rows) => rows.filter((r) => r.id !== id));
+  };
+
+  // Task #672 — numerisk-terskel-helpers. Verdiene holdes som strenger
+  // (slik <input type="number"> bruker dem). Tom streng = "ikke satt".
+  const numericValue = (key: string): { min: string; max: string } =>
+    numericFiltersByDs[dataSource]?.[key] ?? { min: "", max: "" };
+  const setNumericBound = (key: string, side: "min" | "max", value: string) => {
+    setNumericFiltersByDs((prev) => {
       const dsBucket = { ...(prev[dataSource] ?? {}) };
-      const cur = dsBucket[key] ?? [];
-      const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value];
-      if (next.length === 0) delete dsBucket[key];
+      const cur = dsBucket[key] ?? { min: "", max: "" };
+      const next = { ...cur, [side]: value };
+      if (next.min === "" && next.max === "") delete dsBucket[key];
       else dsBucket[key] = next;
       return { ...prev, [dataSource]: dsBucket };
     });
   };
-  const clearEnumValues = (key: string) => {
-    setEnumFiltersByDs((prev) => {
+  const clearNumericFilter = (key: string) => {
+    setNumericFiltersByDs((prev) => {
       const dsBucket = { ...(prev[dataSource] ?? {}) };
       delete dsBucket[key];
       return { ...prev, [dataSource]: dsBucket };
     });
   };
 
-  // Task #673 — Bygg den endelige `filters`-jsonb fra drawer-state. Brukes
-  // både på lagre-stien og på preview-stien slik at admin ser nøyaktig de
-  // radene rapporten vil sende. Bevarer ukjente nøkler i `editing.filters`
-  // (forward-compat) og fjerner enum-keys vi ikke har valg for.
+  const changeFilterRowKey = (id: string, newKey: string) => {
+    const newDef = filterFieldsByKey[newKey];
+    if (!newDef) return;
+    updateRowsForDs((rows) =>
+      rows.map((r) =>
+        r.id === id
+          ? { ...r, key: newKey, op: defaultOpForField(newDef), value: initialValueForType(newDef.type) }
+          : r,
+      ),
+    );
+  };
+
+  const changeFilterRowOp = (id: string, newOp: ReportFilterFieldOp) => {
+    updateRowsForDs((rows) => rows.map((r) => (r.id === id ? { ...r, op: newOp } : r)));
+  };
+
+  const setFilterRowValue = (id: string, value: FilterRowValue) => {
+    updateRowsForDs((rows) => rows.map((r) => (r.id === id ? { ...r, value } : r)));
+  };
+
+  const toggleEnumRowValue = (id: string, value: string) => {
+    updateRowsForDs((rows) =>
+      rows.map((r) => {
+        if (r.id !== id) return r;
+        const arr = Array.isArray(r.value) ? r.value : [];
+        const next = arr.includes(value) ? arr.filter((v) => v !== value) : [...arr, value];
+        return { ...r, value: next };
+      }),
+    );
+  };
+
+  // Task #682 — Validerer hver aktive rad og returnerer evt. feil-tekst
+  // som UI-en viser inline. Tomme verdier behandles som "fjern raden"
+  // og blir ikke en feil — de ekskluderes bare fra det lagrede
+  // `filters`-objektet.
+  const filterRowError = (row: FilterRow): string | null => {
+    const def = filterFieldsByKey[row.key];
+    if (!def) return null; // ukjent key (datakilde byttet) — vi viser advarsel separat
+    const v = row.value;
+    if (v === undefined || v === null) return null;
+    if (def.type === "enum") return null; // tom = ikke filter
+    if (def.type === "number") {
+      if (typeof v !== "string" && typeof v !== "number") return "Ugyldig tall";
+      const s = String(v).trim();
+      if (s.length === 0) return null;
+      if (!Number.isFinite(Number(s))) return "Må være et tall";
+      return null;
+    }
+    if (def.type === "date") {
+      if (typeof v !== "string") return "Ugyldig dato";
+      if (v.trim().length === 0) return null;
+      if (Number.isNaN(Date.parse(v))) return "Må være en gyldig dato";
+      return null;
+    }
+    // string: alltid gyldig (tom = ikke filter)
+    return null;
+  };
+  const hasAnyFilterError = (): boolean =>
+    activeRows.some((r) => filterRowError(r) !== null);
+
+  // Task #673/#682 — Bygg den endelige `filters`-jsonb fra drawer-state.
+  // Brukes både på lagre-stien og på preview-stien slik at admin ser
+  // nøyaktig de radene rapporten vil sende. Bevarer ukjente nøkler i
+  // `editing.filters` (forward-compat) og overstyrer kun nøkler
+  // manifestet kjenner til. Numerisk-terskel-filtre (Task #672) skrives
+  // som `{ min, max }`-objekter etterpå.
   const buildFiltersForSubmit = (): Record<string, unknown> => {
     const base = (editing?.filters && typeof editing.filters === "object")
       ? { ...(editing.filters as Record<string, unknown>) }
       : {};
     if (selectedColumns.length > 0) base.columns = selectedColumns;
     else delete base.columns;
-    // Skriv enum-filtre for ALLE keys manifestet kjenner til. Tom liste
-    // fjernes slik at runneren ser «ikke valgt» i stedet for «ingen
-    // matcher» (sistnevnte ville returnert null rader i query-en).
-    if (manifestRow?.enumFilters) {
-      const dsBucket = enumFiltersByDs[dataSource] ?? {};
-      for (const ef of manifestRow.enumFilters) {
-        const sel = dsBucket[ef.key] ?? [];
-        if (sel.length > 0) base[ef.key] = sel;
-        else delete base[ef.key];
+    // Task #1332 — den nye `conditions[]`-formen er kanonisk: vi fjerner
+    // de gamle single-key-feltene (legacy migrert i `initialFilterRows`)
+    // og skriver alle aktive rader inn som ett objekt pr. rad.
+    for (const ff of filterFieldList) delete base[ff.key];
+    delete base.conditions;
+    const conditions: Array<Record<string, unknown>> = [];
+    for (const row of activeRows) {
+      const def = filterFieldsByKey[row.key];
+      if (!def) continue;
+      const allowedOps = def.allowedOps ?? [def.op];
+      const op = allowedOps.includes(row.op) ? row.op : defaultOpForField(def);
+      if (def.type === "enum") {
+        if (Array.isArray(row.value) && row.value.length > 0) {
+          conditions.push({ key: row.key, op: "in", value: row.value });
+        }
+        continue;
+      }
+      if (def.type === "number") {
+        const s = String(row.value ?? "").trim();
+        if (s.length === 0) continue;
+        const n = Number(s);
+        if (!Number.isFinite(n)) continue;
+        conditions.push({ key: row.key, op, value: n });
+        continue;
+      }
+      if (def.type === "date") {
+        const s = String(row.value ?? "").trim();
+        if (s.length === 0) continue;
+        if (Number.isNaN(Date.parse(s))) continue;
+        conditions.push({ key: row.key, op, value: s });
+        continue;
+      }
+      // string
+      const s = String(row.value ?? "").trim();
+      if (s.length === 0) continue;
+      conditions.push({ key: row.key, op, value: s });
+    }
+    if (conditions.length > 0) base.conditions = conditions;
+    // Task #672 — numerisk-terskel-filtre: skriv `{ min, max }`-objekt
+    // pr. nøkkel når minst én side er satt. Tom streng på en side
+    // utelates fra objektet (runneren tolker manglende side som "ingen
+    // grense"), og tomme nøkler fjernes helt slik at runneren ikke
+    // legger inn unødvendige WHERE-betingelser.
+    if (manifestRow?.numericFilters) {
+      const dsBucket = numericFiltersByDs[dataSource] ?? {};
+      for (const nf of manifestRow.numericFilters) {
+        const cur = dsBucket[nf.key];
+        const out: Record<string, number> = {};
+        if (cur?.min !== undefined && cur.min !== "" && Number.isFinite(Number(cur.min))) {
+          out.min = Number(cur.min);
+        }
+        if (cur?.max !== undefined && cur.max !== "" && Number.isFinite(Number(cur.max))) {
+          out.max = Number(cur.max);
+        }
+        if (Object.keys(out).length > 0) base[nf.key] = out;
+        else delete base[nf.key];
       }
     }
     return base;
   };
+
+  // Task #1021 — applyFieldDrop: legg en sluppen kolonne inn i `columnsByDs`
+  // for valgt dataSource. Hvis admin slipper et felt fra en annen datakilde
+  // bytter vi automatisk dataSource (og sletter fra den gamle bucket-en
+  // pleier vi IKKE — bytter ikke betyr nullstille tidligere valg).
+  const applyFieldDrop = (drop: PendingFieldDrop) => {
+    if (drop.dataSource !== dataSource) setDataSource(drop.dataSource);
+    setColumnsByDs((prev) => {
+      const cur = prev[drop.dataSource] ?? [];
+      if (cur.includes(drop.column)) return prev;
+      return { ...prev, [drop.dataSource]: [...cur, drop.column] };
+    });
+  };
+
+  // Task #1021 — konsumer pendingDrop fra parent. Brukes når admin slipper
+  // feltet på kanvas-en (utenfor drawer-en); parent åpner drawer + setter
+  // pendingDrop, og denne effekten flytter dropen inn i drawer-state.
+  const lastConsumedRef = useRef<PendingFieldDrop | null>(null);
+  useEffect(() => {
+    if (!open || !pendingDrop) return;
+    if (lastConsumedRef.current === pendingDrop) return;
+    lastConsumedRef.current = pendingDrop;
+    applyFieldDrop(pendingDrop);
+    onConsumePendingDrop();
+    // applyFieldDrop er stabil pr. render og bruker setState-funksjoner —
+    // vi vil bare reagere på pendingDrop/open-endringer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDrop, open]);
 
   if (!open) return null;
   return (
@@ -264,7 +613,20 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
             )}
             {manifestRow && (
               <>
-                <div className="mt-2 max-h-56 overflow-y-auto border border-slate-200 rounded-md p-2 grid grid-cols-2 gap-1" data-testid="list-columns">
+                <div
+                  className="mt-2 max-h-56 overflow-y-auto border border-slate-200 rounded-md p-2 grid grid-cols-2 gap-1"
+                  data-testid="list-columns"
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes(FIELD_DRAG_MIME)) {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "copy";
+                    }
+                  }}
+                  onDrop={(e) => {
+                    const drop = parseFieldDrop(e);
+                    if (drop) { e.preventDefault(); applyFieldDrop(drop); }
+                  }}
+                >
                   {manifestRow.columns.map((col) => {
                     const checked = selectedColumns.includes(col);
                     const isDefault = manifestRow.defaultColumns.includes(col);
@@ -338,51 +700,202 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
             )}
           </div>
 
-          {/* Task #673 — enum-filter-velgere (severity/status osv.). En seksjon
-              pr. nøkkel manifestet eksponerer for valgt dataSource. Tom liste
-              = ingen filter (alle verdier inkluderes). */}
-          {manifestRow?.enumFilters?.map((ef) => {
-            const sel = selectedEnumValues(ef.key);
+          {/* Task #682 — Strukturert filter-editor. Erstatter det tidligere
+              JSON-tekstfeltet og den lokale enum-multiselecten. Hver rad
+              er én filter-betingelse: key-dropdown (felter manifestet
+              eksponerer for valgt dataSource) + typed value-input (string
+              text, number, date, eller enum multi-select chips) + slett. */}
+          <div data-testid="section-filter-editor">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Filtre</label>
+              <button
+                type="button"
+                onClick={addFilterRow}
+                disabled={filterFieldList.length === 0}
+                className="text-[11px] border border-slate-300 rounded px-2 py-0.5 hover:bg-slate-50 disabled:opacity-40"
+                data-testid="btn-add-filter-row"
+              >+ Legg til filter</button>
+            </div>
+            {filterFieldList.length === 0 && (
+              <div className="mt-1 text-[11px] text-slate-500" data-testid="text-filter-no-fields">
+                Ingen filter-felter er tilgjengelige for denne datakilden.
+              </div>
+            )}
+            {filterFieldList.length > 0 && activeRows.length === 0 && (
+              <div className="mt-1 text-[11px] text-slate-500" data-testid="text-filter-empty">
+                Ingen filtre — bruk «+ Legg til filter» for å begrense radene.
+              </div>
+            )}
+            <div className="mt-2 space-y-2" data-testid="list-filter-rows">
+              {activeRows.map((row, idx) => {
+                const def = filterFieldsByKey[row.key];
+                const value = row.value;
+                const errMsg = filterRowError(row);
+                // Task #1332 — duplikater er nå tillatt; key-dropdown-en
+                // viser hele manifestet og legger til en disabled
+                // "(ukjent)"-entry hvis raden refererer en key som ikke
+                // matcher dagens dataSource (f.eks. byttet datakilde).
+                const optionContainsKey = filterFieldList.some((o) => o.key === row.key);
+                const allowedOps = def?.allowedOps ?? (def ? [def.op] : []);
+                const showOpDropdown = def && def.type !== "enum" && allowedOps.length > 1;
+                return (
+                  <div
+                    key={row.id}
+                    className="border border-slate-200 rounded-md p-2 bg-slate-50/40 space-y-1"
+                    data-testid={`row-filter-${idx}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={row.key}
+                        onChange={(e) => changeFilterRowKey(row.id, e.target.value)}
+                        className="text-[12px] border border-slate-200 rounded px-2 py-1 bg-white flex-1 min-w-0"
+                        data-testid={`select-filter-key-${idx}`}
+                      >
+                        {!optionContainsKey && (
+                          <option value={row.key} disabled>{row.key} (ukjent)</option>
+                        )}
+                        {filterFieldList.map((o) => (
+                          <option key={o.key} value={o.key}>{o.label}</option>
+                        ))}
+                      </select>
+                      {showOpDropdown && (
+                        <select
+                          value={row.op}
+                          onChange={(e) => changeFilterRowOp(row.id, e.target.value as ReportFilterFieldOp)}
+                          className="text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white font-mono"
+                          data-testid={`select-filter-op-${idx}`}
+                        >
+                          {allowedOps.map((op) => (
+                            <option key={op} value={op}>{OP_LABELS[op] ?? op}</option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeFilterRow(row.id)}
+                        className="text-[11px] text-rose-600 border border-rose-200 rounded px-2 py-1 hover:bg-rose-50"
+                        data-testid={`btn-filter-remove-${idx}`}
+                      >Fjern</button>
+                    </div>
+                    {def && def.type === "string" && (
+                      <input
+                        type="text"
+                        value={typeof value === "string" ? value : ""}
+                        onChange={(e) => setFilterRowValue(row.id, e.target.value)}
+                        placeholder={row.op === "contains" ? "Inneholder…" : "Eksakt verdi…"}
+                        className="w-full text-[12px] border border-slate-200 rounded px-2 py-1"
+                        data-testid={`input-filter-value-${idx}`}
+                      />
+                    )}
+                    {def && def.type === "number" && (
+                      <input
+                        type="number"
+                        value={typeof value === "string" || typeof value === "number" ? String(value) : ""}
+                        onChange={(e) => setFilterRowValue(row.id, e.target.value)}
+                        placeholder="Tall…"
+                        className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 font-mono"
+                        data-testid={`input-filter-value-${idx}`}
+                      />
+                    )}
+                    {def && def.type === "date" && (
+                      <input
+                        type="date"
+                        value={typeof value === "string" ? value.slice(0, 10) : ""}
+                        onChange={(e) => setFilterRowValue(row.id, e.target.value)}
+                        className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 font-mono"
+                        data-testid={`input-filter-value-${idx}`}
+                      />
+                    )}
+                    {def && def.type === "enum" && def.allowed && (
+                      <div className="flex flex-wrap gap-1.5" data-testid={`list-filter-enum-${idx}`}>
+                        {def.allowed.map((opt) => {
+                          const arr = Array.isArray(value) ? value : [];
+                          const checked = arr.includes(opt);
+                          return (
+                            <label
+                              key={opt}
+                              className={`text-[11px] font-mono px-2 py-1 rounded border cursor-pointer ${
+                                checked
+                                  ? "bg-slate-900 text-white border-slate-900"
+                                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                              }`}
+                              data-testid={`label-filter-enum-${idx}-${opt}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleEnumRowValue(row.id, opt)}
+                                className="hidden"
+                                data-testid={`checkbox-filter-enum-${idx}-${opt}`}
+                              />
+                              {opt}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {!def && (
+                      <div className="text-[11px] text-amber-700" data-testid={`text-filter-unknown-${idx}`}>
+                        «{row.key}» er ikke et gyldig filter for denne datakilden — fjern eller bytt nøkkel.
+                      </div>
+                    )}
+                    {errMsg && (
+                      <div className="text-[11px] text-rose-600" data-testid={`text-filter-error-${idx}`}>{errMsg}</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Task #672 — numerisk-terskel-velgere (seoScore/llmScore osv.).
+              En seksjon pr. nøkkel manifestet eksponerer for valgt
+              dataSource. Tomt min/max = ingen grense på den siden av
+              spennet (runneren utelater WHERE-betingelsen). */}
+          {manifestRow?.numericFilters?.map((nf) => {
+            const cur = numericValue(nf.key);
+            const placeholderMin = nf.min !== null ? String(nf.min) : "min";
+            const placeholderMax = nf.max !== null ? String(nf.max) : "max";
+            const isSet = cur.min !== "" || cur.max !== "";
             return (
-              <div key={ef.key} data-testid={`section-enum-filter-${ef.key}`}>
+              <div key={nf.key} data-testid={`section-numeric-filter-${nf.key}`}>
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] tracking-wider uppercase text-slate-500">{ef.label}</label>
+                  <label className="text-[11px] tracking-wider uppercase text-slate-500">{nf.label}</label>
                   <button
                     type="button"
-                    onClick={() => clearEnumValues(ef.key)}
+                    onClick={() => clearNumericFilter(nf.key)}
                     className="text-[11px] text-slate-600 hover:underline"
-                    data-testid={`btn-enum-filter-clear-${ef.key}`}
+                    data-testid={`btn-numeric-filter-clear-${nf.key}`}
                   >Vis alle</button>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`list-enum-filter-${ef.key}`}>
-                  {ef.allowed.map((value) => {
-                    const checked = sel.includes(value);
-                    return (
-                      <label
-                        key={value}
-                        className={`text-[11px] font-mono px-2 py-1 rounded border cursor-pointer ${
-                          checked
-                            ? "bg-slate-900 text-white border-slate-900"
-                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                        }`}
-                        data-testid={`label-enum-filter-${ef.key}-${value}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleEnumValue(ef.key, value)}
-                          className="hidden"
-                          data-testid={`checkbox-enum-filter-${ef.key}-${value}`}
-                        />
-                        {value}
-                      </label>
-                    );
-                  })}
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={cur.min}
+                    onChange={(e) => setNumericBound(nf.key, "min", e.target.value)}
+                    placeholder={placeholderMin}
+                    className="w-24 text-sm border border-slate-200 rounded-md px-2 py-1.5"
+                    data-testid={`input-numeric-filter-${nf.key}-min`}
+                  />
+                  <span className="text-[12px] text-slate-400">til</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={cur.max}
+                    onChange={(e) => setNumericBound(nf.key, "max", e.target.value)}
+                    placeholder={placeholderMax}
+                    className="w-24 text-sm border border-slate-200 rounded-md px-2 py-1.5"
+                    data-testid={`input-numeric-filter-${nf.key}-max`}
+                  />
+                  {nf.min !== null && nf.max !== null && (
+                    <span className="text-[11px] text-slate-400 font-mono">({nf.min}–{nf.max})</span>
+                  )}
                 </div>
-                <div className="mt-1 text-[11px] text-slate-500" data-testid={`text-enum-filter-summary-${ef.key}`}>
-                  {sel.length === 0
-                    ? `Ingen valg — viser alle ${ef.label.toLowerCase()}-verdier`
-                    : `${sel.length} valgt`}
+                <div className="mt-1 text-[11px] text-slate-500" data-testid={`text-numeric-filter-summary-${nf.key}`}>
+                  {!isSet
+                    ? `Ingen terskel — viser alle ${nf.label.toLowerCase()}-verdier`
+                    : `Filter: ${cur.min !== "" ? `≥ ${cur.min}` : "uten min"} ${cur.max !== "" ? `og ≤ ${cur.max}` : "og uten max"}`}
                 </div>
               </div>
             );
@@ -393,14 +906,14 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
             {/* Task #655 — Forhåndsvis output før lagring/utsending. */}
             <button
-              disabled={previewing || saving}
+              disabled={previewing || saving || hasAnyFilterError()}
               onClick={async () => {
                 setPreviewing(true); setPreviewError(null);
                 try {
-                  // Task #673 — bruk de aktuelle drawer-valgene (kolonner +
-                  // enum-filtre) i preview-en, ikke bare det som var lagret
-                  // i `editing.filters`. Slik ser admin nøyaktig de radene
-                  // den planlagte rapporten ville sendt.
+                  // Task #673 + #682 — bruk de aktuelle drawer-valgene
+                  // (kolonner + strukturerte filtre) i preview-en. Slik ser
+                  // admin nøyaktig de radene den planlagte rapporten ville
+                  // sendt.
                   const result = await adminModulesApi.previewReportDefinition({
                     dataSource,
                     filters: buildFiltersForSubmit(),
@@ -420,16 +933,15 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               data-testid="btn-preview-report"
             >{previewing ? "Henter…" : "Forhåndsvis"}</button>
             <button
-              disabled={!name.trim() || saving}
+              disabled={!name.trim() || saving || hasAnyFilterError()}
               onClick={async () => {
                 setSaving(true); setError(null);
                 try {
-                  // Task #653 + #673 — bygg `filters` ved å bevare evt.
-                  // eksisterende ukjente felter, overstyre `columns` basert
-                  // på admin-valget, og legge inn enum-filtre (severity,
-                  // status osv.) når admin har valgt verdier. Tom liste
-                  // for en gitt nøkkel = fjern nøkkelen slik at runneren
-                  // faller tilbake til "ingen filter / alle verdier".
+                  // Task #682 — bygg `filters` ved å bevare evt. ukjente
+                  // felter, overstyre `columns` basert på admin-valget, og
+                  // skrive de typede filter-feltene fra rad-editoren. Tomme
+                  // / ugyldige rader dropper helt slik at runneren ser
+                  // "ikke valgt" og inkluderer alle rader for det feltet.
                   const baseFilters = buildFiltersForSubmit();
                   const body = {
                     name: name.trim(), dataSource, visualization, schedule, format,
@@ -466,6 +978,17 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
 // tabell, HTML rendres direkte (server-side escapet), PDF tilbys som
 // nedlastbar lenke + "åpne i ny fane" siden iframe-rendering varierer
 // mellom nettlesere.
+// Task #676 — Vi rendrer ALLTID en strukturert tabell med headere som
+// matcher den valgte kolonnelista (`preview.columns`) over de
+// format-spesifikke representasjonene. Slik ser admin øyeblikkelig
+// hvordan dataSource + kolonner + datospenn ser ut, uavhengig av om
+// utsendings-formatet er CSV, HTML eller PDF.
+function formatCellValue(v: unknown): string {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
 function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
   return (
     <div className="space-y-2" data-testid="container-preview-result">
@@ -473,6 +996,49 @@ function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
         <span data-testid="text-preview-summary">{preview.summary}</span>
         <span className="font-mono text-slate-400">{preview.sampleSize} rader · {preview.format.toUpperCase()}</span>
       </div>
+      {/* Task #676 — strukturert tabell-forhåndsvisning. Headere kommer
+          direkte fra `preview.columns` (samme liste runneren bruker når
+          den faktisk sender ut rapporten), så admin ser at kolonne-valget
+          deres faktisk treffer. Tom rad-liste håndteres eksplisitt for å
+          unngå en blank tabell uten forklaring. */}
+      {preview.rows.length === 0 ? (
+        <div
+          className="text-[12px] text-slate-500 bg-slate-50 border border-slate-200 rounded px-3 py-2"
+          data-testid="text-preview-empty"
+        >
+          Ingen rader matcher de valgte filtrene i forhåndsvisningens datospenn.
+        </div>
+      ) : (
+        <div className="border border-slate-200 rounded overflow-x-auto max-h-72" data-testid="container-preview-table">
+          <table className="w-full text-[11px]">
+            <thead className="bg-slate-50 text-slate-600 sticky top-0">
+              <tr>
+                {preview.columns.map((c) => (
+                  <th
+                    key={c}
+                    className="text-left font-mono font-medium px-2 py-1.5 border-b border-slate-200 whitespace-nowrap"
+                    data-testid={`th-preview-${c}`}
+                  >{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {preview.rows.map((row, i) => (
+                <tr key={i} className="border-b border-slate-100 last:border-0" data-testid={`row-preview-${i}`}>
+                  {preview.columns.map((c) => (
+                    <td
+                      key={c}
+                      className="px-2 py-1.5 text-slate-700 align-top whitespace-nowrap max-w-[200px] truncate"
+                      title={formatCellValue(row[c])}
+                      data-testid={`cell-preview-${i}-${c}`}
+                    >{formatCellValue(row[c])}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {preview.format === "csv" && (
         <pre
           className="text-[11px] font-mono bg-slate-50 border border-slate-200 rounded p-2 overflow-x-auto max-h-72 whitespace-pre"
@@ -541,6 +1107,11 @@ export default function RapportBygger() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<ReportDefinitionRow | null>(null);
+  // Task #677 — Seed for drawer-en når admin klikker et felt i Felt-bibliotek-card-en.
+  const [drawerSeed, setDrawerSeed] = useState<{ dataSource: string; columns: string[] } | null>(null);
+  // Task #1021 — felt sluppet på kanvas-en, leveres til drawer-en når den
+  // åpnes. Drawer rapporterer tilbake via `onConsumePendingDrop`.
+  const [pendingDrop, setPendingDrop] = useState<PendingFieldDrop | null>(null);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/report-definitions"] });
 
@@ -650,28 +1221,35 @@ export default function RapportBygger() {
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Felt-bibliotek" subtitle="Dra felt inn i kanvas" className="col-span-3">
-          <input type="text" placeholder="Søk i felt…"
-            className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 mb-3 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-field-search" />
-          <div className="space-y-4">
-            {fieldGroups.map((g) => (
-              <div key={g.label}>
-                <div className={`text-[10px] tracking-wider ${g.color} uppercase font-semibold mb-1.5`}>{g.label}</div>
-                <ul className="space-y-1">
-                  {g.fields.map((f, i) => (
-                    <li key={f} className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50" data-testid={`field-${g.label.toLowerCase()}-${i}`}>
-                      <span className="text-slate-400 text-[10px] font-mono select-none">≡</span>
-                      <span className="flex-1">{f}</span>
-                      <span className={`text-[9px] tracking-wider px-1 py-0.5 rounded ${g.soft} ${g.color}`}>{g.badge ?? g.label.charAt(0)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </Card>
+        <FeltBibliotekCard
+          onPickField={(ds, col) => {
+            setEditing(null);
+            setDrawerSeed({ dataSource: ds, columns: [col] });
+            setDrawerOpen(true);
+          }}
+        />
 
         <Card title="Rapport-kanvas" subtitle="Salg per kanal — siste 30 dager" className="col-span-9">
+          {/* Task #1021 — kanvas-en er drop-zone for felt-biblioteket. Når
+              admin slipper et felt åpner vi drawer-en med riktig dataSource
+              og legger kolonnen inn i `columnsByDs`. */}
+          <div
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes(FIELD_DRAG_MIME)) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+              }
+            }}
+            onDrop={(e) => {
+              const drop = parseFieldDrop(e);
+              if (!drop) return;
+              e.preventDefault();
+              setPendingDrop(drop);
+              setEditing(null);
+              setDrawerOpen(true);
+            }}
+            data-testid="dropzone-canvas"
+          >
           <div className="border border-slate-200 rounded-md p-4 bg-slate-50/40">
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Linjegraf · omsetning per måned (siste 12)</div>
             {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
@@ -708,14 +1286,127 @@ export default function RapportBygger() {
               </table>
             )}
           </div>
+          </div>
         </Card>
 
         {/* Task #448 — Trafikk-fordeling per kanal-gruppe fra ga4_metrics. */}
         <Ga4ChannelCard accent={accent} />
       </div>
 
-      <ReportDefinitionDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} accentBg={accent.bg} />
+      <ReportDefinitionDrawer
+        key={editing?.id ?? (drawerSeed ? `seed-${drawerSeed.dataSource}-${drawerSeed.columns.join(",")}` : "new")}
+        open={drawerOpen}
+        onClose={() => { setDrawerOpen(false); setDrawerSeed(null); setPendingDrop(null); }}
+        onSaved={refresh}
+        editing={editing}
+        accentBg={accent.bg}
+        seed={drawerSeed}
+        pendingDrop={pendingDrop}
+        onConsumePendingDrop={() => setPendingDrop(null)}
+      />
     </NerveShell>
+  );
+}
+
+// Task #677 — Felt-bibliotek-card-en. Henter ekte kolonne-manifest fra
+// `useReportColumnsManifest()` (samme kilde som drawer-en bruker), lar admin
+// velge dataSource, søke i kolonne-navn, og klikke et felt for å åpne drawer-en
+// med det feltet ferdig avkrysset for valgt dataSource. Erstatter den gamle
+// hardkodede `fieldGroups`-konstanten som drev to ulike "felt-bibliotek".
+function FeltBibliotekCard({ onPickField }: { onPickField: (dataSource: string, column: string) => void }) {
+  const manifestQ = useReportColumnsManifest();
+  const rows = manifestQ.data?.rows ?? [];
+  const dataSources = useMemo(() => rows.map((r) => r.dataSource), [rows]);
+  const [activeDs, setActiveDs] = useState<string>("orders");
+  const [search, setSearch] = useState("");
+
+  // Når manifestet kommer inn, sørg for at activeDs faktisk finnes i listen.
+  const effectiveDs = dataSources.includes(activeDs) ? activeDs : (dataSources[0] ?? "orders");
+  const activeRow = rows.find((r) => r.dataSource === effectiveDs);
+  const q = search.trim().toLowerCase();
+  const filteredCols = activeRow?.columns.filter((c) => !q || c.toLowerCase().includes(q)) ?? [];
+
+  return (
+    <Card title="Felt-bibliotek" subtitle="Ekte kolonner fra rapport-runneren" className="col-span-3">
+      <div className="flex flex-wrap gap-1 mb-3" data-testid="list-felt-bibliotek-datasources">
+        {dataSources.map((ds) => {
+          const active = ds === effectiveDs;
+          return (
+            <button
+              key={ds}
+              type="button"
+              onClick={() => setActiveDs(ds)}
+              className={`text-[11px] px-2 py-1 rounded border ${active ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}
+              data-testid={`btn-felt-bibliotek-ds-${ds}`}
+            >
+              {DATA_SOURCE_LABELS[ds] ?? ds}
+            </button>
+          );
+        })}
+      </div>
+      <input
+        type="text"
+        placeholder="Søk i felt…"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 mb-3 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+        data-testid="input-field-search"
+      />
+      {manifestQ.isLoading && (
+        <StateNote testId="state-felt-bibliotek-loading">Henter kolonner…</StateNote>
+      )}
+      {manifestQ.isError && (
+        <StateNote testId="state-felt-bibliotek-error" tone="warn">
+          Kunne ikke hente kolonneliste: {(manifestQ.error as Error).message}
+        </StateNote>
+      )}
+      {activeRow && (
+        <>
+          <ul className="space-y-1 max-h-[380px] overflow-y-auto pr-1" data-testid={`list-felt-bibliotek-${effectiveDs}`}>
+            {filteredCols.length === 0 && (
+              <li className="text-[12px] text-slate-400 px-2 py-1.5" data-testid="text-felt-bibliotek-empty">
+                Ingen felt matcher «{search}».
+              </li>
+            )}
+            {filteredCols.map((col) => {
+              const isDefault = activeRow.defaultColumns.includes(col);
+              return (
+                <li key={col}>
+                  <button
+                    type="button"
+                    onClick={() => onPickField(effectiveDs, col)}
+                    draggable
+                    onDragStart={(e) => {
+                      // Task #1021 — start drag fra felt-biblioteket. Payload
+                      // er JSON med `dataSource` + `column`. Drop-zoner i
+                      // kanvas/drawer leser denne MIME-typen og legger
+                      // kolonnen inn i `columnsByDs`.
+                      e.dataTransfer.setData(
+                        FIELD_DRAG_MIME,
+                        JSON.stringify({ dataSource: effectiveDs, column: col }),
+                      );
+                      e.dataTransfer.effectAllowed = "copy";
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50 text-left cursor-grab active:cursor-grabbing"
+                    data-testid={`btn-felt-bibliotek-field-${effectiveDs}-${col}`}
+                    title={`Klikk eller dra ${col} inn i kanvas/drawer`}
+                  >
+                    <span className="text-slate-400 text-[10px] font-mono select-none">+</span>
+                    <span className="flex-1 truncate font-mono">{col}</span>
+                    {isDefault && (
+                      <span className="text-[9px] tracking-wider px-1 py-0.5 rounded bg-slate-100 text-slate-500">DEF</span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-2 text-[11px] text-slate-500" data-testid="text-felt-bibliotek-summary">
+            {activeRow.columns.length} felt totalt · {activeRow.defaultColumns.length} default
+          </div>
+        </>
+      )}
+    </Card>
   );
 }
 

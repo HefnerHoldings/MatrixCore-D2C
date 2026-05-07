@@ -155,6 +155,26 @@ export const bundleComponents = pgTable("bundle_components", {
 
 export type BundleComponent = typeof bundleComponents.$inferSelect;
 
+// Task #938 — Per-komponent klikk-logg for bundles. Storefront emitter
+// `product_click` med `source: bundle_component` og `bundleId` /
+// `componentSku` i payloaden; vi lagrer en rad per klikk så admin kan
+// vise siste 30 dager med klikk-fordeling per komponent i en bundle.
+export const bundleComponentClicks = pgTable("bundle_component_clicks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  bundleId: varchar("bundle_id").notNull(),
+  bundleSku: text("bundle_sku"),
+  componentSku: text("component_sku").notNull(),
+  productId: varchar("product_id"),
+  url: text("url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("bundle_component_clicks_bundle_idx").on(table.bundleId, table.createdAt),
+  index("bundle_component_clicks_component_idx").on(table.componentSku),
+  index("bundle_component_clicks_created_idx").on(table.createdAt),
+]);
+
+export type BundleComponentClick = typeof bundleComponentClicks.$inferSelect;
+
 // ---------------------------------------------------------------------------
 // Purchase orders mot leverandør
 // ---------------------------------------------------------------------------

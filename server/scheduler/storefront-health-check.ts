@@ -40,7 +40,12 @@ import {
   type StorefrontHealthConfig,
   storefrontDeployConfigSchema,
 } from "@shared/schema";
-import { getSystemSetting, setSystemSetting } from "../storage/fronts";
+import {
+  getSystemSetting,
+  setSystemSetting,
+  insertStorefrontHealthProbe,
+  trimStorefrontHealthProbes,
+} from "../storage/fronts";
 
 const TAG = "StorefrontHealthCheck";
 const PROBE_TIMEOUT_MS = 5000;
@@ -55,6 +60,7 @@ interface ProbeOutcome {
   status: number | null;
   error: string | null;
   url: string;
+  durationMs: number;
 }
 
 async function probe(rawUrl: string): Promise<ProbeOutcome> {
@@ -62,31 +68,33 @@ async function probe(rawUrl: string): Promise<ProbeOutcome> {
   try {
     parsed = new URL(rawUrl);
   } catch (err) {
-    return { ok: false, status: null, error: `Ugyldig STOREFRONT_PUBLIC_URL: ${err instanceof Error ? err.message : String(err)}`, url: rawUrl };
+    return { ok: false, status: null, error: `Ugyldig STOREFRONT_PUBLIC_URL: ${err instanceof Error ? err.message : String(err)}`, url: rawUrl, durationMs: 0 };
   }
   const base = `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}`;
   const url = `${base}/healthz`;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+  const started = Date.now();
   try {
     const res = await fetch(url, { method: "GET", redirect: "manual", signal: ctrl.signal });
     clearTimeout(timer);
+    const durationMs = Date.now() - started;
     if (res.status >= 300 && res.status < 400) {
-      return { ok: false, status: res.status, error: `Uventet redirect (${res.status})`, url };
+      return { ok: false, status: res.status, error: `Uventet redirect (${res.status})`, url, durationMs };
     }
     if (!res.ok) {
-      return { ok: false, status: res.status, error: `HTTP ${res.status}`, url };
+      return { ok: false, status: res.status, error: `HTTP ${res.status}`, url, durationMs };
     }
     // Body-parse er best-effort; selve 200-svaret er signalet på "oppe".
     const body = (await res.json().catch(() => null)) as { ok?: boolean } | null;
     if (body && body.ok === false) {
-      return { ok: false, status: res.status, error: "/healthz rapporterer ok=false (mangler bundle?)", url };
+      return { ok: false, status: res.status, error: "/healthz rapporterer ok=false (mangler bundle?)", url, durationMs: Date.now() - started };
     }
-    return { ok: true, status: res.status, error: null, url };
+    return { ok: true, status: res.status, error: null, url, durationMs: Date.now() - started };
   } catch (err) {
     clearTimeout(timer);
     const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, status: null, error: msg.includes("aborted") ? `Timeout etter ${PROBE_TIMEOUT_MS}ms` : msg, url };
+    return { ok: false, status: null, error: msg.includes("aborted") ? `Timeout etter ${PROBE_TIMEOUT_MS}ms` : msg, url, durationMs: Date.now() - started };
   }
 }
 
@@ -167,17 +175,44 @@ export async function processStorefrontHealthCheck(): Promise<void> {
     health: nextHealth,
   });
 
+  // Task #910 — historikk-rad + trim. Selve probe-utfallet er allerede
+  // speilet i `health.lastProbe*`, men UI-en trenger en tidslinje for
+  // å se mønstre. Begge kallene er best-effort; en feil her skal ikke
+  // ta ned probe-loopen (state-en over er det som driver alarmer).
+  try {
+    await insertStorefrontHealthProbe({
+      ok: outcome.ok,
+      status: outcome.status,
+      error: outcome.error,
+      durationMs: outcome.durationMs,
+      url: outcome.url,
+    });
+  } catch (err) {
+    logger.warn(TAG, "Klarte ikke skrive probe-historikk", { error: String(err) });
+  }
+  // Trim sjelden — ikke hver tikk. ~1% sjanse holder med 5-min intervall
+  // (≈ én trimming pr. 8t i snitt) og kostnaden ved missede trims er bare
+  // litt ekstra disk inntil neste tikk.
+  if (Math.random() < 0.01) {
+    try {
+      const removed = await trimStorefrontHealthProbes(30);
+      if (removed > 0) {
+        logger.info(TAG, "Trimmet gamle probe-rader", { removed });
+      }
+    } catch (err) {
+      logger.warn(TAG, "Klarte ikke trimme probe-historikk", { error: String(err) });
+    }
+  }
+
   // Send varsel etter at state-en er persistet. Hvis varselet feiler
   // har vi i hvert fall snapshotet — dedup-markøren overlever crash.
   if (justCrossedThreshold) {
+    const title = "Storefront svarer ikke";
+    const message = `${nextHealth.consecutiveFailures} mislykkede live-sjekker på rad mot ${outcome.url}. Siste feil: ${outcome.error ?? "ukjent"}.`;
+    const link = "/admin/matrixcore/storefront-deploy";
     try {
       const { createAdminNotification } = await import("../notifications");
-      await createAdminNotification(
-        "storefront_down",
-        "Storefront svarer ikke",
-        `${nextHealth.consecutiveFailures} mislykkede live-sjekker på rad mot ${outcome.url}. Siste feil: ${outcome.error ?? "ukjent"}.`,
-        "/admin/matrixcore/storefront-deploy",
-      );
+      await createAdminNotification("storefront_down", title, message, link);
       logger.error(TAG, "Storefront utilgjengelig — varsel opprettet", {
         url: outcome.url,
         consecutiveFailures: nextHealth.consecutiveFailures,
@@ -187,19 +222,38 @@ export async function processStorefrontHealthCheck(): Promise<void> {
     } catch (err) {
       logger.error(TAG, "Klarte ikke opprette storefront_down-varsel", { error: String(err) });
     }
+    // Task #909 — eskaler til SMS + e-post for mottakere drift har lagret.
+    await escalateToContacts("down", title, message, link, nextHealth.escalationContacts);
   } else if (outcome.ok && wasFailing) {
+    const title = "Storefront svarer igjen";
+    const message = `Live-sjekken mot ${outcome.url} er OK igjen etter et utfall.`;
+    const link = "/admin/matrixcore/storefront-deploy";
     try {
       const { createAdminNotification } = await import("../notifications");
-      await createAdminNotification(
-        "storefront_down",
-        "Storefront svarer igjen",
-        `Live-sjekken mot ${outcome.url} er OK igjen etter et utfall.`,
-        "/admin/matrixcore/storefront-deploy",
-      );
+      await createAdminNotification("storefront_down", title, message, link);
       logger.info(TAG, "Storefront tilbake i drift", { url: outcome.url });
     } catch (err) {
       logger.warn(TAG, "Klarte ikke opprette recovery-varsel", { error: String(err) });
     }
+    // Task #909 — closing-melding til samme mottakerliste.
+    await escalateToContacts("recovery", title, message, link, health.escalationContacts);
+  }
+}
+
+async function escalateToContacts(
+  kind: "down" | "recovery",
+  title: string,
+  message: string,
+  link: string,
+  contacts: StorefrontHealthConfig["escalationContacts"] | undefined,
+): Promise<void> {
+  const list = (contacts ?? []).filter((c) => (c.email ?? "").trim() !== "" || (c.phone ?? "").trim() !== "");
+  if (list.length === 0) return;
+  try {
+    const { dispatchStorefrontEscalation } = await import("../services/notifications/storefront-escalation");
+    await dispatchStorefrontEscalation({ kind, title, message, link, contacts: list });
+  } catch (err) {
+    logger.warn(TAG, "Klarte ikke kjøre storefront-eskalering", { kind, error: String(err) });
   }
 }
 

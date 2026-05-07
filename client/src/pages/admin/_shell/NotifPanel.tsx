@@ -44,6 +44,12 @@ const TYPE_META: Record<
   // Task #900 — Live-statussjekken har ikke fått svar fra storefronten
   // på X prober på rad. Behandles som kritisk så drift ser pillen rødt.
   storefront_down: { label: "Storefront nede", tone: "kritisk", icon: "⌀" },
+  // Task #903 — Negativ-svar-saker som passerer 7-dagers-SLA. Vises med
+  // rød "kritisk"-tone slik at support-teamet umiddelbart ser bruddene
+  // i header-dropdownen, i tråd med tall-badge'en på klokke-ikonet.
+  support_sla_breach: { label: "SLA-brudd", tone: "kritisk", icon: "⏱" },
+  automation_failed: { label: "Automasjon feilet", tone: "kritisk", icon: "×" },
+  tracking_integration_error: { label: "Sporing feilet", tone: "kritisk", icon: "×" },
   order_approval: { label: "Ordre venter", tone: "advarsel", icon: "⌛" },
   article_review: { label: "Artikkel til gjennomgang", tone: "advarsel", icon: "✎" },
   ad_data_reminder: { label: "Annonse-data", tone: "advarsel", icon: "i" },

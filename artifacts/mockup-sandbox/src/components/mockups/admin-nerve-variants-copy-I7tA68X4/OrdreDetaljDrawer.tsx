@@ -294,7 +294,7 @@ function statusToneClass(status?: string) {
 }
 
 function initialer(navn: string) {
-  return navn
+  return (navn ?? "")
     .split(" ")
     .map((n) => n[0])
     .filter(Boolean)
@@ -324,7 +324,7 @@ export function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
   if (status === "Levert" || status === "Returnert") {
     tidslinje.push({ tid: "i går", tekst: status === "Returnert" ? "Retur registrert" : "Levert", ferdig: true });
   }
-  const slugNavn = r.kunde.toLowerCase().replace(/\s+/g, ".").replace(/[^a-z.]/g, "");
+  const slugNavn = (r.kunde ?? "").toLowerCase().replace(/\s+/g, ".").replace(/[^a-z.]/g, "");
   const tlfRest = (1000000 + (hash(r.kunde) % 9000000)).toString();
   return {
     linjer: fallbackLinjer,
@@ -368,7 +368,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
   useEffect(() => {
     let avbrutt = false;
-    const seed: Notat[] = detalj.notater.map((n, i) => ({ ...n, id: `seed-${i}` }));
+    const seed: Notat[] = (detalj.notater ?? []).map((n, i) => ({ ...n, id: `seed-${i}` }));
     setNotater(seed);
     setUtkast("");
     setSistLagret(null);
@@ -431,7 +431,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const lagreRediger = async (id: string) => {
     const tekst = redigerUtkast.trim();
     if (!tekst) return;
-    const oppdatert = notater.map((n) =>
+    const oppdatert = (notater ?? []).map((n) =>
       n.id === id ? { ...n, tekst, endret: nowHM() } : n
     );
     if (!(await persisterNotater(oppdatert))) return;
@@ -477,7 +477,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Produktlinjer</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {detalj.linjer.map((l, i) => (
+              {(detalj.linjer ?? []).map((l, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-linje-${i}`}>
                   <div>
                     <div className="text-sm text-slate-800">{l.navn}</div>
@@ -512,7 +512,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidslinje</div>
             <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
-              {detalj.tidslinje.map((t, i) => (
+              {(detalj.tidslinje ?? []).map((t, i) => (
                 <li key={`step-${i}`} className="relative" data-testid={`step-${i}`}>
                   <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
                     {t.ferdig ? "✓" : "◯"}
@@ -524,7 +524,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                   <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
                 </li>
               ))}
-              {tidslinjeNotater.map((n, i) => (
+              {(tidslinjeNotater ?? []).map((n, i) => (
                 <li key={`tidslinje-notat-${n.id ?? i}`} className="relative" data-testid={`step-notat-${i}`}>
                   <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-amber-500 text-white">✎</span>
                   <div className="text-sm text-slate-800">Internt notat lagt til</div>
@@ -553,7 +553,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
               </div>
             ) : (
               <div className="space-y-2">
-                {notater.map((n, i) => {
+                {(notater ?? []).map((n, i) => {
                   const id = n.id ?? `idx-${i}`;
                   const erRediger = redigerer === id;
                   const erBekreft = bekreftSlett === id;

@@ -152,7 +152,7 @@ const MND_INDEX: Record<string, number> = MND.reduce((acc, m, i) => {
 
 export function parseTidToTs(tekst: string, now: number = Date.now()): number {
   if (!tekst) return 0;
-  const t = tekst.toLowerCase().trim();
+  const t = (tekst ?? "").toLowerCase().trim();
   const hmEnd = t.match(/(\d{1,2}):(\d{2})$/);
   if (t.startsWith("i dag")) {
     const d = new Date(now);

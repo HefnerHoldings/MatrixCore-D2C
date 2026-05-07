@@ -7,6 +7,7 @@ import {
   type FrontCapabilities,
 } from "@matrixcore/storefront-sdk";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { formatRelativeFetched } from "@/components/LocalePicker";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
@@ -56,7 +57,7 @@ export default function Checkout() {
   // har en abonnements-linje, slik at engangs-ordre ikke ser banneret.
   const [subscriptionsForcedDisabled, setSubscriptionsForcedDisabled] = useState(false);
   const [cart, setCart] = useState<CartSnapshot>(() => getCart());
-  const { bundles: suggestedBundles } = useBundles();
+  const { bundles: suggestedBundles, disabled: bundlesDisabled } = useBundles();
   const [, setLocation] = useLocation();
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
   const adminPreview = useAdminPreview();
@@ -89,8 +90,26 @@ export default function Checkout() {
     supportedCurrencies,
     setCurrency,
     formatPrice,
+    ratesFetchedAt,
     t,
   } = useI18n();
+  // Task #940 — vis "Kurs sist oppdatert"-merket også i kurv-blokken og
+  // i totals-summary, samme trust-signal som currency-velgeren bruker.
+  // Skjul når vi viser base-valutaen eller fronten kjører manuell rateMode
+  // (ratesFetchedAt = null), slik at det ikke flikker for NOK-kunder.
+  const showRatesFreshness =
+    !!ratesFetchedAt &&
+    displayCurrency !== baseCurrency &&
+    supportedCurrencies.length > 1;
+  const ratesFetchedRelative = ratesFetchedAt
+    ? formatRelativeFetched(ratesFetchedAt)
+    : "";
+  const ratesFetchedAbsolute = ratesFetchedAt
+    ? new Date(ratesFetchedAt).toLocaleString("nb-NO")
+    : "";
+  const ratesFreshnessTitle = showRatesFreshness
+    ? `Kursen ble sist oppdatert ${ratesFetchedRelative} (${ratesFetchedAbsolute})`
+    : undefined;
   const fmt = (minor: number, fromCurrency = "NOK") => formatPrice(minor, fromCurrency);
   // Pre-applied kode fra Quiz-trakten — ligger i sessionStorage og
   // skal automatisk fylle ut feltet og forsøke å validere én gang
@@ -511,6 +530,16 @@ export default function Checkout() {
           <p>
             <strong data-testid="text-cart-total">{t("checkout.cart_sum")}: {fmt(cart.totalMinor)}</strong>
           </p>
+          {showRatesFreshness && (
+            <p
+              data-testid="text-cart-rates-fetched-at"
+              title={ratesFreshnessTitle}
+              aria-label={ratesFreshnessTitle}
+              style={{ margin: "0.25rem 0 0", fontSize: "0.8em", color: "#666" }}
+            >
+              Kurs sist oppdatert {ratesFetchedRelative}
+            </p>
+          )}
         </div>
       ) : (
         <p data-testid="text-cart-empty"><em>{t("checkout.cart_empty")}</em></p>
@@ -676,6 +705,16 @@ export default function Checkout() {
             <dt>{t("checkout.totals_total")}</dt>
             <dd data-testid="text-total-net">{fmt(totalAfterOre)}</dd>
           </div>
+          {showRatesFreshness && (
+            <div
+              data-testid="text-totals-rates-fetched-at"
+              title={ratesFreshnessTitle}
+              aria-label={ratesFreshnessTitle}
+              style={{ marginTop: "0.4rem", fontSize: "0.8em", color: "#666", textAlign: "right" }}
+            >
+              Kurs sist oppdatert {ratesFetchedRelative}
+            </div>
+          )}
         </dl>
       )}
       </DesignSlot>
@@ -736,9 +775,14 @@ export default function Checkout() {
       </DesignSlot>
 
       <DesignSlot id="checkout-bundles" label="Bundle-upsell" hint="Foreslåtte bundles før fullføring.">
-        {suggestedBundles.length > 0 && (
+        {/* Render BundleBlock også når `bundlesDisabled=true` med tom
+            liste, slik at admin-preview kan vise FeatureOffBanner for
+            "bundles" i kassen. Sluttkunder ser fortsatt ingenting —
+            vi gater wrapperen på `adminPreview` så vi ikke får en
+            tom div med marginTop i live storefront. */}
+        {(suggestedBundles.length > 0 || (bundlesDisabled && adminPreview)) && (
           <div data-testid="block-checkout-bundles" style={{ marginTop: 24 }}>
-            <BundleBlock bundles={suggestedBundles} heading="Legg til før du fullfører" onAddBundle={onAddSuggestedBundle} />
+            <BundleBlock bundles={suggestedBundles} disabled={bundlesDisabled} heading="Legg til før du fullfører" onAddBundle={onAddSuggestedBundle} />
           </div>
         )}
       </DesignSlot>
@@ -761,34 +805,123 @@ function CheckoutExpressBlock() {
   const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [, setLocation] = useLocation();
   const { locale, currency: displayCurrency } = useI18n();
+  // Task #766 — Apple Pay-knappen er midlertidig deaktivert til vi har
+  // en PSP-adapter som faktisk autoriserer wallet-token (se Product.tsx
+  // for full begrunnelse). Implementasjonen ligger igjen bak flagget
+  // slik at den kan reaktiveres uten ny rewrite.
+  const APPLE_PAY_BACKEND_READY = false;
   const applePaySupported =
+    APPLE_PAY_BACKEND_READY &&
     typeof window !== "undefined" &&
-    typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
-      .ApplePaySession?.canMakePayments === "function";
-  async function start(provider: "vipps" | "applepay") {
-    setBusy(provider);
+    typeof window.PaymentRequest === "function";
+
+  // Demo-produkt som lever i kassens mock-kurv. I en ekte storefront ville
+  // disse linjene komme fra kurv-state-hooken.
+  const demoLines = [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }];
+
+  async function startVipps() {
+    setBusy("vipps");
     setMsg(null);
     setErr(null);
     try {
       const draft = await sdk.createCheckoutDraft({
-        lines: [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }],
+        lines: demoLines,
         customer: {},
-        // Task #828 — propager kundens valg så ordren får riktig
-        // display_currency/display_locale også via express-flytene.
         displayCurrency,
         displayLocale: locale,
       });
-      setMsg(
-        provider === "vipps"
-          ? `Vipps hurtigkjøp klar — draft ${draft.draftId}.`
-          : `Apple Pay klar — draft ${draft.draftId}.`,
-      );
+      const result = await sdk.startExpressCheckout({
+        // Send linjene MED unitPriceMinor — det er denne autoritative
+        // prisen draft-en ble bygget av, og server bruker samme verdi
+        // ved re-prising for å validere mot expectedTotalMinor.
+        lines: demoLines,
+        provider: "vipps",
+        expectedTotalMinor: draft.totalMinor,
+        successPath: "/takk/:orderId",
+        cancelPath: "/kasse",
+        displayCurrency,
+        displayLocale: locale,
+      });
+      setMsg(`Vipps hurtigkjøp — draft ${draft.draftId}, sender deg til Vipps…`);
+      window.location.href = result.redirectUrl;
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+      setBusy(null);
+    }
+  }
+
+  async function startApplePay() {
+    setBusy("applepay");
+    setMsg(null);
+    setErr(null);
+    try {
+      const draft = await sdk.createCheckoutDraft({
+        lines: demoLines,
+        customer: {},
+        displayCurrency,
+        displayLocale: locale,
+      });
+      if (typeof window.PaymentRequest !== "function") {
+        throw new Error("Apple Pay er ikke tilgjengelig på denne enheten.");
+      }
+      const totalKr = (draft.totalMinor / 100).toFixed(2);
+      const methods: PaymentMethodData[] = [
+        {
+          supportedMethods: "https://apple.com/apple-pay",
+          data: {
+            version: 3,
+            merchantIdentifier: "merchant.matrixcore.royaltan",
+            merchantCapabilities: ["supports3DS"],
+            supportedNetworks: ["visa", "masterCard", "amex"],
+            countryCode: "NO",
+          },
+        },
+      ];
+      const details: PaymentDetailsInit = {
+        total: { label: "Royal Tan", amount: { currency: draft.currency, value: totalKr } },
+      };
+      const pr = new window.PaymentRequest(methods, details, {
+        requestPayerName: true,
+        requestPayerEmail: true,
+        requestPayerPhone: true,
+        requestShipping: true,
+        shippingType: "shipping",
+      });
+      const response = await pr.show();
+      const ship = response.shippingAddress as PaymentAddress | null;
+      const fullName = ship?.recipient ?? response.payerName ?? "Apple Pay-kunde";
+      const [firstName, ...rest] = fullName.split(" ");
+      const lastName = rest.join(" ") || firstName;
+      const submit = await sdk.submitCheckout({
+        lines: demoLines,
+        customer: {
+          email: response.payerEmail ?? "apple-pay@matrixcore.no",
+          firstName: firstName || "Apple",
+          lastName: lastName || "Pay",
+          phone: response.payerPhone ?? "+47-APPLEPAY",
+          address: ship?.addressLine?.join(", ") ?? "Apple Pay",
+          zipCode: ship?.postalCode ?? "0000",
+          city: ship?.city ?? "Oslo",
+          country: ship?.country ?? "NO",
+        },
+        displayCurrency,
+        displayLocale: locale,
+      });
+      await response.complete("success");
+      setMsg(`Apple Pay fullført — ordre ${submit.orderId}.`);
+      setLocation(`/takk/${encodeURIComponent(submit.orderId)}`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
+  }
+
+  function start(provider: "vipps" | "applepay") {
+    if (provider === "vipps") return startVipps();
+    return startApplePay();
   }
   return (
     <div

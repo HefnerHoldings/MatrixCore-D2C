@@ -94,6 +94,10 @@ export interface WizardRecommendations {
   current?: {
     promptNoveltyThreshold: number | null;
     articleNoveltyThreshold: number | null;
+    // Task #665 — kvalitets-varsel-tersklene som styrer daglig varsling.
+    noveltyRedAlertPct: number | null;
+    autoRegenSuccessFloor: number | null;
+    noveltyAlertCooldownHours: number | null;
   };
 }
 
@@ -119,6 +123,10 @@ export interface WizardState {
   // Task #637 — novelty-tersklene speiler `pipeline_settings.{prompt,article}_novelty_threshold`.
   promptNoveltyThreshold: number;
   articleNoveltyThreshold: number;
+  // Task #665 — kvalitets-varsel-terskler styrer daglig novelty-quality-jobben.
+  noveltyRedAlertPct: number;
+  autoRegenSuccessFloor: number;
+  noveltyAlertCooldownHours: number;
 }
 
 export const DAYS_OF_WEEK = [

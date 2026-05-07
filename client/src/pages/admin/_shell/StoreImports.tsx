@@ -3,7 +3,7 @@
 // front når en re-import feiler dagen etter. Lever under matrixCORE →
 // Drift-konsoll, og er låst til superadmin via /api/admin/store-import/
 // jobs/all (som returnerer 403 for andre roller).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { fetchJson, useFronts } from "@/hooks/useAdminApi";
@@ -15,6 +15,14 @@ import type {
   StoreImportPlatform,
   StoreImportStatus,
 } from "@shared/schema";
+
+type SortField = "updatedAt" | "status" | "progress" | "frontName" | "sourceUrl" | "createdAt";
+type SortDir = "asc" | "desc";
+interface JobsAllResponse {
+  rows: StoreImportJob[];
+  total: number;
+}
+const PAGE_SIZE = 25;
 
 const accent = ACCENTS.amber;
 
@@ -109,6 +117,31 @@ export default function StoreImports() {
   const [statusFilter, setStatusFilter] = useState<"all" | StoreImportStatus>("all");
   const [frontFilter, setFrontFilter] = useState<string>("all");
   const [openJob, setOpenJob] = useState<StoreImportJob | null>(null);
+  const [searchInput, setSearchInput] = useState<string>("");
+  const [search, setSearch] = useState<string>("");
+  const [sortBy, setSortBy] = useState<SortField>("updatedAt");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [page, setPage] = useState<number>(0);
+
+  // Debounce søkefelt slik at vi ikke fyrer en query per tastetrykk.
+  // 300 ms balanserer responsivitet mot last på server-siden.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortBy === field) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(field);
+      setSortDir(field === "updatedAt" || field === "createdAt" || field === "progress" ? "desc" : "asc");
+    }
+    setPage(0);
+  };
 
   const frontsQ = useFronts();
   const fronts = frontsQ.data ?? [];
@@ -119,29 +152,40 @@ export default function StoreImports() {
   }, [fronts]);
 
   const queryKey = useMemo(
-    () => ["/api/admin/store-import/jobs/all", statusFilter, frontFilter] as const,
-    [statusFilter, frontFilter],
+    () => [
+      "/api/admin/store-import/jobs/all",
+      statusFilter, frontFilter, search, sortBy, sortDir, page,
+    ] as const,
+    [statusFilter, frontFilter, search, sortBy, sortDir, page],
   );
 
-  const jobsQ = useQuery<StoreImportJob[]>({
+  const jobsQ = useQuery<JobsAllResponse>({
     queryKey,
     queryFn: () => {
       const params = new URLSearchParams();
       if (statusFilter !== "all") params.set("status", statusFilter);
       if (frontFilter !== "all") params.set("frontId", frontFilter);
-      const qs = params.toString();
-      return fetchJson<StoreImportJob[]>(
-        `/api/admin/store-import/jobs/all${qs ? `?${qs}` : ""}`,
+      if (search) params.set("search", search);
+      params.set("sortBy", sortBy);
+      params.set("sortDir", sortDir);
+      params.set("limit", String(PAGE_SIZE));
+      params.set("offset", String(page * PAGE_SIZE));
+      return fetchJson<JobsAllResponse>(
+        `/api/admin/store-import/jobs/all?${params.toString()}`,
       );
     },
     refetchInterval: (q) => {
-      const data = q.state.data as StoreImportJob[] | undefined;
-      const live = (data ?? []).some((j) => j.status === "running" || j.status === "pending");
+      const data = q.state.data as JobsAllResponse | undefined;
+      const live = (data?.rows ?? []).some((j) => j.status === "running" || j.status === "pending");
       return live ? 5_000 : false;
     },
   });
 
-  const rows = jobsQ.data ?? [];
+  const rows = jobsQ.data?.rows ?? [];
+  const total = jobsQ.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const fromIdx = total === 0 ? 0 : page * PAGE_SIZE + 1;
+  const toIdx = Math.min(total, page * PAGE_SIZE + rows.length);
 
   const counts = useMemo(() => ({
     pending: rows.filter((r) => r.status === "pending").length,
@@ -225,7 +269,7 @@ export default function StoreImports() {
             <button
               key={o.id}
               type="button"
-              onClick={() => setStatusFilter(o.id)}
+              onClick={() => { setStatusFilter(o.id); setPage(0); }}
               className={`text-[12px] px-3 py-1.5 rounded border ${
                 statusFilter === o.id
                   ? "bg-amber-600 text-white border-amber-600"
@@ -237,12 +281,32 @@ export default function StoreImports() {
             </button>
           ))}
         </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Søk på kilde-URL eller front …"
+            className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5 w-64"
+            data-testid="input-search"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => setSearchInput("")}
+              className="text-[11px] text-slate-500 hover:text-slate-800"
+              data-testid="btn-clear-search"
+            >
+              Nullstill
+            </button>
+          )}
+        </div>
         <div className="ml-auto flex items-center gap-2">
           <label htmlFor="filter-front" className="text-[12px] text-slate-500">Front:</label>
           <select
             id="filter-front"
             value={frontFilter}
-            onChange={(e) => setFrontFilter(e.target.value)}
+            onChange={(e) => { setFrontFilter(e.target.value); setPage(0); }}
             className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
             data-testid="filter-front"
           >
@@ -257,17 +321,17 @@ export default function StoreImports() {
       </div>
 
       <div className="mt-4">
-        <Card title="Import-jobber" subtitle={`${rows.length} jobb(er) etter filter. Auto-oppdaterer mens noe kjører.`}>
+        <Card title="Import-jobber" subtitle={`${total} jobb(er) totalt etter filter. Viser ${fromIdx}–${toIdx}. Auto-oppdaterer mens noe kjører.`}>
           <div className="overflow-x-auto -mx-4">
             <table className="w-full text-sm">
               <thead className="text-[11px] tracking-wider text-slate-500 uppercase">
                 <tr className="border-b border-slate-200">
-                  <th className="text-left px-4 py-2">Front</th>
-                  <th className="text-left px-4 py-2">Plattform</th>
-                  <th className="text-left px-4 py-2">Status</th>
-                  <th className="text-left px-4 py-2">Framdrift</th>
+                  <SortableTh label="Front" field="frontName" sortBy={sortBy} sortDir={sortDir} onClick={toggleSort} />
+                  <th className="text-left px-4 py-2">Plattform / kilde</th>
+                  <SortableTh label="Status" field="status" sortBy={sortBy} sortDir={sortDir} onClick={toggleSort} />
+                  <SortableTh label="Framdrift" field="progress" sortBy={sortBy} sortDir={sortDir} onClick={toggleSort} />
                   <th className="text-right px-4 py-2">Feilede rader</th>
-                  <th className="text-right px-4 py-2">Sist oppdatert</th>
+                  <SortableTh label="Sist oppdatert" field="updatedAt" sortBy={sortBy} sortDir={sortDir} onClick={toggleSort} align="right" />
                   <th className="text-right px-4 py-2">Handlinger</th>
                 </tr>
               </thead>
@@ -367,6 +431,34 @@ export default function StoreImports() {
               </tbody>
             </table>
           </div>
+          <div className="mt-3 flex items-center justify-between text-[12px] text-slate-600">
+            <div data-testid="text-pagination-summary">
+              {total === 0 ? "Ingen treff" : `Viser ${fromIdx}–${toIdx} av ${total}`}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                disabled={page === 0 || jobsQ.isLoading}
+                className="px-2 py-1 border border-slate-200 rounded hover:bg-slate-50 disabled:opacity-40"
+                data-testid="btn-page-prev"
+              >
+                ← Forrige
+              </button>
+              <span className="tabular-nums" data-testid="text-page-indicator">
+                Side {page + 1} / {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                disabled={page + 1 >= totalPages || jobsQ.isLoading}
+                className="px-2 py-1 border border-slate-200 rounded hover:bg-slate-50 disabled:opacity-40"
+                data-testid="btn-page-next"
+              >
+                Neste →
+              </button>
+            </div>
+          </div>
         </Card>
       </div>
 
@@ -383,6 +475,39 @@ export default function StoreImports() {
 
 function shortFront(job: StoreImportJob, frontById: Map<string, { name: string }>): string {
   return frontById.get(job.frontId)?.name ?? job.frontId;
+}
+
+function SortableTh({
+  label,
+  field,
+  sortBy,
+  sortDir,
+  onClick,
+  align = "left",
+}: {
+  label: string;
+  field: SortField;
+  sortBy: SortField;
+  sortDir: SortDir;
+  onClick: (f: SortField) => void;
+  align?: "left" | "right";
+}) {
+  const active = sortBy === field;
+  const arrow = !active ? "↕" : sortDir === "asc" ? "↑" : "↓";
+  return (
+    <th className={`px-4 py-2 ${align === "right" ? "text-right" : "text-left"}`}>
+      <button
+        type="button"
+        onClick={() => onClick(field)}
+        className={`inline-flex items-center gap-1 hover:text-slate-800 ${active ? "text-slate-800" : "text-slate-500"}`}
+        data-testid={`sort-${field}`}
+        aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+      >
+        <span>{label}</span>
+        <span className={active ? "text-amber-600" : "text-slate-400"}>{arrow}</span>
+      </button>
+    </th>
+  );
 }
 
 function JobDetailDrawer({

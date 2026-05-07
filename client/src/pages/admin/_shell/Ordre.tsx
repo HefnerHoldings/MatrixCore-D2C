@@ -6,6 +6,7 @@ import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { useOverlayParam } from "./useOverlayParam";
 import {
   useOrdersList,
+  useOrdersCurrencyBreakdown,
   useOrderStats,
   formatNok,
   formatRelative,
@@ -188,7 +189,7 @@ function readFiltersFromUrl(): UseOrdersListParams & { page: number } {
   const limit = num("limit", 20);
   const page = num("page", 1);
   const sortByRaw = sp.get("sortBy") ?? "createdAt";
-  const allowedSort: AdminOrderSortBy[] = ["createdAt", "orderValue", "status", "customer", "fraudScore"];
+  const allowedSort: AdminOrderSortBy[] = ["createdAt", "orderValue", "status", "customer", "fraudScore", "displayCurrency"];
   const sortBy = (allowedSort as string[]).includes(sortByRaw) ? (sortByRaw as AdminOrderSortBy) : "createdAt";
   const sortDir = sp.get("sortDir") === "asc" ? "asc" : "desc";
   return {
@@ -393,7 +394,19 @@ export default function Ordre() {
   }, [filters, page]);
 
   const ordersQ = useOrdersList(filters);
+  const currencyBreakdownQ = useOrdersCurrencyBreakdown(filters);
   const statsQ = useOrderStats(30);
+
+  // Task #932 — map valuta → antall ordrer (respekterer øvrige filtre, men
+  // ikke selve valuta-filteret) for å vise et lite tellertall på chipsene.
+  const currencyCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of currencyBreakdownQ.data?.rows ?? []) {
+      if (!r.currency) continue;
+      map.set(r.currency.toUpperCase(), Number(r.count ?? 0));
+    }
+    return map;
+  }, [currencyBreakdownQ.data]);
 
   const data = ordersQ.data;
   const rows = data?.rows ?? [];
@@ -600,14 +613,28 @@ export default function Ordre() {
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Valuta:</div>
-            {DISPLAY_CURRENCY_OPTIONS.map((c) => (
-              <button
-                key={c.value}
-                onClick={() => { setDisplayCurrencyFilter((curr) => toggleArr(curr, c.value)); setPage(1); }}
-                className={`text-[11px] px-2 py-0.5 rounded-full border ${displayCurrencyFilter.includes(c.value) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
-                data-testid={`chip-display-currency-${c.value}`}
-              >{c.label}</button>
-            ))}
+            {DISPLAY_CURRENCY_OPTIONS.map((c) => {
+              const count = currencyCounts.get(c.value) ?? 0;
+              const isSelected = displayCurrencyFilter.includes(c.value);
+              const isEmpty = count === 0 && !isSelected;
+              // Task #932 — chips med 0 ordrer rendres dimmet (men fortsatt
+              // klikkbare så admin kan «slå av» et utvalg igjen).
+              return (
+                <button
+                  key={c.value}
+                  onClick={() => { setDisplayCurrencyFilter((curr) => toggleArr(curr, c.value)); setPage(1); }}
+                  className={`text-[11px] px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${isSelected ? `${accent.soft} ${accent.text} border-transparent` : isEmpty ? "border-slate-200 text-slate-300 hover:bg-slate-50" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                  data-testid={`chip-display-currency-${c.value}`}
+                  title={`${c.label} · ${count} ordre${count === 1 ? "" : "r"}`}
+                >
+                  <span>{c.label}</span>
+                  <span
+                    className={`tabular-nums text-[10px] ${isSelected ? "opacity-80" : isEmpty ? "text-slate-300" : "text-slate-400"}`}
+                    data-testid={`text-currency-count-${c.value}`}
+                  >· {count}</span>
+                </button>
+              );
+            })}
             <span className="mx-2 h-3 w-px bg-slate-200" />
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Kunde:</div>
             {([
@@ -698,7 +725,9 @@ export default function Ordre() {
                     {columns.has("belop") && <th className="text-right">
                       <button onClick={() => sortClick("orderValue")} className="hover:text-slate-700" data-testid="btn-sort-belop">Beløp{sortIndicator("orderValue")}</button>
                     </th>}
-                    {columns.has("valuta") && <th className="text-left pl-4">Visningsvaluta</th>}
+                    {columns.has("valuta") && <th className="text-left pl-4">
+                      <button onClick={() => sortClick("displayCurrency")} className="hover:text-slate-700" data-testid="btn-sort-display-currency">Visningsvaluta{sortIndicator("displayCurrency")}</button>
+                    </th>}
                     {columns.has("status") && <th className="text-left pl-4">
                       <button onClick={() => sortClick("status")} className="hover:text-slate-700" data-testid="btn-sort-status">Status{sortIndicator("status")}</button>
                     </th>}

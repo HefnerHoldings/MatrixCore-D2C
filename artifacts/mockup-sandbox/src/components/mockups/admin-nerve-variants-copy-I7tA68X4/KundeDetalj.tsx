@@ -123,11 +123,11 @@ function ReadyContent({ record, customerId }: { record: CustomerRecord; customer
   return (
     <>
       <div className="grid grid-cols-4 gap-4" data-testid={`kunde-detalj-${customerId}`}>
-        {kpis.map((k, i) => (
+        {(kpis ?? []).map((k, i) => (
           <KpiCard
             key={k.label}
             accent={accent}
-            label={k.label.toUpperCase()}
+            label={(k.label ?? "").toUpperCase()}
             value={k.verdi}
             sub={KPI_SUBS[i] ?? ""}
             icon={KPI_ICONS[i] ?? "◐"}
@@ -137,11 +137,11 @@ function ReadyContent({ record, customerId }: { record: CustomerRecord; customer
 
       <div className="bg-white rounded-lg border border-slate-200 px-4">
         <div className="flex gap-1">
-          {faner.map((f, i) => (
+          {(faner ?? []).map((f, i) => (
             <button
               key={f}
               className={`text-[12px] px-3 py-3 border-b-2 transition ${i === 0 ? `${accent.text} border-blue-600 font-semibold` : "border-transparent text-slate-500 hover:text-slate-800"}`}
-              data-testid={`tab-${f.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+              data-testid={`tab-${(f ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
             >
               {f}{i === 0 ? " ●" : ""}
             </button>
@@ -171,11 +171,11 @@ function ReadyContent({ record, customerId }: { record: CustomerRecord; customer
             </div>
             {record.tagger.length > 0 && (
               <div className="flex gap-1.5 mt-4 pt-4 border-t border-slate-100">
-                {record.tagger.map((t) => (
+                {(record.tagger ?? []).map((t) => (
                   <span
                     key={t.navn}
                     className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${tagPillClass(t.tone)}`}
-                    data-testid={`tag-kunde-${t.navn.toLowerCase()}`}
+                    data-testid={`tag-kunde-${(t.navn ?? "").toLowerCase()}`}
                   >
                     {t.navn}
                   </span>

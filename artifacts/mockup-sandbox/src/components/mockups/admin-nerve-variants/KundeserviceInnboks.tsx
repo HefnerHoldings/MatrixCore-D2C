@@ -21,7 +21,7 @@ const channelIcon: Record<Channel, string> = {
 };
 
 function mapChannel(raw: string): Channel {
-  const k = raw.toLowerCase();
+  const k = (raw ?? "").toLowerCase();
   if (k.includes("email") || k.includes("post")) return "E-post";
   if (k.includes("sms")) return "SMS";
   if (k.includes("whats")) return "WhatsApp";
@@ -67,7 +67,7 @@ function recipientName(log: CommunicationLogRow): string {
 function recipientInitials(log: CommunicationLogRow): string {
   const n = (log.recipientName || "").trim();
   if (n) {
-    const parts = n.split(/\s+/);
+    const parts = (n ?? "").split(/\s+/);
     return ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "??";
   }
   return (log.recipientAddress || "??").slice(0, 2).toUpperCase();
@@ -107,7 +107,7 @@ export default function KundeserviceInnboks() {
   const channelCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const log of logs) {
-      const ch = log.channel.toLowerCase();
+      const ch = (log.channel ?? "").toLowerCase();
       counts.set(ch, (counts.get(ch) || 0) + 1);
     }
     return counts;
@@ -148,13 +148,13 @@ export default function KundeserviceInnboks() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Kommunikasjons-logg</div>
         <div className="text-sm text-slate-500 mt-0.5">
-          {stats ? `${stats.totalSent} sendt totalt · ${stats.totalFailed} feilet (${stats.failureRate.toFixed(1)} %) · ${stats.last24h} siste 24t.` : "Henter statistikk…"}
+          {stats ? `${stats.totalSent} sendt totalt · ${stats.totalFailed} feilet (${(stats.failureRate ?? 0).toFixed(1)} %) · ${stats.last24h} siste 24t.` : "Henter statistikk…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="SENDT TOTALT"   value={stats ? String(stats.totalSent) : "—"} sub="alle kanaler"      delta={stats ? `${stats.last7d} siste 7d` : "—"} deltaTone="up"   icon="✉" />
-        <KpiCard accent={accent} label="FEILET"         value={stats ? String(stats.totalFailed) : "—"} sub={stats ? `${stats.failureRate.toFixed(1)} % rate` : "—"} delta={failedLogs.length > 0 ? "krever sjekk" : "OK"} deltaTone={stats && stats.failureRate > 5 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label="FEILET"         value={stats ? String(stats.totalFailed) : "—"} sub={stats ? `${(stats.failureRate ?? 0).toFixed(1)} % rate` : "—"} delta={failedLogs.length > 0 ? "krever sjekk" : "OK"} deltaTone={stats && stats.failureRate > 5 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label="SISTE 24t"      value={stats ? String(stats.last24h) : "—"} sub="aktiv volum"        delta={stats && stats.last24h > 0 ? "siste døgn" : "ingen"} deltaTone="neutral" icon="◔" />
         <KpiCard accent={accent} label="SISTE 7d"       value={stats ? String(stats.last7d) : "—"} sub="snitt per dag"      delta={stats ? `${Math.round(stats.last7d / 7)}/d` : "—"} deltaTone="up" icon="✓" />
       </div>
@@ -162,7 +162,7 @@ export default function KundeserviceInnboks() {
       <AiInsightRow
         items={[
           { tone: stats && stats.failureRate > 5 ? "kritisk" : "advarsel", label: "LEVERANSE",
-            text: stats ? `${stats.totalFailed} feilede meldinger · ${stats.failureRate.toFixed(1)} % feilrate` : "Henter…",
+            text: stats ? `${stats.totalFailed} feilede meldinger · ${(stats.failureRate ?? 0).toFixed(1)} % feilrate` : "Henter…",
             sub: statsQ.isError ? `Feil: ${(statsQ.error as Error).message}` : "Sjekk Resend/Twilio-feilmeldinger og oppdater bounce-håndtering.",
             onClick: goto("rapport"), testId: "ai-innboks-0" },
           { tone: "mulighet", label: "VOLUM",
@@ -209,7 +209,7 @@ export default function KundeserviceInnboks() {
             <div>
               <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Status</div>
               <div className="flex flex-wrap gap-1.5">
-                {STATUS_FILTERS.map((s) => (
+                {(STATUS_FILTERS ?? []).map((s) => (
                   <button
                     key={s.label}
                     onClick={() => setStatusFilter(s.value)}
