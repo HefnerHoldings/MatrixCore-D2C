@@ -308,7 +308,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
                       <span className="text-xs text-[var(--portal-text)]">{step.label}</span>
                       <span className="text-xs font-bold text-[var(--portal-text)]">{fmt(step.value)}</span>
                     </div>
-                    <div className="h-5 bg-stone-800 rounded overflow-hidden">
+                    <div className="h-5 bg-[var(--portal-card-deep)] rounded overflow-hidden">
                       <div className={`h-full ${step.color} rounded`} style={{ width: `${w}%` }} />
                     </div>
                     {i < arr.length - 1 && <div className="flex justify-center py-0.5"><ArrowRight size={10} className="text-[var(--portal-text-muted)] rotate-90" /></div>}

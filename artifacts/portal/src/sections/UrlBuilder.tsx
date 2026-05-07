@@ -113,7 +113,7 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
                     <p className="text-[10px] text-[var(--portal-text-muted)]">{getCampaignName(v.campaignId)} / {getAdSetName(v.adSetId)}</p>
                   </div>
                 </div>
-                {v.adFormat && <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-[var(--portal-text-muted)] uppercase">{v.adFormat}</span>}
+                {v.adFormat && <span className="px-1.5 py-0.5 bg-[var(--portal-border)]/40 rounded text-[10px] text-[var(--portal-text-muted)] uppercase">{v.adFormat}</span>}
               </div>
 
               {v.trackingUrl && (
