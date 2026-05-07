@@ -87,7 +87,7 @@ Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-
 
 - **DB Schema Drift:** `npm run db:push -- --force` is the canonical way to apply schema changes. `scripts/db-push-noninteractive.sh` handles this for automation. Avoid manual `psql` unless absolutely necessary; ensure changes are reflected in Drizzle schema files.
 - **Drizzle DDL Limitations:** Column renames and complex schema changes can block `db:push`, sometimes requiring direct SQL `ALTER TABLE` statements. The `orders` table does not have an `updatedAt` column; do not include it in update operations.
-- **Vite HMR Conflicts:** Vite HMR is disabled (`hmr: false`) to prevent conflicts with WebSocket servers (`/ws`, `/ws/orb-realtime`); manual refresh may be needed for some client-side changes.
+- **Vite HMR isolation:** Vite HMR kjører på egen sti `/__vite_hmr` (med `clientPort: 443`, `protocol: "wss"`) i `server/vite.ts` for å dele HTTP-serveren med `/ws` og `/ws/orb-realtime` uten path-kollisjon. Tidligere `hmr: false` førte til at `@vite/client` poll-et og kjørte `location.reload()` i loop, som ga reload-crash i workspace-preview. Endring til full HMR-config med egen sti løser loopen og gjenoppretter HMR.
 - **SSRF Guards:** External URL lookups include robust SSRF protection; `WOO_ALLOW_INSECURE_URL=true` or `STOREFRONT_DEPLOY_ALLOW_INSECURE=true` can bypass locally.
 - **Webhook Secrets:** `RESEND_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`, and `KLARNA_WEBHOOK_SECRET` are crucial for webhook verification in production.
 - **Klarna Webhooks:** Do not have signing; rely on a shared bearer token.
