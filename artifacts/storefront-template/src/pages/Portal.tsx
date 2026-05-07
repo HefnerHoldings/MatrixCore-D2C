@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { sdk } from "@/lib/sdk";
+import { portalFetch } from "@/lib/portalFetch";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
@@ -116,7 +117,7 @@ function PortalSurveyOffers() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/account/survey-offers", { credentials: "include" })
+    portalFetch("/api/account/survey-offers")
       .then(async (r) => {
         if (r.status === 401) { if (!cancelled) setError("not_logged_in"); return null; }
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -188,7 +189,7 @@ function PortalGiftCards() {
   const [openId, setOpenId] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/customer-portal/gift-cards", { credentials: "include" })
+    portalFetch("/api/customer-portal/gift-cards")
       .then(async (r) => {
         if (r.status === 401) {
           if (!cancelled) setError("not_logged_in");
@@ -271,7 +272,7 @@ function PortalNotificationPreferences() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/customer-portal/me/notification-preferences", { credentials: "include" })
+    portalFetch("/api/customer-portal/me/notification-preferences")
       .then(async (r) => {
         if (r.status === 401) { if (!cancelled) setError("not_logged_in"); return null; }
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -289,10 +290,9 @@ function PortalNotificationPreferences() {
     const previous = prefs;
     setPrefs({ ...prefs, trackingNotificationsEnabled: next });
     try {
-      const res = await fetch("/api/customer-portal/me/notification-preferences", {
+      const res = await portalFetch("/api/customer-portal/me/notification-preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ trackingNotificationsEnabled: next }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -385,10 +385,9 @@ function PortalAuthForm({ portalCustomMessage, portalCustomDescription }: { port
   async function verify() {
     setBusy(true);
     try {
-      const res = await fetch("/api/customer-portal/auth-verify", {
+      const res = await portalFetch("/api/customer-portal/auth-verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ identifier, code }),
       });
       if (res.ok) {
@@ -408,8 +407,9 @@ function PortalAuthForm({ portalCustomMessage, portalCustomDescription }: { port
     setMsg(null);
     try {
       // SDK-en har ikke portal-metoder fordi /portal/* er 501 i v1 ennå.
-      // Bruker fetch direkte mot legacy som fallback i template:
-      const res = await fetch("/api/customer-portal/auth-request", {
+      // Bruker portalFetch (Task #1560) som setter credentials + tenant-
+      // header konsekvent — SMS/e-post-login ville ellers brytes.
+      const res = await portalFetch("/api/customer-portal/auth-request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier }),
@@ -487,11 +487,10 @@ function SubscriptionPanel() {
   };
   async function callPortalAction(path: string): Promise<boolean> {
     try {
-      const res = await fetch(path, {
+      const res = await portalFetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
-        credentials: "include",
       });
       if (res.ok) return true;
       const body = await res.text().catch(() => "");

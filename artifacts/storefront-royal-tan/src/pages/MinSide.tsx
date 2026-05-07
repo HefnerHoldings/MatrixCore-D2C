@@ -12,10 +12,9 @@
 
 import { useEffect, useState } from "react";
 import { sdk } from "@/lib/sdk";
+import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
 import { FeatureDisabledError, type FrontCapabilities } from "@matrixcore/storefront-sdk";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/TrackingTimeline";
-
-const ADMIN_BASE = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_MATRIXCORE_BASE_URL ?? "";
 
 interface PortalOrderSummary {
   id: string;
@@ -77,21 +76,6 @@ interface SwapPreview {
     netChargeOre: number;
     forfeitedCreditOre: number;
   };
-}
-
-async function portalFetch<T>(path: string, init: RequestInit = {}): Promise<T | null> {
-  const url = `${ADMIN_BASE}${path}`;
-  const res = await fetch(url, {
-    credentials: "include",
-    headers: init.body ? { "Content-Type": "application/json", ...(init.headers || {}) } : init.headers,
-    ...init,
-  });
-  if (res.status === 401) return null; // ikke logget inn
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(body || `HTTP ${res.status}`);
-  }
-  return (await res.json()) as T;
 }
 
 function oreToKr(ore: number | null | undefined): string {
@@ -446,10 +430,8 @@ function GiftCardRevealControl({ card }: { card: PortalGiftCard }) {
     if (state.phase !== "awaiting-code") return;
     setState({ ...state, busy: true, error: undefined });
     try {
-      const res = await fetch(`/api/customer-portal/gift-cards/${card.id}/reveal/verify`, {
+      const res = await portalFetchRaw(`/api/customer-portal/gift-cards/${card.id}/reveal/verify`, {
         method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: code.trim() }),
       });
       const body = await res.json().catch(() => ({}));

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "wouter";
+import { portalFetch } from "@/lib/portalFetch";
 
 type EventType =
   | "label_issued"
@@ -99,9 +100,7 @@ export default function OrdreTidslinje() {
   useEffect(() => {
     if (!orderId) return;
     let cancelled = false;
-    fetch(`/api/customer-portal/orders/${encodeURIComponent(orderId)}/tracking`, {
-      credentials: "include",
-    })
+    portalFetch(`/api/customer-portal/orders/${encodeURIComponent(orderId)}/tracking`)
       .then(async (r) => {
         if (r.status === 401) { if (!cancelled) setError("not_logged_in"); return null; }
         if (r.status === 403) { if (!cancelled) setError("forbidden"); return null; }
