@@ -469,11 +469,22 @@ export interface FrontWhiteLabelConfig {
 export const FRONT_ALERT_FREQUENCIES = ["daily", "weekly", "off"] as const;
 export type FrontAlertFrequency = typeof FRONT_ALERT_FREQUENCIES[number];
 
+// Task #1475 — `excludedSkus` lar admin ekskludere spesifikke SKU-er som
+// bevisst kjøres tomme (kampanje-SKU, utgående variant) fra lavt-lager-
+// varselet pr. front. Schedulerens `loadLowStockForFront` filtrerer
+// disse SKU-ene ut av aggregatet før e-posten bygges, slik at en partner
+// kan kjøre f.eks. en utfasings-SKU ned til 0 uten støy — uten å skru
+// av varslene for hele fronten. Normaliseres til trim() + dedup.
 export const frontLowStockAlertSchema = z.object({
   frequency: z.enum(FRONT_ALERT_FREQUENCIES).default("daily"),
   osloHour: z.number().int().min(0).max(23).default(6),
   weeklyDay: z.number().int().min(0).max(6).default(1),
   minThresholdOverride: z.number().int().min(0).max(10000).nullable().default(null),
+  excludedSkus: z
+    .array(z.string().trim().min(1).max(120))
+    .max(500)
+    .default([])
+    .transform((skus) => Array.from(new Set(skus.map((s) => s.trim()).filter(Boolean)))),
 });
 export type FrontLowStockAlert = z.infer<typeof frontLowStockAlertSchema>;
 
@@ -483,6 +494,7 @@ export const frontAlertSettingsSchema = z.object({
     osloHour: 6,
     weeklyDay: 1,
     minThresholdOverride: null,
+    excludedSkus: [],
   }),
 });
 export type FrontAlertSettings = z.infer<typeof frontAlertSettingsSchema>;
@@ -492,6 +504,7 @@ export const DEFAULT_FRONT_LOW_STOCK_ALERT: FrontLowStockAlert = {
   osloHour: 6,
   weeklyDay: 1,
   minThresholdOverride: null,
+  excludedSkus: [],
 };
 
 export const insertFrontSchema = createInsertSchema(fronts).omit({

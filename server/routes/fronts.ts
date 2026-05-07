@@ -399,6 +399,44 @@ export function registerFrontsRoutes(app: Express): void {
     res.json({ frontId: front.id, lowStock: parsed.lowStock });
   }));
 
+  // Task #1475 — Lister SKU-er knyttet til front-ens lager (via warehouses
+  // → stock_per_warehouse). Default-fronten arver i tillegg null-warehouses,
+  // tilsvarende loadLowStockForFront. Brukes av "Ekskluder SKU"-multiselect
+  // i Lager-fanen så admin slipper å fritekste inn SKU-er.
+  app.get("/api/admin/fronts/:id/inventory-skus", requireAdmin, asyncHandler(async (req, res) => {
+    const { db } = await import("../db");
+    const { sql } = await import("drizzle-orm");
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const includeNullFront = front.isDefault === true;
+    const rows = await db.execute(sql`
+      SELECT
+        s.sku AS sku,
+        pi.product_name AS product_name,
+        SUM(s.quantity)::int AS qty
+      FROM stock_per_warehouse s
+      JOIN warehouses w ON w.id = s.warehouse_id
+      LEFT JOIN product_inventory pi ON pi.sku = s.sku
+      WHERE w.is_active = true
+        AND (
+          w.front_id = ${front.id}
+          OR (w.front_id IS NULL AND ${includeNullFront})
+        )
+      GROUP BY s.sku, pi.product_name
+      ORDER BY s.sku ASC
+      LIMIT 1000
+    `);
+    type Row = { sku: string; product_name: string | null; qty: number };
+    res.json({
+      frontId: front.id,
+      skus: (rows.rows as Row[]).map((r) => ({
+        sku: r.sku,
+        productName: r.product_name,
+        qty: r.qty,
+      })),
+    });
+  }));
+
   // Hvit-merket admin-config (delvis merge).
   const whiteLabelSchema = z.object({
     adminLogoUrl: z.string().url().nullable().optional(),

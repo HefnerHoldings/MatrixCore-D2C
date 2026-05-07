@@ -655,7 +655,12 @@ interface LowStockAlert {
   osloHour: number;
   weeklyDay: number;
   minThresholdOverride: number | null;
+  // Task #1475 — Per-front SKU-eksklusjoner. SKU-er i denne lista filtreres
+  // ut av lavt-lager-aggregatet i scheduleren slik at kampanje-/utgående-
+  // varianter som bevisst kjøres tomme ikke gir støy i e-postene.
+  excludedSkus: string[];
 }
+interface InventorySkuLite { sku: string; productName: string | null; qty: number }
 const WEEKDAYS = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
 function FrontAlertSettingsRow({ front }: { front: FrontLite }) {
@@ -763,6 +768,13 @@ function FrontAlertSettingsRow({ front }: { front: FrontLite }) {
               data-testid={`input-alert-threshold-${front.slug}`}
             />
           </label>
+          {/* Task #1475 — Ekskluder spesifikke SKU-er fra varselet. */}
+          <ExcludedSkusPicker
+            front={front}
+            value={current.excludedSkus ?? []}
+            disabled={current.frequency === "off"}
+            onChange={(next) => update({ excludedSkus: next })}
+          />
           <div className="ml-auto flex items-center gap-2">
             {saveMut.isError && (
               <span className="text-[11px] text-rose-700" data-testid={`error-alert-${front.slug}`}>
@@ -789,6 +801,188 @@ function FrontAlertSettingsRow({ front }: { front: FrontLite }) {
             </button>
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+// Task #1475 — Multiselect for SKU-er som skal ekskluderes fra lavt-lager-
+// varselet for fronten. Henter SKU-er via /api/admin/fronts/:id/inventory-skus
+// (som speiler scheduler-spørringen) slik at admin ser eksakt hvilke
+// SKU-er som er aktuelle. Manuell SKU-input er også tillatt for SKU-er
+// som ennå ikke har stock_per_warehouse-rad (kommende kampanje-SKU).
+function ExcludedSkusPicker({
+  front,
+  value,
+  disabled,
+  onChange,
+}: {
+  front: FrontLite;
+  value: string[];
+  disabled: boolean;
+  onChange: (next: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [manualSku, setManualSku] = useState("");
+  const skusQ = useQuery<{ frontId: string; skus: InventorySkuLite[] }>({
+    queryKey: [`/api/admin/fronts/${front.id}/inventory-skus`],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/fronts/${front.id}/inventory-skus`, { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+    enabled: open,
+  });
+
+  const selected = new Set(value);
+  const skus = skusQ.data?.skus ?? [];
+  const filtered = filter.trim()
+    ? skus.filter((s) => {
+        const q = filter.trim().toLowerCase();
+        return (
+          s.sku.toLowerCase().includes(q) ||
+          (s.productName ?? "").toLowerCase().includes(q)
+        );
+      })
+    : skus;
+
+  // Sørger for at SKU-er som er valgt men ikke (lenger) finnes i lager-
+  // listen fortsatt vises som chips slik at admin kan fjerne dem.
+  const orphanSelected = value.filter((s) => !skus.some((k) => k.sku === s));
+
+  const toggle = (sku: string) => {
+    if (selected.has(sku)) onChange(value.filter((s) => s !== sku));
+    else onChange([...value, sku]);
+  };
+
+  const addManual = () => {
+    const trimmed = manualSku.trim();
+    if (!trimmed) return;
+    if (!selected.has(trimmed)) onChange([...value, trimmed]);
+    setManualSku("");
+  };
+
+  return (
+    <div className="text-xs text-slate-600 relative" data-testid={`excluded-skus-${front.slug}`}>
+      <button
+        type="button"
+        className="border border-slate-200 px-2 py-1 hover:bg-slate-50 disabled:opacity-50 inline-flex items-center gap-1"
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        data-testid={`btn-excluded-skus-${front.slug}`}
+      >
+        Ekskluder SKU
+        <span className="bg-slate-100 text-slate-700 text-[10px] px-1.5 py-0.5 rounded" data-testid={`count-excluded-skus-${front.slug}`}>
+          {value.length}
+        </span>
+      </button>
+      {open && (
+        <div
+          className="absolute z-20 top-full mt-1 right-0 bg-white border border-slate-200 shadow-lg w-80 max-h-96 flex flex-col"
+          data-testid={`panel-excluded-skus-${front.slug}`}
+        >
+          <div className="p-2 border-b border-slate-100 flex items-center gap-2">
+            <input
+              type="text"
+              className="flex-1 border border-slate-200 px-2 py-1 text-xs"
+              placeholder="Søk SKU eller produkt…"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              data-testid={`input-search-skus-${front.slug}`}
+            />
+            <button
+              type="button"
+              className="text-[11px] text-slate-500 hover:text-slate-800 underline"
+              onClick={() => setOpen(false)}
+              data-testid={`btn-close-excluded-skus-${front.slug}`}
+            >Lukk</button>
+          </div>
+          {value.length > 0 && (
+            <div className="px-2 py-1.5 border-b border-slate-100 flex flex-wrap gap-1">
+              {value.map((s) => (
+                <span
+                  key={s}
+                  className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-mono"
+                  data-testid={`chip-excluded-${front.slug}-${s}`}
+                >
+                  {s}
+                  <button
+                    type="button"
+                    className="text-amber-700 hover:text-amber-900"
+                    onClick={() => toggle(s)}
+                    data-testid={`btn-chip-remove-${front.slug}-${s}`}
+                    aria-label={`Fjern ${s}`}
+                  >×</button>
+                </span>
+              ))}
+              <button
+                type="button"
+                className="text-[10px] text-slate-500 hover:text-rose-700 underline ml-1"
+                onClick={() => onChange([])}
+                data-testid={`btn-clear-excluded-${front.slug}`}
+              >Tøm</button>
+            </div>
+          )}
+          <div className="overflow-y-auto flex-1">
+            {skusQ.isLoading && <div className="px-2 py-3 text-slate-500">Henter SKU-er…</div>}
+            {skusQ.isError && <div className="px-2 py-3 text-rose-700">Kunne ikke hente SKU-er.</div>}
+            {skusQ.data && filtered.length === 0 && (
+              <div className="px-2 py-3 text-slate-400">Ingen SKU-er funnet.</div>
+            )}
+            {orphanSelected
+              .filter((s) => !filter.trim() || s.toLowerCase().includes(filter.trim().toLowerCase()))
+              .map((s) => (
+                <label
+                  key={`orphan-${s}`}
+                  className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 cursor-pointer border-b border-slate-50"
+                  data-testid={`option-sku-${front.slug}-${s}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked
+                    onChange={() => toggle(s)}
+                  />
+                  <span className="font-mono text-[11px] text-slate-700">{s}</span>
+                  <span className="text-[10px] text-slate-400 italic ml-auto">manuell</span>
+                </label>
+              ))}
+            {filtered.map((s) => (
+              <label
+                key={s.sku}
+                className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 cursor-pointer border-b border-slate-50"
+                data-testid={`option-sku-${front.slug}-${s.sku}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.has(s.sku)}
+                  onChange={() => toggle(s.sku)}
+                />
+                <span className="font-mono text-[11px] text-slate-700">{s.sku}</span>
+                <span className="text-[11px] text-slate-500 truncate flex-1">{s.productName ?? "—"}</span>
+                <span className="text-[10px] text-slate-400 tabular-nums">{s.qty}</span>
+              </label>
+            ))}
+          </div>
+          <div className="p-2 border-t border-slate-100 flex items-center gap-1">
+            <input
+              type="text"
+              className="flex-1 border border-slate-200 px-2 py-1 text-xs font-mono"
+              placeholder="Legg til SKU manuelt…"
+              value={manualSku}
+              onChange={(e) => setManualSku(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addManual(); } }}
+              data-testid={`input-manual-sku-${front.slug}`}
+            />
+            <button
+              type="button"
+              className="text-xs border border-slate-200 px-2 py-1 hover:bg-slate-50 disabled:opacity-40"
+              disabled={!manualSku.trim()}
+              onClick={addManual}
+              data-testid={`btn-add-manual-sku-${front.slug}`}
+            >Legg til</button>
+          </div>
+        </div>
       )}
     </div>
   );
