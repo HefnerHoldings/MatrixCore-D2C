@@ -57,6 +57,145 @@ function pct(n: number): string {
   return `${sign}${n.toFixed(1)} %`;
 }
 
+// Task #1421 — Visuell konverteringstrakt. Et trapes-formet diagram med tre
+// fargede trinn (Visning → Handlekurv → Kjøp), pluss tydelige lekkasje-
+// prosenter mellom trinnene. Robust mot tom/delvis-utfylt data: stage med 0
+// vises som tynn linje slik at "lekkasje 100 %" fortsatt er lesbar.
+const FUNNEL_STEPS: { key: "views" | "carts" | "purchases"; label: string; color: string; soft: string }[] = [
+  { key: "views",     label: "Visninger",  color: "#3b82f6", soft: "#dbeafe" },
+  { key: "carts",     label: "Handlekurv", color: "#6366f1", soft: "#e0e7ff" },
+  { key: "purchases", label: "Kjøp",       color: "#10b981", soft: "#d1fae5" },
+];
+
+function FunnelDiagram({
+  views, carts, purchases,
+}: { views: number; carts: number; purchases: number }) {
+  const max = Math.max(views, carts, purchases, 1);
+  const stages = [
+    { ...FUNNEL_STEPS[0], value: views },
+    { ...FUNNEL_STEPS[1], value: carts },
+    { ...FUNNEL_STEPS[2], value: purchases },
+  ];
+  const leakages = [
+    {
+      from: "Visning", to: "Kurv",
+      fromVal: views, toVal: carts,
+    },
+    {
+      from: "Kurv", to: "Kjøp",
+      fromVal: carts, toVal: purchases,
+    },
+  ];
+  return (
+    <div className="mb-5 border border-slate-100 rounded-lg bg-slate-50/50 p-4" data-testid="chart-funnel-diagram">
+      <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-3">
+        Konverteringstrakt — totalt
+      </div>
+      <div className="space-y-1.5">
+        {stages.map((s, i) => {
+          const widthPct = max > 0 ? Math.max(2, (s.value / max) * 100) : 2;
+          const sharePct = views > 0 ? (s.value / views) * 100 : 0;
+          return (
+            <div key={s.key}>
+              <div className="flex items-center gap-3" data-testid={`row-funnel-stage-${s.key}`}>
+                <div className="w-28 text-[12px] text-slate-600 shrink-0">{s.label}</div>
+                <div className="flex-1 relative h-9 bg-white rounded border border-slate-100 overflow-hidden">
+                  <div
+                    className="h-full flex items-center justify-end pr-3 text-white text-[12px] font-semibold tabular-nums transition-all"
+                    style={{ width: `${widthPct}%`, background: s.color }}
+                    data-testid={`bar-funnel-${s.key}`}
+                  >
+                    {s.value > 0 && <span>{s.value.toLocaleString("nb-NO")}</span>}
+                  </div>
+                  {s.value === 0 && (
+                    <span className="absolute inset-y-0 left-3 flex items-center text-[12px] text-slate-400">0</span>
+                  )}
+                </div>
+                <div className="w-20 text-right text-[11px] text-slate-500 tabular-nums shrink-0">
+                  {views > 0 ? `${sharePct.toFixed(1)} %` : "—"}
+                </div>
+              </div>
+              {i < stages.length - 1 && (() => {
+                const lk = leakages[i];
+                const conv = lk.fromVal > 0 ? (lk.toVal / lk.fromVal) * 100 : 0;
+                const drop = lk.fromVal > 0 ? Math.max(0, lk.fromVal - lk.toVal) : 0;
+                const dropPct = lk.fromVal > 0 ? (drop / lk.fromVal) * 100 : 0;
+                const tone = dropPct >= 80 ? "text-rose-600" : dropPct >= 50 ? "text-amber-600" : "text-slate-500";
+                return (
+                  <div className="flex items-center gap-3 pl-28 pr-[5.5rem] py-0.5" data-testid={`row-funnel-leak-${i}`}>
+                    <div className="flex-1 flex items-center gap-2 text-[11px]">
+                      <span className="text-slate-400">↓</span>
+                      <span className="text-slate-500">
+                        {lk.fromVal > 0
+                          ? <>Konvertering <span className="font-semibold text-slate-700 tabular-nums">{conv.toFixed(1)} %</span></>
+                          : <span className="text-slate-400">Ingen {lk.from.toLowerCase()}-data</span>}
+                      </span>
+                      <span className={`ml-auto ${tone}`}>
+                        {lk.fromVal > 0 && (
+                          <>Lekkasje <span className="font-semibold tabular-nums">{dropPct.toFixed(1)} %</span>
+                            <span className="text-slate-400 ml-1">({drop.toLocaleString("nb-NO")})</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-3 mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+        {FUNNEL_STEPS.map(s => (
+          <div key={s.key} className="flex items-center gap-1.5">
+            <span className="inline-block w-3 h-3 rounded-sm" style={{ background: s.color }} />
+            <span>{s.label}</span>
+          </div>
+        ))}
+        <span className="ml-auto text-slate-400">Bredde = relativ andel av maks. trinn</span>
+      </div>
+    </div>
+  );
+}
+
+// Per-produkt mini-trakt: tre stablede segmenter (visninger / kurv / kjøp)
+// hvor bredden er relativ til produktets visninger. Tom data → tre tynne
+// grå segmenter med "—".
+function MiniFunnelBar({
+  views, carts, purchases, slug,
+}: { views: number; carts: number; purchases: number; slug: string }) {
+  const base = Math.max(views, 1);
+  const segs = [
+    { key: "views",     value: views,     color: FUNNEL_STEPS[0].color },
+    { key: "carts",     value: carts,     color: FUNNEL_STEPS[1].color },
+    { key: "purchases", value: purchases, color: FUNNEL_STEPS[2].color },
+  ];
+  if (views === 0) {
+    return (
+      <div
+        className="h-2 bg-slate-100 rounded-full w-full"
+        title="Ingen visninger registrert"
+        data-testid={`bar-mini-funnel-empty-${slug}`}
+      />
+    );
+  }
+  return (
+    <div className="flex flex-col gap-0.5" data-testid={`bar-mini-funnel-${slug}`}>
+      {segs.map(s => {
+        const w = Math.max(2, (s.value / base) * 100);
+        return (
+          <div
+            key={s.key}
+            className="h-1.5 rounded-full"
+            style={{ width: `${w}%`, background: s.color, opacity: s.value === 0 ? 0.25 : 1 }}
+            title={`${s.key}: ${s.value.toLocaleString("nb-NO")}`}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 function StateNote({
   children, testId, tone = "info",
 }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -523,11 +662,17 @@ export default function NettbutikkRapport() {
                 testId="kpi-funnel-purchases"
               />
             </div>
+            <FunnelDiagram
+              views={funnelQ.data.totalViews}
+              carts={funnelQ.data.totalAddToCarts}
+              purchases={funnelQ.data.totalPurchases}
+            />
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                   <tr>
                     <th className="text-left py-2">Produkt</th>
+                    <th className="text-left pl-4 w-[220px]">Trakt</th>
                     <th className="text-right">Visninger</th>
                     <th className="text-right">Handlekurv</th>
                     <th className="text-right">Kjøp</th>
@@ -551,6 +696,14 @@ export default function NettbutikkRapport() {
                             {r.productName}
                           </div>
                           <div className="text-[11px] text-slate-400 font-mono">{r.productSlug}</div>
+                        </td>
+                        <td className="pl-4 py-2.5">
+                          <MiniFunnelBar
+                            views={r.views}
+                            carts={r.addToCarts}
+                            purchases={r.purchases}
+                            slug={r.productSlug}
+                          />
                         </td>
                         <td className="text-right tabular-nums" data-testid={`text-funnel-views-${r.productSlug}`}>
                           {r.views.toLocaleString("nb-NO")}
