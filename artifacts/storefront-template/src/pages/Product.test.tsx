@@ -302,6 +302,49 @@ describe("<Product /> — abonnement-vs-engangs-veksler", () => {
     expect(lines[0].isSubscription).toBeUndefined();
   });
 
+  // Task #1622 — Når server eksponerer en abonnement-rabatt skal vi
+  // vise "Abonner og spar X%" + ny pris rett i radio-knappen, slik at
+  // verdiproposisjonen er synlig før kunden bytter valg.
+  it("viser 'Abonner og spar X%' + ny pris når produktet har subscription.discountPercent", async () => {
+    getProductMock.mockResolvedValue({
+      ...sampleProduct,
+      priceMinor: 49900,
+      subscription: { discountPercent: 15, cadenceLabel: "hver måned" },
+    });
+
+    renderAt("/produkt/test-vare");
+
+    const label = await screen.findByTestId("text-purchase-subscription-label");
+    expect(label.textContent).toBe("Abonner og spar 15%");
+    expect(
+      screen.getByTestId("badge-purchase-subscription-discount").textContent,
+    ).toBe("-15%");
+    const sub = screen.getByTestId("text-purchase-subscription-sublabel");
+    // 49900 minor * (1 - 0.15) = 42415 → "424 kr" (NOK, ingen desimaler i default-format)
+    expect(sub.textContent).toContain("424");
+    expect(sub.textContent).toContain("hver måned");
+  });
+
+  // Task #1622 — Når server returnerer null/0 for rabatten skal vi
+  // beholde gammel "Abonnement"-tekst (ingen badge, ingen under-tekst).
+  it("faller tilbake til 'Abonnement' når subscription-rabatten mangler", async () => {
+    getProductMock.mockResolvedValue({
+      ...sampleProduct,
+      subscription: null,
+    });
+
+    renderAt("/produkt/test-vare");
+
+    const label = await screen.findByTestId("text-purchase-subscription-label");
+    expect(label.textContent).toBe("Abonnement");
+    expect(
+      screen.queryByTestId("badge-purchase-subscription-discount"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("text-purchase-subscription-sublabel"),
+    ).not.toBeInTheDocument();
+  });
+
   it("skjuler abonnements-velgeren når fronten har slått av subscriptions-featuren", async () => {
     getCapabilitiesMock.mockResolvedValue({
       frontId: "f1",

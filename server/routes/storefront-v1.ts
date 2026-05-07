@@ -480,6 +480,31 @@ async function callLegacy(
 // admin laster opp via Object Storage og lagrer GCS-stien direkte.
 // Kontrakten krever absolutte URLer (`z.string().url()`), så vi
 // konverterer her. Absolutte URLer slippes uendret igjennom.
+// Task #1622 — Avled "Spar X% ved abonnement" til produkt-kontrakten.
+// Vi gjenbruker eksisterende compare-pris-modell: når compare > pris er
+// differansen sparingen kunden får ved å binde seg til abonnement, og
+// prosenten avrundes til nærmeste heltall. Mangler compare (eller den er
+// lik/lavere enn pris) returnerer vi `null`, slik at fronten faller
+// tilbake til ren "Abonnement"-tekst i stedet for å vise "Spar 0%".
+function deriveSubscriptionVm(
+  priceMinor: number,
+  comparePriceMinor: number | null,
+): { discountPercent: number | null; cadenceLabel: string | null } | null {
+  if (
+    comparePriceMinor == null ||
+    comparePriceMinor <= 0 ||
+    priceMinor <= 0 ||
+    comparePriceMinor <= priceMinor
+  ) {
+    return null;
+  }
+  const discountPercent = Math.round(
+    ((comparePriceMinor - priceMinor) / comparePriceMinor) * 100,
+  );
+  if (discountPercent <= 0) return null;
+  return { discountPercent, cadenceLabel: "hver måned" };
+}
+
 function toAbsoluteImageUrl(value: string | null, req: Request): string | null {
   if (!value) return null;
   const trimmed = value.trim();
@@ -788,6 +813,13 @@ export function registerStorefrontV1Routes(app: Express): void {
           .filter((img): img is { url: string; alt: string | null; kind: typeof img.kind; posterUrl: string | null; frameCount: number | null } => img.url !== null),
         inStock: p.inStock,
         rating: p.rating ?? null,
+        // Task #1622 — Eksponer abonnement-rabatten på produktsiden.
+        // Vi avleder prosenten fra `comparePriceMinor` (eksisterende
+        // "spar X kroner"-modell): når compare > pris, regner vi
+        // sparingen som (compare-pris)/compare. Mangler compare,
+        // returnerer vi `null` slik at fronten faller tilbake til ren
+        // "Abonnement"-tekst.
+        subscription: deriveSubscriptionVm(p.priceMinor, p.comparePriceMinor),
       }));
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productListResponse, { products: productsOut, total: productsOut.length });
@@ -832,6 +864,9 @@ export function registerStorefrontV1Routes(app: Express): void {
         inStock: product.inStock,
         // Task #622 — per-produkt stjerne-aggregat (godkjente anmeldelser).
         rating: product.rating ?? null,
+        // Task #1622 — Verdiproposisjon for abonnement-valget; samme
+        // avledning som listen så enkeltprodukt og kort er konsistente.
+        subscription: deriveSubscriptionVm(product.priceMinor, product.comparePriceMinor),
       };
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productSchema, data);
