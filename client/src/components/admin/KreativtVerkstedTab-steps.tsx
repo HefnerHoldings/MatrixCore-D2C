@@ -1,5 +1,6 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/admin-utils";
 import {
   Sparkles, ChevronRight, ChevronLeft, Check,
@@ -19,11 +20,14 @@ export function Step1Brief({
   onNext: () => void;
   canNext: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div data-testid="step-brief">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Kampanjenavn</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">
+            {t("kreativtVerksted.brief.campaignName", "Kampanjenavn")}
+          </label>
           <input
             type="text"
             value={brief.campaignName}
@@ -34,7 +38,9 @@ export function Step1Brief({
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Målgruppe</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">
+            {t("kreativtVerksted.brief.targetAudience", "Målgruppe")}
+          </label>
           <input
             type="text"
             value={brief.targetAudience}
@@ -47,19 +53,21 @@ export function Step1Brief({
       </div>
 
       <div className="mb-5">
-        <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Budskap</label>
+        <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("kreativtVerksted.brief.messageLabel", "Budskap")}</label>
         <textarea
           value={brief.message}
           onChange={(e) => setBrief(p => ({ ...p, message: e.target.value }))}
           rows={3}
-          placeholder="Hva er hovedbudskapet i kampanjen?"
+          placeholder={t("kreativtVerksted.brief.messagePlaceholder", "Hva er hovedbudskapet i kampanjen?")}
           className="w-full text-sm border border-stone-200 px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300"
           data-testid="input-message"
         />
       </div>
 
       <div className="mb-5">
-        <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Plattformer</label>
+        <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">
+          {t("kreativtVerksted.brief.platforms", "Plattformer")}
+        </label>
         <div className="flex flex-wrap gap-2">
           {PLATFORMS.map(p => {
             const isSelected = brief.platforms.includes(p.value);
@@ -92,12 +100,14 @@ export function Step1Brief({
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Medietype</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">
+            {t("kreativtVerksted.brief.mediaType", "Medietype")}
+          </label>
           <div className="flex gap-1">
             {[
-              { value: "images" as const, label: "Bilder", icon: <ImageIcon size={12} /> },
-              { value: "video" as const, label: "Video", icon: <Film size={12} /> },
-              { value: "both" as const, label: "Begge", icon: <Camera size={12} /> },
+              { value: "images" as const, label: t("kreativtVerksted.brief.images", "Bilder"), icon: <ImageIcon size={12} /> },
+              { value: "video" as const, label: t("kreativtVerksted.brief.video", "Video"), icon: <Film size={12} /> },
+              { value: "both" as const, label: t("kreativtVerksted.brief.both", "Begge"), icon: <Camera size={12} /> },
             ].map(m => (
               <button
                 key={m.value}
@@ -117,7 +127,7 @@ export function Step1Brief({
 
         <div>
           <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">
-            Antall varianter: <span className="text-stone-900 font-bold">{brief.variantCount}</span>
+            {t("kreativtVerksted.brief.variantCount", "Antall varianter: {{count}}", { count: brief.variantCount })}
           </label>
           <input
             type="range"
@@ -134,20 +144,22 @@ export function Step1Brief({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Tone</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">
+            {t("kreativtVerksted.brief.tone", "Tone")}
+          </label>
           <div className="flex flex-wrap gap-1">
-            {TONES.map(t => (
+            {TONES.map(tone => (
               <button
-                key={t.value}
-                onClick={() => setBrief(p => ({ ...p, tone: t.value }))}
+                key={tone.value}
+                onClick={() => setBrief(p => ({ ...p, tone: tone.value }))}
                 className={`px-2.5 py-1.5 text-[11px] font-medium border transition-colors ${
-                  brief.tone === t.value
+                  brief.tone === tone.value
                     ? "bg-stone-800 text-white border-stone-800"
                     : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"
                 }`}
-                data-testid={`tone-${t.value}`}
+                data-testid={`tone-${tone.value}`}
               >
-                {t.label}
+                {tone.label}
               </button>
             ))}
           </div>
@@ -163,7 +175,7 @@ export function Step1Brief({
           className="flex items-center gap-2 px-4 py-2 bg-stone-800 text-white text-sm font-medium hover:bg-stone-700 disabled:opacity-50 transition-colors"
           data-testid="button-next-step2"
         >
-          Neste: Vinkler <ChevronRight size={14} />
+          {t("kreativtVerksted.brief.nextStep", "Neste: Vinkler")} <ChevronRight size={14} />
         </button>
       </div>
     </div>
@@ -171,6 +183,7 @@ export function Step1Brief({
 }
 
 function EngineSelectionPanel({ brief, setBrief }: { brief: BriefData; setBrief: React.Dispatch<React.SetStateAction<BriefData>> }) {
+  const { t } = useTranslation();
   const { data: engines = [] } = useQuery<Array<{ slug: string; name: string; type: string; available: string; stats: { passRate: number; avgScore: number } | null }>>({
     queryKey: ["ci-engines-brief"],
     queryFn: () => apiRequest("/api/creative-intelligence/engines"),
@@ -187,30 +200,38 @@ function EngineSelectionPanel({ brief, setBrief }: { brief: BriefData; setBrief:
     <div className="mb-5 p-4 border border-stone-200 bg-stone-50/50" data-testid="engine-selection-panel">
       <div className="flex items-center gap-2 mb-3">
         <Cpu size={14} className="text-[#D4AF37]" />
-        <span className="text-[11px] font-medium text-stone-600 uppercase tracking-wide">Motor & Quality Gate</span>
+        <span className="text-[11px] font-medium text-stone-600 uppercase tracking-wide">
+          {t("kreativtVerksted.brief.engineTitle", "Motor & Quality Gate")}
+        </span>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label className="block text-[10px] text-stone-500 uppercase mb-1">Foretrukket motor</label>
+          <label className="block text-[10px] text-stone-500 uppercase mb-1">
+            {t("kreativtVerksted.brief.preferredEngine", "Foretrukket motor")}
+          </label>
           <select
             value={brief.preferredEngine}
             onChange={(e) => setBrief(p => ({ ...p, preferredEngine: e.target.value }))}
             className="w-full text-sm border border-stone-200 px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-stone-300"
             data-testid="select-preferred-engine"
           >
-            <option value="auto">Auto (intelligent routing)</option>
+            <option value="auto">{t("kreativtVerksted.brief.autoEngine", "Auto (intelligent routing)")}</option>
             {relevantEngines.map(e => (
               <option key={e.slug} value={e.slug}>
                 {e.name}{e.stats ? ` — ${e.stats.passRate}% pass, snitt ${e.stats.avgScore}` : ""}
               </option>
             ))}
           </select>
-          <p className="text-[10px] text-stone-400 mt-1">Auto velger den beste motoren basert pa prioritet og ytelse.</p>
+          <p className="text-[10px] text-stone-400 mt-1">
+            {t("kreativtVerksted.brief.autoEngineHint", "Auto velger den beste motoren basert på prioritet og ytelse.")}
+          </p>
         </div>
 
         <div>
-          <label className="block text-[10px] text-stone-500 uppercase mb-1">Quality Gate</label>
+          <label className="block text-[10px] text-stone-500 uppercase mb-1">
+            {t("kreativtVerksted.brief.qualityGateTitle", "Quality Gate")}
+          </label>
           <button
             onClick={() => setBrief(p => ({ ...p, qualityGateEnabled: !p.qualityGateEnabled }))}
             className={`flex items-center gap-2 w-full px-3 py-2 text-sm font-medium border transition-colors ${
@@ -221,13 +242,15 @@ function EngineSelectionPanel({ brief, setBrief }: { brief: BriefData; setBrief:
             data-testid="toggle-quality-gate"
           >
             <Shield size={14} />
-            {brief.qualityGateEnabled ? "Quality Gate aktiv" : "Quality Gate inaktiv"}
+            {brief.qualityGateEnabled
+              ? t("kreativtVerksted.brief.qualityGateActive", "Quality Gate aktiv")
+              : t("kreativtVerksted.brief.qualityGateInactive", "Quality Gate inaktiv")}
             {brief.qualityGateEnabled && <Check size={12} className="ml-auto" />}
           </button>
           <p className="text-[10px] text-stone-400 mt-1">
             {brief.qualityGateEnabled
-              ? "AI evaluerer hvert bilde pa 6 kriterier. Score under 70 trigger automatisk regenerering."
-              : "Bilder genereres uten kvalitetskontroll."}
+              ? t("kreativtVerksted.brief.qualityGateActiveHint", "AI evaluerer hvert bilde på 6 kriterier. Score under 70 trigger automatisk regenerering.")
+              : t("kreativtVerksted.brief.qualityGateInactiveHint", "Bilder genereres uten kvalitetskontroll.")}
           </p>
         </div>
       </div>
@@ -250,14 +273,19 @@ export function Step2Vinkler({
   onBack: () => void;
   canNext: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div data-testid="step-vinkler">
       {loading && (
         <div className="flex items-center gap-3 p-6 bg-stone-50 border border-stone-200 mb-4">
           <Loader2 size={18} className="animate-spin text-[#D4AF37]" />
           <div>
-            <p className="text-sm font-medium text-stone-700">Genererer vinkler med AI…</p>
-            <p className="text-xs text-stone-500">Dette kan ta noen sekunder</p>
+            <p className="text-sm font-medium text-stone-700">
+              {t("kreativtVerksted.angles.generating", "Genererer vinkler med AI…")}
+            </p>
+            <p className="text-xs text-stone-500">
+              {t("kreativtVerksted.angles.generatingSeconds", "Dette kan ta noen sekunder")}
+            </p>
           </div>
         </div>
       )}
@@ -270,14 +298,17 @@ export function Step2Vinkler({
         <>
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs text-stone-500">
-              Velg {maxSelections} vinkel{maxSelections > 1 ? "er" : ""} (én per variant). {selectedIds.size}/{maxSelections} valgt.
+              {t("kreativtVerksted.angles.selectCount", "Velg {{max}} vinkel(er) (én per variant). {{selected}}/{{max}} valgt.", {
+                max: maxSelections,
+                selected: selectedIds.size,
+              })}
             </p>
             <button
               onClick={onRegenerate}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 hover:border-stone-300 transition-colors"
               data-testid="button-regenerate-angles"
             >
-              <RefreshCw size={12} /> Regenerér
+              <RefreshCw size={12} /> {t("kreativtVerksted.angles.regenerate", "Regenerér")}
             </button>
           </div>
 
@@ -320,14 +351,22 @@ export function Step2Vinkler({
       {angles.length === 0 && !loading && !error && (
         <div className="text-center py-12 border border-stone-200 bg-white mb-4">
           <Sparkles size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-600 mb-1">Genererer vinkler…</p>
-          <p className="text-xs text-stone-400">AI analyserer briefen din og foreslår vinkler</p>
+          <p className="text-sm text-stone-600 mb-1">
+            {t("kreativtVerksted.angles.emptyTitle", "Genererer vinkler…")}
+          </p>
+          <p className="text-xs text-stone-400">
+            {t("kreativtVerksted.angles.emptyHint", "AI analyserer briefen din og foreslår vinkler")}
+          </p>
         </div>
       )}
 
       <div className="flex items-center justify-between mt-4">
-        <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors" data-testid="button-back-step1">
-          <ChevronLeft size={14} /> Tilbake
+        <button
+          onClick={onBack}
+          className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors"
+          data-testid="button-back-step1"
+        >
+          <ChevronLeft size={14} /> {t("kreativtVerksted.common.back", "Tilbake")}
         </button>
         <button
           onClick={onNext}
@@ -335,7 +374,7 @@ export function Step2Vinkler({
           className="flex items-center gap-2 px-4 py-2 bg-stone-800 text-white text-sm font-medium hover:bg-stone-700 disabled:opacity-50 transition-colors"
           data-testid="button-next-step3"
         >
-          Neste: Innhold <ChevronRight size={14} />
+          {t("kreativtVerksted.angles.nextStep", "Neste: Innhold")} <ChevronRight size={14} />
         </button>
       </div>
     </div>
@@ -358,11 +397,15 @@ export function Step3Innhold({
   onNext: () => void;
   onBack: () => void;
 }) {
+  const { t } = useTranslation();
+
   if (loading) {
     return (
       <div className="flex items-center gap-3 p-6 bg-stone-50 border border-stone-200" data-testid="step-innhold">
         <Loader2 size={18} className="animate-spin text-[#D4AF37]" />
-        <p className="text-sm text-stone-600">Genererer innhold for alle varianter…</p>
+        <p className="text-sm text-stone-600">
+          {t("kreativtVerksted.content.generating", "Genererer innhold for alle varianter…")}
+        </p>
       </div>
     );
   }
@@ -401,7 +444,7 @@ export function Step3Innhold({
   return (
     <div data-testid="step-innhold">
       <div className="flex items-center gap-1 mb-4 border-b border-stone-200">
-        {variantContents.map((vc, i) => (
+        {variantContents.map((_, i) => (
           <button
             key={i}
             onClick={() => { setActiveVariantTab(i); setActivePlatformTab(0); }}
@@ -412,7 +455,7 @@ export function Step3Innhold({
             }`}
             data-testid={`variant-tab-${i}`}
           >
-            Variant {String.fromCharCode(65 + i)}
+            {t("kreativtVerksted.common.variant", "Variant")} {String.fromCharCode(65 + i)}
           </button>
         ))}
       </div>
@@ -445,7 +488,9 @@ export function Step3Innhold({
       {currentPlatformText && (
         <div className="mb-4">
           <div className="flex items-center justify-between mb-1">
-            <label className="text-[11px] font-medium text-stone-600 uppercase tracking-wide">Annonsetekst</label>
+            <label className="text-[11px] font-medium text-stone-600 uppercase tracking-wide">
+              {t("kreativtVerksted.content.adText", "Annonsetekst")}
+            </label>
             <span className={`text-[10px] font-mono px-2 py-0.5 ${
               charStatus === "ok"
                 ? "bg-stone-50 text-[#D4AF37] border border-stone-200"
@@ -469,10 +514,14 @@ export function Step3Innhold({
       )}
 
       <div className="border border-stone-200 p-4 mb-4">
-        <h4 className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-3">Visuell retning</h4>
+        <h4 className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-3">
+          {t("kreativtVerksted.content.visualDirection", "Visuell retning")}
+        </h4>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-[10px] text-stone-500 mb-1">Bildestil</label>
+            <label className="block text-[10px] text-stone-500 mb-1">
+              {t("kreativtVerksted.content.imageStyle", "Bildestil")}
+            </label>
             <select
               value={currentVariant.visualDirection.imageStyle}
               onChange={(e) => updateVisualDirection("imageStyle", e.target.value)}
@@ -485,18 +534,22 @@ export function Step3Innhold({
             </select>
           </div>
           <div>
-            <label className="block text-[10px] text-stone-500 mb-1">Scene-beskrivelse</label>
+            <label className="block text-[10px] text-stone-500 mb-1">
+              {t("kreativtVerksted.content.sceneDescription", "Scene-beskrivelse")}
+            </label>
             <input
               type="text"
               value={currentVariant.visualDirection.sceneDescription}
               onChange={(e) => updateVisualDirection("sceneDescription", e.target.value)}
-              placeholder="f.eks. Strand ved solnedgang"
+              placeholder={t("kreativtVerksted.content.sceneDescriptionPlaceholder", "f.eks. Strand ved solnedgang")}
               className="w-full text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300"
               data-testid="input-scene-description"
             />
           </div>
           <div>
-            <label className="block text-[10px] text-stone-500 mb-1">Produktvinkel</label>
+            <label className="block text-[10px] text-stone-500 mb-1">
+              {t("kreativtVerksted.content.productAngle", "Produktvinkel")}
+            </label>
             <select
               value={currentVariant.visualDirection.productAngle}
               onChange={(e) => updateVisualDirection("productAngle", e.target.value)}
@@ -512,15 +565,19 @@ export function Step3Innhold({
       </div>
 
       <div className="flex items-center justify-between mt-4">
-        <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors" data-testid="button-back-step2">
-          <ChevronLeft size={14} /> Tilbake
+        <button
+          onClick={onBack}
+          className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors"
+          data-testid="button-back-step2"
+        >
+          <ChevronLeft size={14} /> {t("kreativtVerksted.common.back", "Tilbake")}
         </button>
         <button
           onClick={onNext}
           className="flex items-center gap-2 px-4 py-2 bg-stone-800 text-white text-sm font-medium hover:bg-stone-700 transition-colors"
           data-testid="button-next-step4"
         >
-          Neste: Produksjon <ChevronRight size={14} />
+          {t("kreativtVerksted.content.nextStep", "Neste: Produksjon")} <ChevronRight size={14} />
         </button>
       </div>
     </div>

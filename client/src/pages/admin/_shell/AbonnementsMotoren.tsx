@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation, type TFunction } from "react-i18next";
 import { useLocation } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, ABO_HUB_TABS } from "./HubTabs";
@@ -59,14 +60,14 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
   );
 }
 
-function subName(s: AtRiskSubscriptionRow): string {
+function subName(s: AtRiskSubscriptionRow, t: TFunction): string {
   const fn = (s.firstName || "").trim();
   const ln = (s.lastName || "").trim();
   const full = `${fn} ${ln}`.trim();
   if (full) return full;
   if (s.email) return s.email;
   if (s.phone) return s.phone;
-  return "Ukjent kunde";
+  return t("abonnement.engine.unknownCustomer", "Ukjent kunde");
 }
 
 function subInitials(s: AtRiskSubscriptionRow): string {
@@ -80,7 +81,7 @@ function subInitials(s: AtRiskSubscriptionRow): string {
   return "??";
 }
 
-function subToChurn(s: AtRiskSubscriptionRow): ChurnRisikoRecord {
+function subToChurn(s: AtRiskSubscriptionRow, t: TFunction): ChurnRisikoRecord {
   const daysSinceCancel = s.cancelledDate ? Math.floor((Date.now() - new Date(s.cancelledDate).getTime()) / 86400000) : null;
   const score = s.status === "on-hold" ? 90
     : s.cancelAtPeriodEnd ? 75
@@ -89,29 +90,29 @@ function subToChurn(s: AtRiskSubscriptionRow): ChurnRisikoRecord {
     : daysSinceCancel != null && daysSinceCancel <= 7 ? 70
     : 45;
   const tone: ChurnRisikoRecord["tone"] = score >= 75 ? "crit" : score >= 55 ? "warn" : "info";
-  const arsak = s.status === "on-hold" ? "Mislykket fornying — fakturahold"
-    : s.cancelAtPeriodEnd ? "Sagt opp — løper ut etter neste periode"
-    : s.status === "paused" ? "Pauset av kunden"
-    : s.status === "pending-cancel" ? "Avventer kansellering"
-    : daysSinceCancel != null ? `Kansellert for ${daysSinceCancel} dager siden`
-    : "Avvik i abonnement";
-  const periode = s.billingPeriod === "month" ? "Mnd" : s.billingPeriod === "year" ? "År" : s.billingPeriod === "week" ? "Uke" : "—";
+  const arsak = s.status === "on-hold" ? t("abonnement.engine.churnReasonOnHold", "Mislykket fornying — fakturahold")
+    : s.cancelAtPeriodEnd ? t("abonnement.engine.churnReasonCancel", "Sagt opp — løper ut etter neste periode")
+    : s.status === "paused" ? t("abonnement.engine.churnReasonPaused", "Pauset av kunden")
+    : s.status === "pending-cancel" ? t("abonnement.engine.churnReasonPending", "Avventer kansellering")
+    : daysSinceCancel != null ? t("abonnement.engine.churnReasonCancelledDays", "Kansellert for {{days}} dager siden", { days: daysSinceCancel })
+    : t("abonnement.engine.churnReasonUnknown", "Avvik i abonnement");
+  const periode = s.billingPeriod === "month" ? t("abonnement.engine.periodMonth", "Mnd") : s.billingPeriod === "year" ? t("abonnement.engine.periodYear", "År") : s.billingPeriod === "week" ? t("abonnement.engine.periodWeek", "Uke") : "—";
   const nokVal = s.recurringAmount != null ? Math.round(s.recurringAmount / 100) : 0;
-  const grep = s.status === "on-hold" ? "Manuell betalingsforsøk"
-    : s.cancelAtPeriodEnd ? "Win-back: 15 % rabatt"
-    : s.status === "paused" ? "Fornyings-påminnelse"
-    : "Personlig oppfølging";
+  const grep = s.status === "on-hold" ? t("abonnement.engine.churnActionOnHold", "Manuell betalingsforsøk")
+    : s.cancelAtPeriodEnd ? t("abonnement.engine.churnActionWinback", "Win-back: 15 % rabatt")
+    : s.status === "paused" ? t("abonnement.engine.churnActionPaused", "Fornyings-påminnelse")
+    : t("abonnement.engine.churnActionDefault", "Personlig oppfølging");
   return {
     id: s.id,
-    navn: subName(s),
+    navn: subName(s, t),
     initialer: subInitials(s),
     plan: s.planId ? `Plan ${s.planId.slice(0, 6)}` : `${periode} · ${formatNok(nokVal)} kr`,
     siden: s.cancelledDate
       ? new Date(s.cancelledDate).toLocaleDateString("nb-NO")
       : s.nextBillingAt
-        ? `Neste: ${new Date(s.nextBillingAt).toLocaleDateString("nb-NO")}`
+        ? `${t("abonnement.engine.churnNext", "Neste")}: ${new Date(s.nextBillingAt).toLocaleDateString("nb-NO")}`
         : s.startDate
-          ? `Start: ${new Date(s.startDate).toLocaleDateString("nb-NO")}`
+          ? `${t("abonnement.engine.churnStart", "Start")}: ${new Date(s.startDate).toLocaleDateString("nb-NO")}`
           : "—",
     risiko: score,
     tone,
@@ -121,14 +122,14 @@ function subToChurn(s: AtRiskSubscriptionRow): ChurnRisikoRecord {
   };
 }
 
-function statusLabel(s: string): string {
+function statusLabel(s: string, t: TFunction): string {
   switch (s) {
-    case "active": return "Aktiv";
-    case "on-hold": return "Fakturahold";
-    case "paused": return "Pauset";
-    case "pending-cancel": return "Avventer oppsigelse";
-    case "cancelled": return "Kansellert";
-    case "expired": return "Utløpt";
+    case "active": return t("abonnement.statusLabels.active", "Aktiv");
+    case "on-hold": return t("abonnement.statusLabels.onHold", "Fakturahold");
+    case "paused": return t("abonnement.statusLabels.paused", "Pauset");
+    case "pending-cancel": return t("abonnement.statusLabels.pendingCancel", "Avventer oppsigelse");
+    case "cancelled": return t("abonnement.statusLabels.cancelled", "Kansellert");
+    case "expired": return t("abonnement.statusLabels.expired", "Utløpt");
     default: return s;
   }
 }
@@ -142,20 +143,24 @@ function oreToK(ore: number): number {
 // hurtighandlinger.
 // =====================================================================
 
-const STATUS_FILTERS: { id: string; label: string }[] = [
-  { id: "active", label: "Aktiv" },
-  { id: "paused", label: "Pauset" },
-  { id: "on-hold", label: "Fakturahold" },
-  { id: "cancelled", label: "Kansellert" },
-  { id: "expired", label: "Utløpt" },
-];
+function getStatusFilters(t: TFunction): { id: string; label: string }[] {
+  return [
+    { id: "active", label: t("abonnement.statusLabels.active", "Aktiv") },
+    { id: "paused", label: t("abonnement.statusLabels.paused", "Pauset") },
+    { id: "on-hold", label: t("abonnement.statusLabels.onHold", "Fakturahold") },
+    { id: "cancelled", label: t("abonnement.statusLabels.cancelled", "Kansellert") },
+    { id: "expired", label: t("abonnement.statusLabels.expired", "Utløpt") },
+  ];
+}
 
-const WINDOW_FILTERS: { id: InternalSubscriptionNextWindow; label: string }[] = [
-  { id: "today", label: "I dag" },
-  { id: "next7", label: "Neste 7 d" },
-  { id: "next30", label: "Neste 30 d" },
-  { id: "overdue", label: "Forsinket" },
-];
+function getWindowFilters(t: TFunction): { id: InternalSubscriptionNextWindow; label: string }[] {
+  return [
+    { id: "today", label: t("abonnement.engine.windowToday", "I dag") },
+    { id: "next7", label: t("abonnement.engine.windowNext7", "Neste 7 d") },
+    { id: "next30", label: t("abonnement.engine.windowNext30", "Neste 30 d") },
+    { id: "overdue", label: t("abonnement.engine.windowOverdue", "Forsinket") },
+  ];
+}
 
 const PAGE_SIZE = 25;
 
@@ -171,23 +176,23 @@ function statusBadgeClass(status: string): string {
   }
 }
 
-function rowName(s: InternalSubscriptionRow): string {
+function rowName(s: InternalSubscriptionRow, t: TFunction): string {
   const fn = (s.firstName || "").trim();
   const ln = (s.lastName || "").trim();
   const full = `${fn} ${ln}`.trim();
   if (full) return full;
   if (s.email) return s.email;
   if (s.phone) return s.phone;
-  return "Ukjent kunde";
+  return t("abonnement.engine.unknownCustomer", "Ukjent kunde");
 }
 
-function periodLabel(unit: string | null): string {
+function periodLabel(unit: string | null, t: TFunction): string {
   if (!unit) return "—";
   switch (unit) {
-    case "day": return "dag";
-    case "week": return "uke";
-    case "month": return "mnd";
-    case "year": return "år";
+    case "day": return t("abonnement.periodLabels.day", "dag");
+    case "week": return t("abonnement.periodLabels.week", "uke");
+    case "month": return t("abonnement.periodLabels.month", "mnd");
+    case "year": return t("abonnement.periodLabels.year", "år");
     default: return unit;
   }
 }
@@ -208,10 +213,10 @@ function formatDateNo(date: string | null): string {
   }
 }
 
-function formatMrr(s: InternalSubscriptionRow): string {
+function formatMrr(s: InternalSubscriptionRow, t: TFunction): string {
   if (s.recurringAmount == null) return "—";
   const kr = Math.round(s.recurringAmount / 100);
-  return `${formatNok(kr)} kr / ${periodLabel(s.billingPeriod)}`;
+  return `${formatNok(kr)} kr / ${periodLabel(s.billingPeriod, t)}`;
 }
 
 function useDebounce<T>(value: T, delay: number): T {
@@ -283,7 +288,7 @@ async function exportSubscriptionsCsv(filters: {
     qs.set("limit", String(want));
     qs.set("offset", String(offset));
     const res = await fetch(`/api/admin/internal-subscriptions?${qs.toString()}`, { credentials: "include" });
-    if (!res.ok) throw new Error(`Eksport feilet: ${res.status}`);
+    if (!res.ok) throw new Error(`${t("abonnement.engine.exportError", "Eksport feilet")}: ${res.status}`);
     const data = (await res.json()) as { rows: InternalSubscriptionRow[]; total: number };
     total = data.total;
     if (!data.rows || data.rows.length === 0) break;
@@ -346,6 +351,7 @@ function AlleAbonnementerSeksjon({
 }: {
   onOpenAbo: (id: string, customerName: string) => void;
 }) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [planFilter, setPlanFilter] = useState<string[]>([]);
@@ -398,28 +404,28 @@ function AlleAbonnementerSeksjon({
     row: InternalSubscriptionRow,
   ) => {
     try {
-      const name = rowName(row);
+      const name = rowName(row, t);
       if (action === "pause") {
         await pauseM.mutateAsync({ id: row.id });
-        toast({ title: "Abonnement pauset", description: `${name} er satt på pause.` });
+        toast({ title: t("abonnement.engine.toastPaused", "Abonnement pauset"), description: t("abonnement.engine.toastPausedDesc", "{{name}} er satt på pause.", { name }) });
       } else if (action === "resume") {
         await resumeM.mutateAsync({ id: row.id });
-        toast({ title: "Abonnement gjenopptatt", description: `${name} løper igjen.` });
+        toast({ title: t("abonnement.engine.toastResumed", "Abonnement gjenopptatt"), description: t("abonnement.engine.toastResumedDesc", "{{name}} løper igjen.", { name }) });
       } else if (action === "skip") {
         await skipM.mutateAsync({ id: row.id });
-        toast({ title: "Hoppet over neste fornying", description: `Neste runde for ${name} er hoppet over.` });
+        toast({ title: t("abonnement.engine.toastSkipped", "Hoppet over neste fornying"), description: t("abonnement.engine.toastSkippedDesc", "Neste runde for {{name}} er hoppet over.", { name }) });
       } else if (action === "cancel") {
         await cancelM.mutateAsync({ id: row.id, atPeriodEnd: true });
-        toast({ title: "Sagt opp ved periodeslutt", description: `${name} avsluttes når inneværende periode er ute.` });
+        toast({ title: t("abonnement.engine.toastCancelled", "Sagt opp ved periodeslutt"), description: t("abonnement.engine.toastCancelledDesc", "{{name}} avsluttes når inneværende periode er ute.", { name }) });
       } else if (action === "force-renewal") {
         // Krever bekreftelse — åpne modal i stedet for å kjøre direkte.
         setForceTarget(row);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Ukjent feil";
-      toast({ title: "Handlingen feilet", description: message, variant: "destructive" });
+      const message = err instanceof Error ? err.message : t("abonnement.engine.unknownError", "Ukjent feil");
+      toast({ title: t("abonnement.engine.toastActionFailed", "Handlingen feilet"), description: message, variant: "destructive" });
     }
-  }, [pauseM, resumeM, skipM, cancelM, toast]);
+  }, [pauseM, resumeM, skipM, cancelM, toast, t]);
 
   const confirmForceRenewal = useCallback(async () => {
     if (!forceTarget) return;
@@ -427,29 +433,29 @@ function AlleAbonnementerSeksjon({
     setForceTarget(null);
     try {
       const result = await forceRenewM.mutateAsync({ subscriptionId: target.id, force: true });
-      const name = rowName(target);
+      const name = rowName(target, t);
       if (result.errors > 0) {
         toast({
-          title: "Tving fornying — feilet",
-          description: `${name}: ${result.errors} feil. Sjekk siste-kjøring-loggen.`,
+          title: t("abonnement.engine.toastForceFailed", "Tving fornying — feilet"),
+          description: t("abonnement.engine.toastForceFailedDesc", "{{name}}: {{count}} feil. Sjekk siste-kjøring-loggen.", { name, count: result.errors }),
           variant: "destructive",
         });
       } else if (result.renewed > 0) {
         toast({
-          title: "Fornying tvunget",
-          description: `${name} fornyet for ${formatNok(Math.round(result.totalAmountOre / 100))} kr.`,
+          title: t("abonnement.engine.toastForceSuccess", "Fornying tvunget"),
+          description: t("abonnement.engine.toastForceSuccessDesc", "{{name}} fornyet for {{amount}} kr.", { name, amount: formatNok(Math.round(result.totalAmountOre / 100)) }),
         });
       } else {
         toast({
-          title: "Ingen fornying utført",
-          description: `${name}: ${result.skipped} hoppet over (ikke klar?).`,
+          title: t("abonnement.engine.toastForceNone", "Ingen fornying utført"),
+          description: t("abonnement.engine.toastForceNoneDesc", "{{name}}: {{count}} hoppet over (ikke klar?).", { name, count: result.skipped }),
         });
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Ukjent feil";
-      toast({ title: "Tving fornying — feilet", description: message, variant: "destructive" });
+      const message = err instanceof Error ? err.message : t("abonnement.engine.unknownError", "Ukjent feil");
+      toast({ title: t("abonnement.engine.toastForceFailed", "Tving fornying — feilet"), description: message, variant: "destructive" });
     }
-  }, [forceTarget, forceRenewM, toast]);
+  }, [forceTarget, forceRenewM, toast, t]);
 
   const pageStart = totalRaw === 0 ? 0 : offset + 1;
   const pageEnd = Math.min(offset + PAGE_SIZE, totalRaw);
@@ -458,15 +464,15 @@ function AlleAbonnementerSeksjon({
 
   return (
     <Card
-      title="Alle abonnementer"
-      subtitle={listQ.isSuccess ? `${totalLabel} treff · viser ${pageStart}–${pageEnd}` : "Henter abonnementer…"}
+      title={t("abonnement.engine.allSubscriptions", "Alle abonnementer")}
+      subtitle={listQ.isSuccess ? `${totalLabel} treff · viser ${pageStart}–${pageEnd}` : t("abonnement.engine.fetchingList", "Henter abonnementer…")}
       action={
         <div className="flex items-center gap-2">
           <input
             type="search"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Søk navn, e-post eller telefon"
+            placeholder={t("abonnement.engine.search", "Søk navn, e-post eller telefon")}
             className="text-[12px] px-3 py-1.5 border border-slate-200 rounded-md w-64 focus:outline-none focus:ring-1 focus:ring-blue-500"
             data-testid="input-subscription-search"
           />
@@ -475,9 +481,9 @@ function AlleAbonnementerSeksjon({
     >
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">Status</span>
-          <FilterChip active={statusFilter === null} onClick={() => setStatusFilter(null)} testId="chip-status-all">Alle</FilterChip>
-          {STATUS_FILTERS.map((f) => (
+          <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">{t("abonnement.engine.statusLabel", "Status")}</span>
+          <FilterChip active={statusFilter === null} onClick={() => setStatusFilter(null)} testId="chip-status-all">{t("abonnement.engine.all", "Alle")}</FilterChip>
+          {getStatusFilters(t).map((f) => (
             <FilterChip
               key={f.id}
               active={statusFilter === f.id}
@@ -490,9 +496,9 @@ function AlleAbonnementerSeksjon({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">Fornying</span>
-          <FilterChip active={windowFilter === null} onClick={() => setWindowFilter(null)} testId="chip-window-any">Når som helst</FilterChip>
-          {WINDOW_FILTERS.map((f) => (
+          <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">{t("abonnement.engine.renewalLabel", "Fornying")}</span>
+          <FilterChip active={windowFilter === null} onClick={() => setWindowFilter(null)} testId="chip-window-any">{t("abonnement.engine.anytime", "Når som helst")}</FilterChip>
+          {getWindowFilters(t).map((f) => (
             <FilterChip
               key={f.id}
               active={windowFilter === f.id}
@@ -506,7 +512,7 @@ function AlleAbonnementerSeksjon({
 
         {(plansQ.data?.length ?? 0) > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">Plan</span>
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">{t("abonnement.engine.planLabel", "Plan")}</span>
             {plansQ.data!.map((p) => (
               <FilterChip
                 key={p.id}
@@ -524,7 +530,7 @@ function AlleAbonnementerSeksjon({
                 className="text-[11px] text-slate-500 underline hover:text-slate-700"
                 data-testid="link-plan-clear"
               >
-                Nullstill
+                {t("abonnement.engine.resetFilter", "Nullstill")}
               </button>
             )}
           </div>
@@ -535,25 +541,25 @@ function AlleAbonnementerSeksjon({
         <table className="w-full text-sm" data-testid="table-internal-subscriptions">
           <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
             <tr>
-              <th className="text-left py-2">Kunde</th>
-              <th className="text-left">Plan</th>
-              <th className="text-left">Status</th>
-              <th className="text-left">Neste fornying</th>
-              <th className="text-right">MRR</th>
-              <th className="text-right">Sist endret</th>
-              <th className="text-right pr-1">Handling</th>
+              <th className="text-left py-2">{t("abonnement.engine.tableCustomer", "Kunde")}</th>
+              <th className="text-left">{t("abonnement.engine.tablePlan", "Plan")}</th>
+              <th className="text-left">{t("abonnement.engine.tableStatus", "Status")}</th>
+              <th className="text-left">{t("abonnement.engine.tableNextRenewal", "Neste fornying")}</th>
+              <th className="text-right">{t("abonnement.engine.tableMrr", "MRR")}</th>
+              <th className="text-right">{t("abonnement.engine.tableLastChanged", "Sist endret")}</th>
+              <th className="text-right pr-1">{t("abonnement.engine.tableAction", "Handling")}</th>
             </tr>
           </thead>
           <tbody>
-            {listQ.isLoading && <StateRow testId="state-list-loading">Henter abonnementer…</StateRow>}
+            {listQ.isLoading && <StateRow testId="state-list-loading">{t("abonnement.engine.loadingRow", "Henter abonnementer…")}</StateRow>}
             {listQ.isError && <StateRow testId="state-list-error">Feil: {(listQ.error as Error).message}</StateRow>}
             {listQ.isSuccess && filteredRows.length === 0 && (
-              <StateRow testId="state-list-empty">Ingen abonnementer matcher filteret.</StateRow>
+              <StateRow testId="state-list-empty">{t("abonnement.engine.emptyRow", "Ingen abonnementer matcher filteret.")}</StateRow>
             )}
             {filteredRows.map((s) => {
               const isCancelled = s.status === "cancelled" || s.status === "expired";
               const isPaused = s.status === "paused";
-              const openDrawer = () => onOpenAbo(s.id, rowName(s));
+              const openDrawer = () => onOpenAbo(s.id, rowName(s, t));
               return (
                 <tr
                   key={s.id}
@@ -562,22 +568,22 @@ function AlleAbonnementerSeksjon({
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDrawer(); } }}
                   role="button"
                   tabIndex={0}
-                  aria-label={`Åpne detaljer for ${rowName(s)}`}
+                  aria-label={`${t("abonnement.engine.openDetails", "Åpne detaljer for")} ${rowName(s, t)}`}
                   data-testid={`row-subscription-${s.id}`}
                 >
                   <td className="py-2.5">
-                    <div className="font-medium text-slate-800" data-testid={`text-name-${s.id}`}>{rowName(s)}</div>
+                    <div className="font-medium text-slate-800" data-testid={`text-name-${s.id}`}>{rowName(s, t)}</div>
                     <div className="text-[11px] text-slate-500">{s.email || s.phone || "—"}</div>
                   </td>
                   <td className="text-[12px] text-slate-600" data-testid={`text-plan-${s.id}`}>{planLabel(s.planId, plansQ.data)}</td>
                   <td>
                     <span className={`inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full ${statusBadgeClass(s.status)}`} data-testid={`badge-status-${s.id}`}>
-                      {statusLabel(s.status)}
-                      {s.cancelAtPeriodEnd ? <span className="ml-1 text-[9px] opacity-70">· slutt v/period</span> : null}
+                      {statusLabel(s.status, t)}
+                      {s.cancelAtPeriodEnd ? <span className="ml-1 text-[9px] opacity-70">· {t("abonnement.engine.endAtPeriodShort", "slutt v/period")}</span> : null}
                     </span>
                   </td>
                   <td className="text-[12px] text-slate-600" data-testid={`text-next-${s.id}`}>{formatDateNo(s.nextBillingAt)}</td>
-                  <td className="text-right text-[12px] text-slate-700 tabular-nums" data-testid={`text-mrr-${s.id}`}>{formatMrr(s)}</td>
+                  <td className="text-right text-[12px] text-slate-700 tabular-nums" data-testid={`text-mrr-${s.id}`}>{formatMrr(s, t)}</td>
                   <td className="text-right text-[11px] text-slate-500" data-testid={`text-updated-${s.id}`}>{formatDateNo(s.updatedAt)}</td>
                   <td className="text-right pr-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                     <DropdownMenu>
@@ -586,19 +592,19 @@ function AlleAbonnementerSeksjon({
                           type="button"
                           className="text-[11px] px-2 py-1 border border-slate-200 rounded-md hover:bg-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                           data-testid={`button-actions-${s.id}`}
-                          aria-label={`Åpne handlinger for ${rowName(s)}`}
+                          aria-label={`${t("abonnement.engine.openActions", "Åpne handlinger for")} ${rowName(s, t)}`}
                         >
                           ⋯
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-52">
-                        <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-slate-400">Hurtighandlinger</DropdownMenuLabel>
+                        <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-slate-400">{t("abonnement.engine.quickActions", "Hurtighandlinger")}</DropdownMenuLabel>
                         {isPaused ? (
                           <DropdownMenuItem
                             onSelect={() => runAction("resume", s)}
                             data-testid={`action-resume-${s.id}`}
                           >
-                            Gjenoppta abonnement
+                            {t("abonnement.engine.actionResume", "Gjenoppta abonnement")}
                           </DropdownMenuItem>
                         ) : (
                           <DropdownMenuItem
@@ -606,7 +612,7 @@ function AlleAbonnementerSeksjon({
                             disabled={isCancelled}
                             data-testid={`action-pause-${s.id}`}
                           >
-                            Pause abonnement
+                            {t("abonnement.engine.actionPause", "Pause abonnement")}
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem
@@ -614,14 +620,14 @@ function AlleAbonnementerSeksjon({
                           disabled={isCancelled || isPaused}
                           data-testid={`action-skip-${s.id}`}
                         >
-                          Hopp over neste fornying
+                          {t("abonnement.engine.actionSkip", "Hopp over neste fornying")}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onSelect={() => runAction("force-renewal", s)}
                           disabled={isCancelled}
                           data-testid={`action-force-renewal-${s.id}`}
                         >
-                          Tving fornying nå
+                          {t("abonnement.engine.actionForceRenewal", "Tving fornying nå")}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
@@ -630,7 +636,7 @@ function AlleAbonnementerSeksjon({
                           className="text-rose-600 focus:text-rose-700"
                           data-testid={`action-cancel-${s.id}`}
                         >
-                          Si opp ved periodeslutt
+                          {t("abonnement.engine.actionCancel", "Si opp ved periodeslutt")}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -644,8 +650,8 @@ function AlleAbonnementerSeksjon({
 
       <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 text-[12px] text-slate-500">
         <div data-testid="text-pagination-info">
-          {totalRaw === 0 ? "Ingen treff" : `Viser ${pageStart}–${pageEnd} av ${totalLabel}`}
-          {totalIsApprox && <span className="ml-2 text-[10px] uppercase tracking-wider text-amber-600">multi-plan filter aktivt</span>}
+          {totalRaw === 0 ? t("abonnement.engine.noResults", "Ingen treff") : `${t("abonnement.engine.showing", "Viser")} ${pageStart}–${pageEnd} av ${totalLabel}`}
+          {totalIsApprox && <span className="ml-2 text-[10px] uppercase tracking-wider text-amber-600">{t("abonnement.engine.multiPlanActive", "multi-plan filter aktivt")}</span>}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -655,7 +661,7 @@ function AlleAbonnementerSeksjon({
             className="px-3 py-1 border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid="button-page-prev"
           >
-            ← Forrige
+            {t("abonnement.engine.prev", "← Forrige")}
           </button>
           <button
             type="button"
@@ -664,7 +670,7 @@ function AlleAbonnementerSeksjon({
             className="px-3 py-1 border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid="button-page-next"
           >
-            Neste →
+            {t("abonnement.engine.next", "Neste →")}
           </button>
         </div>
       </div>
@@ -674,21 +680,21 @@ function AlleAbonnementerSeksjon({
       >
         <AlertDialogContent data-testid="dialog-confirm-force-renewal-row">
           <AlertDialogHeader>
-            <AlertDialogTitle>Tving fornying nå?</AlertDialogTitle>
+            <AlertDialogTitle>{t("abonnement.engine.forceRowTitle", "Tving fornying nå?")}</AlertDialogTitle>
             <AlertDialogDescription>
               {forceTarget ? (
-                <>Dette vil opprette en ny fornyings-ordre for <span className="font-semibold text-slate-800">{rowName(forceTarget)}</span> umiddelbart, selv om <span className="font-mono">nextBillingAt</span> ligger litt fram i tid. Handlingen kan ikke angres.</>
-              ) : "Velg et abonnement først."}
+                <>{t("abonnement.engine.forceRowDescription", "Dette vil opprette en ny fornyings-ordre for")} <span className="font-semibold text-slate-800">{rowName(forceTarget, t)}</span> {t("abonnement.engine.forceRowDescription2", "umiddelbart, selv om")} <span className="font-mono">nextBillingAt</span> {t("abonnement.engine.forceRowDescription3", "ligger litt fram i tid. Handlingen kan ikke angres.")}</>
+              ) : t("abonnement.engine.forceRowSelectFirst", "Velg et abonnement først.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="button-confirm-force-cancel">Avbryt</AlertDialogCancel>
+            <AlertDialogCancel data-testid="button-confirm-force-cancel">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmForceRenewal}
               className="bg-rose-600 hover:bg-rose-700 text-white"
               data-testid="button-confirm-force-ok"
             >
-              Ja, kjør fornying
+              {t("abonnement.engine.confirmForceOk", "Ja, kjør fornying")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -715,31 +721,37 @@ function formatDateTimeNo(value: string | null): string {
   }
 }
 
-function triggerSourceLabel(source: string): string {
+function triggerSourceLabel(source: string, t: TFunction): string {
   switch (source) {
-    case "scheduler": return "Planlagt";
-    case "manual-all": return "Manuell";
-    case "manual-dry": return "Dry-run";
-    case "manual-single": return "Manuell · enkelt";
-    case "manual-dry-single": return "Dry-run · enkelt";
-    case "manual-force-single": return "Tvunget · enkelt";
+    case "scheduler": return t("abonnement.engine.triggerScheduler", "Planlagt");
+    case "manual-all": return t("abonnement.engine.triggerManualAll", "Manuell");
+    case "manual-dry": return t("abonnement.engine.triggerManualDry", "Dry-run");
+    case "manual-single": return t("abonnement.engine.triggerManualSingle", "Manuell · enkelt");
+    case "manual-dry-single": return t("abonnement.engine.triggerManualDrySingle", "Dry-run · enkelt");
+    case "manual-force-single": return t("abonnement.engine.triggerManualForceSingle", "Tvunget · enkelt");
     default: return source;
   }
 }
 
 function PreviewBadge({ status }: { status: "would-renew" | "skipped" | "error" }) {
+  const { t } = useTranslation();
   const cls = status === "would-renew"
     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
     : status === "skipped"
       ? "bg-slate-100 text-slate-600 border-slate-200"
       : "bg-rose-50 text-rose-700 border-rose-200";
-  const label = status === "would-renew" ? "Ville fornyes" : status === "skipped" ? "Hopper over" : "Feil";
+  const label = status === "would-renew"
+    ? t("abonnement.engine.previewWouldRenew", "Ville fornyes")
+    : status === "skipped"
+      ? t("abonnement.engine.previewSkipped", "Hopper over")
+      : t("abonnement.engine.previewError", "Feil");
   return (
     <span className={`inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full ${cls}`}>{label}</span>
   );
 }
 
 function FornyelsesKontrollSeksjon() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const dryRunM = useDryRunRenewals();
   const forceRunM = useForceRunRenewals();
@@ -754,14 +766,14 @@ function FornyelsesKontrollSeksjon() {
       const result = await dryRunM.mutateAsync({});
       setPreview(result);
       toast({
-        title: "Dry-run fullført",
+        title: t("abonnement.engine.dryRunComplete", "Dry-run fullført"),
         description: `${result.renewed} av ${result.considered} ville fornyes — ${formatNok(Math.round(result.totalAmountOre / 100))} kr totalt.`,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Ukjent feil";
-      toast({ title: "Dry-run feilet", description: message, variant: "destructive" });
+      const message = err instanceof Error ? err.message : t("common.unknownError", "Ukjent feil");
+      toast({ title: t("abonnement.engine.dryRunFailed", "Dry-run feilet"), description: message, variant: "destructive" });
     }
-  }, [dryRunM, toast]);
+  }, [dryRunM, toast, t]);
 
   const runForceRun = useCallback(async () => {
     setConfirmOpen(false);
@@ -771,21 +783,21 @@ function FornyelsesKontrollSeksjon() {
       setPreview(null);
       if (result.errors > 0) {
         toast({
-          title: "Fornying ferdig — med feil",
+          title: t("abonnement.engine.renewalDoneWithErrors", "Fornying ferdig — med feil"),
           description: `${result.renewed} fornyet · ${result.errors} feil · ${result.skipped} hoppet over.`,
           variant: "destructive",
         });
       } else {
         toast({
-          title: "Fornying ferdig",
+          title: t("abonnement.engine.renewalDone", "Fornying ferdig"),
           description: `${result.renewed} fornyet · ${formatNok(Math.round(result.totalAmountOre / 100))} kr totalt.`,
         });
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Ukjent feil";
-      toast({ title: "Fornying feilet", description: message, variant: "destructive" });
+      const message = err instanceof Error ? err.message : t("common.unknownError", "Ukjent feil");
+      toast({ title: t("abonnement.engine.renewalFailed", "Fornying feilet"), description: message, variant: "destructive" });
     }
-  }, [forceRunM, toast]);
+  }, [forceRunM, toast, t]);
 
   const last = runsQ.data?.last ?? null;
   const runs = runsQ.data?.runs ?? [];
@@ -794,8 +806,8 @@ function FornyelsesKontrollSeksjon() {
   return (
     <>
       <Card
-        title="Fornyelses-kontroll"
-        subtitle="Dry-run for å se hva som ville skje, force-run for å kjøre jobben manuelt"
+        title={t("abonnement.engine.renewalControl", "Fornyelses-kontroll")}
+        subtitle={t("abonnement.engine.renewalControlSub", "Dry-run for å se hva som ville skje, force-run for å kjøre jobben manuelt")}
         action={
           <div className="flex items-center gap-2">
             <button
@@ -805,7 +817,7 @@ function FornyelsesKontrollSeksjon() {
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
               data-testid="button-renewal-dry-run"
             >
-              {dryRunM.isPending ? "Kjører dry-run…" : "Dry-run (24 t)"}
+              {dryRunM.isPending ? t("abonnement.engine.dryRunRunning", "Kjører dry-run…") : t("abonnement.engine.dryRunBtn", "Dry-run (24 t)")}
             </button>
             <button
               type="button"
@@ -814,7 +826,7 @@ function FornyelsesKontrollSeksjon() {
               className={`text-[12px] ${accent.bg} text-white rounded-md px-3 py-1.5 hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed`}
               data-testid="button-renewal-force-run"
             >
-              {forceRunM.isPending ? "Kjører…" : "Force-run nå"}
+              {forceRunM.isPending ? t("abonnement.engine.forceRunning", "Kjører…") : t("abonnement.engine.forceRunBtn", "Force-run nå")}
             </button>
           </div>
         }
@@ -822,37 +834,37 @@ function FornyelsesKontrollSeksjon() {
         {/* Siste-kjøring-kort + KPI-rad */}
         <div className="grid grid-cols-4 gap-3 mb-4">
           <div className="border border-slate-200 rounded-md p-3 bg-slate-50/60" data-testid="card-last-run">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">Siste ekte kjøring</div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.lastRealRun", "Siste ekte kjøring")}</div>
             <div className="text-[14px] font-semibold text-slate-800 mt-1" data-testid="text-last-run-time">
               {last ? formatDateTimeNo(last.startedAt) : "—"}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5" data-testid="text-last-run-source">
-              {last ? triggerSourceLabel(last.triggerSource) : "Ingen kjøring registrert ennå"}
+              {last ? triggerSourceLabel(last.triggerSource, t) : t("abonnement.engine.noRunsYet", "Ingen kjøring registrert ennå")}
             </div>
           </div>
           <div className="border border-slate-200 rounded-md p-3" data-testid="card-last-processed">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">Behandlet</div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.processed", "Behandlet")}</div>
             <div className="text-[18px] font-semibold text-slate-800 mt-1 tabular-nums" data-testid="text-last-processed">
               {last ? last.processed : "—"}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">vurderte abos</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">{t("abonnement.engine.processedSub", "vurderte abos")}</div>
           </div>
           <div className="border border-slate-200 rounded-md p-3" data-testid="card-last-succeeded">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">Vellykket</div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.succeeded", "Vellykket")}</div>
             <div className="text-[18px] font-semibold text-emerald-700 mt-1 tabular-nums" data-testid="text-last-succeeded">
               {last ? last.succeeded : "—"}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {last ? `${formatNok(Math.round(last.totalAmountOre / 100))} kr fakturert` : "—"}
+              {last ? `${formatNok(Math.round(last.totalAmountOre / 100))} kr` : "—"}
             </div>
           </div>
           <div className="border border-slate-200 rounded-md p-3" data-testid="card-last-failed">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">Feilet</div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.failed", "Feilet")}</div>
             <div className={`text-[18px] font-semibold mt-1 tabular-nums ${last && last.failed > 0 ? "text-rose-600" : "text-slate-800"}`} data-testid="text-last-failed">
               {last ? last.failed : "—"}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {last ? `${last.skipped} hoppet over` : "—"}
+              {last ? `${last.skipped} ${t("abonnement.engine.skippedLabel", "hoppet over")}` : "—"}
             </div>
           </div>
         </div>
@@ -860,9 +872,9 @@ function FornyelsesKontrollSeksjon() {
         {/* Resultat-badge for ferskeste kjøring (force-run-utfall) */}
         {lastResult && (
           <div className="mb-4 p-3 border border-emerald-200 bg-emerald-50 rounded-md text-[12px]" data-testid="badge-force-result">
-            <div className="font-semibold text-emerald-800">Resultat fra siste force-run</div>
+            <div className="font-semibold text-emerald-800">{t("abonnement.engine.forceResultTitle", "Resultat fra siste force-run")}</div>
             <div className="text-emerald-700 mt-1">
-              {lastResult.renewed} vellykket · {lastResult.errors} feilet · {lastResult.skipped} hoppet over · totalt {formatNok(Math.round(lastResult.totalAmountOre / 100))} kr
+              {lastResult.renewed} {t("abonnement.engine.succeeded", "vellykket")} · {lastResult.errors} {t("abonnement.engine.failed", "feilet")} · {lastResult.skipped} {t("abonnement.engine.skippedLabel", "hoppet over")} · {formatNok(Math.round(lastResult.totalAmountOre / 100))} kr
             </div>
           </div>
         )}
@@ -872,9 +884,9 @@ function FornyelsesKontrollSeksjon() {
           <div className="mb-4 border border-blue-200 bg-blue-50/60 rounded-md p-3" data-testid="panel-dry-run-preview">
             <div className="flex items-center justify-between mb-2">
               <div>
-                <div className="text-[12px] font-semibold text-blue-900">Dry-run-preview (neste 24 t)</div>
+                <div className="text-[12px] font-semibold text-blue-900">{t("abonnement.engine.dryRunPreviewTitle", "Dry-run-preview (neste 24 t)")}</div>
                 <div className="text-[11px] text-blue-700 mt-0.5">
-                  {preview.renewed} ville fornyes · {preview.skipped} hoppes over · {preview.errors} feil · totalt {formatNok(Math.round(preview.totalAmountOre / 100))} kr
+                  {preview.renewed} {t("abonnement.engine.previewWouldRenew", "ville fornyes")} · {preview.skipped} {t("abonnement.engine.previewSkipped", "hoppes over")} · {preview.errors} {t("abonnement.engine.previewError", "feil")} · {formatNok(Math.round(preview.totalAmountOre / 100))} kr
                 </div>
               </div>
               <button
@@ -883,23 +895,23 @@ function FornyelsesKontrollSeksjon() {
                 className="text-[11px] text-slate-500 hover:text-slate-700"
                 data-testid="button-clear-preview"
               >
-                Lukk
+                {t("abonnement.engine.dryRunClose", "Lukk")}
               </button>
             </div>
             {preview.previews.length === 0 ? (
               <div className="text-[12px] text-slate-600 italic" data-testid="text-preview-empty">
-                Ingen abonnementer forfaller de neste 24 timene.
+                {t("abonnement.engine.dryRunEmpty", "Ingen abonnementer forfaller de neste 24 timene.")}
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-[12px]" data-testid="table-preview">
                   <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-blue-200">
                     <tr>
-                      <th className="text-left py-1.5">Kunde</th>
-                      <th className="text-left">Status</th>
-                      <th className="text-left">Neste fornying</th>
-                      <th className="text-right">Beløp</th>
-                      <th className="text-left pl-3">Notat</th>
+                      <th className="text-left py-1.5">{t("abonnement.engine.previewCustomer", "Kunde")}</th>
+                      <th className="text-left">{t("abonnement.engine.previewStatus", "Status")}</th>
+                      <th className="text-left">{t("abonnement.engine.previewNextRenewal", "Neste fornying")}</th>
+                      <th className="text-right">{t("abonnement.engine.previewAmount", "Beløp")}</th>
+                      <th className="text-left pl-3">{t("abonnement.engine.previewNote", "Notat")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -923,25 +935,25 @@ function FornyelsesKontrollSeksjon() {
 
         {/* Kjørings-historikk */}
         <div>
-          <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-2">Kjørings-historikk · siste 20</div>
-          {runsQ.isLoading && <StateNote testId="state-runs-loading">Henter historikk…</StateNote>}
+          <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-2">{t("abonnement.engine.runHistoryTitle", "Kjørings-historikk · siste 20")}</div>
+          {runsQ.isLoading && <StateNote testId="state-runs-loading">{t("abonnement.engine.runHistoryLoading", "Henter historikk…")}</StateNote>}
           {runsQ.isError && <StateNote testId="state-runs-error" tone="warn">Feil: {(runsQ.error as Error).message}</StateNote>}
           {runsQ.isSuccess && runs.length === 0 && (
-            <StateNote testId="state-runs-empty">Ingen kjøringer registrert ennå.</StateNote>
+            <StateNote testId="state-runs-empty">{t("abonnement.engine.runHistoryEmpty", "Ingen kjøringer registrert ennå.")}</StateNote>
           )}
           {runs.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-[12px]" data-testid="table-renewal-runs">
                 <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                   <tr>
-                    <th className="text-left py-2">Tidspunkt</th>
-                    <th className="text-left">Type</th>
-                    <th className="text-left">Mål</th>
-                    <th className="text-right">Behandlet</th>
-                    <th className="text-right">Vellykket</th>
-                    <th className="text-right">Feilet</th>
-                    <th className="text-right">Hoppet over</th>
-                    <th className="text-right pr-1">Beløp</th>
+                    <th className="text-left py-2">{t("abonnement.engine.runColTime", "Tidspunkt")}</th>
+                    <th className="text-left">{t("abonnement.engine.runColType", "Type")}</th>
+                    <th className="text-left">{t("abonnement.engine.runColTarget", "Mål")}</th>
+                    <th className="text-right">{t("abonnement.engine.processed", "Behandlet")}</th>
+                    <th className="text-right">{t("abonnement.engine.succeeded", "Vellykket")}</th>
+                    <th className="text-right">{t("abonnement.engine.failed", "Feilet")}</th>
+                    <th className="text-right">{t("abonnement.engine.runColSkipped", "Hoppet over")}</th>
+                    <th className="text-right pr-1">{t("abonnement.engine.runColAmount", "Beløp")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -950,12 +962,12 @@ function FornyelsesKontrollSeksjon() {
                       <td className="py-2 text-slate-700" data-testid={`text-run-time-${r.id}`}>{formatDateTimeNo(r.startedAt)}</td>
                       <td>
                         {r.dryRun ? (
-                          <span className="inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full bg-blue-50 text-blue-700 border-blue-200" data-testid={`badge-run-dry-${r.id}`}>Dry-run</span>
+                          <span className="inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full bg-blue-50 text-blue-700 border-blue-200" data-testid={`badge-run-dry-${r.id}`}>{t("abonnement.engine.runTypeDry", "Dry-run")}</span>
                         ) : (
-                          <span className="inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full bg-emerald-50 text-emerald-700 border-emerald-200" data-testid={`badge-run-real-${r.id}`}>Ekte</span>
+                          <span className="inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full bg-emerald-50 text-emerald-700 border-emerald-200" data-testid={`badge-run-real-${r.id}`}>{t("abonnement.engine.runTypeReal", "Ekte")}</span>
                         )}
                       </td>
-                      <td className="text-[11px] text-slate-500">{triggerSourceLabel(r.triggerSource)}{r.subscriptionId ? <span className="ml-1 text-slate-400">· {r.subscriptionId.slice(0, 6)}…</span> : null}</td>
+                      <td className="text-[11px] text-slate-500">{triggerSourceLabel(r.triggerSource, t)}{r.subscriptionId ? <span className="ml-1 text-slate-400">· {r.subscriptionId.slice(0, 6)}…</span> : null}</td>
                       <td className="text-right tabular-nums text-slate-700">{r.processed}</td>
                       <td className="text-right tabular-nums text-emerald-700 font-medium">{r.succeeded}</td>
                       <td className={`text-right tabular-nums font-medium ${r.failed > 0 ? "text-rose-600" : "text-slate-400"}`}>{r.failed}</td>
@@ -975,19 +987,19 @@ function FornyelsesKontrollSeksjon() {
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent data-testid="dialog-confirm-force-run">
           <AlertDialogHeader>
-            <AlertDialogTitle>Kjøre fornyelses-jobben nå?</AlertDialogTitle>
+            <AlertDialogTitle>{t("abonnement.engine.confirmForceTitle", "Kjøre fornyelses-jobben nå?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Dette starter den ekte fornyelses-jobben mot alle abonnementer som forfaller. Det opprettes nye fornyings-ordre, sendes til betalings-adapteret og resultatet logges. Bruk dry-run først hvis du er usikker.
+              {t("abonnement.engine.confirmForceDescription", "Dette starter den ekte fornyelses-jobben mot alle abonnementer som forfaller. Det opprettes nye fornyings-ordre, sendes til betalings-adapteret og resultatet logges. Bruk dry-run først hvis du er usikker.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="button-renewal-confirm-cancel">Avbryt</AlertDialogCancel>
+            <AlertDialogCancel data-testid="button-renewal-confirm-cancel">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={runForceRun}
               className={`${accent.bg} text-white hover:opacity-90`}
               data-testid="button-renewal-confirm-ok"
             >
-              Ja, kjør fornying
+              {t("abonnement.engine.confirmForceOk", "Ja, kjør fornying")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -997,6 +1009,7 @@ function FornyelsesKontrollSeksjon() {
 }
 
 export default function AbonnementsMotoren() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const [isExporting, setIsExporting] = useState(false);
@@ -1020,21 +1033,21 @@ export default function AbonnementsMotoren() {
     try {
       const result = await exportSubscriptionsCsv({ planFilterIds: [] });
       toast({
-        title: "Eksport ferdig",
+        title: t("abonnement.engine.toastExportDone", "Eksport ferdig"),
         description: result.truncated
-          ? `${result.rows} rader lastet ned (avkortet ved 50 000-grensen).`
-          : `${result.rows} rader lastet ned.`,
+          ? t("abonnement.engine.toastExportTruncated", "{{count}} rader lastet ned (avkortet ved 50 000-grensen).", { count: result.rows })
+          : t("abonnement.engine.toastExportFull", "{{count}} rader lastet ned.", { count: result.rows }),
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Ukjent feil";
-      toast({ title: "Eksport feilet", description: message, variant: "destructive" });
+      const message = err instanceof Error ? err.message : t("abonnement.engine.unknownError", "Ukjent feil");
+      toast({ title: t("abonnement.engine.exportError", "Eksport feilet"), description: message, variant: "destructive" });
     } finally {
       exportInFlightRef.current = false;
       setIsExporting(false);
     }
-  }, [toast]);
+  }, [toast, t]);
 
-  const churnRows = useMemo(() => (atRiskQ.data || []).map((s) => subToChurn(s)), [atRiskQ.data]);
+  const churnRows = useMemo(() => (atRiskQ.data || []).map((s) => subToChurn(s, t)), [atRiskQ.data, t]);
 
   const resolveChurn = useCallback((id: string): ChurnRisikoRecord | null => {
     return churnRows.find((r) => r.id === id) ?? null;
@@ -1071,9 +1084,9 @@ export default function AbonnementsMotoren() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Abonnementer", "Kunder"]}
-      pageTitle="Abonnements-motoren"
-      pageSubtitle="MRR, fornying og at-risk — sanntid fra abonnement-tabellen"
+      pageCrumbs={[t("abonnement.engine.crumbShop", "Nettbutikk"), t("abonnement.engine.crumbSubs", "Abonnementer"), t("abonnement.engine.crumbCustomers", "Kunder")]}
+      pageTitle={t("abonnement.engine.pageTitle", "Abonnements-motoren")}
+      pageSubtitle={t("abonnement.engine.pageSubtitle", "MRR, fornying og at-risk — sanntid fra abonnement-tabellen")}
       nav={nav}
       accent={accent}
       headerActions={
@@ -1085,7 +1098,7 @@ export default function AbonnementsMotoren() {
             disabled={isExporting}
             onClick={handleExport}
           >
-            {isExporting ? "Eksporterer…" : "↧ Eksporter"}
+            {isExporting ? t("abonnement.engine.exporting", "Eksporterer…") : t("abonnement.engine.exportBtn", "↧ Eksporter")}
           </button>
           <button
             type="button"
@@ -1093,18 +1106,18 @@ export default function AbonnementsMotoren() {
             data-testid="btn-new-plan"
             onClick={() => setLocation("/admin/nettbutikk/abo-planer?nyplan=1")}
           >
-            + Ny abo-plan
+            {t("abonnement.engine.newPlanBtn", "+ Ny abo-plan")}
           </button>
         </>
       }
     >
       <HubTabs activeId="abo" tabs={ABO_HUB_TABS} />
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Abonnement-status</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("abonnement.engine.statusHeading", "Abonnement-status")}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-page-subtitle">
           {subs
-            ? `${subs.active} aktive · ${subs.paused} pauset · ${subs.onHold} fakturahold · ${subs.churned30d} churn (30 d)`
-            : "Henter abonnement-statistikk…"}
+            ? `${subs.active} ${t("abonnement.engine.kpiActive", "aktive")} · ${subs.paused} ${t("abonnement.engine.kpiPaused", "pauset")} · ${subs.onHold} ${t("abonnement.engine.kpiOnHold", "fakturahold")} · ${subs.churned30d} churn (30 d)`
+            : t("abonnement.engine.fetchingStats", "Henter abonnement-statistikk…")}
         </div>
       </div>
 
@@ -1113,8 +1126,8 @@ export default function AbonnementsMotoren() {
           accent={accent}
           label="MRR"
           value={subs ? `${formatNok(mrrK)}k` : "—"}
-          sub="NOK månedlig (aktive)"
-          delta={subs ? `${subs.active} abo` : "henter…"}
+          sub={t("abonnement.engine.kpiMrrSub", "NOK månedlig (aktive)")}
+          delta={subs ? `${subs.active} abo` : t("abonnement.engine.kpiFetching", "henter…")}
           deltaTone={subs && subs.mrrOre > 0 ? "up" : "flat"}
           icon="$"
           onClick={goto("rapport")}
@@ -1124,8 +1137,8 @@ export default function AbonnementsMotoren() {
           accent={accent}
           label="ARR"
           value={subs ? `${formatNok(arrK)}k` : "—"}
-          sub="NOK årlig (MRR × 12)"
-          delta={subs && subs.expectedNext30DaysOre > 0 ? `${formatNok(expectedK)}k neste 30 d` : "ingen forventede"}
+          sub={t("abonnement.engine.kpiArrSub", "NOK årlig (MRR × 12)")}
+          delta={subs && subs.expectedNext30DaysOre > 0 ? `${formatNok(expectedK)}k ${t("abonnement.engine.kpiNext30d", "neste 30 d")}` : t("abonnement.engine.kpiNoExpected", "ingen forventede")}
           deltaTone="up"
           icon="∑"
           onClick={goto("rapport")}
@@ -1133,10 +1146,10 @@ export default function AbonnementsMotoren() {
         />
         <KpiCard
           accent={accent}
-          label="AKTIVE ABO"
+          label={t("abonnement.engine.kpiActiveSubs", "AKTIVE ABO")}
           value={subs ? String(subs.active) : "—"}
-          sub={subs ? `${subs.cancelAtPeriodEnd} oppsagt v/period-slutt` : "—"}
-          delta={subs && subs.avgRecurringAmount > 0 ? `Snitt ${formatNok(Math.round(subs.avgRecurringAmount / 100))} kr` : "henter…"}
+          sub={subs ? `${subs.cancelAtPeriodEnd} ${t("abonnement.engine.kpiCancelledAtPeriod", "oppsagt v/period-slutt")}` : "—"}
+          delta={subs && subs.avgRecurringAmount > 0 ? `${t("abonnement.engine.kpiAvg", "Snitt")} ${formatNok(Math.round(subs.avgRecurringAmount / 100))} kr` : t("abonnement.engine.kpiFetching", "henter…")}
           deltaTone="up"
           icon="◉"
           onClick={goto("kunder")}
@@ -1144,10 +1157,10 @@ export default function AbonnementsMotoren() {
         />
         <KpiCard
           accent={accent}
-          label="CHURN 30 D"
+          label={t("abonnement.engine.kpiChurn30d", "CHURN 30 D")}
           value={subs ? String(subs.churned30d) : "—"}
-          sub={subs ? `${subs.churnRate30d}% rate` : "—"}
-          delta={subs ? `${subs.onHold} fakturahold` : "henter…"}
+          sub={subs ? `${subs.churnRate30d}% ${t("abonnement.engine.kpiRate", "rate")}` : "—"}
+          delta={subs ? `${subs.onHold} ${t("abonnement.engine.kpiOnHold", "fakturahold")}` : t("abonnement.engine.kpiFetching", "henter…")}
           deltaTone={subs && subs.churned30d > 0 ? "down" : "flat"}
           icon="↘"
           onClick={goto("kunder")}
@@ -1158,40 +1171,40 @@ export default function AbonnementsMotoren() {
       <AiInsightRow
         items={[
           { tone: subs && subs.mrrOre > 0 ? "mulighet" : "advarsel", label: "MRR",
-            text: subs ? `${formatNok(Math.round(subs.mrrOre / 100))} kr aktiv MRR` : "Henter MRR…",
+            text: subs ? `${formatNok(Math.round(subs.mrrOre / 100))} kr ${t("abonnement.engine.insightActiveMrr", "aktiv MRR")}` : t("abonnement.engine.insightFetchingMrr", "Henter MRR…"),
             sub: !subs
-              ? "Henter abonnement-statistikk…"
+              ? t("abonnement.engine.fetchingStats", "Henter abonnement-statistikk…")
               : subs.mrrOre === 0
-                ? "Ingen aktive abonnementer. Lansér første abo-plan for å starte gjenkjøp."
-                : `Forventet ${formatNok(Math.round(subs.expectedNext30DaysOre / 100))} kr i fornying neste 30 dager.`,
+                ? t("abonnement.engine.insightNoActive", "Ingen aktive abonnementer. Lansér første abo-plan for å starte gjenkjøp.")
+                : t("abonnement.engine.insightExpectedNext30", "Forventet {{amount}} kr i fornying neste 30 dager.", { amount: formatNok(Math.round(subs.expectedNext30DaysOre / 100)) }),
             onClick: goto("rapport"), testId: "ai-insight-mrr" },
-          { tone: subs && subs.renewalsLast30Days > 0 ? "mulighet" : "advarsel", label: "FORNYING",
-            text: subs ? `${subs.renewalsLast30Days} fornyings-ordre siste 30 d` : "Henter…",
+          { tone: subs && subs.renewalsLast30Days > 0 ? "mulighet" : "advarsel", label: t("abonnement.engine.insightRenewalLabel", "FORNYING"),
+            text: subs ? t("abonnement.engine.insightRenewalText", "{{count}} fornyings-ordre siste 30 d", { count: subs.renewalsLast30Days }) : t("abonnement.engine.kpiFetching", "Henter…"),
             sub: subs && subs.renewalsLast30Days > 0
-              ? `${subs.renewalSuccessRate}% suksess-rate på fornyings-betalinger.`
-              : "Ingen fornyings-ordre ennå. Følg opp første abo-syklus.",
+              ? t("abonnement.engine.insightRenewalRate", "{{rate}}% suksess-rate på fornyings-betalinger.", { rate: subs.renewalSuccessRate })
+              : t("abonnement.engine.insightNoRenewals", "Ingen fornyings-ordre ennå. Følg opp første abo-syklus."),
             onClick: goto("rapport"), testId: "ai-insight-fornying" },
-          { tone: subs && subs.onHold > 0 ? "advarsel" : (subs && subs.cancelAtPeriodEnd > 0 ? "advarsel" : "mulighet"), label: "RISIKO",
-            text: subs ? `${subs.onHold + subs.cancelAtPeriodEnd + subs.paused} risiko-abo` : "Henter…",
+          { tone: subs && subs.onHold > 0 ? "advarsel" : (subs && subs.cancelAtPeriodEnd > 0 ? "advarsel" : "mulighet"), label: t("abonnement.engine.insightRiskLabel", "RISIKO"),
+            text: subs ? t("abonnement.engine.insightRiskText", "{{count}} risiko-abo", { count: subs.onHold + subs.cancelAtPeriodEnd + subs.paused }) : t("abonnement.engine.kpiFetching", "Henter…"),
             sub: subs && subs.onHold > 0
-              ? `${subs.onHold} kunder har mislykket betaling — krever manuell oppfølging.`
-              : "Hold øye med fakturahold og oppsigelser.",
+              ? t("abonnement.engine.insightRiskFailed", "{{count}} kunder har mislykket betaling — krever manuell oppfølging.", { count: subs.onHold })
+              : t("abonnement.engine.insightRiskWatch", "Hold øye med fakturahold og oppsigelser."),
             onClick: goto("kunder"), testId: "ai-insight-risiko" },
         ]}
       />
 
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Omsetning siste 12 mnd" subtitle="kNOK · alle ordre (inkl. abo-fornying)" className="col-span-2"
-          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Inneværende</span><span className="flex items-center gap-1"><span className="w-2 h-2 bg-slate-300 rounded-full" />Forrige</span></div>}
+        <Card title={t("abonnement.engine.revenueTitle", "Omsetning siste 12 mnd")} subtitle={t("abonnement.engine.revenueSub", "kNOK · alle ordre (inkl. abo-fornying)")} className="col-span-2"
+          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />{t("abonnement.engine.revenueCurrent", "Inneværende")}</span><span className="flex items-center gap-1"><span className="w-2 h-2 bg-slate-300 rounded-full" />{t("abonnement.engine.revenuePrev", "Forrige")}</span></div>}
         >
-          {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
+          {revenueQ.isLoading && <StateNote testId="state-rev-loading">{t("abonnement.engine.fetchingRevenue", "Henter omsetning…")}</StateNote>}
           {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
           {revenue && (
             <LineChart series={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 3))} />
           )}
         </Card>
-        <Card title="Status-fordeling" subtitle={subs ? `${subs.total} abonnementer totalt` : "—"}>
-          {subStatsQ.isLoading && <StateNote testId="state-substats-loading">Henter…</StateNote>}
+        <Card title={t("abonnement.engine.statusDistTitle", "Status-fordeling")} subtitle={subs ? `${subs.total} ${t("abonnement.engine.statusDistSub", "abonnementer totalt")}` : "—"}>
+          {subStatsQ.isLoading && <StateNote testId="state-substats-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
           {subStatsQ.isError && <StateNote testId="state-substats-error" tone="warn">Feil: {(subStatsQ.error as Error).message}</StateNote>}
           {subs && (
             <>
@@ -1199,16 +1212,16 @@ export default function AbonnementsMotoren() {
                 <Donut
                   value={subs.total > 0 ? Math.round((subs.active / subs.total) * 100) : 0}
                   label={`${subs.total > 0 ? Math.round((subs.active / subs.total) * 100) : 0}%`}
-                  sub="AKTIVE"
+                  sub={t("abonnement.engine.kpiActiveSubs", "AKTIVE ABO")}
                   color={accent.hex}
                 />
               </div>
               <ul className="text-[12px] mt-3 space-y-1.5" data-testid="list-status-fordeling">
                 {[
-                  { c: "bg-emerald-700", l: "Aktive", v: subs.active, key: "aktive" },
-                  { c: "bg-amber-500", l: "Pauset", v: subs.paused, key: "pauset" },
-                  { c: "bg-rose-500", l: "Fakturahold", v: subs.onHold, key: "on-hold" },
-                  { c: "bg-slate-400", l: "Kansellert", v: subs.cancelled, key: "kansellert" },
+                  { c: "bg-emerald-700", l: t("abonnement.engine.kpiActive", "Aktive"), v: subs.active, key: "aktive" },
+                  { c: "bg-amber-500", l: t("abonnement.engine.kpiPaused", "Pauset"), v: subs.paused, key: "pauset" },
+                  { c: "bg-rose-500", l: t("abonnement.engine.kpiOnHold", "Fakturahold"), v: subs.onHold, key: "on-hold" },
+                  { c: "bg-slate-400", l: t("abonnement.engine.kpiCancelled", "Kansellert"), v: subs.cancelled, key: "kansellert" },
                 ].map((s) => (
                   <li key={s.key} className="flex items-center justify-between" data-testid={`status-${s.key}`}>
                     <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${s.c}`} />{s.l}</span>
@@ -1222,48 +1235,48 @@ export default function AbonnementsMotoren() {
       </div>
 
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Omsetnings-trend" subtitle="Siste 12 mnd (kNOK)" className="col-span-1">
+        <Card title={t("abonnement.engine.revTrendTitle", "Omsetnings-trend")} subtitle={t("abonnement.engine.revTrendSub", "Siste 12 mnd (kNOK)")} className="col-span-1">
           {revenue && <Bars data={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 1))} highlight={revenue.current.length - 1} height={140} />}
-          {revenue && <div className="text-[11px] text-slate-500 text-center mt-2">Siste mnd: <span className="font-semibold text-slate-800" data-testid="text-last-month-revenue">{Math.round(revenue.current[revenue.current.length - 1] / 1000)}k</span></div>}
+          {revenue && <div className="text-[11px] text-slate-500 text-center mt-2">{t("abonnement.engine.lastMonth", "Siste mnd")}: <span className="font-semibold text-slate-800" data-testid="text-last-month-revenue">{Math.round(revenue.current[revenue.current.length - 1] / 1000)}k</span></div>}
         </Card>
-        <Card title="Ordre-tilvekst" subtitle="Siste 12 mnd" className="col-span-1">
+        <Card title={t("abonnement.engine.orderGrowthTitle", "Ordre-tilvekst")} subtitle={t("abonnement.engine.orderGrowthSub", "Siste 12 mnd")} className="col-span-1">
           {revenue && <Bars data={revenue.currentOrders} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 1))} highlight={revenue.currentOrders.length - 1} height={140} />}
-          {revenue && <div className="text-[11px] text-slate-500 text-center mt-2">Siste mnd: <span className="font-semibold text-slate-800" data-testid="text-last-month-orders">{revenue.currentOrders[revenue.currentOrders.length - 1]}</span> ordre</div>}
+          {revenue && <div className="text-[11px] text-slate-500 text-center mt-2">{t("abonnement.engine.lastMonth", "Siste mnd")}: <span className="font-semibold text-slate-800" data-testid="text-last-month-orders">{revenue.currentOrders[revenue.currentOrders.length - 1]}</span> {t("abonnement.engine.ordersUnit", "ordre")}</div>}
         </Card>
-        <Card title="Pipeline-helse" subtitle="Abonnement-motor sanntid">
-          {subStatsQ.isLoading && <StateNote testId="state-pipeline-loading">Henter…</StateNote>}
+        <Card title={t("abonnement.engine.pipelineTitle", "Pipeline-helse")} subtitle={t("abonnement.engine.pipelineSub", "Abonnement-motor sanntid")}>
+          {subStatsQ.isLoading && <StateNote testId="state-pipeline-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
           {subs && (
             <>
               <ul className="space-y-2 text-[12px] text-slate-600" data-testid="list-pipeline-status">
                 <li className="flex items-center justify-between">
-                  <span>Forventet inn (30 d)</span>
+                  <span>{t("abonnement.engine.pipelineExpected30", "Forventet inn (30 d)")}</span>
                   <span className="text-slate-800 font-semibold tabular-nums" data-testid="text-expected-30d">{formatNok(Math.round(subs.expectedNext30DaysOre / 100))} kr</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Fornyings-ordre (30 d)</span>
+                  <span>{t("abonnement.engine.pipelineRenewals30", "Fornyings-ordre (30 d)")}</span>
                   <span className="text-slate-800 font-semibold tabular-nums" data-testid="text-renewals-30d">{subs.renewalsLast30Days}</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Suksess-rate fornying</span>
+                  <span>{t("abonnement.engine.pipelineSuccessRate", "Suksess-rate fornying")}</span>
                   <span className={`font-semibold tabular-nums ${subs.renewalSuccessRate >= 90 ? "text-emerald-600" : subs.renewalSuccessRate >= 70 ? "text-amber-600" : "text-rose-600"}`} data-testid="text-renewal-success">{subs.renewalSuccessRate}%</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Snitt fornyinger / abo</span>
+                  <span>{t("abonnement.engine.pipelineAvgRenewals", "Snitt fornyinger / abo")}</span>
                   <span className="text-slate-800 font-semibold tabular-nums" data-testid="text-avg-renewals">{subs.avgRenewals}</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Snitt levetid (dager)</span>
+                  <span>{t("abonnement.engine.pipelineAvgDuration", "Snitt levetid (dager)")}</span>
                   <span className="text-slate-800 font-semibold tabular-nums" data-testid="text-avg-duration">{subs.avgDurationDays}</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Snitt CLV (abo-kunder)</span>
+                  <span>{t("abonnement.engine.pipelineAvgClv", "Snitt CLV (abo-kunder)")}</span>
                   <span className="text-slate-800 font-semibold tabular-nums" data-testid="text-avg-clv">{formatNok(Math.round(subs.avgClv / 100))} kr</span>
                 </li>
               </ul>
               <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
                 {subs.active === 0
-                  ? "Ingen aktive abonnementer ennå. Tall fylles inn etter første abo-ordre."
-                  : `${champions} champions og ${loyal} loyal-kunder klare for abo-utrulling.`}
+                  ? t("abonnement.engine.pipelineNoActive", "Ingen aktive abonnementer ennå. Tall fylles inn etter første abo-ordre.")
+                  : t("abonnement.engine.pipelineChampions", "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling.", { champions, loyal })}
               </div>
             </>
           )}
@@ -1274,28 +1287,28 @@ export default function AbonnementsMotoren() {
 
       <FornyelsesKontrollSeksjon />
 
-      <Card title="At-risk-abonnementer — prioritert oppfølging"
-        subtitle={atRiskQ.isSuccess ? `${churnRows.length} abo som krever handling` : "Henter…"}
-        action={<button className={`text-[11px] ${accent.text}`} onClick={goto("kunder")} data-testid="link-all-customers">Se alle kunder →</button>}
+      <Card title={t("abonnement.engine.atRiskTitle", "At-risk-abonnementer — prioritert oppfølging")}
+        subtitle={atRiskQ.isSuccess ? `${churnRows.length} ${t("abonnement.engine.atRiskSub", "abo som krever handling")}` : t("abonnement.engine.kpiFetching", "Henter…")}
+        action={<button className={`text-[11px] ${accent.text}`} onClick={goto("kunder")} data-testid="link-all-customers">{t("abonnement.engine.seeAllCustomers", "Se alle kunder →")}</button>}
       >
-        {atRiskQ.isLoading && <StateNote testId="state-churn-loading">Henter…</StateNote>}
+        {atRiskQ.isLoading && <StateNote testId="state-churn-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
         {atRiskQ.isError && <StateNote testId="state-churn-error" tone="warn">Feil: {(atRiskQ.error as Error).message}</StateNote>}
         {atRiskQ.isSuccess && churnRows.length === 0 && (
           <StateNote testId="state-churn-empty">
-            Ingen abonnementer i risiko-sone. Alt løper som det skal.
+            {t("abonnement.engine.atRiskEmpty", "Ingen abonnementer i risiko-sone. Alt løper som det skal.")}
           </StateNote>
         )}
         {churnRows.length > 0 && (
           <table className="w-full text-sm">
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
               <tr>
-                <th className="text-left py-2">Kunde</th>
-                <th className="text-left">Status</th>
-                <th className="text-right">Sist hendelse</th>
-                <th className="text-right">Risiko-score</th>
-                <th className="text-right">Hovedårsak</th>
-                <th className="text-right">Trend</th>
-                <th className="text-right">Anbefalt grep</th>
+                <th className="text-left py-2">{t("abonnement.engine.tableCustomer", "Kunde")}</th>
+                <th className="text-left">{t("abonnement.engine.tableStatus", "Status")}</th>
+                <th className="text-right">{t("abonnement.engine.atRiskLastEvent", "Sist hendelse")}</th>
+                <th className="text-right">{t("abonnement.engine.atRiskScore", "Risiko-score")}</th>
+                <th className="text-right">{t("abonnement.engine.atRiskReason", "Hovedårsak")}</th>
+                <th className="text-right">{t("abonnement.engine.atRiskTrend", "Trend")}</th>
+                <th className="text-right">{t("abonnement.engine.atRiskAction", "Anbefalt grep")}</th>
               </tr>
             </thead>
             <tbody>
@@ -1310,7 +1323,7 @@ export default function AbonnementsMotoren() {
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setValgtChurn(r, r.id); } }}
                     role="button"
                     tabIndex={0}
-                    aria-label={`Åpne risiko-detaljer for ${r.navn}`}
+                    aria-label={`${t("abonnement.engine.openRiskDetails", "Åpne risiko-detaljer for")} ${r.navn}`}
                     data-testid={`row-churn-${r.id}`}
                   >
                     <td className="py-2.5">
@@ -1319,7 +1332,7 @@ export default function AbonnementsMotoren() {
                         <span className="font-medium text-slate-800">{r.navn}</span>
                       </div>
                     </td>
-                    <td className="text-slate-500" data-testid={`text-status-${r.id}`}>{statusLabel(s.status)}</td>
+                    <td className="text-slate-500" data-testid={`text-status-${r.id}`}>{statusLabel(s.status, t)}</td>
                     <td className="text-right text-slate-500">{r.siden}</td>
                     <td className="text-right">
                       <span className={`font-semibold tabular-nums ${r.tone === "crit" ? "text-rose-600" : r.tone === "warn" ? "text-amber-600" : "text-blue-600"}`} data-testid={`text-risk-${r.id}`}>{r.risiko}</span>

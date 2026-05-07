@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import {
   ChevronRight, ChevronLeft, Check, Download,
   Image as ImageIcon, Wand2, Loader2, Plus,
@@ -23,21 +24,33 @@ export function Step4Produksjon({
   onNext: () => void;
   onBack: () => void;
 }) {
+  const { t } = useTranslation();
+
+  const mediaLabel =
+    mediaType === "video" ? t("kreativtVerksted.production.mediaVideo", "video") :
+    mediaType === "both" ? t("kreativtVerksted.production.mediaBoth", "bilder og video") :
+    t("kreativtVerksted.production.mediaImages", "bilder");
+
   return (
     <div data-testid="step-produksjon">
       {assets.length === 0 && (
         <div className="text-center py-12 border border-stone-200 bg-white mb-4">
           <Camera size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm font-medium text-stone-700 mb-2">Klar til å produsere</p>
+          <p className="text-sm font-medium text-stone-700 mb-2">
+            {t("kreativtVerksted.production.readyTitle", "Klar til å produsere")}
+          </p>
           <p className="text-xs text-stone-400 mb-4">
-            AI genererer {mediaType === "video" ? "video" : mediaType === "both" ? "bilder og video" : "bilder"} for {variantContents.length} variant{variantContents.length > 1 ? "er" : ""}
+            {t("kreativtVerksted.production.readyDesc", "AI genererer {{media}} for {{count}} variant(er)", {
+              media: mediaLabel,
+              count: variantContents.length,
+            })}
           </p>
           <button
             onClick={onStart}
             className="flex items-center gap-2 px-5 py-2.5 bg-[#D4AF37] text-[#1C1C1C] text-sm font-medium hover:bg-[#C4A030] transition-colors mx-auto"
             data-testid="button-start-production"
           >
-            <Wand2 size={14} /> Start produksjon
+            <Wand2 size={14} /> {t("kreativtVerksted.production.startBtn", "Start produksjon")}
           </button>
         </div>
       )}
@@ -50,11 +63,15 @@ export function Step4Produksjon({
               <div key={vi} className="border border-stone-200 bg-white" data-testid={`production-variant-${vi}`}>
                 <div className="px-4 py-3 border-b border-stone-100 flex items-center justify-between">
                   <div>
-                    <span className="text-xs font-semibold text-stone-700">Variant {String.fromCharCode(65 + vi)}</span>
+                    <span className="text-xs font-semibold text-stone-700">
+                      {t("kreativtVerksted.common.variant", "Variant")} {String.fromCharCode(65 + vi)}
+                    </span>
                     <span className="text-[10px] text-stone-400 ml-2">{vc.angleName.substring(0, 50)}</span>
                   </div>
                   {variantAssets.every(a => a.status === "done") && (
-                    <span className="text-[10px] text-[#D4AF37] flex items-center gap-1"><Check size={10} /> Ferdig</span>
+                    <span className="text-[10px] text-[#D4AF37] flex items-center gap-1">
+                      <Check size={10} /> {t("kreativtVerksted.production.done", "Ferdig")}
+                    </span>
                   )}
                 </div>
                 <div className="p-4">
@@ -62,10 +79,16 @@ export function Step4Produksjon({
                     <div key={ai} className="mb-3 last:mb-0">
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-[10px] font-medium text-stone-600 uppercase tracking-wide">
-                          {asset.type === "image" ? "Bilde" : "Video"}
+                          {asset.type === "image"
+                            ? t("kreativtVerksted.production.image", "Bilde")
+                            : t("kreativtVerksted.production.video", "Video")}
                         </span>
                         <span className="text-[10px] text-stone-400">
-                          {asset.status === "generating" ? `${asset.progress}%` : asset.status === "done" ? "Ferdig" : asset.status}
+                          {asset.status === "generating"
+                            ? `${asset.progress}%`
+                            : asset.status === "done"
+                              ? t("kreativtVerksted.production.done", "Ferdig")
+                              : asset.status}
                         </span>
                       </div>
                       <div className="w-full h-1.5 bg-stone-100 mb-3">
@@ -80,9 +103,9 @@ export function Step4Produksjon({
                       {asset.type === "image" && (
                         <div className="flex items-center gap-2">
                           {[
-                            { label: "Scene", url: asset.sceneUrl },
-                            { label: "Kompositt", url: asset.compositeUrl },
-                            { label: "Ferdig", url: asset.finalUrl },
+                            { label: t("kreativtVerksted.production.scene", "Scene"), url: asset.sceneUrl },
+                            { label: t("kreativtVerksted.production.composite", "Kompositt"), url: asset.compositeUrl },
+                            { label: t("kreativtVerksted.production.done", "Ferdig"), url: asset.finalUrl },
                           ].map((stage, si) => (
                             <div key={si} className="flex-1">
                               <p className="text-[9px] text-stone-400 mb-1 text-center">{stage.label}</p>
@@ -103,13 +126,13 @@ export function Step4Produksjon({
                                 className="flex items-center gap-1 px-2 py-1 text-[10px] text-stone-500 hover:text-stone-700 border border-stone-200 hover:border-stone-300 transition-colors"
                                 data-testid={`button-edit-${vi}-${ai}`}
                               >
-                                <Pencil size={9} /> Rediger
+                                <Pencil size={9} /> {t("kreativtVerksted.production.edit", "Rediger")}
                               </button>
                               <button
                                 className="flex items-center gap-1 px-2 py-1 text-[10px] text-stone-500 hover:text-stone-700 border border-stone-200 hover:border-stone-300 transition-colors"
                                 data-testid={`button-regenerate-${vi}-${ai}`}
                               >
-                                <RefreshCw size={9} /> Regenerér
+                                <RefreshCw size={9} /> {t("kreativtVerksted.production.regenerate", "Regenerér")}
                               </button>
                             </div>
                           )}
@@ -126,8 +149,14 @@ export function Step4Produksjon({
                             )}
                           </div>
                           <div>
-                            <p className="text-[10px] text-stone-500">Mal: {asset.videoTemplateId}</p>
-                            <p className="text-[10px] text-stone-400">{asset.status === "done" ? "Klar for forhåndsvisning" : "Genererer…"}</p>
+                            <p className="text-[10px] text-stone-500">
+                              {t("kreativtVerksted.production.template", "Mal")}: {asset.videoTemplateId}
+                            </p>
+                            <p className="text-[10px] text-stone-400">
+                              {asset.status === "done"
+                                ? t("kreativtVerksted.production.readyForPreview", "Klar for forhåndsvisning")
+                                : t("kreativtVerksted.production.generating", "Genererer…")}
+                            </p>
                           </div>
                         </div>
                       )}
@@ -143,13 +172,17 @@ export function Step4Produksjon({
       {running && (
         <div className="flex items-center gap-2 p-3 bg-stone-50 border border-stone-200 text-xs text-stone-600 mb-4">
           <Loader2 size={14} className="animate-spin" />
-          Produksjon pågår — vennligst vent…
+          {t("kreativtVerksted.production.running", "Produksjon pågår — vennligst vent…")}
         </div>
       )}
 
       <div className="flex items-center justify-between mt-4">
-        <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors" data-testid="button-back-step3">
-          <ChevronLeft size={14} /> Tilbake
+        <button
+          onClick={onBack}
+          className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors"
+          data-testid="button-back-step3"
+        >
+          <ChevronLeft size={14} /> {t("kreativtVerksted.common.back", "Tilbake")}
         </button>
         <button
           onClick={onNext}
@@ -157,7 +190,7 @@ export function Step4Produksjon({
           className="flex items-center gap-2 px-4 py-2 bg-stone-800 text-white text-sm font-medium hover:bg-stone-700 disabled:opacity-50 transition-colors"
           data-testid="button-next-step5"
         >
-          Neste: Review <ChevronRight size={14} />
+          {t("kreativtVerksted.production.nextStep", "Neste: Review")} <ChevronRight size={14} />
         </button>
       </div>
     </div>
@@ -187,6 +220,7 @@ export function Step5Review({
   onExportZip: () => void;
   onBack: () => void;
 }) {
+  const { t } = useTranslation();
   const previewPlatform = PREVIEW_PLATFORM_MAP[reviewPlatform] || "facebook";
 
   const mockupPlatformLabels: Record<string, string> = {
@@ -201,7 +235,9 @@ export function Step5Review({
     <div data-testid="step-review">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <label className="text-[11px] font-medium text-stone-600 uppercase tracking-wide">Plattform-mockup:</label>
+          <label className="text-[11px] font-medium text-stone-600 uppercase tracking-wide">
+            {t("kreativtVerksted.review.platformMockup", "Plattform-mockup:")}
+          </label>
           <div className="flex gap-1">
             {platforms.map(p => {
               const label = mockupPlatformLabels[p] || p;
@@ -228,14 +264,14 @@ export function Step5Review({
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 hover:border-stone-300 transition-colors"
             data-testid="button-export-zip"
           >
-            <Download size={12} /> Last ned alle (ZIP)
+            <Download size={12} /> {t("kreativtVerksted.review.downloadAll", "Last ned alle (ZIP)")}
           </button>
           <button
             onClick={() => setSaveCampaignOpen(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors"
             data-testid="button-save-to-campaign"
           >
-            <Package size={12} /> Lagre til kampanje
+            <Package size={12} /> {t("kreativtVerksted.review.saveToCampaign", "Lagre til kampanje")}
           </button>
         </div>
       </div>
@@ -268,12 +304,18 @@ export function Step5Review({
               data-testid={`review-variant-${vi}`}
             >
               <div className="px-4 py-3 border-b border-stone-100 flex items-center justify-between">
-                <span className="text-xs font-semibold text-stone-700">Variant {String.fromCharCode(65 + vi)}</span>
+                <span className="text-xs font-semibold text-stone-700">
+                  {t("kreativtVerksted.common.variant", "Variant")} {String.fromCharCode(65 + vi)}
+                </span>
                 {review?.status === "approved" && (
-                  <span className="text-[10px] text-[#D4AF37] flex items-center gap-1"><ThumbsUp size={10} /> Godkjent</span>
+                  <span className="text-[10px] text-[#D4AF37] flex items-center gap-1">
+                    <ThumbsUp size={10} /> {t("kreativtVerksted.review.approved", "Godkjent")}
+                  </span>
                 )}
                 {review?.status === "rejected" && (
-                  <span className="text-[10px] text-stone-500 flex items-center gap-1"><ThumbsDown size={10} /> Avvist</span>
+                  <span className="text-[10px] text-stone-500 flex items-center gap-1">
+                    <ThumbsDown size={10} /> {t("kreativtVerksted.review.rejected", "Avvist")}
+                  </span>
                 )}
               </div>
 
@@ -296,7 +338,7 @@ export function Step5Review({
                     }`}
                     data-testid={`button-approve-${vi}`}
                   >
-                    <ThumbsUp size={10} /> Godkjenn
+                    <ThumbsUp size={10} /> {t("kreativtVerksted.review.approve", "Godkjenn")}
                   </button>
                   <button
                     onClick={() => setVariantReviews(prev =>
@@ -309,13 +351,13 @@ export function Step5Review({
                     }`}
                     data-testid={`button-reject-${vi}`}
                   >
-                    <ThumbsDown size={10} /> Avvis
+                    <ThumbsDown size={10} /> {t("kreativtVerksted.review.reject", "Avvis")}
                   </button>
                   <button
                     className="flex items-center gap-1 px-3 py-1.5 text-[10px] font-medium text-stone-500 border border-stone-200 hover:border-stone-300 transition-colors"
                     data-testid={`button-regenerate-review-${vi}`}
                   >
-                    <RefreshCw size={10} /> Regenerér
+                    <RefreshCw size={10} /> {t("kreativtVerksted.review.regenerate", "Regenerér")}
                   </button>
                 </div>
               </div>
@@ -327,15 +369,25 @@ export function Step5Review({
       {saveCampaignOpen && (
         <div className="border border-stone-200 bg-white p-5 mb-4" data-testid="save-campaign-dialog">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-stone-800">Lagre til kampanje</h3>
-            <button onClick={() => setSaveCampaignOpen(false)} className="text-stone-400 hover:text-stone-600 transition-colors" data-testid="button-close-save-dialog">
+            <h3 className="text-sm font-semibold text-stone-800">
+              {t("kreativtVerksted.review.saveToCampaignTitle", "Lagre til kampanje")}
+            </h3>
+            <button
+              onClick={() => setSaveCampaignOpen(false)}
+              className="text-stone-400 hover:text-stone-600 transition-colors"
+              data-testid="button-close-save-dialog"
+            >
               <X size={14} />
             </button>
           </div>
           <div className="mb-3">
-            <label className="block text-[11px] text-stone-500 mb-1">Velg kampanje</label>
+            <label className="block text-[11px] text-stone-500 mb-1">
+              {t("kreativtVerksted.review.selectCampaign", "Velg kampanje")}
+            </label>
             {campaigns.length === 0 ? (
-              <p className="text-xs text-stone-400">Ingen kampanjer opprettet — lagring oppretter en ny</p>
+              <p className="text-xs text-stone-400">
+                {t("kreativtVerksted.review.noCampaigns", "Ingen kampanjer opprettet — lagring oppretter en ny")}
+              </p>
             ) : (
               <select
                 value={selectedCampaignId}
@@ -343,7 +395,7 @@ export function Step5Review({
                 className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
                 data-testid="select-campaign"
               >
-                <option value="">Velg kampanje…</option>
+                <option value="">{t("kreativtVerksted.review.chooseCampaign", "Velg kampanje…")}</option>
                 {campaigns.map(c => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -357,20 +409,30 @@ export function Step5Review({
             data-testid="button-confirm-save"
           >
             {saveStatus === "saving" ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-            {saveStatus === "saving" ? "Lagrer…" : "Lagre til kampanje"}
+            {saveStatus === "saving"
+              ? t("kreativtVerksted.review.saving", "Lagrer…")
+              : t("kreativtVerksted.review.saveBtn", "Lagre til kampanje")}
           </button>
           {saveStatus === "saved" && (
-            <p className="text-xs text-[#D4AF37] mt-2 text-center">Lagret!</p>
+            <p className="text-xs text-[#D4AF37] mt-2 text-center">
+              {t("kreativtVerksted.review.saveDone", "Lagret!")}
+            </p>
           )}
           {saveStatus === "error" && (
-            <p className="text-xs text-stone-500 mt-2 text-center">Lagring feilet. Prøv igjen.</p>
+            <p className="text-xs text-stone-500 mt-2 text-center">
+              {t("kreativtVerksted.review.saveFailed", "Lagring feilet. Prøv igjen.")}
+            </p>
           )}
         </div>
       )}
 
       <div className="flex items-center justify-start mt-4">
-        <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors" data-testid="button-back-step4">
-          <ChevronLeft size={14} /> Tilbake
+        <button
+          onClick={onBack}
+          className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors"
+          data-testid="button-back-step4"
+        >
+          <ChevronLeft size={14} /> {t("kreativtVerksted.common.back", "Tilbake")}
         </button>
       </div>
     </div>
