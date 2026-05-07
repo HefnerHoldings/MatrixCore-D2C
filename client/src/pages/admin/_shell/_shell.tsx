@@ -225,27 +225,24 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     },
     {
       label: "SERVICE",
+      // Task #1661 — Tomt-snart-prognose flyttet til Lager-fanen, Re-bestillings-
+      // invitasjoner flyttet til Abonnementer-fanen. Sidebar-rad fjernet.
       items: [
         { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, active: isActive("innboks") },
         { id: "rma",      label: "Returer",              icon: <span>↶</span>, active: isActive("rma") },
-        { id: "tomt-snart", label: "Tomt-snart-prognose", icon: <span>⏳</span>, active: isActive("tomt-snart") },
-        // Task #808 — Admin-oversikt over re-bestillings-invitasjoner (én-klikk-lenker).
-        { id: "rebestillings-invitasjoner", label: "Re-bestillings-invitasjoner", icon: <span>↻</span>, active: isActive("rebestillings-invitasjoner") },
       ],
     },
     {
       label: "ØKONOMI",
-      // Task #966 Fase 2 — Bank-matching + PSP-avstemming samlet til
-      // én "Avstemming"-rad. Standard-fane = PSP-avstemming.
+      // Task #1661 — Avstemming, Tvister, Inkasso, MVA per land og Delbetaling
+      // og senere er konsolidert til faner under én "Økonomi-detaljer"-side
+      // (OKONOMI_HUB_TABS i HubTabs.tsx). Fakturaer + Regnskap forblir egne
+      // rader siden de brukes ofte. URL-ene består — sidemeny-radene er bare
+      // fjernet.
       items: [
         { id: "fakturaer", label: "Fakturaer",  icon: <span>¶</span>, active: isActive("fakturaer") },
         { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
-        { id: "avstemming", label: "Avstemming", icon: <span>⇌</span>, active: isActive("avstemming") },
-        { id: "tvister",    label: "Tvister",        icon: <span>⚖</span>, active: isActive("tvister") },
-        { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
-        { id: "mva-land",  label: "MVA per land", icon: <span>◌</span>, active: isActive("mva-land") },
-        // Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere.
-        { id: "bnpl",      label: "Delbetaling og senere", icon: <span>≑</span>, active: isActive("bnpl") },
+        { id: "okonomi-detaljer", label: "Økonomi-detaljer", icon: <span>⇌</span>, active: isActive("okonomi-detaljer") },
       ],
     },
     // Task #966 Fase 2 — RISIKO-seksjonen er fjernet. Review-kø, Adferds-

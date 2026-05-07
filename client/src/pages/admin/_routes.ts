@@ -183,6 +183,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "tomt-snart": "TomtSnart",
       // Task #808 — Re-bestillings-invitasjoner: admin-oversikt + manuell utsending.
       "rebestillings-invitasjoner": "RebestillingsInvitasjoner",
+      // Task #1661 — Konsolidert ØKONOMI-rad. Sidebar-id-en
+      // "okonomi-detaljer" rendres her som Avstemming (default-fanen);
+      // OKONOMI_HUB_TABS i HubTabs.tsx bytter til søsken-sidene
+      // (Tvister, Inkasso, MVA per land, Delbetaling og senere) som
+      // beholder sine egne URL-er.
+      "okonomi-detaljer": "Avstemming",
     },
   },
   innhold: {

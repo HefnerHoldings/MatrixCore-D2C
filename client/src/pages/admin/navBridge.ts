@@ -152,6 +152,18 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     avstemming: { kind: "hubPage", hub: "nettbutikk", page: "avstemming" },
     tvister: { kind: "hubPage", hub: "nettbutikk", page: "tvister" },
     "mva-land": { kind: "hubPage", hub: "nettbutikk", page: "mva-land" },
+    // Task #1661 — Dyp-lenkings-aliaser for under-faner. Sidebar-radene er
+    // fjernet (eller konsolidert under Økonomi-detaljer/Lager/Abonnementer),
+    // men URL-ene består og bridge-mappingen brukes når andre flater
+    // (HubTabs, drawers, palette-snarveier) navigerer direkte til en fane.
+    bnpl: { kind: "hubPage", hub: "nettbutikk", page: "bnpl" },
+    "tomt-snart": { kind: "hubPage", hub: "nettbutikk", page: "tomt-snart" },
+    "rebestillings-invitasjoner": { kind: "hubPage", hub: "nettbutikk", page: "rebestillings-invitasjoner" },
+    // Task #1661 — Konsolidert ØKONOMI-flate. Sidebar-raden
+    // "Økonomi-detaljer" peker til Avstemming som default-fane; faner i
+    // OKONOMI_HUB_TABS bytter til søsken-sidene (Tvister, Inkasso, MVA per
+    // land, Delbetaling og senere) som beholder sine egne URL-er.
+    "okonomi-detaljer": { kind: "hubPage", hub: "nettbutikk", page: "avstemming" },
   },
   innhold: {
     studio: { kind: "hub", hub: "innhold" },
@@ -303,6 +315,14 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     "regnskap-import",
     "fraud-profiles", "fraud-signatures",
     "innkjop", "pris-import",
+    // Task #1661 — Faner under Lager / Abonnementer / Økonomi-detaljer.
+    // Sidebar-radene er fjernet (eller erstattet med felles "Økonomi-
+    // detaljer"-rad), men URL-ene består og bridge-mappingen brukes når
+    // andre flater (HubTabs, drawers, palette-snarveier) navigerer direkte
+    // til en under-fane.
+    "tomt-snart",
+    "rebestillings-invitasjoner",
+    "avstemming", "tvister", "inkasso", "mva-land", "bnpl",
   ],
   innhold: [
     // `ai` (AI-assistent / Innholds-AI) emittes ikke fra `innholdNav`

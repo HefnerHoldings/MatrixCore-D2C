@@ -63,6 +63,9 @@ export const ABO_HUB_TABS: HubTab[] = [
   { id: "abo", label: "Kunder", href: "/admin/nettbutikk/abo" },
   { id: "abo-kampanjer", label: "Abo-kampanjer", href: "/admin/nettbutikk/abo-kampanjer" },
   { id: "abo-planer", label: "Abo-planer", href: "/admin/nettbutikk/abo-planer" },
+  // Task #1661 — Re-bestillings-invitasjoner flyttet inn som fane på
+  // Abonnementer-flaten (var tidligere egen sidebar-rad under SERVICE).
+  { id: "rebestillings-invitasjoner", label: "Re-bestillings-invitasjoner", href: "/admin/nettbutikk/rebestillings-invitasjoner" },
 ];
 
 // Task #966 Fase 2 — Svindel-hub samler tidligere "Svindel-senter" (SALG) +
@@ -102,10 +105,25 @@ export const AVSTEMMING_HUB_TABS: HubTab[] = [
 
 // Task #966 Fase 2 — Lager-hub samler Lager + Innkjøps-ordrer + Pris-import.
 // Bundles & kit forblir egen rad (produkt-konstruksjon, ikke forsyning).
+// Task #1661 — Tomt-snart-prognose flyttet inn som fane (var egen sidebar-rad).
 export const LAGER_HUB_TABS: HubTab[] = [
   { id: "lager", label: "Lager", href: "/admin/nettbutikk/lager" },
   { id: "innkjop", label: "Innkjøps-ordrer", href: "/admin/nettbutikk/innkjop" },
   { id: "pris-import", label: "Pris-import", href: "/admin/nettbutikk/pris-import" },
+  { id: "tomt-snart", label: "Tomt-snart-prognose", href: "/admin/nettbutikk/tomt-snart" },
+];
+
+// Task #1661 — Økonomi-detaljer-hub samler de fem dyptliggende økonomi-
+// flatene (Avstemming, Tvister, Inkasso, MVA per land, Delbetaling og
+// senere) som faner. Fakturaer + Regnskap forblir egne sidebar-rader siden
+// de brukes ofte. URL-ene består — fanene er deep-linkbare aliaser for de
+// eksisterende sidene under /admin/nettbutikk/<slug>.
+export const OKONOMI_HUB_TABS: HubTab[] = [
+  { id: "avstemming", label: "Avstemming", href: "/admin/nettbutikk/avstemming" },
+  { id: "tvister", label: "Tvister", href: "/admin/nettbutikk/tvister" },
+  { id: "inkasso", label: "Inkasso", href: "/admin/nettbutikk/inkasso" },
+  { id: "mva-land", label: "MVA per land", href: "/admin/nettbutikk/mva-land" },
+  { id: "bnpl", label: "Delbetaling og senere", href: "/admin/nettbutikk/bnpl" },
 ];
 
 // Task #1660 — MatrixCore IA-rydding. Sidebaren er konsolidert fra 40+ valg

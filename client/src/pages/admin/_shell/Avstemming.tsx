@@ -7,11 +7,12 @@
 
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
-import { HubTabs, AVSTEMMING_HUB_TABS } from "./HubTabs";
+import { HubTabs, AVSTEMMING_HUB_TABS, OKONOMI_HUB_TABS } from "./HubTabs";
 import { formatNok, useGiftCardLiability } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("avstemming");
+// Task #1661 — Avstemming er nå en fane under "Økonomi-detaljer" i sidebar.
+const nav = nettbutikkNav("okonomi-detaljer");
 
 type Provider = "stripe" | "klarna" | "vipps";
 
@@ -219,13 +220,14 @@ export default function Avstemming() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Avstemming", "PSP-avstemming"]}
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Avstemming", "PSP-avstemming"]}
       pageTitle="PSP-avstemming"
       pageSubtitle="Daglig avstemming av Stripe/Klarna/Vipps utbetalinger mot bank-konto, med drill-down til ordre/refusjon."
       nav={nav}
       accent={accent}
     >
-      <HubTabs activeId="avstemming" tabs={AVSTEMMING_HUB_TABS} />
+      <HubTabs activeId="avstemming" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
+      <HubTabs activeId="avstemming" tabs={AVSTEMMING_HUB_TABS} ariaLabel="Avstemmings-faner" />
       <div className="space-y-6">
         <div className="flex flex-wrap items-end gap-3" data-testid="filters-avstemming">
           <div>

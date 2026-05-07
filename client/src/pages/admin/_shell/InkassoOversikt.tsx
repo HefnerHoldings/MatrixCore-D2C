@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
+import { HubTabs, OKONOMI_HUB_TABS } from "./HubTabs";
 import {
   formatNok,
   useFinalFailedInkassoReminders,
@@ -11,7 +12,8 @@ import {
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("inkasso");
+// Task #1661 — Inkasso er nå en fane under "Økonomi-detaljer" i sidebar.
+const nav = nettbutikkNav("okonomi-detaljer");
 
 interface OverdueRow {
   invoiceId: string;
@@ -127,12 +129,13 @@ export default function InkassoOversikt() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Inkasso-oversikt"]}
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Inkasso"]}
       pageTitle="Inkasso-oversikt"
       pageSubtitle="1 dag → påminnelse, 14 dager → inkasso-varsel (245 kr gebyr), 28 dager → handoff til Riverty."
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="inkasso" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <div className="grid grid-cols-4 gap-4">
         <KpiCard label="Forfalt" value={String(stats.total)} sub="åpne fakturaer" accent={ACCENTS.violet} testId="kpi-total" />
         <KpiCard label="1-13 d" value={String(stats.c1)} sub="påminnelse" accent={ACCENTS.blue} testId="kpi-1d" />

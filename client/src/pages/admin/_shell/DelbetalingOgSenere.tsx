@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, OKONOMI_HUB_TABS } from "./HubTabs";
 import { useDefaultFront } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
@@ -152,12 +153,13 @@ export default function DelbetalingOgSenere() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Delbetaling og senere"]}
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Delbetaling og senere"]}
       pageTitle="Delbetaling og senere"
       pageSubtitle="Per-front BNPL: Klarna pay_later/pay_over_time + Vipps Senere (stub)"
-      nav={nettbutikkNav("bnpl")}
+      nav={nettbutikkNav("okonomi-detaljer")}
       accent={accent}
     >
+      <HubTabs activeId="bnpl" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <div data-testid="page-bnpl" className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <KpiCard accent={accent} label="AKTIVE METODER" value={String(enabledCount)} sub={`${configs.length} totalt`} testId="kpi-bnpl-enabled" />
