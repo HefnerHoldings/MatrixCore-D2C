@@ -127,13 +127,20 @@ export async function acknowledgeOrbNotificationsByEntity(
   entityId: string,
   type?: string,
   recipientUserId?: string | null,
+  acknowledgedBy?: string | null,
 ): Promise<number> {
   try {
     const userId = recipientUserId ?? null;
+    // Task #1607 — Hvis kalleren ikke eksplisitt sender `acknowledgedBy`
+    // faller vi tilbake på `recipientUserId` siden hub-/un-pause-rutene
+    // bruker innlogget bruker både til scoping og som ack-aktør.
+    const ackBy = acknowledgedBy ?? recipientUserId ?? null;
     const res = type
       ? await db.execute(sql`
           UPDATE orb_notifications
-          SET read = true, acknowledged_at = COALESCE(acknowledged_at, NOW())
+          SET read = true,
+              acknowledged_at = COALESCE(acknowledged_at, NOW()),
+              acknowledged_by = COALESCE(acknowledged_by, ${ackBy})
           WHERE read = false
             AND type = ${type}
             AND metadata->>'entityType' = ${entityType}
@@ -142,7 +149,9 @@ export async function acknowledgeOrbNotificationsByEntity(
         `)
       : await db.execute(sql`
           UPDATE orb_notifications
-          SET read = true, acknowledged_at = COALESCE(acknowledged_at, NOW())
+          SET read = true,
+              acknowledged_at = COALESCE(acknowledged_at, NOW()),
+              acknowledged_by = COALESCE(acknowledged_by, ${ackBy})
           WHERE read = false
             AND metadata->>'entityType' = ${entityType}
             AND metadata->>'entityId' = ${entityId}
@@ -271,6 +280,14 @@ export async function ensureOrbTables(): Promise<void> {
       ALTER TABLE orb_notifications
         ADD COLUMN IF NOT EXISTS recipient_user_id VARCHAR
     `);
+    // Task #1607 — `acknowledged_by` sporer hvilken admin som faktisk
+    // kvitterte ut varselet (manuell eller auto-ack via hub-åpning).
+    // Brukes for revisjon i superadmin-flaten. NULL = ikke ack'et enda
+    // eller ack'et av et internt kall uten brukerkontekst.
+    await db.execute(sql`
+      ALTER TABLE orb_notifications
+        ADD COLUMN IF NOT EXISTS acknowledged_by VARCHAR
+    `);
     await db.execute(sql`
       CREATE INDEX IF NOT EXISTS orb_notifications_recipient_idx
         ON orb_notifications(recipient_user_id)
@@ -289,11 +306,19 @@ export async function ensureOrbTables(): Promise<void> {
  *  blir nullstilt (se `isInCooldown`). Returnerer antallet rader som
  *  faktisk ble oppdatert (0 hvis ID-en ikke fantes eller allerede var
  *  ack'et) — det lar API-et returnere 404/no-op-info til UI-en. */
-export async function acknowledgeOrbNotification(id: string): Promise<number> {
+export async function acknowledgeOrbNotification(
+  id: string,
+  acknowledgedBy?: string | null,
+): Promise<number> {
   try {
+    // Task #1607 — `acknowledged_by` lagres samtidig med `acknowledged_at`
+    // slik at superadmin kan se hvem som faktisk leste/kvitterte varselet.
+    const ackBy = acknowledgedBy ?? null;
     const res = await db.execute(sql`
       UPDATE orb_notifications
-      SET read = true, acknowledged_at = COALESCE(acknowledged_at, NOW())
+      SET read = true,
+          acknowledged_at = COALESCE(acknowledged_at, NOW()),
+          acknowledged_by = COALESCE(acknowledged_by, ${ackBy})
       WHERE id = ${id}
         AND acknowledged_at IS NULL
     `);

@@ -875,6 +875,13 @@ export const orbNotifications = pgTable("orb_notifications", {
   // editor av kilden) for varsler som bare angår én redaktør, slik at
   // andre admins ikke ser private «re-push hoppet over»-varsler.
   recipientUserId: varchar("recipient_user_id"),
+  // Task #1607 — Sporer hvilken admin som faktisk kvitterte ut varselet
+  // (manuell ack via Article Hub eller automatisk ack når noen åpner
+  // hub-en/skrur på auto-sync). NULL = ikke ack'et enda, eller ack'et
+  // av et internt/ikke-bruker-bundet kall. Brukes for revisjon slik at
+  // superadmin ser hvem som leste varselet. Migreres inn av
+  // `ensureOrbTables`.
+  acknowledgedBy: varchar("acknowledged_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orb_notifications_read_idx").on(table.read),

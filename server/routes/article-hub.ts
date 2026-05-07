@@ -858,7 +858,7 @@ export function registerArticleHubRoutes(app: Express): void {
         return res.status(400).json({ error: "Varsel-typen kan ikke kvitteres ut her" });
       }
 
-      const updated = await acknowledgeOrbNotification(id);
+      const updated = await acknowledgeOrbNotification(id, req.session?.userId ?? null);
       res.json({ success: true, alreadyAcknowledged: updated === 0, id });
     } catch (error) {
       logger.error("ArticleHub", "Quality alert acknowledge error", { error: String(error) });
