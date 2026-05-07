@@ -116,6 +116,76 @@ function computeSignificance(
   return { kind: "ns", pValue: p, deltaPp, ciLo: ci.lo, ciHi: ci.hi };
 }
 
+// Task #1545 / #1548 — Felles badge-renderer for "sig +/-/ns/for lite data".
+// Brukes både i den kompakte CVR-tabellen i utkast-listen og i
+// `SegmentReportCard`-tabellen så signalene er konsistente begge steder.
+function renderSignificanceBadge(args: {
+  sig: SignificanceBadge;
+  views: number;
+  conversions: number;
+  cvr: number;
+  baselineViews: number;
+  segmentLabel?: string;
+  baselineLabel?: string;
+  testId: string;
+}): { badge: React.ReactNode; title: string } {
+  const { sig, views, conversions, cvr, baselineViews, testId } = args;
+  const baselineLabel = args.baselineLabel ?? "Anonym";
+  const ciText = `95 % KI: ${formatPercent1(sig.ciLo)} – ${formatPercent1(sig.ciHi)}`;
+  let title = `${formatPercent1(cvr)} (${conversions.toLocaleString("nb-NO")} av ${views.toLocaleString("nb-NO")} visn.) · ${ciText}`;
+  let badge: React.ReactNode = null;
+  if (sig.kind === "low-data") {
+    const reasonText = sig.reason === "self"
+      ? `Trenger ≥ ${MIN_VIEWS_FOR_SIGNIFICANCE} visn. i dette segmentet (har ${views.toLocaleString("nb-NO")}).`
+      : sig.reason === "baseline"
+        ? `${baselineLabel}-baseline har for få visn. (${baselineViews.toLocaleString("nb-NO")} < ${MIN_VIEWS_FOR_SIGNIFICANCE}).`
+        : `Både segmentet og baseline har < ${MIN_VIEWS_FOR_SIGNIFICANCE} visn.`;
+    title = `${title}\nFor lite data til å si om forskjellen er reell. ${reasonText}`;
+    badge = (
+      <span
+        className="inline-block px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200"
+        data-testid={testId}
+        data-sig-kind="low-data"
+      >
+        for lite data
+      </span>
+    );
+  } else if (sig.kind === "sig") {
+    const sign = sig.direction === "up" ? "+" : "−";
+    const pretty = `${sign}${Math.abs(sig.deltaPp).toFixed(1).replace(".", ",")} pp`;
+    title = `${title}\nForskjell mot ${baselineLabel}: ${pretty} · ${formatPValue(sig.pValue)} (signifikant, p < 0,05).`;
+    badge = (
+      <span
+        className={`inline-block px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider border ${
+          sig.direction === "up"
+            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+            : "bg-rose-50 text-rose-700 border-rose-200"
+        }`}
+        data-testid={testId}
+        data-sig-kind={sig.direction === "up" ? "sig-up" : "sig-down"}
+      >
+        sig {sign}
+      </span>
+    );
+  } else if (sig.kind === "ns") {
+    const sign = sig.deltaPp >= 0 ? "+" : "−";
+    const pretty = `${sign}${Math.abs(sig.deltaPp).toFixed(1).replace(".", ",")} pp`;
+    title = `${title}\nForskjell mot ${baselineLabel}: ${pretty} · ${formatPValue(sig.pValue)} (ikke signifikant).`;
+    badge = (
+      <span
+        className="inline-block px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-50 text-slate-500 border border-slate-200"
+        data-testid={testId}
+        data-sig-kind="ns"
+      >
+        ns
+      </span>
+    );
+  } else {
+    title = `${title}\nBaseline-segment (${baselineLabel}).`;
+  }
+  return { badge, title };
+}
+
 function formatPValue(p: number): string {
   if (p < 0.001) return "p < 0,001";
   if (p < 0.01) return `p = ${p.toFixed(3).replace(".", ",")}`;
@@ -649,63 +719,19 @@ export default function LandingsBygger() {
                     seg === "anonymous",
                     MIN_VIEWS_FOR_SIGNIFICANCE,
                   );
-                  const ciText = `95 % KI: ${formatPercent1(sig.ciLo)} – ${formatPercent1(sig.ciHi)}`;
-                  let badge: React.ReactNode = null;
-                  let title = `${formatPercent1(cvr)} (${conversions.toLocaleString("nb-NO")} av ${views.toLocaleString("nb-NO")} visn.) · ${ciText}`;
-                  if (sig.kind === "low-data") {
-                    const reasonText = sig.reason === "self"
-                      ? `Trenger ≥ ${MIN_VIEWS_FOR_SIGNIFICANCE} visn. i dette segmentet (har ${views.toLocaleString("nb-NO")}).`
-                      : sig.reason === "baseline"
-                        ? `Anonym-baseline har for få visn. (${baseline.views.toLocaleString("nb-NO")} < ${MIN_VIEWS_FOR_SIGNIFICANCE}).`
-                        : `Både segmentet og baseline har < ${MIN_VIEWS_FOR_SIGNIFICANCE} visn.`;
-                    title = `${title}\nFor lite data til å si om forskjellen er reell. ${reasonText}`;
-                    badge = (
-                      <span
-                        className="inline-block mt-0.5 px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200"
-                        data-testid={`badge-cvr-sig-${p.id}-${seg}`}
-                        data-sig-kind="low-data"
-                      >
-                        for lite data
-                      </span>
-                    );
-                  } else if (sig.kind === "sig") {
-                    const sign = sig.direction === "up" ? "+" : "−";
-                    const pretty = `${sign}${Math.abs(sig.deltaPp).toFixed(1).replace(".", ",")} pp`;
-                    title = `${title}\nForskjell mot Anonym: ${pretty} · ${formatPValue(sig.pValue)} (signifikant, p < 0,05).`;
-                    badge = (
-                      <span
-                        className={`inline-block mt-0.5 px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider border ${
-                          sig.direction === "up"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
-                        }`}
-                        data-testid={`badge-cvr-sig-${p.id}-${seg}`}
-                        data-sig-kind={sig.direction === "up" ? "sig-up" : "sig-down"}
-                      >
-                        sig {sign}
-                      </span>
-                    );
-                  } else if (sig.kind === "ns") {
-                    const sign = sig.deltaPp >= 0 ? "+" : "−";
-                    const pretty = `${sign}${Math.abs(sig.deltaPp).toFixed(1).replace(".", ",")} pp`;
-                    title = `${title}\nForskjell mot Anonym: ${pretty} · ${formatPValue(sig.pValue)} (ikke signifikant).`;
-                    badge = (
-                      <span
-                        className="inline-block mt-0.5 px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-50 text-slate-500 border border-slate-200"
-                        data-testid={`badge-cvr-sig-${p.id}-${seg}`}
-                        data-sig-kind="ns"
-                      >
-                        ns
-                      </span>
-                    );
-                  } else {
-                    title = `${title}\nBaseline-segment (Anonym).`;
-                  }
+                  const { badge, title } = renderSignificanceBadge({
+                    sig,
+                    views,
+                    conversions,
+                    cvr,
+                    baselineViews: baseline.views,
+                    testId: `badge-cvr-sig-${p.id}-${seg}`,
+                  });
                   return (
                     <div title={title} data-testid={`cvr-cell-content-${p.id}-${seg}`}>
                       <div className="text-slate-700">{(cvr * 100).toFixed(1)} %</div>
                       <div className="text-[9px] text-slate-400 tabular-nums">{views.toLocaleString("nb-NO")}</div>
-                      {badge}
+                      {badge ? <div className="mt-0.5">{badge}</div> : null}
                     </div>
                   );
                 };
@@ -1442,9 +1468,9 @@ function SegmentReportCard({
             <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
               <tr>
                 <th className="text-left py-2 font-medium">Side</th>
-                <th className="text-right py-2 font-medium">Anonyme<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
-                <th className="text-right py-2 font-medium">Returnerende<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
-                <th className="text-right py-2 font-medium">Abonnenter<br/><span className="text-[9px] text-slate-300">visn / konv</span></th>
+                <th className="text-right py-2 font-medium">Anonyme<br/><span className="text-[9px] text-slate-300">visn / konv · CVR</span></th>
+                <th className="text-right py-2 font-medium">Returnerende<br/><span className="text-[9px] text-slate-300">visn / konv · CVR</span></th>
+                <th className="text-right py-2 font-medium">Abonnenter<br/><span className="text-[9px] text-slate-300">visn / konv · CVR</span></th>
                 <th className="text-right py-2 font-medium">Trend 30d<br/><span className="text-[9px] text-slate-300">visn pr segment</span></th>
                 <th className="text-right py-2 font-medium">Varianter<br/><span className="text-[9px] text-slate-300">ret / abo</span></th>
               </tr>
@@ -1469,6 +1495,48 @@ function SegmentReportCard({
                   const tone = configured === 0 ? "text-amber-600" : "text-emerald-600";
                   return <span className={tone}>{configured}/{r.sectionCount}</span>;
                 };
+                // Task #1548 — Vis samme signifikans-badge som i den kompakte
+                // CVR-tabellen i utkast-listen, slik at signaler er konsistente
+                // mellom oversikt og detalj. Anonym-cellen er baseline (kun CI
+                // i tooltip), Returnerende/Abonnent får sig +/-, ns eller
+                // "for lite data".
+                const baselineSeg = r.perSegment.anonymous;
+                const segmentCell = (seg: "anonymous" | "returning" | "subscriber") => {
+                  const { views, conversions, cvr } = r.perSegment[seg];
+                  if (views === 0 || cvr == null) {
+                    return (
+                      <div data-testid={`segment-report-cell-${p.id}-${seg}`}>
+                        <div className="text-slate-700">{fmt(views)} / {fmt(conversions)}</div>
+                        <div className="text-[10px] text-slate-300 italic">CVR —</div>
+                      </div>
+                    );
+                  }
+                  const sig = computeSignificance(
+                    views,
+                    conversions,
+                    baselineSeg.views,
+                    baselineSeg.conversions,
+                    seg === "anonymous",
+                    MIN_VIEWS_FOR_SIGNIFICANCE,
+                  );
+                  const { badge, title } = renderSignificanceBadge({
+                    sig,
+                    views,
+                    conversions,
+                    cvr,
+                    baselineViews: baselineSeg.views,
+                    testId: `badge-segment-report-sig-${p.id}-${seg}`,
+                  });
+                  return (
+                    <div title={title} data-testid={`segment-report-cell-${p.id}-${seg}`}>
+                      <div className="text-slate-700">{fmt(views)} / {fmt(conversions)}</div>
+                      <div className="text-[10px] text-slate-500 tabular-nums mt-0.5 flex items-center justify-end gap-1">
+                        <span data-testid={`segment-report-cvr-${p.id}-${seg}`}>{(cvr * 100).toFixed(1).replace(".", ",")} %</span>
+                        {badge}
+                      </div>
+                    </div>
+                  );
+                };
                 return (
                   <tr key={p.id} className="hover:bg-slate-50 transition" data-testid={`row-segment-report-${p.id}`}>
                     <td className="py-2.5 font-medium text-slate-800">
@@ -1476,13 +1544,13 @@ function SegmentReportCard({
                       <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
                     </td>
                     <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-anonymous`}>
-                      {fmt(r.perSegment.anonymous.views)} / {fmt(r.perSegment.anonymous.conversions)}
+                      {segmentCell("anonymous")}
                     </td>
                     <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-returning`}>
-                      {fmt(r.perSegment.returning.views)} / {fmt(r.perSegment.returning.conversions)}
+                      {segmentCell("returning")}
                     </td>
                     <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-subscriber`}>
-                      {fmt(r.perSegment.subscriber.views)} / {fmt(r.perSegment.subscriber.conversions)}
+                      {segmentCell("subscriber")}
                     </td>
                     <td className="py-2.5 text-right" data-testid={`cell-trend-${p.id}`}>
                       <SegmentTrendSparklines pageId={p.id} trend={r.trend} />
