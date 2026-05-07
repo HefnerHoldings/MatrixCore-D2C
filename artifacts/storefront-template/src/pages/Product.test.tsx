@@ -345,6 +345,96 @@ describe("<Product /> — abonnement-vs-engangs-veksler", () => {
     ).not.toBeInTheDocument();
   });
 
+  // Task #1623 — intervall-velger (4/6/8 uker) vises kun når kunden
+  // har valgt "Abonnement" og defaulter til 4 uker.
+  it("viser intervall-velger med default 4 uker når Abonnement velges", async () => {
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("button-add-to-cart");
+    expect(
+      screen.queryByTestId("subscription-interval-block"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("radio-purchase-subscription"));
+
+    expect(
+      screen.getByTestId("subscription-interval-block"),
+    ).toBeInTheDocument();
+    expect(
+      (screen.getByTestId("radio-subscription-interval-4") as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId("radio-subscription-interval-6") as HTMLInputElement)
+        .checked,
+    ).toBe(false);
+    expect(
+      (screen.getByTestId("radio-subscription-interval-8") as HTMLInputElement)
+        .checked,
+    ).toBe(false);
+
+    fireEvent.click(screen.getByTestId("button-add-to-cart"));
+
+    const lines = JSON.parse(
+      sessionStorage.getItem("mc_cart_pending") as string,
+    );
+    expect(lines[0]).toMatchObject({
+      productId: "p1",
+      isSubscription: true,
+      subscriptionIntervalWeeks: 4,
+    });
+  });
+
+  it("lagrer valgt intervall (6 uker) på kurv-linjen", async () => {
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("button-add-to-cart");
+    fireEvent.click(screen.getByTestId("radio-purchase-subscription"));
+    fireEvent.click(screen.getByTestId("radio-subscription-interval-6"));
+    fireEvent.click(screen.getByTestId("button-add-to-cart"));
+
+    const lines = JSON.parse(
+      sessionStorage.getItem("mc_cart_pending") as string,
+    );
+    expect(lines[0].subscriptionIntervalWeeks).toBe(6);
+  });
+
+  it("lagrer valgt intervall (8 uker) på kurv-linjen", async () => {
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("button-add-to-cart");
+    fireEvent.click(screen.getByTestId("radio-purchase-subscription"));
+    fireEvent.click(screen.getByTestId("radio-subscription-interval-8"));
+    fireEvent.click(screen.getByTestId("button-add-to-cart"));
+
+    const lines = JSON.parse(
+      sessionStorage.getItem("mc_cart_pending") as string,
+    );
+    expect(lines[0].subscriptionIntervalWeeks).toBe(8);
+  });
+
+  it("skjuler intervall-velgeren igjen når kunden bytter tilbake til engangskjøp", async () => {
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("button-add-to-cart");
+    fireEvent.click(screen.getByTestId("radio-purchase-subscription"));
+    expect(
+      screen.getByTestId("subscription-interval-block"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("radio-purchase-one_time"));
+    expect(
+      screen.queryByTestId("subscription-interval-block"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("button-add-to-cart"));
+    const lines = JSON.parse(
+      sessionStorage.getItem("mc_cart_pending") as string,
+    );
+    expect(lines[0].isSubscription).toBeUndefined();
+    expect(lines[0].subscriptionIntervalWeeks).toBeUndefined();
+  });
+
   it("skjuler abonnements-velgeren når fronten har slått av subscriptions-featuren", async () => {
     getCapabilitiesMock.mockResolvedValue({
       frontId: "f1",

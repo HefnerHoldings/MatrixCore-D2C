@@ -848,6 +848,12 @@ function PurchaseTypeAndAddToCart({
   const [purchaseType, setPurchaseType] = useState<"one_time" | "subscription">(
     "one_time",
   );
+  // Task #1623 — Fornyelses-intervall (uker). Default 4 — det er den
+  // mest brukte kadensen for Royal Tan-abonnementer i dag og matcher
+  // hva tidligere flyt sendte serveren implisitt. Velgeren vises kun
+  // når kunden har valgt "Abonnement"; engangs-ordre lagrer ingen
+  // intervall i kurv-linjen.
+  const [intervalWeeks, setIntervalWeeks] = useState<4 | 6 | 8>(4);
   const [, setLocation] = useLocation();
   const { track } = useTracking();
   const { formatPrice } = useI18n();
@@ -882,6 +888,7 @@ function PurchaseTypeAndAddToCart({
       name: product.name,
       unitPriceMinor: product.priceMinor,
       isSubscription,
+      subscriptionIntervalWeeks: isSubscription ? intervalWeeks : undefined,
     });
     void track({
       eventName: "add_to_cart",
@@ -894,6 +901,9 @@ function PurchaseTypeAndAddToCart({
         qty: 1,
         source: "product_page",
         purchaseType: isSubscription ? "subscription" : "one_time",
+        ...(isSubscription
+          ? { subscriptionIntervalWeeks: intervalWeeks }
+          : {}),
       },
     });
     setLocation("/kasse");
@@ -932,6 +942,58 @@ function PurchaseTypeAndAddToCart({
             checked={purchaseType === "subscription"}
             onSelect={() => setPurchaseType("subscription")}
           />
+        </div>
+      )}
+      {isSubscription && (
+        <div
+          data-testid="subscription-interval-block"
+          style={{ display: "flex", flexDirection: "column", gap: 6 }}
+        >
+          <span
+            id="label-subscription-interval"
+            data-testid="label-subscription-interval"
+            style={{ fontSize: 13, color: "#475569", fontWeight: 600 }}
+          >
+            Fornyes hver
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby="label-subscription-interval"
+            data-testid="radiogroup-subscription-interval"
+            style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+          >
+            {([4, 6, 8] as const).map((weeks) => {
+              const checked = intervalWeeks === weeks;
+              return (
+                <label
+                  key={weeks}
+                  data-testid={`option-subscription-interval-${weeks}`}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "8px 12px",
+                    border: checked
+                      ? "2px solid #0f172a"
+                      : "1px solid #cbd5e1",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    background: checked ? "#f1f5f9" : "white",
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="subscription-interval"
+                    value={weeks}
+                    checked={checked}
+                    onChange={() => setIntervalWeeks(weeks)}
+                    data-testid={`radio-subscription-interval-${weeks}`}
+                  />
+                  <span>{weeks}. uke</span>
+                </label>
+              );
+            })}
+          </div>
         </div>
       )}
       <button

@@ -26,6 +26,15 @@ export interface CartLine {
    * linjer behandles som engangs-ordre (default = false).
    */
   isSubscription?: boolean;
+  /**
+   * Task #1623 — Fornyelses-intervall (i uker) for abonnements-linjer.
+   * Settes kun når `isSubscription === true`; recurring-flyten på
+   * serveren bruker verdien til å planlegge neste ordre. Tillatte
+   * verdier i UI-en er 4/6/8, men feltet typer `number` for å være
+   * fremover-kompatibelt med flere intervaller. Eldre linjer uten
+   * feltet (eller engangs-linjer) lagrer undefined.
+   */
+  subscriptionIntervalWeeks?: number;
 }
 
 export interface CartSnapshot {
@@ -100,10 +109,19 @@ export function addProductToCart(p: {
   qty?: number;
   note?: string | null;
   isSubscription?: boolean;
+  subscriptionIntervalWeeks?: number;
 }): void {
   const lines = read();
   const ts = Date.now().toString(36);
   const sku = p.sku ?? p.productId;
+  const isSubscription = p.isSubscription === true;
+  // Lagre intervall kun for abonnements-linjer; engangs-ordre skal
+  // ikke ha feltet i det hele tatt slik at eldre konsumenter ikke
+  // tolker en uskyldig verdi som "fornyelse".
+  const intervalWeeks =
+    isSubscription && typeof p.subscriptionIntervalWeeks === "number"
+      ? p.subscriptionIntervalWeeks
+      : undefined;
   lines.push({
     id: `${sku}-${ts}-${Math.random().toString(36).slice(2, 8)}`,
     sku,
@@ -114,7 +132,8 @@ export function addProductToCart(p: {
     fromBundleSku: null,
     fromBundleId: null,
     fromBundleInstanceId: null,
-    isSubscription: p.isSubscription === true ? true : undefined,
+    isSubscription: isSubscription ? true : undefined,
+    subscriptionIntervalWeeks: intervalWeeks,
   });
   write(lines);
 }
