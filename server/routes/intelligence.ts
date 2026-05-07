@@ -1140,6 +1140,15 @@ export function registerIntelligenceRoutes(app: Express) {
         rateId: string;
         orderDate: string;
         isExactDate: boolean;
+        // Task #1595 — beregnet bokført sum i begge valutaer slik at
+        // finansteamet kan se "kr 1 890 ≈ €164,32" uten å regne manuelt.
+        // `orderAmount` er i base-valuta (orderCurrency), `convertedAmount`
+        // i quote-valuta (displayCurrency). Begge er null når orders.orderValue
+        // mangler eller kursen ikke er numerisk.
+        orderAmount: number | null;
+        orderAmountFormatted: string | null;
+        convertedAmount: number | null;
+        convertedAmountFormatted: string | null;
       } | null = null;
       const orderCurrency = (order.currency ?? "").toUpperCase();
       const displayCurrency = (order.displayCurrency ?? "").toUpperCase();
@@ -1158,6 +1167,26 @@ export function registerIntelligenceRoutes(app: Express) {
             orderDate,
           );
           if (rateRow) {
+            // Task #1595 — beregn bokført sum × kurs så finansteamet ser
+            // begge valutaer side-om-side. orders.orderValue er i hele
+            // base-enheter (kroner for NOK); konverteringen blir derfor
+            // direkte rateNumber × orderValue.
+            const rateNumber = Number(rateRow.rate);
+            const orderAmount = typeof order.orderValue === "number" ? order.orderValue : null;
+            const convertedAmount = orderAmount !== null && Number.isFinite(rateNumber)
+              ? orderAmount * rateNumber
+              : null;
+            const fmtCurrency = (amount: number, currency: string): string | null => {
+              try {
+                return new Intl.NumberFormat("nb-NO", {
+                  style: "currency",
+                  currency,
+                  maximumFractionDigits: 2,
+                }).format(amount);
+              } catch {
+                return null;
+              }
+            };
             kursPaaOrdreDato = {
               base: rateRow.baseCurrency,
               quote: rateRow.quoteCurrency,
@@ -1167,6 +1196,14 @@ export function registerIntelligenceRoutes(app: Express) {
               rateId: rateRow.id,
               orderDate,
               isExactDate: rateRow.effectiveDate === orderDate,
+              orderAmount,
+              orderAmountFormatted: orderAmount !== null
+                ? fmtCurrency(orderAmount, rateRow.baseCurrency)
+                : null,
+              convertedAmount,
+              convertedAmountFormatted: convertedAmount !== null
+                ? fmtCurrency(convertedAmount, rateRow.quoteCurrency)
+                : null,
             };
           }
         } catch (e) {

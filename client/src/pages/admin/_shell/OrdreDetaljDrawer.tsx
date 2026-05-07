@@ -694,6 +694,18 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                           1 {k.base} = {Number(k.rate).toFixed(4)} {k.quote}
                         </span>
                       </div>
+                      {/* Task #1595 — bokført sum × kurs i begge valutaer. */}
+                      {k.orderAmountFormatted && k.convertedAmountFormatted && (
+                        <div className="flex justify-between mt-0.5" data-testid="row-bokfort-sum-konvertert">
+                          <span className="text-slate-500">Bokført sum</span>
+                          <span
+                            className="text-[12px] text-slate-700 tabular-nums"
+                            data-testid="text-bokfort-sum-konvertert"
+                          >
+                            {k.orderAmountFormatted} ≈ {k.convertedAmountFormatted}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-[11px] text-slate-500">
                         <span>
                           {k.isExactDate

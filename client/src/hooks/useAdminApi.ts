@@ -4182,6 +4182,14 @@ export interface OrderDetailRateAtDate {
   rateId: string;
   orderDate: string;
   isExactDate: boolean;
+  /** Task #1595 — bokført sum i base-valuta (orders.orderValue) og samme sum
+   *  konvertert til quote-valuta via `rate`. Begge er null når ordre-summen
+   *  mangler eller kursen ikke er numerisk. Pre-formaterte strenger
+   *  (Intl.NumberFormat nb-NO, currency style) brukes direkte i UI. */
+  orderAmount: number | null;
+  orderAmountFormatted: string | null;
+  convertedAmount: number | null;
+  convertedAmountFormatted: string | null;
 }
 
 export interface OrderDetail {
