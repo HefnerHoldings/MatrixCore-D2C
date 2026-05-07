@@ -49,7 +49,7 @@ export function registerCampaignHubRoutes(app: Express) {
         return res.status(404).json({ error: "Kampanje ikke funnet" });
       }
 
-      const [sets, creatives, variants, landingUrls, lpPages, links, frontChangeRows] = await Promise.all([
+      const [sets, creatives, variants, landingUrls, lpPages, links, frontChangeRows, repushAuditRows] = await Promise.all([
         db.select().from(adSets).where(eq(adSets.campaignId, id)),
         db.select().from(adCreatives).where(eq(adCreatives.campaignId, id)),
         db.select().from(adCreativeVariants).where(eq(adCreativeVariants.campaignId, id)),
@@ -67,6 +67,19 @@ export function registerCampaignHubRoutes(app: Express) {
           ))
           .orderBy(desc(auditLogs.createdAt))
           .limit(20),
+        // Task #1526 — Auto-repush pause-hendelser for kampanjen
+        // (paused/resumed + auto-paused med antall hoppet over).
+        db.select().from(auditLogs)
+          .where(and(
+            eq(auditLogs.entityType, "ad_campaign"),
+            eq(auditLogs.entityId, id),
+            inArray(auditLogs.action, [
+              "cross_front_auto_repush_pause_toggle",
+              "cross_front_repush_auto_paused",
+            ]),
+          ))
+          .orderBy(desc(auditLogs.createdAt))
+          .limit(30),
       ]);
 
       // Berik front-historikken med admin-brukernavn og front-navn slik at
@@ -119,6 +132,37 @@ export function registerCampaignHubRoutes(app: Express) {
             fromFrontName: fromFrontId ? (frontById.get(fromFrontId)?.name ?? null) : null,
             toFrontId,
             toFrontName: toFrontId ? (frontById.get(toFrontId)?.name ?? null) : null,
+          };
+        });
+      }
+
+      // Task #1526 — Berik repush-pause-loggen med admin-navn.
+      let repushAuditLog: Array<{
+        id: string;
+        createdAt: Date | null;
+        action: string;
+        adminUser: string;
+        adminUserName: string | null;
+        details: Record<string, unknown> | null;
+      }> = [];
+      if (repushAuditRows.length > 0) {
+        const repushAdminIds = Array.from(new Set(
+          repushAuditRows.map(r => r.adminUser).filter(u => u && u !== "unknown" && u !== "system")
+        ));
+        const repushAdminRows = repushAdminIds.length > 0
+          ? await db.select({ id: users.id, displayName: users.displayName, username: users.username })
+              .from(users).where(inArray(users.id, repushAdminIds))
+          : [];
+        const repushAdminById = new Map(repushAdminRows.map(a => [a.id, a]));
+        repushAuditLog = repushAuditRows.map(row => {
+          const admin = repushAdminById.get(row.adminUser);
+          return {
+            id: row.id,
+            createdAt: row.createdAt,
+            action: row.action,
+            adminUser: row.adminUser,
+            adminUserName: admin?.displayName || admin?.username || null,
+            details: (row.details ?? null) as Record<string, unknown> | null,
           };
         });
       }
@@ -293,6 +337,7 @@ export function registerCampaignHubRoutes(app: Express) {
         })),
         experiments,
         frontHistory,
+        repushAuditLog,
         days,
       });
     } catch (error) {

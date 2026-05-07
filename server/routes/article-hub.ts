@@ -12,6 +12,8 @@ import {
   pipelineSettings,
   pipelineSettingsChanges,
   topicClusters,
+  auditLogs,
+  users,
 } from "@shared/schema";
 import { isValidId } from "./shared";
 import type { WidgetSuggestion, NoveltyReport, NoveltyStatus } from "@shared/schema";
@@ -899,8 +901,42 @@ export function registerArticleHubRoutes(app: Express): void {
       }
       const sections = parseSections(article.content || "");
       const comments = await db.select().from(reviewComments).where(eq(reviewComments.articleId, articleId)).orderBy(desc(reviewComments.createdAt));
-      const auditLogs = await db.select().from(aiAuditLogs).where(eq(aiAuditLogs.articleId, articleId)).orderBy(desc(aiAuditLogs.createdAt)).limit(50);
+      const aiAuditRows = await db.select().from(aiAuditLogs).where(eq(aiAuditLogs.articleId, articleId)).orderBy(desc(aiAuditLogs.createdAt)).limit(50);
       const versions = await db.select().from(articleVersions).where(eq(articleVersions.articleId, articleId)).orderBy(desc(articleVersions.createdAt)).limit(20);
+
+      // Task #1526 — Auto-repush pause-hendelser for denne artikkelen.
+      // Hentes fra `audit_logs` (skrives av cross-front-publishing-routene
+      // og auto-repush-tjenesten) slik at sporings-loggen i Article Hub
+      // kan vise når sync ble pauset/skrudd på igjen og når en planlagt
+      // re-push ble hoppet over.
+      const repushAuditRows = await db.select().from(auditLogs)
+        .where(and(
+          eq(auditLogs.entityType, "article"),
+          eq(auditLogs.entityId, articleId),
+          inArray(auditLogs.action, [
+            "cross_front_auto_repush_pause_toggle",
+            "cross_front_repush_auto_paused",
+          ]),
+        ))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(30);
+      const repushAdminIds = Array.from(new Set(repushAuditRows.map(r => r.adminUser).filter(u => u && u !== "unknown" && u !== "system")));
+      const repushAdminRows = repushAdminIds.length > 0
+        ? await db.select({ id: users.id, displayName: users.displayName, username: users.username })
+            .from(users).where(inArray(users.id, repushAdminIds))
+        : [];
+      const repushAdminById = new Map(repushAdminRows.map(a => [a.id, a]));
+      const repushAuditLog = repushAuditRows.map(row => {
+        const admin = repushAdminById.get(row.adminUser);
+        return {
+          id: row.id,
+          createdAt: row.createdAt,
+          action: row.action,
+          adminUser: row.adminUser,
+          adminUserName: admin?.displayName || admin?.username || null,
+          details: (row.details ?? null) as Record<string, unknown> | null,
+        };
+      });
 
       const viewCount = article.views ?? 0;
 
@@ -920,9 +956,10 @@ export function registerArticleHubRoutes(app: Express): void {
         planItem,
         sections,
         comments,
-        auditLogs,
+        auditLogs: aiAuditRows,
         versions,
         viewCount,
+        repushAuditLog,
         defaults: {
           tone: settings?.defaultTone || null,
           targetAudience: settings?.defaultAudience || null,

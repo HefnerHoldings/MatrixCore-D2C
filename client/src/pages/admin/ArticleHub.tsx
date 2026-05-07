@@ -5,6 +5,7 @@ import { ArrowLeft, Loader2, Network, Sparkles, Send } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/admin-utils";
 import { CrossFrontPublishDialog, CrossFrontSyncIndicator } from "@/components/admin/CrossFrontPublishDialog";
+import { RepushAuditLogPanel, type RepushAuditLogEntry } from "@/components/admin/RepushAuditLogPanel";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { ToolsSidepanel, type HubOverrides } from "@/components/admin/article-hub/ToolsSidepanel";
 import {
@@ -30,6 +31,7 @@ interface HubData {
   comments: any[];
   auditLogs: any[];
   versions: any[];
+  repushAuditLog?: RepushAuditLogEntry[];
   effective: {
     tone: string | null;
     targetAudience: string | null;
@@ -390,6 +392,10 @@ export default function ArticleHub() {
             fronts={accessibleFronts}
             onOpenPublishDialog={() => setCrossFrontDialogOpen(true)}
           />
+          {/* Task #1526 — Sporings-logg for auto-sync pause/resume og
+              auto-paused-skip-hendelser, slik at editoren ser hvorfor en
+              re-push ble hoppet over. */}
+          <RepushAuditLogPanel entries={hub.repushAuditLog ?? []} />
           <ToolsSidepanel
             articleId={articleId}
             hasPlanItem={!!hub.planItem}

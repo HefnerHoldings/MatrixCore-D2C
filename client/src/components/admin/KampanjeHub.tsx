@@ -10,6 +10,7 @@ import {
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { CrossFrontPublishDialog, CrossFrontSyncIndicator } from "@/components/admin/CrossFrontPublishDialog";
+import { RepushAuditLogPanel } from "@/components/admin/RepushAuditLogPanel";
 import {
   LineChart as ReLineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, Legend,
@@ -338,6 +339,10 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
             history={data.frontHistory || []}
             fronts={frontsList}
           />
+
+          {/* Task #1526 — Sporings-logg for auto-sync pause/resume og
+              auto-paused-skip-hendelser. */}
+          <RepushAuditLogPanel entries={data.repushAuditLog || []} />
 
           <div className="bg-white border border-stone-200 p-4">
             <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3 flex items-center gap-1.5">
