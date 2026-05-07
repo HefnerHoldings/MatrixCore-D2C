@@ -3883,11 +3883,23 @@ export interface RefundStats {
   byReason: Record<string, { count: number; sumOre: number }>;
 }
 
-export function useRefunds(opts?: { status?: RefundStatus[]; reason?: RefundReason[]; frontId?: string; limit?: number }) {
+export function useRefunds(opts?: {
+  status?: RefundStatus[];
+  reason?: RefundReason[];
+  frontId?: string;
+  // Task #1576 — PSP-metode-filter. `provider` mappes mot
+  // payments.provider (vipps, klarna, stripe, …) og `bnplMethod` mot
+  // metadata.bnplMethod (vipps_senere, klarna_pay_later, …).
+  provider?: string[];
+  bnplMethod?: string[];
+  limit?: number;
+}) {
   const params = new URLSearchParams();
   if (opts?.status?.length) params.set("status", opts.status.join(","));
   if (opts?.reason?.length) params.set("reason", opts.reason.join(","));
   if (opts?.frontId) params.set("frontId", opts.frontId);
+  if (opts?.provider?.length) params.set("provider", opts.provider.join(","));
+  if (opts?.bnplMethod?.length) params.set("bnplMethod", opts.bnplMethod.join(","));
   if (opts?.limit) params.set("limit", String(opts.limit));
   const qs = params.toString();
   const url = `/api/admin/refunds${qs ? `?${qs}` : ""}`;

@@ -94,15 +94,50 @@ const ALL_REASONS: RefundReason[] = [
   "duplicate", "fraudulent", "requested_by_customer", "other",
 ];
 
+// Task #1576 — Metode-filter-chips. Hver chip mapper til enten en
+// provider-verdi (payments.provider) eller en bnplMethod-verdi
+// (metadata.bnplMethod). API-et OR-er sammen disse.
+type MethodChip = {
+  key: string;
+  label: string;
+  provider?: string;
+  bnplMethod?: string;
+};
+const METHOD_CHIPS: MethodChip[] = [
+  { key: "vipps",                label: "Vipps",          provider: "vipps" },
+  { key: "vipps_senere",         label: "Vipps Senere",   bnplMethod: "vipps_senere" },
+  { key: "klarna_pay_now",       label: "Klarna nå",      bnplMethod: "klarna_pay_now" },
+  { key: "klarna_pay_later",     label: "Klarna senere",  bnplMethod: "klarna_pay_later" },
+  { key: "klarna_pay_over_time", label: "Klarna del opp", bnplMethod: "klarna_pay_over_time" },
+  { key: "stripe",               label: "Stripe",         provider: "stripe" },
+];
+
 export default function Refusjoner() {
   const [statusFilter, setStatusFilter] = useState<RefundStatus[]>([]);
   const [reasonFilter, setReasonFilter] = useState<RefundReason[]>([]);
   const [frontFilter, setFrontFilter] = useState<string>("");
+  const [methodFilter, setMethodFilter] = useState<string[]>([]);
+
+  // Task #1576 — Splitt valgte metode-chips i provider/bnplMethod-arrays
+  // som API-et forstår.
+  const { providerParam, bnplMethodParam } = useMemo(() => {
+    const providers: string[] = [];
+    const bnpl: string[] = [];
+    for (const key of methodFilter) {
+      const chip = METHOD_CHIPS.find((c) => c.key === key);
+      if (!chip) continue;
+      if (chip.provider) providers.push(chip.provider);
+      if (chip.bnplMethod) bnpl.push(chip.bnplMethod);
+    }
+    return { providerParam: providers, bnplMethodParam: bnpl };
+  }, [methodFilter]);
 
   const refundsQ = useRefunds({
     status: statusFilter.length > 0 ? statusFilter : undefined,
     reason: reasonFilter.length > 0 ? reasonFilter : undefined,
     frontId: frontFilter || undefined,
+    provider: providerParam.length > 0 ? providerParam : undefined,
+    bnplMethod: bnplMethodParam.length > 0 ? bnplMethodParam : undefined,
     limit: 200,
   });
   const statsQ = useRefundStats();
@@ -154,6 +189,9 @@ export default function Refusjoner() {
   }
   function toggleReason(r: RefundReason) {
     setReasonFilter((cur) => cur.includes(r) ? cur.filter((x) => x !== r) : [...cur, r]);
+  }
+  function toggleMethod(key: string) {
+    setMethodFilter((cur) => cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key]);
   }
 
   async function quickAction(refundId: string, action: "approve" | "reject" | "receive_restock" | "mark_done") {
@@ -244,7 +282,7 @@ export default function Refusjoner() {
         ]}
       />
 
-      <Card title="Filtre" subtitle="Status, årsak, front" className="">
+      <Card title="Filtre" subtitle="Status, årsak, metode, front" className="">
         <div className="space-y-3">
           <div>
             <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Status</div>
@@ -277,6 +315,24 @@ export default function Refusjoner() {
                     data-testid={`filter-reason-${r}`}
                   >
                     {reasonLabel[r]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Metode</div>
+            <div className="flex flex-wrap gap-1.5">
+              {METHOD_CHIPS.map((chip) => {
+                const on = methodFilter.includes(chip.key);
+                return (
+                  <button
+                    key={chip.key}
+                    onClick={() => toggleMethod(chip.key)}
+                    className={`text-[11px] px-2 py-1 rounded border ${on ? `${accent.bg} text-white border-transparent` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                    data-testid={`filter-method-${chip.key}`}
+                  >
+                    {chip.label}
                   </button>
                 );
               })}
