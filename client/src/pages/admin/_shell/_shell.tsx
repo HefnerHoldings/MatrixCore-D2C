@@ -892,6 +892,23 @@ const STATIC_PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
     { id: "a-kampanje",  label: "Lansér kampanje",   sub: "Velg kanal + budsjett",       shortcut: "⌘L", kind: "action" },
     { id: "a-kobling",   label: "Koble ny kilde",    sub: "Shopify, Klaviyo, Meta…",     shortcut: "⌘+", kind: "action" },
   ]},
+  // Task #1665 — Drift-verktøy fjernet fra MatrixCore-sidemenyen i task #1660
+  // får en egen oppdagbar gruppe i ⌘K. Hver oppføring deep-linker rett til
+  // /admin/matrixcore/<slug> via `href`, som `useAdminPaletteSelect` ruter
+  // direkte (kind:"page" + hub:"matrixcore" sikrer hub-markøren i raden).
+  { group: "Drift", items: [
+    { id: "d-cache-stats",        label: "Cache-statistikk",   sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/cache-stats" },
+    { id: "d-backup",             label: "Backup",             sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/backup" },
+    { id: "d-jobber",             label: "Jobber",             sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/jobber" },
+    { id: "d-feature-flags",      label: "Feature flags",      sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/feature-flags" },
+    { id: "d-status-incidenter",  label: "Status & hendelser", sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/status-incidenter" },
+    { id: "d-innboks-makroer",    label: "Innboks-makroer",    sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/innboks-makroer" },
+    { id: "d-kunnskapsbase",      label: "Kunnskapsbase",      sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/kunnskapsbase" },
+    { id: "d-store-imports",      label: "Butikk-importer",    sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/store-imports" },
+    { id: "d-checkout-migrasjon", label: "Checkout-migrasjon", sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/checkout-migrasjon" },
+    { id: "d-hjemskjerm-oppsett", label: "Hjemskjerm-oppsett", sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/hjemskjerm-oppsett" },
+    { id: "d-sms-maler",          label: "SMS-maler",          sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/sms-maler" },
+  ]},
 ];
 
 const STATUS_CFG: Record<SourceStatus, { dot: string; label: string }> = {
