@@ -275,35 +275,36 @@ function mapCategory(c: AnyCategory) {
 }
 
 // ---------------------------------------------------------------------
-// Internal forwarding — Task #527 (+ Task #566)
+// Internal forwarding — Task #527 (+ Task #566, oppdatert i Task #986)
 // ---------------------------------------------------------------------
 //
-// `callLegacy` re-dispatcher en innkommende request gjennom samme
-// express-app, men mot et legacy-endepunkt og med en ny body. Vi fanger
-// responsen i et fake `Response`-objekt, returnerer den og lar v1-handler
-// transformere/relay-e til den ekte responsen.
+// Det finnes to forskjellige forwarding-mønstre i denne fila:
 //
-// Dette lar oss gjenbruke 100 % av legacy-logikken (rate-limit, fraud,
-// session-håndtering) uten å duplisere store handler-funksjoner. Alle
-// app-level middleware (body-parser, frontMiddleware, session) er
-// idempotent, så et "andre pass" er trygt.
+//   1. `callLegacy` (linje ~422) — re-dispatcher request-en gjennom hele
+//      express-app-en mot en faktisk legacy-URL og fanger responsen i et
+//      fake `Response`-objekt. Brukes nå KUN for portal-endepunktene
+//      (`/portal/auth/request`, `/portal/auth/verify`, `/portal/me`) som
+//      fortsatt round-tripper til `/api/customer-portal/*`. Disse stiene
+//      er IKKE 410-mountet og får derfor fortsatt deprecationWarning-
+//      headere som vi må strippe (se Task #566 nedenfor).
 //
-// Task #566 — Deprecation-warning forwarding:
+//   2. `callExtractedHandler` (linje ~404) — kaller en uthevet handler-
+//      funksjon (f.eks. `handleStorefrontOrderCreate`) direkte uten URL-
+//      roundtrip. Dette er det foretrukne mønsteret nå som checkout/
+//      reviews/consent ikke lenger har egne legacy-URLer (Task #570:
+//      `/api/order/create`, `/api/reviews`, `/api/consent` returnerer
+//      410 Gone). Hele pipelinen kjøres ett sted, så ingen deprecation-
+//      headere oppstår, og vi setter heller ingen `X-Storefront-
+//      Forwarded-Through-Legacy`-header (det er ikke lenger sant — v1
+//      ER implementasjonen, ikke en proxy).
+//
+// Task #566 — Deprecation-warning forwarding (gjelder kun callLegacy):
 //   Legacy-stien har `deprecationWarning`-middleware mountet (se
 //   `server/middleware/deprecation.ts` og `server/routes.ts`) som setter
 //   `Deprecation: true`, `Sunset: <dato>` og `Link: <…>; rel="successor-version"`
 //   på legacy-responsen. Når vi forwarder gjennom callLegacy, fanger
-//   det fake `res`-objektet disse headerne, men de ble før hverken
-//   relayet til v1-svaret eller stripet. Det er feil i begge retninger:
-//
-//     - Hvis vi relayet dem ville en SDK-klient som kaller v1 få en
-//       `Sunset`-header som peker på samme v1-rute den allerede bruker
-//       (v1 IS the successor) — meningsløst og forvirrende.
-//     - Hvis vi tier helt om at forwarding skjedde, har SDK-en ingen
-//       måte å oppdage at den fortsatt eksekverer legacy-kode på under
-//       migreringen. Det gjør det vanskelig å produksjonssette gradvis.
-//
-//   Løsningen er todelt:
+//   det fake `res`-objektet disse headerne, men vi vil hverken relaye
+//   eller la dem lekke. Løsningen er todelt:
 //     (i)  Vi STRIPER `Deprecation`/`Sunset`/`Link` fra den fangede
 //          legacy-responsen i `callLegacy` så de aldri ved et uhell
 //          kan lekke videre om en handler senere kopierer headers.

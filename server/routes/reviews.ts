@@ -786,6 +786,13 @@ export function registerReviewRoutes(app: Express) {
     }
   });
 }
+// Task #570 / #986 — Eksportert review-submit-handler. Eneste prod-kaller
+// er nå `/api/storefront/v1/reviews` som påkaller den direkte via
+// `callExtractedHandler`. Den tidligere legacy-URL-en `/api/reviews`
+// returnerer 410 Gone (mountet i `server/routes.ts`). v1-laget bygger en
+// `legacyBody` med samme felt-navn (name, email, content, reviewToken …)
+// fordi vi gjenbruker hele token-/multi-produkt-/verifisert-kjøp-pipelinen
+// uten duplikering.
 export async function handleStorefrontReviewSubmit(req: Request, res: Response): Promise<void> {
     try {
       const parsed = reviewSchema.safeParse(req.body);
