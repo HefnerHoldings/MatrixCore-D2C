@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, markedNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { AdminEmptyState } from "./_states";
 import { useToast } from "@/hooks/use-toast";
 import {
   adminModulesApi,
@@ -109,6 +110,9 @@ export default function Affiliates() {
         </div>
 
         <Card title="Partnere">
+          {partners.length === 0 && !partnersQ.isLoading ? (
+            <AdminEmptyState pageKey="Affiliates" testIdPrefix="empty-state-no-partners" />
+          ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="text-[11px] uppercase tracking-wider text-stone-500">
@@ -160,12 +164,10 @@ export default function Affiliates() {
                     </tr>
                   );
                 })}
-                {partners.length === 0 && !partnersQ.isLoading && (
-                  <tr><td colSpan={5} className="py-6 text-center text-stone-500 text-xs" data-testid="text-no-partners">Ingen partnere registrert ennå.</td></tr>
-                )}
               </tbody>
             </table>
           </div>
+          )}
         </Card>
 
         {selectedPartnerObj && (

@@ -2,6 +2,7 @@
 // kunder, regnskap) og last ned siste vellykkede CSV. Advarsel-banner
 // vises dersom siste backup per type er > 24t gammel.
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
+import { AdminEmptyState } from "./_states";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
@@ -137,41 +138,42 @@ export default function Backup() {
 
       <div className="mt-5">
         <Card title="Siste 50 backup-kjøringer">
-          <div className="overflow-x-auto -mx-4">
-            <table className="w-full text-sm">
-              <thead className="text-[11px] tracking-wider text-slate-500 uppercase">
-                <tr className="border-b border-slate-200">
-                  <th className="text-left px-4 py-2">Type</th>
-                  <th className="text-left px-4 py-2">Status</th>
-                  <th className="text-right px-4 py-2">Rader</th>
-                  <th className="text-right px-4 py-2">Størrelse</th>
-                  <th className="text-left px-4 py-2">Trigget av</th>
-                  <th className="text-right px-4 py-2">Startet</th>
-                  <th className="text-right px-4 py-2">Last ned</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data?.recent ?? []).map((r) => (
-                  <tr key={r.id} className="border-b border-slate-100 last:border-0" data-testid={`row-backup-${r.id}`}>
-                    <td className="px-4 py-2">{KIND_LABEL[r.kind] ?? r.kind}</td>
-                    <td className="px-4 py-2"><StatusPill tone={STATUS_TONE[r.status] ?? "neutral"}>{r.status.toUpperCase()}</StatusPill></td>
-                    <td className="px-4 py-2 text-right tabular-nums">{r.rowCount ?? "—"}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatBytes(r.sizeBytes)}</td>
-                    <td className="px-4 py-2 text-[12px] text-slate-600">{r.triggeredBy}</td>
-                    <td className="px-4 py-2 text-right text-[12px] text-slate-600">{formatTime(r.startedAt)}</td>
-                    <td className="px-4 py-2 text-right">
-                      {r.status === "ok" ? (
-                        <a href={`/api/admin/backups/${r.id}/download`} className="text-[12px] text-blue-600 hover:underline" data-testid={`link-download-row-${r.id}`}>CSV</a>
-                      ) : <span className="text-[12px] text-slate-400">—</span>}
-                    </td>
+          {(!data || data.recent.length === 0) ? (
+            <AdminEmptyState pageKey="Backup" testIdPrefix="empty-state-backup-history" />
+          ) : (
+            <div className="overflow-x-auto -mx-4">
+              <table className="w-full text-sm">
+                <thead className="text-[11px] tracking-wider text-slate-500 uppercase">
+                  <tr className="border-b border-slate-200">
+                    <th className="text-left px-4 py-2">Type</th>
+                    <th className="text-left px-4 py-2">Status</th>
+                    <th className="text-right px-4 py-2">Rader</th>
+                    <th className="text-right px-4 py-2">Størrelse</th>
+                    <th className="text-left px-4 py-2">Trigget av</th>
+                    <th className="text-right px-4 py-2">Startet</th>
+                    <th className="text-right px-4 py-2">Last ned</th>
                   </tr>
-                ))}
-                {(!data || data.recent.length === 0) && (
-                  <tr><td colSpan={7} className="px-4 py-6 text-center text-sm text-slate-500" data-testid="text-empty-history">Ingen backup-kjøringer logget.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {data.recent.map((r) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-0" data-testid={`row-backup-${r.id}`}>
+                      <td className="px-4 py-2">{KIND_LABEL[r.kind] ?? r.kind}</td>
+                      <td className="px-4 py-2"><StatusPill tone={STATUS_TONE[r.status] ?? "neutral"}>{r.status.toUpperCase()}</StatusPill></td>
+                      <td className="px-4 py-2 text-right tabular-nums">{r.rowCount ?? "—"}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{formatBytes(r.sizeBytes)}</td>
+                      <td className="px-4 py-2 text-[12px] text-slate-600">{r.triggeredBy}</td>
+                      <td className="px-4 py-2 text-right text-[12px] text-slate-600">{formatTime(r.startedAt)}</td>
+                      <td className="px-4 py-2 text-right">
+                        {r.status === "ok" ? (
+                          <a href={`/api/admin/backups/${r.id}/download`} className="text-[12px] text-blue-600 hover:underline" data-testid={`link-download-row-${r.id}`}>CSV</a>
+                        ) : <span className="text-[12px] text-slate-400">—</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       </div>
     </NerveShell>
