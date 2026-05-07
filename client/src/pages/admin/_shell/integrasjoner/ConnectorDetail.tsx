@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "./ui";
 import {
   api,
   type AvailableConnector,
   type InboxItem,
+  type InboxStatusFilter,
   type InstalledConnector,
   type MappingHealthRow,
   type SecretSummary,
@@ -24,6 +25,11 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
   // databasen.
   const [expandedInboxId, setExpandedInboxId] = useState<string | null>(null);
   const [inboxCopyState, setInboxCopyState] = useState<Record<string, "copied" | "error">>({});
+  // Task #969 — filtre på status og event-type i per-connector inbox-listen.
+  // Vi filtrerer klient-side på de siste 100 radene siden API-et allerede
+  // returnerer dem, og slipper ekstra rundtur til serveren.
+  const [inboxStatusFilter, setInboxStatusFilter] = useState<InboxStatusFilter>("all");
+  const [inboxEventTypeFilter, setInboxEventTypeFilter] = useState<string>("");
 
   async function copyInboxPayload(item: InboxItem) {
     const text = formatJson(item.rawPayload);
@@ -188,10 +194,135 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
 
         {/* Inbox */}
         {schema.supportsWebhooks ? (
-          <div>
-            <h4 style={{ margin: "0 0 8px" }}>Webhook-innboks (siste 100)</h4>
-            <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
-              {(inboxQ.data?.inbox ?? []).map((it) => {
+          <ConnectorInboxSection
+            inbox={inboxQ.data?.inbox ?? []}
+            statusFilter={inboxStatusFilter}
+            setStatusFilter={setInboxStatusFilter}
+            eventTypeFilter={inboxEventTypeFilter}
+            setEventTypeFilter={setInboxEventTypeFilter}
+            expandedInboxId={expandedInboxId}
+            setExpandedInboxId={setExpandedInboxId}
+            inboxCopyState={inboxCopyState}
+            copyInboxPayload={copyInboxPayload}
+          />
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+function ConnectorInboxSection({
+  inbox,
+  statusFilter,
+  setStatusFilter,
+  eventTypeFilter,
+  setEventTypeFilter,
+  expandedInboxId,
+  setExpandedInboxId,
+  inboxCopyState,
+  copyInboxPayload,
+}: {
+  inbox: InboxItem[];
+  statusFilter: InboxStatusFilter;
+  setStatusFilter: (v: InboxStatusFilter) => void;
+  eventTypeFilter: string;
+  setEventTypeFilter: (v: string) => void;
+  expandedInboxId: string | null;
+  setExpandedInboxId: (id: string | null) => void;
+  inboxCopyState: Record<string, "copied" | "error">;
+  copyInboxPayload: (item: InboxItem) => void;
+}) {
+  const eventTypeOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const it of inbox) {
+      if (it.eventType) set.add(it.eventType);
+    }
+    return Array.from(set).sort();
+  }, [inbox]);
+
+  const filtered = useMemo(() => {
+    const eventQuery = eventTypeFilter.trim().toLowerCase();
+    return inbox.filter((it) => {
+      if (statusFilter !== "all" && it.status !== statusFilter) return false;
+      if (eventQuery) {
+        const ev = (it.eventType ?? "").toLowerCase();
+        if (!ev.includes(eventQuery)) return false;
+      }
+      return true;
+    });
+  }, [inbox, statusFilter, eventTypeFilter]);
+
+  const counts = useMemo(() => {
+    const byStatus: Record<string, number> = {};
+    for (const r of filtered) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+    return byStatus;
+  }, [filtered]);
+
+  const hasActiveFilter = statusFilter !== "all" || eventTypeFilter.trim() !== "";
+
+  return (
+    <div>
+      <h4 style={{ margin: "0 0 8px" }}>Webhook-innboks (siste 100)</h4>
+      <div
+        data-testid="filters-connector-inbox"
+        style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}
+      >
+        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
+          <span style={{ opacity: 0.75 }}>Status:</span>
+          <select
+            data-testid="select-connector-inbox-status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as InboxStatusFilter)}
+            style={{ padding: 4, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4, fontSize: 12 }}
+          >
+            <option value="all">Alle</option>
+            <option value="pending">pending</option>
+            <option value="processing">processing</option>
+            <option value="processed">processed</option>
+            <option value="failed">failed</option>
+            <option value="dead">dead</option>
+          </select>
+        </label>
+        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
+          <span style={{ opacity: 0.75 }}>Event-type:</span>
+          <input
+            data-testid="input-connector-inbox-event-type-filter"
+            type="text"
+            list="connector-inbox-event-type-options"
+            value={eventTypeFilter}
+            onChange={(e) => setEventTypeFilter(e.target.value)}
+            placeholder="alle"
+            style={{ padding: 4, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4, fontSize: 12, minWidth: 200 }}
+          />
+          <datalist id="connector-inbox-event-type-options">
+            {eventTypeOptions.map((ev) => (
+              <option key={ev} value={ev} />
+            ))}
+          </datalist>
+        </label>
+        {hasActiveFilter ? (
+          <button
+            type="button"
+            data-testid="button-connector-inbox-clear-filters"
+            onClick={() => {
+              setStatusFilter("all");
+              setEventTypeFilter("");
+            }}
+            style={{ padding: "4px 8px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#0a1218", color: "#cde3ee", fontSize: 11, cursor: "pointer" }}
+          >Nullstill</button>
+        ) : null}
+        <span
+          data-testid="text-connector-inbox-summary"
+          style={{ marginLeft: "auto", fontSize: 12, opacity: 0.75 }}
+        >
+          {filtered.length} rader
+          {Object.keys(counts).length > 0 ? (
+            <> · {Object.entries(counts).map(([s, n]) => `${s}: ${n}`).join(" · ")}</>
+          ) : null}
+        </span>
+      </div>
+      <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
+        {filtered.map((it) => {
                 const isExpanded = expandedInboxId === it.id;
                 const copyState = inboxCopyState[it.id];
                 const hasHeaders = it.rawHeaders && Object.keys(it.rawHeaders).length > 0;
@@ -282,12 +413,13 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
                     ) : null}
                   </div>
                 );
-              })}
-              {(inboxQ.data?.inbox ?? []).length === 0 ? <span style={{ opacity: 0.6 }}>Ingen mottatte events ennå.</span> : null}
-            </div>
-          </div>
+        })}
+        {inbox.length === 0 ? (
+          <span data-testid="text-connector-inbox-empty" style={{ opacity: 0.6 }}>Ingen mottatte events ennå.</span>
+        ) : filtered.length === 0 ? (
+          <span data-testid="text-connector-inbox-no-match" style={{ opacity: 0.6 }}>Ingen rader matcher valgte filter.</span>
         ) : null}
       </div>
-    </Card>
+    </div>
   );
 }
