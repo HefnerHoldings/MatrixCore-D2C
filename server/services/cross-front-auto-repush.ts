@@ -310,7 +310,7 @@ export async function autoRepushCampaign(req: Request, sourceId: string): Promis
           entityId: sourceId,
           skippedCount: eligibleCount,
           title: (source as { name?: string }).name ?? "",
-          link: `/admin/marketing-center/campaigns/${sourceId}#repush-audit-log`,
+          link: `/admin/marked/kampanje-hub/${sourceId}#repush-audit-log`,
         });
       }
       return 0;

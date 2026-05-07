@@ -1,5 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { History, PauseCircle, PlayCircle, AlertOctagon, Filter } from "lucide-react";
+
+// Task #1606 — Stabilt anker som orb-varselet (notifyRepushAutoPaused)
+// lenker til via `#repush-audit-log`. Vi eksporterer slik at andre kan
+// gjenbruke samme verdi for å bygge dyplenker.
+export const REPUSH_AUDIT_LOG_ANCHOR = "repush-audit-log";
 
 export interface RepushAuditLogEntry {
   id: string;
@@ -83,6 +88,27 @@ function describeEntry(entry: RepushAuditLogEntry): {
 
 export function RepushAuditLogPanel({ entries, testId = "panel-repush-audit-log" }: Props) {
   const [onlyPause, setOnlyPause] = useState(false);
+  const sectionRef = useRef<HTMLElement | null>(null);
+
+  // Task #1606 — Når orb-varselet (notifyRepushAutoPaused) lenker hit
+  // med `#repush-audit-log`, sørg for at panelet faktisk scrolles inn i
+  // synsfeltet. Vi venter én tick slik at lazy-lastet hub-innhold
+  // rekker å rendre før vi skroller.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const tryScroll = () => {
+      if (window.location.hash !== `#${REPUSH_AUDIT_LOG_ANCHOR}`) return;
+      const el = sectionRef.current;
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    const t = window.setTimeout(tryScroll, 50);
+    window.addEventListener("hashchange", tryScroll);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("hashchange", tryScroll);
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     if (!onlyPause) return entries;
@@ -94,7 +120,12 @@ export function RepushAuditLogPanel({ entries, testId = "panel-repush-audit-log"
   }, [entries, onlyPause]);
 
   return (
-    <div className="bg-white border border-stone-200 p-4" data-testid={testId}>
+    <section
+      ref={sectionRef}
+      id={REPUSH_AUDIT_LOG_ANCHOR}
+      className="bg-white border border-stone-200 p-4 scroll-mt-4"
+      data-testid={testId}
+    >
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium flex items-center gap-1.5">
           <History size={12} className="text-stone-500" /> Auto-sync sporing
@@ -153,6 +184,6 @@ export function RepushAuditLogPanel({ entries, testId = "panel-repush-audit-log"
           })}
         </ul>
       )}
-    </div>
+    </section>
   );
 }
