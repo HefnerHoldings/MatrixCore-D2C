@@ -36,6 +36,39 @@ import { CSS } from "@dnd-kit/utilities";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useUpload } from "@/hooks/use-upload";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+export interface ImageUsage {
+  entityType: "article" | "campaign_page" | "campaign_landing_block";
+  entityId: string;
+  entityName: string;
+  location: string;
+  url?: string | null;
+}
+
+type UsageDialogState = {
+  imageId: string;
+  status: "loading" | "ready";
+  usages: ImageUsage[];
+};
+
+function entityTypeLabel(t: ImageUsage["entityType"]): string {
+  switch (t) {
+    case "article": return "Artikkel";
+    case "campaign_page": return "Kampanjeside";
+    case "campaign_landing_block": return "Landingsblokk";
+    default: return "Annet";
+  }
+}
 
 export interface ProductImageRecord {
   id: string;
@@ -148,6 +181,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   const { toast } = useToast();
   const queryKey = useMemo(() => [`/api/admin/products/${productId}/images`], [productId]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [usageDialog, setUsageDialog] = useState<UsageDialogState | null>(null);
 
   const listQuery = useQuery<ListResponse>({
     queryKey,
@@ -222,14 +256,20 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     },
   });
 
-  const deleteMutation = useMutation<void, Error, string, { previous?: ListResponse }>({
-    mutationFn: async (imageId: string) => {
+  const deleteMutation = useMutation<
+    void,
+    Error,
+    { imageId: string; force?: boolean },
+    { previous?: ListResponse }
+  >({
+    mutationFn: async ({ imageId, force }) => {
+      const qs = force ? "?force=true" : "";
       await apiRequest(
         "DELETE",
-        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}${qs}`,
       );
     },
-    onMutate: async (imageId) => {
+    onMutate: async ({ imageId }) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<ListResponse>(queryKey);
       const optimistic = (previous?.images ?? localOrder).filter((img) => img.id !== imageId);
@@ -237,7 +277,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       setLocalOrder(optimistic);
       return { previous };
     },
-    onError: (err, _imageId, ctx) => {
+    onError: (err, _vars, ctx) => {
       if (ctx?.previous) {
         queryClient.setQueryData<ListResponse>(queryKey, ctx.previous);
         setLocalOrder(ctx.previous.images);
@@ -314,9 +354,30 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     setPrimaryMutation.mutate(imageId);
   }
 
-  function handleDelete(imageId: string) {
-    if (!window.confirm("Er du sikker på at du vil slette dette bildet?")) return;
-    deleteMutation.mutate(imageId);
+  async function handleDelete(imageId: string) {
+    setUsageDialog({ imageId, status: "loading", usages: [] });
+    try {
+      const res = await apiRequest(
+        "GET",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/usage`,
+      );
+      const data = (await res.json()) as { count: number; usages: ImageUsage[] };
+      setUsageDialog({ imageId, status: "ready", usages: data.usages ?? [] });
+    } catch (err) {
+      setUsageDialog(null);
+      toast({
+        title: "Kunne ikke sjekke bruk",
+        description: err instanceof Error ? err.message : "Ukjent feil — prøv igjen.",
+        variant: "destructive",
+      });
+    }
+  }
+
+  function confirmDelete() {
+    if (!usageDialog) return;
+    const { imageId, usages } = usageDialog;
+    deleteMutation.mutate({ imageId, force: usages.length > 0 });
+    setUsageDialog(null);
   }
 
   const sensors = useSensors(
@@ -415,6 +476,92 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
           </SortableContext>
         </DndContext>
       )}
+
+      <AlertDialog
+        open={usageDialog !== null}
+        onOpenChange={(open) => { if (!open) setUsageDialog(null); }}
+      >
+        <AlertDialogContent data-testid="dialog-delete-product-image">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {usageDialog?.status === "loading"
+                ? "Sjekker hvor bildet brukes…"
+                : usageDialog && usageDialog.usages.length > 0
+                  ? `Bildet er i bruk ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
+                  : "Slett bilde?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="text-sm text-slate-600">
+                {usageDialog?.status === "loading" ? (
+                  <span data-testid="text-usage-loading">Henter bruksrapport …</span>
+                ) : usageDialog && usageDialog.usages.length === 0 ? (
+                  <span data-testid="text-usage-empty">
+                    Ingen artikler eller sider refererer til dette bildet. Du kan trygt slette det.
+                  </span>
+                ) : usageDialog ? (
+                  <div className="space-y-2">
+                    <div>
+                      Disse artiklene/sidene bruker bildet og vil miste referansen
+                      hvis du sletter det:
+                    </div>
+                    <ul
+                      className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded"
+                      data-testid="list-image-usage"
+                    >
+                      {usageDialog.usages.map((u) => (
+                        <li
+                          key={`${u.entityType}:${u.entityId}`}
+                          className="px-3 py-2 flex items-center justify-between gap-3"
+                          data-testid={`usage-item-${u.entityType}-${u.entityId}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-slate-800 truncate">
+                              {u.entityName}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {entityTypeLabel(u.entityType)} · {u.location}
+                            </div>
+                          </div>
+                          {u.url && (
+                            <a
+                              href={u.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] text-amber-700 hover:underline shrink-0"
+                              data-testid={`link-usage-${u.entityType}-${u.entityId}`}
+                            >
+                              Åpne →
+                            </a>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-delete-image">
+              Avbryt
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              disabled={!usageDialog || usageDialog.status === "loading"}
+              className={
+                usageDialog && usageDialog.usages.length > 0
+                  ? "bg-rose-600 hover:bg-rose-700"
+                  : undefined
+              }
+              data-testid="button-confirm-delete-image"
+            >
+              {usageDialog && usageDialog.usages.length > 0
+                ? "Slett likevel"
+                : "Slett bilde"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

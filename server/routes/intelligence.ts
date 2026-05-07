@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
-import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses } from "@shared/schema";
+import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 
@@ -654,7 +654,139 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // Task #1447 — Skann hvor en produktbilde-URL er referert i admin-
+  // innholdet (artikler, kampanje-/landings-sider og kampanje-blokker).
+  // Brukes både av usage-endpointet under og som forhåndssjekk i DELETE
+  // slik at admin må bekrefte eksplisitt hvis bildet er i bruk.
+  type ProductImageUsage = {
+    entityType: "article" | "campaign_page" | "campaign_landing_block";
+    entityId: string;
+    entityName: string;
+    location: string;
+    url?: string | null;
+  };
+
+  async function getProductImageUsage(url: string): Promise<ProductImageUsage[]> {
+    const usages: ProductImageUsage[] = [];
+    const trimmed = url.trim();
+    if (!trimmed) return usages;
+    const likePattern = `%${trimmed.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+
+    // 1) Artikler — featured/og/twitter-felt + inline content-referanser.
+    const articleRows = await db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      featuredImageUrl: articles.featuredImageUrl,
+      ogImage: articles.ogImage,
+      twitterImage: articles.twitterImage,
+      content: articles.content,
+    }).from(articles).where(
+      or(
+        eq(articles.featuredImageUrl, trimmed),
+        eq(articles.ogImage, trimmed),
+        eq(articles.twitterImage, trimmed),
+        sql`${articles.content} LIKE ${likePattern}`,
+      ),
+    );
+    for (const row of articleRows) {
+      const locations: string[] = [];
+      if (row.featuredImageUrl === trimmed) locations.push("Fremhevet bilde");
+      if (row.ogImage === trimmed) locations.push("Open Graph-bilde");
+      if (row.twitterImage === trimmed) locations.push("Twitter-bilde");
+      if (typeof row.content === "string" && row.content.includes(trimmed)) locations.push("I innhold");
+      usages.push({
+        entityType: "article",
+        entityId: row.id,
+        entityName: row.title || row.slug || row.id,
+        location: locations.join(" + ") || "Artikkel",
+        url: row.slug ? `/admin/innhold/artikler/${row.slug}` : null,
+      });
+    }
+
+    // 2) Kampanje-sider — `sections` og `seoMeta` lagres som jsonb; bruk
+    //    cast til text for å fange både hero-bilder og inline blokker.
+    const pageRows = await db.select({
+      id: campaignPages.id,
+      title: campaignPages.title,
+      slug: campaignPages.slug,
+    }).from(campaignPages).where(
+      or(
+        sql`${campaignPages.sections}::text LIKE ${likePattern}`,
+        sql`${campaignPages.seoMeta}::text LIKE ${likePattern}`,
+      ),
+    );
+    for (const row of pageRows) {
+      usages.push({
+        entityType: "campaign_page",
+        entityId: row.id,
+        entityName: row.title || row.slug || row.id,
+        location: "Kampanjeside",
+        url: row.slug ? `/lp/${row.slug}` : null,
+      });
+    }
+
+    // 3) Kampanje-landings-blokker — `props`/`propsBySegment` jsonb.
+    const blockRows = await db.select({
+      id: campaignLandingBlocks.id,
+      campaignId: campaignLandingBlocks.campaignId,
+      kind: campaignLandingBlocks.kind,
+      campaignName: subscriptionCampaigns.name,
+      campaignSlug: subscriptionCampaigns.slug,
+    })
+      .from(campaignLandingBlocks)
+      .leftJoin(subscriptionCampaigns, eq(subscriptionCampaigns.id, campaignLandingBlocks.campaignId))
+      .where(
+        or(
+          sql`${campaignLandingBlocks.props}::text LIKE ${likePattern}`,
+          sql`${campaignLandingBlocks.propsBySegment}::text LIKE ${likePattern}`,
+        ),
+      );
+    for (const row of blockRows) {
+      usages.push({
+        entityType: "campaign_landing_block",
+        entityId: row.id,
+        entityName: row.campaignName || row.campaignSlug || row.campaignId,
+        location: `Landingsblokk (${row.kind})`,
+        url: row.campaignSlug ? `/landing/${row.campaignSlug}` : null,
+      });
+    }
+
+    return usages;
+  }
+
+  // GET /api/admin/products/:id/images/:imageId/usage — Task #1447.
+  // Returnerer hvor produktbildet er referert i admin-innholdet, slik
+  // at slett-flyten kan vise det før admin bekrefter sletting.
+  app.get("/api/admin/products/:id/images/:imageId/usage", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      const imageId = String(req.params.imageId || "").trim();
+      if (!idRaw || !imageId) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+      const [image] = await db.select({ id: productImages.id, url: productImages.url })
+        .from(productImages)
+        .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+        .limit(1);
+      if (!image) return res.status(404).json({ error: "Bilde ikke funnet" });
+      const usages = await getProductImageUsage(image.url);
+      res.json({ imageId: image.id, url: image.url, count: usages.length, usages });
+    } catch (error) {
+      console.error("Get product image usage error:", error);
+      res.status(500).json({ error: "Kunne ikke hente bruksrapport" });
+    }
+  });
+
   // DELETE /api/admin/products/:id/images/:imageId — slett et bilde.
+  // Task #1447 — Returnerer 409 med usage-listen hvis bildet er i bruk
+  // og kalleren ikke har sendt `?force=true`. Klienten må da vise en
+  // bekreftelses-dialog før den prøver igjen med force-flagget.
   app.delete("/api/admin/products/:id/images/:imageId", requireAdmin, async (req, res) => {
     try {
       const idRaw = String(req.params.id || "").trim();
@@ -666,6 +798,23 @@ export function registerIntelligenceRoutes(app: Express) {
         const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
         if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
         productId = found.id;
+      }
+      const force = req.query.force === "true" || req.query.force === "1";
+      if (!force) {
+        const [image] = await db.select({ id: productImages.id, url: productImages.url })
+          .from(productImages)
+          .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+          .limit(1);
+        if (!image) return res.status(404).json({ error: "Bilde ikke funnet" });
+        const usages = await getProductImageUsage(image.url);
+        if (usages.length > 0) {
+          return res.status(409).json({
+            error: "Bildet er i bruk",
+            code: "image_in_use",
+            count: usages.length,
+            usages,
+          });
+        }
       }
       const ok = await storage.deleteProductImage(productId, imageId);
       if (!ok) return res.status(404).json({ error: "Bilde ikke funnet" });
