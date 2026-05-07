@@ -4413,7 +4413,31 @@ export default function AutomatiseringsBygger() {
   // Task #1505 — Hurtigfilter "Kun feil-streak". Bruker samme terskel
   // (>= 2) som badge-en og Orb-varselet, slik at admin enkelt kan
   // hoppe rett til de problematiske flowene uten å skrolle.
-  const [streakOnly, setStreakOnly] = useState(false);
+  // Task #1529 — Initial-tilstand leses fra `?streakOnly=1` slik at
+  // admin kan bokmerke/dele lenken og beholde filtervalget. URL-en
+  // synkroniseres begge veier i en useEffect lengre nede.
+  const [streakOnly, setStreakOnly] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("streakOnly") === "1";
+  });
+  // Task #1529 — Skriver streakOnly tilbake til URL-en når den endres,
+  // og rydder param-en når filteret slås av. replaceState beholder
+  // refresh-/dele-vennligheten uten å fylle history-stacken.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const current = params.get("streakOnly");
+    if (streakOnly) {
+      if (current === "1") return;
+      params.set("streakOnly", "1");
+    } else {
+      if (current === null) return;
+      params.delete("streakOnly");
+    }
+    const qs = params.toString();
+    const newUrl = window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash;
+    window.history.replaceState(null, "", newUrl);
+  }, [streakOnly]);
   const streakFlowCount = flows.filter((f) => (f.currentFailureStreak ?? 0) >= 2).length;
   const visibleFlows = streakOnly
     ? flows.filter((f) => (f.currentFailureStreak ?? 0) >= 2)
