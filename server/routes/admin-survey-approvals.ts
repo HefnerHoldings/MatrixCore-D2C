@@ -24,6 +24,7 @@ import {
   surveyVersions,
   surveyInvitations,
   communicationLogs,
+  users,
   SURVEY_INTERVIEW_STATUSES,
   SURVEY_REJECTION_REASONS,
   REJECTION_REASON_LABELS,
@@ -112,6 +113,82 @@ const resolveBody = z.object({
   comment: z.string().max(500).optional(),
 });
 
+// Task #1574 — Lager menneske-vennlige etiketter på audit-handlinger
+// (samme mønster som popover-en for survey-response-flags). Brukes både
+// av list-endpointet (siste rad pr. kø-element) og av audit-popover-en.
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  check: "hakket av sjekk",
+  uncheck: "fjernet hak",
+  approve: "godkjente",
+  reject: "avviste",
+  resolve: "lukket sak",
+  interview_status: "endret intervju-status",
+  support_reply: "sendte svar",
+  support_reply_deduplicated: "duplikat-svar avvist",
+};
+const CHECK_FIELD_LABELS: Record<string, string> = {
+  quality: "Kvalitet",
+  representable: "Representerbart",
+  relevant: "Relevant",
+};
+
+interface EnrichedAuditEntry {
+  id: string;
+  queueId: string;
+  action: string;
+  actionLabel: string;
+  field: string | null;
+  fieldLabel: string | null;
+  actorId: string | null;
+  actorName: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+async function enrichAuditRows(
+  rows: Array<{
+    id: string;
+    queueId: string;
+    action: string;
+    actorId: string | null;
+    actorName: string | null;
+    details: unknown;
+    createdAt: Date;
+  }>,
+): Promise<EnrichedAuditEntry[]> {
+  if (rows.length === 0) return [];
+  const actorIds = Array.from(
+    new Set(rows.map((r) => r.actorId).filter((v): v is string => !!v)),
+  );
+  const nameById = new Map<string, string>();
+  if (actorIds.length > 0) {
+    const userRows = await db
+      .select({ id: users.id, displayName: users.displayName, email: users.email })
+      .from(users)
+      .where(inArrayList(users.id, actorIds));
+    for (const u of userRows) {
+      nameById.set(u.id, u.displayName || u.email || u.id);
+    }
+  }
+  return rows.map((r) => {
+    const details = (r.details ?? {}) as Record<string, unknown>;
+    const field = typeof details.field === "string" ? details.field : null;
+    const resolvedActor = (r.actorId && nameById.get(r.actorId)) || r.actorName || null;
+    return {
+      id: r.id,
+      queueId: r.queueId,
+      action: r.action,
+      actionLabel: AUDIT_ACTION_LABELS[r.action] ?? r.action,
+      field,
+      fieldLabel: field ? CHECK_FIELD_LABELS[field] ?? field : null,
+      actorId: r.actorId ?? null,
+      actorName: resolvedActor,
+      details,
+      createdAt: r.createdAt.toISOString(),
+    };
+  });
+}
+
 async function loadOwnedRow(req: Request, res: Response, id: string) {
   const [row] = await db.select().from(surveyApprovalQueue).where(eq(surveyApprovalQueue.id, id)).limit(1);
   if (!row) {
@@ -195,8 +272,34 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
 
       const now = Date.now();
       const overSla = rows.filter((r) => new Date(r.slaDueAt).getTime() < now && r.status === "pending").length;
+
+      // Task #1574 — hent siste audit-rad pr. kø-element slik at hver
+      // listerad kan vise "Kvalitet hakket av Anne · 14:22". Vi henter
+      // alle audit-rader for ID-ene i ett kall og dedupliserer i JS.
+      const lastAuditByQueueId: Record<string, EnrichedAuditEntry> = {};
+      if (rows.length > 0) {
+        const queueIds = rows.map((r) => r.id);
+        const auditRows = await db
+          .select()
+          .from(surveyApprovalAudit)
+          .where(inArrayList(surveyApprovalAudit.queueId, queueIds))
+          .orderBy(desc(surveyApprovalAudit.createdAt));
+        const seen = new Set<string>();
+        const latest: typeof auditRows = [];
+        for (const r of auditRows) {
+          if (seen.has(r.queueId)) continue;
+          seen.add(r.queueId);
+          latest.push(r);
+        }
+        const enriched = await enrichAuditRows(latest);
+        for (const e of enriched) lastAuditByQueueId[e.queueId] = e;
+      }
+      const rowsWithAudit = rows.map((r) => ({
+        ...r,
+        lastAudit: lastAuditByQueueId[r.id] ?? null,
+      }));
       res.json({
-        rows,
+        rows: rowsWithAudit,
         overSla,
         reasons: REJECTION_REASON_LABELS,
         supportResolutions: SUPPORT_FOLLOWUP_RESOLUTION_LABELS,
@@ -272,12 +375,16 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
         }
         subject = response;
       }
-      const audit = await db
+      const auditRaw = await db
         .select()
         .from(surveyApprovalAudit)
         .where(eq(surveyApprovalAudit.queueId, row.id))
         .orderBy(desc(surveyApprovalAudit.createdAt))
         .limit(50);
+      // Task #1574 — enrich audit-rader med actor-navn fra users-tabellen
+      // slik at popover-en og aktivitets-loggen viser "Anne" i stedet
+      // for en bar uuid.
+      const audit = await enrichAuditRows(auditRaw);
       res.json({
         row,
         offer: offer ?? null,
@@ -296,6 +403,33 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
       res.status(500).json({ error: "internal_error" });
     }
   });
+
+  // Task #1574 — eget audit-endpoint for popover-en på listen, samme
+  // mønster som /api/admin/survey-response-flags/:responseId/audit. Her
+  // laster vi kø-raden først for å håndheve front-tilgangskontroll, og
+  // returnerer audit-rader sortert eldst først (matcher popover-UI-en).
+  app.get(
+    "/api/admin/survey-approval-queue/:id/audit",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureSurveyOfferTables();
+        const row = await loadOwnedRow(req, res, req.params.id);
+        if (!row) return;
+        const auditRaw = await db
+          .select()
+          .from(surveyApprovalAudit)
+          .where(eq(surveyApprovalAudit.queueId, row.id))
+          .orderBy(asc(surveyApprovalAudit.createdAt))
+          .limit(200);
+        const entries = await enrichAuditRows(auditRaw);
+        res.json({ entries });
+      } catch (e) {
+        logger.error(TAG, "audit feilet", { e: String(e) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
 
   app.post("/api/admin/survey-approval-queue/:id/check", requireAdmin, async (req: Request, res: Response) => {
     try {
