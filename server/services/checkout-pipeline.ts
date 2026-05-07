@@ -811,6 +811,12 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
       utmContent: input.utmContent ?? null,
       landingPage: input.landingPage ?? null,
       segment: ctx.segment ?? "anonymous",
+      // Task #1543 — Indirekte attribusjon: hvis verken utmContent eller
+      // /lp/<slug> er satt på checkouten, slår vi opp landings-side-besøk
+      // for samme besøker/sesjon i `touchpoints` innenfor attribusjons-
+      // vinduet (default 7 dager).
+      visitorId: input.visitorId ?? null,
+      sessionId: input.behaviorSessionId ?? null,
     });
   } catch (err) {
     logger.warn("CheckoutPipeline", "campaign-page conversion bump failed (soft)", {
