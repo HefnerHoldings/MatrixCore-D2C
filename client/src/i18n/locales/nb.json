@@ -254,6 +254,16 @@
       "designSlotContent": "Design-slot-innhold",
       "settings": "Innstillinger"
     },
+    "badges": {
+      "notConfigured": "ikke konfigurert",
+      "notConfiguredTitle": "Ikke konfigurert ennå — klikk for å sette opp"
+    },
+    "koblingerHints": {
+      "ga4": "GA4 er ikke koblet til Google Analytics ennå.",
+      "regnskap": "Ingen regnskapsleverandør er koblet til ennå.",
+      "betalinger": "Ingen betalingsleverandør (Stripe/Vipps/Klarna) er koblet til ennå.",
+      "engineTenants": "Ingen behavioral-engine-tenants er opprettet ennå."
+    },
     "dashboard": "Dashboard",
     "reports": "Rapporter",
     "orders": "Ordre",

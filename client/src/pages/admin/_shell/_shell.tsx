@@ -2336,7 +2336,7 @@ export function NerveShell({
                       data-testid={`nav-${it.id}`}
                       type="button"
                       onClick={onNavSelect ? () => onNavSelect(it.id, activeHub) : undefined}
-                      title={it.notConfigured ? (it.notConfiguredHint ?? "Ikke konfigurert ennå — klikk for å sette opp") : undefined}
+                      title={it.notConfigured ? (it.notConfiguredHint ?? t("nav.badges.notConfiguredTitle")) : undefined}
                       className={`group relative w-full flex items-center gap-3 px-3 py-2 rounded-md text-[13px] transition-all ${
                         it.active
                           ? "text-white"
@@ -2377,7 +2377,7 @@ export function NerveShell({
                           className="text-[8px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm font-mono"
                           style={{ background: "rgba(255,255,255,0.04)", color: "rgb(113 113 122)", border: "1px solid rgba(255,255,255,0.06)" }}
                         >
-                          ikke konfigurert
+                          {t("nav.badges.notConfigured")}
                         </span>
                       )}
                       {(() => {

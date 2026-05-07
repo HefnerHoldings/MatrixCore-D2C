@@ -254,6 +254,16 @@
       "designSlotContent": "Design slot content",
       "settings": "Settings"
     },
+    "badges": {
+      "notConfigured": "not configured",
+      "notConfiguredTitle": "Not configured yet — click to set up"
+    },
+    "koblingerHints": {
+      "ga4": "GA4 is not yet connected to Google Analytics.",
+      "regnskap": "No accounting provider is connected yet.",
+      "betalinger": "No payment provider (Stripe/Vipps/Klarna) is connected yet.",
+      "engineTenants": "No behavioral engine tenants have been created yet."
+    },
     "dashboard": "Dashboard",
     "reports": "Reports",
     "orders": "Orders",

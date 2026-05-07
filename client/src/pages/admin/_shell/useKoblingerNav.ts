@@ -14,6 +14,7 @@
 // er enten oversikts-flater eller setup-veivisere som alltid er nyttige.
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { koblingerNav, type NavSection } from "./_shell";
 import type { ActiveMatch } from "./_shell";
 import { useGa4Status, useEngineTenants } from "@/hooks/useAdminApi";
@@ -109,14 +110,17 @@ function useKoblingerConnectivity() {
   }, [services.data, ga4.data, accounting.data, engineTenants.data]);
 }
 
-const NOT_CONFIGURED_HINT: Record<string, string> = {
-  ga4: "GA4 er ikke koblet til Google Analytics ennå.",
-  regnskap: "Ingen regnskapsleverandør er koblet til ennå.",
-  // Task #1664 — Stripe/Vipps/Klarna/Webhook-replay er nå faner under
-  // én "Betalinger"-rad. Vi flagger den samlede raden som "ikke
-  // konfigurert" når ingen av de tre leverandørene er koblet til.
-  betalinger: "Ingen betalingsleverandør (Stripe/Vipps/Klarna) er koblet til ennå.",
-  "engine-tenants": "Ingen behavioral-engine-tenants er opprettet ennå.",
+// Task #1673 — Hint-tekstene oversettes via i18n. Map id → i18n-nøkkel
+// under `nav.koblingerHints`. Vi løser nøklene ved render-tid via
+// `useTranslation()` slik at språkbytte oppdaterer tooltipsene direkte.
+// Task #1664 — Stripe/Vipps/Klarna/Webhook-replay er nå faner under
+// én "Betalinger"-rad. Vi flagger den samlede raden som "ikke
+// konfigurert" når ingen av de tre leverandørene er koblet til.
+const NOT_CONFIGURED_HINT_KEY: Record<string, string> = {
+  ga4: "nav.koblingerHints.ga4",
+  regnskap: "nav.koblingerHints.regnskap",
+  betalinger: "nav.koblingerHints.betalinger",
+  "engine-tenants": "nav.koblingerHints.engineTenants",
 };
 
 /**
@@ -126,6 +130,7 @@ const NOT_CONFIGURED_HINT: Record<string, string> = {
  */
 export function useKoblingerNav(active?: ActiveMatch): NavSection[] {
   const conn = useKoblingerConnectivity();
+  const { t } = useTranslation();
   const base = koblingerNav(active);
   return useMemo(() => {
     const flagged: Record<string, boolean> = {
@@ -143,12 +148,13 @@ export function useKoblingerNav(active?: ActiveMatch): NavSection[] {
         if (!(it.id in flagged)) return it;
         const notConfigured = flagged[it.id];
         if (!notConfigured) return it;
+        const hintKey = NOT_CONFIGURED_HINT_KEY[it.id];
         return {
           ...it,
           notConfigured: true,
-          notConfiguredHint: NOT_CONFIGURED_HINT[it.id],
+          notConfiguredHint: hintKey ? t(hintKey) : undefined,
         };
       }),
     }));
-  }, [base, conn]);
+  }, [base, conn, t]);
 }
