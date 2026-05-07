@@ -1558,6 +1558,82 @@ function SegmentReportCard({
   }, [reports]);
   const grandTotal = totalsBySegment.anonymous + totalsBySegment.returning + totalsBySegment.subscriber;
 
+  // Task #1551 — Sortér tabellen etter signifikante vinnere. Vi pre-beregner
+  // signifikans pr segment for hver side så vi både kan sortere på CVR pr
+  // kolonne, telle hvor mange signifikante "+"-vinnere en side har, og
+  // filtrere bort rader uten noen sig-badge.
+  type SegRowSig = {
+    page: CampaignPage;
+    report: SegmentReport | null;
+    cvr: { anonymous: number | null; returning: number | null; subscriber: number | null };
+    sig: { returning: SignificanceBadge | null; subscriber: SignificanceBadge | null };
+    winnerCount: number;
+    hasAnySig: boolean;
+  };
+  const rows = useMemo<SegRowSig[]>(() => {
+    return pages.map((p, idx) => {
+      const r = reports[idx];
+      if (!r) {
+        return { page: p, report: null, cvr: { anonymous: null, returning: null, subscriber: null }, sig: { returning: null, subscriber: null }, winnerCount: 0, hasAnySig: false };
+      }
+      const baseline = r.perSegment.anonymous;
+      const sigFor = (seg: "returning" | "subscriber"): SignificanceBadge | null => {
+        const s = r.perSegment[seg];
+        if (s.views === 0 || s.cvr == null) return null;
+        return computeSignificance(s.views, s.conversions, baseline.views, baseline.conversions, false, minViewsForSignificance);
+      };
+      const sigRet = sigFor("returning");
+      const sigSub = sigFor("subscriber");
+      let winners = 0;
+      if (sigRet?.kind === "sig" && sigRet.direction === "up") winners += 1;
+      if (sigSub?.kind === "sig" && sigSub.direction === "up") winners += 1;
+      const hasAnySig = (sigRet?.kind === "sig") || (sigSub?.kind === "sig");
+      return {
+        page: p,
+        report: r,
+        cvr: {
+          anonymous: r.perSegment.anonymous.cvr,
+          returning: r.perSegment.returning.cvr,
+          subscriber: r.perSegment.subscriber.cvr,
+        },
+        sig: { returning: sigRet, subscriber: sigSub },
+        winnerCount: winners,
+        hasAnySig,
+      };
+    });
+  }, [pages, reports, minViewsForSignificance]);
+
+  type SortKey = "winners" | "anonymous" | "returning" | "subscriber";
+  const [sortKey, setSortKey] = useState<SortKey>("winners");
+  const [onlySignificant, setOnlySignificant] = useState(false);
+
+  const visibleRows = useMemo(() => {
+    const filtered = onlySignificant ? rows.filter((r) => r.hasAnySig) : rows.slice();
+    const score = (row: SegRowSig): [number, number] => {
+      if (sortKey === "winners") {
+        // Sider uten rapport havner sist (winnerCount=0, ingen visn).
+        const totalViews = row.report
+          ? row.report.perSegment.anonymous.views + row.report.perSegment.returning.views + row.report.perSegment.subscriber.views
+          : -1;
+        return [row.winnerCount, totalViews];
+      }
+      const cvr = row.cvr[sortKey];
+      // null-CVR (ingen visn / venter på data) sorteres alltid sist.
+      if (cvr == null) return [-1, -Infinity];
+      return [0, cvr];
+    };
+    filtered.sort((a, b) => {
+      const sa = score(a);
+      const sb = score(b);
+      if (sb[0] !== sa[0]) return sb[0] - sa[0];
+      return sb[1] - sa[1];
+    });
+    return filtered;
+  }, [rows, sortKey, onlySignificant]);
+
+  const totalWinners = useMemo(() => rows.reduce((acc, r) => acc + r.winnerCount, 0), [rows]);
+  const totalSigRows = useMemo(() => rows.filter((r) => r.hasAnySig).length, [rows]);
+
   return (
     <Card
       title="Segment-rapport"
@@ -1584,20 +1660,72 @@ function SegmentReportCard({
             })}
           </div>
 
+          <div className="flex items-center justify-between gap-3 mb-2 text-[11px] text-slate-500">
+            <div data-testid="text-segment-report-sort-summary">
+              Sortering: <span className="font-mono text-slate-700">
+                {sortKey === "winners" ? `signifikante vinnere (${totalWinners} totalt)` : `CVR ${SEGMENT_REPORT_LABELS.find((s) => s.key === sortKey)?.label}`}
+              </span>
+            </div>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none" data-testid="label-segment-report-only-significant">
+              <input
+                type="checkbox"
+                className="accent-slate-700"
+                checked={onlySignificant}
+                onChange={(e) => setOnlySignificant(e.target.checked)}
+                data-testid="toggle-segment-report-only-significant"
+              />
+              <span>Vis kun signifikante <span className="text-slate-400">({totalSigRows})</span></span>
+            </label>
+          </div>
+
           <table className="w-full text-sm">
             <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
               <tr>
-                <th className="text-left py-2 font-medium">Side</th>
-                <th className="text-right py-2 font-medium">Anonyme<br/><span className="text-[9px] text-slate-300">visn / konv · CVR</span></th>
-                <th className="text-right py-2 font-medium">Returnerende<br/><span className="text-[9px] text-slate-300">visn / konv · CVR</span></th>
-                <th className="text-right py-2 font-medium">Abonnenter<br/><span className="text-[9px] text-slate-300">visn / konv · CVR</span></th>
+                <th className="text-left py-2 font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setSortKey("winners")}
+                    className={`text-left uppercase tracking-wider font-mono ${sortKey === "winners" ? "text-slate-700" : "text-slate-400 hover:text-slate-600"}`}
+                    data-testid="button-sort-segment-report-winners"
+                    title="Sortér etter antall signifikante vinnere"
+                  >
+                    Side {sortKey === "winners" && <span aria-hidden>↓</span>}
+                  </button>
+                </th>
+                {(["anonymous", "returning", "subscriber"] as const).map((seg) => {
+                  const label = SEGMENT_REPORT_LABELS.find((s) => s.key === seg)!.label;
+                  const active = sortKey === seg;
+                  return (
+                    <th key={seg} className="text-right py-2 font-medium">
+                      <button
+                        type="button"
+                        onClick={() => setSortKey(seg)}
+                        className={`uppercase tracking-wider font-mono ${active ? "text-slate-700" : "text-slate-400 hover:text-slate-600"}`}
+                        data-testid={`button-sort-segment-report-${seg}`}
+                        title={`Sortér etter CVR for ${label}`}
+                      >
+                        {label} {active && <span aria-hidden>↓</span>}
+                      </button>
+                      <br/>
+                      <span className="text-[9px] text-slate-300">visn / konv · CVR</span>
+                    </th>
+                  );
+                })}
                 <th className="text-right py-2 font-medium">Trend 30d<br/><span className="text-[9px] text-slate-300">visn pr segment</span></th>
                 <th className="text-right py-2 font-medium">Varianter<br/><span className="text-[9px] text-slate-300">ret / abo</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {pages.map((p, idx) => {
-                const r = reports[idx];
+              {visibleRows.length === 0 && onlySignificant && (
+                <tr data-testid="row-segment-report-empty-significant">
+                  <td colSpan={6} className="py-4 text-center text-[12px] text-slate-400 italic">
+                    Ingen sider har signifikante segment-utslag ennå.
+                  </td>
+                </tr>
+              )}
+              {visibleRows.map((row) => {
+                const p = row.page;
+                const r = row.report;
                 if (!r) {
                   return (
                     <tr key={p.id} data-testid={`row-segment-report-${p.id}`}>
