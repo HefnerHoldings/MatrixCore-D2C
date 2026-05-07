@@ -570,12 +570,18 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     // Task #935 — `refundAmountFormatted` rendrer beløpet i ordrens
     // displayCurrency med NOK i parens. `refundAmount` beholdes for
     // bakoverkompat med admin-redigerte maler.
-    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "refundReference", "minSideUrl"],
+    // Task #1619 — `refundBreakdownHtml` viser linje-for-linje + total i
+    // begge valutaer ("kr 698 ≈ €60,72") når orderCurrency ≠
+    // displayCurrency, basert på samme rateId (`kursPaaOrdreDato`) som
+    // detalj-drawer-en og refusjons-modalen. Tom streng når valutaene
+    // er like — da rendres bare det enkle Beløp-feltet under.
+    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "refundBreakdownHtml", "refundReference", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
     Vi har gjennomført refusjonen knyttet til ordre <strong>{{orderNumber}}</strong>.
   </p>
+  {{refundBreakdownHtml}}
   <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
     <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;color:#333">
       <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>{{refundAmountFormatted}}</strong></td></tr>
@@ -1272,7 +1278,7 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
-  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
+  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", refundBreakdownHtml: "", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
   refund_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   refund_rejected: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", rejectionReason: "Returen kom utenfor 14-dagers fristen.", supportEmail: "support@vitapura.com" },
   refund_received: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },

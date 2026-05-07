@@ -221,3 +221,124 @@ describe("partnerCookieConfig: navnekonvensjon for både dev og prod", () => {
     assert.equal(cfg.cookie.domain, undefined);
   });
 });
+
+// Task #1559 — Den ordinære integrasjonstesten over kjører med
+// NODE_ENV=development fordi `__Secure-`-cookien krever HTTPS for at
+// nettleseren (og express-session) skal akseptere/emittere den over
+// plain HTTP. For å fange en regresjon hvor noen ved et uhell setter
+// `secure: false` eller bytter cookie-navn _kun_ i prod-grenen,
+// monterer vi her hele partner-stacken med NODE_ENV=production og lar
+// express-session emittere cookien via `trust proxy` +
+// `X-Forwarded-Proto: https` (uten å måtte boote en TLS-server).
+describe("partner-cookie i prod-modus (integrasjon)", { skip: SKIP }, () => {
+  const TEST_EMAIL = `task1559-partner-${Date.now()}@example.com`;
+  const TEST_PASSWORD = "test-password-task1559";
+  let prodApp: express.Express;
+  const PROD_NODE_ENV = process.env.NODE_ENV;
+  const PROD_PREV_ALLOWED = process.env.PARTNER_ALLOWED_ORIGINS;
+  const PROD_PREV_DOMAIN = process.env.PARTNER_COOKIE_DOMAIN;
+
+  before(async () => {
+    if (!HAS_DB) return;
+    // Dev-suitens `after` restaurerer (og kan slette) disse env-varene
+    // før prod-suiten kjører — sett dem på nytt så partner-CORS-allow-
+    // listen og cookie-Domain er på plass.
+    process.env.PARTNER_ALLOWED_ORIGINS = TEST_ALLOWED_ORIGIN;
+    process.env.PARTNER_COOKIE_DOMAIN = TEST_COOKIE_DOMAIN;
+    process.env.NODE_ENV = "production";
+    prodApp = express();
+    // express-session honorerer `req.secure`, som settes av
+    // `app.set('trust proxy', true)` + `X-Forwarded-Proto: https`. Uten
+    // dette vil cookie.secure=true forhindre at cookien emittes over
+    // testens plain-HTTP-loopback.
+    prodApp.set("trust proxy", true);
+    registerPartnerMiddleware(prodApp);
+    prodApp.use(csrfProtection);
+    prodApp.use(express.json());
+    registerPartnerRoutes(prodApp);
+
+    await db.delete(partners).where(eq(partners.email, TEST_EMAIL));
+    const passwordHash = await bcrypt.hash(TEST_PASSWORD, 4);
+    await db.insert(partners).values({
+      name: "Task 1559 Test Partner",
+      email: TEST_EMAIL,
+      passwordHash,
+      utmSources: ["task1559"],
+      isActive: true,
+    });
+  });
+
+  after(async () => {
+    if (HAS_DB) {
+      await db.delete(partners).where(eq(partners.email, TEST_EMAIL));
+    }
+    if (PROD_NODE_ENV === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = PROD_NODE_ENV;
+    if (PROD_PREV_ALLOWED === undefined) delete process.env.PARTNER_ALLOWED_ORIGINS;
+    else process.env.PARTNER_ALLOWED_ORIGINS = PROD_PREV_ALLOWED;
+    if (PROD_PREV_DOMAIN === undefined) delete process.env.PARTNER_COOKIE_DOMAIN;
+    else process.env.PARTNER_COOKIE_DOMAIN = PROD_PREV_DOMAIN;
+  });
+
+  it("POST /api/partner/login i prod-modus emitter __Secure-psid med Secure-attributt", async () => {
+    const res = await new Promise<RawResponse>((resolve, reject) => {
+      const server = prodApp.listen(0, () => {
+        const port = (server.address() as { port: number }).port;
+        const data = JSON.stringify({ email: TEST_EMAIL, password: TEST_PASSWORD });
+        const req = http.request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/api/partner/login",
+            method: "POST",
+            headers: {
+              host: "admin.test.matrixcore.no",
+              Origin: TEST_ALLOWED_ORIGIN,
+              "X-Forwarded-Proto": "https",
+              "Content-Type": "application/json",
+              "Content-Length": String(Buffer.byteLength(data)),
+            },
+          },
+          (response) => {
+            const chunks: Buffer[] = [];
+            response.on("data", (c: Buffer) => chunks.push(c));
+            response.on("end", () => {
+              server.close();
+              resolve({
+                status: response.statusCode ?? 0,
+                headers: response.headers,
+                body: Buffer.concat(chunks).toString("utf8"),
+              });
+            });
+          },
+        );
+        req.on("error", (err) => { server.close(); reject(err); });
+        req.write(data);
+        req.end();
+      });
+    });
+
+    assert.equal(res.status, 200, res.body);
+    const cookies = getSetCookies(res.headers);
+    const sessionCookie = cookies.find((c) =>
+      /^__Secure-psid=/.test(c.split(";")[0]?.trim() ?? ""),
+    );
+    assert.ok(
+      sessionCookie,
+      `prod-login må emitte __Secure-psid cookie, fikk: ${cookies.join(" || ")}`,
+    );
+    const attrs = sessionCookie!.split(";").map((p) => p.trim());
+    assert.ok(
+      attrs.some((a) => /^secure$/i.test(a)),
+      `__Secure-psid må ha Secure-attributtet i prod: ${sessionCookie}`,
+    );
+    // Sanity: Domain bevart (cross-subdomene), riktig Path, og cookien
+    // har ikke ved et uhell fått __Host- prefiks (som ville forbudt
+    // Domain= og brutt subdomene-deling).
+    const domainAttr = attrs.find((a) => /^domain=/i.test(a));
+    assert.equal(domainAttr?.split("=")[1]?.toLowerCase(), TEST_COOKIE_DOMAIN.toLowerCase());
+    const pathAttr = attrs.find((a) => /^path=/i.test(a));
+    assert.equal(pathAttr?.split("=")[1], "/api/partner");
+    assert.ok(!/^__Host-/.test(sessionCookie!.split("=")[0] ?? ""));
+  });
+});

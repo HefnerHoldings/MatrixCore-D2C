@@ -238,6 +238,7 @@
       "integrationsConnectors": "Integrasjoner · Connectors",
       "errorReport": "Feilrapport",
       "crossFrontAutoPause": "Cross-front auto-pause",
+      "crossFrontAutoSkipped": "Auto-sync hoppet over",
       "start": "Start",
       "activityStream": "Aktivitets-strøm",
       "opsQueue": "Driftskø",
@@ -822,6 +823,145 @@
       "savedToProfile": "Lagret i profilen din",
       "localOnly": "Bare lagret i denne nettleseren",
       "notSignedIn": "Ikke innlogget — valget lagres lokalt"
+    }
+  },
+  "auth": {
+    "gate": {
+      "checkingAccess": "◐ kontrollerer tilgang …"
+    },
+    "login": {
+      "brand": "Royal Tan",
+      "adminSuffix": "Admin",
+      "subtitle": "Logg inn for å administrere innhold",
+      "username": "Brukernavn",
+      "usernamePlaceholder": "admin",
+      "password": "Passord",
+      "passwordPlaceholder": "••••••••",
+      "loggingIn": "Logger inn...",
+      "logIn": "Logg inn",
+      "backToFront": "Tilbake til forsiden",
+      "errorDefault": "Innlogging feilet",
+      "errorGeneric": "Noe gikk galt. Prøv igjen."
+    }
+  },
+  "notFound404": {
+    "code": "404",
+    "title": "Siden finnes ikke",
+    "description": "Adressen <0>{{path}}</0> ble ikke funnet. Den kan ha blitt flyttet eller slettet.",
+    "backToDashboard": "Tilbake til Sentralpanel →",
+    "searchAdmin": "Søk i admin",
+    "contactSupport": "Kontakt support",
+    "didYouMean": "Mente du:",
+    "buildInfo": "matrixCORE 4.2.1 — Build a8f3c012",
+    "suggestions": {
+      "sentralpanel": { "label": "Sentralpanel", "sub": "MatrixCore start" },
+      "ordreRt10847": { "label": "Ordre #RT-10847", "sub": "Sist åpnet for 12 min" },
+      "hjelpsenter": { "label": "Hjelpsenter", "sub": "Søk i 247 artikler" }
+    }
+  },
+  "hotkeys": {
+    "title": "Hurtigtaster",
+    "subtitle": "Spar tid med tastatur-snarveier i hele admin-panelet.",
+    "close": "Lukk",
+    "tip": "Tips: Trykk <0>?</0> hvor som helst i admin for å åpne denne.",
+    "groups": {
+      "navigation": "NAVIGASJON",
+      "actions": "HANDLINGER",
+      "help": "HJELP"
+    },
+    "rows": {
+      "openCommandPalette": "Åpne kommando-palett",
+      "goDashboard": "Gå til Sentralpanel",
+      "goOrders": "Gå til Ordre",
+      "goCustomers": "Gå til Kunder",
+      "goContentStudio": "Gå til Innholds-studio",
+      "newOrder": "Ny ordre",
+      "newCampaign": "Ny kampanje",
+      "newArticle": "Ny artikkel",
+      "focusSearch": "Fokus på søkefelt",
+      "refreshPage": "Refresh siden ↻",
+      "showDialog": "Vis denne dialogen",
+      "sendFeedback": "Send tilbakemelding"
+    }
+  },
+  "globalSearch": {
+    "crumb": "Global søk",
+    "pageTitle": "Global søk",
+    "pageSubtitle": "Søk på tvers av ordre, artikler og kunder",
+    "advanced": "⌕ Avansert søk",
+    "saveSearch": "✓ Lagre søk",
+    "resultsHeading": "Søkeresultater",
+    "searching": "Søker …",
+    "summary": "{{count}} treff i ordre, artikler og kunder",
+    "minChars": "Skriv minst 2 tegn for å starte søk",
+    "input": {
+      "placeholder": "Søk på tvers av ordre, kunder og artikler — minst 2 tegn",
+      "ariaLabel": "Globalt søk"
+    },
+    "all": "Alle",
+    "filters": "Filtre",
+    "filtersSubtitle": "Begrens søket per kilde",
+    "sources": "Kilder",
+    "results": "Resultater",
+    "resultsSubtitle": "{{count}} treff · gruppert per kilde",
+    "waitingForQuery": "Venter på søkeord",
+    "promptMin": "Skriv minst 2 tegn i søkefeltet for å se resultater.",
+    "noHits": "Ingen treff for «{{query}}».",
+    "failed": "Søket feilet",
+    "ai": {
+      "label": "AI-TOLKNING",
+      "summary": "Søket «{{query}}» — {{count}} treff fordelt på 3 kilder",
+      "subEmpty": "Ingen treff. Prøv et annet søkeord eller del av navn/ordre-nummer.",
+      "sub": "Resultater er rangert per kilde fra serveren."
+    },
+    "sourceNames": {
+      "ordre": "Ordre",
+      "artikler": "Artikler",
+      "kunder": "Kunder"
+    },
+    "row": {
+      "orderTitle": "Ordre #{{ref}} — <hl></hl>",
+      "orderCtx": "Status {{status}} · kr {{value}}",
+      "articleNoCategory": "Uten kategori",
+      "articleCtx": "{{category}} · status {{status}}",
+      "articlePublished": "Publisert {{when}} · /{{slug}}",
+      "articleDraft": "Utkast · /{{slug}}",
+      "customerCtx": "{{orders}} ordre · kr {{revenue}} · {{segment}}",
+      "noSegment": "ingen segm."
+    }
+  },
+  "helpTour": {
+    "ariaClose": "Lukk rundtur",
+    "label": "RUNDTUR",
+    "step": "Steg {{current}} av {{total}}",
+    "skip": "Hopp over tour",
+    "back": "Tilbake",
+    "next": "Neste →",
+    "finish": "Fullfør",
+    "nav": {
+      "overview": "OVERSIKT",
+      "sales": "SALG",
+      "marketing": "MARKED",
+      "content": "INNHOLD",
+      "dashboard": "Sentralpanel",
+      "reports": "Rapporter",
+      "orders": "Ordre",
+      "subscriptions": "Abonnementer",
+      "refunds": "Refusjoner",
+      "marketplace": "Markedsplassen",
+      "ads": "Annonser",
+      "audiences": "Målgrupper",
+      "contentStudio": "Innholds-studio",
+      "mediaLibrary": "Mediebibliotek"
+    },
+    "steps": {
+      "1": { "spot": "Sentralpanel", "title": "Velkommen til MatrixCore", "text": "Sentralpanelet samler de viktigste tallene fra hele virksomheten — fra salg til marked og innhold." },
+      "2": { "spot": "Rapporter", "title": "Bygg dine egne rapporter", "text": "Rapport-byggeren lar deg sette sammen dashboards med dra-og-slipp og dele dem med teamet." },
+      "3": { "spot": "Ordre", "title": "Salg samlet på ett sted", "text": "Alle ordre fra alle butikker kommer inn her — sorter, filtrer og åpne hver ordre i detalj." },
+      "4": { "spot": "Markedsplassen", "title": "Sjekk dine kampanjer her", "text": "Markedsplassen samler alle annonser, kampanjer og rabatter på ett sted." },
+      "5": { "spot": "Annonser", "title": "Annonser på tvers av kanaler", "text": "Følg ytelsen til hver annonse på Meta, Google og TikTok i én tabell." },
+      "6": { "spot": "Innholds-studio", "title": "Innholds-studio", "text": "Generer artikler, produktbeskrivelser og landingssider med AI — eller skriv selv." },
+      "7": { "spot": "Mediebibliotek", "title": "Bilder og video samlet", "text": "Bulk-opplasting, organisering og automatisk metadata for alt visuelt innhold." }
     }
   }
 }

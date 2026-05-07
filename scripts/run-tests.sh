@@ -232,4 +232,18 @@ if [ "$PORTAL_FETCH_EXIT" -ne 0 ]; then
   echo "::: Portal naken-fetch-sjekk FAILED (exit $PORTAL_FETCH_EXIT)."
 fi
 
+# Task #1560 — Lint-guard mot nakne fetch()-kall i kunde-portalen
+# (Min side). Samme problem-mønster som partner-portalen: en ny seksjon
+# kan glemme `credentials: "include"`/tenant-headeren og bryte
+# SMS/e-post-login uten at noen merker det før produksjon.
+echo
+echo "Sjekker at Min side ikke har nakne fetch()-kall..."
+node "$REPO_ROOT/scripts/check-min-side-no-naked-fetch.mjs"
+MIN_SIDE_FETCH_EXIT=$?
+if [ "$MIN_SIDE_FETCH_EXIT" -ne 0 ]; then
+  OVERALL_EXIT=$MIN_SIDE_FETCH_EXIT
+  echo
+  echo "::: Min side naken-fetch-sjekk FAILED (exit $MIN_SIDE_FETCH_EXIT)."
+fi
+
 exit "$OVERALL_EXIT"

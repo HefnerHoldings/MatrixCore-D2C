@@ -63,7 +63,6 @@ type PaletteGroup = { label: string; items: PaletteItem[] };
 
 const STATIC_PAGES: PaletteItem[] = [
   { id: "p-start",      label: "Hjemskjerm",          sub: "MatrixCore — rolle-tilpasset start", href: "/admin" },
-  { id: "p-oppsett",    label: "Hjemskjerm-oppsett",  sub: "MatrixCore — rediger widgets per rolle", href: "/admin/matrixcore/hjemskjerm-oppsett" },
   { id: "p-ordre",      label: "Ordre",               sub: "Nettbutikk", href: "/admin/nettbutikk/ordre" },
   { id: "p-kunder",     label: "Kunder",              sub: "Nettbutikk", href: "/admin/nettbutikk/kunder" },
   { id: "p-prod",       label: "Produkter",           sub: "Nettbutikk", href: "/admin/nettbutikk/prod" },
@@ -71,6 +70,26 @@ const STATIC_PAGES: PaletteItem[] = [
   { id: "p-kamp",       label: "Kampanjer",           sub: "Markedsføring", href: "/admin/marked/kamp" },
   { id: "p-art",        label: "Artikler",            sub: "Innhold & SEO", href: "/admin/innhold/art" },
   { id: "p-media",      label: "Mediebibliotek",      sub: "Innhold & SEO", href: "/admin/innhold/media" },
+];
+
+// Task #1665 — Drift-verktøy fjernet fra MatrixCore-sidemenyen i task #1660
+// (Cache-statistikk, Backup, Jobber, Feature flags, Status & hendelser,
+// Innboks-makroer, Kunnskapsbase, Butikk-importer, Checkout-migrasjon,
+// Hjemskjerm-oppsett, SMS-maler) lever fortsatt på sine kanoniske ruter,
+// men trenger en oppdagbar inngang. Egen DRIFT-kategori i ⌘K-paletten
+// dekker dette uten å belaste sidemenyen igjen.
+const DRIFT_PAGES: PaletteItem[] = [
+  { id: "d-cache-stats",       label: "Cache-statistikk",   sub: "MatrixCore — drift", href: "/admin/matrixcore/cache-stats" },
+  { id: "d-backup",            label: "Backup",             sub: "MatrixCore — drift", href: "/admin/matrixcore/backup" },
+  { id: "d-jobber",            label: "Jobber",             sub: "MatrixCore — drift", href: "/admin/matrixcore/jobber" },
+  { id: "d-feature-flags",     label: "Feature flags",      sub: "MatrixCore — drift", href: "/admin/matrixcore/feature-flags" },
+  { id: "d-status-incidenter", label: "Status & hendelser", sub: "MatrixCore — drift", href: "/admin/matrixcore/status-incidenter" },
+  { id: "d-innboks-makroer",   label: "Innboks-makroer",    sub: "MatrixCore — drift", href: "/admin/matrixcore/innboks-makroer" },
+  { id: "d-kunnskapsbase",     label: "Kunnskapsbase",      sub: "MatrixCore — drift", href: "/admin/matrixcore/kunnskapsbase" },
+  { id: "d-store-imports",     label: "Butikk-importer",    sub: "MatrixCore — drift", href: "/admin/matrixcore/store-imports" },
+  { id: "d-checkout-migrasjon",label: "Checkout-migrasjon", sub: "MatrixCore — drift", href: "/admin/matrixcore/checkout-migrasjon" },
+  { id: "d-hjemskjerm-oppsett",label: "Hjemskjerm-oppsett", sub: "MatrixCore — drift", href: "/admin/matrixcore/hjemskjerm-oppsett" },
+  { id: "d-sms-maler",         label: "SMS-maler",          sub: "MatrixCore — drift", href: "/admin/matrixcore/sms-maler" },
 ];
 
 function FadedAdminBg() {
@@ -362,6 +381,7 @@ export default function KommandoPalett() {
         });
       }
       out.push({ label: "SIDER", items: STATIC_PAGES });
+      out.push({ label: "DRIFT", items: DRIFT_PAGES });
       out.push({ label: "HURTIGHANDLINGER", items: quickActions });
       return out;
     }
@@ -386,6 +406,12 @@ export default function KommandoPalett() {
     // Filtrer hurtighandlinger på fri-tekst-match.
     const lower = debounced.toLowerCase();
     const matchingActions = quickActions.filter((a) => a.label.toLowerCase().includes(lower));
+    // Task #1665 — la "drift", "cache", "backup" osv. surfaces drift-sidene
+    // også når brukeren skriver i ⌘K.
+    const matchingDrift = DRIFT_PAGES.filter((p) =>
+      p.label.toLowerCase().includes(lower) || (p.sub ?? "").toLowerCase().includes(lower)
+    );
+    if (matchingDrift.length > 0) dyn.push({ label: "DRIFT", items: matchingDrift });
     if (matchingActions.length > 0) dyn.push({ label: "HURTIGHANDLINGER", items: matchingActions });
     return dyn;
   }, [debounced, data, favorites, recentRoutes, quickActions, nlAction]);

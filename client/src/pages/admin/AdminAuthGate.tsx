@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import AdminLogin from "./login";
 
 type AuthState =
@@ -8,6 +9,7 @@ type AuthState =
 
 export function AdminAuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
+  const { t } = useTranslation();
 
   useEffect(() => {
     let cancelled = false;
@@ -31,7 +33,7 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
         className="flex h-screen w-screen items-center justify-center bg-[#0B1220] text-sm text-slate-400"
         data-testid="admin-auth-loading"
       >
-        <span className="animate-pulse">◐ kontrollerer tilgang …</span>
+        <span className="animate-pulse">{t("auth.gate.checkingAccess")}</span>
       </div>
     );
   }

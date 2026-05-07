@@ -60,6 +60,13 @@ interface FrontOverview {
 
 interface OverviewResponse { fronts: FrontOverview[]; period: string }
 interface PlansResponse { plans: Plan[] }
+interface PlanSnapshot {
+  planCode: string;
+  planName: string;
+  monthlyPriceOre: number;
+  limits: Record<Metric, number>;
+  overageRates: Record<Exclude<Metric, "api_rate_per_min" | "max_fronts">, number>;
+}
 interface InvoiceRow {
   id: string;
   frontId: string;
@@ -74,6 +81,7 @@ interface InvoiceRow {
   issuedAt: string | null;
   sentAt: string | null;
   sentToEmails: string[] | null;
+  planSnapshot: PlanSnapshot | null;
 }
 interface InvoicesResponse { invoices: InvoiceRow[] }
 
@@ -131,6 +139,7 @@ export default function PlattformFakturering() {
   });
 
   const [expandedFrontId, setExpandedFrontId] = useState<string | null>(null);
+  const [expandedInvoiceId, setExpandedInvoiceId] = useState<string | null>(null);
   const [draftPlanByFront, setDraftPlanByFront] = useState<Record<string, string>>({});
   const [draftRateOverride, setDraftRateOverride] = useState<Record<string, string>>({});
   const [statusMsg, setStatusMsg] = useState<{ tone: "ok" | "warn" | "err"; text: string } | null>(null);
@@ -547,17 +556,36 @@ export default function PlattformFakturering() {
                       <th className="text-right px-3 py-2">Beløp</th>
                       <th className="text-left px-3 py-2">Status</th>
                       <th className="text-left px-3 py-2">Sendt</th>
+                      <th className="text-right px-3 py-2">Detaljer</th>
                     </tr>
                   </thead>
                   <tbody>
                     {invoicesQuery.data!.invoices.map((inv) => {
                       const front = overviewQuery.data?.fronts.find((f) => f.frontId === inv.frontId);
+                      const snap = inv.planSnapshot;
+                      const expanded = expandedInvoiceId === inv.id;
                       return (
-                        <tr key={inv.id} className="border-b border-white/[0.04] hover:bg-white/[0.02]" data-testid={`row-invoice-${inv.id}`}>
+                        <React.Fragment key={inv.id}>
+                        <tr className="border-b border-white/[0.04] hover:bg-white/[0.02]" data-testid={`row-invoice-${inv.id}`}>
                           <td className="px-4 py-2 font-mono text-zinc-200" data-testid={`text-invoice-number-${inv.id}`}>{inv.invoiceNumber ?? "—"}</td>
                           <td className="px-3 py-2 text-zinc-300">{inv.period}</td>
                           <td className="px-3 py-2 text-zinc-300">{front?.name ?? inv.frontId.slice(0, 8)}</td>
-                          <td className="px-3 py-2 text-zinc-400 uppercase font-mono text-[10px]">{inv.planCode}</td>
+                          <td className="px-3 py-2">
+                            <div className="text-zinc-200" data-testid={`text-invoice-plan-name-${inv.id}`}>
+                              {snap?.planName ?? "—"}
+                            </div>
+                            <div className="text-[10px] text-zinc-500 uppercase font-mono" data-testid={`text-invoice-plan-code-${inv.id}`}>
+                              {inv.planCode}
+                              {!snap && (
+                                <span
+                                  className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 normal-case tracking-normal"
+                                  data-testid={`badge-no-snapshot-${inv.id}`}
+                                >
+                                  snapshot mangler
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="px-3 py-2 text-right font-mono text-zinc-100" data-testid={`text-invoice-total-${inv.id}`}>{fmtNok(inv.totalAmountOre)} kr</td>
                           <td className="px-3 py-2">
                             <StatusPill tone={inv.status === "paid" ? "ok" : inv.status === "issued" ? "info" : inv.status === "overdue" ? "warn" : "info"}>
@@ -565,7 +593,100 @@ export default function PlattformFakturering() {
                             </StatusPill>
                           </td>
                           <td className="px-3 py-2 text-zinc-500">{fmtDate(inv.sentAt)}</td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedInvoiceId((cur) => cur === inv.id ? null : inv.id)}
+                              className={`px-2 py-1 rounded text-[10px] border ${
+                                expanded
+                                  ? "bg-cyan-500/25 text-cyan-100 border-cyan-500/50"
+                                  : "bg-white/[0.03] text-zinc-300 border-white/10 hover:bg-white/[0.06]"
+                              }`}
+                              data-testid={`btn-toggle-invoice-detail-${inv.id}`}
+                              aria-expanded={expanded}
+                            >
+                              {expanded ? "Skjul" : "Vis plan"}
+                            </button>
+                          </td>
                         </tr>
+                        {expanded && (
+                          <tr className="border-b border-white/[0.04] bg-black/20" data-testid={`row-invoice-detail-${inv.id}`}>
+                            <td colSpan={8} className="px-4 py-4">
+                              <div className="text-[10px] font-mono tracking-[0.2em] text-zinc-500 uppercase mb-2">
+                                Plan på utstedingstidspunktet
+                              </div>
+                              {!snap && (
+                                <div
+                                  className="px-3 py-2 rounded bg-amber-500/10 text-amber-200 border border-amber-500/30 text-[11px]"
+                                  data-testid={`text-no-snapshot-${inv.id}`}
+                                >
+                                  Plan-snapshot ikke tilgjengelig for denne fakturaen (utstedt før Task #964).
+                                  Viser kun gjeldende plan-kode: <span className="font-mono">{inv.planCode}</span>.
+                                </div>
+                              )}
+                              {snap && (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                  <div>
+                                    <div className="flex items-baseline justify-between mb-2">
+                                      <div>
+                                        <div className="text-[12px] text-zinc-100 font-semibold" data-testid={`text-snapshot-plan-name-${inv.id}`}>
+                                          {snap.planName}
+                                        </div>
+                                        <div className="text-[10px] font-mono text-zinc-500 uppercase">{snap.planCode}</div>
+                                      </div>
+                                      <div className="text-right">
+                                        <div className="text-[12px] text-zinc-100 font-mono" data-testid={`text-snapshot-monthly-${inv.id}`}>
+                                          {fmtNok(snap.monthlyPriceOre)} kr
+                                        </div>
+                                        <div className="text-[10px] text-zinc-500">/måned (grunnpris)</div>
+                                      </div>
+                                    </div>
+                                    <div className="border-t border-white/[0.05] pt-2 space-y-0.5">
+                                      <div className="text-[10px] font-mono tracking-[0.15em] text-zinc-500 uppercase mb-1">Kvoter</div>
+                                      {METRIC_KEYS.map((m) => {
+                                        const limit = snap.limits[m] ?? 0;
+                                        return (
+                                          <div key={m} className="flex items-center justify-between text-[10px]">
+                                            <span className="text-zinc-500">{METRIC_LABEL[m]}</span>
+                                            <span className="text-zinc-300 font-mono" data-testid={`text-snapshot-limit-${inv.id}-${m}`}>
+                                              {limit < 0 ? "∞" : fmtNum(limit)}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                      <div className="flex items-center justify-between text-[10px] pt-1.5 mt-1.5 border-t border-white/[0.05]">
+                                        <span className="text-zinc-500">{METRIC_LABEL.api_rate_per_min}</span>
+                                        <span className="text-zinc-300 font-mono" data-testid={`text-snapshot-limit-${inv.id}-api_rate_per_min`}>
+                                          {snap.limits.api_rate_per_min < 0 ? "∞" : `${snap.limits.api_rate_per_min}/min`}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] font-mono tracking-[0.15em] text-zinc-500 uppercase mb-1">Overstigningspriser</div>
+                                    <div className="space-y-0.5">
+                                      {METRIC_KEYS.map((m) => {
+                                        const rate = snap.overageRates[m as Exclude<Metric, "api_rate_per_min" | "max_fronts">] ?? 0;
+                                        return (
+                                          <div key={m} className="flex items-center justify-between text-[10px]">
+                                            <span className="text-zinc-500">
+                                              {METRIC_LABEL[m]}
+                                              {m === "ai_tokens" && <span className="text-zinc-600"> (per 1000)</span>}
+                                            </span>
+                                            <span className="text-zinc-300 font-mono" data-testid={`text-snapshot-overage-${inv.id}-${m}`}>
+                                              {rate > 0 ? `${fmtNok(rate)} kr` : "—"}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>

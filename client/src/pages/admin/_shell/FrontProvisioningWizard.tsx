@@ -77,10 +77,32 @@ interface PaymentMethodLite { id: string; code: string; label: string; isActive:
 interface Props {
   /** Eksisterende front-id (resume-modus), eller null/undefined for ny. */
   initialFrontId?: string | null;
+  /**
+   * Task #1496 — Hopp direkte til et bestemt steg ved åpning. Aksepterer
+   * enten en `StepId` ("domain", "design", …) eller en `provisioningProgress`-
+   * nøkkel ("dns_subdomain" mappes til "domain" siden DNS-re-trigger-panelet
+   * lever inne i Domene-steget). Ignoreres når vi oppretter en ny front (uten
+   * frontId) — wizarden må starte på "company" da.
+   */
+  focusStep?: string | null;
   onClose: () => void;
   /** Kalles når en helt ny front er opprettet, slik at parent kan refetche. */
   onCreated?: (frontId: string) => void;
 }
+
+// Task #1496 — Map fra `focusStep`-strenger som callers bruker til faktiske
+// `StepId`-er i wizarden. `dns_subdomain` peker mot "domain"-steget der
+// `DnsProvisioningPanel` (re-trigger-knappen) finnes.
+const FOCUS_STEP_MAP: Record<string, StepId> = {
+  company: "company",
+  domain: "domain",
+  dns_subdomain: "domain",
+  design: "design",
+  payments: "payments",
+  mail: "mail",
+  import: "import",
+  accounting: "accounting",
+};
 
 function stepProgress(front: FrontRow | null, stepId: StepId): { done: boolean; skipped: boolean } {
   const map = front?.provisioningProgress ?? {};
@@ -98,9 +120,19 @@ function slugify(s: string): string {
     .slice(0, 60);
 }
 
-export default function FrontProvisioningWizard({ initialFrontId, onClose, onCreated }: Props) {
+export default function FrontProvisioningWizard({ initialFrontId, focusStep, onClose, onCreated }: Props) {
   const qc = useQueryClient();
-  const [stepIndex, setStepIndex] = useState(0);
+  // Task #1496 — Hopp direkte til ønsket steg når wizarden åpnes for en
+  // eksisterende front (typisk "domain" via DNS-badge). Ny front (uten
+  // initialFrontId) må alltid starte på 0 ("company").
+  const initialStepIndex = (() => {
+    if (!initialFrontId || !focusStep) return 0;
+    const mapped = FOCUS_STEP_MAP[focusStep];
+    if (!mapped) return 0;
+    const idx = STEPS.findIndex((s) => s.id === mapped);
+    return idx >= 0 ? idx : 0;
+  })();
+  const [stepIndex, setStepIndex] = useState(initialStepIndex);
   const [frontId, setFrontId] = useState<string | null>(initialFrontId ?? null);
   const [error, setError] = useState<string | null>(null);
 

@@ -233,6 +233,23 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
     temperature: 0.3,
   },
   {
+    key: "product_image_alt_suggest",
+    name: "Foreslå alt-tekst for produktbilde",
+    description:
+      "GPT-4o vision: foreslår beskrivende alt-tekst (norsk, ~140 tegn) basert på selve bildet og produktnavnet. Brukes av «Foreslå»-knappen i alt-editoren i ProductImagesPanel.",
+    model: "gpt-4o",
+    systemPrompt: [
+      "Du skriver beskrivende alt-tekst på norsk for produktbilder i en",
+      "nettbutikk. Hold det kort (under 140 tegn), faktabasert og konkret.",
+      "Beskriv hva som faktisk vises i bildet (vinkel, emballasje, miljø,",
+      "person/hud-type hvis relevant). Ikke start med «Bilde av» eller «Et",
+      "bilde som viser». Inkluder produktnavnet kun hvis det er naturlig.",
+      "Returner kun selve alt-teksten, ingen anførselstegn eller forklaring.",
+    ].join("\n"),
+    userPromptTemplate: "Produktnavn: {{productName}}",
+    temperature: 0.4,
+  },
+  {
     key: "survey_evaluate_sentiment_supplement",
     name: "Sentiment-evaluator (kosttilskudd)",
     description:

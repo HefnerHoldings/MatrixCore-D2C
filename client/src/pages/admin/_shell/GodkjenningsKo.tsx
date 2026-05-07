@@ -14,6 +14,20 @@ import { HubTabs, UNDERSOKELSER_HUB_TABS } from "./HubTabs";
 
 const ACCENT: NerveAccent = ACCENTS.pink ?? Object.values(ACCENTS)[0];
 
+// Task #1574 — siste audit-rad pr. kø-element + full popover-historikk.
+interface AuditEntry {
+  id: string;
+  queueId: string;
+  action: string;
+  actionLabel: string;
+  field: string | null;
+  fieldLabel: string | null;
+  actorId: string | null;
+  actorName: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
 interface QueueRow {
   id: string;
   offerId: string | null;
@@ -36,6 +50,13 @@ interface QueueRow {
   firstClickedBy?: string | null;
   assignee?: string | null;
   escalatedAt?: string | null;
+  // Task #1603 — manuell "Tildel meg"-ack fra Kunde-Hub speiles hit slik
+  // at support-køen kan vise hvem som tok saken og når.
+  acknowledgedAt?: string | null;
+  acknowledgedBy?: string | null;
+  acknowledgedByName?: string | null;
+  // Task #1574 — siste audit-rad (hvem gjorde sist hva).
+  lastAudit?: AuditEntry | null;
 }
 
 interface CommunicationLogRow {
@@ -73,7 +94,7 @@ interface OfferDetail {
     surveyId: string;
   } | null;
   subject: Record<string, unknown> | null;
-  audit: Array<{ id: string; action: string; createdAt: string; details: Record<string, unknown>; actorName: string | null }>;
+  audit: AuditEntry[];
   // Task #858 — kun satt for support_followup-rader.
   response: SurveyResponseRow | null;
   survey: { id: string; title?: string } | null;
@@ -96,6 +117,31 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+}
+
+// Task #1574 — kort tids-format for badge-en på rad-en (kun klokkeslett
+// for samme dag, ellers dato + tid).
+function formatShortTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? d.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+}
+
+// Task #1574 — kort norsk-tekst for siste audit-rad pr. listerad. Eks:
+// "Kvalitet hakket av Anne · 14:22", "Anne godkjente · 14:22".
+function describeLastAudit(a: AuditEntry): string {
+  const who = a.actorName ?? "ukjent";
+  const time = formatShortTime(a.createdAt);
+  if (a.action === "check" && a.fieldLabel) {
+    return `${a.fieldLabel} hakket av ${who} · ${time}`;
+  }
+  if (a.action === "uncheck" && a.fieldLabel) {
+    return `${a.fieldLabel} fjernet av ${who} · ${time}`;
+  }
+  return `${who} ${a.actionLabel} · ${time}`;
 }
 
 function isOverSla(row: QueueRow): boolean {
@@ -132,6 +178,8 @@ export default function GodkjenningsKo(): JSX.Element {
   }, []);
 
   const [statusFilter, setStatusFilter] = useState<"pending" | "approved" | "rejected">("pending");
+  // Task #1603 — assignee-filter for support-fanen.
+  const [assigneeFilter, setAssigneeFilter] = useState<"all" | "unassigned" | "me">("all");
   const [tab, setTab] = useState<Tab>(initialQuery.tab);
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [overSla, setOverSla] = useState(0);
@@ -164,10 +212,41 @@ export default function GodkjenningsKo(): JSX.Element {
   const [resolveReason, setResolveReason] = useState("issue_resolved");
   const [resolveComment, setResolveComment] = useState("");
 
+  // Task #1574 — popover-state for «full audit-historikk» pr. listerad.
+  // Hentes lazily første gang en rad hovers, og caches pr. queueId.
+  const [hoverAuditId, setHoverAuditId] = useState<string | null>(null);
+  const [auditCache, setAuditCache] = useState<Record<string, AuditEntry[]>>({});
+  const [auditLoading, setAuditLoading] = useState<Record<string, boolean>>({});
+
+  // Task #1574 — bust audit-popover-cachen når listen reloades
+  // (mutasjoner bumper `version`), ellers blir popover-en stale.
+  useEffect(() => {
+    setAuditCache({});
+  }, [version]);
+
+  async function ensureAuditLoaded(queueId: string) {
+    if (auditCache[queueId] || auditLoading[queueId]) return;
+    setAuditLoading((m) => ({ ...m, [queueId]: true }));
+    try {
+      const d = await api<{ entries: AuditEntry[] }>(
+        `/api/admin/survey-approval-queue/${queueId}/audit`,
+      );
+      setAuditCache((m) => ({ ...m, [queueId]: d.entries }));
+    } catch {
+      // svelg — popover viser tom-state
+      setAuditCache((m) => ({ ...m, [queueId]: [] }));
+    } finally {
+      setAuditLoading((m) => ({ ...m, [queueId]: false }));
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({ status: statusFilter, tab });
+    if (tab === "support" && assigneeFilter !== "all") {
+      params.set("assignee", assigneeFilter);
+    }
     api<{
       rows: QueueRow[];
       overSla: number;
@@ -185,7 +264,7 @@ export default function GodkjenningsKo(): JSX.Element {
       .catch((e) => !cancelled && setError(String(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => { cancelled = true; };
-  }, [statusFilter, tab, version]);
+  }, [statusFilter, tab, version, assigneeFilter]);
 
   useEffect(() => {
     if (!selectedId) { setDetail(null); return; }
@@ -371,6 +450,25 @@ export default function GodkjenningsKo(): JSX.Element {
             {s === "pending" ? "Venter" : s === "approved" ? (tab === "support" ? "Løst" : "Godkjent") : "Avvist"}
           </button>
         ))}
+        {/* Task #1603 — assignee-filter, kun for support-fanen. */}
+        {tab === "support" && (
+          <>
+            <span style={{ width: 1, background: "#e5e7eb", margin: "0 4px" }} />
+            {([
+              { id: "all", label: "Alle" },
+              { id: "unassigned", label: "Ikke tatt" },
+              { id: "me", label: "Tatt av meg" },
+            ] as const).map((f) => (
+              <button key={f.id}
+                type="button"
+                data-testid={`button-filter-assignee-${f.id}`}
+                onClick={() => setAssigneeFilter(f.id)}
+                style={{ padding: "6px 12px", border: assigneeFilter === f.id ? "2px solid #111" : "1px solid #ccc", background: assigneeFilter === f.id ? "#dbeafe" : "white", borderRadius: 4 }}>
+                {f.label}
+              </button>
+            ))}
+          </>
+        )}
       </div>
 
       {error && <div style={{ color: "crimson", marginBottom: 12 }} data-testid="text-error">{error}</div>}
@@ -381,11 +479,17 @@ export default function GodkjenningsKo(): JSX.Element {
           {!loading && rows.length === 0 && <p>Ingen elementer i denne køen.</p>}
           <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 600, overflowY: "auto" }}>
             {rows.map((r) => (
-              <button
+              <div
                 key={r.id}
+                style={{ position: "relative" }}
+                onMouseEnter={() => { setHoverAuditId(r.id); void ensureAuditLoaded(r.id); }}
+                onMouseLeave={() => setHoverAuditId((cur) => (cur === r.id ? null : cur))}
+              >
+              <button
                 type="button"
                 data-testid={`row-queue-${r.id}`}
                 onClick={() => setSelectedId(r.id)}
+                onFocus={() => { setHoverAuditId(r.id); void ensureAuditLoaded(r.id); }}
                 style={{
                   textAlign: "left",
                   padding: 10,
@@ -393,6 +497,7 @@ export default function GodkjenningsKo(): JSX.Element {
                   background: "white",
                   borderRadius: 6,
                   cursor: "pointer",
+                  width: "100%",
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -411,15 +516,23 @@ export default function GodkjenningsKo(): JSX.Element {
                   {ageDays(r.createdAt)} d gammel · SLA {formatDate(r.slaDueAt)}
                 </div>
                 {/* Task #1388 — vis hvem som tok saken (klikket SLA-mailen)
-                    eller om eskalering er sendt. Kun for support-fanen. */}
-                {r.kind === "support_followup" && (r.assignee || r.escalatedAt || r.firstOpenedAt) && (
+                    eller om eskalering er sendt. Kun for support-fanen.
+                    Task #1603 — i tillegg: manuell "Tildel meg"-ack fra
+                    Kunde-Hub speiles til acknowledged*-feltene og vises
+                    her som primær "Tatt av"-badge med tidspunkt. */}
+                {r.kind === "support_followup" && (r.acknowledgedAt || r.assignee || r.escalatedAt || r.firstOpenedAt) && (
                   <div style={{ fontSize: "0.74rem", color: "#444", marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap" }} data-testid={`row-engagement-${r.id}`}>
-                    {r.assignee && (
+                    {r.acknowledgedAt && (
+                      <span style={{ background: "#dcfce7", color: "#166534", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-ack-${r.id}`}>
+                        Tatt av {r.acknowledgedByName ?? r.acknowledgedBy ?? "agent"} · {formatDate(r.acknowledgedAt)}
+                      </span>
+                    )}
+                    {!r.acknowledgedAt && r.assignee && (
                       <span style={{ background: "#dbeafe", color: "#1e40af", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-assignee-${r.id}`}>
                         Tatt av {r.assignee}
                       </span>
                     )}
-                    {!r.assignee && r.firstOpenedAt && (
+                    {!r.acknowledgedAt && !r.assignee && r.firstOpenedAt && (
                       <span style={{ background: "#fef3c7", color: "#92400e", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-opened-${r.id}`}>
                         Åpnet, ikke klikket
                       </span>
@@ -431,7 +544,63 @@ export default function GodkjenningsKo(): JSX.Element {
                     )}
                   </div>
                 )}
+                {/* Task #1574 — siste audit-rad: viser hvem som sist
+                    hektet av sjekklisten / approvet / rejected. */}
+                {r.lastAudit && (
+                  <div
+                    style={{ fontSize: "0.74rem", color: "#475569", marginTop: 4, fontStyle: "italic" }}
+                    data-testid={`text-last-audit-${r.id}`}
+                  >
+                    {describeLastAudit(r.lastAudit)}
+                  </div>
+                )}
               </button>
+              {/* Task #1574 — hover-popover med full audit-historikk
+                  for denne kø-raden. */}
+              {hoverAuditId === r.id && (
+                <div
+                  data-testid={`popover-audit-${r.id}`}
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    right: 0,
+                    marginTop: 4,
+                    zIndex: 20,
+                    background: "white",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 6,
+                    padding: 10,
+                    boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
+                    fontSize: "0.78rem",
+                    color: "#0f172a",
+                    maxHeight: 260,
+                    overflowY: "auto",
+                  }}
+                >
+                  <div style={{ fontWeight: 600, marginBottom: 6 }}>Aktivitets-logg</div>
+                  {auditLoading[r.id] && <div>Laster …</div>}
+                  {!auditLoading[r.id] && (auditCache[r.id]?.length ?? 0) === 0 && (
+                    <div style={{ color: "#64748b" }}>Ingen oppføringer ennå.</div>
+                  )}
+                  {(auditCache[r.id] ?? []).map((a) => (
+                    <div
+                      key={a.id}
+                      style={{ borderTop: "1px solid #f1f5f9", padding: "4px 0" }}
+                      data-testid={`popover-audit-entry-${a.id}`}
+                    >
+                      <div>
+                        <strong>{a.actorName ?? "ukjent"}</strong>{" "}
+                        {a.fieldLabel && (a.action === "check" || a.action === "uncheck")
+                          ? (a.action === "check" ? `hakket «${a.fieldLabel}»` : `fjernet hak på «${a.fieldLabel}»`)
+                          : a.actionLabel}
+                      </div>
+                      <div style={{ color: "#64748b" }}>{formatDate(a.createdAt)}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              </div>
             ))}
           </div>
         </Card>
@@ -507,14 +676,20 @@ export default function GodkjenningsKo(): JSX.Element {
               )}
 
               {/* Task #1388 — SLA-mail-engagement-panel. Viser hvem som
-                  åpnet/klikket varselmailen og om saken er eskalert. */}
-              {detail.row.kind === "support_followup" && (detail.row.firstOpenedAt || detail.row.firstClickedAt || detail.row.assignee || detail.row.escalatedAt) && (
+                  åpnet/klikket varselmailen og om saken er eskalert.
+                  Task #1603 — viser også manuell "Tildel meg"-ack hvis satt. */}
+              {detail.row.kind === "support_followup" && (detail.row.acknowledgedAt || detail.row.firstOpenedAt || detail.row.firstClickedAt || detail.row.assignee || detail.row.escalatedAt) && (
                 <div
                   style={{ marginBottom: 12, padding: 10, background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 6 }}
                   data-testid="panel-sla-engagement"
                 >
                   <div style={{ fontWeight: 600, marginBottom: 6 }}>SLA-mail-status</div>
                   <div style={{ fontSize: "0.85rem", display: "grid", gap: 4 }}>
+                    {detail.row.acknowledgedAt && (
+                      <div data-testid="text-sla-acknowledged" style={{ color: "#166534" }}>
+                        Tatt manuelt: <strong>{detail.row.acknowledgedByName ?? detail.row.acknowledgedBy ?? "agent"}</strong> · {formatDate(detail.row.acknowledgedAt)}
+                      </div>
+                    )}
                     <div data-testid="text-sla-opened">
                       Åpnet: {detail.row.firstOpenedAt
                         ? <><strong>{detail.row.firstOpenedBy ?? "ukjent mottaker"}</strong> · {formatDate(detail.row.firstOpenedAt)}</>
@@ -854,11 +1029,15 @@ export default function GodkjenningsKo(): JSX.Element {
                 <div style={{ maxHeight: 200, overflowY: "auto", fontSize: "0.8rem", color: "#444" }}>
                   {detail.audit.length === 0 && <div>Ingen oppføringer ennå.</div>}
                   {detail.audit.map((a) => (
-                    <div key={a.id} style={{ borderBottom: "1px solid #f3f4f6", padding: "4px 0" }}>
-                      {formatDate(a.createdAt)} — <strong>{a.action}</strong>
-                      {a.actorName ? ` (${a.actorName})` : ""}
-                      {Object.keys(a.details ?? {}).length > 0 && (
-                        <span style={{ color: "#888" }}> · {JSON.stringify(a.details)}</span>
+                    <div key={a.id} style={{ borderBottom: "1px solid #f3f4f6", padding: "4px 0" }} data-testid={`audit-entry-${a.id}`}>
+                      {formatDate(a.createdAt)} — <strong>{a.actorName ?? "ukjent"}</strong>{" "}
+                      {a.fieldLabel && (a.action === "check" || a.action === "uncheck")
+                        ? (a.action === "check" ? `hakket «${a.fieldLabel}»` : `fjernet hak på «${a.fieldLabel}»`)
+                        : a.actionLabel}
+                      {Object.keys(a.details ?? {}).filter((k) => k !== "field").length > 0 && (
+                        <span style={{ color: "#888" }}> · {JSON.stringify(
+                          Object.fromEntries(Object.entries(a.details).filter(([k]) => k !== "field")),
+                        )}</span>
                       )}
                     </div>
                   ))}

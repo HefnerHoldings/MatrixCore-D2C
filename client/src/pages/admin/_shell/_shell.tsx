@@ -494,6 +494,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         // CrossFrontSyncIndicator (frekvens, accept/dismiss-rate, snitt
         // burst-størrelse) + tuning av terskler uten redeploy.
         { id: "auto-pause-innsikt", label: "nav.items.crossFrontAutoPause", icon: <span>⏸</span>, active: isActive("auto-pause-innsikt") },
+        // Task #1498 — Surface `cross_front_repush_auto_skipped`-rader så
+        // editor ser hvilke kopier auto-sync har hoppet over og når.
+        { id: "auto-sync-hoppet-over", label: "nav.items.crossFrontAutoSkipped", icon: <span>⤳</span>, active: isActive("auto-sync-hoppet-over") },
       ],
     },
   ];
@@ -892,6 +895,23 @@ const STATIC_PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
     { id: "a-kampanje",  label: "Lansér kampanje",   sub: "Velg kanal + budsjett",       shortcut: "⌘L", kind: "action" },
     { id: "a-kobling",   label: "Koble ny kilde",    sub: "Shopify, Klaviyo, Meta…",     shortcut: "⌘+", kind: "action" },
   ]},
+  // Task #1665 — Drift-verktøy fjernet fra MatrixCore-sidemenyen i task #1660
+  // får en egen oppdagbar gruppe i ⌘K. Hver oppføring deep-linker rett til
+  // /admin/matrixcore/<slug> via `href`, som `useAdminPaletteSelect` ruter
+  // direkte (kind:"page" + hub:"matrixcore" sikrer hub-markøren i raden).
+  { group: "Drift", items: [
+    { id: "d-cache-stats",        label: "Cache-statistikk",   sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/cache-stats" },
+    { id: "d-backup",             label: "Backup",             sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/backup" },
+    { id: "d-jobber",             label: "Jobber",             sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/jobber" },
+    { id: "d-feature-flags",      label: "Feature flags",      sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/feature-flags" },
+    { id: "d-status-incidenter",  label: "Status & hendelser", sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/status-incidenter" },
+    { id: "d-innboks-makroer",    label: "Innboks-makroer",    sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/innboks-makroer" },
+    { id: "d-kunnskapsbase",      label: "Kunnskapsbase",      sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/kunnskapsbase" },
+    { id: "d-store-imports",      label: "Butikk-importer",    sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/store-imports" },
+    { id: "d-checkout-migrasjon", label: "Checkout-migrasjon", sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/checkout-migrasjon" },
+    { id: "d-hjemskjerm-oppsett", label: "Hjemskjerm-oppsett", sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/hjemskjerm-oppsett" },
+    { id: "d-sms-maler",          label: "SMS-maler",          sub: "MatrixCore — drift", kind: "page", hub: "matrixcore", href: "/admin/matrixcore/sms-maler" },
+  ]},
 ];
 
 const STATUS_CFG: Record<SourceStatus, { dot: string; label: string }> = {
@@ -1059,10 +1079,15 @@ export function NerveShell({
   // site-switcheren og fra Fronts-siden via en custom event.
   const [frontWizardOpen, setFrontWizardOpen] = useState(false);
   const [frontWizardResumeId, setFrontWizardResumeId] = useState<string | null>(null);
+  // Task #1496 — `focusStep` lar callers (f.eks. DNS-badge i front-listen) be
+  // wizarden om å åpne et bestemt steg direkte (typisk "domain" som inneholder
+  // DNS-re-trigger-panelet) i stedet for default første steg.
+  const [frontWizardFocusStep, setFrontWizardFocusStep] = useState<string | null>(null);
   useEffect(() => {
     function onOpen(e: Event) {
-      const detail = (e as CustomEvent<{ frontId?: string | null }>).detail ?? {};
+      const detail = (e as CustomEvent<{ frontId?: string | null; focusStep?: string | null }>).detail ?? {};
       setFrontWizardResumeId(detail.frontId ?? null);
+      setFrontWizardFocusStep(detail.focusStep ?? null);
       setFrontWizardOpen(true);
     }
     if (typeof window !== "undefined") {
@@ -2717,8 +2742,36 @@ export function NerveShell({
             )}
           </div>
 
-          {headerActions && (
-            <div className="flex items-center gap-2 shrink-0">{headerActions}</div>
+          {(activeHub || headerActions) && (
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Task #1675 — «Drift-verktøy»-knapp som åpner ⌘K-paletten
+                  forhåndsfiltrert på «drift» slik at DRIFT-gruppen vises
+                  øverst. Gir musa-brukere én klikk-rute til drift-flatene
+                  (Cache-statistikk, Backup, Jobber, Feature flags, Status
+                  & hendelser, Innboks-makroer, Kunnskapsbase, Butikk-
+                  importer, Checkout-migrasjon, Hjemskjerm-oppsett, SMS-
+                  maler) uten å måtte huske ⌘K-snarveien. Knappen rendres
+                  kun på MatrixCore-hubene (alle NerveShell-sider som setter
+                  `activeHub`), ikke på flater uten hub-kontekst. */}
+              {activeHub && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaletteQuery("drift");
+                    setPaletteIdx(0);
+                    setPaletteOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-md transition"
+                  title="Åpne kommando-paletten filtrert på drift-verktøy"
+                  aria-label="Åpne drift-verktøy"
+                  data-testid="btn-open-drift-tools"
+                >
+                  <span aria-hidden="true">⚙</span>
+                  <span>Drift-verktøy</span>
+                </button>
+              )}
+              {headerActions}
+            </div>
           )}
         </header>
 
@@ -2945,7 +2998,8 @@ export function NerveShell({
       {frontWizardOpen && (
         <FrontProvisioningWizard
           initialFrontId={frontWizardResumeId}
-          onClose={() => { setFrontWizardOpen(false); setFrontWizardResumeId(null); }}
+          focusStep={frontWizardFocusStep}
+          onClose={() => { setFrontWizardOpen(false); setFrontWizardResumeId(null); setFrontWizardFocusStep(null); }}
         />
       )}
     </div>

@@ -29,6 +29,29 @@ interface FrontRow {
   isDefault: boolean;
   isActive: boolean;
   createdAt: string;
+  // Task #1496 — DNS-status hentes fra `provisioningProgress.dns_subdomain.data.status`
+  // slik at admin ser auto-DNS-tilstanden direkte i front-listen uten å åpne wizarden.
+  provisioningProgress: Record<string, {
+    done?: boolean;
+    skipped?: boolean;
+    completedAt?: string;
+    data?: Record<string, unknown>;
+  }> | null;
+}
+
+// Task #1496 — Tolker `dns_subdomain.data.status` til et lite badge i tabellen.
+// `skipped` (noop / dev) returnerer null så det ikke støyer i lista.
+type DnsBadgeStatus = "ok" | "failed" | "mismatch" | "pending";
+function readDnsStatus(f: FrontRow): { status: DnsBadgeStatus; raw: string } | null {
+  const entry = f.provisioningProgress?.dns_subdomain;
+  if (!entry) return null;
+  const raw = typeof entry.data?.status === "string" ? (entry.data.status as string) : "";
+  if (raw === "skipped") return null;
+  if (raw === "created" || raw === "exists") return { status: "ok", raw };
+  if (raw === "failed") return { status: "failed", raw };
+  if (raw === "mismatch") return { status: "mismatch", raw };
+  // Har en oppføring (f.eks. patch uten data.status enda) — vis som pending.
+  return { status: "pending", raw: raw || "ukjent" };
 }
 
 interface ProfileLite { id: string; name: string; isDefault?: boolean | null }
@@ -326,6 +349,7 @@ export default function Fronts() {
                   <th className="text-left py-2">Navn</th>
                   <th className="text-left">Slug</th>
                   <th className="text-left">Domene</th>
+                  <th className="text-left">DNS</th>
                   <th className="text-left">Checkout</th>
                   <th className="text-left">Status</th>
                   <th className="text-right">Handling</th>
@@ -344,6 +368,44 @@ export default function Fronts() {
                       {(f.hostAliases?.length ?? 0) > 0 && (
                         <div className="text-[10px] text-slate-400 mt-0.5">+{f.hostAliases!.length} alias</div>
                       )}
+                    </td>
+                    <td className="text-[12px]">
+                      {(() => {
+                        const dns = readDnsStatus(f);
+                        if (!dns) {
+                          return <span className="text-[10px] text-slate-300">—</span>;
+                        }
+                        const tone =
+                          dns.status === "ok" ? "ok"
+                          : dns.status === "failed" ? "crit"
+                          : dns.status === "mismatch" ? "warn"
+                          : "neutral";
+                        const label =
+                          dns.status === "ok" ? "DNS OK"
+                          : dns.status === "failed" ? "DNS feilet"
+                          : dns.status === "mismatch" ? "DNS mismatch"
+                          : "DNS venter";
+                        const title =
+                          dns.status === "ok" ? "Auto-DNS er på plass. Klikk for å åpne wizarden."
+                          : dns.status === "failed" ? "Auto-DNS feilet. Klikk for å åpne wizarden og re-trigge."
+                          : dns.status === "mismatch" ? "Auto-DNS-record peker feil. Klikk for å åpne wizarden og re-trigge."
+                          : "Auto-DNS er ikke fullført ennå. Klikk for å åpne wizarden.";
+                        return (
+                          <button
+                            type="button"
+                            title={title}
+                            onClick={() => {
+                              if (typeof window !== "undefined") {
+                                window.dispatchEvent(new CustomEvent("matrixcore:open-front-wizard", { detail: { frontId: f.id, focusStep: "dns_subdomain" } }));
+                              }
+                            }}
+                            className="inline-flex items-center hover:opacity-80"
+                            data-testid={`btn-dns-status-${f.id}`}
+                          >
+                            <StatusPill tone={tone}>{label}</StatusPill>
+                          </button>
+                        );
+                      })()}
                     </td>
                     <td className="text-[12px] text-slate-600 font-mono">{f.defaultCheckoutType ?? "standard"}</td>
                     <td>

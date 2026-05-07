@@ -61,6 +61,12 @@ type UsageDialogState = {
   imageId: string;
   status: "loading" | "ready";
   usages: ImageUsage[];
+  // Task #1597 — admin kan velge et erstatningsbilde fra samme produkt
+  // som vil overta alle aktive referanser før slettingen utføres.
+  replaceWithImageId: string;
+  // Task #1598 — `view` åpner samme dialog uten slett-knapp slik at admin
+  // kan inspisere bruken fra et badge på tile-en uten risiko for sletting.
+  mode: "delete" | "view";
 };
 
 function entityTypeLabel(t: ImageUsage["entityType"]): string {
@@ -105,7 +111,12 @@ function SortableTile({
   onDelete,
   onSaveAlt,
   onSaveFrameCount,
+  onShowUsage,
+  usageCount,
+  usageLoading,
   busy,
+  autoSuggest,
+  onAutoSuggestConsumed,
 }: {
   image: ProductImageRecord;
   disabled: boolean;
@@ -116,7 +127,16 @@ function SortableTile({
   // Task #1651 — lagre admin-overstyrt antall frames for spin360.
   // `null` = "utled fra bildet" (klientens fall-back).
   onSaveFrameCount: (id: string, frameCount: number | null) => Promise<void> | void;
+  // Task #1598 — vis bruk-badge og åpne lese-modus av usage-listen.
+  onShowUsage: (id: string) => void;
+  usageCount: number | null;
+  usageLoading: boolean;
   busy: boolean;
+  // Task #1617 — auto-foreslå alt-tekst rett etter opplasting. Tile-en
+  // viser en spinner mens AI tenker, og åpner alt-editoren med forslaget
+  // ferdig utfylt (uten å lagre) så snart svaret kommer.
+  autoSuggest?: { status: "loading" | "ready"; alt?: string };
+  onAutoSuggestConsumed?: () => void;
 }) {
   const { toast } = useToast();
   // Task #960 — AI-forslag for alt-tekst. Vi bruker en lokal mutation
@@ -146,6 +166,16 @@ function SortableTile({
   useEffect(() => {
     if (!editingAlt) setDraftAlt(image.alt ?? "");
   }, [image.alt, editingAlt]);
+  // Task #1617 — når et auto-forslag er klart åpnes alt-editoren med
+  // forslaget ferdig utfylt (uten å lagre). Vi rapporterer tilbake til
+  // foreldrekomponenten så den kan rydde opp i sin pending-state.
+  useEffect(() => {
+    if (autoSuggest?.status === "ready" && autoSuggest.alt && !editingAlt) {
+      setDraftAlt(autoSuggest.alt);
+      setEditingAlt(true);
+      onAutoSuggestConsumed?.();
+    }
+  }, [autoSuggest, editingAlt, onAutoSuggestConsumed]);
   // Task #1651 — antall frames for spin360 kan overstyres direkte fra
   // tile-en. Tom verdi = "utled fra bildet" (klientens fall-back, der
   // kvadratiske frames antas). Vi bruker streng-state slik at admin kan
@@ -198,6 +228,43 @@ function SortableTile({
           data-testid={`badge-primary-${image.id}`}
         >
           Primær
+        </span>
+      )}
+      {/* Task #1617 — spinner mens AI lager auto-forslag for alt-tekst. */}
+      {autoSuggest?.status === "loading" && (
+        <span
+          className="absolute bottom-1 left-1 text-[9px] uppercase tracking-wider bg-violet-600 text-white rounded px-1.5 py-0.5 font-semibold pointer-events-none flex items-center gap-1"
+          data-testid={`badge-alt-suggesting-${image.id}`}
+        >
+          <span className="inline-block h-2 w-2 rounded-full bg-white/80 animate-pulse" />
+          AI tenker …
+        </span>
+      )}
+      {/* Task #1598 — vis bruks-badge på tile-en. Klikk åpner lese-modus
+          av usage-listen uten slett-knapp. Plasseres under primær-badgen
+          slik at de ikke kolliderer på primærbildet. */}
+      {usageCount !== null && usageCount > 0 && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onShowUsage(image.id);
+          }}
+          disabled={busy}
+          className={`absolute ${image.isPrimary ? "top-6" : "top-1"} left-1 text-[9px] uppercase tracking-wider bg-sky-600 hover:bg-sky-700 text-white rounded px-1.5 py-0.5 font-semibold shadow-sm disabled:opacity-60`}
+          title={`I bruk ${usageCount} sted${usageCount === 1 ? "" : "er"} — klikk for å se hvor`}
+          data-testid={`badge-usage-${image.id}`}
+        >
+          {usageCount} bruk
+        </button>
+      )}
+      {usageCount === null && usageLoading && (
+        <span
+          className={`absolute ${image.isPrimary ? "top-6" : "top-1"} left-1 text-[9px] uppercase tracking-wider bg-slate-300/80 text-slate-700 rounded px-1.5 py-0.5 font-semibold pointer-events-none`}
+          data-testid={`badge-usage-loading-${image.id}`}
+        >
+          …
         </span>
       )}
       {/* Task #1651 — vis tydelig at dette er en spin360-rigg, og hvor
@@ -425,10 +492,52 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   const queryKey = useMemo(() => [`/api/admin/products/${productId}/images`], [productId]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [usageDialog, setUsageDialog] = useState<UsageDialogState | null>(null);
+  // Task #1617 — auto-foreslå alt-tekst rett etter opplasting. Vi
+  // sporer status pr. bilde-id slik at flere parallelle opplastinger
+  // ikke kolliderer. Status fjernes når tilen har konsumert forslaget
+  // (eller hvis AI feiler, så stopper vi stille).
+  const [altSuggestState, setAltSuggestState] = useState<
+    Record<string, { status: "loading" | "ready"; alt?: string }>
+  >({});
+  // Task #1689 — batch-generering av alt-tekst for alle bilder som
+  // mangler den. Vi kjører sekvensielt mot suggest-alt + PATCH og
+  // viser fremdrift (antall ferdig / feilet av total) mens det går.
+  const [batchAlt, setBatchAlt] = useState<
+    | null
+    | { total: number; done: number; failed: number; running: boolean }
+  >(null);
 
   const listQuery = useQuery<ListResponse>({
     queryKey,
     enabled: Boolean(productId),
+  });
+
+  // Task #1598 — batch-hent usage-summary for alle bilder i lista slik
+  // at hver tile kan vise et bruks-badge uten å gjøre N enkelt-kall.
+  // Cache pr. produkt + bilde-id-sett, og invalider sammen med listen.
+  const imageIds = useMemo(
+    () => (listQuery.data?.images ?? []).map((i) => i.id).sort(),
+    [listQuery.data?.images],
+  );
+  const usageSummaryKey = useMemo(
+    () => [`/api/admin/products/${productId}/images/usage-summary`, imageIds.join(",")],
+    [productId, imageIds],
+  );
+  type UsageSummaryResponse = {
+    summaries: Record<string, { count: number; usages: ImageUsage[] }>;
+  };
+  const usageSummaryQuery = useQuery<UsageSummaryResponse>({
+    queryKey: usageSummaryKey,
+    enabled: Boolean(productId) && imageIds.length > 0,
+    queryFn: async () => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/usage-summary`,
+        { imageIds },
+      );
+      return res.json() as Promise<UsageSummaryResponse>;
+    },
+    staleTime: 60_000,
   });
 
   // Lokal kopi av rekkefølgen så vi kan vise dragens optimistiske
@@ -502,14 +611,15 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   const deleteMutation = useMutation<
     void,
     Error,
-    { imageId: string; force?: boolean },
+    { imageId: string; force?: boolean; replaceWithImageId?: string | null },
     { previous?: ListResponse }
   >({
-    mutationFn: async ({ imageId, force }) => {
+    mutationFn: async ({ imageId, force, replaceWithImageId }) => {
       const qs = force ? "?force=true" : "";
       await apiRequest(
         "DELETE",
         `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}${qs}`,
+        replaceWithImageId ? { replaceWithImageId } : undefined,
       );
     },
     onMutate: async ({ imageId }) => {
@@ -599,6 +709,11 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       setLocalOrder(next);
       toast({ title: "Bilde lastet opp" });
       queryClient.invalidateQueries({ queryKey });
+      // Task #1617 — kjør AI-forslag for alt-tekst i bakgrunnen rett
+      // etter at bildet er registrert. Tilen åpner alt-editoren med
+      // forslaget ferdig utfylt så snart svaret kommer; feil svelges
+      // stille slik at admin uansett kan skrive selv.
+      void runAutoSuggestAlt(created.id);
     },
     onError: (err) => {
       toast({
@@ -608,6 +723,119 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       });
     },
   });
+
+  // Task #1617 — auto-foreslå alt-tekst rett etter opplasting. Vi
+  // markerer status som "loading" først (så tilen kan vise spinner),
+  // og setter "ready" m/forslag når svaret kommer. Feil rydder bare
+  // bort pending-state uten å vise toast.
+  async function runAutoSuggestAlt(imageId: string) {
+    setAltSuggestState((prev) => ({ ...prev, [imageId]: { status: "loading" } }));
+    try {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/suggest-alt`,
+      );
+      const data = (await res.json()) as { alt?: string };
+      const alt = (data?.alt ?? "").trim();
+      if (!alt) {
+        setAltSuggestState((prev) => {
+          const next = { ...prev };
+          delete next[imageId];
+          return next;
+        });
+        return;
+      }
+      setAltSuggestState((prev) => ({
+        ...prev,
+        [imageId]: { status: "ready", alt },
+      }));
+    } catch {
+      setAltSuggestState((prev) => {
+        const next = { ...prev };
+        delete next[imageId];
+        return next;
+      });
+    }
+  }
+
+  // Task #1689 — kjører suggest-alt + PATCH for alle bilder som mangler
+  // alt-tekst. Sekvensielt for å være snill mot AI-API-et og for å
+  // unngå rate limits. Optimistiske oppdateringer i cache slik at
+  // tile-ene viser den lagrede teksten umiddelbart.
+  async function handleGenerateMissingAlts() {
+    if (batchAlt?.running) return;
+    const missing = localOrder.filter(
+      (img) => !img.alt || img.alt.trim().length === 0,
+    );
+    if (missing.length === 0) {
+      toast({
+        title: "Ingen bilder mangler alt-tekst",
+        description: "Alle bildene har allerede en beskrivelse.",
+      });
+      return;
+    }
+    setBatchAlt({ total: missing.length, done: 0, failed: 0, running: true });
+    let done = 0;
+    let failed = 0;
+    for (const img of missing) {
+      try {
+        const res = await apiRequest(
+          "POST",
+          `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(img.id)}/suggest-alt`,
+        );
+        const data = (await res.json()) as { alt?: string };
+        const alt = (data?.alt ?? "").trim();
+        if (!alt) {
+          failed++;
+        } else {
+          await apiRequest(
+            "PATCH",
+            `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(img.id)}`,
+            { alt },
+          );
+          // Optimistisk oppdatering så tile-en viser ny alt-tekst
+          // umiddelbart uten å vente på re-fetch.
+          queryClient.setQueryData<ListResponse>(queryKey, (prev) => {
+            const base = prev?.images ?? localOrder;
+            return {
+              images: base.map((x) =>
+                x.id === img.id ? { ...x, alt } : x,
+              ),
+            };
+          });
+          setLocalOrder((prev) =>
+            prev.map((x) => (x.id === img.id ? { ...x, alt } : x)),
+          );
+          done++;
+        }
+      } catch {
+        failed++;
+      }
+      setBatchAlt({
+        total: missing.length,
+        done,
+        failed,
+        running: true,
+      });
+    }
+    setBatchAlt({ total: missing.length, done, failed, running: false });
+    queryClient.invalidateQueries({ queryKey });
+    toast({
+      title: "Alt-tekst-batch fullført",
+      description:
+        `${done} oppdatert${failed > 0 ? `, ${failed} feilet` : ""} av ${missing.length} bilder.`,
+      variant: failed > 0 && done === 0 ? "destructive" : undefined,
+    });
+  }
+
+  function consumeAltSuggestion(imageId: string) {
+    setAltSuggestState((prev) => {
+      if (!prev[imageId]) return prev;
+      const next = { ...prev };
+      delete next[imageId];
+      return next;
+    });
+  }
 
   const { uploadFile, isUploading } = useUpload({
     onError: (err) => {
@@ -633,7 +861,10 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     }
     const uploaded = await uploadFile(file);
     if (!uploaded) return;
-    addImageMutation.mutate({ url: uploaded.objectPath, alt: file.name });
+    // Task #1617 — `alt: null` for å unngå at filnavnet lagres som
+    // fallback. Auto-forslaget pre-utfyller alt-editoren rett etterpå
+    // slik at admin har et ferdig utkast å bekrefte.
+    addImageMutation.mutate({ url: uploaded.objectPath, alt: null });
   }
 
   function handleSetPrimary(imageId: string) {
@@ -641,14 +872,44 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   }
 
   async function handleDelete(imageId: string) {
-    setUsageDialog({ imageId, status: "loading", usages: [] });
+    // Task #1597 — forhåndsvelg primær-bildet (eller første andre bildet)
+    // som default for «Erstatt med …»-dropdown når dialogen åpnes.
+    const others = localOrder.filter((img) => img.id !== imageId);
+    const preferred = others.find((img) => img.isPrimary) ?? others[0] ?? null;
+    // Task #1598 — bruk batch-summary cachen som primær kilde slik at
+    // dialogen åpnes umiddelbart om vi allerede har data. Faller tilbake
+    // til single-kall hvis cachen er tom (f.eks. nylastet vindu).
+    const cached = usageSummaryQuery.data?.summaries?.[imageId];
+    if (cached) {
+      setUsageDialog({
+        imageId,
+        status: "ready",
+        usages: cached.usages,
+        mode: "delete",
+        replaceWithImageId: cached.usages.length > 0 && preferred ? preferred.id : "",
+      });
+      return;
+    }
+    setUsageDialog({
+      imageId,
+      status: "loading",
+      usages: [],
+      mode: "delete",
+      replaceWithImageId: "",
+    });
     try {
       const res = await apiRequest(
         "GET",
         `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/usage`,
       );
       const data = (await res.json()) as { count: number; usages: ImageUsage[] };
-      setUsageDialog({ imageId, status: "ready", usages: data.usages ?? [] });
+      setUsageDialog({
+        imageId,
+        status: "ready",
+        usages: data.usages ?? [],
+        mode: "delete",
+        replaceWithImageId: (data.usages ?? []).length > 0 && preferred ? preferred.id : "",
+      });
     } catch (err) {
       setUsageDialog(null);
       toast({
@@ -659,10 +920,60 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     }
   }
 
+  // Task #1598 — åpne lese-modus av usage-listen fra bruks-badgen.
+  // Bruker batch-cache som primær kilde og faller tilbake til single-
+  // kall om cachen er tom.
+  async function handleShowUsage(imageId: string) {
+    const cached = usageSummaryQuery.data?.summaries?.[imageId];
+    if (cached) {
+      setUsageDialog({
+        imageId,
+        status: "ready",
+        usages: cached.usages,
+        mode: "view",
+        replaceWithImageId: "",
+      });
+      return;
+    }
+    setUsageDialog({
+      imageId,
+      status: "loading",
+      usages: [],
+      mode: "view",
+      replaceWithImageId: "",
+    });
+    try {
+      const res = await apiRequest(
+        "GET",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/usage`,
+      );
+      const data = (await res.json()) as { count: number; usages: ImageUsage[] };
+      setUsageDialog({
+        imageId,
+        status: "ready",
+        usages: data.usages ?? [],
+        mode: "view",
+        replaceWithImageId: "",
+      });
+    } catch (err) {
+      setUsageDialog(null);
+      toast({
+        title: "Kunne ikke hente bruk",
+        description: err instanceof Error ? err.message : "Ukjent feil — prøv igjen.",
+        variant: "destructive",
+      });
+    }
+  }
+
   function confirmDelete() {
     if (!usageDialog) return;
-    const { imageId, usages } = usageDialog;
-    deleteMutation.mutate({ imageId, force: usages.length > 0 });
+    const { imageId, usages, replaceWithImageId } = usageDialog;
+    const replace = usages.length > 0 && replaceWithImageId ? replaceWithImageId : null;
+    deleteMutation.mutate({
+      imageId,
+      force: usages.length > 0,
+      replaceWithImageId: replace,
+    });
     setUsageDialog(null);
   }
 
@@ -748,6 +1059,15 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     updateAltMutation.isPending ||
     updateFrameCountMutation.isPending;
   const isAddingImage = isUploading || addImageMutation.isPending;
+  // Task #1689 — antall bilder som mangler alt-tekst (eller blank).
+  // Brukes for å aktivere/deaktivere batch-knappen og for badge-tall.
+  const missingAltCount = useMemo(
+    () =>
+      localOrder.filter((img) => !img.alt || img.alt.trim().length === 0)
+        .length,
+    [localOrder],
+  );
+  const isBatchRunning = batchAlt?.running === true;
 
   const uploadButton = (
     <>
@@ -791,14 +1111,67 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       <div className="flex items-center justify-between mb-2 gap-2">
         <div className="text-[11px] tracking-wider text-slate-500 uppercase">
           Bilder · {localOrder.length}
+          {missingAltCount > 0 && (
+            <span
+              className="ml-2 normal-case tracking-normal text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5"
+              data-testid="badge-missing-alt-count"
+            >
+              {missingAltCount} mangler alt-tekst
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <div className="text-[10px] text-slate-400" data-testid="text-product-images-hint">
             {isSavingReorder ? "Lagrer rekkefølge…" : "Dra for å endre rekkefølgen"}
           </div>
+          {/* Task #1689 — batch-generer alt-tekst for bilder som mangler. */}
+          {(missingAltCount > 0 || isBatchRunning) && (
+            <button
+              type="button"
+              onClick={handleGenerateMissingAlts}
+              disabled={isBatchRunning || missingAltCount === 0}
+              className="text-[11px] bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 rounded px-2 py-1 font-medium"
+              data-testid="button-generate-missing-alts"
+              title="Bruk AI for å foreslå og lagre alt-tekst for alle bilder som mangler den"
+            >
+              {isBatchRunning
+                ? `Genererer ${batchAlt!.done + batchAlt!.failed}/${batchAlt!.total}…`
+                : `Generer alt-tekst (${missingAltCount})`}
+            </button>
+          )}
           {uploadButton}
         </div>
       </div>
+      {batchAlt && (
+        <div
+          className="mb-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1 flex items-center justify-between gap-3"
+          data-testid="status-batch-alt"
+        >
+          <span data-testid="text-batch-alt-progress">
+            {batchAlt.running ? "Genererer alt-tekst:" : "Batch-jobben er ferdig:"}{" "}
+            <strong>{batchAlt.done}</strong> oppdatert
+            {batchAlt.failed > 0 && (
+              <>
+                {" · "}
+                <span className="text-rose-600" data-testid="text-batch-alt-failed">
+                  <strong>{batchAlt.failed}</strong> feilet
+                </span>
+              </>
+            )}
+            {" · "}av {batchAlt.total}
+          </span>
+          {!batchAlt.running && (
+            <button
+              type="button"
+              onClick={() => setBatchAlt(null)}
+              className="text-[10px] text-slate-500 hover:text-slate-700"
+              data-testid="button-dismiss-batch-alt"
+            >
+              Lukk
+            </button>
+          )}
+        </div>
+      )}
       {localOrder.length === 0 ? (
         <div
           className="text-[12px] text-slate-500 border border-dashed border-slate-200 rounded-md p-4 text-center"
@@ -810,19 +1183,27 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={localOrder.map((i) => i.id)} strategy={rectSortingStrategy}>
             <div className="grid grid-cols-4 gap-2" data-testid="grid-product-images">
-              {localOrder.map((img) => (
-                <SortableTile
-                  key={img.id}
-                  image={img}
-                  disabled={isSavingReorder}
-                  busy={tileBusy}
-                  productId={productId}
-                  onSetPrimary={handleSetPrimary}
-                  onDelete={handleDelete}
-                  onSaveAlt={handleSaveAlt}
-                  onSaveFrameCount={handleSaveFrameCount}
-                />
-              ))}
+              {localOrder.map((img) => {
+                const summary = usageSummaryQuery.data?.summaries?.[img.id];
+                return (
+                  <SortableTile
+                    key={img.id}
+                    image={img}
+                    disabled={isSavingReorder}
+                    busy={tileBusy}
+                    productId={productId}
+                    onSetPrimary={handleSetPrimary}
+                    onDelete={handleDelete}
+                    onSaveAlt={handleSaveAlt}
+                    onSaveFrameCount={handleSaveFrameCount}
+                    autoSuggest={altSuggestState[img.id]}
+                    onAutoSuggestConsumed={() => consumeAltSuggestion(img.id)}
+                    onShowUsage={handleShowUsage}
+                    usageCount={summary ? summary.count : null}
+                    usageLoading={usageSummaryQuery.isLoading || usageSummaryQuery.isFetching}
+                  />
+                );
+              })}
             </div>
           </SortableContext>
         </DndContext>
@@ -837,9 +1218,13 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
             <AlertDialogTitle>
               {usageDialog?.status === "loading"
                 ? "Sjekker hvor bildet brukes…"
-                : usageDialog && usageDialog.usages.length > 0
-                  ? `Bildet er i bruk ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
-                  : "Slett bilde?"}
+                : usageDialog && usageDialog.mode === "view"
+                  ? usageDialog.usages.length > 0
+                    ? `Bildet brukes ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
+                    : "Bildet er ikke i bruk"
+                  : usageDialog && usageDialog.usages.length > 0
+                    ? `Bildet er i bruk ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
+                    : "Slett bilde?"}
             </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="text-sm text-slate-600">
@@ -847,14 +1232,60 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                   <span data-testid="text-usage-loading">Henter bruksrapport …</span>
                 ) : usageDialog && usageDialog.usages.length === 0 ? (
                   <span data-testid="text-usage-empty">
-                    Ingen artikler eller sider refererer til dette bildet. Du kan trygt slette det.
+                    {usageDialog.mode === "view"
+                      ? "Ingen artikler eller sider refererer til dette bildet."
+                      : "Ingen artikler eller sider refererer til dette bildet. Du kan trygt slette det."}
                   </span>
                 ) : usageDialog ? (
                   <div className="space-y-2">
                     <div>
-                      Disse artiklene/sidene bruker bildet og vil miste referansen
-                      hvis du sletter det:
+                      {usageDialog.mode === "view"
+                        ? "Disse artiklene/sidene bruker bildet:"
+                        : "Disse artiklene/sidene bruker bildet. Velg et erstatningsbilde under for å bytte alle referansene automatisk, eller la feltet stå tomt for å slette uten erstatning (referansene blir da døde lenker)."}
                     </div>
+                    {usageDialog.mode === "delete" && (() => {
+                      const others = localOrder.filter((img) => img.id !== usageDialog.imageId);
+                      if (others.length === 0) {
+                        return (
+                          <div
+                            className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5"
+                            data-testid="text-no-replacement-options"
+                          >
+                            Det finnes ingen andre produktbilder å bytte referansene til.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="select-replace-image"
+                            className="text-[12px] text-slate-700 shrink-0"
+                          >
+                            Erstatt med:
+                          </label>
+                          <select
+                            id="select-replace-image"
+                            value={usageDialog.replaceWithImageId}
+                            onChange={(e) =>
+                              setUsageDialog((s) =>
+                                s ? { ...s, replaceWithImageId: e.target.value } : s,
+                              )
+                            }
+                            className="flex-1 text-[12px] border border-slate-300 rounded px-2 py-1 bg-white"
+                            data-testid="select-replace-image"
+                          >
+                            <option value="">— Ingen erstatning (la referansene bli døde) —</option>
+                            {others.map((img, idx) => (
+                              <option key={img.id} value={img.id}>
+                                Bilde #{idx + 1}
+                                {img.isPrimary ? " (primær)" : ""}
+                                {img.alt ? ` — ${img.alt}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })()}
                     <ul
                       className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded"
                       data-testid="list-image-usage"
@@ -894,22 +1325,26 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="button-cancel-delete-image">
-              Avbryt
+              {usageDialog?.mode === "view" ? "Lukk" : "Avbryt"}
             </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDelete}
-              disabled={!usageDialog || usageDialog.status === "loading"}
-              className={
-                usageDialog && usageDialog.usages.length > 0
-                  ? "bg-rose-600 hover:bg-rose-700"
-                  : undefined
-              }
-              data-testid="button-confirm-delete-image"
-            >
-              {usageDialog && usageDialog.usages.length > 0
-                ? "Slett likevel"
-                : "Slett bilde"}
-            </AlertDialogAction>
+            {usageDialog?.mode !== "view" && (
+              <AlertDialogAction
+                onClick={confirmDelete}
+                disabled={!usageDialog || usageDialog.status === "loading"}
+                className={
+                  usageDialog && usageDialog.usages.length > 0
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : undefined
+                }
+                data-testid="button-confirm-delete-image"
+              >
+                {usageDialog && usageDialog.usages.length > 0
+                  ? usageDialog.replaceWithImageId
+                    ? "Bytt og slett"
+                    : "Slett likevel"
+                  : "Slett bilde"}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

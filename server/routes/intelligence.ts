@@ -819,6 +819,62 @@ export function registerIntelligenceRoutes(app: Express) {
     return usages;
   }
 
+  // POST /api/admin/products/:id/images/usage-summary — Task #1598.
+  // Batch-variant av usage-endpointet under: tar inn en liste med
+  // imageIds og returnerer antall referanser + komplett usage-liste pr.
+  // bilde. Brukes av `ProductImagesPanel` slik at tile-er kan vise et
+  // bruks-badge uten å gjøre N HTTP-kall ved montering.
+  app.post("/api/admin/products/:id/images/usage-summary", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+      const rawIds = (req.body as { imageIds?: unknown })?.imageIds;
+      if (!Array.isArray(rawIds)) {
+        return res.status(400).json({ error: "imageIds må være en liste" });
+      }
+      const imageIds = rawIds
+        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        .map((v) => v.trim())
+        .slice(0, 200);
+      if (imageIds.length === 0) {
+        return res.json({ summaries: {} });
+      }
+      const rows = await db
+        .select({ id: productImages.id, url: productImages.url })
+        .from(productImages)
+        .where(and(eq(productImages.productId, productId), inArray(productImages.id, imageIds)));
+      const summaries: Record<string, { count: number; usages: ProductImageUsage[] }> = {};
+      // De-dup på URL slik at to bilder med samme path bare gjør én skann.
+      const urlToIds = new Map<string, string[]>();
+      for (const row of rows) {
+        const list = urlToIds.get(row.url) ?? [];
+        list.push(row.id);
+        urlToIds.set(row.url, list);
+      }
+      for (const [url, ids] of Array.from(urlToIds.entries())) {
+        const usages = await getProductImageUsage(url);
+        for (const id of ids) {
+          summaries[id] = { count: usages.length, usages };
+        }
+      }
+      // Bilder som ikke finnes lenger får eksplisitt 0-treff.
+      for (const id of imageIds) {
+        if (!summaries[id]) summaries[id] = { count: 0, usages: [] };
+      }
+      res.json({ summaries });
+    } catch (error) {
+      console.error("Batch product image usage error:", error);
+      res.status(500).json({ error: "Kunne ikke hente bruksrapport" });
+    }
+  });
+
   // GET /api/admin/products/:id/images/:imageId/usage — Task #1447.
   // Returnerer hvor produktbildet er referert i admin-innholdet, slik
   // at slett-flyten kan vise det før admin bekrefter sletting.
@@ -967,6 +1023,9 @@ export function registerIntelligenceRoutes(app: Express) {
   // Task #1447 — Returnerer 409 med usage-listen hvis bildet er i bruk
   // og kalleren ikke har sendt `?force=true`. Klienten må da vise en
   // bekreftelses-dialog før den prøver igjen med force-flagget.
+  // Task #1597 — Hvis kalleren sender `replaceWithImageId` i body, byttes
+  // alle aktive referanser (artikler, kampanje-sider, landings-blokker)
+  // automatisk til det nye bildet i samme transaksjon før slettingen.
   app.delete("/api/admin/products/:id/images/:imageId", requireAdmin, async (req, res) => {
     try {
       const idRaw = String(req.params.id || "").trim();
@@ -980,12 +1039,30 @@ export function registerIntelligenceRoutes(app: Express) {
         productId = found.id;
       }
       const force = req.query.force === "true" || req.query.force === "1";
-      if (!force) {
-        const [image] = await db.select({ id: productImages.id, url: productImages.url })
+      const replaceWithImageIdRaw =
+        (req.body && typeof (req.body as { replaceWithImageId?: unknown }).replaceWithImageId === "string"
+          ? String((req.body as { replaceWithImageId: string }).replaceWithImageId).trim()
+          : "") || "";
+      const [image] = await db.select({ id: productImages.id, url: productImages.url })
+        .from(productImages)
+        .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+        .limit(1);
+      if (!image) return res.status(404).json({ error: "Bilde ikke funnet" });
+
+      let replacementUrl: string | null = null;
+      if (replaceWithImageIdRaw) {
+        if (replaceWithImageIdRaw === imageId) {
+          return res.status(400).json({ error: "Erstatningsbildet kan ikke være bildet du sletter" });
+        }
+        const [replacement] = await db.select({ id: productImages.id, url: productImages.url })
           .from(productImages)
-          .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+          .where(and(eq(productImages.id, replaceWithImageIdRaw), eq(productImages.productId, productId)))
           .limit(1);
-        if (!image) return res.status(404).json({ error: "Bilde ikke funnet" });
+        if (!replacement) return res.status(404).json({ error: "Erstatningsbilde ikke funnet" });
+        replacementUrl = replacement.url;
+      }
+
+      if (!force && !replacementUrl) {
         const usages = await getProductImageUsage(image.url);
         if (usages.length > 0) {
           return res.status(409).json({
@@ -996,9 +1073,72 @@ export function registerIntelligenceRoutes(app: Express) {
           });
         }
       }
+
+      // Task #1597 — Bytt referanser i artikler/sider/blokker først, i
+      // samme transaksjon. JSONB-feltene oppdateres via tekst-substitusjon
+      // og cast tilbake til jsonb (URL-er ligger som JSON-strenger og
+      // inneholder ikke tegn som trenger escaping). Inline `articles.content`
+      // får samme streng-substitusjon.
+      let replacedCounts = { articles: 0, campaignPages: 0, campaignLandingBlocks: 0 };
+      if (replacementUrl) {
+        const oldUrl = image.url;
+        const newUrl = replacementUrl;
+        replacedCounts = await db.transaction(async (tx) => {
+          const articleRes = await tx.execute(sql`
+            UPDATE ${articles}
+            SET
+              featured_image_url = CASE WHEN featured_image_url = ${oldUrl} THEN ${newUrl} ELSE featured_image_url END,
+              og_image           = CASE WHEN og_image           = ${oldUrl} THEN ${newUrl} ELSE og_image           END,
+              twitter_image      = CASE WHEN twitter_image      = ${oldUrl} THEN ${newUrl} ELSE twitter_image      END,
+              content            = CASE WHEN content LIKE ${"%" + oldUrl + "%"} THEN REPLACE(content, ${oldUrl}, ${newUrl}) ELSE content END
+            WHERE
+              featured_image_url = ${oldUrl}
+              OR og_image        = ${oldUrl}
+              OR twitter_image   = ${oldUrl}
+              OR content LIKE ${"%" + oldUrl + "%"}
+          `);
+          const pageRes = await tx.execute(sql`
+            UPDATE ${campaignPages}
+            SET
+              sections = CASE WHEN sections::text LIKE ${"%" + oldUrl + "%"}
+                              THEN REPLACE(sections::text, ${oldUrl}, ${newUrl})::jsonb
+                              ELSE sections END,
+              seo_meta = CASE WHEN seo_meta::text LIKE ${"%" + oldUrl + "%"}
+                              THEN REPLACE(seo_meta::text, ${oldUrl}, ${newUrl})::jsonb
+                              ELSE seo_meta END,
+              updated_at = NOW()
+            WHERE sections::text LIKE ${"%" + oldUrl + "%"}
+               OR seo_meta::text LIKE ${"%" + oldUrl + "%"}
+          `);
+          const blockRes = await tx.execute(sql`
+            UPDATE ${campaignLandingBlocks}
+            SET
+              props = CASE WHEN props::text LIKE ${"%" + oldUrl + "%"}
+                           THEN REPLACE(props::text, ${oldUrl}, ${newUrl})::jsonb
+                           ELSE props END,
+              props_by_segment = CASE WHEN props_by_segment::text LIKE ${"%" + oldUrl + "%"}
+                                      THEN REPLACE(props_by_segment::text, ${oldUrl}, ${newUrl})::jsonb
+                                      ELSE props_by_segment END,
+              updated_at = NOW()
+            WHERE props::text LIKE ${"%" + oldUrl + "%"}
+               OR props_by_segment::text LIKE ${"%" + oldUrl + "%"}
+          `);
+          // drizzle-orm node-postgres returns { rowCount } on execute
+          const rc = (r: unknown): number => {
+            const n = (r as { rowCount?: number | null } | null | undefined)?.rowCount;
+            return typeof n === "number" ? n : 0;
+          };
+          return {
+            articles: rc(articleRes),
+            campaignPages: rc(pageRes),
+            campaignLandingBlocks: rc(blockRes),
+          };
+        });
+      }
+
       const ok = await storage.deleteProductImage(productId, imageId);
       if (!ok) return res.status(404).json({ error: "Bilde ikke funnet" });
-      res.json({ ok: true });
+      res.json({ ok: true, replaced: replacementUrl ? replacedCounts : null });
     } catch (error) {
       console.error("Delete product image error:", error);
       res.status(500).json({ error: "Kunne ikke slette bilde" });

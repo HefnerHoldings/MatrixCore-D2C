@@ -1032,6 +1032,207 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
   // Aggregerte stats per uke (siste 8 uker som default). Returnerer både
   // tellere per event-type og snitt-burstCount/burstSpanMs slik at vi kan
   // se om bursts er korte og intense eller lange og glidne.
+  // Task #1498 — Liste alle `cross_front_repush_auto_skipped`-rader slik
+  // at editor kan se hvilke kopier auto-sync har hoppet over (typisk fordi
+  // kopien er manuelt redigert siden forrige push). Joiner med
+  // articles/adCampaigns + fronts for å gi lesbare navn, og filtrerer på
+  // `?days=` (default 30, max 365) og valgfri `?frontId=`. Rader hvor
+  // destinasjonsfronten er utilgjengelig for kalleren skjules slik at
+  // partner-admins ikke får se andre fronters historikk.
+  app.get("/api/admin/cross-front/auto-skipped", requireAdmin, async (req, res) => {
+    try {
+      const daysRaw = Number(req.query.days);
+      const days = Number.isFinite(daysRaw) && daysRaw >= 1 && daysRaw <= 365
+        ? Math.floor(daysRaw) : 30;
+      const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const frontFilter = typeof req.query.frontId === "string" && req.query.frontId.length > 0
+        ? req.query.frontId : null;
+
+      const accessible = await getAccessibleFronts(req);
+      const accessibleFrontIds = new Set(accessible.map((f) => f.id));
+
+      const rows = await db.select({
+        id: auditLogs.id,
+        createdAt: auditLogs.createdAt,
+        adminUser: auditLogs.adminUser,
+        entityType: auditLogs.entityType,
+        entityId: auditLogs.entityId,
+        details: auditLogs.details,
+      })
+        .from(auditLogs)
+        .where(and(
+          eq(auditLogs.action, "cross_front_repush_auto_skipped"),
+          sql`${auditLogs.createdAt} >= ${sinceDate}`,
+        ))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(500);
+
+      // Slå opp kopi-info pr. entityType slik at vi kan vise tittel/navn
+      // og front-info uten N+1.
+      const articleCloneIds = new Set<string>();
+      const campaignCloneIds = new Set<string>();
+      for (const r of rows) {
+        if (!r.entityId) continue;
+        if (r.entityType === "article") articleCloneIds.add(r.entityId);
+        else if (r.entityType === "ad_campaign") campaignCloneIds.add(r.entityId);
+      }
+
+      const articleClones = articleCloneIds.size > 0
+        ? await db.select({
+            id: articles.id,
+            title: articles.title,
+            slug: articles.slug,
+            frontId: articles.frontId,
+            sourceArticleId: articles.sourceArticleId,
+          }).from(articles).where(inArray(articles.id, Array.from(articleCloneIds)))
+        : [];
+
+      const campaignClones = campaignCloneIds.size > 0
+        ? await db.select({
+            id: adCampaigns.id,
+            name: adCampaigns.name,
+            frontId: adCampaigns.frontId,
+            sourceCampaignId: adCampaigns.sourceCampaignId,
+          }).from(adCampaigns).where(inArray(adCampaigns.id, Array.from(campaignCloneIds)))
+        : [];
+
+      // Slå opp kilde-titler så raden også kan vise hvilken kilde som
+      // forsøkte å pushe (gir kontekst når flere kilder har samme front).
+      const sourceArticleIds = new Set<string>();
+      const sourceCampaignIds = new Set<string>();
+      for (const c of articleClones) if (c.sourceArticleId) sourceArticleIds.add(c.sourceArticleId);
+      for (const c of campaignClones) if (c.sourceCampaignId) sourceCampaignIds.add(c.sourceCampaignId);
+
+      const sourceArticles = sourceArticleIds.size > 0
+        ? await db.select({ id: articles.id, title: articles.title })
+            .from(articles).where(inArray(articles.id, Array.from(sourceArticleIds)))
+        : [];
+      const sourceCampaigns = sourceCampaignIds.size > 0
+        ? await db.select({ id: adCampaigns.id, name: adCampaigns.name })
+            .from(adCampaigns).where(inArray(adCampaigns.id, Array.from(sourceCampaignIds)))
+        : [];
+
+      const allFronts = await db.select({
+        id: fronts.id, name: fronts.name, slug: fronts.slug,
+      }).from(fronts);
+      const frontById = new Map(allFronts.map((f) => [f.id, f]));
+
+      const articleById = new Map(articleClones.map((c) => [c.id, c]));
+      const campaignById = new Map(campaignClones.map((c) => [c.id, c]));
+      const sourceArticleById = new Map(sourceArticles.map((s) => [s.id, s]));
+      const sourceCampaignById = new Map(sourceCampaigns.map((s) => [s.id, s]));
+
+      type Row = {
+        id: string;
+        createdAt: string | null;
+        entityType: "article" | "ad_campaign";
+        cloneId: string | null;
+        cloneTitle: string | null;
+        cloneSlug: string | null;
+        frontId: string | null;
+        frontName: string | null;
+        sourceId: string | null;
+        sourceTitle: string | null;
+        reason: string | null;
+        cloneUpdatedAt: string | null;
+        lastAutoRepushedAt: string | null;
+        deepLink: string | null;
+      };
+
+      const out: Row[] = [];
+      for (const r of rows) {
+        if (r.entityType !== "article" && r.entityType !== "ad_campaign") continue;
+        const entityType = r.entityType as "article" | "ad_campaign";
+        const cloneId = r.entityId;
+        const details = (r.details ?? {}) as Record<string, unknown>;
+
+        let frontId: string | null = null;
+        let cloneTitle: string | null = null;
+        let cloneSlug: string | null = null;
+        let sourceId: string | null = null;
+        let sourceTitle: string | null = null;
+        let deepLink: string | null = null;
+
+        if (entityType === "article" && cloneId) {
+          const c = articleById.get(cloneId);
+          if (c) {
+            frontId = c.frontId ?? null;
+            cloneTitle = c.title ?? null;
+            cloneSlug = c.slug ?? null;
+            sourceId = c.sourceArticleId ?? null;
+            const src = sourceId ? sourceArticleById.get(sourceId) : null;
+            sourceTitle = src?.title ?? null;
+            deepLink = `/admin/innhold/article-hub/${cloneId}#repush-audit-log`;
+          } else {
+            frontId = typeof details.frontId === "string" ? details.frontId : null;
+            sourceId = typeof details.sourceArticleId === "string" ? details.sourceArticleId : null;
+          }
+        } else if (entityType === "ad_campaign" && cloneId) {
+          const c = campaignById.get(cloneId);
+          if (c) {
+            frontId = c.frontId ?? null;
+            cloneTitle = c.name ?? null;
+            sourceId = c.sourceCampaignId ?? null;
+            const src = sourceId ? sourceCampaignById.get(sourceId) : null;
+            sourceTitle = src?.name ?? null;
+            deepLink = `/admin/marked/kampanje-hub/${cloneId}#repush-audit-log`;
+          } else {
+            frontId = typeof details.frontId === "string" ? details.frontId : null;
+            sourceId = typeof details.sourceCampaignId === "string" ? details.sourceCampaignId : null;
+          }
+        }
+
+        // Auth: skjul rader for fronter brukeren ikke har tilgang til.
+        // NULL-front = global pool — synlig for alle.
+        if (frontId !== null && !accessibleFrontIds.has(frontId)) continue;
+        if (frontFilter && frontId !== frontFilter) continue;
+
+        const front = frontId ? frontById.get(frontId) ?? null : null;
+        out.push({
+          id: r.id,
+          createdAt: r.createdAt ? r.createdAt.toISOString() : null,
+          entityType,
+          cloneId,
+          cloneTitle,
+          cloneSlug,
+          frontId,
+          frontName: front?.name ?? null,
+          sourceId,
+          sourceTitle,
+          reason: typeof details.reason === "string" ? details.reason : null,
+          cloneUpdatedAt: typeof details.cloneUpdatedAt === "string" ? details.cloneUpdatedAt : null,
+          lastAutoRepushedAt: typeof details.lastAutoRepushedAt === "string" ? details.lastAutoRepushedAt : null,
+          deepLink,
+        });
+      }
+
+      // Front-fasetter for filter-knappene — bare fronter som faktisk har
+      // skip-rader i resultatet (og som brukeren har tilgang til).
+      const frontFacets = new Map<string, { id: string; name: string; count: number }>();
+      for (const r of out) {
+        if (!r.frontId) continue;
+        const existing = frontFacets.get(r.frontId);
+        if (existing) existing.count += 1;
+        else frontFacets.set(r.frontId, {
+          id: r.frontId,
+          name: r.frontName ?? r.frontId,
+          count: 1,
+        });
+      }
+
+      res.json({
+        rows: out,
+        total: out.length,
+        days,
+        sinceDate: sinceDate.toISOString(),
+        fronts: Array.from(frontFacets.values()).sort((a, b) => a.name.localeCompare(b.name)),
+      });
+    } catch (error) {
+      logger.error("CrossFront", "Hente auto-skipped feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente auto-skipped historikk" });
+    }
+  });
+
   app.get("/api/admin/cross-front/auto-pause-stats", requireAdmin, async (req, res) => {
     try {
       const weeksRaw = Number(req.query.weeks);

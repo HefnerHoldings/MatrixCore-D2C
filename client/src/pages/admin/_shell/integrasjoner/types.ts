@@ -171,6 +171,10 @@ export interface InboxItem {
 }
 
 export type InboxStatusFilter = "all" | "pending" | "processing" | "processed" | "failed" | "dead";
+export interface InboxPage {
+  inbox: InboxItem[];
+  nextCursor: string | null;
+}
 export type IntegrasjonerTab = "connectors" | "inbox" | "alerts";
 
 export interface MonitorConfig {

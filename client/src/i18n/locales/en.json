@@ -238,6 +238,7 @@
       "integrationsConnectors": "Integrations · Connectors",
       "errorReport": "Error report",
       "crossFrontAutoPause": "Cross-front auto-pause",
+      "crossFrontAutoSkipped": "Auto-sync skipped copies",
       "start": "Start",
       "activityStream": "Activity stream",
       "opsQueue": "Ops queue",
@@ -822,6 +823,145 @@
       "savedToProfile": "Saved to your profile",
       "localOnly": "Only saved in this browser",
       "notSignedIn": "Not signed in — choice is saved locally"
+    }
+  },
+  "auth": {
+    "gate": {
+      "checkingAccess": "◐ checking access …"
+    },
+    "login": {
+      "brand": "Royal Tan",
+      "adminSuffix": "Admin",
+      "subtitle": "Sign in to manage content",
+      "username": "Username",
+      "usernamePlaceholder": "admin",
+      "password": "Password",
+      "passwordPlaceholder": "••••••••",
+      "loggingIn": "Signing in...",
+      "logIn": "Sign in",
+      "backToFront": "Back to front page",
+      "errorDefault": "Sign-in failed",
+      "errorGeneric": "Something went wrong. Try again."
+    }
+  },
+  "notFound404": {
+    "code": "404",
+    "title": "Page not found",
+    "description": "The address <0>{{path}}</0> was not found. It may have been moved or deleted.",
+    "backToDashboard": "Back to Dashboard →",
+    "searchAdmin": "Search admin",
+    "contactSupport": "Contact support",
+    "didYouMean": "Did you mean:",
+    "buildInfo": "matrixCORE 4.2.1 — Build a8f3c012",
+    "suggestions": {
+      "sentralpanel": { "label": "Dashboard", "sub": "MatrixCore start" },
+      "ordreRt10847": { "label": "Order #RT-10847", "sub": "Last opened 12 min ago" },
+      "hjelpsenter": { "label": "Help center", "sub": "Search 247 articles" }
+    }
+  },
+  "hotkeys": {
+    "title": "Keyboard shortcuts",
+    "subtitle": "Save time with keyboard shortcuts across the admin panel.",
+    "close": "Close",
+    "tip": "Tip: Press <0>?</0> anywhere in admin to open this.",
+    "groups": {
+      "navigation": "NAVIGATION",
+      "actions": "ACTIONS",
+      "help": "HELP"
+    },
+    "rows": {
+      "openCommandPalette": "Open command palette",
+      "goDashboard": "Go to Dashboard",
+      "goOrders": "Go to Orders",
+      "goCustomers": "Go to Customers",
+      "goContentStudio": "Go to Content Studio",
+      "newOrder": "New order",
+      "newCampaign": "New campaign",
+      "newArticle": "New article",
+      "focusSearch": "Focus search field",
+      "refreshPage": "Refresh page ↻",
+      "showDialog": "Show this dialog",
+      "sendFeedback": "Send feedback"
+    }
+  },
+  "globalSearch": {
+    "crumb": "Global search",
+    "pageTitle": "Global search",
+    "pageSubtitle": "Search across orders, articles and customers",
+    "advanced": "⌕ Advanced search",
+    "saveSearch": "✓ Save search",
+    "resultsHeading": "Search results",
+    "searching": "Searching …",
+    "summary": "{{count}} hits in orders, articles and customers",
+    "minChars": "Type at least 2 characters to start searching",
+    "input": {
+      "placeholder": "Search across orders, customers and articles — at least 2 characters",
+      "ariaLabel": "Global search"
+    },
+    "all": "All",
+    "filters": "Filters",
+    "filtersSubtitle": "Narrow the search per source",
+    "sources": "Sources",
+    "results": "Results",
+    "resultsSubtitle": "{{count}} hits · grouped per source",
+    "waitingForQuery": "Waiting for query",
+    "promptMin": "Type at least 2 characters in the search field to see results.",
+    "noHits": "No hits for «{{query}}».",
+    "failed": "Search failed",
+    "ai": {
+      "label": "AI INTERPRETATION",
+      "summary": "Query «{{query}}» — {{count}} hits across 3 sources",
+      "subEmpty": "No hits. Try another keyword or part of a name/order number.",
+      "sub": "Results are ranked per source by the server."
+    },
+    "sourceNames": {
+      "ordre": "Orders",
+      "artikler": "Articles",
+      "kunder": "Customers"
+    },
+    "row": {
+      "orderTitle": "Order #{{ref}} — <hl></hl>",
+      "orderCtx": "Status {{status}} · NOK {{value}}",
+      "articleNoCategory": "Uncategorised",
+      "articleCtx": "{{category}} · status {{status}}",
+      "articlePublished": "Published {{when}} · /{{slug}}",
+      "articleDraft": "Draft · /{{slug}}",
+      "customerCtx": "{{orders}} orders · NOK {{revenue}} · {{segment}}",
+      "noSegment": "no segm."
+    }
+  },
+  "helpTour": {
+    "ariaClose": "Close tour",
+    "label": "TOUR",
+    "step": "Step {{current}} of {{total}}",
+    "skip": "Skip tour",
+    "back": "Back",
+    "next": "Next →",
+    "finish": "Finish",
+    "nav": {
+      "overview": "OVERVIEW",
+      "sales": "SALES",
+      "marketing": "MARKETING",
+      "content": "CONTENT",
+      "dashboard": "Dashboard",
+      "reports": "Reports",
+      "orders": "Orders",
+      "subscriptions": "Subscriptions",
+      "refunds": "Refunds",
+      "marketplace": "Marketplace",
+      "ads": "Ads",
+      "audiences": "Audiences",
+      "contentStudio": "Content Studio",
+      "mediaLibrary": "Media library"
+    },
+    "steps": {
+      "1": { "spot": "Dashboard", "title": "Welcome to MatrixCore", "text": "The dashboard collects the most important numbers from the whole business — from sales to marketing and content." },
+      "2": { "spot": "Reports", "title": "Build your own reports", "text": "The report builder lets you assemble dashboards with drag-and-drop and share them with your team." },
+      "3": { "spot": "Orders", "title": "Sales in one place", "text": "All orders from all stores arrive here — sort, filter and open each order in detail." },
+      "4": { "spot": "Marketplace", "title": "Check your campaigns here", "text": "The marketplace gathers all ads, campaigns and discounts in one place." },
+      "5": { "spot": "Ads", "title": "Ads across channels", "text": "Track the performance of each ad on Meta, Google and TikTok in one table." },
+      "6": { "spot": "Content Studio", "title": "Content Studio", "text": "Generate articles, product descriptions and landing pages with AI — or write your own." },
+      "7": { "spot": "Media library", "title": "Images and video together", "text": "Bulk upload, organisation and automatic metadata for all visual content." }
     }
   }
 }

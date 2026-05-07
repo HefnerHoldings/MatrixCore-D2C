@@ -5,7 +5,7 @@ import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPag
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
-import type { CampaignPageSection } from "@shared/schema";
+import type { CampaignPageSection, CampaignPageSeoMeta } from "@shared/schema";
 
 // Task #1520 — Segment-rapport. Hentes fra
 // `GET /api/campaign-pages/:id/segment-report` og viser views/konv. pr
@@ -1110,49 +1110,11 @@ export default function LandingsBygger() {
 
         <Card title="Innstillinger" subtitle={selectedSection ? "Side + valgt blokk" : "Velg en blokk"} className="col-span-3">
           <div className="space-y-5 text-sm">
-            <div>
-              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Side-innstillinger</div>
-              <div className="space-y-2.5">
-                <label className="block" data-testid="field-slug">
-                  <span className="text-[11px] text-slate-600 block mb-1">URL-slug</span>
-                  <input
-                    type="text"
-                    defaultValue="/sommer-2026"
-                    className="w-full text-[12px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                    data-testid="input-slug"
-                  />
-                </label>
-                <label className="block" data-testid="field-title-tag">
-                  <span className="text-[11px] text-slate-600 block mb-1">Tittel-tag</span>
-                  <input
-                    type="text"
-                    defaultValue="Sommer 2026 — Bronze Glow"
-                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                    data-testid="input-title-tag"
-                  />
-                </label>
-                <label className="block" data-testid="field-meta">
-                  <span className="text-[11px] text-slate-600 block mb-1">Meta-beskrivelse</span>
-                  <textarea
-                    rows={2}
-                    defaultValue="Bygg en jevn, naturlig brunfarge i sommer — med Bronze Glow Drops og Self-Tan Mousse Light."
-                    className="w-full text-[11px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
-                    data-testid="input-meta"
-                  />
-                </label>
-                <label className="block" data-testid="field-og">
-                  <span className="text-[11px] text-slate-600 block mb-1">OG-bilde</span>
-                  <div className="flex items-center gap-2">
-                    <div className="w-12 h-8 rounded bg-gradient-to-br from-amber-200 to-orange-400 shrink-0" aria-hidden="true" />
-                    <button className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid="btn-upload-og">Bytt</button>
-                  </div>
-                </label>
-                <label className="flex items-center justify-between text-[11px] text-slate-700 pt-1" data-testid="field-ab">
-                  <span>A/B-test aktiv</span>
-                  <input type="checkbox" defaultChecked className="rounded border-slate-300" data-testid="toggle-ab" />
-                </label>
-              </div>
-            </div>
+            <PageSettingsEditor
+              pageId={pageId}
+              pageQ={pageQ}
+              pageQueryKey={pageQueryKey}
+            />
 
             <MessageMatchSection />
 
@@ -1212,6 +1174,248 @@ const DEFAULT_MATCH_RULES: MatchRule[] = [
     ctaOverride: "Se prøvepakken",
   },
 ];
+
+// Task #1524 — Side-innstillinger leses fra og skrives mot `campaign_pages`
+// (`title`, `slug`, `seoMeta`) i stedet for å vise hardkodede defaults.
+// Bruker samme optimistic-mønster som sections-mutasjonen: PUT-en sender
+// kun feltene som faktisk endres, og rull-back skjer ved server-feil
+// (f.eks. slug-konflikt).
+const SLUG_REGEX = /^[a-z0-9-]+$/;
+
+function PageSettingsEditor({
+  pageId,
+  pageQ,
+  pageQueryKey,
+}: {
+  pageId: string;
+  pageQ: UseQueryResult<CampaignPageDetail>;
+  pageQueryKey: readonly unknown[];
+}) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const page = pageQ.data;
+
+  const [title, setTitle] = useState("");
+  const [slug, setSlug] = useState("");
+  const [metaTitle, setMetaTitle] = useState("");
+  const [metaDescription, setMetaDescription] = useState("");
+  const [ogImage, setOgImage] = useState("");
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!page) return;
+    setTitle(page.title ?? "");
+    setSlug(page.slug ?? "");
+    setMetaTitle(page.seoMeta?.title ?? "");
+    setMetaDescription(page.seoMeta?.description ?? "");
+    setOgImage(page.seoMeta?.ogImage ?? "");
+    setDirty(false);
+  }, [page?.id, page?.title, page?.slug, page?.seoMeta]);
+
+  const slugTrimmed = slug.trim();
+  const slugInvalid = slugTrimmed.length > 0 && !SLUG_REGEX.test(slugTrimmed);
+  const titleEmpty = title.trim().length === 0;
+  const slugEmpty = slugTrimmed.length === 0;
+  const canSave = dirty && !slugInvalid && !slugEmpty && !titleEmpty;
+
+  const save = useMutation<CampaignPageDetail, Error, void>({
+    mutationFn: async () => {
+      if (!page) throw new Error("Ingen side valgt");
+      const previous = queryClient.getQueryData<CampaignPageDetail>(pageQueryKey);
+      // Bygg PUT-body fra kun feltene som faktisk er endret. seoMeta-
+      // objektet sendes bare hvis tittel-tag, meta-beskrivelse eller
+      // OG-bilde er endret — og da som et komplett objekt slik at vi
+      // ikke mister felt på serveren.
+      const trimmedMetaTitle = metaTitle.trim();
+      const trimmedMetaDescription = metaDescription.trim();
+      const trimmedOgImage = ogImage.trim();
+      const seoChanged =
+        trimmedMetaTitle !== (page.seoMeta?.title ?? "") ||
+        trimmedMetaDescription !== (page.seoMeta?.description ?? "") ||
+        trimmedOgImage !== (page.seoMeta?.ogImage ?? "");
+      const nextSeo: CampaignPageSeoMeta = {
+        ...(page.seoMeta ?? { title: "", description: "" }),
+        title: trimmedMetaTitle,
+        description: trimmedMetaDescription,
+        ogImage: trimmedOgImage.length > 0 ? trimmedOgImage : undefined,
+      };
+      const body: Record<string, unknown> = {};
+      const trimmedTitle = title.trim();
+      if (trimmedTitle !== (page.title ?? "")) body.title = trimmedTitle;
+      if (slugTrimmed !== (page.slug ?? "")) body.slug = slugTrimmed;
+      if (seoChanged) body.seoMeta = nextSeo;
+      if (Object.keys(body).length === 0) {
+        return page;
+      }
+      if (previous) {
+        queryClient.setQueryData<CampaignPageDetail>(pageQueryKey, {
+          ...previous,
+          ...(body.title !== undefined ? { title: body.title as string } : {}),
+          ...(body.slug !== undefined ? { slug: body.slug as string } : {}),
+          ...(body.seoMeta !== undefined ? { seoMeta: nextSeo } : {}),
+        });
+      }
+      try {
+        return await apiRequest<CampaignPageDetail>(`/api/campaign-pages/${pageId}`, {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
+      } catch (err) {
+        if (previous) queryClient.setQueryData(pageQueryKey, previous);
+        throw err;
+      }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData<CampaignPageDetail>(pageQueryKey, updated);
+      queryClient.invalidateQueries({ queryKey: ["/api/campaign-pages"] });
+      setDirty(false);
+      toast({ title: "Side-innstillinger lagret" });
+    },
+    onError: (err) => {
+      const errStatus = (err as { status?: number }).status;
+      const errCode = (err as { code?: string }).code;
+      const isSlugConflict = errStatus === 409 || errCode === "SLUG_TAKEN";
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({
+        title: isSlugConflict ? "Slug er allerede i bruk" : "Kunne ikke lagre side-innstillinger",
+        description: isSlugConflict
+          ? "Velg en annen slug — denne er allerede koblet til en annen landingsside."
+          : msg,
+        variant: "destructive",
+      });
+    },
+  });
+
+  function handleReset() {
+    if (!page) return;
+    setTitle(page.title ?? "");
+    setSlug(page.slug ?? "");
+    setMetaTitle(page.seoMeta?.title ?? "");
+    setMetaDescription(page.seoMeta?.description ?? "");
+    setOgImage(page.seoMeta?.ogImage ?? "");
+    setDirty(false);
+  }
+
+  const disabled = !pageQ.isSuccess || save.isPending;
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">Side-innstillinger</div>
+        {dirty && <span className="text-[10px] text-amber-600" data-testid="text-page-settings-dirty">Ulagrede endringer</span>}
+      </div>
+      <div className="space-y-2.5">
+        <label className="block" data-testid="field-page-title">
+          <span className="text-[11px] text-slate-600 block mb-1">Side-tittel</span>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => { setTitle(e.target.value); setDirty(true); }}
+            disabled={disabled}
+            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50 disabled:text-slate-400"
+            data-testid="input-page-title"
+          />
+          {titleEmpty && (
+            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-title-empty">Tittel kan ikke være tom.</span>
+          )}
+        </label>
+        <label className="block" data-testid="field-slug">
+          <span className="text-[11px] text-slate-600 block mb-1">URL-slug</span>
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-slate-400 font-mono">/lp/</span>
+            <input
+              type="text"
+              value={slug}
+              onChange={(e) => { setSlug(e.target.value.toLowerCase()); setDirty(true); }}
+              disabled={disabled}
+              className="flex-1 text-[12px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50 disabled:text-slate-400"
+              data-testid="input-slug"
+            />
+          </div>
+          {slugInvalid && (
+            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-slug-invalid">
+              Bruk kun små bokstaver (a–z), tall og bindestrek.
+            </span>
+          )}
+          {slugEmpty && (
+            <span className="block text-[10px] text-rose-600 mt-1" data-testid="text-slug-empty">Slug kan ikke være tom.</span>
+          )}
+        </label>
+        <label className="block" data-testid="field-title-tag">
+          <span className="text-[11px] text-slate-600 block mb-1">Tittel-tag (SEO)</span>
+          <input
+            type="text"
+            value={metaTitle}
+            onChange={(e) => { setMetaTitle(e.target.value); setDirty(true); }}
+            disabled={disabled}
+            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50 disabled:text-slate-400"
+            data-testid="input-title-tag"
+          />
+        </label>
+        <label className="block" data-testid="field-meta">
+          <span className="text-[11px] text-slate-600 block mb-1">Meta-beskrivelse</span>
+          <textarea
+            rows={2}
+            value={metaDescription}
+            onChange={(e) => { setMetaDescription(e.target.value); setDirty(true); }}
+            disabled={disabled}
+            className="w-full text-[11px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50 disabled:text-slate-400"
+            data-testid="input-meta"
+          />
+        </label>
+        <label className="block" data-testid="field-og">
+          <span className="text-[11px] text-slate-600 block mb-1">OG-bilde (URL)</span>
+          <div className="flex items-center gap-2">
+            {ogImage.trim() ? (
+              <img
+                src={ogImage}
+                alt=""
+                className="w-12 h-8 rounded object-cover shrink-0 border border-slate-200"
+                data-testid="img-og-preview"
+                onError={(e) => { (e.currentTarget as HTMLImageElement).style.visibility = "hidden"; }}
+              />
+            ) : (
+              <div className="w-12 h-8 rounded bg-gradient-to-br from-amber-200 to-orange-400 shrink-0" aria-hidden="true" />
+            )}
+            <input
+              type="url"
+              value={ogImage}
+              onChange={(e) => { setOgImage(e.target.value); setDirty(true); }}
+              disabled={disabled}
+              placeholder="https://…"
+              className="flex-1 text-[11px] border border-slate-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:bg-slate-50 disabled:text-slate-400"
+              data-testid="input-og-image"
+            />
+          </div>
+        </label>
+        <div className="flex items-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => save.mutate()}
+            disabled={!canSave || save.isPending}
+            className="text-[11px] bg-violet-600 text-white rounded px-2.5 py-1.5 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            data-testid="btn-save-page-settings"
+          >
+            {save.isPending ? "Lagrer…" : "Lagre"}
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            disabled={!dirty || save.isPending}
+            className="text-[11px] border border-slate-200 rounded px-2.5 py-1.5 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            data-testid="btn-reset-page-settings"
+          >
+            Forkast
+          </button>
+        </div>
+        <label className="flex items-center justify-between text-[11px] text-slate-700 pt-1" data-testid="field-ab">
+          <span>A/B-test aktiv</span>
+          <input type="checkbox" defaultChecked className="rounded border-slate-300" data-testid="toggle-ab" />
+        </label>
+      </div>
+    </div>
+  );
+}
 
 function BlockSegmentEditor({
   section,
