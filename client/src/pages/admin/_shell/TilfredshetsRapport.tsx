@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, markedNav } from "./_shell";
+import { HubTabs, TILFREDSHET_HUB_TABS } from "./HubTabs";
 import { fetchJson } from "@/hooks/useAdminApi";
 
 interface SurveyOption { id: string; title: string; slug: string; status: string; frontId: string }
@@ -177,13 +178,14 @@ export default function TilfredshetsRapport(): JSX.Element {
     <NerveShell
       brand="Marked"
       productName="Marked"
-      pageCrumbs={["Marked", "Tilfredshets-rapport"]}
-      pageTitle="Tilfredshets-rapport"
+      pageCrumbs={["Marked", "Innsikt", "Tilfredshet", "Rapport"]}
+      pageTitle="Tilfredshet — Rapport"
       pageSubtitle="KPI, sentiment, A/B-emnefelt og drill-down per undersøkelse"
       nav={markedNav("tilfredshets-rapport")}
       accent={ACCENT}
       activeHub="marked"
     >
+      <HubTabs activeId="tilfredshets-rapport" tabs={TILFREDSHET_HUB_TABS} />
       <div className="px-6 py-6 space-y-6" data-testid="page-tilfredshets-rapport">
         <Card title="Velg undersøkelse" subtitle="Filtrer på periode">
           <div className="flex flex-wrap items-center gap-3">

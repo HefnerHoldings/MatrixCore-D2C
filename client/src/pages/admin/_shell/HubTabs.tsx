@@ -168,3 +168,19 @@ export const FUNKSJONER_HUB_TABS: HubTab[] = [
   { id: "funksjoner", label: "Alle funksjoner", href: "/admin/matrixcore/funksjoner" },
   { id: "funksjoner-per-front", label: "Per front", href: "/admin/matrixcore/funksjoner-per-front" },
 ];
+
+// Task #1663 — Markedsføring → Innsikt-rydding. "Tilfredshet" wrapper
+// Oppsett-dashbordet (TilfredshetsUndersokelse) og rapporten
+// (TilfredshetsRapport) som faner; "Undersøkelser" wrapper bygger,
+// status og godkjennings-kø. URL-ene består — fanene er bare deep-
+// linkbare aliaser som rendrer hver sin eksisterende side.
+export const TILFREDSHET_HUB_TABS: HubTab[] = [
+  { id: "tilfredshet", label: "Oppsett", href: "/admin/marked/tilfredshet" },
+  { id: "tilfredshets-rapport", label: "Rapport", href: "/admin/marked/tilfredshets-rapport" },
+];
+
+export const UNDERSOKELSER_HUB_TABS: HubTab[] = [
+  { id: "undersokelser", label: "Bygger", href: "/admin/marked/undersokelser" },
+  { id: "und-status", label: "Status", href: "/admin/marked/und-status" },
+  { id: "godkjennings-ko", label: "Godkjennings-kø", href: "/admin/marked/godkjennings-ko" },
+];

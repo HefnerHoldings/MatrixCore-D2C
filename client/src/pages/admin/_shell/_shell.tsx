@@ -382,38 +382,41 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       ],
     },
     {
-      // Task #453 — affiliate-portalen lever som en del av marked-huben
-      // siden den deler partner/utm-attribuering med kampanje-flyten.
-      label: "PARTNER",
+      // Task #1663 — "Partner & Live" samler tidligere PARTNER + LIVE
+      // (én item hver) i én seksjon. Affiliate-portalen (Task #453) deler
+      // partner/utm-attribuering med kampanje-flyten; Live-shopping
+      // (Task #820) deler kampanje- og rabattkode-flyten.
+      label: "PARTNER & LIVE",
       items: [
         { id: "affiliates", label: "Affiliates",           icon: <span>$</span>, active: isActive("affiliates") },
+        { id: "live",       label: "Live-shopping",        icon: <span>◉</span>, active: isActive("live") },
       ],
     },
     {
-      // Task #820 — Live-shopping med ett-klikks-kjøp lever som en
-      // selvstendig modul under marked-huben fordi den deler kampanje-
-      // og rabattkode-flyten.
-      label: "LIVE",
-      items: [
-        { id: "live",     label: "Live-shopping",          icon: <span>◉</span>, active: isActive("live") },
-      ],
-    },
-    {
-      // Undersøkelse-bygger og storefront-renderer.
+      // Task #1663 — "Innsikt" konsolidert til 2 menyvalg. "Tilfredshet"
+      // pakker Oppsett (TilfredshetsUndersokelse) + Rapport
+      // (TilfredshetsRapport) som faner. "Undersøkelser" pakker Bygger
+      // (UndersokelseBygger) + Status (UndersokelseStatus) + Godkjennings-
+      // kø (GodkjenningsKo) som faner. URL-ene består — fanene bytter
+      // bare aktiv side innen samme arbeidsflate.
       label: "INNSIKT",
       items: [
-        { id: "undersokelser",       label: "Undersøkelser",           icon: <span>✎</span>, active: isActive("undersokelser") || isActive("undersokelse-bygger") },
-        // Task #852 — status og resultat for tilfredshets-undersøkelser
-        // (per-uke invitasjoner, påminnelser, svar, før/etter-fordeling).
-        { id: "und-status",          label: "Undersøkelses-status",    icon: <span>▤</span>, active: isActive("und-status") },
-        // Godkjennings-kø for åpne survey-tilbud (UGC + intervju).
-        { id: "godkjennings-ko",     label: "Godkjennings-kø",         icon: <span>◫</span>, active: isActive("godkjennings-ko") },
-        // Task #851 — Tilfredshets-undersøkelse 2026 — aggregert
-        // dashbord med NPS, snitt per kategori, fritekst-sentiment-feed
-        // og tilbuds-konvertering (300 / 500 / 5000 kr).
-        { id: "tilfredshet",         label: "Tilfredshets-undersøkelse 2026", icon: <span>★</span>, active: isActive("tilfredshet") },
-        // Task #846 — Tilfredshets-rapport (per-undersøkelse KPI/sentiment/A/B + eksport).
-        { id: "tilfredshets-rapport", label: "Tilfredshets-rapport",   icon: <span>★</span>, active: isActive("tilfredshets-rapport") },
+        {
+          id: "tilfredshet",
+          label: "Tilfredshet",
+          icon: <span>★</span>,
+          active: isActive("tilfredshet") || isActive("tilfredshets-rapport"),
+        },
+        {
+          id: "undersokelser",
+          label: "Undersøkelser",
+          icon: <span>✎</span>,
+          active:
+            isActive("undersokelser") ||
+            isActive("undersokelse-bygger") ||
+            isActive("und-status") ||
+            isActive("godkjennings-ko"),
+        },
       ],
     },
   ];

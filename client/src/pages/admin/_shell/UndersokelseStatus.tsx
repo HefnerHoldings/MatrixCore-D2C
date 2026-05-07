@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, Card, ACCENTS, Bars, markedNav } from "./_shell";
+import { HubTabs, UNDERSOKELSER_HUB_TABS } from "./HubTabs";
 import { Button } from "@/components/ui/button";
 
 const accent = ACCENTS.violet;
@@ -99,12 +100,13 @@ export default function UndersokelseStatus() {
       activeHub="marked"
       brand="Vita Pura"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Undersøkelses-status"]}
-      pageTitle="Undersøkelses-status"
+      pageCrumbs={["Markedsføring", "Innsikt", "Undersøkelser", "Status"]}
+      pageTitle="Undersøkelser — Status"
       pageSubtitle="Status og resultat for Vita Pura tilfredshets-undersøkelse — per uke."
       nav={markedNav("und-status")}
       accent={accent}
     >
+      <HubTabs activeId="und-status" tabs={UNDERSOKELSER_HUB_TABS} />
       <div className="space-y-4 p-4" data-testid="page-undersokelse-status">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="text-[12px] text-stone-500">

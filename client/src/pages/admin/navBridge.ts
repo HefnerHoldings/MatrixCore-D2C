@@ -219,6 +219,17 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     kryss: { kind: "hubPage", hub: "marked", page: "kryss" },
     utboks: { kind: "hubPage", hub: "marked", page: "utboks" },
     affiliates: { kind: "hubPage", hub: "marked", page: "affiliates" },
+    // Task #1663 — Markedsføring → Innsikt-rydding. Sidebar-en under
+    // INNSIKT er konsolidert til 2 menyvalg ("Tilfredshet" og
+    // "Undersøkelser") og PARTNER + LIVE er slått sammen til én seksjon.
+    // Bridge-mappingene under peker hver sidebar-id til den kanoniske
+    // standard-fanen (Oppsett for Tilfredshet, Bygger for Undersøkelser).
+    // De gamle slug-ene (`tilfredshets-rapport`, `und-status`,
+    // `godkjennings-ko`) består som hub-pages og fanger fane-clicks via
+    // `<Link>` i HubTabs uten å gå gjennom navBridge.
+    tilfredshet: { kind: "hubPage", hub: "marked", page: "tilfredshet" },
+    undersokelser: { kind: "hubPage", hub: "marked", page: "undersokelser" },
+    live: { kind: "hubPage", hub: "marked", page: "live" },
   },
   koblinger: {
     // Hver entry her speiler en id som faktisk emittes fra koblinger-sidebaren
