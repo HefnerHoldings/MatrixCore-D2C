@@ -97,6 +97,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 export function TrackingVeiviser() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [testingSlug, setTestingSlug] = useState<string | null>(null);

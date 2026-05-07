@@ -126,6 +126,7 @@ function formatRevertWindow(ms: number): string {
 
 // AI har gjort i dag — stripe over siste 24t med utførte AI-handlinger.
 function AutoPublishPill({ jobs }: { jobs: { name: string; lastRunAt: string | null; lastSuccessAt: string | null; lastError: string | null; ageMinutes: number | null; lastResult: string | null }[] | null }) {
+  const { t } = useTranslation();
   const job = jobs?.find((j) => j.name === "auto_publish") ?? null;
   if (!job || (!job.lastRunAt && !job.lastSuccessAt)) {
     return (
@@ -171,6 +172,7 @@ function AiTodayStripe({
   onRevert: (item: AiActivityItem) => void;
   pendingRevertId: string | null;
 }) {
+  const { t } = useTranslation();
   if (items.length === 0) {
     return (
       <Card title="AI har gjort i dag" subtitle={"Siste 24 timer — utførte co-pilot-handlinger"}>
@@ -586,6 +588,7 @@ function riskLabel(r: "missing_hero" | "missing_sources" | "missing_factcheck"):
 }
 
 export default function InnholdsStudio() {
+  const { t } = useTranslation();
   const onNavSelect = useNerveNavSelect();
   const [, navigate] = useLocation();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");

@@ -72,6 +72,7 @@ function nameColor(name: string): string {
 }
 
 export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}) {
+  const { t } = useTranslation();
   const keysQ = useAdminApiKeys();
   const rows: AdminApiKeyRow[] = keysQ.data ?? [];
   const isLoading = keysQ.isLoading;

@@ -33,8 +33,8 @@ const sectionMap: Record<string, AnalyseSection> = {
   tracking: "sporing",
   anmeldelser: "anmeldelser",
   reviews: "anmeldelser",
-  rapporter: t("analyseSeksjon:rapporter"),
-  reports: t("analyseSeksjon:rapporter"),
+  rapporter: "rapporter",
+  reports: "rapporter",
 };
 
 interface AnalyseSeksjonProps {

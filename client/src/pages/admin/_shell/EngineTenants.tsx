@@ -178,6 +178,7 @@ function EngineTenantDrawer({
   onClose: () => void;
   onRevealKey: (apiKey: string, source: "rotate" | "issue") => void;
 }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const isShared = row.id === SHARED_TENANT_ID;
   const auditQuery = useEngineTenantAudit(row.id);

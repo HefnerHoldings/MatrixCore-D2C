@@ -53,6 +53,7 @@ function platformTag(p: string) {
 }
 
 export default function Annonser() {
+  const { t } = useTranslation();
   const creatives = useAdCreatives();
   const variants = useAdVariants();
   const campaigns = useAdCampaigns();

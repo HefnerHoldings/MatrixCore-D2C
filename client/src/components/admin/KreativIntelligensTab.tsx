@@ -290,6 +290,7 @@ export default function KreativIntelligensTab({ initialSection }: KreativIntelli
 }
 
 function EditableListField({ label, items, onChange }: { label: string; items: string[]; onChange: (items: string[]) => void }) {
+  const { t } = useTranslation();
   const [newItem, setNewItem] = useState("");
   return (
     <div>

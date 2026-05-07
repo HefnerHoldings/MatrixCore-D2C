@@ -183,6 +183,7 @@ export function Sporingsrapporter() {
 }
 
 export function AIAnalyse() {
+  const { t } = useTranslation();
   const { data, isLoading } = useAdsPartnersOverview();
 
   if (isLoading) {

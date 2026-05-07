@@ -69,7 +69,7 @@ describe("<PayloadBlock />", () => {
     expect(screen.getByTestId("payload-bytes-t2").textContent).toMatch(/kB|MB/);
   });
 
-  it(t("payloadBlock.test:aapnerFullPayloadModalMed"), () => {
+  it("aapnerFullPayloadModalMed", () => {
     const big = makeBigPayload();
     render(<PayloadBlock value={big} testId="t3" label="Stor" />);
 

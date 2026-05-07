@@ -43,6 +43,7 @@ function fmtDate(d: string | null): string {
 }
 
 export default function Tilbud() {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<OfferRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>("");

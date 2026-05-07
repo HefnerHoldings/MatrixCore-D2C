@@ -4,7 +4,6 @@ import { ACCENTS, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
 import { useKoblingerNav } from "./useKoblingerNav";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 
-import { useTranslation } from "react-i18next";
 // Backend-typer — speiler shape fra GET /api/admin/services
 type CredentialKind = "replit_connector" | "env_var" | "db_row";
 type ServiceStatus = "connected" | "missing" | "error";
@@ -54,11 +53,11 @@ const CREDENTIAL_LABEL: Record<CredentialKind, string> = {
 // kan ikke navigere brukeren direkte til verktøypanelet via en lenke
 // (det er en intern workspace-UI), så vi bruker tooltip + instruksjon.
 function describeReplitConnectorAction(connectorName: string): string {
-  return  t("tjenester:aapneConnectorsPaneletIWorkspace", { connectorName: connectorName });
+  return `Åpne Connectors-panelet i workspace for ${connectorName}.`;
 }
 
 function describeEnvVarAction(envVarName: string): string {
-  return  t("tjenester:aapneSecretsPaneletIWorkspace", { envVarName: envVarName });
+  return `Åpne Secrets-panelet i workspace for ${envVarName}.`;
 }
 
 function statusTone(status: ServiceStatus): "ok" | "warn" | "crit" {

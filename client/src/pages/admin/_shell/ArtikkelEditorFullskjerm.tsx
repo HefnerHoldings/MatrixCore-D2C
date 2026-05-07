@@ -302,6 +302,7 @@ function sanitizeFixtureDetalj(d: ArtikkelDetalj): ArtikkelDetalj {
 }
 
 function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const r = record ?? standardRecord;
   const { user: innloggetBruker } = useAdminMe();

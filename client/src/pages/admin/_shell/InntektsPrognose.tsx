@@ -182,6 +182,7 @@ function SplitBar({ value, max, color, label, testId }: { value: number; max: nu
 }
 
 export default function InntektsPrognose() {
+  const { t } = useTranslation();
   const [horizon, setHorizon] = useState<Horizon>(30);
   const [emailTo, setEmailTo] = useState<string>("");
   const queryClient = useQueryClient();

@@ -74,6 +74,7 @@ export function StudioRenderKoContent({
   accent = DEFAULT_ACCENT,
   showHeader = true,
 }: { accent?: NerveAccent; showHeader?: boolean } = {}) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const queue = useRenderQueue();
   const campaignsQ = useAdCampaigns();

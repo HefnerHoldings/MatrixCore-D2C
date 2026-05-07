@@ -138,6 +138,7 @@ function formatRelative(dateStr: string | null): string {
 }
 
 export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashboardProps) {
+  const { t } = useTranslation();
   const [windowKey, setWindowKey] = useState<WindowKey>("24h");
   const windowOpt = useMemo(
     () => WINDOW_OPTIONS.find(w => w.key === windowKey)!,

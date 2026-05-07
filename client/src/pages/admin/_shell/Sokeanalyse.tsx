@@ -140,6 +140,7 @@ function QueryRow({
 }
 
 export default function Sokeanalyse() {
+  const { t } = useTranslation();
   const [selected, setSelected] = useState<string | null>(null);
 
   const reportQ = useQuery<SearchAnalyticsResponse>({

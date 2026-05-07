@@ -18,6 +18,7 @@ interface OverviewSectionProps {
 }
 
 export function OverviewSection({ onOpenWizard, currentPhase, intelligence, fixingType, handleBatchFix, applyPreset }: OverviewSectionProps) {
+  const { t } = useTranslation();
   const phaseInfo = PHASE_INFO[currentPhase] || PHASE_INFO.mofu;
 
   return (
@@ -272,6 +273,7 @@ export function ScheduleSection({
   publishDays, toggleDay,
   autoApproveProposals, setAutoApproveProposals,
 }: ScheduleSectionProps) {
+  const { t } = useTranslation();
   return (
     <div data-testid="section-schedule">
       <h3 className="text-lg font-serif text-[#1C1C1C] mb-4">Publiseringsplan</h3>

@@ -45,6 +45,7 @@ const REASON_LABEL: Record<string, string> = {
 };
 
 export function WeeklyReportSettingsCard() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const settingsQ = useQuery<{ settings: WeeklyReportSettings; lastRun: WeeklyReportLastRun | null }>({
     queryKey: ["/api/admin/connectors/weekly-report/settings"],

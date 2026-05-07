@@ -271,6 +271,7 @@ function NoveltyBucketTooltip({ active, payload, label }: NoveltyBucketChartTool
 }
 
 function NoveltyBar({ percentages, counts }: { percentages: { green: number; yellow: number; red: number }; counts: { green: number; yellow: number; red: number } }) {
+  const { t } = useTranslation();
   const total = counts.green + counts.yellow + counts.red;
   if (total === 0) return null;
   return (
@@ -302,6 +303,7 @@ function NoveltyBar({ percentages, counts }: { percentages: { green: number; yel
 }
 
 export default function KvalitetsDashboard() {
+  const { t } = useTranslation();
   const [days, setDays] = useState<7 | 30>(7);
   const [clusterId, setClusterId] = useState<string>("");
   const [categoryId, setCategoryId] = useState<string>("");

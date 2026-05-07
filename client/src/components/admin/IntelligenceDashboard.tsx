@@ -79,6 +79,7 @@ interface AnalysisRun {
 }
 
 export function IntelligenceDashboard() {
+  const { t } = useTranslation();
   const [expandedPlaybook, setExpandedPlaybook] = useState<string | null>(null);
   const [selectedCampaignId, setSelectedCampaignId] = useState("");
 

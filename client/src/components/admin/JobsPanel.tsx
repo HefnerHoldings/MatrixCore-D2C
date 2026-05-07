@@ -114,6 +114,7 @@ function formatItemCount(job: Pick<Job, "itemsDone" | "itemsTotal" | "itemsUnit"
 }
 
 export function JobsPanel() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 

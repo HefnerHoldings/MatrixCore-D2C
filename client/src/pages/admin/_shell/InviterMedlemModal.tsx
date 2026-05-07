@@ -36,6 +36,7 @@ export function InviterMedlemModal({
   onClose: () => void;
   onInvited?: (result: InviteResult) => void;
 }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");

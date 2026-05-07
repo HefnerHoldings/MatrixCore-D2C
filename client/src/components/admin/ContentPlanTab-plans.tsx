@@ -32,6 +32,7 @@ import { AutomationWizard, type AutomationWizardInitial } from "./AutomationWiza
 
 import { useTranslation } from "react-i18next";
 export function PlansSubTab() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [, navigate] = useLocation();

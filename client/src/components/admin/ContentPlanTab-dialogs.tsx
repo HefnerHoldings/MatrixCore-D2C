@@ -19,6 +19,7 @@ interface BulkPlanModalProps {
 }
 
 export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const today = new Date().toISOString().split("T")[0];

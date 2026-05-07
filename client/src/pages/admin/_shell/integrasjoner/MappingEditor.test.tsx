@@ -27,7 +27,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MappingEditor, SAMPLE_PAYLOADS } from "./MappingEditor";
 import type { InboxItem, MappingHealthRow, WebhookMapping } from "./types";
 
-import { useTranslation } from "react-i18next";
 // ----------------------------------------------------------------------
 // Test-fixtures
 // ----------------------------------------------------------------------
@@ -146,7 +145,7 @@ describe("<MappingEditor /> — preset-laster, lagre, slett", () => {
     ).not.toBeInTheDocument();
   });
 
-  it(t("mappingEditor.test:aaVelgeShopifyPresetBytter"), () => {
+  it("aaVelgeShopifyPresetBytter", () => {
     const { fetchMock } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -172,7 +171,7 @@ describe("<MappingEditor /> — preset-laster, lagre, slett", () => {
     ).not.toBeInTheDocument();
   });
 
-  it(t("mappingEditor.test:viserParseFeilBanneretNaar"), () => {
+  it("viserParseFeilBanneretNaar", () => {
     const { fetchMock } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -191,7 +190,7 @@ describe("<MappingEditor /> — preset-laster, lagre, slett", () => {
     ).toBeInTheDocument();
   });
 
-  it(t("mappingEditor.test:pOSTErNyMappingTil"), async () => {
+  it("pOSTErNyMappingTil", async () => {
     const { fetchMock, calls } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -234,7 +233,7 @@ describe("<MappingEditor /> — preset-laster, lagre, slett", () => {
     });
   });
 
-  it(t("mappingEditor.test:dELETEErMappingPaaRiktig"), async () => {
+  it("dELETEErMappingPaaRiktig", async () => {
     const { fetchMock, calls } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 

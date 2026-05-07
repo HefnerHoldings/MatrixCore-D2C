@@ -1114,6 +1114,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
   // slik at editoren åpner direkte på Kjørings-logg-fanen.
   initialTab?: "canvas" | "runs";
 }) {
+  const { t } = useTranslation();
   const initial = useMemo(() => normaliseGraph(flow), [flow.id]);
   const [nodes, setNodes] = useState<CanvasNode[]>(initial.nodes);
   const [edges, setEdges] = useState<CanvasEdge[]>(initial.edges);
@@ -3889,6 +3890,7 @@ function FlowRunsPanel({
   // setter `status` / `since` på query-en og resetter siden til 1 i
   // parent. "Last flere" øker akkumulert limit med 50 inntil rows.length
   // når totalen som endepunktet rapporterer.
+  const { t } = useTranslation();
   const filterOptions: Array<{ key: typeof filter; label: string }> = [
     { key: "all", label: "Alle" },
     { key: "failed", label: "Bare feilede" },
@@ -4338,6 +4340,7 @@ function ConfigField({ label, value, onChange, placeholder, textarea, testId }: 
 }
 
 export default function AutomatiseringsBygger() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");

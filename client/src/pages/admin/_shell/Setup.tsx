@@ -268,6 +268,7 @@ function renderStepBody(step: SetupStep, props: Omit<StepProps, "step">, platfor
 }
 
 export default function Setup() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [, setLocation] = useLocation();
   const [, params] = useRoute<{ hub: string; page: string; step: string }>("/admin/:hub/:page/:step");

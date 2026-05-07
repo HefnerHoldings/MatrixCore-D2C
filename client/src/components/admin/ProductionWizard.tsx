@@ -33,6 +33,7 @@ export function ProductionWizard({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [step, setStep] = useState(0);

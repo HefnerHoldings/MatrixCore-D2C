@@ -100,6 +100,7 @@ function KildeMark({ row }: { row: ErrorRow }) {
 }
 
 export default function Feilrapport() {
+  const { t } = useTranslation();
   const wooQ = useWooSyncLog({ limit: 100 });
   const wbQ = useMarketingWebhookLog();
   const connQ = useMarketingConnections();

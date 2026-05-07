@@ -188,6 +188,7 @@ function VariantDialog({
 }
 
 export default function BlokkBibliotek() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const blocksQ = useBlockDefinitions();
   const variantsQ = useBlockVariants();

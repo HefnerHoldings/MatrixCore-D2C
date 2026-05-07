@@ -45,6 +45,7 @@ function formatDate(value: string | null | undefined): string {
 }
 
 export default function Rabatter() {
+  const { t } = useTranslation();
   const [visSkaper, setVisSkaper] = useState(false);
   const [valgtId, setValgtId] = useState<string | null>(null);
   const codesQuery = useDiscountCodes();

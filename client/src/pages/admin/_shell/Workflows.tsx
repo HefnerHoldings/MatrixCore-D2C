@@ -32,6 +32,7 @@ function relTime(input: string | Date | null | undefined): string {
 }
 
 export default function Workflows() {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const qc = useQueryClient();
 

@@ -318,6 +318,7 @@ export function StrategyDialog({
   onOpenChange: (open: boolean) => void;
   strategyPlan: AiStrategyPlan | null;
 }) {
+  const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg bg-white text-stone-900">

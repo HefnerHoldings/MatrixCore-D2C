@@ -37,6 +37,7 @@ function statusFor(t: EmailTemplateRow): { tone: "ok" | "warn" | "neutral"; labe
 }
 
 export default function EpostFlows() {
+  const { t } = useTranslation();
   const [showForhaandsvisning, setShowForhaandsvisning] = useState(false);
   const templates = useEmailTemplates();
   const stats = useMarketingStats();

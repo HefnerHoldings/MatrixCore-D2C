@@ -53,6 +53,7 @@ const fmtKr = (n: number) => `${(n || 0).toLocaleString("nb-NO")} kr`;
 const truncate = (s: string, max = 28) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
 
 export function DriftsoversiktPage() {
+  const { t } = useTranslation();
   const [, navigate] = useLocation();
   const [days, setDays] = useState(30);
   const [selectedNode, setSelectedNode] = useState<SankeyNode | null>(null);

@@ -187,6 +187,7 @@ function rulesAreEvaluable(clusters: SegmentRuleCluster[]): boolean {
 }
 
 export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
 
   const [name, setName] = useState("Champions — RFM");

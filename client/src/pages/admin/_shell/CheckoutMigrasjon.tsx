@@ -70,6 +70,7 @@ function formatRel(iso: string | null): string {
 }
 
 export default function CheckoutMigrasjon() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
 

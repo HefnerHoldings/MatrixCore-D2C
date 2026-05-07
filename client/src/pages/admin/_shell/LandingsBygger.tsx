@@ -171,9 +171,9 @@ function renderSignificanceBadge(args: {
     const reasonText = sig.reason === "self"
       ? `Trenger ≥ ${minViews} visn. i dette segmentet (har ${views.toLocaleString("nb-NO")}).`
       : sig.reason === "baseline"
-        ? t("landingsBygger:baselineLabelBaselineHarForFaa", { minViews: minViews })
-        : t("landingsBygger:baadeSegmentetOgBaselineHar", { minViews: minViews });
-    title = t("landingsBygger:titleNforLiteDataTil", { reasonText: reasonText });
+        ? `${baselineLabel} (baseline) har for få visninger (trenger ≥ ${minViews}).`
+        : `Både segmentet og baseline har for få visninger (trenger ≥ ${minViews}).`;
+    title = `${title}\nFor lite data til signifikans-test. ${reasonText}`;
     badge = (
       <span
         className="inline-block px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200"
@@ -430,6 +430,7 @@ function SegmentTabs({
 }
 
 export default function LandingsBygger() {
+  const { t } = useTranslation();
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const pagesQ = useCampaignPages();
@@ -1771,6 +1772,7 @@ function SegmentReportCard({
   // Task #1542 — Bygger en stabil rapport-array i samme rekkefølge som
   // `pages`, så hjelpe-radene under (totaler/tabell) kan slå opp uten å
   // måtte gjøre Map-lookups på hver render.
+  const { t } = useTranslation();
   const reports = useMemo(
     () => pages.map((p) => reportsById.get(p.id) ?? null),
     [pages, reportsById],
@@ -2347,6 +2349,7 @@ function SignificanceThresholdField({
   onSave: (minViews: number) => void;
   onClearFrontOverride: () => void;
 }) {
+  const { t } = useTranslation();
   const resolved = cfg?.resolved ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK;
   const sessionFrontId = cfg?.sessionFrontId ?? null;
   const hasFrontOverride = !!(sessionFrontId && cfg?.perFront && Object.prototype.hasOwnProperty.call(cfg.perFront, sessionFrontId));

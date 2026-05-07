@@ -139,6 +139,7 @@ function StatusIcon({ status }: { status: "pass" | "warning" | "fail" }) {
 }
 
 export function LLMRapportPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [kwSort, setKwSort] = useState<"keyword" | "sov">("sov");
   const [kwSortDir, setKwSortDir] = useState<"asc" | "desc">("desc");

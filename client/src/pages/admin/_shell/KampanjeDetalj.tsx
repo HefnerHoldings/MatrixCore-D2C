@@ -32,6 +32,7 @@ function formatDato(s: string | null): string {
 }
 
 export default function KampanjeDetalj() {
+  const { t } = useTranslation();
   const id = readId();
   const campaignsAll = useAdCampaigns();
   const fallbackCampaign = useMemo<AdCampaign | undefined>(() => {

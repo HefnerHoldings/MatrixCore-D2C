@@ -124,6 +124,7 @@ const EMPTY_FORM: ProviderForm = {
 };
 
 export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean } = {}) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
 
   const providersQ = useQuery<{ ok: boolean; providers: PaymentProviderRow[] }>({

@@ -359,6 +359,7 @@ function CommissionsCard({
   loading: boolean;
   onPayoutCreated: () => void;
 }) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [notes, setNotes] = useState("");

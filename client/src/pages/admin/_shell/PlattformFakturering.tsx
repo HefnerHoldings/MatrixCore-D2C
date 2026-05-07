@@ -163,6 +163,7 @@ function PctBar({ pct }: { pct: number }) {
 }
 
 export default function PlattformFakturering() {
+  const { t } = useTranslation();
   const me = useAdminMe();
   const isSuperAdmin = me.user?.role === "superadmin";
   const queryClient = useQueryClient();

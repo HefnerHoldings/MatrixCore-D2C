@@ -55,6 +55,7 @@ interface BildeloggTabProps {
 }
 
 export function BildeloggTab({ articles, onArticleClick }: BildeloggTabProps) {
+  const { t } = useTranslation();
   const [range, setRange] = useState<RangeKey>("30d");
 
   const { data: logs = [], isLoading, isError, refetch, isFetching } = useQuery<ImageLogEntry[]>({

@@ -63,6 +63,7 @@ interface DrawerProps {
 }
 
 export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const queryClient = useQueryClient();
   const [visEditor, setVisEditor] = useState(false);

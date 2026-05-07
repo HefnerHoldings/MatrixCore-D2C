@@ -57,6 +57,7 @@ export function OrderExpandedDetail({
   onNavigate,
   onRequestAiAssessment,
 }: OrderExpandedDetailProps) {
+  const { t } = useTranslation();
   return (
     <div className="px-5 pb-5 pt-0">
       <div className="flex items-center justify-between mb-3 print:hidden">

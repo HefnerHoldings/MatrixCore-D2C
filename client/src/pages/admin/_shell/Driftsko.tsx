@@ -302,6 +302,7 @@ function ActionBtn({
 }
 
 export default function Driftsko() {
+  const { t } = useTranslation();
   const { toast } = useToast();
 
   const [tab, setTab] = useState<TabId>("video");

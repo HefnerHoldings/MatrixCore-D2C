@@ -27,6 +27,7 @@ import { SmartReportingPanel, PlatformFreshnessBar } from "./SmartReportingPanel
 
 import { useTranslation } from "react-i18next";
 export function MarketingTab() {
+  const { t } = useTranslation();
   const [days, setDays] = useState(30);
   const [dateRange, setDateRange] = useState<{ from?: Date; to?: Date }>({});
   const [calendarOpen, setCalendarOpen] = useState(false);

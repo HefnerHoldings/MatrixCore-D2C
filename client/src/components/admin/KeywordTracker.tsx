@@ -248,6 +248,7 @@ function KeywordAutocomplete({
 }
 
 export function KeywordTracker() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [newKeyword, setNewKeyword] = useState("");
   const [searchFilter, setSearchFilter] = useState("");

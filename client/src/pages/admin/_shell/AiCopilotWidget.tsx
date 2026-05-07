@@ -63,6 +63,7 @@ interface BatchPreviewResponse {
 }
 
 export function AiCopilotWidget() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [recent, setRecent] = useState<RecentExecution[]>([]);

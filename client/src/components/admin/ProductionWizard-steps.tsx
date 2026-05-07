@@ -182,6 +182,7 @@ export function StepSchedule({
   onWand: () => void;
   wandApplied: boolean;
 }) {
+  const { t } = useTranslation();
   const recommendedDays = recs?.schedule.recommendedDays || [];
 
   return (

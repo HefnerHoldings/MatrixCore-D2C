@@ -63,6 +63,7 @@ function formatBytes(n: number | null | undefined): string {
 }
 
 export default function Mediebibliotek() {
+  const { t } = useTranslation();
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const [showOpplaster, setShowOpplaster] = useState(false);

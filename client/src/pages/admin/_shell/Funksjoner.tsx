@@ -582,6 +582,7 @@ function formatAuditTime(iso: string): string {
 // Profiler-fane: ferdige presets med ett-trykks anvendelse.
 // =====================================================================
 function ProfilerTab() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const catalogQ = useQuery({
     queryKey: ["/api/admin/feature-toggles/catalog"],

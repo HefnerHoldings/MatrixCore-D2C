@@ -113,6 +113,7 @@ function progressLabel(job: StoreImportJob): string {
 }
 
 export default function StoreImports() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<"all" | StoreImportStatus>("all");
@@ -596,6 +597,7 @@ function KV({ label, value }: { label: string; value: string }) {
 }
 
 function ProgressTable({ progress }: { progress: StoreImportProgress | null | undefined }) {
+  const { t } = useTranslation();
   const p = progress ?? null;
   if (!p) return null;
   const rows = [

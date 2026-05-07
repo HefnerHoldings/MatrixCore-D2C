@@ -209,6 +209,7 @@ function StateNote({
 function ExportModal({
   open, onClose, periodLabel,
 }: { open: boolean; onClose: () => void; periodLabel: string }) {
+  const { t } = useTranslation();
   const [format, setFormat] = useState<"pdf" | "excel" | "csv">("pdf");
   const [includeProducts, setIncludeProducts] = useState(true);
   const [includeChannels, setIncludeChannels] = useState(true);
@@ -322,6 +323,7 @@ function ExportModal({
 }
 
 export default function NettbutikkRapport() {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const [period, setPeriod] = useState<PeriodKey>("30d");
   const [exportOpen, setExportOpen] = useState(false);

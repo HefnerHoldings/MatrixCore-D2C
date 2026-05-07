@@ -110,6 +110,7 @@ export function RabattSkaperOverlay({
   record?: DiscountCodeRow;
   onSaved?: (saved: DiscountCodeRow) => void;
 }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const queryClient = useQueryClient();
   const [state, setState] = useState<SkaperState>(() => buildInitial(record));

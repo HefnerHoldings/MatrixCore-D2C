@@ -105,6 +105,7 @@ function readVisitorFilterFromUrl(): string | null {
 }
 
 export default function FraudProfiles() {
+  const { t } = useTranslation();
   const [profiles, setProfiles] = useState<BehaviorProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState<string | null>(null);

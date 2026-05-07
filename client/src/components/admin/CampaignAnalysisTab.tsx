@@ -81,6 +81,7 @@ function CampaignList({
   onSelect: (id: string) => void;
   onCreate: () => void;
 }) {
+  const { t } = useTranslation();
   const totalConv = campaigns.reduce((s, c) => s + (c.totalConversions || 0), 0);
   const totalRev = campaigns.reduce((s, c) => s + (c.totalRevenue || 0), 0);
   const totalSpend = campaigns.reduce((s, c) => s + (c.totalSpend || 0), 0);

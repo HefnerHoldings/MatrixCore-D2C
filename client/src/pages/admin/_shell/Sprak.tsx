@@ -249,6 +249,7 @@ function ImportDiffPreview({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const { t } = useTranslation();
   const totalChanges = diff.added.length + diff.changed.length + diff.deleted.length;
   return (
     <div
@@ -360,6 +361,7 @@ function StringsEditor({
   sourceLocale: SupportedLocale;
   scope: "front" | "global";
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
 
   const stringsQuery = useQuery({

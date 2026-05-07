@@ -126,6 +126,7 @@ export function WooCustomerHistoryCard({ phone, orderId }: { phone: string; orde
 }
 
 export function CustomerIntelligencePanel() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [ciPage, setCiPage] = useState(1);
   const [riskFilter, setRiskFilter] = useState<string>("all");

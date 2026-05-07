@@ -85,6 +85,7 @@ interface ABTestingTabProps {
 }
 
 export function ABTestingTab({ onBack }: ABTestingTabProps = {}) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [selectedTestId, setSelectedTestId] = useState<string | null>(null);

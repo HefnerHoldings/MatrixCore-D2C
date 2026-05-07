@@ -94,6 +94,7 @@ export default function LpDagRetensjon() {
 }
 
 function RetentionCard() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
   const adminMe = useAdminMe();
@@ -254,6 +255,7 @@ function RetentionEditor({
   isSaving: boolean;
   onSave: (retentionDays: number) => void;
 }) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState<string>(String(value));
   useEffect(() => {
     setDraft(String(value));

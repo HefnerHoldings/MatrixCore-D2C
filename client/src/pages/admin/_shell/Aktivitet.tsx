@@ -53,6 +53,7 @@ function classifyEvent(e: ActivityEvent): { tone: EventTone; hub: HubLabel } {
 }
 
 export default function Aktivitet() {
+  const { t } = useTranslation();
   const [hubFilter, setHubFilter] = useState<HubFilter>("alle");
   const [toneFilter, setToneFilter] = useState<ToneFilter>("alle");
 

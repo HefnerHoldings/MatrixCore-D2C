@@ -28,6 +28,7 @@ import { useTranslation } from "react-i18next";
 export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
   // Task #361 — annonse-eksperiment-data leses fra experiment_results og
   // ad_spend, som ikke fanger admin-browsing. Vi godtar prop for konsistens.
+  const { t } = useTranslation();
   const [selectedExperiment, setSelectedExperiment] = useState<string>("all");
   const [matrixView, setMatrixView] = useState<"matrix" | "creatives" | "targeting">("matrix");
 

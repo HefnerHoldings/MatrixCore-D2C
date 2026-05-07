@@ -122,6 +122,7 @@ function slugify(s: string): string {
 }
 
 export default function FrontProvisioningWizard({ initialFrontId, focusStep, onClose, onCreated }: Props) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   // Task #1496 — Hopp direkte til ønsket steg når wizarden åpnes for en
   // eksisterende front (typisk "domain" via DNS-badge). Ny front (uten
@@ -728,6 +729,7 @@ function DomainStep(props: {
   saving: boolean;
   onSave: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const { front, saving, onSave } = props;
   const [domain, setDomain] = useState(front.domain ?? "");
   const [adminDomain, setAdminDomain] = useState(front.customAdminDomain ?? "");
@@ -1339,6 +1341,7 @@ function ImportStep(props: {
   saving: boolean;
   onSave: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const { front, saving, onSave } = props;
   const qc = useQueryClient();
   const [platform, setPlatform] = useState<ImportPlatform>("woocommerce");
@@ -1674,6 +1677,7 @@ function ImportJobView(props: {
   onSkip: () => void;
   saving: boolean;
 }) {
+  const { t } = useTranslation();
   const { job, onRetry, onCancel, onContinue, onSkip, saving } = props;
   const total = job.previewSnapshot
     ? job.previewSnapshot.products + job.previewSnapshot.customers + job.previewSnapshot.orders + job.previewSnapshot.categories

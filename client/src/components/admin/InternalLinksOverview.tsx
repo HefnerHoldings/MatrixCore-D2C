@@ -95,6 +95,7 @@ function ArticleRow({ page, variant }: { page: LinkStat; variant: "orphan" | "no
 }
 
 export function InternalLinksOverview() {
+  const { t } = useTranslation();
   const { data, isLoading, isError, error } = useQuery<LinksData>({
     queryKey: ["internal-links-stats"],
     queryFn: () => apiRequest<LinksData>("/api/admin/internal-links/stats"),

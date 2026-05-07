@@ -33,6 +33,7 @@ function formatVarighet(sec: number): string {
 }
 
 export default function Attribusjon() {
+  const { t } = useTranslation();
   const attribution = useAttribution(30);
   const navAdmin = useAdminNavSelect();
 

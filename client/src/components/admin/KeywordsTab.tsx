@@ -54,6 +54,7 @@ function getPositionChange(current: number | null, previous: number | null): { i
 }
 
 export function KeywordsTab() {
+  const { t } = useTranslation();
   const [topic, setTopic] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedKeywords, setGeneratedKeywords] = useState<string[]>([]);

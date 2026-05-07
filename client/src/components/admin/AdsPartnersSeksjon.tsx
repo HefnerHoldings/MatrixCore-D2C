@@ -4,6 +4,7 @@ import { OversiktDashboard, PartnereKampanjer, URLBuilder, Sporingsrapporter, AI
 
 import { useTranslation } from "react-i18next";
 export function AdsPartnersSeksjon({ initialSection }: AdsPartnersSeksjonProps) {
+  const { t } = useTranslation();
   const resolveSection = (s?: string): AdsPartnersSection => {
     if (!s) return "oversikt";
     return sectionMap[s] ?? t("adsPartnersSeksjon:oversikt");

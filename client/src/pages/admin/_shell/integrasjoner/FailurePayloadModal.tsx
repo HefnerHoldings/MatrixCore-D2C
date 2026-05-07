@@ -21,6 +21,7 @@ export function FailurePayloadModal({
   inboxId: string;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [pickedPath, setPickedPath] = useState<string>(mapping.sourcePath);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");

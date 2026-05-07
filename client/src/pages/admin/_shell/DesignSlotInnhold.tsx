@@ -77,6 +77,7 @@ function draftToContent(d: Required<SlotContent>): SlotContent {
 }
 
 export function DesignSlotInnhold() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [selectedFrontId, setSelectedFrontId] = useState<string | null>(null);

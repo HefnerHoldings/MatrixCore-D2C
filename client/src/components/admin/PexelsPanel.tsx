@@ -48,6 +48,7 @@ interface PexelsPanelProps {
 }
 
 export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: PexelsPanelProps) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<"photo" | "video">(mode === "video" ? "video" : "photo");
   const [query, setQuery] = useState("");
   const [orientation, setOrientation] = useState<string>("landscape");

@@ -33,6 +33,7 @@ function statusLabel(tone: WebhookTone): string {
 }
 
 export function WebhooksPanel({ embedded = false }: { embedded?: boolean } = {}) {
+  const { t } = useTranslation();
   const [showSkaper, setShowSkaper] = useState(false);
   const webhooksQ = useAdminWebhooks();
   const statsQ = useIntegrationsStats();
@@ -150,6 +151,7 @@ function WebhooksPanelBody({
   buildHook: (idx: number) => WebhookRecord | null;
   setValgtHook: (rec: WebhookRecord, id: string) => void;
 }) {
+  const { t } = useTranslation();
   const aktiveValue = isLoading ? "…" : String(totals.aktive);
   const feiledeValue = isLoading ? "…" : String(totals.feilede);
   const platformValue = isLoading ? "…" : String(totals.platformer);

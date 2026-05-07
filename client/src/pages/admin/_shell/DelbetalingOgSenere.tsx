@@ -33,6 +33,7 @@ function nokFromMinor(m: number): string {
 }
 
 function MethodCard({ row, frontId }: { row: BnplConfigRow; frontId: string }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [enabled, setEnabled] = useState(row.enabled);
   const [minMinor, setMinMinor] = useState(row.minOrderMinor);

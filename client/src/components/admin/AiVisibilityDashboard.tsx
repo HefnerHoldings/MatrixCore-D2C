@@ -144,6 +144,7 @@ function ModelBadge({ model, data }: { model: string; data: { cited: boolean; po
 }
 
 export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [kwSort, setKwSort] = useState<"keyword" | "sov">("sov");
   const [kwSortDir, setKwSortDir] = useState<"asc" | "desc">("desc");
