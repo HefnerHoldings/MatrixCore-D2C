@@ -677,7 +677,10 @@ export async function buildForecast(
   }
 
   // Task #831 — A/B-velg modell basert på siste 30 dagers MAPE.
-  const backtest = backtestModels(oneTimeCombined, history.dows, BACKTEST_WINDOW);
+  // Task #1624 — kaller via __testHooks.selectModel slik at tester kan låse
+  // ønsket modell uten å måtte konstruere et datasett som tilfeldigvis vinner
+  // backtesten. Default-implementasjonen er den ekte `backtestModels`.
+  const backtest = __testHooks.selectModel(oneTimeCombined, history.dows, BACKTEST_WINDOW);
 
   // Tren begge modeller på full historikk for å lage A/B-prognoser per dag.
   const regModel = fitRegression(oneTimeCombined, history.dows, DECAY);
@@ -809,7 +812,16 @@ function buildAiUserPrompt(snapshot: ForecastSnapshotData): string {
 // Test-hook: tester kan overstyre `callAI` for å simulere AI-feil uten å
 // gå via Anthropic/OpenAI. Default peker på den ekte providern. Eksportert
 // kun for test-bruk; produksjonskode skal bruke `callAI` direkte.
-export const __testHooks: { callAI: typeof callAI } = { callAI };
+//
+// Task #1624 — `selectModel` lar tester injisere en deterministisk modell-velger
+// slik at integrasjonstesten kan låse `regression-v1` eller `holt-winters-v1`
+// for et gitt datasett, og dermed dekke begge greiner uten å aksepterer
+// "enten/eller" på modell-versjonen i assertions. Default kaller den ekte
+// `backtestModels`-implementasjonen.
+export const __testHooks: {
+  callAI: typeof callAI;
+  selectModel: typeof backtestModels;
+} = { callAI, selectModel: backtestModels };
 
 export async function generateAiSummary(snapshot: ForecastSnapshotData): Promise<{
   summary: AiSummary;

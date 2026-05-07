@@ -32,9 +32,12 @@ import {
   processIncomeForecastTick,
   ensureIncomeForecastTables,
   HORIZONS,
+  MODEL_REGRESSION,
+  MODEL_HOLT_WINTERS,
   saveSnapshot,
   buildForecast,
   generateAiSummary,
+  type ModelVersion,
   __testHooks as serviceHooks,
 } from "./income-forecast";
 import {
@@ -52,7 +55,20 @@ const nextSlug = () => `t832-front-${STAMP}-${counter++}`;
 // Holder original-referanser slik at vi kan restaurere etter hver test
 // (viktig for å hindre at en feilende test forurenser andre suiter).
 const originalCallAI = serviceHooks.callAI;
+const originalSelectModel = serviceHooks.selectModel;
 const originalSendEmail = routeHooks.sendGenericEmail;
+
+// Task #1624 — bygg en deterministisk model-velger som låser modell-versjonen
+// uavhengig av hvilket datasett buildForecast får inn fra DB. MAPE-tallene er
+// satt slik at den valgte modellen "vinner" (lavere MAPE = bedre).
+function lockedSelector(version: ModelVersion): typeof serviceHooks.selectModel {
+  return () => ({
+    regressionMape: version === MODEL_REGRESSION ? 5 : 50,
+    holtWintersMape: version === MODEL_HOLT_WINTERS ? 5 : 50,
+    selected: version,
+    window: 30,
+  });
+}
 
 describe("Task #832 — income-forecast scheduler & e-post integrasjon", { skip: SKIP }, () => {
   const createdFrontIds: string[] = [];
@@ -83,11 +99,13 @@ describe("Task #832 — income-forecast scheduler & e-post integrasjon", { skip:
     }
     // Restaurer test-hooks.
     serviceHooks.callAI = originalCallAI;
+    serviceHooks.selectModel = originalSelectModel;
     routeHooks.sendGenericEmail = originalSendEmail;
   });
 
   after(async () => {
     serviceHooks.callAI = originalCallAI;
+    serviceHooks.selectModel = originalSelectModel;
     routeHooks.sendGenericEmail = originalSendEmail;
   });
 
@@ -122,6 +140,12 @@ describe("Task #832 — income-forecast scheduler & e-post integrasjon", { skip:
       provider: "anthropic",
     });
 
+    // Task #1624 — lås modell-velgeren til regression-v1 for denne tick-en.
+    // Dette gjør at vi kan asserte EKSAKT modell-versjon nedenfor i stedet
+    // for å akseptere "enten regression-v1 eller holt-winters-v1", som ville
+    // skjult en bug i selve velgeren.
+    serviceHooks.selectModel = lockedSelector(MODEL_REGRESSION);
+
     const result = await processIncomeForecastTick();
 
     // Spor alle snapshot-rader tick-en lagde (også for pre-eksisterende
@@ -147,10 +171,12 @@ describe("Task #832 — income-forecast scheduler & e-post integrasjon", { skip:
         `front ${fid} skal ha én rad per horisont; fikk ${JSON.stringify(horizons)}`);
       // Snapshots skal ha modell-versjon og forecast-arrays slicet til riktig lengde.
       for (const r of rows) {
-        assert.ok(
-          r.modelVersion === "regression-v1" || r.modelVersion === "holt-winters-v1",
-          `forventet en gyldig modell-versjon, fikk ${r.modelVersion}`,
-        );
+        // Task #1624 — modell-velgeren er låst til regression-v1 via
+        // serviceHooks.selectModel, så ALLE rader skal ha eksakt denne
+        // versjonen. Tidligere godtok testen "enten/eller", noe som ville
+        // skjult en regresjon i selve velgeren.
+        assert.equal(r.modelVersion, MODEL_REGRESSION,
+          `forventet ${MODEL_REGRESSION} (låst via selectModel-hook), fikk ${r.modelVersion}`);
         assert.equal((r.forecastDates as string[]).length, r.horizon);
         assert.equal((r.forecastP50 as number[]).length, r.horizon);
       }
@@ -162,6 +188,46 @@ describe("Task #832 — income-forecast scheduler & e-post integrasjon", { skip:
       .from(incomeForecastSnapshots)
       .where(eq(incomeForecastSnapshots.frontId, frontInactive.id));
     assert.equal(inactiveRows.length, 0, "inaktiv front skal ikke få snapshot");
+  });
+
+  // -------------------------------------------------------------------------
+  // 1b. Task #1624 — buildForecast plukker eksakt holt-winters-v1 når
+  //     selectModel-hooken returnerer den, og lagret snapshot reflekterer
+  //     valget i både `modelVersion` og `modelComparison.selected`.
+  // -------------------------------------------------------------------------
+  it("buildForecast bruker holt-winters-v1 når selectModel-hooken låser den", async () => {
+    serviceHooks.selectModel = lockedSelector(MODEL_HOLT_WINTERS);
+
+    const data = await buildForecast(null, 30);
+    assert.equal(data.modelVersion, MODEL_HOLT_WINTERS,
+      `buildForecast skal returnere ${MODEL_HOLT_WINTERS} når hooken låser den`);
+    assert.equal(data.modelComparison.selected, MODEL_HOLT_WINTERS,
+      "modelComparison.selected skal speile låst valg");
+    // A/B-sammenligningen skal fortsatt inneholde begge modeller (UI-en viser
+    // begge linjer), selv om bare den valgte driver hovedprognosen.
+    const versions = data.modelComparison.models.map((m) => m.version).sort();
+    assert.deepEqual(versions, [MODEL_HOLT_WINTERS, MODEL_REGRESSION].sort());
+
+    const ai = { summary: { headline: "x", risks: [], fallback: true }, provider: null };
+    const horizonData = {
+      ...data,
+      horizon: 30 as const,
+      forecastDates: data.forecastDates.slice(0, 30),
+      forecastP10: data.forecastP10.slice(0, 30),
+      forecastP50: data.forecastP50.slice(0, 30),
+      forecastP90: data.forecastP90.slice(0, 30),
+      forecastSubscription: data.forecastSubscription.slice(0, 30),
+    };
+    const saved = await saveSnapshot(horizonData, ai);
+    createdSnapshotIds.push(saved.id);
+
+    const [row] = await db
+      .select()
+      .from(incomeForecastSnapshots)
+      .where(eq(incomeForecastSnapshots.id, saved.id));
+    assert.ok(row, "lagret rad skal være lesbar");
+    assert.equal(row!.modelVersion, MODEL_HOLT_WINTERS,
+      `persistert modelVersion skal være ${MODEL_HOLT_WINTERS}`);
   });
 
   // -------------------------------------------------------------------------
