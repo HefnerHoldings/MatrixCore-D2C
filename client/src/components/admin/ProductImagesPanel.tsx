@@ -1,5 +1,7 @@
 // Task #898 — Admin-panel for produktbilder med dra-og-slipp.
 // Task #948 — Utvidet med upload, sett-primær og slett-knapper.
+// Task #960 — Alt-tekst-editoren har en "Foreslå"-knapp som henter et
+// AI-utkast (GPT-4o vision) admin kan redigere før lagring.
 //
 // Henter eksisterende bilder fra `GET /api/admin/products/:id/images`,
 // lar admin endre rekkefølgen via @dnd-kit/sortable og lagrer den nye
@@ -93,6 +95,7 @@ interface ReorderResponse {
 function SortableTile({
   image,
   disabled,
+  productId,
   onSetPrimary,
   onDelete,
   onSaveAlt,
@@ -100,11 +103,32 @@ function SortableTile({
 }: {
   image: ProductImageRecord;
   disabled: boolean;
+  productId: string;
   onSetPrimary: (id: string) => void;
   onDelete: (id: string) => void;
   onSaveAlt: (id: string, alt: string) => Promise<void> | void;
   busy: boolean;
 }) {
+  const { toast } = useToast();
+  // Task #960 — AI-forslag for alt-tekst. Vi bruker en lokal mutation
+  // her slik at hver tile har sin egen "Foreslå"-knapp uten å lekke
+  // pending-state til søsken-tile-r.
+  const suggestMutation = useMutation<{ alt: string }, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(image.id)}/suggest-alt`,
+      );
+      return res.json() as Promise<{ alt: string }>;
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke foreslå alt-tekst",
+        description: err.message || "Prøv igjen om litt eller skriv den selv.",
+        variant: "destructive",
+      });
+    },
+  });
   // Task #1448 — alt-tekst kan redigeres direkte fra tile-en. Editor-
   // panelet ligger som overlay slik at det ikke flytter på grid-layout.
   const [editingAlt, setEditingAlt] = useState(false);
@@ -220,6 +244,19 @@ function SortableTile({
               {draftAlt.length}/500
             </span>
             <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  const result = await suggestMutation.mutateAsync().catch(() => null);
+                  if (result) setDraftAlt(result.alt);
+                }}
+                disabled={savingAlt || suggestMutation.isPending}
+                className="text-[10px] bg-white hover:bg-violet-50 text-violet-700 border border-violet-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+                data-testid={`button-suggest-alt-${image.id}`}
+                title="Foreslå alt-tekst med AI"
+              >
+                {suggestMutation.isPending ? "Tenker …" : "Foreslå"}
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -603,6 +640,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                   image={img}
                   disabled={isSavingReorder}
                   busy={tileBusy}
+                  productId={productId}
                   onSetPrimary={handleSetPrimary}
                   onDelete={handleDelete}
                   onSaveAlt={handleSaveAlt}

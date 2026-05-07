@@ -210,6 +210,28 @@ export function useSetPrimaryProductImage(productId: string) {
   });
 }
 
+// Task #960 — oppdater alt-tekst på et produktbilde.
+export function useUpdateProductImageAlt(productId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProductImageRow, Error, { imageId: string; alt: string | null }>({
+    mutationFn: async ({ imageId, alt }) => {
+      const res = await apiRequest("PATCH", `/api/admin/products/${productId}/images/${imageId}`, { alt });
+      return res.json();
+    },
+    onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+// Task #960 — be om AI-forslag til alt-tekst (lagrer ikke).
+export function useSuggestProductImageAlt(productId: string) {
+  return useMutation<{ alt: string }, Error, string>({
+    mutationFn: async (imageId) => {
+      const res = await apiRequest("POST", `/api/admin/products/${productId}/images/${imageId}/suggest-alt`);
+      return res.json();
+    },
+  });
+}
+
 export function useDeleteProductImage(productId: string) {
   const qc = useQueryClient();
   return useMutation<{ ok: boolean }, Error, string>({

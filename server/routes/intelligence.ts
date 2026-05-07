@@ -783,10 +783,11 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
-  // PATCH /api/admin/products/:id/images/:imageId — Task #1448.
+  // PATCH /api/admin/products/:id/images/:imageId — Task #1448 + #960.
   // Body: { alt?: string | null } — oppdaterer alt-tekst for SEO og
-  // tilgjengelighet. Andre felter (primær, sortOrder, url) har egne
-  // dedikerte endepunkter og røres ikke her.
+  // tilgjengelighet. Brukes både manuelt og som lagrings-endepunkt for
+  // AI-foreslag-flyten (#960). Andre felter (primær, sortOrder, url)
+  // har egne dedikerte endepunkter og røres ikke her.
   app.patch("/api/admin/products/:id/images/:imageId", requireAdmin, async (req, res) => {
     try {
       const idRaw = String(req.params.id || "").trim();
@@ -825,6 +826,55 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Update product image error:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere bilde" });
+    }
+  });
+
+  // POST /api/admin/products/:id/images/:imageId/suggest-alt — Task #960.
+  // Bruker GPT-4o vision til å foreslå alt-tekst basert på bildet og
+  // produktnavnet. Lagrer ikke noe — admin redigerer og lagrer selv via
+  // PATCH-endepunktet over.
+  app.post("/api/admin/products/:id/images/:imageId/suggest-alt", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      const imageId = String(req.params.imageId || "").trim();
+      if (!idRaw || !imageId) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      let productName: string | null = null;
+      if (isUuid) {
+        const found = (await db.select({ id: products.id, name: products.name }).from(products).where(eq(products.id, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productName = found.name;
+      } else {
+        const found = (await db.select({ id: products.id, name: products.name }).from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+        productName = found.name;
+      }
+      const images = await storage.listProductImages(productId);
+      const image = images.find((i) => i.id === imageId);
+      if (!image) return res.status(404).json({ error: "Bilde ikke funnet" });
+
+      // Bygg en absolutt URL hvis bildet ligger på Object Storage-banen
+      // `/objects/...` — GPT-4o trenger en URL den kan hente. Hvis
+      // klienten sender en proxy-base via env bruker vi den; ellers
+      // forsøker vi requesten sin egen origin.
+      let imageUrl = image.url;
+      if (imageUrl.startsWith("/")) {
+        const protocol = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim() || req.protocol;
+        const host = (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim() || req.get("host");
+        if (host) imageUrl = `${protocol}://${host}${imageUrl}`;
+      }
+
+      const { suggestProductImageAlt } = await import("../services/product-image-alt-suggester");
+      const result = await suggestProductImageAlt({ imageUrl, productName: productName ?? "" });
+      if (!result) {
+        return res.status(503).json({ error: "AI-tjenesten kunne ikke foreslå alt-tekst akkurat nå. Prøv igjen eller skriv den selv." });
+      }
+      res.json({ alt: result.alt });
+    } catch (error) {
+      console.error("Suggest product image alt error:", error);
+      res.status(500).json({ error: "Kunne ikke foreslå alt-tekst" });
     }
   });
 

@@ -649,6 +649,8 @@ export async function reorderProductImages(
 // Task #1448 — admin kan redigere alt-tekst på produktbilder for SEO og
 // tilgjengelighet. Eneste felt vi tillater å endre via PATCH er `alt`;
 // primær-flagg, sortOrder og url har egne dedikerte endepunkter.
+// Task #960 — bruker også av AI-forslags-flyten: admin trykker
+// "Foreslå", får et utkast tilbake, og lagrer via dette endepunktet.
 export async function updateProductImage(
   productId: string,
   imageId: string,
