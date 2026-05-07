@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Lock, User, AlertCircle } from "lucide-react";
@@ -30,6 +31,7 @@ function readSafeReturnPath(): string | null {
 }
 
 export default function AdminLogin({ onLogin }: AdminLoginProps) {
+  const { t } = useTranslation();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -78,10 +80,10 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
         const target = readSafeReturnPath() ?? "/admin";
         setLocation(target);
       } else {
-        setError(data.error || "Innlogging feilet");
+        setError(data.error || t("auth.login.errorDefault"));
       }
     } catch (err) {
-      setError("Noe gikk galt. Prøv igjen.");
+      setError(t("auth.login.errorGeneric"));
     } finally {
       setIsLoading(false);
     }
@@ -98,10 +100,10 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
           <div className="text-center mb-8">
             <Link href="/">
               <h1 className="text-2xl font-serif text-[#1C1C1C] mb-2">
-                <span className="text-[#D4AF37]">Royal Tan</span> Admin
+                <span className="text-[#D4AF37]">{t("auth.login.brand")}</span> {t("auth.login.adminSuffix")}
               </h1>
             </Link>
-            <p className="text-stone-500 text-sm">Logg inn for å administrere innhold</p>
+            <p className="text-stone-500 text-sm">{t("auth.login.subtitle")}</p>
           </div>
 
           <form onSubmit={handleSubmit} action="/api/admin/login" method="POST" className="space-y-4">
@@ -114,7 +116,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
 
             <div>
               <label htmlFor="admin-username" className="block text-sm font-medium text-stone-700 mb-2">
-                Brukernavn
+                {t("auth.login.username")}
               </label>
               <div className="relative">
                 <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
@@ -126,7 +128,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="pl-10 bg-white text-stone-900 border-stone-300"
-                  placeholder="admin"
+                  placeholder={t("auth.login.usernamePlaceholder")}
                   required
                   data-testid="input-username"
                 />
@@ -135,7 +137,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
 
             <div>
               <label htmlFor="admin-password" className="block text-sm font-medium text-stone-700 mb-2">
-                Passord
+                {t("auth.login.password")}
               </label>
               <div className="relative">
                 <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
@@ -147,7 +149,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="pl-10 bg-white text-stone-900 border-stone-300"
-                  placeholder="••••••••"
+                  placeholder={t("auth.login.passwordPlaceholder")}
                   required
                   data-testid="input-password"
                 />
@@ -160,16 +162,16 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
               className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
               data-testid="button-login"
             >
-              {isLoading ? "Logger inn..." : "Logg inn"}
+              {isLoading ? t("auth.login.loggingIn") : t("auth.login.logIn")}
             </Button>
           </form>
 
           <div className="mt-6 text-center">
-            <Link 
-              href="/" 
+            <Link
+              href="/"
               className="text-sm text-stone-500 hover:text-[#D4AF37] transition-colors"
             >
-              Tilbake til forsiden
+              {t("auth.login.backToFront")}
             </Link>
           </div>
         </div>

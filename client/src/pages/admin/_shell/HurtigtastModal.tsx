@@ -1,32 +1,34 @@
-type Shortcut = { keys: string[]; label: string };
-type Group = { title: string; rows: Shortcut[] };
+import { Trans, useTranslation } from "react-i18next";
+
+type Shortcut = { keys: string[]; rowKey: string };
+type Group = { groupKey: "navigation" | "actions" | "help"; rows: Shortcut[] };
 
 const groups: Group[] = [
   {
-    title: "NAVIGASJON",
+    groupKey: "navigation",
     rows: [
-      { keys: ["Ctrl K"], label: "Åpne kommando-palett" },
-      { keys: ["g", "s"], label: "Gå til Sentralpanel" },
-      { keys: ["g", "o"], label: "Gå til Ordre" },
-      { keys: ["g", "k"], label: "Gå til Kunder" },
-      { keys: ["g", "i"], label: "Gå til Innholds-studio" },
+      { keys: ["Ctrl K"], rowKey: "openCommandPalette" },
+      { keys: ["g", "s"], rowKey: "goDashboard" },
+      { keys: ["g", "o"], rowKey: "goOrders" },
+      { keys: ["g", "k"], rowKey: "goCustomers" },
+      { keys: ["g", "i"], rowKey: "goContentStudio" },
     ],
   },
   {
-    title: "HANDLINGER",
+    groupKey: "actions",
     rows: [
-      { keys: ["n", "o"], label: "Ny ordre" },
-      { keys: ["n", "k"], label: "Ny kampanje" },
-      { keys: ["n", "a"], label: "Ny artikkel" },
-      { keys: ["/"], label: "Fokus på søkefelt" },
-      { keys: ["r"], label: "Refresh siden ↻" },
+      { keys: ["n", "o"], rowKey: "newOrder" },
+      { keys: ["n", "k"], rowKey: "newCampaign" },
+      { keys: ["n", "a"], rowKey: "newArticle" },
+      { keys: ["/"], rowKey: "focusSearch" },
+      { keys: ["r"], rowKey: "refreshPage" },
     ],
   },
   {
-    title: "HJELP",
+    groupKey: "help",
     rows: [
-      { keys: ["?"], label: "Vis denne dialogen" },
-      { keys: ["Ctrl Shift R"], label: "Send tilbakemelding" },
+      { keys: ["?"], rowKey: "showDialog" },
+      { keys: ["Ctrl Shift R"], rowKey: "sendFeedback" },
     ],
   },
 ];
@@ -67,6 +69,7 @@ function Kbd({ children }: { children: string }) {
 }
 
 export default function HurtigtastModal() {
+  const { t } = useTranslation();
   return (
     <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <FadedAdminBg />
@@ -75,25 +78,25 @@ export default function HurtigtastModal() {
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-4xl border border-slate-200" data-testid="modal-hurtigtaster">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
-              <div className="text-base font-semibold text-slate-900">Hurtigtaster</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Spar tid med tastatur-snarveier i hele admin-panelet.</div>
+              <div className="text-base font-semibold text-slate-900">{t("hotkeys.title")}</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">{t("hotkeys.subtitle")}</div>
             </div>
             <button
               className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100"
               data-testid="btn-lukk-modal"
             >
-              Lukk
+              {t("hotkeys.close")}
             </button>
           </div>
 
           <div className="grid grid-cols-3 gap-8 px-6 py-6">
             {groups.map((g) => (
-              <div key={g.title} data-testid={`group-shortcut-${g.title.toLowerCase()}`}>
-                <div className="text-[10px] tracking-wider text-slate-500 uppercase font-semibold mb-3">{g.title}</div>
+              <div key={g.groupKey} data-testid={`group-shortcut-${g.groupKey}`}>
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase font-semibold mb-3">{t(`hotkeys.groups.${g.groupKey}`)}</div>
                 <ul className="space-y-2.5">
                   {g.rows.map((r, i) => (
-                    <li key={i} className="flex items-center justify-between gap-3" data-testid={`row-shortcut-${g.title.toLowerCase()}-${i}`}>
-                      <span className="text-[13px] text-slate-700">{r.label}</span>
+                    <li key={i} className="flex items-center justify-between gap-3" data-testid={`row-shortcut-${g.groupKey}-${i}`}>
+                      <span className="text-[13px] text-slate-700">{t(`hotkeys.rows.${r.rowKey}`)}</span>
                       <span className="flex items-center gap-1 shrink-0">
                         {r.keys.map((k, ki) => (
                           <Kbd key={ki}>{k}</Kbd>
@@ -108,13 +111,13 @@ export default function HurtigtastModal() {
 
           <div className="flex items-center justify-between px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
             <div className="text-[12px] text-slate-500">
-              Tips: Trykk <Kbd>?</Kbd> hvor som helst i admin for å åpne denne.
+              <Trans i18nKey="hotkeys.tip" components={[<Kbd key="0">?</Kbd>]} />
             </div>
             <button
               className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800"
               data-testid="btn-lukk-bunn"
             >
-              Lukk
+              {t("hotkeys.close")}
             </button>
           </div>
         </div>

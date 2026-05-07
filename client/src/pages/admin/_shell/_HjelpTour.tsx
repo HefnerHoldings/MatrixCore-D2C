@@ -1,64 +1,64 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useEscClose } from "./_shell";
 
-type NavItem = { label: string; icon: string; highlighted?: boolean };
+type NavItem = { labelKey: string; icon: string; highlighted?: boolean };
 
-const navSections: { label: string; items: NavItem[] }[] = [
+const navSections: { labelKey: "overview" | "sales" | "marketing" | "content"; items: NavItem[] }[] = [
   {
-    label: "OVERSIKT",
+    labelKey: "overview",
     items: [
-      { label: "Sentralpanel", icon: "⌂" },
-      { label: "Rapporter", icon: "≡" },
+      { labelKey: "dashboard", icon: "⌂" },
+      { labelKey: "reports", icon: "≡" },
     ],
   },
   {
-    label: "SALG",
+    labelKey: "sales",
     items: [
-      { label: "Ordre", icon: "$" },
-      { label: "Abonnementer", icon: "↻" },
-      { label: "Refusjoner", icon: "↶" },
+      { labelKey: "orders", icon: "$" },
+      { labelKey: "subscriptions", icon: "↻" },
+      { labelKey: "refunds", icon: "↶" },
     ],
   },
   {
-    label: "MARKED",
+    labelKey: "marketing",
     items: [
-      { label: "Markedsplassen", icon: "◎", highlighted: true },
-      { label: "Annonser", icon: "★" },
-      { label: "Målgrupper", icon: "◐" },
+      { labelKey: "marketplace", icon: "◎", highlighted: true },
+      { labelKey: "ads", icon: "★" },
+      { labelKey: "audiences", icon: "◐" },
     ],
   },
   {
-    label: "INNHOLD",
+    labelKey: "content",
     items: [
-      { label: "Innholds-studio", icon: "◧" },
-      { label: "Mediebibliotek", icon: "▦" },
+      { labelKey: "contentStudio", icon: "◧" },
+      { labelKey: "mediaLibrary", icon: "▦" },
     ],
   },
 ];
 
-type Steg = {
+type StegLayout = {
   spotTop: number;
-  spotLabel: string;
   spotIkon: string;
   popTop: number;
-  tittel: string;
-  tekst: string;
+  stepKey: "1" | "2" | "3" | "4" | "5" | "6" | "7";
 };
 
 // 7 steg som peker på utvalgte sidebar-elementer i bakgrunns-mockupen.
 // Spotlight-/popover-koordinater holder seg innenfor venstre sidebar (y-offset
 // regnes fra topp av viewport — sidebar starter etter 48px topp-bar).
-const STEG: Steg[] = [
-  { spotTop: 90,  spotLabel: "Sentralpanel",     spotIkon: "⌂", popTop: 64,  tittel: "Velkommen til MatrixCore", tekst: "Sentralpanelet samler de viktigste tallene fra hele virksomheten — fra salg til marked og innhold." },
-  { spotTop: 124, spotLabel: "Rapporter",        spotIkon: "≡", popTop: 98,  tittel: "Bygg dine egne rapporter", tekst: "Rapport-byggeren lar deg sette sammen dashboards med dra-og-slipp og dele dem med teamet." },
-  { spotTop: 188, spotLabel: "Ordre",            spotIkon: "$", popTop: 162, tittel: "Salg samlet på ett sted", tekst: "Alle ordre fra alle butikker kommer inn her — sorter, filtrer og åpne hver ordre i detalj." },
-  { spotTop: 286, spotLabel: "Markedsplassen",   spotIkon: "◎", popTop: 260, tittel: "Sjekk dine kampanjer her", tekst: "Markedsplassen samler alle annonser, kampanjer og rabatter på ett sted." },
-  { spotTop: 320, spotLabel: "Annonser",         spotIkon: "★", popTop: 294, tittel: "Annonser på tvers av kanaler", tekst: "Følg ytelsen til hver annonse på Meta, Google og TikTok i én tabell." },
-  { spotTop: 388, spotLabel: "Innholds-studio",  spotIkon: "◧", popTop: 362, tittel: "Innholds-studio", tekst: "Generer artikler, produktbeskrivelser og landingssider med AI — eller skriv selv." },
-  { spotTop: 422, spotLabel: "Mediebibliotek",   spotIkon: "▦", popTop: 396, tittel: "Bilder og video samlet", tekst: "Bulk-opplasting, organisering og automatisk metadata for alt visuelt innhold." },
+const STEG: StegLayout[] = [
+  { spotTop: 90,  spotIkon: "⌂", popTop: 64,  stepKey: "1" },
+  { spotTop: 124, spotIkon: "≡", popTop: 98,  stepKey: "2" },
+  { spotTop: 188, spotIkon: "$", popTop: 162, stepKey: "3" },
+  { spotTop: 286, spotIkon: "◎", popTop: 260, stepKey: "4" },
+  { spotTop: 320, spotIkon: "★", popTop: 294, stepKey: "5" },
+  { spotTop: 388, spotIkon: "◧", popTop: 362, stepKey: "6" },
+  { spotTop: 422, spotIkon: "▦", popTop: 396, stepKey: "7" },
 ];
 
 export default function HjelpTour({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
   const [steg, setSteg] = useState(0);
   useEscClose(onClose);
 
@@ -94,16 +94,16 @@ export default function HjelpTour({ onClose }: { onClose: () => void }) {
         <div className="flex">
           <div className="w-60 bg-white border-r border-slate-200 min-h-screen p-3 space-y-4">
             {navSections.map((s) => (
-              <div key={s.label}>
-                <div className="text-[10px] tracking-wider text-slate-400 px-2 mb-1">{s.label}</div>
+              <div key={s.labelKey}>
+                <div className="text-[10px] tracking-wider text-slate-400 px-2 mb-1">{t(`helpTour.nav.${s.labelKey}`)}</div>
                 <ul className="space-y-0.5">
                   {s.items.map((it) => (
                     <li
-                      key={it.label}
+                      key={it.labelKey}
                       className="px-2 py-1.5 rounded text-[13px] text-slate-700 flex items-center gap-2"
                     >
                       <span className="w-4 text-center text-slate-500">{it.icon}</span>
-                      <span>{it.label}</span>
+                      <span>{t(`helpTour.nav.${it.labelKey}`)}</span>
                     </li>
                   ))}
                 </ul>
@@ -132,7 +132,7 @@ export default function HjelpTour({ onClose }: { onClose: () => void }) {
       >
         <div className="bg-amber-50/95 rounded-md px-2.5 py-1.5 flex items-center gap-2 h-full border border-amber-300">
           <span className="w-4 text-center text-amber-700">{aktiv.spotIkon}</span>
-          <span className="text-[13px] font-semibold text-slate-800">{aktiv.spotLabel}</span>
+          <span className="text-[13px] font-semibold text-slate-800">{t(`helpTour.steps.${aktiv.stepKey}.spot`)}</span>
         </div>
       </div>
 
@@ -144,24 +144,24 @@ export default function HjelpTour({ onClose }: { onClose: () => void }) {
         <div className="absolute -left-2 top-6 w-4 h-4 bg-white border-l border-b border-slate-200 rotate-45" />
         <div className="px-4 py-3 border-b border-slate-100 flex items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] tracking-wider text-amber-600 font-semibold">RUNDTUR</div>
-            <div className="text-[15px] font-semibold text-slate-900 mt-0.5" data-testid="text-tour-title">{aktiv.tittel}</div>
+            <div className="text-[11px] tracking-wider text-amber-600 font-semibold">{t("helpTour.label")}</div>
+            <div className="text-[15px] font-semibold text-slate-900 mt-0.5" data-testid="text-tour-title">{t(`helpTour.steps.${aktiv.stepKey}.title`)}</div>
           </div>
           <button
             onClick={onClose}
             className="text-slate-400 hover:text-slate-700 text-lg leading-none px-1"
-            aria-label="Lukk rundtur"
+            aria-label={t("helpTour.ariaClose")}
             data-testid="btn-lukk-tour"
           >
             ×
           </button>
         </div>
         <div className="px-4 py-3 text-[13px] text-slate-600">
-          {aktiv.tekst}
+          {t(`helpTour.steps.${aktiv.stepKey}.text`)}
         </div>
         <div className="px-4 pt-1 pb-3">
           <div className="flex items-center justify-between">
-            <div className="text-[11px] text-slate-500" data-testid="text-tour-step">Steg {steg + 1} av {STEG.length}</div>
+            <div className="text-[11px] text-slate-500" data-testid="text-tour-step">{t("helpTour.step", { current: steg + 1, total: STEG.length })}</div>
             <div className="flex items-center gap-1.5" data-testid="dots-tour-progress">
               {STEG.map((_, i) => (
                 <span
@@ -173,7 +173,7 @@ export default function HjelpTour({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/60 rounded-b-lg flex items-center justify-between">
-          <button onClick={onClose} className="text-[12px] text-slate-500 hover:underline" data-testid="link-hopp-over-tour">Hopp over tour</button>
+          <button onClick={onClose} className="text-[12px] text-slate-500 hover:underline" data-testid="link-hopp-over-tour">{t("helpTour.skip")}</button>
           <div className="flex items-center gap-2">
             <button
               onClick={tilbake}
@@ -181,14 +181,14 @@ export default function HjelpTour({ onClose }: { onClose: () => void }) {
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
               data-testid="btn-tour-tilbake"
             >
-              Tilbake
+              {t("helpTour.back")}
             </button>
             <button
               onClick={neste}
               className="text-[12px] bg-amber-500 text-white rounded-md px-3 py-1.5 hover:bg-amber-600"
               data-testid="btn-tour-neste"
             >
-              {erSiste ? "Fullfør" : "Neste →"}
+              {erSiste ? t("helpTour.finish") : t("helpTour.next")}
             </button>
           </div>
         </div>
