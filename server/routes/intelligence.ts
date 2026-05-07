@@ -819,6 +819,62 @@ export function registerIntelligenceRoutes(app: Express) {
     return usages;
   }
 
+  // POST /api/admin/products/:id/images/usage-summary — Task #1598.
+  // Batch-variant av usage-endpointet under: tar inn en liste med
+  // imageIds og returnerer antall referanser + komplett usage-liste pr.
+  // bilde. Brukes av `ProductImagesPanel` slik at tile-er kan vise et
+  // bruks-badge uten å gjøre N HTTP-kall ved montering.
+  app.post("/api/admin/products/:id/images/usage-summary", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+      const rawIds = (req.body as { imageIds?: unknown })?.imageIds;
+      if (!Array.isArray(rawIds)) {
+        return res.status(400).json({ error: "imageIds må være en liste" });
+      }
+      const imageIds = rawIds
+        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        .map((v) => v.trim())
+        .slice(0, 200);
+      if (imageIds.length === 0) {
+        return res.json({ summaries: {} });
+      }
+      const rows = await db
+        .select({ id: productImages.id, url: productImages.url })
+        .from(productImages)
+        .where(and(eq(productImages.productId, productId), inArray(productImages.id, imageIds)));
+      const summaries: Record<string, { count: number; usages: ProductImageUsage[] }> = {};
+      // De-dup på URL slik at to bilder med samme path bare gjør én skann.
+      const urlToIds = new Map<string, string[]>();
+      for (const row of rows) {
+        const list = urlToIds.get(row.url) ?? [];
+        list.push(row.id);
+        urlToIds.set(row.url, list);
+      }
+      for (const [url, ids] of Array.from(urlToIds.entries())) {
+        const usages = await getProductImageUsage(url);
+        for (const id of ids) {
+          summaries[id] = { count: usages.length, usages };
+        }
+      }
+      // Bilder som ikke finnes lenger får eksplisitt 0-treff.
+      for (const id of imageIds) {
+        if (!summaries[id]) summaries[id] = { count: 0, usages: [] };
+      }
+      res.json({ summaries });
+    } catch (error) {
+      console.error("Batch product image usage error:", error);
+      res.status(500).json({ error: "Kunne ikke hente bruksrapport" });
+    }
+  });
+
   // GET /api/admin/products/:id/images/:imageId/usage — Task #1447.
   // Returnerer hvor produktbildet er referert i admin-innholdet, slik
   // at slett-flyten kan vise det før admin bekrefter sletting.

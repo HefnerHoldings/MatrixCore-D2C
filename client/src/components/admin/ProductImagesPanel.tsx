@@ -64,6 +64,9 @@ type UsageDialogState = {
   // Task #1597 — admin kan velge et erstatningsbilde fra samme produkt
   // som vil overta alle aktive referanser før slettingen utføres.
   replaceWithImageId: string;
+  // Task #1598 — `view` åpner samme dialog uten slett-knapp slik at admin
+  // kan inspisere bruken fra et badge på tile-en uten risiko for sletting.
+  mode: "delete" | "view";
 };
 
 function entityTypeLabel(t: ImageUsage["entityType"]): string {
@@ -108,6 +111,9 @@ function SortableTile({
   onDelete,
   onSaveAlt,
   onSaveFrameCount,
+  onShowUsage,
+  usageCount,
+  usageLoading,
   busy,
   autoSuggest,
   onAutoSuggestConsumed,
@@ -121,6 +127,10 @@ function SortableTile({
   // Task #1651 — lagre admin-overstyrt antall frames for spin360.
   // `null` = "utled fra bildet" (klientens fall-back).
   onSaveFrameCount: (id: string, frameCount: number | null) => Promise<void> | void;
+  // Task #1598 — vis bruk-badge og åpne lese-modus av usage-listen.
+  onShowUsage: (id: string) => void;
+  usageCount: number | null;
+  usageLoading: boolean;
   busy: boolean;
   // Task #1617 — auto-foreslå alt-tekst rett etter opplasting. Tile-en
   // viser en spinner mens AI tenker, og åpner alt-editoren med forslaget
@@ -228,6 +238,33 @@ function SortableTile({
         >
           <span className="inline-block h-2 w-2 rounded-full bg-white/80 animate-pulse" />
           AI tenker …
+        </span>
+      )}
+      {/* Task #1598 — vis bruks-badge på tile-en. Klikk åpner lese-modus
+          av usage-listen uten slett-knapp. Plasseres under primær-badgen
+          slik at de ikke kolliderer på primærbildet. */}
+      {usageCount !== null && usageCount > 0 && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onShowUsage(image.id);
+          }}
+          disabled={busy}
+          className={`absolute ${image.isPrimary ? "top-6" : "top-1"} left-1 text-[9px] uppercase tracking-wider bg-sky-600 hover:bg-sky-700 text-white rounded px-1.5 py-0.5 font-semibold shadow-sm disabled:opacity-60`}
+          title={`I bruk ${usageCount} sted${usageCount === 1 ? "" : "er"} — klikk for å se hvor`}
+          data-testid={`badge-usage-${image.id}`}
+        >
+          {usageCount} bruk
+        </button>
+      )}
+      {usageCount === null && usageLoading && (
+        <span
+          className={`absolute ${image.isPrimary ? "top-6" : "top-1"} left-1 text-[9px] uppercase tracking-wider bg-slate-300/80 text-slate-700 rounded px-1.5 py-0.5 font-semibold pointer-events-none`}
+          data-testid={`badge-usage-loading-${image.id}`}
+        >
+          …
         </span>
       )}
       {/* Task #1651 — vis tydelig at dette er en spin360-rigg, og hvor
@@ -466,6 +503,34 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   const listQuery = useQuery<ListResponse>({
     queryKey,
     enabled: Boolean(productId),
+  });
+
+  // Task #1598 — batch-hent usage-summary for alle bilder i lista slik
+  // at hver tile kan vise et bruks-badge uten å gjøre N enkelt-kall.
+  // Cache pr. produkt + bilde-id-sett, og invalider sammen med listen.
+  const imageIds = useMemo(
+    () => (listQuery.data?.images ?? []).map((i) => i.id).sort(),
+    [listQuery.data?.images],
+  );
+  const usageSummaryKey = useMemo(
+    () => [`/api/admin/products/${productId}/images/usage-summary`, imageIds.join(",")],
+    [productId, imageIds],
+  );
+  type UsageSummaryResponse = {
+    summaries: Record<string, { count: number; usages: ImageUsage[] }>;
+  };
+  const usageSummaryQuery = useQuery<UsageSummaryResponse>({
+    queryKey: usageSummaryKey,
+    enabled: Boolean(productId) && imageIds.length > 0,
+    queryFn: async () => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/usage-summary`,
+        { imageIds },
+      );
+      return res.json() as Promise<UsageSummaryResponse>;
+    },
+    staleTime: 60_000,
   });
 
   // Lokal kopi av rekkefølgen så vi kan vise dragens optimistiske
@@ -730,27 +795,93 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   }
 
   async function handleDelete(imageId: string) {
-    setUsageDialog({ imageId, status: "loading", usages: [], replaceWithImageId: "" });
+    // Task #1597 — forhåndsvelg primær-bildet (eller første andre bildet)
+    // som default for «Erstatt med …»-dropdown når dialogen åpnes.
+    const others = localOrder.filter((img) => img.id !== imageId);
+    const preferred = others.find((img) => img.isPrimary) ?? others[0] ?? null;
+    // Task #1598 — bruk batch-summary cachen som primær kilde slik at
+    // dialogen åpnes umiddelbart om vi allerede har data. Faller tilbake
+    // til single-kall hvis cachen er tom (f.eks. nylastet vindu).
+    const cached = usageSummaryQuery.data?.summaries?.[imageId];
+    if (cached) {
+      setUsageDialog({
+        imageId,
+        status: "ready",
+        usages: cached.usages,
+        mode: "delete",
+        replaceWithImageId: cached.usages.length > 0 && preferred ? preferred.id : "",
+      });
+      return;
+    }
+    setUsageDialog({
+      imageId,
+      status: "loading",
+      usages: [],
+      mode: "delete",
+      replaceWithImageId: "",
+    });
     try {
       const res = await apiRequest(
         "GET",
         `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/usage`,
       );
       const data = (await res.json()) as { count: number; usages: ImageUsage[] };
-      // Task #1597 — forhåndsvelg primær-bildet (eller første andre
-      // bildet) som default for «Erstatt med …»-dropdown.
-      const others = localOrder.filter((img) => img.id !== imageId);
-      const preferred = others.find((img) => img.isPrimary) ?? others[0] ?? null;
       setUsageDialog({
         imageId,
         status: "ready",
         usages: data.usages ?? [],
+        mode: "delete",
         replaceWithImageId: (data.usages ?? []).length > 0 && preferred ? preferred.id : "",
       });
     } catch (err) {
       setUsageDialog(null);
       toast({
         title: "Kunne ikke sjekke bruk",
+        description: err instanceof Error ? err.message : "Ukjent feil — prøv igjen.",
+        variant: "destructive",
+      });
+    }
+  }
+
+  // Task #1598 — åpne lese-modus av usage-listen fra bruks-badgen.
+  // Bruker batch-cache som primær kilde og faller tilbake til single-
+  // kall om cachen er tom.
+  async function handleShowUsage(imageId: string) {
+    const cached = usageSummaryQuery.data?.summaries?.[imageId];
+    if (cached) {
+      setUsageDialog({
+        imageId,
+        status: "ready",
+        usages: cached.usages,
+        mode: "view",
+        replaceWithImageId: "",
+      });
+      return;
+    }
+    setUsageDialog({
+      imageId,
+      status: "loading",
+      usages: [],
+      mode: "view",
+      replaceWithImageId: "",
+    });
+    try {
+      const res = await apiRequest(
+        "GET",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/usage`,
+      );
+      const data = (await res.json()) as { count: number; usages: ImageUsage[] };
+      setUsageDialog({
+        imageId,
+        status: "ready",
+        usages: data.usages ?? [],
+        mode: "view",
+        replaceWithImageId: "",
+      });
+    } catch (err) {
+      setUsageDialog(null);
+      toast({
+        title: "Kunne ikke hente bruk",
         description: err instanceof Error ? err.message : "Ukjent feil — prøv igjen.",
         variant: "destructive",
       });
@@ -913,21 +1044,27 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={localOrder.map((i) => i.id)} strategy={rectSortingStrategy}>
             <div className="grid grid-cols-4 gap-2" data-testid="grid-product-images">
-              {localOrder.map((img) => (
-                <SortableTile
-                  key={img.id}
-                  image={img}
-                  disabled={isSavingReorder}
-                  busy={tileBusy}
-                  productId={productId}
-                  onSetPrimary={handleSetPrimary}
-                  onDelete={handleDelete}
-                  onSaveAlt={handleSaveAlt}
-                  onSaveFrameCount={handleSaveFrameCount}
-                  autoSuggest={altSuggestState[img.id]}
-                  onAutoSuggestConsumed={() => consumeAltSuggestion(img.id)}
-                />
-              ))}
+              {localOrder.map((img) => {
+                const summary = usageSummaryQuery.data?.summaries?.[img.id];
+                return (
+                  <SortableTile
+                    key={img.id}
+                    image={img}
+                    disabled={isSavingReorder}
+                    busy={tileBusy}
+                    productId={productId}
+                    onSetPrimary={handleSetPrimary}
+                    onDelete={handleDelete}
+                    onSaveAlt={handleSaveAlt}
+                    onSaveFrameCount={handleSaveFrameCount}
+                    autoSuggest={altSuggestState[img.id]}
+                    onAutoSuggestConsumed={() => consumeAltSuggestion(img.id)}
+                    onShowUsage={handleShowUsage}
+                    usageCount={summary ? summary.count : null}
+                    usageLoading={usageSummaryQuery.isLoading || usageSummaryQuery.isFetching}
+                  />
+                );
+              })}
             </div>
           </SortableContext>
         </DndContext>
@@ -942,9 +1079,13 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
             <AlertDialogTitle>
               {usageDialog?.status === "loading"
                 ? "Sjekker hvor bildet brukes…"
-                : usageDialog && usageDialog.usages.length > 0
-                  ? `Bildet er i bruk ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
-                  : "Slett bilde?"}
+                : usageDialog && usageDialog.mode === "view"
+                  ? usageDialog.usages.length > 0
+                    ? `Bildet brukes ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
+                    : "Bildet er ikke i bruk"
+                  : usageDialog && usageDialog.usages.length > 0
+                    ? `Bildet er i bruk ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
+                    : "Slett bilde?"}
             </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="text-sm text-slate-600">
@@ -952,16 +1093,18 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                   <span data-testid="text-usage-loading">Henter bruksrapport …</span>
                 ) : usageDialog && usageDialog.usages.length === 0 ? (
                   <span data-testid="text-usage-empty">
-                    Ingen artikler eller sider refererer til dette bildet. Du kan trygt slette det.
+                    {usageDialog.mode === "view"
+                      ? "Ingen artikler eller sider refererer til dette bildet."
+                      : "Ingen artikler eller sider refererer til dette bildet. Du kan trygt slette det."}
                   </span>
                 ) : usageDialog ? (
                   <div className="space-y-2">
                     <div>
-                      Disse artiklene/sidene bruker bildet. Velg et erstatningsbilde
-                      under for å bytte alle referansene automatisk, eller la feltet
-                      stå tomt for å slette uten erstatning (referansene blir da døde lenker).
+                      {usageDialog.mode === "view"
+                        ? "Disse artiklene/sidene bruker bildet:"
+                        : "Disse artiklene/sidene bruker bildet. Velg et erstatningsbilde under for å bytte alle referansene automatisk, eller la feltet stå tomt for å slette uten erstatning (referansene blir da døde lenker)."}
                     </div>
-                    {(() => {
+                    {usageDialog.mode === "delete" && (() => {
                       const others = localOrder.filter((img) => img.id !== usageDialog.imageId);
                       if (others.length === 0) {
                         return (
@@ -1043,24 +1186,26 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="button-cancel-delete-image">
-              Avbryt
+              {usageDialog?.mode === "view" ? "Lukk" : "Avbryt"}
             </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDelete}
-              disabled={!usageDialog || usageDialog.status === "loading"}
-              className={
-                usageDialog && usageDialog.usages.length > 0
-                  ? "bg-rose-600 hover:bg-rose-700"
-                  : undefined
-              }
-              data-testid="button-confirm-delete-image"
-            >
-              {usageDialog && usageDialog.usages.length > 0
-                ? usageDialog.replaceWithImageId
-                  ? "Bytt og slett"
-                  : "Slett likevel"
-                : "Slett bilde"}
-            </AlertDialogAction>
+            {usageDialog?.mode !== "view" && (
+              <AlertDialogAction
+                onClick={confirmDelete}
+                disabled={!usageDialog || usageDialog.status === "loading"}
+                className={
+                  usageDialog && usageDialog.usages.length > 0
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : undefined
+                }
+                data-testid="button-confirm-delete-image"
+              >
+                {usageDialog && usageDialog.usages.length > 0
+                  ? usageDialog.replaceWithImageId
+                    ? "Bytt og slett"
+                    : "Slett likevel"
+                  : "Slett bilde"}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
