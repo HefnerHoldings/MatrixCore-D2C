@@ -4,6 +4,7 @@ import { getKampanjeDrawerData } from "./drawerData";
 import { adminModulesApi, useAdminTeam, useCampaignPublishLog, type MarketingPublishResult } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -140,7 +141,7 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
               className="text-[11px] text-pink-600 hover:underline px-2 py-1"
               data-testid="link-apne-full-side"
             >
-              Åpne full side ↗
+              {t("kampanjeDetaljDrawer:aapneFullSide")}
             </a>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
           </div>
@@ -186,10 +187,10 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kampanje-info</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("kampanjeDetaljDrawer:kampanjeInfo")}</div>
             <div className="rounded-md border border-slate-200 p-3 grid grid-cols-2 gap-y-1.5 text-[12px]">
               <div className="text-slate-500">Kanal</div><div className="font-medium text-slate-800 text-right">{data.info.kanal}</div>
-              <div className="text-slate-500">Mål</div><div className="font-medium text-slate-800 text-right">{data.info.mal}</div>
+              <div className="text-slate-500">{t("kampanjeDetaljDrawer:maal")}</div><div className="font-medium text-slate-800 text-right">{data.info.mal}</div>
               <div className="text-slate-500">Oppstart</div><div className="font-medium text-slate-800 text-right">{data.info.oppstart}</div>
               <div className="text-slate-500">Slutt</div><div className="font-medium text-slate-800 text-right">{data.info.slutt}</div>
               <div className="text-slate-500">Dagsbudsjett</div><div className="font-medium text-slate-800 text-right tabular-nums">{data.info.dagsbudsjett}</div>
@@ -202,7 +203,7 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
                 <div className="text-sm font-semibold text-slate-800">{data.info.annonser}</div>
               </div>
               <div className="rounded-md border border-slate-200 px-2 py-1.5">
-                <div className="text-[9px] tracking-wider text-slate-500 uppercase">Målgrupper</div>
+                <div className="text-[9px] tracking-wider text-slate-500 uppercase">{t("kampanjeDetaljDrawer:maalgrupper")}</div>
                 <div className="text-sm font-semibold text-slate-800">{data.info.malgrupper}</div>
               </div>
               <div className="rounded-md border border-slate-200 px-2 py-1.5">
@@ -235,7 +236,7 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Målgrupper</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("kampanjeDetaljDrawer:maalgrupper")}</div>
             <ul className="space-y-1.5">
               {data.malgrupper.map((m, i) => (
                 <li key={i} className="flex items-center gap-3" data-testid={`row-malgruppe-${i}`}>
@@ -254,7 +255,7 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
             <div className="flex items-center justify-between">
               <div className="text-[11px] tracking-wider text-slate-500 uppercase">Publiser til ad-plattform</div>
               {!campaignId && (
-                <span className="text-[10px] text-amber-600">Mockup-kampanje — handlinger er deaktivert</span>
+                <span className="text-[10px] text-amber-600">{t("kampanjeDetaljDrawer:mockupKampanjeHandlingerErDeaktivert")}</span>
               )}
             </div>
             <div className="flex flex-wrap gap-2">

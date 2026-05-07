@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -77,7 +78,7 @@ export function ChurnRisikoDetaljDrawerOverlay({ onClose, record }: { onClose: (
               <div className={`text-[28px] font-semibold tabular-nums ${toneColor[r.tone]}`} data-testid="text-churn-risiko">{r.risiko}</div>
             </div>
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Hovedårsak</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("churnRisikoDetaljDrawer:hovedaarsak")}</div>
               <div className="text-[13px] text-slate-700">{r.arsak}</div>
             </div>
           </section>
@@ -99,7 +100,7 @@ export function ChurnRisikoDetaljDrawerOverlay({ onClose, record }: { onClose: (
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-snooze-drawer">Utsett 7d</button>
-          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-trigger-grep">Utfør grep</button>
+          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-trigger-grep">{t("churnRisikoDetaljDrawer:utfoerGrep")}</button>
         </div>
       </div>
     </div>

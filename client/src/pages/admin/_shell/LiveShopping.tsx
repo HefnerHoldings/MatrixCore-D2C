@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, markedNav, ACCENTS } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 
 type ShowStatus = "draft" | "scheduled" | "live" | "ended" | "archived";
@@ -192,7 +193,7 @@ export default function LiveShopping() {
 
   async function createShow() {
     setError(null);
-    if (!frontId) { setError("Velg en front først"); return; }
+    if (!frontId) { setError(t("liveShopping:velgEnFrontFoerst")); return; }
     if (pspOk === false) { setError("Fronten mangler Vipps/Apple Pay-PSP"); return; }
     try {
       const body = {
@@ -290,9 +291,9 @@ export default function LiveShopping() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Live-shopping"]}
+      pageCrumbs={[t("liveShopping:markedsfoering"), "Live-shopping"]}
       pageTitle="Live-shopping"
-      pageSubtitle="Planlegg sendinger med produkt-overlay og ett-klikks-kjøp"
+      pageSubtitle={t("liveShopping:planleggSendingerMedProduktOverlay")}
       nav={markedNav("live")}
       accent={accent}
       headerActions={
@@ -313,7 +314,7 @@ export default function LiveShopping() {
               onChange={(e) => setFrontId(e.target.value)}
               data-testid="select-front"
             >
-              <option value="">— velg —</option>
+              <option value="">{t("liveShopping:velg")}</option>
               {fronts.map((f) => (
                 <option key={f.id} value={f.id}>{f.name} ({f.slug})</option>
               ))}
@@ -326,7 +327,7 @@ export default function LiveShopping() {
           )}
           {pspOk === false && (
             <span className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-2 py-1 rounded" data-testid="status-psp-missing">
-              ⚠ Mangler Vipps eller Apple Pay-PSP — koble på under Koblinger → Betalinger
+              {t("liveShopping:manglerVippsEllerApplePay")}
             </span>
           )}
         </div>
@@ -359,7 +360,7 @@ export default function LiveShopping() {
                 <div className="text-slate-500 mb-1">Video-type</div>
                 <select className="w-full border border-slate-200 px-2 py-1.5" value={form.videoKind}
                   onChange={(e) => setForm((f) => ({ ...f, videoKind: e.target.value as VideoKind }))} data-testid="select-video-kind">
-                  <option value="hls">HLS-strøm</option>
+                  <option value="hls">{t("liveShopping:hLSStroem")}</option>
                   <option value="youtube">YouTube embed</option>
                   <option value="vimeo">Vimeo embed</option>
                 </select>
@@ -395,15 +396,15 @@ export default function LiveShopping() {
                   onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as ShowStatus }))} data-testid="select-status">
                   <option value="draft">Utkast</option>
                   <option value="scheduled">Planlagt</option>
-                  <option value="live">Live nå</option>
+                  <option value="live">{t("liveShopping:liveNaa")}</option>
                   <option value="ended">Avsluttet</option>
                   <option value="archived">Arkivert</option>
                 </select>
               </label>
             </div>
             <div className="flex gap-2">
-              <button onClick={createShow} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="button-save-show">Lagre</button>
-              <button onClick={() => setShowForm(false)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="button-cancel-show">Avbryt</button>
+              <button onClick={createShow} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="button-save-show">{t("liveShopping:lagre")}</button>
+              <button onClick={() => setShowForm(false)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="button-cancel-show">{t("liveShopping:avbryt")}<//button>
             </div>
           </div>
         )}
@@ -413,7 +414,7 @@ export default function LiveShopping() {
           <div className="px-4 py-2 border-b border-slate-200 text-sm font-semibold">Sendinger</div>
           {loading && <div className="px-4 py-3 text-sm text-slate-500">Laster …</div>}
           {!loading && shows.length === 0 && (
-            <div className="px-4 py-3 text-sm text-slate-500" data-testid="text-empty">Ingen sendinger ennå. Klikk «Ny sending» for å lage den første.</div>
+            <div className="px-4 py-3 text-sm text-slate-500" data-testid="text-empty">{t("liveShopping:ingenSendingerEnnaaKlikkNy")}</div>
           )}
           {shows.map((s) => (
             <div key={s.id} className={`px-4 py-3 border-t border-slate-100 grid grid-cols-12 gap-2 items-center text-sm ${selectedId === s.id ? "bg-slate-50" : ""}`}
@@ -428,14 +429,14 @@ export default function LiveShopping() {
               </div>
               <div className="col-span-2 text-xs text-slate-600">{s.discountCode ?? "—"}</div>
               <div className="col-span-3 flex gap-1 justify-end">
-                <button onClick={() => selectShow(s.id)} className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid={`button-select-${s.id}`}>Åpne</button>
+                <button onClick={() => selectShow(s.id)} className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid={`button-select-${s.id}`}>{t("liveShopping:aapne")}</button>
                 {s.status !== "live" && (
-                  <button onClick={() => setStatus(s.id, "live")} className="text-xs border border-rose-200 text-rose-700 px-2 py-1 rounded" data-testid={`button-go-live-${s.id}`}>Gå live</button>
+                  <button onClick={() => setStatus(s.id, "live")} className="text-xs border border-rose-200 text-rose-700 px-2 py-1 rounded" data-testid={`button-go-live-${s.id}`}>{t("liveShopping:gaLive")}</button>
                 )}
                 {s.status === "live" && (
                   <button onClick={() => setStatus(s.id, "ended")} className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid={`button-end-${s.id}`}>Avslutt</button>
                 )}
-                <button onClick={() => deleteShow(s.id)} className="text-xs border border-slate-200 text-rose-700 px-2 py-1 rounded" data-testid={`button-delete-${s.id}`}>Slett</button>
+                <button onClick={() => deleteShow(s.id)} className="text-xs border border-slate-200 text-rose-700 px-2 py-1 rounded" data-testid={`button-delete-${s.id}`}>{t("liveShopping:slett")}</button>
               </div>
             </div>
           ))}
@@ -454,10 +455,10 @@ export default function LiveShopping() {
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 px-2 py-1 rounded" data-testid="text-live-participants">
-                  👥 {participants} med nå
+                  👥 {participants} {t("liveShopping:medNaa")}
                 </span>
                 <a href={`/live/${selectedShow.slug}`} target="_blank" rel="noopener noreferrer"
-                   className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="link-preview">Forhåndsvis</a>
+                   className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="link-preview">{t("liveShopping:forhaandsvis")}</a>
               </div>
             </div>
 
@@ -475,7 +476,7 @@ export default function LiveShopping() {
                   if (visible.length === 0) {
                     return (
                       <div className="px-3 py-2 text-xs text-slate-500" data-testid="text-feed-empty">
-                        Ingen aktivitet ennå.
+                        {t("liveShopping:ingenAktivitetEnnaa")}
                       </div>
                     );
                   }
@@ -493,9 +494,9 @@ export default function LiveShopping() {
                   } else if (e.kind === "heartbeat") {
                     body = <span className="text-slate-400">⏱ heartbeat</span>;
                   } else if (e.kind === "product_click") {
-                    body = <span>🛒 klikk på {e.productSlug}</span>;
+                    body = <span>🛒 {t("liveShopping:klikkPaa")} {e.productSlug}</span>;
                   } else if (e.kind === "buy_completed") {
-                    body = <span className="text-emerald-700">✅ kjøp fullført</span>;
+                    body = <span className="text-emerald-700">{t("liveShopping:kjoepFullfoert")}</span>;
                   } else {
                     body = <span className="text-slate-500">{e.kind}{e.productSlug ? ` · ${e.productSlug}` : ""}</span>;
                   }
@@ -515,7 +516,7 @@ export default function LiveShopping() {
             <div className="text-sm font-semibold">Produkt-overlay (timeline)</div>
             <div className="border border-slate-100" data-testid="list-overlays">
               {overlays.length === 0 && (
-                <div className="px-3 py-2 text-xs text-slate-500" data-testid="text-empty-overlays">Ingen produkter lagt til ennå.</div>
+                <div className="px-3 py-2 text-xs text-slate-500" data-testid="text-empty-overlays">{t("liveShopping:ingenProdukterLagtTilEnnaa")}</div>
               )}
               {overlays.map((o) => (
                 <div key={o.id} className="grid grid-cols-12 gap-2 px-3 py-2 border-t border-slate-100 text-xs items-center"
@@ -540,7 +541,7 @@ export default function LiveShopping() {
               <div className="grid grid-cols-4 gap-2">
                 <input className="border border-slate-200 px-2 py-1 text-sm" placeholder="Produkt-slug fra katalog" value={overlayForm.productSlug}
                   onChange={(e) => setOverlayForm((f) => ({ ...f, productSlug: e.target.value }))} data-testid="input-overlay-slug" />
-                <input className="border border-slate-200 px-2 py-1 text-sm" placeholder="Live-pris i øre (valgfri)" type="number" value={overlayForm.priceMinor || ""}
+                <input className="border border-slate-200 px-2 py-1 text-sm" placeholder={t("liveShopping:livePrisIOereValgfri")} type="number" value={overlayForm.priceMinor || ""}
                   onChange={(e) => setOverlayForm((f) => ({ ...f, priceMinor: Number(e.target.value) }))} data-testid="input-overlay-price" />
                 <input className="border border-slate-200 px-2 py-1 text-sm" placeholder="cue-tid (sek)" type="number" value={overlayForm.cueAtSec || ""}
                   onChange={(e) => setOverlayForm((f) => ({ ...f, cueAtSec: Number(e.target.value) }))} data-testid="input-overlay-cue" />
@@ -557,20 +558,20 @@ export default function LiveShopping() {
 
             <div className="border border-slate-100 p-3 space-y-2" data-testid="panel-summary">
               <div className="flex items-center justify-between">
-                <div className="text-xs font-semibold text-slate-700">Etter-show-rapport</div>
-                <button onClick={generateSummary} className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="button-generate-summary">Generer rapport</button>
+                <div className="text-xs font-semibold text-slate-700">{t("liveShopping:etterShowRapport")}</div>
+                <button onClick={generateSummary} className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="button-generate-summary">{t("liveShopping:genererRapport")}</button>
               </div>
               {selectedShow.postShowSummary?.summary ? (
                 <div className="text-xs text-slate-700" data-testid="text-summary">{selectedShow.postShowSummary.summary}</div>
               ) : (
-                <div className="text-xs text-slate-500" data-testid="text-summary-empty">Ingen rapport generert ennå.</div>
+                <div className="text-xs text-slate-500" data-testid="text-summary-empty">{t("liveShopping:ingenRapportGenerertEnnaa")}</div>
               )}
             </div>
           </div>
         )}
 
         <div className="text-xs text-slate-500" data-testid="text-help">
-          Tips: Hvis fronten mangler Vipps eller Apple Pay-PSP, koble den på under Koblinger → Betalinger først. Funksjonen
+          {t("liveShopping:tipsHvisFrontenManglerVipps")}
           krever at storefront-flagget <code>live_shopping</code> er aktivert per front.
           {selectedShow ? <> · Lokal-tider parses som: <code>{toLocalInput(selectedShow.startAt)}</code></> : null}
         </div>

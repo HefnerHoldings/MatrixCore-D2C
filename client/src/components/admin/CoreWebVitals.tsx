@@ -71,7 +71,7 @@ export function CoreWebVitals() {
     if (!thresh || p75 == null) return t("shared.coreWebVitals.unknown", "Ukjent");
     if (p75 <= thresh.good) return t("shared.coreWebVitals.good", "Bra");
     if (p75 <= thresh.poor) return t("shared.coreWebVitals.needsImprovement", "Trenger forbedring");
-    return t("shared.coreWebVitals.poor", "Dårlig");
+    return t("shared.coreWebVitals.poor", t("coreWebVitals:daarlig"));
   }
 
   return (
@@ -108,7 +108,7 @@ export function CoreWebVitals() {
 
       {data && !data.available && (
         <div className="bg-stone-50 border border-stone-200 p-4 text-sm text-stone-600" data-testid="cwv-unavailable">
-          {data.message || t("shared.coreWebVitals.unavailable", "Core Web Vitals-data er ikke tilgjengelig ennå.")}
+          {data.message || t("shared.coreWebVitals.unavailable", t("coreWebVitals:coreWebVitalsDataEr"))}
         </div>
       )}
 
@@ -138,7 +138,7 @@ export function CoreWebVitals() {
                 <div className="flex justify-between text-[10px] text-stone-400 mt-0.5">
                   <span>{t("shared.coreWebVitals.percentGood", "{{percent}}% bra", { percent: Math.round(metric.good * 100) })}</span>
                   <span>{t("shared.coreWebVitals.percentOk", "{{percent}}% ok", { percent: Math.round(metric.needsImprovement * 100) })}</span>
-                  <span>{t("shared.coreWebVitals.percentPoor", "{{percent}}% dårlig", { percent: Math.round(metric.poor * 100) })}</span>
+                  <span>{t("shared.coreWebVitals.percentPoor", t("coreWebVitals:percentDaarlig"), { percent: Math.round(metric.poor * 100) })}</span>
                 </div>
               </div>
             );

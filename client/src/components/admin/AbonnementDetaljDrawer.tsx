@@ -5,7 +5,8 @@
 // kjøre alle 8 abonnement-handlingene mot ekte endepunkter.
 
 import { useEffect, useMemo, useState } from "react";
-import { useTranslation, type TFunction } from "react-i18next";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useToast } from "@/hooks/use-toast";
 import { useEscClose } from "@/pages/admin/_shell/_shell";
 import {

@@ -11,6 +11,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 interface FrontSummary {
@@ -99,7 +100,7 @@ export default function DesignerOversiktPage() {
   const scan = useMutation({
     mutationFn: async () => apiRequest("POST", "/api/admin/design-progress/scan", {}),
     onSuccess: async () => {
-      toast({ title: "Skann fullført", description: "Design-fremdrift er oppdatert." });
+      toast({ title: t("designerOversikt:skannFullfoert"), description: "Design-fremdrift er oppdatert." });
       // Invalider både oversikten og en evt. åpen detalj-drawer slik at
       // sjekklisten ikke viser stale data etter "Skann nå".
       await qc.invalidateQueries({ queryKey: ["/api/admin/design-progress"] });
@@ -124,12 +125,12 @@ export default function DesignerOversiktPage() {
       brand="MatrixCORE"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Designer-Oversikt"]}
-      pageTitle="Designer-Oversikt"
+      pageTitle={t("designerOversikt:designerOversikt")}
       pageSubtitle="Hvor langt har design-arbeidet kommet — per front, per blokk."
       accent={accent}
       nav={matrixcoreNav("designer-oversikt")}
     >
-      {overview.isLoading ? <LoadingPanel label="Laster fremdrift..." /> : null}
+      {overview.isLoading ? <LoadingPanel label={t("designerOversikt:lasterFremdrift")} /> : null}
       {overview.isError ? <ErrorBanner detail={describeError(overview.error)} /> : null}
 
       {!overview.isLoading && !overview.isError ? (
@@ -154,15 +155,15 @@ export default function DesignerOversiktPage() {
               className="border border-stone-300 bg-white text-stone-800 text-[12px] px-3 py-1.5 hover:bg-stone-50 disabled:opacity-50"
               data-testid="button-scan-now"
             >
-              {scan.isPending ? "Skanner..." : "Skann nå"}
+              {scan.isPending ? "Skanner..." : t("designerOversikt:skannNaa")}
             </button>
           </div>
 
           {isEmpty ? (
             <div className="border border-stone-200 bg-white p-6 text-center" data-testid="empty-fronts">
-              <div className="text-sm text-stone-700 font-medium">Ingen fronter å vise</div>
+              <div className="text-sm text-stone-700 font-medium">{t("designerOversikt:ingenFronterAaVise")}</div>
               <div className="text-[12px] text-stone-500 mt-1">
-                Når en front er provisjonert og skannet vises den her med ferdig-andel og
+                {t("designerOversikt:naarEnFrontErProvisjonert")}
                 sjekkliste.
               </div>
             </div>
@@ -209,7 +210,7 @@ export default function DesignerOversiktPage() {
                           className="border border-stone-300 bg-white text-stone-800 text-[12px] px-3 py-1 hover:bg-stone-50"
                           data-testid={`button-open-detail-${f.slug}`}
                         >
-                          Åpne
+                          {t("designerOversikt:aapne")}
                         </button>
                       </td>
                     </tr>
@@ -271,13 +272,13 @@ function DetailDrawer({
         </div>
 
         <div className="p-5 space-y-4">
-          {state.isLoading ? <LoadingPanel label="Laster sjekkliste..." /> : null}
+          {state.isLoading ? <LoadingPanel label={t("designerOversikt:lasterSjekkliste")} /> : null}
           {state.isError ? <ErrorBanner detail={describeError(state.error)} /> : null}
 
           {state.data && state.data.surfaces.length === 0 ? (
             <div className="text-[12px] text-stone-500" data-testid="text-detail-empty">
-              Ingen design-slots registrert ennå. Trykk «Skann nå» eller åpne LandingsBygger
-              for å publisere første blokk.
+              {t("designerOversikt:ingenDesignSlotsRegistrertEnnaa")}
+              {t("designerOversikt:forAaPublisereFoersteBlokk")}
             </div>
           ) : null}
 
@@ -311,7 +312,7 @@ function DetailDrawer({
                           className="border border-stone-300 bg-white text-stone-800 text-[11px] px-2 py-1 hover:bg-stone-50"
                           data-testid={`link-designer-${group.surface}-${it.slotId}`}
                         >
-                          Åpne i designer →
+                          {t("designerOversikt:aapneIDesigner")}
                         </a>
                       ) : (
                         <span className="text-[10px] uppercase tracking-wider text-stone-500">

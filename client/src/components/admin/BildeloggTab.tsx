@@ -6,6 +6,7 @@ import { apiRequest } from "@/lib/admin-utils";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import type { Article } from "./InnholdTab-types";
 
+import { useTranslation } from "react-i18next";
 interface ImageLogEntry {
   id: string;
   articleId: string;
@@ -21,7 +22,7 @@ interface ImageLogEntry {
 const MOTIF_LABELS: Record<string, string> = {
   strand_kyst: "Strand/kyst",
   basseng_spa: "Basseng/spa",
-  aktiv_utendors: "Aktiv utendørs",
+  aktiv_utendors: t("bildeloggTab:aktivUtendoers"),
   mat_ingredienser: "Mat/ingredienser",
   livsstil_venner: "Livsstil/venner",
   morgenrutine_bad: "Morgenrutine/bad",
@@ -90,7 +91,7 @@ export function BildeloggTab({ articles, onArticleClick }: BildeloggTabProps) {
             Bildelogg
           </h2>
           <p className="text-sm text-stone-500 mt-1">
-            Oversikt over genererte artikkelbilder — metode, motivkategori og beskrivelse.
+            {t("bildeloggTab:oversiktOverGenererteArtikkelbilderMetod")}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -164,7 +165,7 @@ export function BildeloggTab({ articles, onArticleClick }: BildeloggTabProps) {
               className="text-xs text-stone-600 bg-stone-50 border border-stone-200 px-3 py-2"
               data-testid="bildelogg-error"
             >
-              Kunne ikke hente bildeloggen. Prøv å oppdatere igjen.
+              {t("bildeloggTab:kunneIkkeHenteBildeloggenProev")}
             </div>
           )}
 

@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -34,10 +35,10 @@ const standardRecord: AdVariantRecord = {
   id: "0",
   plattform: "Meta",
   grad: "from-amber-200 to-orange-400",
-  overlay: "Få den perfekte sommerglod",
-  headline: "Sommerklar hud på 4 timer",
+  overlay: t("adVariantDetaljDrawer:faaDenPerfekteSommerglod"),
+  headline: t("adVariantDetaljDrawer:sommerklarHudPaa4Timer"),
   beskrivelse: "Self-Tan Mousse Light gir naturlig bronse uten flekker — testet av norske influensere.",
-  cta: "Handle nå",
+  cta: t("adVariantDetaljDrawer:handleNaa"),
   score: 9.2,
 };
 

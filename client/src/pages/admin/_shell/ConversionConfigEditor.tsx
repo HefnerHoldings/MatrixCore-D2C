@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { QuizConfigEditor } from "./QuizConfigEditor";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
 
 type ExitIntentDraft = {
@@ -37,8 +38,8 @@ const EMPTY_VARIANT: HeroVariantDraft = { title: "", body: "", ctaLabel: "", cta
 
 const DEFAULT_EXIT: ExitIntentDraft = {
   enabled: true,
-  title: "Trenger du å tenke litt?",
-  body: "Få 10 % rabatt-kode på e-post — eller la AI-assistenten svare på spørsmål.",
+  title: t("conversionConfigEditor:trengerDuAaTenkeLitt"),
+  body: t("conversionConfigEditor:faa10RabattKodePaa"),
   kind: "discount",
   ctaLabel: "Send meg rabattkoden",
   dismissLabel: "Nei takk",
@@ -51,10 +52,10 @@ const DEFAULT_SEGMENT: SegmentHeroDraft = {
   variants: {
     anonymous: {
       title: "Velkommen — bygg din bronse uten sol",
-      body: "Naturlig brunfarge på 24 timer. Fri retur i 30 dager.",
+      body: t("conversionConfigEditor:naturligBrunfargePaa24Timer"),
       ctaLabel: "Se utvalget",
       ctaHref: "/kategori/self-tan",
-      trust: "Trygg betaling · 4,8/5 fra 1 240 kunder",
+      trust: t("conversionConfigEditor:tryggBetaling485"),
     },
     returning: { ...EMPTY_VARIANT },
     subscriber: { ...EMPTY_VARIANT },
@@ -172,7 +173,7 @@ export function ConversionConfigEditor() {
     <>
       <Card
         title="Exit-intent-overlay"
-        subtitle="Vises én gang per økt når musa forlater toppen av vinduet."
+        subtitle={t("conversionConfigEditor:visesNGangPerOekt")}
         accent={accent}
       >
         <div className="grid grid-cols-2 gap-4" data-testid="block-conversion-exit-intent">
@@ -183,7 +184,7 @@ export function ConversionConfigEditor() {
               checked={exitDraft.enabled}
               onChange={(e) => setExitDraft({ ...exitDraft, enabled: e.target.checked })}
             />
-            <span>Slå på exit-intent-overlay</span>
+            <span>{t("conversionConfigEditor:slaaPaaExitIntentOverlay")}</span>
           </label>
 
           <div>
@@ -257,7 +258,7 @@ export function ConversionConfigEditor() {
 
           <div className="col-span-2 flex justify-end">
             <Button data-testid="button-save-exit-intent" onClick={saveExit} disabled={savingExit}>
-              {savingExit ? "Lagrer …" : "Lagre exit-intent"}
+              {savingExit ? t("conversionConfigEditor:lagrer") : t("conversionConfigEditor:lagreExitIntent")}
             </Button>
           </div>
         </div>
@@ -265,7 +266,7 @@ export function ConversionConfigEditor() {
 
       <Card
         title="Segment-hero (Standard / Returnerende / Abonnent)"
-        subtitle="Server klassifiserer besøker via mc_segment-cookie og aktivt abonnement, og velger riktig variant."
+        subtitle={t("conversionConfigEditor:serverKlassifisererBesoekerViaMc")}
         accent={accent}
       >
         <label className="flex items-center gap-2 text-[12px] mb-3">
@@ -275,7 +276,7 @@ export function ConversionConfigEditor() {
             checked={segDraft.enabled}
             onChange={(e) => setSegDraft({ ...segDraft, enabled: e.target.checked })}
           />
-          <span>Slå på segment-personalisering</span>
+          <span>{t("conversionConfigEditor:slaaPaaSegmentPersonalisering")}</span>
         </label>
 
         <div className="grid grid-cols-3 gap-4">
@@ -333,11 +334,11 @@ export function ConversionConfigEditor() {
 
         <div className="flex justify-end mt-3">
           <Button data-testid="button-save-segment-hero" onClick={saveSegment} disabled={savingSeg}>
-            {savingSeg ? "Lagrer …" : "Lagre segment-hero"}
+            {savingSeg ? t("conversionConfigEditor:lagrer") : t("conversionConfigEditor:lagreSegmentHero")}
           </Button>
         </div>
         <p className="text-[11px] text-slate-500 mt-2">
-          Tomme varianter regnes som ikke konfigurert; fronten faller da tilbake til Standard.
+          {t("conversionConfigEditor:tommeVarianterRegnesSomIkke")}
         </p>
       </Card>
 

@@ -18,6 +18,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 const MIN_VIEWS_LO = 10;
@@ -80,7 +81,7 @@ export default function SignifikansTerskler() {
       productName="Innhold"
       pageCrumbs={["Innhold", "Innstillinger", "Signifikans-terskler"]}
       pageTitle="Signifikans-terskler"
-      pageSubtitle="Administrer global og per-front terskel for når LandingsBygger rapporterer signifikans i stedet for «for lite data»."
+      pageSubtitle={t("signifikansTerskler:administrerGlobalOgPerFront")}
       nav={innholdNav("signifikans-terskler")}
       accent={accent}
       activeHub="innhold"
@@ -117,7 +118,7 @@ function ThresholdsCard() {
     },
     onError: (err) => {
       toast({
-        title: "Kunne ikke lagre",
+        title: t("signifikansTerskler:kunneIkkeLagre"),
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -166,13 +167,13 @@ function ThresholdsCard() {
           className="mb-3 text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2"
           data-testid="banner-readonly"
         >
-          Bare superadmin kan endre terskler. Du ser nåværende verdier i lese-modus.
+          {t("signifikansTerskler:bareSuperadminKanEndreTerskler")}
         </div>
       )}
 
       <Card
         title="Global terskel"
-        subtitle="Brukes for fronter uten egen overstyring. Verdien gjelder også når en admin er på «alle fronter»-konteksten."
+        subtitle={t("signifikansTerskler:brukesForFronterUtenEgen")}
       >
         {isLoading ? (
           <div className="text-[12px] text-slate-500" data-testid="text-loading-global">
@@ -183,11 +184,11 @@ function ThresholdsCard() {
             className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1"
             data-testid="text-error-global"
           >
-            Klarte ikke å hente konfig.
+            {t("signifikansTerskler:klarteIkkeAaHenteKonfig")}
           </div>
         ) : (
           <ThresholdEditor
-            label="Min visninger pr segment før vi rapporterer signifikans"
+            label={t("signifikansTerskler:minVisningerPrSegmentFoer")}
             value={cfg.globalMinViews}
             isSuperadmin={isSuperadmin}
             isSaving={mutation.isPending}
@@ -207,7 +208,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Per-front overstyringer"
-          subtitle={`Fronter som har egen terskel. Tallene «Visn p50 / p90 pr segment» viser hvor mange visninger en typisk side på fronten faktisk fikk pr kunde-segment siste ${frontStats?.days ?? 30} dager — bruk dem som faktagrunnlag for å sette terskelen. Klikk «Bruk globalt» for å fjerne overstyringen.`}
+          subtitle={t("signifikansTerskler:fronterSomHarEgenTerskel", { frontStatsdays30: frontStats?.days ?? 30 })}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-overrides">
@@ -221,7 +222,7 @@ function ThresholdsCard() {
                     <th className="px-3 py-2 text-left font-medium">Front</th>
                     <th className="px-3 py-2 text-left font-medium">Slug / id</th>
                     <th className="px-3 py-2 text-left font-medium">Min N</th>
-                    <th className="px-3 py-2 text-left font-medium" title="Median (p50) og p90 av visninger pr segment de siste 30 dagene, beregnet pr landings-side på denne fronten.">Visn p50 / p90 pr segment (30d)</th>
+                    <th className="px-3 py-2 text-left font-medium" title={t("signifikansTerskler:medianP50OgP90Av")}>Visn p50 / p90 pr segment (30d)</th>
                     <th className="px-3 py-2 text-right font-medium">Handlinger</th>
                   </tr>
                 </thead>
@@ -277,7 +278,7 @@ function ThresholdsCard() {
                               onClick={() => mutation.mutate({ clearFrontId: row.frontId })}
                               disabled={mutation.isPending}
                               className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                              title={`Fall tilbake til globalt (${cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT}).`}
+                              title={t("signifikansTerskler:fallTilbakeTilGlobaltCfgglobalminviewsmin", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT })}
                               data-testid={`btn-clear-${row.frontId}`}
                             >
                               Bruk globalt
@@ -299,7 +300,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Fronter uten overstyring (bruker global-terskel)"
-          subtitle={`Aktive fronter som faller tilbake til ${cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT}. Sammenlign p50/p90 (siste ${frontStats?.days ?? 30} dager) med terskelen for å se om global-verdien gir mening for fronten.`}
+          subtitle={t("signifikansTerskler:aktiveFronterSomFallerTilbake", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT, frontStatsdays30: frontStats?.days ?? 30 })}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-without-overrides">
@@ -367,7 +368,7 @@ function ThresholdsCard() {
         <div className="mt-4">
           <Card
             title="Legg til ny per-front-overstyring"
-            subtitle="Velg en front og sett en egen terskel. Lagres umiddelbart."
+            subtitle={t("signifikansTerskler:velgEnFrontOgSett")}
           >
             {frontsWithoutOverride.length === 0 ? (
               <div className="text-[12px] text-slate-500" data-testid="text-no-front-candidates">
@@ -446,7 +447,7 @@ function ThresholdEditor({
             className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid={`btn-save-${testIdPrefix}`}
           >
-            Lagre
+            {t("signifikansTerskler:lagre")}
           </button>
         )}
       </div>
@@ -455,7 +456,7 @@ function ThresholdEditor({
           className="text-[11px] text-rose-600"
           data-testid={`text-invalid-${testIdPrefix}`}
         >
-          Må være et heltall mellom {MIN_VIEWS_LO} og {MIN_VIEWS_HI.toLocaleString("nb-NO")}.
+          {t("signifikansTerskler:maaVaereHeltall", { lo: MIN_VIEWS_LO, hi: MIN_VIEWS_HI.toLocaleString("nb-NO") })}
         </span>
       )}
     </div>
@@ -557,7 +558,7 @@ function SuggestThresholdButton({
       onClick={() => onApply(suggested)}
       disabled={isSaving}
       className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40"
-      title={`Sett overstyring til ${fmtNum(suggested)} (median p50 av segmentene med trafikk).`}
+      title={t("signifikansTerskler:settOverstyringTilFmtnumsuggestedMedian", { fmtNumsuggested: fmtNum(suggested) })}
       data-testid={`btn-suggest-${testIdPrefix}`}
     >
       Sett {fmtNum(suggested)}
@@ -636,7 +637,7 @@ function AddOverrideForm({
           className="text-[11px] text-rose-600 self-center"
           data-testid="text-add-invalid"
         >
-          Min N må være {MIN_VIEWS_LO}–{MIN_VIEWS_HI.toLocaleString("nb-NO")}.
+          {t("signifikansTerskler:minNMaaVaere", { lo: MIN_VIEWS_LO, hi: MIN_VIEWS_HI.toLocaleString("nb-NO") })}
         </span>
       )}
     </div>

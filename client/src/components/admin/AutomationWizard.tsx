@@ -94,7 +94,7 @@ interface AutomationWizardProps {
 const STEP_TITLES = [
   "Velg modus",
   "Brief og innstillinger",
-  "Forslag fra forrige kjøring",
+  t("automationWizard:forslagFraForrigeKjoering"),
   "Bekreft og start",
 ];
 
@@ -130,9 +130,9 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
   const [, navigate] = useLocation();
   const STEP_TITLES_LOCAL = [
     t("workflow.wizard.stepTitles.mode", "Velg modus"),
-    t("workflow.wizard.stepTitles.brief", "Brief og innstillinger"),
-    t("workflow.wizard.stepTitles.suggestions", "Forslag fra forrige kjøring"),
-    t("workflow.wizard.stepTitles.confirm", "Bekreft og start"),
+    {t("automationWizard:tWorkflowWizardSteptitlesBrief")}
+    t("workflow.wizard.stepTitles.suggestions", t("automationWizard:forslagFraForrigeKjoering")),
+    {t("automationWizard:tWorkflowWizardSteptitlesConfirm")}
   ];
 
   const [step, setStep] = useState<number>(initial?.step ?? 0);
@@ -438,7 +438,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
 
   const goToBlueprint = useCallback(() => {
     if (!planItemId) {
-      toast({ title: t("workflow.wizard.toasts.missingPlanItem", "Velg et planpunkt først"), variant: "destructive" });
+      toast({ title: t("workflow.wizard.toasts.missingPlanItem", t("automationWizard:velgEtPlanpunktFoerst")), variant: "destructive" });
       return;
     }
     // Ensure snapshot is saved before navigating
@@ -615,7 +615,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
                 data-testid="button-wizard-confirm"
               >
                 {submitting ? <Loader2 size={13} className="animate-spin" /> : <Rocket size={13} />}
-                {scheduledFor ? t("workflow.wizard.footer.schedule", "Planlegg") : t("workflow.wizard.footer.startNow", "Start nå")}
+                {scheduledFor ? t("workflow.wizard.footer.schedule", "Planlegg") : t("workflow.wizard.footer.startNow", t("automationWizard:startNaa"))}
               </button>
             )}
           </div>
@@ -698,7 +698,7 @@ function Step1Mode({
 
       {mode === "weekly" && (
         <div className="border border-stone-200 p-4 bg-stone-50">
-          <div className="text-xs font-medium text-stone-700 mb-2">{t("workflow.wizard.step1.weekly.monthLabel", "Måned (for plan-generering, valgfritt)")}</div>
+          <div className="text-xs font-medium text-stone-700 mb-2">{t("workflow.wizard.step1.weekly.monthLabel", t("automationWizard:maanedForPlanGenereringValgfritt"))}</div>
           <div className="flex gap-2">
             <select
               value={month}
@@ -729,7 +729,7 @@ function Step1Mode({
               className="w-full px-3 py-1.5 border border-stone-300 text-sm bg-white"
               data-testid="select-wizard-plan-item"
             >
-              <option value="">{t("workflow.wizard.step1.single.planItemPlaceholder", "— Velg fra plan —")}</option>
+              <option value="">{t("automationWizard:tWorkflowWizardStep1Single")}</option>
               {planItems
                 .filter(p => p.status === "approved" || p.status === "planned")
                 .slice(0, 50)
@@ -760,10 +760,10 @@ function Step1Mode({
             className="w-full px-3 py-1.5 border border-stone-300 text-sm bg-white"
             data-testid="select-wizard-cluster"
           >
-            <option value="">{t("workflow.wizard.step1.campaign.clusterPlaceholder", "— Velg cluster —")}</option>
+            <option value="">{t("automationWizard:tWorkflowWizardStep1Campaign")}</option>
             {clusters.map(c => <option key={c.id} value={c.id}>{c.name} ({c.primaryKeyword})</option>)}
           </select>
-          <div className="text-[11px] text-stone-500 mt-2">{t("workflow.wizard.step1.campaign.note", "Vi løper gjennom cluster-medlemmene og genererer hver artikkel via eksisterende generer-endepunkt.")}</div>
+          <div className="text-[11px] text-stone-500 mt-2">{t("workflow.wizard.step1.campaign.note", t("automationWizard:viLoeperGjennomClusterMedlemmene"))}</div>
         </div>
       )}
     </div>
@@ -861,7 +861,7 @@ function Step2Brief({
     <div className="space-y-5" data-testid="step-2-brief">
       <div>
         <h3 className="text-sm font-semibold text-stone-900 mb-1">{t("workflow.wizard.step2.title", "Brief auto-utfylt fra pipeline")}</h3>
-        <p className="text-xs text-stone-500">{t("workflow.wizard.step2.description", "Endringer her gjelder kun denne kjøringen — globale standarder ligger i Innstillinger.")}</p>
+        <p className="text-xs text-stone-500">{t("workflow.wizard.step2.description", t("automationWizard:endringerHerGjelderKunDenne"))}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -888,7 +888,7 @@ function Step2Brief({
           </select>
         </div>
         <div className="md:col-span-2">
-          <label className="block text-[11px] text-stone-600 mb-1">{t("workflow.wizard.step2.audience", "Målgruppe")}</label>
+          <label className="block text-[11px] text-stone-600 mb-1">{t("workflow.wizard.step2.audience", t("automationWizard:maalgruppe"))}</label>
           <textarea
             value={audienceOverride || pipelineSettings?.defaultAudience || ""}
             onChange={e => setAudienceOverride(e.target.value)}
@@ -900,7 +900,7 @@ function Step2Brief({
       </div>
 
       <div className="border border-stone-200 bg-stone-50 p-3">
-        <div className="text-[11px] uppercase tracking-wide text-stone-500 mb-2">{t("workflow.wizard.step2.rulesLabel", "Disse reglene følges ({{count}})", { count: activeRules.length })}</div>
+        <div className="text-[11px] uppercase tracking-wide text-stone-500 mb-2">{t("workflow.wizard.step2.rulesLabel", t("automationWizard:disseRegleneFoelgesCount"), { count: activeRules.length })}</div>
         {activeRules.length === 0 ? (
           <div className="text-xs text-stone-400 italic">{t("workflow.wizard.step2.noRules", "Ingen aktive AI-regler.")}</div>
         ) : (
@@ -946,7 +946,7 @@ function Step2Brief({
                 ? t("workflow.wizard.step2.novelty.green", "Unik vinkel")
                 : noveltyReport.status === "yellow"
                 ? t("workflow.wizard.step2.novelty.yellow", "Noe overlapp med tidligere artikler")
-                : t("workflow.wizard.step2.novelty.red", "Høy likhet — vurder ny vinkel")}
+                : t("workflow.wizard.step2.novelty.red", t("automationWizard:hoeyLikhetVurderNyVinkel"))}
               <span className="ml-2 text-[11px] text-stone-500 font-normal">
                 {showNeighbors ? t("workflow.wizard.step2.novelty.hide", "(skjul detaljer)") : t("workflow.wizard.step2.novelty.show", "(vis lignende artikler)")}
               </span>
@@ -984,7 +984,7 @@ function Step2Brief({
                   ))}
                 </ul>
               ) : (
-                <div className="text-[11px] text-stone-500">{t("workflow.wizard.step2.novelty.noNeighbors", "Ingen nære naboer funnet.")}</div>
+                <div className="text-[11px] text-stone-500">{t("workflow.wizard.step2.novelty.noNeighbors", t("automationWizard:ingenNaereNaboerFunnet"))}</div>
               )}
             </div>
           )}
@@ -1017,7 +1017,7 @@ function Step2Brief({
             )}
           </div>
           <div className="text-[11px] text-stone-500 mt-1.5">
-            {t("workflow.wizard.step2.aggregate.breakdown", "{{green}} grønn · {{yellow}} gul · {{red}} rød", { green: aggregateNovelty.green, yellow: aggregateNovelty.yellow, red: aggregateNovelty.red })}
+            {t("workflow.wizard.step2.aggregate.breakdown", t("automationWizard:greenGroennYellowGulRed"), { green: aggregateNovelty.green, yellow: aggregateNovelty.yellow, red: aggregateNovelty.red })}
             {aggregateNovelty.total > aggregateNovelty.green + aggregateNovelty.yellow + aggregateNovelty.red && (
               <> · {t("workflow.wizard.step2.aggregate.missing", "{{count}} mangler rapport", { count: aggregateNovelty.total - aggregateNovelty.green - aggregateNovelty.yellow - aggregateNovelty.red })}</>
             )}
@@ -1063,7 +1063,7 @@ function Step3Suggestions({ data, isLoading, accepted, setAccepted }: {
   if (isLoading) {
     return (
       <div className="flex items-center gap-2 text-sm text-stone-500" data-testid="step-3-loading">
-        <RefreshCw size={14} className="animate-spin" /> {t("workflow.wizard.step3.loading", "Henter forslag fra forrige kjøring...")}
+        <RefreshCw size={14} className="animate-spin" /> {t("workflow.wizard.step3.loading", t("automationWizard:henterForslagFraForrigeKjoering"))}
       </div>
     );
   }
@@ -1071,8 +1071,8 @@ function Step3Suggestions({ data, isLoading, accepted, setAccepted }: {
   return (
     <div className="space-y-4" data-testid="step-3-suggestions">
       <div>
-        <h3 className="text-sm font-semibold text-stone-900 mb-1">{t("workflow.wizard.step3.title", "Forslag fra forrige kjøring")}</h3>
-        <p className="text-xs text-stone-500">{t("workflow.wizard.step3.description", "Forslag merket på forhånd er det vi anbefaler basert på siste kjøringer. Du kan velge bort.")}</p>
+        <h3 className="text-sm font-semibold text-stone-900 mb-1">{t("workflow.wizard.step3.title", t("automationWizard:forslagFraForrigeKjoering"))}</h3>
+        <p className="text-xs text-stone-500">{t("workflow.wizard.step3.description", t("automationWizard:forslagMerketPaaForhaandEr"))}</p>
       </div>
       {list.length === 0 ? (
         <div className="border border-stone-200 bg-stone-50 p-4 text-center text-sm text-stone-500" data-testid="text-no-suggestions">
@@ -1157,7 +1157,7 @@ function Step4Confirm({
     <div className="space-y-4" data-testid="step-4-confirm">
       <div>
         <h3 className="text-sm font-semibold text-stone-900 mb-1">{t("workflow.wizard.step4.title", "Sammendrag")}</h3>
-        <p className="text-xs text-stone-500">{t("workflow.wizard.step4.description", "Sjekk at alt stemmer før du starter.")}</p>
+        <p className="text-xs text-stone-500">{t("workflow.wizard.step4.description", t("automationWizard:sjekkAtAltStemmerFoer"))}</p>
       </div>
 
       <div className="border border-stone-200 divide-y divide-stone-200">
@@ -1204,7 +1204,7 @@ function Step4Confirm({
           className="px-2 py-1.5 text-sm border border-stone-300"
           data-testid="input-wizard-scheduled-for"
         />
-        <div className="text-[11px] text-stone-500 mt-1">{t("workflow.wizard.step4.scheduleHint", "La feltet stå tomt for å starte umiddelbart.")}</div>
+        <div className="text-[11px] text-stone-500 mt-1">{t("workflow.wizard.step4.scheduleHint", t("automationWizard:laFeltetStaaTomtFor"))}</div>
       </div>
     </div>
   );

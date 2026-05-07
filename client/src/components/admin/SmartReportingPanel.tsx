@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { platformLabel } from "./MarketingTab-types";
 
+import { useTranslation } from "react-i18next";
 type InputMode = "manual" | "paste" | "screenshot";
 
 interface ParsedRow {
@@ -359,7 +360,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                     </label>
                   </div>
                   <div className="flex justify-end mt-4 gap-2">
-                    <Button variant="ghost" size="sm" onClick={onClose} className="text-xs" data-testid="button-cancel-manual">Avbryt</Button>
+                    <Button variant="ghost" size="sm" onClick={onClose} className="text-xs" data-testid="button-cancel-manual">{t("smartReportingPanel:avbryt")}<//Button>
                     <Button
                       size="sm"
                       onClick={handleSave}
@@ -368,7 +369,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                       data-testid="button-save-manual"
                     >
                       {saveBulkMutation.isPending && <Loader2 className="w-3 h-3 animate-spin mr-1" />}
-                      Lagre
+                      {t("smartReportingPanel:lagre")}
                     </Button>
                   </div>
                 </motion.div>
@@ -381,8 +382,8 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                       <Info className="w-4 h-4 text-stone-400 flex-shrink-0 mt-0.5" />
                       <p className="text-[11px] text-stone-500">
                         Kopier en tabell fra Facebook Ads Manager, Google Ads, eller lignende. 
-                        Systemet gjenkjenner kolonner automatisk (kampanje, visninger, klikk, kostnad, konverteringer).
-                        Støtter tab-separert, komma-separert og norsk tallformat.
+                        {t("smartReportingPanel:systemetGjenkjennerKolonnerAutomatiskKam")}
+                        {t("smartReportingPanel:stoetterTabSeparertKommaSeparert")}
                       </p>
                     </div>
                     <textarea
@@ -396,7 +397,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                   {parsePasteMutation.isError && (
                     <div className="flex items-center gap-2 p-2 bg-red-50 border border-red-200 mb-3">
                       <AlertCircle className="w-4 h-4 text-red-500" />
-                      <p className="text-xs text-red-600">Kunne ikke parse data. Sjekk formatet og prøv igjen.</p>
+                      <p className="text-xs text-red-600">{t("smartReportingPanel:kunneIkkeParseDataSjekk")}</p>
                     </div>
                   )}
                   {parsePasteMutation.data && !parsePasteMutation.data.success && (
@@ -406,7 +407,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                     </div>
                   )}
                   <div className="flex justify-end gap-2">
-                    <Button variant="ghost" size="sm" onClick={onClose} className="text-xs">Avbryt</Button>
+                    <Button variant="ghost" size="sm" onClick={onClose} className="text-xs">{t("smartReportingPanel:avbryt")}<//Button>
                     <Button
                       size="sm"
                       onClick={handlePaste}
@@ -427,7 +428,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                     <Info className="w-4 h-4 text-stone-400 flex-shrink-0 mt-0.5" />
                     <p className="text-[11px] text-stone-500">
                       Last opp et skjermbilde fra Facebook Ads Manager, Google Ads, eller lignende. 
-                      AI leser tallene automatisk og foreslår verdier du kan redigere før lagring.
+                      {t("smartReportingPanel:aILeserTalleneAutomatiskOg")}
                     </p>
                   </div>
                   <input
@@ -451,7 +452,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                     ) : (
                       <div className="flex flex-col items-center gap-2">
                         <Upload className="w-8 h-8 text-stone-300" />
-                        <p className="text-xs text-stone-500">Klikk for å laste opp skjermbilde</p>
+                        <p className="text-xs text-stone-500">{t("smartReportingPanel:klikkForAaLasteOpp")}</p>
                         <p className="text-[10px] text-stone-400">PNG, JPEG, WebP eller GIF (maks 10 MB)</p>
                       </div>
                     )}
@@ -459,7 +460,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                   {parseScreenshotMutation.isError && (
                     <div className="flex items-center gap-2 p-2 bg-red-50 border border-red-200 mt-3">
                       <AlertCircle className="w-4 h-4 text-red-500" />
-                      <p className="text-xs text-red-600">Kunne ikke analysere skjermbildet. Prøv igjen med et tydeligere bilde.</p>
+                      <p className="text-xs text-red-600">{t("smartReportingPanel:kunneIkkeAnalysereSkjermbildetProev")}</p>
                     </div>
                   )}
                   {parseScreenshotMutation.data && !parseScreenshotMutation.data.success && (
@@ -469,7 +470,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                     </div>
                   )}
                   <div className="flex justify-end mt-4">
-                    <Button variant="ghost" size="sm" onClick={onClose} className="text-xs">Avbryt</Button>
+                    <Button variant="ghost" size="sm" onClick={onClose} className="text-xs">{t("smartReportingPanel:avbryt")}<//Button>
                   </div>
                 </motion.div>
               )}
@@ -487,11 +488,11 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
                 {parsedRows.length} rad{parsedRows.length !== 1 ? "er" : ""} funnet
               </h4>
               {mode === "screenshot" && (
-                <span className="text-[10px] bg-stone-100 text-stone-500 px-2 py-0.5">AI-forslag — rediger om nødvendig</span>
+                <span className="text-[10px] bg-stone-100 text-stone-500 px-2 py-0.5">{t("smartReportingPanel:aIForslagRedigerOmNoedvendig")}</span>
               )}
             </div>
             <Button variant="ghost" size="sm" onClick={() => { setShowPreview(false); setParsedRows([]); }} className="text-xs" data-testid="button-back-to-input">
-              ← Tilbake
+              {t("smartReportingPanel:tilbake")}
             </Button>
           </div>
 
@@ -499,7 +500,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
             <table className="w-full text-[12px]">
               <thead>
                 <tr className="text-stone-500 border-b border-stone-200">
-                  <th className="text-left py-2 font-medium">Kampanje</th>
+                  <th className="text-left py-2 font-medium">{t("smartReportingPanel:kampanje")}</th>
                   <th className="text-left py-2 font-medium w-24">Plattform</th>
                   <th className="text-left py-2 font-medium w-28">Dato</th>
                   <th className="text-right py-2 font-medium w-24">Kostnad (kr)</th>
@@ -594,7 +595,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
           {parsedRows.some(r => r.isEstimated) && (
             <div className="flex items-center gap-2 mt-3 p-2 bg-amber-50 border border-amber-200">
               <Info className="w-4 h-4 text-amber-500" />
-              <p className="text-[11px] text-amber-700">Rader med gul bakgrunn er estimerte mellomverdier (lineær interpolering).</p>
+              <p className="text-[11px] text-amber-700">{t("smartReportingPanel:raderMedGulBakgrunnEr")}</p>
             </div>
           )}
 
@@ -611,7 +612,7 @@ export function SmartReportingPanel({ onClose }: { onClose: () => void }) {
             </label>
             <div className="flex gap-2">
               <Button variant="ghost" size="sm" onClick={() => { setShowPreview(false); setParsedRows([]); }} className="text-xs" data-testid="button-cancel-preview">
-                Avbryt
+                {t("smartReportingPanel:avbryt")}
               </Button>
               <Button
                 size="sm"

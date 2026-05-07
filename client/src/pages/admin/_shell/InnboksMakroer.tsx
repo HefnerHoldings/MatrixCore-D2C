@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber;
 
 interface MacroRow {
@@ -105,12 +106,12 @@ export default function InnboksMakroer() {
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Makroer (svar-templater)"
-          subtitle="Brukes i kundeservice-innboksen. Mest brukte kommer øverst."
+          subtitle={t("innboksMakroer:brukesIKundeserviceInnboksenMest")}
           className="col-span-7"
           action={<button onClick={() => setDraft(EMPTY_MACRO)} className="text-sm bg-slate-900 text-white px-3 py-1 rounded hover:bg-slate-700" data-testid="btn-ny-makro">+ Ny makro</button>}
         >
           {macrosQ.isLoading && <div className="text-sm text-slate-500">Laster …</div>}
-          {!macrosQ.isLoading && macros.length === 0 && <div className="text-sm text-slate-500" data-testid="text-empty-macros">Ingen makroer ennå.</div>}
+          {!macrosQ.isLoading && macros.length === 0 && <div className="text-sm text-slate-500" data-testid="text-empty-macros">{t("innboksMakroer:ingenMakroerEnnaa")}</div>}
           <div className="space-y-2">
             {macros.map((m) => (
               <div key={m.id} className="border border-slate-200 rounded-md px-3 py-2" data-testid={`row-macro-${m.id}`}>
@@ -123,7 +124,7 @@ export default function InnboksMakroer() {
                   </div>
                   <div className="flex gap-2">
                     <button onClick={() => setDraft({ id: m.id, title: m.title, category: m.category ?? "", body: m.body, shortcut: m.shortcut ?? "", isActive: m.isActive })} className="text-[12px] text-blue-600 hover:underline" data-testid={`btn-edit-macro-${m.id}`}>Endre</button>
-                    <button onClick={() => { if (confirm(`Slette "${m.title}"?`)) macroDelete.mutate(m.id); }} className="text-[12px] text-rose-600 hover:underline" data-testid={`btn-delete-macro-${m.id}`}>Slett</button>
+                    <button onClick={() => { if (confirm(`Slette "${m.title}"?`)) macroDelete.mutate(m.id); }} className="text-[12px] text-rose-600 hover:underline" data-testid={`btn-delete-macro-${m.id}`}>{t("innboksMakroer:slett")}</button>
                   </div>
                 </div>
                 <pre className="mt-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-100 rounded px-2 py-1 whitespace-pre-wrap line-clamp-3">{m.body}</pre>
@@ -134,7 +135,7 @@ export default function InnboksMakroer() {
 
         <Card
           title="SLA-konfig per kategori"
-          subtitle="Første-respons og full løsning, i minutter. Brudd kan eskalere via varslings-tjenesten."
+          subtitle={t("innboksMakroer:foersteResponsOgFullLoesning")}
           className="col-span-5"
           action={<button onClick={() => setSlaDraft({ category: "", firstResponseMinutes: 60, resolutionMinutes: 1440, escalateOnBreach: true })} className="text-sm bg-slate-900 text-white px-3 py-1 rounded hover:bg-slate-700" data-testid="btn-ny-sla">+ Ny SLA</button>}
         >
@@ -145,7 +146,7 @@ export default function InnboksMakroer() {
               <tr className="border-b border-slate-200">
                 <th className="text-left py-2">Kategori</th>
                 <th className="text-right py-2">Respons</th>
-                <th className="text-right py-2">Løsning</th>
+                <th className="text-right py-2">{t("innboksMakroer:loesning")}</th>
                 <th className="text-right py-2"></th>
               </tr>
             </thead>
@@ -157,7 +158,7 @@ export default function InnboksMakroer() {
                   <td className="py-2 text-right tabular-nums">{s.resolutionMinutes} min</td>
                   <td className="py-2 text-right">
                     <button onClick={() => setSlaDraft({ category: s.category, firstResponseMinutes: s.firstResponseMinutes, resolutionMinutes: s.resolutionMinutes, escalateOnBreach: s.escalateOnBreach })} className="text-[11px] text-blue-600 hover:underline mr-2" data-testid={`btn-edit-sla-${s.id}`}>Endre</button>
-                    <button onClick={() => { if (confirm(`Slette SLA for ${s.category}?`)) slaDelete.mutate(s.id); }} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-sla-${s.id}`}>Slett</button>
+                    <button onClick={() => { if (confirm(`Slette SLA for ${s.category}?`)) slaDelete.mutate(s.id); }} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-sla-${s.id}`}>{t("innboksMakroer:slett")}</button>
                   </td>
                 </tr>
               ))}
@@ -167,7 +168,7 @@ export default function InnboksMakroer() {
       </div>
 
       <div className="mt-5">
-        <Card title="CSAT siste 30 dager" subtitle="Kundetilfredshet samlet på tvers av alle tickets med svar.">
+        <Card title="CSAT siste 30 dager" subtitle={t("innboksMakroer:kundetilfredshetSamletPaaTversAv")}>
           <CsatStats />
         </Card>
       </div>
@@ -237,8 +238,8 @@ function SlaModal({ draft, onChange, onClose, onSave, isSaving }: { draft: { cat
     <Modal title="SLA-konfig" onClose={onClose} testId="modal-sla">
       <Field label="Kategori"><input value={draft.category} onChange={(e) => onChange({ ...draft, category: e.target.value })} placeholder="ordre, retur, frakt, …" className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-sla-cat" /></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Første-respons (min)"><input type="number" value={draft.firstResponseMinutes} onChange={(e) => onChange({ ...draft, firstResponseMinutes: parseInt(e.target.value, 10) || 0 })} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-sla-resp" /></Field>
-        <Field label="Full løsning (min)"><input type="number" value={draft.resolutionMinutes} onChange={(e) => onChange({ ...draft, resolutionMinutes: parseInt(e.target.value, 10) || 0 })} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-sla-res" /></Field>
+        <Field label={t("innboksMakroer:foersteResponsMin")}><input type="number" value={draft.firstResponseMinutes} onChange={(e) => onChange({ ...draft, firstResponseMinutes: parseInt(e.target.value, 10) || 0 })} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-sla-resp" /></Field>
+        <Field label={t("innboksMakroer:fullLoesningMin")}><input type="number" value={draft.resolutionMinutes} onChange={(e) => onChange({ ...draft, resolutionMinutes: parseInt(e.target.value, 10) || 0 })} className="w-full text-sm border border-slate-200 rounded px-3 py-2" data-testid="input-sla-res" /></Field>
       </div>
       <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={draft.escalateOnBreach} onChange={(e) => onChange({ ...draft, escalateOnBreach: e.target.checked })} data-testid="check-sla-escalate" /> Eskaler ved brudd</label>
       <ModalFooter onClose={onClose} onSave={onSave} isSaving={isSaving} disabled={!draft.category} />
@@ -263,8 +264,8 @@ function Modal({ title, onClose, testId, wide, children }: { title: string; onCl
 function ModalFooter({ onClose, onSave, isSaving, disabled }: { onClose: () => void; onSave: () => void; isSaving: boolean; disabled: boolean }) {
   return (
     <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 -mx-5 px-5">
-      <button onClick={onClose} className="text-sm text-slate-600 px-3 py-1.5 rounded hover:bg-slate-100" data-testid="btn-cancel">Avbryt</button>
-      <button onClick={onSave} disabled={disabled || isSaving} className="text-sm bg-amber-600 text-white px-3 py-1.5 rounded hover:bg-amber-700 disabled:opacity-50" data-testid="btn-save">{isSaving ? "Lagrer …" : "Lagre"}</button>
+      <button onClick={onClose} className="text-sm text-slate-600 px-3 py-1.5 rounded hover:bg-slate-100" data-testid="btn-cancel">{t("innboksMakroer:avbryt")}<//button>
+      <button onClick={onSave} disabled={disabled || isSaving} className="text-sm bg-amber-600 text-white px-3 py-1.5 rounded hover:bg-amber-700 disabled:opacity-50" data-testid="btn-save">{isSaving ? t("innboksMakroer:lagrer") : t("innboksMakroer:lagre")}</button>
     </div>
   );
 }

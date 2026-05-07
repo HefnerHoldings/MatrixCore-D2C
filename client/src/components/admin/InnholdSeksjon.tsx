@@ -7,6 +7,7 @@ import { ReviewsTab } from "@/components/ReviewsTab";
 import { TopicClustersTab } from "@/components/admin/TopicClustersTab";
 import { BildeloggTab } from "@/components/admin/BildeloggTab";
 
+import { useTranslation } from "react-i18next";
 type InnholdSection =
   | "bibliotek"
   | "kalender"
@@ -35,15 +36,15 @@ const sectionMap: Record<string, InnholdSection> = {
   pages: "sider",
   bildelogg: "bildelogg",
   "image-log": "bildelogg",
-  autopilot: "autopilot-oversikt",
-  produksjon: "autopilot-oversikt",
-  pipeline: "autopilot-oversikt",
-  generate: "autopilot-oversikt",
-  "autopilot-oversikt": "autopilot-oversikt",
+  autopilot: t("innholdSeksjon:autopilotOversikt"),
+  produksjon: t("innholdSeksjon:autopilotOversikt"),
+  pipeline: t("innholdSeksjon:autopilotOversikt"),
+  generate: t("innholdSeksjon:autopilotOversikt"),
+  t("innholdSeksjon:autopilotOversikt"): t("innholdSeksjon:autopilotOversikt"),
   sokeord: "autopilot-sokeord",
   "autopilot-sokeord": "autopilot-sokeord",
-  "ai-minne": "autopilot-innstillinger",
-  "autopilot-innstillinger": "autopilot-innstillinger",
+  "ai-minne": t("innholdSeksjon:autopilotInnstillinger"),
+  t("innholdSeksjon:autopilotInnstillinger"): t("innholdSeksjon:autopilotInnstillinger"),
   resultater: "autopilot-resultater",
   "autopilot-resultater": "autopilot-resultater",
   "autopilot-review": "autopilot-review",
@@ -52,9 +53,9 @@ const sectionMap: Record<string, InnholdSection> = {
 };
 
 const autopilotSubsection: Partial<Record<InnholdSection, string>> = {
-  "autopilot-oversikt": "oversikt",
+  "autopilot-oversikt": t("innholdSeksjon:oversikt"),
   "autopilot-sokeord": "sokeord",
-  "autopilot-innstillinger": "innstillinger",
+  "autopilot-innstillinger": t("innholdSeksjon:innstillinger"),
   "autopilot-resultater": "resultater",
 };
 

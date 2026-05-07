@@ -7,6 +7,7 @@ import {
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 interface ImageEditorModalProps {
   imageUrl: string;
   imagePath?: string;
@@ -194,7 +195,7 @@ export default function ImageEditorModal({
       if (res.formats && res.formats.length > 0) {
         setAiError("");
         toast({
-          title: "Eksport fullført",
+          title: t("imageEditorModal:eksportFullfoert"),
           description: `${res.formats.length} formater er eksportert til Object Storage.`,
         });
       }
@@ -216,7 +217,7 @@ export default function ImageEditorModal({
         <div className="w-56 bg-[#1C1C1C] border-r border-stone-800 flex flex-col p-3 shrink-0 overflow-y-auto">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-xs font-semibold text-[#D4AF37] uppercase tracking-wider">
-              AI Verktøy
+              {t("imageEditorModal:aIVerktoey")}
             </h3>
             <button
               onClick={onClose}
@@ -253,7 +254,7 @@ export default function ImageEditorModal({
               ) : (
                 <ZoomIn size={14} className="text-[#D4AF37]" />
               )}
-              Øk kvalitet
+              {t("imageEditorModal:oekKvalitet")}
             </button>
 
             <button
@@ -276,7 +277,7 @@ export default function ImageEditorModal({
               <Loader2 size={12} className="animate-spin text-[#D4AF37]" />
               <span className="text-[10px] text-stone-300">
                 {aiLoading === "remove-bg" && "Fjerner bakgrunn…"}
-                {aiLoading === "upscale" && "Øker kvalitet…"}
+                {aiLoading === "upscale" && t("imageEditorModal:oekerKvalitet")}
                 {aiLoading === "harmonize" && "Harmoniserer bilde…"}
               </span>
             </div>
@@ -306,7 +307,7 @@ export default function ImageEditorModal({
               Eksportér alle formater
             </button>
             <p className="text-[9px] text-stone-500 mt-1.5 leading-relaxed">
-              Beskjærer og skalerer til alle plattformformater (1:1, 9:16, 16:9, 1200×627)
+              {t("imageEditorModal:beskjaererOgSkalererTilAlle")}
             </p>
           </div>
         </div>

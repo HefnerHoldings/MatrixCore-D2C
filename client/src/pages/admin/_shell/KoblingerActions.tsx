@@ -113,7 +113,7 @@ type KoblingsType = {
   id: string;
   navn: string;
   beskrivelse: string;
-  kategori: "Nettbutikk" | "Markedsføring" | "Infrastruktur" | "E-post & SMS";
+  kategori: "Nettbutikk" | t("koblingerActions:markedsfoering") | "Infrastruktur" | "E-post & SMS";
   status: SetupStatus;
   // Hva som skjer ved klikk (én av disse må være satt for status="klar"|"manuell")
   navigateTo?: string;
@@ -134,7 +134,7 @@ const KATALOG: KoblingsType[] = [
   {
     id: "woocommerce",
     navn: "WooCommerce-tilkobling",
-    beskrivelse: "Koble en eksisterende WooCommerce-butikk via REST-API. Synkroniser ordre, produkter og kunder.",
+    beskrivelse: t("koblingerActions:kobleEnEksisterendeWoocommerceButikk"),
     kategori: "Nettbutikk",
     status: "klar",
     openWooPanel: true,
@@ -176,32 +176,32 @@ const KATALOG: KoblingsType[] = [
   {
     id: "meta",
     navn: "Meta — Facebook & Instagram",
-    beskrivelse: "Koble annonse-konto og spor kjøp fra Facebook og Instagram.",
-    kategori: "Markedsføring",
+    beskrivelse: t("koblingerActions:kobleAnnonseKontoOgSpor"),
+    kategori: t("koblingerActions:markedsfoering"),
     status: "manuell",
     navigateTo: "/admin/koblinger?hub=marked&source=meta",
   },
   {
     id: "google",
     navn: "Google Ads & Analytics",
-    beskrivelse: "Koble annonse-konto og besøks-statistikk fra Google.",
-    kategori: "Markedsføring",
+    beskrivelse: t("koblingerActions:kobleAnnonseKontoOgBesoeks"),
+    kategori: t("koblingerActions:markedsfoering"),
     status: "manuell",
     navigateTo: "/admin/koblinger?hub=marked&source=google",
   },
   {
     id: "tiktok",
     navn: "TikTok Ads",
-    beskrivelse: "Koble annonse-konto og spor kjøp fra TikTok.",
-    kategori: "Markedsføring",
+    beskrivelse: t("koblingerActions:kobleAnnonseKontoOgSpor2"),
+    kategori: t("koblingerActions:markedsfoering"),
     status: "manuell",
     navigateTo: "/admin/koblinger?hub=marked&source=tiktok",
   },
   {
     id: "klaviyo",
     navn: "Klaviyo",
-    beskrivelse: "Send automatiske e-poster og SMS basert på kundeadferd.",
-    kategori: "Markedsføring",
+    beskrivelse: t("koblingerActions:sendAutomatiskeEPosterOg"),
+    kategori: t("koblingerActions:markedsfoering"),
     status: "kommer",
   },
 
@@ -209,15 +209,15 @@ const KATALOG: KoblingsType[] = [
   {
     id: "webhook",
     navn: "Webhook",
-    beskrivelse: "La eksterne plattformer varsle matrixCORE umiddelbart når noe skjer (ny ordre, refusjon, osv).",
+    beskrivelse: t("koblingerActions:laEksternePlattformerVarsleMatrixcore"),
     kategori: "Infrastruktur",
     status: "klar",
     navigateTo: "/admin/koblinger/webhooks",
   },
   {
     id: "apinokkel",
-    navn: "API-nøkkel",
-    beskrivelse: "Generér nøkler så andre systemer kan hente data fra matrixCORE.",
+    navn: t("koblingerActions:aPINoekkel"),
+    beskrivelse: t("koblingerActions:generRNoeklerSaaAndre"),
     kategori: "Infrastruktur",
     status: "klar",
     navigateTo: "/admin/koblinger/apinokler",
@@ -235,7 +235,7 @@ const KATALOG: KoblingsType[] = [
   {
     id: "twilio",
     navn: "Twilio (SMS)",
-    beskrivelse: "Send SMS-varsler til kunder og admin (svindel-flagg, kritiske hendelser).",
+    beskrivelse: t("koblingerActions:sendSmsVarslerTilKunder"),
     kategori: "E-post & SMS",
     status: "manuell",
     navigateTo: "/admin/instillinger?tab=sms",
@@ -259,7 +259,7 @@ export function NyKoblingDialog({
 }) {
   const { t } = useTranslation();
   const [, navigate] = useLocation();
-  const [filter, setFilter] = useState<"alle" | "Nettbutikk" | "Markedsføring" | "Infrastruktur" | "E-post & SMS">("alle");
+  const [filter, setFilter] = useState<"alle" | "Nettbutikk" | t("koblingerActions:markedsfoering") | "Infrastruktur" | "E-post & SMS">("alle");
 
   const items = useMemo(
     () => (filter === "alle" ? KATALOG : KATALOG.filter((k) => k.kategori === filter)),
@@ -287,7 +287,7 @@ export function NyKoblingDialog({
   const kategorier: ("alle" | KoblingsType["kategori"])[] = [
     "alle",
     "Nettbutikk",
-    "Markedsføring",
+    t("koblingerActions:markedsfoering"),
     "Infrastruktur",
     "E-post & SMS",
   ];
@@ -342,7 +342,7 @@ export function NyKoblingDialog({
                 onMouseLeave={(e) => {
                   e.currentTarget.style.background = "rgba(255,255,255,0.02)";
                 }}
-                data-testid={`btn-velg-kobling-${item.id}`}
+                data-testid={ t("koblingerActions:btnVelgKoblingItemid", { itemid: item.id })}
               >
                 <div className="flex items-start justify-between gap-2 mb-1.5">
                   <div className="text-[13px] font-semibold text-zinc-100 leading-tight">{item.navn}</div>
@@ -382,7 +382,7 @@ type TestState =
   | { fase: "venter" }
   // `nummer` er 1-basert posisjon i køen (hvilken kilde testes nå),
   // `fullført` er antall faktisk ferdig (brukes til progress-bar bredde).
-  | { fase: "kjører"; nummer: number; fullført: number; total: number; nåværende: string }
+  | { fase: "kjoerer"; nummer: number; fullført: number; total: number; nåværende: string }
   | { fase: "ferdig"; resultater: SourceHealthTestResult[] };
 
 export function TestAlleDialog({
@@ -409,7 +409,7 @@ export function TestAlleDialog({
     // Re-entry-guard: hvis brukeren raskt dobbeltklikker "Start" eller "Test
     // igjen" mens en runde allerede kjører, ignorer det andre kallet — ellers
     // ville to løkker oppdatert state samtidig og gitt rotete resultater.
-    if (state.fase === "kjører") return;
+    if (state.fase === t("koblingerActions:kjoerer")) return;
     cancelRef.current = false;
     const resultater: SourceHealthTestResult[] = [];
     for (let i = 0; i < kilder.length; i++) {
@@ -419,7 +419,7 @@ export function TestAlleDialog({
       // `fullført = i` (antall ferdige FØR vi starter denne — bar fyller seg
       // gradvis: 0% under første, voksende etter hvert som hver fullføres).
       setState({
-        fase: "kjører",
+        fase: t("koblingerActions:kjoerer"),
         nummer: i + 1,
         fullført: i,
         total: kilder.length,
@@ -508,7 +508,7 @@ export function TestAlleDialog({
           </>
         )}
 
-        {state.fase === "kjører" && (
+        {state.fase === "kjoerer" && (
           <div className="space-y-3" data-testid="status-test-running">
             <div className="text-[12px] text-zinc-300">
               {t("adminPages.koblingerActions.checkingSource", { n: state.nummer, total: state.total })} <span className="font-mono text-emerald-400">{state.nåværende}</span> …

@@ -20,6 +20,7 @@ import type { OverviewData } from "./types";
 import { fmt } from "./utils";
 import { formatKr, formatKrCompact } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 function TrendBadge({ value, invert = false }: { value: number; invert?: boolean }) {
   if (value === 0) return null;
   const positive = invert ? value < 0 : value > 0;
@@ -76,7 +77,7 @@ export function OverviewSection({ days, includeAdmin = false }: { days: number; 
       iconColor: "text-[#D4AF37]",
     },
     {
-      label: "Besøkende",
+      label: t("overviewSection:besoekende"),
       value: fmt(kpis.visitors.current),
       trend: kpis.visitors.trend,
       icon: Users,
@@ -145,14 +146,14 @@ export function OverviewSection({ days, includeAdmin = false }: { days: number; 
         >
           <Shield size={14} className="flex-shrink-0 text-amber-700" />
           <span className="font-medium">
-            {adminTraffic.excludeAdmin ? "Kun reell trafikk:" : "Inkl. admin-trafikk:"}
+            {adminTraffic.excludeAdmin ? t("overviewSection:kunReellTrafikk") : t("overviewSection:inklAdminTrafikk")}
           </span>
           <span data-testid="text-mc-real-visitors">
-            {fmt(adminTraffic.realVisitors)} reelle besøkende
+            {fmt(adminTraffic.realVisitors)} {t("overviewSection:reelleBesoekende")}
           </span>
           <span className="text-stone-400">·</span>
           <span data-testid="text-mc-admin-visitors">
-            {fmt(adminTraffic.adminVisitors)} admin-besøkende
+            {fmt(adminTraffic.adminVisitors)} {t("overviewSection:adminBesoekende")}
           </span>
           <span className="text-stone-400">·</span>
           <span data-testid="text-mc-total-visitors-incl-admin">

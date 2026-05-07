@@ -9,6 +9,7 @@ import { NerveShell, nettbutikkNav, Card } from "./_shell";
 import { InboxSignalInfoButton } from "./InboxSignalInfo";
 import { useDefaultFront } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = { dot: "bg-blue-500", text: "text-blue-700" };
 
 type InboxSeverity = "info" | "warn" | "action_needed" | "crit";
@@ -44,7 +45,7 @@ function relativeTime(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   if (Number.isNaN(diffMs)) return "";
   const min = Math.round(diffMs / 60_000);
-  if (min < 1) return "nå nettopp";
+  if (min < 1) return t("inboxAlt:naaNettopp");
   if (min < 60) return `for ${min} min siden`;
   const hr = Math.round(min / 60);
   if (hr < 24) return `for ${hr} t siden`;
@@ -53,7 +54,7 @@ function relativeTime(iso: string): string {
 }
 
 const SEVERITIES: { key: InboxSeverity | "all"; label: string }[] = [
-  { key: "all", label: "Alle" },
+  { key: "all", label: t("inboxAlt:alle") },
   { key: "crit", label: "Kritisk" },
   { key: "action_needed", label: "Handling" },
   { key: "warn", label: "Advarsel" },
@@ -160,7 +161,7 @@ export default function InboxAlt() {
   return (
     <NerveShell
       pageTitle="Smart inbox"
-      pageSubtitle="AI-genererte handlings-signaler på tvers av abonnement, lager, ads og anmeldelser."
+      pageSubtitle={t("inboxAlt:aIGenererteHandlingsSignalerPaa")}
       nav={nettbutikkNav("inboks")}
       accent={accent}
     >
@@ -304,7 +305,7 @@ export default function InboxAlt() {
                       onClick={() => setConfirmSignal(s)}
                       data-testid={`button-inboxalt-execute-${s.id}`}
                     >
-                      Utfør
+                      {t("inboxAlt:utfoer")}
                     </button>
                   ) : null}
                   {!s.dismissedAt ? (
@@ -345,11 +346,11 @@ export default function InboxAlt() {
       {confirmSignal ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid="modal-inboxalt-confirm">
           <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 p-5">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-1">Bekreft handling</div>
+            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-1">{t("inboxAlt:bekreftHandling")}</div>
             <div className="text-[15px] font-semibold text-slate-900 mb-2" data-testid="text-inboxalt-confirm-title">{confirmSignal.title}</div>
             <div className="text-[13px] text-slate-700 mb-3" data-testid="text-inboxalt-confirm-body">{confirmSignal.body}</div>
             <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mb-4">
-              Reverserbart i 24 timer fra utførelse.
+              {t("inboxAlt:reverserbartI24TimerFra")}
             </div>
             <div className="flex items-center justify-end gap-2">
               <button
@@ -358,7 +359,7 @@ export default function InboxAlt() {
                 onClick={() => setConfirmSignal(null)}
                 data-testid="button-inboxalt-confirm-cancel"
               >
-                Avbryt
+                {t("inboxAlt:avbryt")}
               </button>
               <button
                 type="button"
@@ -371,7 +372,7 @@ export default function InboxAlt() {
                 }}
                 data-testid="button-inboxalt-confirm-execute"
               >
-                {execMut.isPending ? "Utfører…" : "Bekreft og utfør"}
+                {execMut.isPending ? t("inboxAlt:utfoerer") : t("inboxAlt:bekreftOgUtfoer")}
               </button>
             </div>
           </div>
@@ -389,7 +390,7 @@ export default function InboxAlt() {
                 <div className="text-[12px] text-slate-500 px-3 py-2" data-testid="state-inboxalt-audit-loading">Henter…</div>
               ) : (auditQuery.data?.entries ?? []).length === 0 ? (
                 <div className="text-[12px] text-slate-500 px-3 py-2" data-testid="state-inboxalt-audit-empty">
-                  Ingen audit-oppføringer ennå.
+                  {t("inboxAlt:ingenAuditOppfoeringerEnnaa")}
                 </div>
               ) : (
                 <ul className="divide-y divide-slate-100" data-testid="list-inboxalt-audit">

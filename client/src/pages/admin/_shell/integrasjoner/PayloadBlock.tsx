@@ -7,6 +7,7 @@
 // visning i en modal. Kopier-knappen kopierer alltid hele payloaden.
 
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { formatJson } from "./formatters";
 
 const TRUNCATE_THRESHOLD_BYTES = 50 * 1024;
@@ -141,7 +142,7 @@ export function PayloadBlock({
         {preview}
         {isLarge ? (
           <span data-testid={`payload-truncated-marker-${testId}`} style={{ display: "block", marginTop: 6, opacity: 0.6, fontStyle: "italic" }}>
-            … trunkert ved {PREVIEW_CHARS.toLocaleString("nb-NO")} tegn av {formatBytes(bytes)}. Bruk «Vis hele payloaden» for å se alt.
+            {t("payloadBlock:trunkertVed", { chars: PREVIEW_CHARS.toLocaleString("nb-NO"), bytes: formatBytes(bytes) })}
           </span>
         ) : null}
       </pre>

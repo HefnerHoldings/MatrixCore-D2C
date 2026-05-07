@@ -26,7 +26,7 @@ export default function SsoKonfig() {
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIXCORE"
-      pageCrumbs={["MatrixCore", "SSO og pålogging"]}
+      pageCrumbs={["MatrixCore", t("ssoKonfig:sSOOgPaalogging")]}
       pageTitle={t("security.sso.title")}
       pageSubtitle={t("security.sso.subtitle")}
       nav={matrixcoreNav("sso")}
@@ -37,17 +37,17 @@ export default function SsoKonfig() {
     >
       <HubTabs activeId="sso" tabs={ORG_HUB_TABS} />
       <MockDataDisclaimer accent={accent}>
-        SSO-konfigurasjon (IdP, SAML-attributter, sikkerhets-innstillinger) er eksempel-data — det finnes ikke en SSO-modul i denne backenden ennå.
+        {t("ssoKonfig:sSOKonfigurasjonIdpSamlAttributter")}
       </MockDataDisclaimer>
 
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">SSO og pålogging</div>
-        <div className="text-sm text-slate-500 mt-0.5">12 brukere logger inn via Google Workspace — auto-provisjonering aktiv.</div>
+        <div className="text-[22px] font-semibold text-slate-900">{t("ssoKonfig:sSOOgPaalogging")}</div>
+        <div className="text-sm text-slate-500 mt-0.5">{t("ssoKonfig:12BrukereLoggerInnVia")}</div>
       </div>
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-8 space-y-4">
-          <Card title="Identitetsleverandør (IdP)" subtitle="Velg én leverandør per organisasjon">
+          <Card title={t("ssoKonfig:identitetsleverandoerIdp")} subtitle={t("ssoKonfig:velgNLeverandoerPerOrganisasjon")}>
             <div className="grid grid-cols-3 gap-3">
               {idps.map((p) => (
                 <button
@@ -142,7 +142,7 @@ export default function SsoKonfig() {
                 <StatusPill tone="ok">Aktiv</StatusPill>
               </li>
               <li className="flex items-center justify-between">
-                <span className="text-slate-500">Brukere via SSO</span>
+                <span className="text-slate-500">{t("ssoKonfig:brukereViaSso")}</span>
                 <span className="font-semibold text-slate-800 tabular-nums" data-testid="text-brukere-sso">12</span>
               </li>
               <li className="flex items-center justify-between">
@@ -161,7 +161,7 @@ export default function SsoKonfig() {
               <li className="flex items-center justify-between">
                 <div>
                   <div className="font-medium text-slate-800">Tving 2FA</div>
-                  <div className="text-[11px] text-slate-500">For alle SSO-brukere</div>
+                  <div className="text-[11px] text-slate-500">{t("ssoKonfig:forAlleSsoBrukere")}</div>
                 </div>
                 <button className="w-9 h-5 rounded-full bg-emerald-500 relative" data-testid="toggle-tving-2fa">
                   <span className="absolute right-0.5 top-0.5 w-4 h-4 rounded-full bg-white" />
@@ -179,14 +179,14 @@ export default function SsoKonfig() {
                   <div className="font-medium text-slate-800">IP-allowlist</div>
                   <div className="text-[11px] text-slate-500">3 IP-er hvitelistet</div>
                 </div>
-                <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="btn-rediger-ip">Rediger →</button>
+                <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="btn-rediger-ip">{t("ssoKonfig:redigerPil")}</button>
               </li>
             </ul>
           </Card>
 
           <div className="space-y-2">
-            <button className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 hover:bg-slate-50 text-slate-700" data-testid="btn-lagre-deaktiver">Lagre og deaktiver</button>
-            <button className={`w-full text-sm ${accent.bg} text-white rounded-md px-3 py-2`} data-testid="btn-lagre-konfigurasjon">Lagre konfigurasjon</button>
+            <button className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 hover:bg-slate-50 text-slate-700" data-testid="btn-lagre-deaktiver">{t("ssoKonfig:lagreOgDeaktiver")}</button>
+            <button className={`w-full text-sm ${accent.bg} text-white rounded-md px-3 py-2`} data-testid="btn-lagre-konfigurasjon">{t("ssoKonfig:lagreKonfigurasjon")}</button>
           </div>
         </aside>
       </div>

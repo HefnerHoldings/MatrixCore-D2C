@@ -17,6 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.amber;
 
 interface NightReportRow {
@@ -89,7 +90,7 @@ const STATUS_TONE: Record<string, "ok" | "warn" | "crit" | "info" | "neutral"> =
 const STATUS_LABEL: Record<string, string> = {
   completed: "OK",
   failed: "Feilet",
-  running: "Kjører",
+  running: t("nattRapporter:kjoerer"),
   skipped: "Hoppet over",
 };
 
@@ -191,15 +192,15 @@ export default function NattRapporter() {
       brand="matrixCORE"
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Natt-rapporter"]}
-      pageTitle="Natt-rapport-historikk"
-      pageSubtitle="Bla i de siste daglige natt-rapportene per front. Klikk en rad for å se full HTML-rapport."
+      pageTitle={t("nattRapporter:nattRapportHistorikk")}
+      pageSubtitle={t("nattRapporter:blaIDeSisteDaglige")}
       nav={matrixcoreNav("nattrapporter")}
       accent={accent}
       activeHub="matrixcore"
     >
       <HubTabs activeId="nattrapporter" tabs={RAPPORTER_HUB_TABS} />
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Rapporter i visning" className="col-span-3">
+        <Card title={t("nattRapporter:rapporterIVisning")} className="col-span-3">
           <div className="text-3xl font-semibold tabular-nums" data-testid="kpi-total">{rows.length}</div>
         </Card>
         <Card title="OK" className="col-span-3">
@@ -252,7 +253,7 @@ export default function NattRapporter() {
             />
           </label>
           <label className="flex flex-col text-[12px] text-slate-600 flex-1 min-w-[220px]">
-            <span className="mb-1">Søk i emne / feilmelding</span>
+            <span className="mb-1">{t("nattRapporter:soekIEmneFeilmelding")}</span>
             <input
               type="search"
               value={searchInput}
@@ -272,7 +273,7 @@ export default function NattRapporter() {
 
       <Card
         title="Status pr dag (siste 30 dager)"
-        subtitle="Klikk en dag for å filtrere listen. Grønt = OK, rødt = feilet, gult = kjører."
+        subtitle={t("nattRapporter:klikkEnDagForAa")}
         className="mt-5"
       >
         <DailyStatusChart
@@ -284,14 +285,14 @@ export default function NattRapporter() {
       </Card>
 
       <Card
-        title="Rapporter"
-        subtitle={`Sortert nyeste først. Viser ${rows.length} av ${total}${search ? ` treff for «${search}»` : ""}.`}
+        title={t("nattRapporter:rapporter")}
+        subtitle={ t("nattRapporter:sortertNyesteFoerstViserRows", { searchtreffforsearch: search ? ` treff for «${search }) : ""}.`}
         className="mt-5"
       >
-        {reportsQ.isLoading && <div className="text-sm text-slate-500" data-testid="text-loading">Laster natt-rapporter …</div>}
-        {reportsQ.isError && <div className="text-sm text-rose-700" data-testid="text-error">Kunne ikke hente rapporter.</div>}
+        {reportsQ.isLoading && <div className="text-sm text-slate-500" data-testid="text-loading">{t("nattRapporter:lasterNattRapporter")}</div>}
+        {reportsQ.isError && <div className="text-sm text-rose-700" data-testid="text-error">{t("nattRapporter:kunneIkkeHenteRapporter")}</div>}
         {!reportsQ.isLoading && rows.length === 0 && (
-          <div className="text-sm text-slate-500" data-testid="text-empty">Ingen natt-rapporter funnet for valgt filter.</div>
+          <div className="text-sm text-slate-500" data-testid="text-empty">{t("nattRapporter:ingenNattRapporterFunnetFor")}</div>
         )}
         {rows.length > 0 && (
           <div className="overflow-x-auto -mx-4">
@@ -375,7 +376,7 @@ export default function NattRapporter() {
                         className="text-[12px] text-blue-600 hover:underline disabled:text-slate-300 disabled:no-underline"
                         data-testid={`btn-open-${r.id}`}
                       >
-                        {r.hasHtml ? "Åpne" : "—"}
+                        {r.hasHtml ? t("nattRapporter:aapne") : "—"}
                       </button>
                     </td>
                   </tr>
@@ -392,7 +393,7 @@ export default function NattRapporter() {
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
               data-testid="btn-load-more"
             >
-              {reportsQ.isFetching ? "Laster …" : `Vis flere (${total - rows.length} igjen)`}
+              {reportsQ.isFetching ? "Laster …" : t("nattRapporter:visFlereTotalrowslengthIgjen", { totalrowslength: total - rows.length })}
             </button>
           </div>
         )}
@@ -449,7 +450,7 @@ function DailyStatusChart({
     return <div className="text-sm text-slate-500" data-testid="chart-loading">Laster statistikk …</div>;
   }
   if (grouped.length === 0) {
-    return <div className="text-sm text-slate-500" data-testid="chart-empty">Ingen rapporter siste 30 dager.</div>;
+    return <div className="text-sm text-slate-500" data-testid="chart-empty">{t("nattRapporter:ingenRapporterSiste30Dager")}</div>;
   }
 
   return (
@@ -485,7 +486,7 @@ function DailyStatusChart({
                     }`}
                     style={{ height: "100%" }}
                     data-testid={`chart-bar-${g.frontId ?? "none"}-${day}`}
-                    aria-label={`${g.frontName} ${dayLabel}: ${total} rapporter, ${failed} feilet`}
+                    aria-label={ t("nattRapporter:gfrontNameDaylabelTotalRapporterFailed", { gfrontName: g.frontName, dayLabel: dayLabel, total: total, failed: failed })}
                   >
                     {total === 0 ? (
                       <div className="w-full" style={{ height: "8%", background: "#e2e8f0" }} />
@@ -533,7 +534,7 @@ function ReportPreviewModal({ reportId, onClose }: { reportId: string; onClose: 
         <div className="flex items-start justify-between px-5 py-3 border-b border-slate-200">
           <div className="min-w-0 flex-1">
             <div className="text-base font-semibold text-slate-900 truncate" data-testid="modal-subject">
-              {detail?.subject ?? "Natt-rapport"}
+              {detail?.subject ?? t("nattRapporter:nattRapport")}
             </div>
             <div className="text-[12px] text-slate-500">
               {detail ? `${detail.frontName ?? "Ukjent front"} · ${formatDateTime(detail.startedAt)}` : "Laster …"}
@@ -547,10 +548,10 @@ function ReportPreviewModal({ reportId, onClose }: { reportId: string; onClose: 
         </div>
 
         <div className="p-5 overflow-auto flex-1">
-          {detailQ.isLoading && <div className="text-sm text-slate-500">Laster rapport …</div>}
+          {detailQ.isLoading && <div className="text-sm text-slate-500">{t("nattRapporter:lasterRapport")}</div>}
           {detailQ.isError && (
             <div className="text-sm text-rose-700" data-testid="modal-error">
-              Kunne ikke laste rapport.
+              {t("nattRapporter:kunneIkkeLasteRapport")}
             </div>
           )}
           {detail && (
@@ -569,7 +570,7 @@ function ReportPreviewModal({ reportId, onClose }: { reportId: string; onClose: 
                   </div>
                 </div>
                 <div className="border border-slate-200 rounded p-2">
-                  <div className="text-slate-500">Røde varsler</div>
+                  <div className="text-slate-500">{t("nattRapporter:roedeVarsler")}</div>
                   <div className="font-semibold text-slate-900 tabular-nums" data-testid="modal-alerts">
                     {detail.alerts}
                   </div>
@@ -611,7 +612,7 @@ function ReportPreviewModal({ reportId, onClose }: { reportId: string; onClose: 
               {detail.html ? (
                 <div className="border border-slate-200 bg-white" style={{ minHeight: 400 }}>
                   <iframe
-                    title={detail.subject ?? "Natt-rapport"}
+                    title={detail.subject ?? t("nattRapporter:nattRapport")}
                     srcDoc={detail.html}
                     className="w-full border-0"
                     style={{ minHeight: 600, height: "60vh" }}

@@ -97,7 +97,7 @@ function VideoPreviewMockup({ platform, videoUrl, format, data }: {
               <p className="text-white text-[9px] leading-tight mb-1">{data.headline}</p>
             )}
             <button className={`w-full py-1 ${style.accent} ${platform === "tiktok" ? "text-white" : "text-black"} text-[9px] font-bold`}>
-              {data.callToAction || "Handle nå"}
+              {data.callToAction || t("adCreativeStudioTabPreview:handleNaa")}
             </button>
           </div>
         )}
@@ -186,7 +186,7 @@ export function Step4Preview({
                   className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
                   data-testid="select-campaign"
                 >
-                  <option value="">{t("adCreative.preview.selectCampaignPlaceholder", "Velg kampanje…")}</option>
+                  <option value="">{t("adCreativeStudioTabPreview:tAdcreativePreviewSelectcampaignplaceholderVelg")}</option>
                   {campaigns.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
@@ -206,7 +206,7 @@ export function Step4Preview({
               <p className="text-xs text-[#D4AF37] mt-2 text-center">{t("adCreative.preview.savedWithUtm", "Lagret med UTM-tracking og sporingslenke!")}</p>
             )}
             {saveStatus === "error" && (
-              <p className="text-xs text-stone-500 mt-2 text-center">{t("adCreative.preview.saveFailed", "Lagring feilet. Prøv igjen.")}</p>
+              <p className="text-xs text-stone-500 mt-2 text-center">{t("adCreative.preview.saveFailed", t("adCreativeStudioTabPreview:lagringFeiletProevIgjen"))}</p>
             )}
           </div>
 

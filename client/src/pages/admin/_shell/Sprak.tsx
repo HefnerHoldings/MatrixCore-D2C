@@ -25,6 +25,7 @@ import { useAdminMe } from "@/hooks/useAdminMe";
 import { apiRequest } from "@/lib/queryClient";
 import { DEFAULT_I18N_STRINGS, SUPPORTED_LOCALES, type SupportedLocale } from "@shared/schema";
 
+import { useTranslation } from "react-i18next";
 // ---- CSV-hjelpere (Task #927) ------------------------------------------
 // Minimal RFC 4180-encoder/parser. Vi bruker ikke et bibliotek for å
 // holde bundlestørrelsen nede — formatet er kjent og smalt (4 kolonner).
@@ -129,15 +130,15 @@ export default function Sprak() {
     <NerveShell
       brand="MatrixCORE"
       productName="Innhold"
-      pageCrumbs={["Innhold", "Språk-tekster"]}
-      pageTitle="Språk-tekster"
-      pageSubtitle="Rediger alle storefront-strenger per språk. Tomme felt arves fra default-katalogen."
+      pageCrumbs={["Innhold", t("sprak:spraakTekster")]}
+      pageTitle={t("sprak:spraakTekster")}
+      pageSubtitle={t("sprak:redigerAlleStorefrontStrengerPer")}
       nav={innholdNav("sprak")}
       accent={accent}
       activeHub="innhold"
     >
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Velg front" className="col-span-3">
+        <Card title={t("sprak:velgFront")} className="col-span-3">
           {frontsQuery.isLoading ? (
             <LoadingPanel />
           ) : frontsQuery.error ? (
@@ -189,7 +190,7 @@ export default function Sprak() {
         </Card>
 
         <div className="col-span-9 space-y-4">
-          <Card title="Språk">
+          <Card title={t("sprak:spraak")}>
             <div className="flex items-center gap-3 text-sm">
               <label className="text-xs text-zinc-400">Locale</label>
               <select
@@ -255,7 +256,7 @@ function ImportDiffPreview({
       data-testid="panel-import-preview"
     >
       <div className="flex items-center justify-between mb-2">
-        <div className="text-sm font-medium text-violet-200">CSV-importforhåndsvisning</div>
+        <div className="text-sm font-medium text-violet-200">{t("sprak:cSVImportforhaandsvisning")}</div>
         <div className="text-xs text-zinc-400">
           <span data-testid="text-diff-added">+{diff.added.length} ny</span>
           <span className="mx-2">·</span>
@@ -291,7 +292,7 @@ function ImportDiffPreview({
         <DiffColumn title="Endrede" tone="text-amber-300" rows={diff.changed.map((r) => ({
           head: `${r.locale} · ${r.key}`, body: `${r.from}\n→ ${r.to}`,
         }))} testId="list-diff-changed" />
-        <DiffColumn title="Slettet (faller tilbake til default)" tone="text-red-300" rows={diff.deleted.map((r) => ({
+        <DiffColumn title={t("sprak:slettetFallerTilbakeTilDefault")} tone="text-red-300" rows={diff.deleted.map((r) => ({
           head: `${r.locale} · ${r.key}`, body: r.from,
         }))} testId="list-diff-deleted" />
       </div>
@@ -308,7 +309,7 @@ function ImportDiffPreview({
           disabled={isPending}
           className="px-3 py-1 text-xs text-zinc-300 hover:text-white"
         >
-          Avbryt
+          {t("sprak:avbryt")}
         </button>
         <button
           type="button"
@@ -317,7 +318,7 @@ function ImportDiffPreview({
           disabled={isPending || totalChanges === 0}
           className="px-3 py-1 bg-violet-700 hover:bg-violet-600 rounded text-xs disabled:opacity-40"
         >
-          {isPending ? "Importerer …" : totalChanges === 0 ? "Ingen endringer" : `Bekreft ${totalChanges} endringer`}
+          {isPending ? "Importerer …" : totalChanges === 0 ? "Ingen endringer" : t("sprak:bekreftTotalchangesEndringer", { totalChanges: totalChanges })}
         </button>
       </div>
     </div>
@@ -478,7 +479,7 @@ function StringsEditor({
     setAiError(null);
     const sourceText = sourceDefaults[key] ?? defaults[key] ?? "";
     if (!sourceText) {
-      setAiError(`Ingen kilde-tekst for "${key}" i ${sourceLocale}.`);
+      setAiError( t("sprak:ingenKildeTekstForKey", { key: key, sourceLocale: sourceLocale }));
       return;
     }
     setSuggestingKey(key);
@@ -507,7 +508,7 @@ function StringsEditor({
       }
     }
     if (empties.length === 0) {
-      setAiError("Ingen tomme felt å foreslå for.");
+      setAiError(t("sprak:ingenTommeFeltAaForeslaa"));
       return;
     }
     setBulkSuggesting(true);
@@ -632,7 +633,7 @@ function StringsEditor({
         const idxLocale = header.indexOf("locale");
         const idxOverride = header.indexOf("override");
         if (idxKey < 0 || idxLocale < 0 || idxOverride < 0) {
-          setImportError("Mangler påkrevde kolonner: key, locale, override.");
+          setImportError(t("sprak:manglerPaakrevdeKolonnerKeyLocale"));
           return;
         }
         const supported = new Set<string>(SUPPORTED_LOCALES);
@@ -679,7 +680,7 @@ function StringsEditor({
         setImportError(err instanceof Error ? err.message : String(err));
       }
     };
-    reader.onerror = () => setImportError("Klarte ikke å lese filen.");
+    reader.onerror = () => setImportError(t("sprak:klarteIkkeAaLeseFilen"));
     reader.readAsText(file, "utf-8");
   }
 
@@ -739,7 +740,7 @@ function StringsEditor({
         year: "numeric",
         timeZone: "UTC",
       })
-    : "denne måneden";
+    : t("sprak:denneMaaneden");
 
   return (
     <Card
@@ -798,7 +799,7 @@ function StringsEditor({
               {(lastCall.inputTokens + lastCall.outputTokens).toLocaleString("nb-NO")} tokens
             </span>
             {lastCall.provider && <> · {lastCall.provider}</>}
-            {lastCall.items > 1 && <> · {lastCall.items} nøkler</>}
+            {lastCall.items > 1 && <> · {lastCall.items} {t("sprak:noekler")}</>}
           </div>
         )}
       </div>
@@ -808,11 +809,11 @@ function StringsEditor({
           data-testid="input-filter"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filtrer på nøkkel eller default-tekst …"
+          placeholder={t("sprak:filtrerPaaNoekkelEllerDefault")}
           className="flex-1 min-w-[200px] bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm"
         />
         <span className="text-xs text-zinc-500" data-testid="text-count">
-          {filtered.length} / {allKeys.length} nøkler
+          {filtered.length} / {allKeys.length} {t("sprak:noekler")}
         </span>
         <button
           type="button"
@@ -820,7 +821,7 @@ function StringsEditor({
           onClick={handleExportCsv}
           disabled={allStringsQuery.isLoading}
           className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-xs disabled:opacity-40"
-          title="Last ned alle nøkler × locales som CSV"
+          title={t("sprak:lastNedAlleNoeklerLocales")}
         >
           Eksporter CSV
         </button>
@@ -851,10 +852,10 @@ function StringsEditor({
           data-testid="button-suggest-all-empty"
           disabled={bulkSuggesting || suggestingKey !== null}
           onClick={() => suggestAllEmpty(allKeys)}
-          title={`Bruker AI til å oversette ALLE tomme felt (ignorerer filteret) fra ${sourceLocale} til ${locale}. Du må fortsatt klikke Lagre.`}
+          title={t("sprak:brukerAiTilAaOversette", { sourceLocale: sourceLocale })}
           className="px-3 py-1 bg-violet-800/60 hover:bg-violet-700 rounded text-xs disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {bulkSuggesting ? "Foreslår …" : `Foreslå alle tomme (${sourceLocale} → ${locale})`}
+          {bulkSuggesting ? t("sprak:foreslaar") : t("sprak:foreslaaAlleTommeSourcelocaleLocale", { locale: locale })}
         </button>
       </div>
       {aiError && (
@@ -883,7 +884,7 @@ function StringsEditor({
         <table className="w-full text-sm" data-testid="table-strings">
           <thead className="text-xs text-zinc-400">
             <tr>
-              <th className="text-left p-2 w-1/3">Nøkkel</th>
+              <th className="text-left p-2 w-1/3">{t("sprak:noekkel")}</th>
               <th className="text-left p-2 w-1/3">Default</th>
               <th className="text-left p-2 w-1/3">Verdi (overstyring)</th>
               <th className="p-2"></th>
@@ -916,7 +917,7 @@ function StringsEditor({
                       onChange={(e) =>
                         setDrafts((d) => ({ ...d, [key]: e.target.value }))
                       }
-                      placeholder={defaultValue || "(arver fra default når tom)"}
+                      placeholder={defaultValue || t("sprak:arverFraDefaultNaarTom")}
                       rows={1}
                       className={`w-full bg-zinc-900 border rounded px-2 py-1 text-sm font-mono resize-y ${
                         dirty ? "border-violet-500" : "border-zinc-700"
@@ -939,10 +940,10 @@ function StringsEditor({
                         !(sourceDefaults[key] ?? defaults[key])
                       }
                       onClick={() => suggestOne(key)}
-                      title={`Foreslå AI-oversettelse fra ${sourceLocale}`}
+                      title={t("sprak:foreslaaAiOversettelseFra", { sourceLocale: sourceLocale })}
                       className="mr-2 px-2 py-1 text-xs text-violet-300 hover:text-violet-100 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      {suggestingKey === key ? "Foreslår …" : "Foreslå"}
+                      {suggestingKey === key ? t("sprak:foreslaar") : t("sprak:foreslaa")}
                     </button>
                     <button
                       type="button"
@@ -951,7 +952,7 @@ function StringsEditor({
                       onClick={() => handleSave(key)}
                       className="px-3 py-1 bg-violet-700 hover:bg-violet-600 rounded text-xs disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      {isSaving ? "Lagrer …" : "Lagre"}
+                      {isSaving ? t("sprak:lagrer") : t("sprak:lagre")}
                     </button>
                     {existing && (
                       <button
@@ -967,7 +968,7 @@ function StringsEditor({
                           });
                         }}
                         className="ml-2 px-2 py-1 text-xs text-zinc-400 hover:text-red-300"
-                        title="Slett overstyring og fall tilbake til default"
+                        title={t("sprak:slettOverstyringOgFallTilbake")}
                       >
                         Tilbakestill
                       </button>
@@ -979,7 +980,7 @@ function StringsEditor({
             {filtered.length === 0 && (
               <tr>
                 <td colSpan={4} className="p-4 text-center text-zinc-500">
-                  Ingen nøkler matcher filteret.
+                  {t("sprak:ingenNoeklerMatcherFilteret")}
                 </td>
               </tr>
             )}

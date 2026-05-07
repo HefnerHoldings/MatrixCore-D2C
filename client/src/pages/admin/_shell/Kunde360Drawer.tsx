@@ -607,8 +607,8 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         ts,
         tid: o.dato,
         av: "Ordresystem",
-        tittel: `Status «${o.status}» på ${o.id}`,
-        sub: `Beløp ${o.belop}`,
+        tittel: t("kunde360Drawer:statusOStatusPaaOid", { oid: o.id }),
+        sub: t("kunde360Drawer:beloepObelop", { obelop: o.belop }),
         kontekst: `Ordre ${o.id}`,
       });
     });
@@ -643,7 +643,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
   const sendNotat = async () => {
     const tekst = notatTekst.trim();
     if (!tekst || state.status !== "ready") return;
-    const nyttNotat: Hendelse = { ikon: "✎", tekst, tid: "akkurat nå" };
+    const nyttNotat: Hendelse = { ikon: "✎", tekst, tid: t("kunde360Drawer:akkuratNaa") };
     const tidligereEkstra = optimistiskEkstra;
     setOptimistiskEkstra([nyttNotat, ...tidligereEkstra]);
     setNotatBekreft(null);

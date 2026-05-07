@@ -8,6 +8,7 @@ import { NerveShell, Card, ACCENTS, Bars, markedNav } from "./_shell";
 import { HubTabs, UNDERSOKELSER_HUB_TABS } from "./HubTabs";
 import { Button } from "@/components/ui/button";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 interface WeekRow {
@@ -100,9 +101,9 @@ export default function UndersokelseStatus() {
       activeHub="marked"
       brand="Vita Pura"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Innsikt", "Undersøkelser", "Status"]}
-      pageTitle="Undersøkelser — Status"
-      pageSubtitle="Status og resultat for Vita Pura tilfredshets-undersøkelse — per uke."
+      pageCrumbs={[t("undersokelseStatus:markedsfoering"), "Innsikt", t("undersokelseStatus:undersoekelser"), "Status"]}
+      pageTitle={t("undersokelseStatus:undersoekelserStatus")}
+      pageSubtitle={t("undersokelseStatus:statusOgResultatForVita")}
       nav={markedNav("und-status")}
       accent={accent}
     >
@@ -110,8 +111,8 @@ export default function UndersokelseStatus() {
       <div className="space-y-4 p-4" data-testid="page-undersokelse-status">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="text-[12px] text-stone-500">
-            Per uke: invitasjoner, påminnelser og svar (før/etter påminnelse).
-            Filtrér på front og dato-vindu.
+            {t("undersokelseStatus:perUkeInvitasjonerPaaminnelserOg")}
+            {t("undersokelseStatus:filtrRPaaFrontOg")}
           </p>
           <div className="flex items-center gap-2 flex-wrap">
             <label className="text-[12px] text-stone-600 flex items-center gap-1">
@@ -169,12 +170,12 @@ export default function UndersokelseStatus() {
           ) : data ? (
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3" data-testid="block-und-status-totals">
               <Stat label="Invitasjoner" value={String(data.totals.invitations)} testId="stat-invitations" />
-              <Stat label="Påminnelser" value={String(data.totals.reminders)} testId="stat-reminders" />
+              <Stat label={t("undersokelseStatus:paaminnelser")} value={String(data.totals.reminders)} testId="stat-reminders" />
               <Stat label="Svar" value={String(data.totals.responses)} testId="stat-responses" />
-              <Stat label="Svar før påminn." value={String(data.totals.responsesBeforeReminder)} testId="stat-before" />
-              <Stat label="Svar etter påminn." value={String(data.totals.responsesAfterReminder)} testId="stat-after" />
+              <Stat label={t("undersokelseStatus:svarFoerPaaminn")} value={String(data.totals.responsesBeforeReminder)} testId="stat-before" />
+              <Stat label={t("undersokelseStatus:svarEtterPaaminn")} value={String(data.totals.responsesAfterReminder)} testId="stat-after" />
               <Stat label="Svarprosent" value={formatPercent(data.totals.responseRate)} testId="stat-response-rate" />
-              <Stat label="Påminnelses-rate" value={formatPercent(data.totals.reminderRate)} testId="stat-reminder-rate" />
+              <Stat label={t("undersokelseStatus:paaminnelsesRate")} value={formatPercent(data.totals.reminderRate)} testId="stat-reminder-rate" />
             </div>
           ) : null}
         </Card>
@@ -194,7 +195,7 @@ export default function UndersokelseStatus() {
           </div>
         )}
 
-        <Card title="Per uke" subtitle="Nyeste først" accent={accent}>
+        <Card title="Per uke" subtitle={t("undersokelseStatus:nyesteFoerst")} accent={accent}>
           {data && data.weeks.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-[12px]" data-testid="table-und-status-per-uke">
@@ -203,10 +204,10 @@ export default function UndersokelseStatus() {
                     <th className="py-1">Uke</th>
                     <th className="py-1">Start</th>
                     <th className="py-1">Invitasjoner</th>
-                    <th className="py-1">Påminnelser</th>
+                    <th className="py-1">{t("undersokelseStatus:paaminnelser")}</th>
                     <th className="py-1">Svar</th>
-                    <th className="py-1">Før påminn.</th>
-                    <th className="py-1">Etter påminn.</th>
+                    <th className="py-1">{t("undersokelseStatus:foerPaaminn")}</th>
+                    <th className="py-1">{t("undersokelseStatus:etterPaaminn")}</th>
                     <th className="py-1">Svarprosent</th>
                   </tr>
                 </thead>
@@ -228,7 +229,7 @@ export default function UndersokelseStatus() {
             </div>
           ) : !loading ? (
             <p className="text-[12px] text-stone-500" data-testid="text-und-status-empty">
-              Ingen invitasjoner sendt i valgt vindu ennå.
+              {t("undersokelseStatus:ingenInvitasjonerSendtIValgt")}
             </p>
           ) : null}
         </Card>

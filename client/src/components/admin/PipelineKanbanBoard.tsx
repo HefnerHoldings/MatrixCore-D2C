@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { AutomationWizard, type AutomationWizardInitial } from "./AutomationWizard";
 
+import { useTranslation } from "react-i18next";
 interface UnifiedItem {
   id: string;
   source: "proposal" | "planItem";
@@ -193,7 +194,7 @@ export function PipelineKanbanBoard() {
       queryClient.invalidateQueries({ queryKey: ["pipeline-proposals"] });
       queryClient.invalidateQueries({ queryKey: ["autopilot-stats"] });
       setProcessingId(null);
-      toast({ title: "Handling utført" });
+      toast({ title: t("pipelineKanbanBoard:handlingUtfoert") });
     },
     onError: (err: Error) => {
       setProcessingId(null);
@@ -463,7 +464,7 @@ export function PipelineCalendarView() {
     weeks.push(weekDays);
   }
 
-  const DAY_NAMES = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
+  const DAY_NAMES = ["Man", "Tir", "Ons", "Tor", "Fre", t("pipelineKanbanBoard:loer"), t("pipelineKanbanBoard:soen")];
 
   function getItemsForDate(date: Date): UnifiedItem[] {
     const dateStr = date.toISOString().split("T")[0];

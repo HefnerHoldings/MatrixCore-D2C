@@ -23,7 +23,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
 }) {
   const { t } = useTranslation();
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    { role: "assistant", content: t("adsManager.builder.greeting", "Hei! La oss bygge en annonsekampanje for Royal Tan. Beskriv hva du vil oppnå, eller fyll ut skjemaet til venstre — jeg hjelper deg underveis. Du kan også be meg generere annonsetekster, foreslå målgrupper, eller optimalisere for lavere CPA.") },
+    { role: "assistant", content: t("adsManager.builder.greeting", t("adsManagerTabBuilder:heiLaOssByggeEn")) },
   ]);
   const [chatInput, setChatInput] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -111,7 +111,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
         applyUpdates(result.updates);
       }
     } catch (e) {
-      setChatMessages(prev => [...prev, { role: "assistant", content: t("adsManager.builder.chatError", "Beklager, noe gikk galt. Prøv igjen.") }]);
+      setChatMessages(prev => [...prev, { role: "assistant", content: t("adsManager.builder.chatError", t("adsManagerTabBuilder:beklagerNoeGikkGaltProev")) }]);
     } finally {
       setIsAiLoading(false);
     }
@@ -199,7 +199,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.objectiveLabel", "Mål")}</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.objectiveLabel", t("adsManagerTabBuilder:maal"))}</label>
                 <select value={formState.campaign.objective} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, objective: e.target.value } })} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.objective")}`} data-testid="select-objective">
                   {OBJECTIVE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
@@ -246,7 +246,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
           </div>
         </SectionPanel>
 
-        <SectionPanel title={t("adsManager.builder.sectionTargeting", "Målgruppe")} icon={Users} sectionKey="targeting" expanded={expandedSections.targeting} onToggle={toggleSection}>
+        <SectionPanel title={t("adsManager.builder.sectionTargeting", t("adsManagerTabBuilder:maalgruppe"))} icon={Users} sectionKey="targeting" expanded={expandedSections.targeting} onToggle={toggleSection}>
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
               <div>
@@ -258,7 +258,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
                 <input type="number" value={formState.targeting.ageMax} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, ageMax: parseInt(e.target.value) || 65 } })} min={18} max={65} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("targeting.age")}`} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.gender", "Kjønn")}</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.gender", t("adsManagerTabBuilder:kjoenn"))}</label>
                 <select value={formState.targeting.gender} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, gender: e.target.value } })} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("targeting.gender")}`}>
                   <option value="all">{t("adsManager.builder.genderAll", "Alle")}</option>
                   <option value="female">{t("adsManager.builder.genderFemale", "Kvinner")}</option>
@@ -275,8 +275,8 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
               <TagInput value={formState.targeting.interests} onChange={interests => setFormState({ ...formState, targeting: { ...formState.targeting, interests } })} placeholder={t("adsManager.builder.interestsPlaceholder", "Legg til interesse...")} highlight={highlightedFields.has("targeting.interests")} data-testid="input-interests" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.customAudience", "Egendefinert målgruppe / Lookalike")}</label>
-              <input value={formState.targeting.customAudience} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, customAudience: e.target.value } })} placeholder={t("adsManager.builder.customAudiencePlaceholder", "F.eks. Lookalike 1% basert på kjøpere")} className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm" />
+              <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.customAudience", t("adsManagerTabBuilder:egendefinertMaalgruppeLookalike"))}</label>
+              <input value={formState.targeting.customAudience} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, customAudience: e.target.value } })} placeholder={t("adsManager.builder.customAudiencePlaceholder", t("adsManagerTabBuilder:fEksLookalike1Basert"))} className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm" />
             </div>
           </div>
         </SectionPanel>
@@ -319,7 +319,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
                   <div className="space-y-2">
                     <div>
                       <div className="flex items-center justify-between mb-0.5">
-                        <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">{t("adsManager.builder.primaryTextLabel", "Primærtekst")}</label>
+                        <label className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">{t("adsManager.builder.primaryTextLabel", t("adsManagerTabBuilder:primaertekst"))}</label>
                         <span className={`text-[10px] ${variant.primaryText.length > 125 ? "text-stone-500" : "text-stone-400"}`}>{t("adsManager.builder.primaryTextChars", "{{count}} tegn (125 synlige)", { count: variant.primaryText.length })}</span>
                       </div>
                       <textarea value={variant.primaryText} onChange={e => updateVariant(idx, "primaryText", e.target.value)} rows={2} placeholder={t("adsManager.builder.primaryTextPlaceholder", "Hovedteksten i annonsen...")} className="w-full px-3 py-1.5 border border-stone-200 rounded-none text-sm" data-testid={`input-primary-text-${idx}`} />
@@ -409,7 +409,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
           <div className="flex flex-wrap gap-1.5 mb-2">
             {[
               { raw: "Generer annonsetekster", label: t("adsManager.builder.quickGenerate", "Generer annonsetekster") },
-              { raw: "Foreslå målgruppe", label: t("adsManager.builder.quickAudience", "Foreslå målgruppe") },
+              { raw: t("adsManagerTabBuilder:foreslaaMaalgruppe"), label: t("adsManager.builder.quickAudience", t("adsManagerTabBuilder:foreslaaMaalgruppe")) },
               { raw: "Optimaliser CPA", label: t("adsManager.builder.quickCpa", "Optimaliser CPA") },
               { raw: "Endre tone", label: t("adsManager.builder.quickTone", "Endre tone") },
             ].map(chip => (

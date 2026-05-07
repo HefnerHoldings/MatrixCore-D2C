@@ -48,6 +48,7 @@ import {
   type ProactiveInsightDto,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 // Task #1135 — kjente seksjons-keys for per-bruker layout (rekkefølge / skjul).
 const NETTBUTIKK_SECTION_KEYS = [
   "morning-brief",
@@ -83,11 +84,11 @@ function StateNote({ children, testId }: { children: React.ReactNode; testId: st
 }
 
 function deltaPct(curr: number, prev: number): { text: string; tone: "up" | "down" | "neutral" } {
-  if (prev === 0 && curr === 0) return { text: "0% vs i går", tone: "neutral" };
-  if (prev === 0) return { text: curr > 0 ? "ny aktivitet vs i går" : "—", tone: curr > 0 ? "up" : "neutral" };
+  if (prev === 0 && curr === 0) return { text: t("ecomKommandoSentral:0VsIGaar"), tone: "neutral" };
+  if (prev === 0) return { text: curr > 0 ? t("ecomKommandoSentral:nyAktivitetVsIGaar") : "—", tone: curr > 0 ? "up" : "neutral" };
   const v = ((curr - prev) / prev) * 100;
   const sign = v > 0 ? "+" : "";
-  return { text: `${sign}${v.toFixed(1)}% vs i går`, tone: v >= 0 ? "up" : "down" };
+  return { text: t("ecomKommandoSentral:signVtofixed1VsIGaar", { sign: sign, vtoFixed1: v.toFixed(1) }), tone: v >= 0 ? "up" : "down" };
 }
 
 function stockTone(s: TopProductRow["stockStatus"]): "ok" | "warn" | "crit" | "neutral" {
@@ -141,27 +142,27 @@ export default function EcomKommandoSentral() {
 
   const omsetningKr = todayB?.revenue ?? 0;
   const omsetningDelta = useMemo(() => {
-    if (!todayB || !yestB) return { text: "henter…", tone: "neutral" as const };
+    if (!todayB || !yestB) return { text: t("ecomKommandoSentral:henter"), tone: "neutral" as const };
     return deltaPct(todayB.revenue, yestB.revenue);
   }, [todayB, yestB]);
 
   const ordreI = todayB?.orders ?? 0;
   const ordreDelta = useMemo(() => {
-    if (!todayB || !yestB) return { text: "henter…", tone: "neutral" as const };
+    if (!todayB || !yestB) return { text: t("ecomKommandoSentral:henter"), tone: "neutral" as const };
     return deltaPct(todayB.orders, yestB.orders);
   }, [todayB, yestB]);
 
   const konvI = todayB && todayB.orders > 0 ? Math.round((todayB.completed / todayB.orders) * 100) : 0;
   const konvY = yestB && yestB.orders > 0 ? Math.round((yestB.completed / yestB.orders) * 100) : 0;
   const konvDelta = useMemo(() => {
-    if (!todayB || !yestB) return { text: "henter…", tone: "neutral" as const };
+    if (!todayB || !yestB) return { text: t("ecomKommandoSentral:henter"), tone: "neutral" as const };
     return deltaPct(konvI, konvY);
   }, [todayB, yestB, konvI, konvY]);
 
   const handleI = todayB?.pending ?? 0;
   const handleY = yestB?.pending ?? 0;
   const handleDelta = useMemo(() => {
-    if (!todayB || !yestB) return { text: "henter…", tone: "neutral" as const };
+    if (!todayB || !yestB) return { text: t("ecomKommandoSentral:henter"), tone: "neutral" as const };
     return deltaPct(handleI, handleY);
   }, [todayB, yestB, handleI, handleY]);
 
@@ -184,7 +185,7 @@ export default function EcomKommandoSentral() {
     if (insightsState.sourcesError) {
       items.push({
         tone: "advarsel", label: "AI-DATA",
-        text: "Klarer ikke hente alle datakilder",
+        text: t("ecomKommandoSentral:klarerIkkeHenteAlleDatakilder"),
         sub: "AI-analysen er pauset til lager-, ordre- og kanal-data er tilgjengelig.",
         onClick: goto("rapport"), testId: "ai-insight-error",
       });
@@ -193,8 +194,8 @@ export default function EcomKommandoSentral() {
     if (insightsState.sourcesLoading) {
       items.push({
         tone: "advarsel", label: "AI-DATA",
-        text: "Henter sanntidssignaler…",
-        sub: "AI-analysen kjører så snart lager-, ordre- og kanal-data er på plass.",
+        text: t("ecomKommandoSentral:henterSanntidssignaler"),
+        sub: t("ecomKommandoSentral:aIAnalysenKjoererSaaSnart"),
         onClick: goto("rapport"), testId: "ai-insight-loading",
       });
       return items;
@@ -212,7 +213,7 @@ export default function EcomKommandoSentral() {
       items.push({
         tone: "advarsel", label: "DATAKILDE",
         text: "Lagerdata ikke synket fra WooCommerce",
-        sub: invQ.data.message ?? "Lagernivå er ikke tilgjengelig før synk er aktivert.",
+        sub: invQ.data.message ?? t("ecomKommandoSentral:lagernivaaErIkkeTilgjengeligFoer"),
         onClick: goto("lager"), testId: "ai-insight-lager",
       });
     }
@@ -220,7 +221,7 @@ export default function EcomKommandoSentral() {
       items.push({
         tone: "advarsel", label: "ORDRE",
         text: `${todayB.pending} ordre venter behandling`,
-        sub: "Sjekk ordrekøen før kl. 14 for samme-dags-forsendelse.",
+        sub: t("ecomKommandoSentral:sjekkOrdrekoeenFoerKl14"),
         onClick: goto("ordre"), testId: "ai-insight-ordre",
       });
     }
@@ -228,15 +229,15 @@ export default function EcomKommandoSentral() {
       const top = chQ.data.channels[0];
       items.push({
         tone: "mulighet", label: "KANAL",
-        text: `${top.channel} står for ${top.share.toFixed(0)}% av omsetningen`,
-        sub: `${formatOreAsKr(top.revenue)} kr siste døgn — ${top.orders} ordre.`,
+        text: t("ecomKommandoSentral:topChannelStaarForTopsharetofixed0", { topsharetoFixed0: top.share.toFixed(0) }),
+        sub: t("ecomKommandoSentral:formatNokTopRevenueKrSiste", { toporders: top.orders }),
         onClick: goto("rapport"), testId: "ai-insight-kanal",
       });
     }
     if (insightsState.sourcesReady && items.length === 0) {
       items.push({
         tone: "advarsel", label: "STATUS",
-        text: "Ingen kritiske varsler",
+        text: t("ecomKommandoSentral:ingenKritiskeVarsler"),
         sub: "AI-analysen finner ingen umiddelbare problemer i sanntidsdataene.",
         onClick: goto("rapport"), testId: "ai-insight-ok",
       });
@@ -276,7 +277,7 @@ export default function EcomKommandoSentral() {
         z: a.z,
         expected: a.expected,
         actual: a.actual,
-        sub: `28d baseline (${a.sampleSize} samme-ukedags-prøver)`,
+        sub: t("ecomKommandoSentral:28dBaselineAsamplesizeSammeUkedags", { asampleSize: a.sampleSize }),
       };
     }
     return m;
@@ -346,14 +347,14 @@ export default function EcomKommandoSentral() {
     ? `≈ ${formatOreAsKr(fcRev)}`
     : (todayB ? formatOreAsKr(omsetningKr) : "—");
   const omsetningSub = isEmptyDay && fcRev !== null
-    ? `Forventet i dag (P50) — venter på første ordre`
+    ? t("ecomKommandoSentral:forventetIDagP50Venter")
     : "NOK";
   const ordreValue = isEmptyDay && fcOrders !== null
     ? `≈ ${fcOrders}`
     : (todayB ? String(ordreI) : "—");
   const ordreSub = isEmptyDay && fcOrders !== null
-    ? `Forventet ordretall — venter på første ordre`
-    : (todayB ? `${todayB.completed} fullført` : "—");
+    {t("ecomKommandoSentral:forventetOrdretallVenterPaaFoerste")}
+    : (todayB ? t("ecomKommandoSentral:completedFullfoert", { completed: todayB.completed }) : "—");
 
   // Build sections map slik at vi kan rendre i rekkefølgen layout dikterer.
   const sectionMap: Record<SectionKey, React.ReactNode> = {
@@ -374,10 +375,10 @@ export default function EcomKommandoSentral() {
         <KpiCard accent={accent} label="ORDRE I DAG" value={ordreValue} sub={ordreSub}
           delta={anyKpiLoading ? "henter…" : ordreDelta.text} deltaTone={ordreDelta.tone} icon="▤"
           onClick={goto("ordre")} testId="kpi-ordre" anomaly={anomalyByMetric.orders} />
-        <KpiCard accent={accent} label="KONVERTERINGSRATE" value={todayB ? `${konvI}%` : "—"} sub="fullført / totalt i dag"
+        <KpiCard accent={accent} label="KONVERTERINGSRATE" value={todayB ? `${konvI}%` : "—"} sub={t("ecomKommandoSentral:fullfoertTotaltIDag")}
           delta={anyKpiLoading ? "henter…" : konvDelta.text} deltaTone={konvDelta.tone} icon="◎"
           onClick={goto("rapport")} testId="kpi-konvertering" />
-        <KpiCard accent={accent} label="AKTIVE HANDLEKURVER" value={todayB ? String(handleI) : "—"} sub="ordre under behandling i dag"
+        <KpiCard accent={accent} label={t("ecomKommandoSentral:aKTIVEHandlekurver")} value={todayB ? String(handleI) : "—"} sub="ordre under behandling i dag"
           delta={anyKpiLoading ? "henter…" : handleDelta.text} deltaTone={handleDelta.tone} icon="!"
           onClick={goto("ordre")} testId="kpi-handlekurver" />
         <KpiCard
@@ -408,13 +409,13 @@ export default function EcomKommandoSentral() {
     ),
     "charts": (
       <div key="charts" className="grid grid-cols-3 gap-4">
-        <Card title="Omsetning" subtitle="Siste 12 mnd vs. forrige år (NOK ÷ 1000)" className="col-span-2"
-          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className="w-2 h-2 bg-blue-600 rounded-full" />I år</span><span className="flex items-center gap-1"><span className="w-2 h-0.5 bg-slate-400 rounded-full" />I fjor</span></div>}
+        <Card title="Omsetning" subtitle={t("ecomKommandoSentral:siste12MndVsForrige")} className="col-span-2"
+          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className="w-2 h-2 bg-blue-600 rounded-full" />{t("ecomKommandoSentral:iAar")}</span><span className="flex items-center gap-1"><span className="w-2 h-0.5 bg-slate-400 rounded-full" />I fjor</span></div>}
         >
-          {monthQ.isLoading && <StateNote testId="state-omsetning-loading">Henter månedsomsetning…</StateNote>}
-          {monthQ.isError && <StateNote testId="state-omsetning-error">Kunne ikke hente månedsomsetning: {(monthQ.error as Error).message}</StateNote>}
+          {monthQ.isLoading && <StateNote testId="state-omsetning-loading">{t("ecomKommandoSentral:henterMaanedsomsetning")}</StateNote>}
+          {monthQ.isError && <StateNote testId="state-omsetning-error">{t("ecomKommandoSentral:kunneIkkeHenteMaanedsomsetning")}: {(monthQ.error as Error).message}</StateNote>}
           {monthly && monthly.current.every((v) => v === 0) && monthly.previous.every((v) => v === 0) && (
-            <StateNote testId="state-omsetning-empty">Ingen ordre i siste 12 mnd ennå.</StateNote>
+            <StateNote testId="state-omsetning-empty">{t("ecomKommandoSentral:ingenOrdreISiste12")}</StateNote>
           )}
           {monthly && (monthly.current.some((v) => v > 0) || monthly.previous.some((v) => v > 0)) && (
             <LineChart series={monthly.current.map((v) => Math.round(v / 1000))} previousSeries={monthly.previous.map((v) => Math.round(v / 1000))} color={accent.hex} labels={monthly.labels} />
@@ -424,7 +425,7 @@ export default function EcomKommandoSentral() {
           {snapQ.isLoading && <StateNote testId="state-bars-loading">Henter…</StateNote>}
           {snapQ.isError && <StateNote testId="state-bars-error">Feil: {(snapQ.error as Error).message}</StateNote>}
           {snap && ukeTotal === 0 && (
-            <StateNote testId="state-bars-empty">Ingen ordre siste 7 dager ennå.</StateNote>
+            <StateNote testId="state-bars-empty">{t("ecomKommandoSentral:ingenOrdreSiste7Dager")}</StateNote>
           )}
           {snap && ukeTotal > 0 && (
             <>
@@ -440,15 +441,15 @@ export default function EcomKommandoSentral() {
     ),
     "donut-activity": (
       <div key="donut-activity" className="grid grid-cols-2 gap-4">
-        <Card title="Konvertering" subtitle="Fullførte ordre / totalt i dag">
+        <Card title="Konvertering" subtitle={t("ecomKommandoSentral:fullfoerteOrdreTotaltIDag")}>
           {snapQ.isLoading && <StateNote testId="state-konv-loading">Henter…</StateNote>}
           {snapQ.isError && <StateNote testId="state-konv-error">Feil: {(snapQ.error as Error).message}</StateNote>}
           {todayB && (
             <>
               <div className="flex justify-center">
-                <Donut value={konvI} label={`${konvI}%`} sub="FULLFØRT I DAG" color={accent.hex} />
+                <Donut value={konvI} label={`${konvI}%`} sub={t("ecomKommandoSentral:fullfoertIDag")} color={accent.hex} />
               </div>
-              <div className="text-[11px] text-slate-500 text-center mt-2">{todayB.completed} av {todayB.orders} ordre fullført</div>
+              <div className="text-[11px] text-slate-500 text-center mt-2">{t("ecomKommandoSentral:completedAvOrdersOrdreFullfoert", { completed: todayB.completed, orders: todayB.orders })}</div>
             </>
           )}
         </Card>
@@ -479,11 +480,11 @@ export default function EcomKommandoSentral() {
     ),
     "salg-per-produkt": <SalgPerProduktWidget key="salg-per-produkt" />,
     "kanal-fordeling": (
-      <Card key="kanal-fordeling" title="Kanal-fordeling" subtitle="Siste døgn — andel av omsetning">
+      <Card key="kanal-fordeling" title="Kanal-fordeling" subtitle={t("ecomKommandoSentral:sisteDoegnAndelAvOmsetning")}>
         {chQ.isLoading && <StateNote testId="state-kanal-loading">Henter kanal-fordeling…</StateNote>}
         {chQ.isError && <StateNote testId="state-kanal-error">Kunne ikke hente kanal-fordeling: {(chQ.error as Error).message}</StateNote>}
         {chQ.isSuccess && channels.length === 0 && (
-          <StateNote testId="state-kanal-empty">Ingen kanaltrafikk registrert siste døgn.</StateNote>
+          <StateNote testId="state-kanal-empty">{t("ecomKommandoSentral:ingenKanaltrafikkRegistrertSisteDoegn")}</StateNote>
         )}
         {chQ.isSuccess && channels.length > 0 && (
           <div className="grid grid-cols-4 gap-4">
@@ -525,8 +526,8 @@ export default function EcomKommandoSentral() {
           >
             {editLayout ? "✓ Ferdig" : "⇅ Tilpass"}
           </button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rapport" onClick={goto("rapport")}>≡ Generer rapport</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ai" onClick={goto("rapport")}>◎ Kjør AI-analyse</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rapport" onClick={goto("rapport")}>{t("ecomKommandoSentral:genererRapport")}</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ai" onClick={goto("rapport")}>{t("ecomKommandoSentral:kjoerAiAnalyse")}</button>
         </>
       }
     >
@@ -565,7 +566,7 @@ export default function EcomKommandoSentral() {
       )}
 
       <StateNote testId="state-kpi-disclaimer">
-        Konverteringsrate måles som fullførte ordre delt på alle ordre i dag — ikke besøkende-til-kjøp. Aktive handlekurver er proxy basert på ordre i status pending/processing; ekte handlekurv-telemetri krever WooCommerce-synk.
+        {t("ecomKommandoSentral:konverteringsrateMaalesSomFullfoerteOrdr")}
       </StateNote>
     </NerveShell>
   );
@@ -640,7 +641,7 @@ function MorningBriefSection() {
           disabled={refresh.isPending}
           data-testid="btn-morning-brief-refresh"
         >
-          {refresh.isPending ? "Genererer…" : "Generer på nytt"}
+          {refresh.isPending ? "Genererer…" : t("ecomKommandoSentral:genererPaaNytt")}
         </button>
       }
     >
@@ -689,14 +690,14 @@ function AiActionsTodayStripe() {
   if (actions.length === 0) {
     return (
       <Card title="AI har gjort i dag" subtitle="Ingen automatiske handlinger siste 24 timer">
-        <StateNote testId="state-ai-actions-empty">Ingen utførte AI-handlinger siste 24t.</StateNote>
+        <StateNote testId="state-ai-actions-empty">{t("ecomKommandoSentral:ingenUtfoerteAiHandlingerSiste")}</StateNote>
       </Card>
     );
   }
   return (
     <Card
       title="AI har gjort i dag"
-      subtitle={`${actions.length} handling${actions.length === 1 ? "" : "er"} utført siste 24t — reverserbart innen vinduet.`}
+      subtitle={t("ecomKommandoSentral:actionslengthHandlingActionslength1erUtfoertSiste", { actionslength: actions.length, actionslength1er: actions.length === 1 ? "" : "er" })}
     >
       <ul className="divide-y divide-slate-100" data-testid="list-ai-actions-today">
         {actions.map((a) => {
@@ -803,7 +804,7 @@ function IssuesInboxWidget({
       label: "Mislykte abo-betalinger",
       count: failedPayments,
       tone: failedPayments > 0 ? "crit" : "info",
-      hint: "Manuell capture eller ny innkrevings-runde",
+      hint: t("ecomKommandoSentral:manuellCaptureEllerNyInnkrevings"),
       navId: "abo",
     },
     {
@@ -835,7 +836,7 @@ function IssuesInboxWidget({
       label: "Drift-varsler",
       count: driftAlerts,
       tone: driftAlerts > 0 ? "crit" : "info",
-      hint: "Køer, integrasjoner og webhooks",
+      hint: t("ecomKommandoSentral:koeerIntegrasjonerOgWebhooks"),
       navId: "drift",
     },
   ];
@@ -847,17 +848,17 @@ function IssuesInboxWidget({
   return (
     <Card
       title="Det som krever handling i dag"
-      subtitle={total === 0 ? "Ingen åpne gjøremål akkurat nå." : `${total} åpne sak${total === 1 ? "" : "er"} på tvers av drift, ordre og abonnement.`}
+      subtitle={total === 0 ? t("ecomKommandoSentral:ingenAapneGjoeremaalAkkuratNaa") : t("ecomKommandoSentral:totalAapneSakTotal1erPaa", { total1er: total === 1 ? "" : "er" })}
       action={
         <span className={`text-[10px] font-mono tracking-wider ${total === 0 ? "text-emerald-600" : "text-amber-600"}`} data-testid="text-issues-total">
-          {total === 0 ? "● ALT KLART" : `● ${total} I KØ`}
+          {total === 0 ? "● ALT KLART" : t("ecomKommandoSentral:totalIKoe", { total: total })}
         </span>
       }
     >
       {atRiskQ.isLoading || invQ.isLoading ? (
-        <StateNote testId="state-issues-loading">Henter dagens gjøremål…</StateNote>
+        <StateNote testId="state-issues-loading">{t("ecomKommandoSentral:henterDagensGjoeremaal")}</StateNote>
       ) : total === 0 ? (
-        <StateNote testId="state-issues-empty">Ingen kritiske saker å håndtere i dag — gå direkte til neste prioritet.</StateNote>
+        <StateNote testId="state-issues-empty">{t("ecomKommandoSentral:ingenKritiskeSakerAaHaandtere")}</StateNote>
       ) : (
         <ul className="divide-y divide-slate-100">
           {visibleRows.map((row) => {
@@ -998,7 +999,7 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
     // API returnerer { items: [...] } — pakk ut riktig felt før bruk.
     const items = proactiveQ.data?.items ?? [];
     if (items.length === 0) {
-      return <StateNote testId="state-smart-inbox-empty">Ingen AI-signaler akkurat nå.</StateNote>;
+      return <StateNote testId="state-smart-inbox-empty">{t("ecomKommandoSentral:ingenAiSignalerAkkuratNaa")}</StateNote>;
     }
     return (
       <ul className="divide-y divide-slate-100" data-testid="list-smart-inbox-proactive">
@@ -1052,7 +1053,7 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
                   onClick={() => setConfirmSignal(s)}
                   data-testid={`button-execute-${s.id}`}
                 >
-                  Utfør
+                  {t("ecomKommandoSentral:utfoer")}
                 </button>
               ) : null}
               <button
@@ -1080,11 +1081,11 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
       {confirmSignal ? (
         <li className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 list-none" data-testid="modal-confirm-execute">
           <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 p-5">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-1">Bekreft handling</div>
+            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-1">{t("ecomKommandoSentral:bekreftHandling")}</div>
             <div className="text-[15px] font-semibold text-slate-900 mb-2" data-testid="text-confirm-title">{confirmSignal.title}</div>
             <div className="text-[13px] text-slate-700 mb-3" data-testid="text-confirm-body">{confirmSignal.body}</div>
             <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mb-4">
-              Reverserbart i 24 timer fra utførelse.
+              {t("ecomKommandoSentral:reverserbartI24TimerFra")}
             </div>
             <div className="flex items-center justify-end gap-2">
               <button
@@ -1093,7 +1094,7 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
                 onClick={() => setConfirmSignal(null)}
                 data-testid="button-confirm-cancel"
               >
-                Avbryt
+                {t("ecomKommandoSentral:avbryt")}
               </button>
               <button
                 type="button"
@@ -1106,7 +1107,7 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
                 }}
                 data-testid="button-confirm-execute"
               >
-                {execMut.isPending ? "Utfører…" : "Bekreft og utfør"}
+                {execMut.isPending ? t("ecomKommandoSentral:utfoerer") : t("ecomKommandoSentral:bekreftOgUtfoer")}
               </button>
             </div>
           </div>
@@ -1124,7 +1125,7 @@ type SortKey = "units" | "revenue" | "name";
 const RANGE_OPTIONS: { key: RangeKey; label: string; sub: string }[] = [
   { key: "today", label: "I dag", sub: "Siste 24 timer" },
   { key: "week", label: "Uke", sub: "Siste 7 dager" },
-  { key: "month", label: "Måned", sub: "Siste 30 dager" },
+  { key: "month", label: t("ecomKommandoSentral:maaned"), sub: "Siste 30 dager" },
 ];
 
 function SalgPerProduktWidget() {
@@ -1181,7 +1182,7 @@ function SalgPerProduktWidget() {
   return (
     <Card
       title="Salg per produkt"
-      subtitle={`${rangeMeta.sub} — sortbar oversikt over hver SKU med trend og lenke til Creative Intelligence`}
+      subtitle={t("ecomKommandoSentral:rangeMetasubSortbarOversiktOverHver", { rangeMetasub: rangeMeta.sub })}
       action={
         <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-md p-0.5" data-testid="group-range">
           {RANGE_OPTIONS.map((r) => (
@@ -1215,7 +1216,7 @@ function SalgPerProduktWidget() {
               {products.length} produkt{products.length === 1 ? "" : "er"} · {totalUnits} solgte enheter ·{" "}
               <span className="text-slate-700 font-semibold">{formatOreAsKr(totalRevenue)} kr</span> totalt
             </div>
-            <div className="text-slate-400">Klikk en rad for å åpne produkt-detaljside i Creative Intelligence</div>
+            <div className="text-slate-400">{t("ecomKommandoSentral:klikkEnRadForAa")}</div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm" data-testid="table-salg-per-produkt">
@@ -1267,7 +1268,7 @@ function SalgPerProduktWidget() {
                       className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100"
                       onClick={activate}
                       {...rowKeyboardProps(activate)}
-                      aria-label={`Åpne produkt-detaljside for ${r.name} i Creative Intelligence`}
+                      aria-label={t("ecomKommandoSentral:aapneProduktDetaljsideFor", { rname: r.name })}
                       data-testid={`row-salg-prod-${r.slug || r.id}`}
                     >
                       <td className="py-2.5 font-medium text-slate-800">{r.name}</td>
@@ -1295,9 +1296,9 @@ function SalgPerProduktWidget() {
                           className={`text-[11px] ${accent.text} hover:underline`}
                           onClick={(e) => { e.stopPropagation(); activate(); }}
                           data-testid={`btn-open-ci-${r.slug || r.id}`}
-                          aria-label={`Åpne ${r.name} i Creative Intelligence`}
+                          aria-label={t("ecomKommandoSentral:aapne2", { rname: r.name })}
                         >
-                          Åpne →
+                          {t("ecomKommandoSentral:aapne")}
                         </button>
                       </td>
                     </tr>

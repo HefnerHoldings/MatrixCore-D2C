@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/hooks/use-toast";
 import { Network, Plus, Pencil, Trash2, Sparkles, ExternalLink, Search } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface TopicClusterListItem {
   id: string;
   name: string;
@@ -170,7 +171,7 @@ export function TopicClustersTab() {
 
   const submitForm = () => {
     if (!form.name || !form.primaryKeyword) {
-      toast({ title: "Mangler felt", description: "Navn og primært søkeord er påkrevd", variant: "destructive" });
+      toast({ title: "Mangler felt", description: t("topicClustersTab:navnOgPrimaertSoekeordEr"), variant: "destructive" });
       return;
     }
     if (editing) {
@@ -200,7 +201,7 @@ export function TopicClustersTab() {
         <Card>
           <CardContent className="py-10 text-center text-muted-foreground">
             <Network className="h-10 w-10 mx-auto mb-3 opacity-40" />
-            <p>Ingen topic clustere ennå. Lag det første for å samle pillar + spoke-artikler.</p>
+            <p>{t("topicClustersTab:ingenTopicClustereEnnaaLag")}</p>
           </CardContent>
         </Card>
       )}
@@ -217,7 +218,7 @@ export function TopicClustersTab() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="text-base truncate" data-testid={`text-cluster-name-${c.id}`}>{c.name}</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-1">Søkeord: <span className="font-medium">{c.primaryKeyword}</span></p>
+                  <p className="text-xs text-muted-foreground mt-1">{t("topicClustersTab:soekeord")} <span className="font-medium">{c.primaryKeyword}</span></p>
                 </div>
                 <div className="flex gap-1">
                   <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); openEdit(c); }} data-testid={`button-edit-cluster-${c.id}`}>
@@ -228,7 +229,7 @@ export function TopicClustersTab() {
                     size="icon"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (confirm(`Slette "${c.name}"? Spoke-artikler beholdes men løsrives.`)) deleteMut.mutate(c.id);
+                      if (confirm( t("topicClustersTab:sletteCnameSpokeArtiklerBeholdes", { cname: c.name }))) deleteMut.mutate(c.id);
                     }}
                     data-testid={`button-delete-cluster-${c.id}`}
                   >
@@ -290,7 +291,7 @@ export function TopicClustersTab() {
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed p-4 text-center text-muted-foreground w-full md:w-2/3">
-                  Ingen pillar valgt — rediger clusteret for å tilordne en.
+                  {t("topicClustersTab:ingenPillarValgtRedigerClusteret")}
                 </div>
               )}
 
@@ -314,7 +315,7 @@ export function TopicClustersTab() {
 
               {detail.spokes.length === 0 && detail.pillar && (
                 <div className="text-sm text-muted-foreground">
-                  Ingen spokes ennå — knytt artikler til denne pillaren fra Artikkel-Hub.
+                  {t("topicClustersTab:ingenSpokesEnnaaKnyttArtikler")}
                 </div>
               )}
             </div>
@@ -325,7 +326,7 @@ export function TopicClustersTab() {
       <Dialog open={showForm} onOpenChange={(o) => { if (!o) { setShowForm(false); setEditing(null); } }}>
         <DialogContent className="max-w-lg" data-testid="dialog-cluster-form">
           <DialogHeader>
-            <DialogTitle>{editing ? "Rediger cluster" : "Nytt topic cluster"}</DialogTitle>
+            <DialogTitle>{editing ? t("topicClustersTab:redigerCluster") : "Nytt topic cluster"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <div>
@@ -333,7 +334,7 @@ export function TopicClustersTab() {
               <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} data-testid="input-cluster-name" />
             </div>
             <div>
-              <Label>Primært søkeord</Label>
+              <Label>{t("topicClustersTab:primaertSoekeord")}</Label>
               <Input value={form.primaryKeyword} onChange={e => setForm({ ...form, primaryKeyword: e.target.value })} data-testid="input-cluster-keyword" />
             </div>
             <div>
@@ -345,7 +346,7 @@ export function TopicClustersTab() {
               <div className="relative mb-2">
                 <Search className="h-3 w-3 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Søk etter artikkel…"
+                  placeholder={t("topicClustersTab:soekEtterArtikkel")}
                   value={articleSearch}
                   onChange={e => setArticleSearch(e.target.value)}
                   className="pl-7 h-8"
@@ -354,7 +355,7 @@ export function TopicClustersTab() {
               </div>
               <Select value={form.pillarArticleId || "__none__"} onValueChange={v => setForm({ ...form, pillarArticleId: v === "__none__" ? "" : v })}>
                 <SelectTrigger data-testid="select-pillar-article">
-                  <SelectValue placeholder="Velg pillar-artikkel (valgfritt)" />
+                  <SelectValue placeholder={t("topicClustersTab:velgPillarArtikkelValgfritt")} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">Ingen pillar enda</SelectItem>
@@ -366,9 +367,9 @@ export function TopicClustersTab() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setShowForm(false); setEditing(null); }}>Avbryt</Button>
+            <Button variant="outline" onClick={() => { setShowForm(false); setEditing(null); }}>{t("topicClustersTab:avbryt")}<//Button>
             <Button onClick={submitForm} disabled={createMut.isPending || updateMut.isPending} data-testid="button-save-cluster">
-              {editing ? "Lagre" : "Opprett"}
+              {editing ? t("topicClustersTab:lagre") : "Opprett"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -391,7 +392,7 @@ export function TopicClustersTab() {
                     <div className="font-medium">{s.title}</div>
                     <Badge variant="outline">{s.intent}</Badge>
                   </div>
-                  <div className="text-sm text-muted-foreground mt-1">Søkeord: {s.primaryKeyword}</div>
+                  <div className="text-sm text-muted-foreground mt-1">{t("topicClustersTab:soekeord")}: {s.primaryKeyword}</div>
                   <div className="text-xs text-muted-foreground mt-1">{s.reason}</div>
                 </div>
               ))}

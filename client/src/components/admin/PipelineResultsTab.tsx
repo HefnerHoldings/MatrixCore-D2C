@@ -33,6 +33,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 
+import { useTranslation } from "react-i18next";
 interface ArticlePerformance {
   id: string;
   title: string;
@@ -158,7 +159,7 @@ export function PipelineResultsTab() {
       apiRequest(`/api/admin/content-experiments/${id}/complete`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["content-experiments"] });
-      toast({ title: "Eksperiment fullført — se anbefalingen nedenfor" });
+      toast({ title: t("pipelineResultsTab:eksperimentFullfoertSeAnbefalingenNedenf") });
     },
   });
 
@@ -167,7 +168,7 @@ export function PipelineResultsTab() {
       apiRequest(`/api/admin/content-experiments/${id}/revert`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["content-experiments"] });
-      toast({ title: "Innstillinger tilbakestilt til baseline" });
+      toast({ title: t("pipelineResultsTab:innstillingerTilbakestiltTilBaseline") });
     },
   });
 
@@ -235,7 +236,7 @@ export function PipelineResultsTab() {
     if (article.seoScore < 40 && article.views < 10) return { label: "Trenger forbedring", color: "text-red-600 bg-red-50" };
     if (article.seoScore < 40) return { label: "Lav SEO", color: "text-amber-600 bg-amber-50" };
     if (article.views < 10) return { label: "Lav trafikk", color: "text-amber-600 bg-amber-50" };
-    return { label: "Undersøk", color: "text-stone-500 bg-stone-50" };
+    return { label: t("pipelineResultsTab:undersoek"), color: "text-stone-500 bg-stone-50" };
   }
 
   function getLixLabel(lix: number): { label: string; color: string } {
@@ -243,7 +244,7 @@ export function PipelineResultsTab() {
     if (lix < 25) return { label: "Lett", color: "text-green-600" };
     if (lix < 35) return { label: "Middels", color: "text-stone-600" };
     if (lix < 45) return { label: "Vanskelig", color: "text-amber-600" };
-    return { label: "Svært vanskelig", color: "text-red-600" };
+    return { label: t("pipelineResultsTab:svaertVanskelig"), color: "text-red-600" };
   }
 
   const handleDismissSuggestion = (id: string) => {
@@ -252,7 +253,7 @@ export function PipelineResultsTab() {
   };
 
   const handleUseSuggestion = (suggestion: AiSuggestion) => {
-    toast({ title: `Forslag registrert for "${suggestion.articleTitle}" — åpne artikkelen for å gjøre endringer` });
+    toast({ title: t("pipelineResultsTab:forslagRegistrertForSuggestionarticletitAapne", { suggestionarticleTit: suggestion.articleTitle }) });
     setDismissedSuggestions(prev => new Set(prev).add(suggestion.id));
   };
 
@@ -287,7 +288,7 @@ export function PipelineResultsTab() {
                         data-testid={`button-complete-experiment-${exp.id}`}
                       >
                         <CheckCircle2 size={10} className="mr-1" />
-                        Fullfør og evaluer
+                        {t("pipelineResultsTab:fullfoerOgEvaluer")}
                       </Button>
                     )}
                   </div>
@@ -416,7 +417,7 @@ export function PipelineResultsTab() {
                 <th className="text-left px-3 py-2.5 text-xs font-semibold text-stone-500 uppercase tracking-wider cursor-pointer" onClick={() => toggleSort("publishedAt")}>
                   <span className="flex items-center gap-1">Publisert <SortIcon col="publishedAt" /></span>
                 </th>
-                <th className="text-left px-3 py-2.5 text-xs font-semibold text-stone-500 uppercase tracking-wider">Søkeord</th>
+                <th className="text-left px-3 py-2.5 text-xs font-semibold text-stone-500 uppercase tracking-wider">{t("pipelineResultsTab:soekeord")}</th>
                 <th className="text-right px-3 py-2.5 text-xs font-semibold text-stone-500 uppercase tracking-wider cursor-pointer" onClick={() => toggleSort("views")}>
                   <span className="flex items-center justify-end gap-1">Visninger <SortIcon col="views" /></span>
                 </th>
@@ -439,7 +440,7 @@ export function PipelineResultsTab() {
               {loadingPerformance ? (
                 <tr><td colSpan={11} className="text-center py-8 text-stone-500">Laster ytelsesdata...</td></tr>
               ) : sorted.length === 0 ? (
-                <tr><td colSpan={11} className="text-center py-8 text-stone-500">Ingen publiserte artikler ennå</td></tr>
+                <tr><td colSpan={11} className="text-center py-8 text-stone-500">{t("pipelineResultsTab:ingenPubliserteArtiklerEnnaa")}</td></tr>
               ) : (
                 sorted.map(article => {
                   const assessment = getAiAssessment(article);
@@ -506,7 +507,7 @@ export function PipelineResultsTab() {
       {completedExperiments.length > 0 && (
         <div className="border border-stone-200 bg-white" data-testid="completed-experiments">
           <div className="px-4 py-3 border-b border-stone-200">
-            <span className="text-sm font-semibold text-stone-900">Fullførte eksperimenter</span>
+            <span className="text-sm font-semibold text-stone-900">{t("pipelineResultsTab:fullfoerteEksperimenter")}</span>
           </div>
           <div className="divide-y divide-stone-100">
             {completedExperiments.map(exp => (
@@ -546,7 +547,7 @@ export function PipelineResultsTab() {
                       </>
                     )}
                     <span className={`text-xs px-2 py-0.5 ${exp.status === "completed" ? "bg-green-50 text-green-700" : exp.status === "reverted" ? "bg-amber-50 text-amber-700" : "bg-stone-100 text-stone-600"}`}>
-                      {exp.status === "completed" ? "Fullført" : exp.status === "reverted" ? "Tilbakestilt" : exp.status}
+                      {exp.status === "completed" ? t("pipelineResultsTab:fullfoert") : exp.status === "reverted" ? "Tilbakestilt" : exp.status}
                     </span>
                   </div>
                 </div>
@@ -633,7 +634,7 @@ function CreateExperimentDialog({ onClose, onCreated }: { onClose: () => void; o
           experimentSettings,
         }),
       });
-      toast({ title: "Eksperiment opprettet — innstillinger aktiveres ved neste generering" });
+      toast({ title: t("pipelineResultsTab:eksperimentOpprettetInnstillingerAktiver") });
       onCreated();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Kunne ikke opprette eksperiment";
@@ -647,7 +648,7 @@ function CreateExperimentDialog({ onClose, onCreated }: { onClose: () => void; o
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-lg rounded-none" data-testid="dialog-create-experiment">
         <DialogHeader>
-          <DialogTitle className="text-stone-900">Opprett nytt eksperiment</DialogTitle>
+          <DialogTitle className="text-stone-900">{t("pipelineResultsTab:opprettNyttEksperiment")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-4">
           <div className="grid grid-cols-2 gap-4">
@@ -763,7 +764,7 @@ function CreateExperimentDialog({ onClose, onCreated }: { onClose: () => void; o
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} className="rounded-none" data-testid="button-cancel-experiment">Avbryt</Button>
+          <Button variant="outline" onClick={onClose} className="rounded-none" data-testid="button-cancel-experiment">{t("pipelineResultsTab:avbryt")}<//Button>
           <Button
             onClick={handleCreate}
             disabled={isCreating || !name.trim()}

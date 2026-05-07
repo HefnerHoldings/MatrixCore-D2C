@@ -15,6 +15,7 @@ import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_st
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 interface SetupStep {
@@ -53,15 +54,15 @@ interface EmailSenderLite {
 
 const STEP_DESCRIPTIONS: Record<string, string> = {
   company:    "Standard firma-info: organisasjonsnummer, adresse, MVA-nummer.",
-  invoice:    "Faktura-default: betalingsfrist, purreregler, KID-format.",
+  {t("setup:invoiceFakturaDefaultBetalingsfristPurre")}
   accounting: "Regnskaps-eksport: Tripletex/Fiken/Visma kobling.",
   email:      "E-post-avsender: from-navn, from-adresse, signatur, Resend-domene.",
-  sms:        "SMS-avsender: avsendernavn, leverandør, default-template.",
+  sms:        t("setup:sMSAvsenderAvsendernavnLeverandoerDefaul"),
   credit:     "Kreditt-regler: hvilke betalingsmetoder er tilgjengelige som default.",
   fraud:      "Svindel-policy: terskel for fraud-score, manuelle review-regler.",
   tracking:   "Tracking-default: GA4, Google Ads, Meta Pixel, GTM-container.",
   platform:   "Plattform-modus: woo_only / hybrid / standalone.",
-  front:      "Første front: opprett din første kunde-vendte enhet.",
+  front:      t("setup:foersteFrontOpprettDinFoerste"),
 };
 
 // =====================================================================
@@ -86,7 +87,7 @@ function StepActions({ step, onMarkDone, onMarkSkipped, onReset, busy }: StepPro
         className={`text-[12px] px-3 py-1.5 rounded ${accent.bg} text-white disabled:opacity-50`}
         data-testid={`btn-step-done-${step.id}`}
       >
-        {step.done ? "Fullført" : "Marker ferdig"}
+        {step.done ? t("setup:fullfoert") : "Marker ferdig"}
       </button>
       {!step.required && !step.skipped && (
         <button
@@ -237,7 +238,7 @@ function FrontStep(props: StepProps) {
         className={`text-[12px] px-3 py-1.5 rounded border ${accent.text} border-cyan-300 hover:bg-cyan-50`}
         data-testid="btn-go-fronts"
       >
-        Åpne front-administrasjon →
+        {t("setup:aapneFrontAdministrasjon")}
       </button>
       <StepActions {...props} />
     </div>
@@ -251,7 +252,7 @@ function GenericStep(props: StepProps) {
     <div className="space-y-3">
       <div className="text-[13px] text-slate-600">{STEP_DESCRIPTIONS[props.step.id] ?? ""}</div>
       <div className="text-[12px] text-slate-500 bg-slate-50 border border-slate-100 rounded p-2">
-        Detaljert konfigurasjon av dette steget kommer i en senere utgivelse. Du kan markere det ferdig her når du har konfigurert det utenfor wizardet, eller hoppe over hvis det ikke er aktuelt.
+        {t("setup:detaljertKonfigurasjonAvDetteSteget")}
       </div>
       <StepActions {...props} />
     </div>
@@ -333,7 +334,7 @@ export default function Setup() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Setup", ...(activeStep ? [activeStep.label] : [])]}
       pageTitle="Setup-wizard"
-      pageSubtitle={activeStep ? `Steg ${health.data!.steps.findIndex((s) => s.id === activeStep.id) + 1} av ${health.data!.totalSteps}: ${activeStep.label}` : "Sjekkliste for å gjøre baksiden klar for nye fronter"}
+      pageSubtitle={activeStep ? t("setup:stegAvTotalt", { n: health.data!.steps.findIndex((s) => s.id === activeStep.id) + 1, total: health.data!.totalSteps, label: activeStep.label }) : t("setup:sjekklisteForFronter")}
       nav={matrixcoreNav("setup")}
       accent={accent}
       headerActions={
@@ -344,12 +345,12 @@ export default function Setup() {
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="btn-back-to-overview"
           >
-            ← Oversikt
+            {t("setup:oversikt")}
           </button>
         ) : null
       }
     >
-      {health.isLoading && <LoadingPanel label="Laster setup-status …" />}
+      {health.isLoading && <LoadingPanel label={t("setup:lasterSetupStatus")} />}
       {health.error && <ErrorBanner title="Kunne ikke hente setup-status" detail={describeError(health.error)} onRetry={() => health.refetch()} />}
 
       {health.data && (
@@ -366,8 +367,8 @@ export default function Setup() {
                 </div>
                 <div className="text-sm text-slate-600">
                   {summary?.requiredOutstanding === 0
-                    ? "Alle påkrevde steg er fullført. Du kan opprette nye fronter."
-                    : `${summary?.requiredOutstanding} påkrevd(e) steg gjenstår før plattformen er klar.`}
+                    ? t("setup:allePaakrevdeStegErFullfoert")
+                    : t("setup:summaryRequiredoutsPaakrevdESteg", { summary_requiredOuts: summary?.requiredOutstanding })}
                 </div>
                 {health.data.platformMode && (
                   <div className="text-[12px] text-slate-500">Plattform-modus: <span className="font-mono text-slate-700">{health.data.platformMode}</span></div>
@@ -386,7 +387,7 @@ export default function Setup() {
 
           <div className="grid grid-cols-12 gap-4">
             {/* Sidekol: liste over alle 10 steg som linker til hver enkelt URL. */}
-            <Card title="Steg" subtitle="Klikk for å åpne" className="col-span-4">
+            <Card title="Steg" subtitle={t("setup:klikkForAaAapne")} className="col-span-4">
               <ol className="space-y-1">
                 {health.data.steps.map((s, idx) => {
                   const active = activeStepId === s.id;
@@ -406,7 +407,7 @@ export default function Setup() {
                           {s.done ? "✓" : s.skipped ? "–" : idx + 1}
                         </span>
                         <span className="flex-1 truncate">{s.label}</span>
-                        {s.required && <span className="text-[9px] text-amber-600 uppercase tracking-wider">Påkrevd</span>}
+                        {s.required && <span className="text-[9px] text-amber-600 uppercase tracking-wider">{t("setup:paakrevd")}</span>}
                       </button>
                     </li>
                   );
@@ -420,13 +421,13 @@ export default function Setup() {
                 key={activeStep.id}
                 className="col-span-8"
                 title={activeStep.label}
-                subtitle={activeStep.required ? "Påkrevd" : "Valgfri"}
+                subtitle={activeStep.required ? t("setup:paakrevd") : "Valgfri"}
                 action={
                   activeStep.done
-                    ? <StatusPill tone="ok">Fullført</StatusPill>
+                    ? <StatusPill tone="ok">{t("setup:fullfoert")}</StatusPill>
                     : activeStep.skipped
                       ? <StatusPill tone="neutral">Hoppet over</StatusPill>
-                      : <StatusPill tone="warn">Ikke fullført</StatusPill>
+                      : <StatusPill tone="warn">{t("setup:ikkeFullfoert")}</StatusPill>
                 }
               >
                 {renderStepBody(activeStep, {
@@ -445,9 +446,9 @@ export default function Setup() {
                 }, health.data.platformMode)}
               </Card>
             ) : (
-              <Card className="col-span-8" title="Velg et steg" subtitle="Eller fortsett der du slapp">
+              <Card className="col-span-8" title={t("setup:velgEtSteg")} subtitle="Eller fortsett der du slapp">
                 <div className="text-[13px] text-slate-600 mb-3">
-                  Klikk på et steg i listen til venstre for å åpne det. Påkrevde steg er merket. Hver steg-side har sin egen URL — del med kollegaer eller bokmark for raskere navigasjon.
+                  {t("setup:klikkPaaEtStegI")}
                 </div>
                 <button
                   type="button"
@@ -459,7 +460,7 @@ export default function Setup() {
                   className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
                   data-testid="btn-resume-setup"
                 >
-                  {summary?.requiredOutstanding === 0 ? "Start på toppen" : "Fortsett der du slapp →"}
+                  {summary?.requiredOutstanding === 0 ? t("setup:startPaaToppen") : "Fortsett der du slapp →"}
                 </button>
               </Card>
             )}

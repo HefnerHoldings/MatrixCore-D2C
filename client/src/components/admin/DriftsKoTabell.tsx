@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { useTranslation } from "react-i18next";
 // Task #429 — Felles tabell-skall for Driftskø-fanene (video / innhold / synk).
 // Tabellen er bevisst "dum": data + render-funksjoner sendes inn av kallstedet
 // så vi kan gjenbruke layout, tom-tilstand, hover-style og footer-ribbon på
@@ -23,8 +24,8 @@ export interface DriftColumn {
 }
 
 const STATUS_LABEL: Record<DriftJobStatus, string> = {
-  running: "Kjører",
-  queued: "I kø",
+  running: t("driftsKoTabell:kjoerer"),
+  queued: t("driftsKoTabell:iKoe"),
   succeeded: "OK",
   failed: "Feilet",
   cancelled: "Avbrutt",
@@ -130,7 +131,7 @@ export function DriftsKoTabell<T extends { id: string; status: DriftJobStatus }>
                   disabled={selectableFiltered.length === 0}
                   onChange={() => selection.onToggleAll(selectableFiltered)}
                   data-testid={`checkbox-select-all-${kind}`}
-                  aria-label="Velg alle"
+                  aria-label={t("driftsKoTabell:velgAlle")}
                 />
               </th>
             )}
@@ -183,7 +184,7 @@ export function DriftsKoTabell<T extends { id: string; status: DriftJobStatus }>
                       disabled={!canSelect}
                       onChange={() => selection.onToggle(row)}
                       data-testid={`checkbox-row-${kind}-${row.id}`}
-                      aria-label={canSelect ? "Velg rad" : "Kan ikke velges"}
+                      aria-label={canSelect ? t("driftsKoTabell:velgRad") : t("driftsKoTabell:kanIkkeVelges")}
                     />
                   </td>
                 )}

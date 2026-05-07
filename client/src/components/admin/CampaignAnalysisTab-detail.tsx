@@ -13,6 +13,7 @@ import {
   buildUtmUrl,
 } from "./CampaignAnalysisTab-types";
 
+import { useTranslation } from "react-i18next";
 function CopyButton({ text, label }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = useCallback(() => {
@@ -87,7 +88,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
-      const url = `${window.location.origin}/rapport/${res.shareToken}`;
+      const url =  t("campaignAnalysisTabDetail:windowlocationoriginRapportRessharetoken", { windowlocationorigin: window.location.origin, resshareToken: res.shareToken });
       setShareUrl(url);
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
     } catch (err) {
@@ -100,8 +101,8 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
   if (!campaign) {
     return (
       <div className="p-8 text-center">
-        <p className="text-sm text-stone-400">Kampanje ikke funnet</p>
-        <button onClick={onBack} className="mt-3 text-xs text-[#D4AF37]">← Tilbake</button>
+        <p className="text-sm text-stone-400">{t("campaignAnalysisTabDetail:kampanjeIkkeFunnet")}</p>
+        <button onClick={onBack} className="mt-3 text-xs text-[#D4AF37]">{t("campaignAnalysisTabDetail:tilbake")}</button>
       </div>
     );
   }
@@ -206,14 +207,14 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
           {vgSyncStatus?.latest && (
             <p className="text-[10px] text-stone-400">
               Siste synk: {new Date(vgSyncStatus.latest.createdAt).toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-              {vgSyncStatus.latest.status === "completed" && ` — ${vgSyncStatus.latest.campaignsMatched} kampanje(r) matchet`}
+              {vgSyncStatus.latest.status === "completed" &&  t("campaignAnalysisTabDetail:vgSyncStatuslatestcaKampanjeRMatchet", { vgSyncStatuslatestca: vgSyncStatus.latest.campaignsMatched })}
               {vgSyncStatus.latest.status === "failed" && (
                 <span className="text-stone-400"> — {vgSyncStatus.latest.errorMessage || "ukjent feil"}</span>
               )}
             </p>
           )}
           <p className="text-[10px] text-stone-400 mt-1">
-            Automatisk synk kjøres daglig kl. 08:00. Data hentes fra admarket.no via Puppeteer.
+            {t("campaignAnalysisTabDetail:automatiskSynkKjoeresDagligKl")}
           </p>
         </div>
       )}
@@ -222,11 +223,11 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
         <div className="bg-white border border-stone-200 p-4 mb-4" data-testid="campaign-goal-progress">
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-medium text-stone-700">
-              Fremdrift mot mål — {GOAL_TYPE_OPTIONS.find(g => g.value === campaign.goalType)?.label || campaign.goalType}
+              {t("campaignAnalysisTabDetail:fremdriftMotMaal")} — {GOAL_TYPE_OPTIONS.find(g => g.value === campaign.goalType)?.label || campaign.goalType}
             </p>
             <p className="text-xs text-stone-500">
               {campaign.goalType === "cpa"
-                ? `Nåværende: ${cpa > 0 ? `${cpa} kr` : "–"} / mål: maks ${campaign.goalValue.toLocaleString("nb-NO")} kr`
+                ? t("campaignAnalysisTabDetail:naavaerendeCpa0cpaKr", { cpa0cpa: cpa > 0 ? t("campaignAnalysisTabDetail:cpaMaalMaksCampaigngoalvaluetolKr", { cpa: cpa , campaigngoalValuetoL: campaign.goalValue.toLocaleString("nb-NO") })
                 : `${goalCurrent.toLocaleString("nb-NO")} / ${campaign.goalValue.toLocaleString("nb-NO")}`}
             </p>
           </div>
@@ -237,7 +238,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
               data-testid="goal-progress-bar"
             />
           </div>
-          <p className="text-[10px] text-stone-400 mt-1">{goalProgress}% av målet nådd</p>
+          <p className="text-[10px] text-stone-400 mt-1">{t("campaignAnalysisTabDetail:avMaalet", { progress: goalProgress })}</p>
         </div>
       )}
 
@@ -324,7 +325,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
                           />
                         </div>
                         <span className="text-[10px] text-stone-600 font-medium shrink-0 w-24 text-right">
-                          {hasData ? labelOf(v) : "Ingen data ennå"}
+                          {hasData ? labelOf(v) : t("campaignAnalysisTabDetail:ingenDataEnnaa")}
                         </span>
                       </div>
                     </div>
@@ -375,7 +376,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
               })}
             </div>
             {!hasData && (
-              <p className="text-[10px] text-stone-400 mt-3">Ingen ytelsesdata ennå — UTM-tracking aktiveres når annonser er live og pikselet er installert.</p>
+              <p className="text-[10px] text-stone-400 mt-3">{t("campaignAnalysisTabDetail:ingenYtelsesdataEnnaaUtmTracking")}</p>
             )}
           </div>
         );
@@ -384,7 +385,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
       <div className="bg-white border border-stone-200 p-4 mb-4" data-testid="creative-gallery">
         <h3 className="text-xs font-bold text-stone-700 mb-3 flex items-center gap-1.5"><ImageIcon size={14} /> Kreativt galleri</h3>
         {variants.length === 0 ? (
-          <p className="text-xs text-stone-400">Ingen varianter ennå</p>
+          <p className="text-xs text-stone-400">{t("campaignAnalysisTabDetail:ingenVarianterEnnaa")}</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {variants.map((v) => {
@@ -448,7 +449,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
       <div className="bg-white border border-stone-200 p-4 mb-4" data-testid="ab-result-table">
         <h3 className="text-xs font-bold text-stone-700 mb-3 flex items-center gap-1.5"><BarChart3 size={14} /> A/B-resultater</h3>
         {variants.length === 0 ? (
-          <p className="text-xs text-stone-400">Ingen varianter å sammenligne</p>
+          <p className="text-xs text-stone-400">{t("campaignAnalysisTabDetail:ingenVarianterAaSammenligne")}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -494,7 +495,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
       </div>
 
       <div className="bg-white border border-stone-200 p-4" data-testid="share-link-section">
-        <h3 className="text-xs font-bold text-stone-700 mb-3 flex items-center gap-1.5"><Link2 size={14} /> Delelenke for byrå/VG</h3>
+        <h3 className="text-xs font-bold text-stone-700 mb-3 flex items-center gap-1.5"><Link2 size={14} /> {t("campaignAnalysisTabDetail:delelenkeForByraaVg")}</h3>
         {shareUrl ? (
           <div className="space-y-2">
             <div className="flex items-center gap-2 p-2 bg-stone-50 border border-stone-200">
@@ -505,11 +506,11 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
                 <ExternalLink size={12} />
               </a>
             </div>
-            <p className="text-[10px] text-stone-400">Offentlig rapport oppdateres hvert 5. minutt. Ingen innlogging nødvendig.</p>
+            <p className="text-[10px] text-stone-400">{t("campaignAnalysisTabDetail:offentligRapportOppdateresHvert5")}</p>
           </div>
         ) : (
           <div>
-            <p className="text-xs text-stone-500 mb-3">Generer en unik lenke til en offentlig rapport som oppdateres automatisk.</p>
+            <p className="text-xs text-stone-500 mb-3">{t("campaignAnalysisTabDetail:genererEnUnikLenkeTil")}</p>
             <button
               onClick={generateShareToken}
               disabled={generatingShare}

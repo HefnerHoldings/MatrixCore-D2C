@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { useTranslation } from "react-i18next";
 interface IdentityNode {
   id: string;
   type: string;
@@ -107,7 +108,7 @@ export default function IdentitetsGraf({ kundeId }: { kundeId: string }) {
   if (!data || data.nodes.length === 0) {
     return (
       <div className="rounded-md border border-dashed border-slate-200 p-4 text-[12px] text-slate-500" data-testid="state-graph-tom">
-        Ingen identitets-noder registrert for denne kunden ennå.
+        {t("_IdentitetsGraf:ingenIdentitetsNoderRegistrertFor")}
       </div>
     );
   }
@@ -175,7 +176,7 @@ export default function IdentitetsGraf({ kundeId }: { kundeId: string }) {
 
       <div className="text-[11px] text-slate-500 flex items-center justify-between">
         <span>{data.nodes.length} noder · {data.edges.length} kanter</span>
-        <span className="text-slate-400">Klikk en node for å se delte kunder</span>
+        <span className="text-slate-400">{t("_IdentitetsGraf:klikkEnNodeForAa")}</span>
       </div>
 
       {activeNode && (
@@ -190,7 +191,7 @@ export default function IdentitetsGraf({ kundeId }: { kundeId: string }) {
             Status: {activeNode.status ?? "—"} · Risiko-score: {activeNode.riskScore ?? "—"}
           </div>
           {sharedLoading ? (
-            <div className="text-[11px] text-slate-500">Henter delte kunder…</div>
+            <div className="text-[11px] text-slate-500">{t("_IdentitetsGraf:henterDelteKunder")}</div>
           ) : shared.length === 0 ? (
             <div className="text-[11px] text-slate-500" data-testid="text-shared-tom">Kun denne kunden bruker noden.</div>
           ) : (

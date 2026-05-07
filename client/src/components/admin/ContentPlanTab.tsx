@@ -18,8 +18,8 @@ export function ContentPlanTab({ onNavigate }: { onNavigate?: (tab: string) => v
     <div data-testid="panel-content-plan-tab">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-2xl font-serif text-[#1C1C1C]">{t("content.plan.headerTitle", "Planer & Søkeord")}</h2>
-          <p className="text-sm text-stone-500 mt-1">{t("content.plan.headerSubtitle", "Administrer søkeord og publiseringsplaner for innholdsproduksjon")}</p>
+          <h2 className="text-2xl font-serif text-[#1C1C1C]">{t("content.plan.headerTitle", t("contentPlanTab:planerSoekeord"))}</h2>
+          <p className="text-sm text-stone-500 mt-1">{t("content.plan.headerSubtitle", t("contentPlanTab:administrerSoekeordOgPubliseringsplanerF"))}</p>
         </div>
       </div>
 
@@ -61,7 +61,7 @@ export function ContentPlanTab({ onNavigate }: { onNavigate?: (tab: string) => v
           }`}
           data-testid="button-subtab-keywords"
         >
-          {t("content.plan.subtabs.keywords", "Søkeord")}
+          {t("content.plan.subtabs.keywords", t("contentPlanTab:soekeord"))}
         </button>
         <button
           onClick={() => setSubTab("plans")}

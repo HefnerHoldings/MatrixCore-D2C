@@ -5,6 +5,7 @@ import { PortalUsersTab } from "@/components/admin/PortalUsersTab";
 import { BegreperTab } from "@/components/admin/BegreperTab";
 import { AdminUrlBuilder } from "@/components/admin/AdminUrlBuilder";
 
+import { useTranslation } from "react-i18next";
 const KommunikasjonsloggTab = lazy(() => import("@/components/admin/KommunikasjonsloggTab").then(m => ({ default: m.KommunikasjonsloggTab })));
 const EpostMalerTab = lazy(() => import("@/components/admin/EpostMalerTab").then(m => ({ default: m.EpostMalerTab })));
 
@@ -13,14 +14,14 @@ type SystemSection = "drift" | "innstillinger" | "portal" | "kommunikasjonslogg"
 const sectionMap: Record<string, SystemSection> = {
   drift: "drift",
   woocommerce: "drift",
-  innstillinger: "innstillinger",
-  settings: "innstillinger",
-  media: "innstillinger",
-  redirects: "innstillinger",
-  integrations: "innstillinger",
-  users: "innstillinger",
-  brukere: "innstillinger",
-  aktivitetslogg: "innstillinger",
+  innstillinger: t("systemSeksjon:innstillinger"),
+  settings: t("systemSeksjon:innstillinger"),
+  media: t("systemSeksjon:innstillinger"),
+  redirects: t("systemSeksjon:innstillinger"),
+  integrations: t("systemSeksjon:innstillinger"),
+  users: t("systemSeksjon:innstillinger"),
+  brukere: t("systemSeksjon:innstillinger"),
+  aktivitetslogg: t("systemSeksjon:innstillinger"),
   portal: "portal",
   portalbrukere: "portal",
   kommunikasjonslogg: "kommunikasjonslogg",

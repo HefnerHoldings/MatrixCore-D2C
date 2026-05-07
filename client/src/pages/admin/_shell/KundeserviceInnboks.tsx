@@ -65,7 +65,7 @@ const accent = ACCENTS.blue;
 const nav = nettbutikkNav("innboks");
 
 type Channel = "Chat" | "E-post" | "Instagram" | "Facebook" | "Telefon" | "SMS" | "WhatsApp";
-type Priority = "Høy" | "Middels" | "Lav";
+type Priority = t("kundeserviceInnboks:hoey") | "Middels" | "Lav";
 
 const channelIcon: Record<Channel, string> = {
   "Chat":      "◐",
@@ -90,7 +90,7 @@ function mapChannel(raw: string): Channel {
 }
 
 function priorityFromLog(log: CommunicationLogRow): Priority {
-  if (log.status === "failed" || log.errorMessage) return "Høy";
+  if (log.status === "failed" || log.errorMessage) return t("kundeserviceInnboks:hoey");
   if (log.type === "order_confirmation" || log.type === "shipping") return "Middels";
   return "Lav";
 }
@@ -105,7 +105,7 @@ const tagChip: Record<string, string> = {
 };
 
 const prioTone: Record<Priority, "crit" | "warn" | "info" | "neutral"> = {
-  "Høy":     "crit",
+  t("kundeserviceInnboks:hoey"):     "crit",
   "Middels": "warn",
   "Lav":     "info",
 };
@@ -154,7 +154,7 @@ const STATUS_FILTER_VALUES: { key: string; value: string | undefined }[] = [
 export default function KundeserviceInnboks() {
   const { t } = useTranslation();
   const priorityLabel = (p: Priority): string =>
-    p === "Høy" ? t("customers.serviceInbox.priorityHigh") :
+    p === t("kundeserviceInnboks:hoey") ? t("customers.serviceInbox.priorityHigh") :
     p === "Middels" ? t("customers.serviceInbox.priorityMedium") :
     t("customers.serviceInbox.priorityLow");
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
@@ -243,11 +243,11 @@ export default function KundeserviceInnboks() {
           { tone: stats && stats.failureRate > 5 ? "kritisk" : "advarsel", label: t("customers.serviceInbox.ai.deliveryLabel"),
             text: stats ? t("customers.serviceInbox.ai.deliveryText", { failed: stats.totalFailed, rate: stats.failureRate.toFixed(1) }) : t("customers.serviceInbox.ai.deliveryFetching"),
             sub: statsQ.isError ? t("customers.serviceInbox.ai.deliveryError", { message: (statsQ.error as Error).message }) : t("customers.serviceInbox.ai.deliverySub"),
-            onClick: goto("rapport"), testId: "ai-innboks-0" },
+            {t("kundeserviceInnboks:onClickGotoRapportTestidAi")}
           { tone: "mulighet", label: t("customers.serviceInbox.ai.volumeLabel"),
             text: stats ? t("customers.serviceInbox.ai.volumeText", { count: stats.last7d }) : t("customers.serviceInbox.ai.volumeFetching"),
             sub: t("customers.serviceInbox.ai.volumeSub"),
-            onClick: goto("rapport"), testId: "ai-innboks-1" },
+            {t("kundeserviceInnboks:onClickGotoRapportTestidAi2")}
           { tone: failedLogs.length > 0 ? "advarsel" : "advarsel", label: t("customers.serviceInbox.ai.casesLabel"),
             text: t("customers.serviceInbox.ai.casesText", { count: logs.length }),
             sub: t("customers.serviceInbox.ai.casesSub"),

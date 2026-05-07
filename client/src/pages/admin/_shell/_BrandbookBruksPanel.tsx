@@ -9,6 +9,7 @@ import { Link } from "wouter";
 import { Loader2, Layers, ArrowRight } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 interface Surface {
   slug: string;
   label: string;
@@ -42,8 +43,8 @@ export function BrandbookBruksPanel() {
       </div>
       <p className="text-xs text-stone-500 mb-4 max-w-2xl">
         Disse flatene leser tone, brand-rules og merkevarestemme fra
-        brandbook-en. Tellingene er live fra databasen — endringer her får
-        umiddelbart effekt på alle aktive flater.
+        {t("_BrandbookBruksPanel:brandbookEnTellingeneErLive")}
+        {t("_BrandbookBruksPanel:umiddelbartEffektPaaAlleAktive")}
       </p>
 
       {isLoading ? (

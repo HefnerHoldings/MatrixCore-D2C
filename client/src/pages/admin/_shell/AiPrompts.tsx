@@ -43,7 +43,7 @@ interface StatsResponse { key: string; days: number; stats: {
 } }
 
 function fmtOre(ore: number): string {
-  if (ore < 100) return `${ore} øre`;
+  if (ore < 100) return  t("aiPrompts:oreOere", { ore: ore });
   return `${(ore / 100).toFixed(2)} kr`;
 }
 
@@ -71,7 +71,7 @@ export default function AiPrompts(): JSX.Element {
   const templates = list.data.templates;
 
   return (
-    <NerveShell hub="matrixcore" title="AI-prompts" subtitle="Rediger system+user-prompts for survey-AI-assistenten" accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
+    <NerveShell hub="matrixcore" title="AI-prompts" subtitle={t("aiPrompts:redigerSystemUserPromptsFor")} accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
       <div className="grid grid-cols-[280px_1fr] gap-3" style={{ minHeight: "calc(100vh - 220px)" }}>
         <div className="border border-stone-200 bg-white overflow-y-auto">
@@ -195,7 +195,7 @@ function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
     onSuccess: (data) => setTestResult(data),
   });
 
-  if (versions.isLoading) return <div className="border border-stone-200 bg-white p-4"><LoadingPanel label="Laster versjoner…" /></div>;
+  if (versions.isLoading) return <div className="border border-stone-200 bg-white p-4"><LoadingPanel label={t("aiPrompts:lasterVersjoner")} /></div>;
   if (versions.error || !versions.data) return <div className="border border-stone-200 bg-white p-4"><ErrorBanner detail={describeError(versions.error)} onRetry={() => versions.refetch()} /></div>;
 
   return (
@@ -206,7 +206,7 @@ function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
           {active ? (
             <div className="text-[11px] text-stone-500">Aktiv versjon: v{active.version} · {active.model}</div>
           ) : (
-            <div className="text-[11px] text-amber-700">Ingen aktiv versjon — lagre utkast for å aktivere.</div>
+            <div className="text-[11px] text-amber-700">{t("aiPrompts:ingenAktivVersjonLagreUtkast")}</div>
           )}
         </div>
       </div>
@@ -244,7 +244,7 @@ function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
           </label>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => save.mutate()} disabled={save.isPending} className="text-[12px] bg-stone-900 text-white px-3 py-1.5 disabled:opacity-50" data-testid="btn-save-version">
-              {save.isPending ? "Lagrer…" : "Lagre som ny versjon (auto-aktiver)"}
+              {save.isPending ? t("aiPrompts:lagrer") : t("aiPrompts:lagreSomNyVersjonAuto")}
             </button>
             {save.error ? <span className="text-[11px] text-red-700">{describeError(save.error)}</span> : null}
             {save.isSuccess ? <span className="text-[11px] text-green-700">Lagret.</span> : null}
@@ -259,7 +259,7 @@ function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
           <textarea value={testVarsRaw} onChange={(e) => setTestVarsRaw(e.target.value)} className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px] font-mono h-20" placeholder='{ "productCategory": "Royal Tan" }' data-testid="input-test-vars" />
         </label>
         <button type="button" onClick={() => test.mutate()} disabled={test.isPending} className="text-[12px] bg-violet-700 text-white px-3 py-1.5 disabled:opacity-50" data-testid="btn-test-prompt">
-          {test.isPending ? "Kjører…" : "Kjør test"}
+          {test.isPending ? t("aiPrompts:kjoerer") : t("aiPrompts:kjoerTest")}
         </button>
         {test.error ? <div className="text-[11px] text-red-700 mt-2">{describeError(test.error)}</div> : null}
         {testResult ? (
@@ -315,7 +315,7 @@ function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
                 <td>
                   {!v.isActive ? (
                     <button type="button" onClick={() => rollback.mutate(v.version)} disabled={rollback.isPending} className="text-[11px] underline text-violet-700" data-testid={`btn-activate-${v.version}`}>
-                      Rull tilbake hit
+                      {t("aiPrompts:rullTilbakeHit")}
                     </button>
                   ) : null}
                 </td>

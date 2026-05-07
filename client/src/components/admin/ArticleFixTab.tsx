@@ -147,11 +147,11 @@ function ArticleRow({
           {article.fixes.length === 0 ? (
             <p className="text-sm text-stone-500 flex items-center gap-2">
               <CheckCircle2 size={16} className="text-[#D4AF37]" />
-              Ingen fikser nødvendig — artikkelen er i god stand!
+              {t("articleFixTab:ingenFikserNoedvendigArtikkelenEr")}
             </p>
           ) : (
             <>
-              <p className="text-xs text-stone-500 mb-2">Velg fikser du vil AI skal utføre:</p>
+              <p className="text-xs text-stone-500 mb-2">{t("articleFixTab:velgFikserDuVilAi")}</p>
               {["SEO", "LLM"].map((cat) => {
                 const catFixes = article.fixes.filter((f) => f.category === cat);
                 if (catFixes.length === 0) return null;
@@ -192,7 +192,7 @@ function ArticleRow({
                               )}
                               {status === "running" && (
                                 <span className="text-xs text-stone-500 flex items-center gap-1">
-                                  <Loader2 size={11} className="animate-spin" /> Kjører…
+                                  <Loader2 size={11} className="animate-spin" /> {t("articleFixTab:kjoerer")}
                                 </span>
                               )}
                               {status === "done" && (
@@ -350,7 +350,7 @@ export function ArticleFixTab() {
   if (error || !articles) {
     return (
       <div className="text-center py-16 text-stone-500 text-sm" data-testid="status-fix-error">
-        {t("articleHub.fixTab.errorLoad", "Kunne ikke laste analyse. Prøv igjen.")}
+        {t("articleHub.fixTab.errorLoad", t("articleFixTab:kunneIkkeLasteAnalyseProev"))}
       </div>
     );
   }
@@ -408,9 +408,9 @@ export function ArticleFixTab() {
             data-testid="button-execute-fixes"
           >
             {isExecuting ? (
-              <><Loader2 size={14} className="animate-spin" /> {t("articleHub.fixTab.executing", "Utfører…")}</>
+              <><Loader2 size={14} className="animate-spin" /> {t("articleHub.fixTab.executing", t("articleFixTab:utfoerer"))}</>
             ) : (
-              <><Zap size={14} /> {t("articleHub.fixTab.executeFixes", "Utfør {{count}} fikser", { count: selectedCount })}</>
+              <><Zap size={14} /> {t("articleHub.fixTab.executeFixes", t("articleFixTab:utfoerCountFikser"), { count: selectedCount })}</>
             )}
           </button>
         </div>
@@ -422,9 +422,9 @@ export function ArticleFixTab() {
           <div className="flex items-start gap-2">
             <AlertTriangle size={16} className="text-stone-500 mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-stone-700">{t("articleHub.fixTab.confirmTitle", "Bekreft AI-utførelse")}</p>
+              <p className="text-sm font-semibold text-stone-700">{t("articleHub.fixTab.confirmTitle", t("articleFixTab:bekreftAiUtfoerelse"))}</p>
               <p className="text-xs text-stone-600 mt-0.5">
-                {t("articleHub.fixTab.confirmDesc", "AI vil utføre {{fixes}} fikser på {{articles}} artikler. Dette kan ikke angres automatisk.", { fixes: selectedCount, articles: Object.keys(fixesByArticle()).length })}
+                {t("articleHub.fixTab.confirmDesc", t("articleFixTab:aIVilUtfoereFixesFikser"), { fixes: selectedCount, articles: Object.keys(fixesByArticle()).length })}
               </p>
             </div>
           </div>
@@ -441,7 +441,7 @@ export function ArticleFixTab() {
               onClick={executeFixes}
               data-testid="button-confirm-fixes"
             >
-              {t("articleHub.fixTab.confirm", "Ja, utfør")}
+              {t("articleHub.fixTab.confirm", t("articleFixTab:jaUtfoer"))}
             </button>
           </div>
         </div>
@@ -459,7 +459,7 @@ export function ArticleFixTab() {
         >
           {summary.failed === 0 ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
           <span className="text-sm">
-            <span className="font-semibold">{t("articleHub.fixTab.summaryApplied", "{{count}} fikser fullført", { count: summary.applied })}</span>
+            <span className="font-semibold">{t("articleHub.fixTab.summaryApplied", t("articleFixTab:countFikserFullfoert"), { count: summary.applied })}</span>
             {summary.failed > 0 && <>{t("articleHub.fixTab.summaryFailed", ", {{count}} feilet", { count: summary.failed })}</>}{t("articleHub.fixTab.summaryScores", ". Scores er oppdatert.")}
           </span>
         </div>
@@ -487,7 +487,7 @@ export function ArticleFixTab() {
       {totalFixes === 0 && articles.length > 0 && (
         <div className="text-center py-4 text-[#D4AF37] text-sm flex items-center justify-center gap-2" data-testid="status-all-good">
           <CheckCircle2 size={16} />
-          {t("articleHub.fixTab.allGood", "Alle artikler er i god stand — ingen fikser nødvendig!")}
+          {t("articleHub.fixTab.allGood", t("articleFixTab:alleArtiklerErIGod"))}
         </div>
       )}
     </div>

@@ -14,6 +14,7 @@ import { LoadingPanel, ErrorBanner, describeError } from "./_states";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 const SUPPORTED_CURRENCIES = ["NOK", "SEK", "DKK", "EUR", "USD"] as const;
@@ -74,15 +75,15 @@ export default function ValutaSprak() {
     <NerveShell
       brand="matrixCORE"
       productName="Multi-front"
-      pageCrumbs={["matrixCORE", "Multi-front", "Valuta og språk"]}
-      pageTitle="Valuta og språk"
-      pageSubtitle="Per-front konfig av støttede valutaer, locales, kurs-modus og oversettelser."
+      pageCrumbs={["matrixCORE", "Multi-front", t("valutaSprak:valutaOgSpraak")]}
+      pageTitle={t("valutaSprak:valutaOgSpraak")}
+      pageSubtitle={t("valutaSprak:perFrontKonfigAvStoettede")}
       nav={matrixcoreNav("valuta-sprak")}
       accent={accent}
       activeHub="matrixcore"
     >
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Velg front" className="col-span-3">
+        <Card title={t("valutaSprak:velgFront")} className="col-span-3">
           {frontsQuery.isLoading ? <LoadingPanel /> : frontsQuery.error ? (
             <ErrorBanner detail={describeError(frontsQuery.error)} />
           ) : (
@@ -171,7 +172,7 @@ function KonfigTab({ frontId }: { frontId: string }) {
         </div>
 
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Støttede valutaer (vises i kassen)</label>
+          <label className="block text-xs text-zinc-400 mb-1">{t("valutaSprak:stoettedeValutaerVisesIKassen")}</label>
           <div className="flex gap-2 flex-wrap">
             {SUPPORTED_CURRENCIES.map(c => (
               <label key={c} className="flex items-center gap-1 px-2 py-1 bg-zinc-900 rounded">
@@ -188,7 +189,7 @@ function KonfigTab({ frontId }: { frontId: string }) {
         </div>
 
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Default språk</label>
+          <label className="block text-xs text-zinc-400 mb-1">{t("valutaSprak:defaultSpraak")}</label>
           <select
             data-testid="select-default-locale"
             value={cfg.defaultLocale}
@@ -200,7 +201,7 @@ function KonfigTab({ frontId }: { frontId: string }) {
         </div>
 
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Støttede språk</label>
+          <label className="block text-xs text-zinc-400 mb-1">{t("valutaSprak:stoettedeSpraak")}</label>
           <div className="flex gap-2 flex-wrap">
             {SUPPORTED_LOCALES.map(l => (
               <label key={l} className="flex items-center gap-1 px-2 py-1 bg-zinc-900 rounded">
@@ -257,7 +258,7 @@ function KonfigTab({ frontId }: { frontId: string }) {
                 </label>
               ))}
             </div>
-            <p className="text-[10px] text-zinc-500 mt-1">Tomme felt regnes som "ikke satt" og slås opp i den globale kurs-tabellen.</p>
+            <p className="text-[10px] text-zinc-500 mt-1">{t("valutaSprak:tommeFeltRegnesSomIkke")}</p>
           </div>
         )}
 
@@ -269,7 +270,7 @@ function KonfigTab({ frontId }: { frontId: string }) {
             onClick={() => draft && save.mutate(draft)}
             className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 rounded text-sm disabled:opacity-50"
           >
-            {save.isPending ? "Lagrer …" : "Lagre"}
+            {save.isPending ? t("valutaSprak:lagrer") : t("valutaSprak:lagre")}
           </button>
           {draft && (
             <button
@@ -327,7 +328,7 @@ function KurserTab() {
             disabled={sync.isPending}
             className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 rounded text-sm disabled:opacity-50"
           >
-            {sync.isPending ? "Henter …" : "Hent ECB-kurser nå"}
+            {sync.isPending ? "Henter …" : t("valutaSprak:hentEcbKurserNaa")}
           </button>
           {sync.data && <span className="text-xs text-zinc-400" data-testid="text-sync-result">Hentet {sync.data.written} kurser ({sync.data.date ?? "ukjent dato"})</span>}
         </div>
@@ -357,7 +358,7 @@ function KurserTab() {
             disabled={manual.isPending}
             className="px-3 py-1 bg-zinc-700 hover:bg-zinc-600 rounded text-sm disabled:opacity-50"
           >
-            Lagre kurs
+            {t("valutaSprak:lagreKurs")}
           </button>
         </div>
       </Card>
@@ -380,7 +381,7 @@ function KurserTab() {
                 </tr>
               ))}
               {(ratesQuery.data ?? []).length === 0 && (
-                <tr><td colSpan={4} className="p-4 text-center text-zinc-500">Ingen kurser lagret. Kjør ECB-sync over.</td></tr>
+                <tr><td colSpan={4} className="p-4 text-center text-zinc-500">{t("valutaSprak:ingenKurserLagretKjoerEcb")}</td></tr>
               )}
             </tbody>
           </table>
@@ -539,7 +540,7 @@ function KursHistorikk() {
           checked={includeOrdersInCsv}
           onChange={e => setIncludeOrdersInCsv(e.target.checked)}
         />
-        <span>Inkluder berørte ordrenummer i CSV (ekstra kolonner: <code>valid_until</code>, <code>order_count</code>, <code>order_numbers</code>)</span>
+        <span>{t("valutaSprak:inkluderBeroerteOrdrenummerICsv")} <code>valid_until</code>, <code>order_count</code>, <code>order_numbers</code>)</span>
       </label>
 
       {historyQuery.isLoading ? <LoadingPanel /> : historyQuery.error ? (
@@ -554,7 +555,7 @@ function KursHistorikk() {
                 <th className="text-right p-1">Kurs</th>
                 <th className="text-left p-1">Kilde</th>
                 <th className="text-left p-1">Hentet</th>
-                <th className="text-right p-1">Berørte ordre</th>
+                <th className="text-right p-1">{t("valutaSprak:beroerteOrdre")}</th>
               </tr>
             </thead>
             <tbody>
@@ -602,7 +603,7 @@ function KursHistorikk() {
           </table>
         </div>
       )}
-      <p className="text-[10px] text-zinc-500 mt-2">Read-only. Historiske rader kan ikke redigeres — manuelle overstyringer skjer øverst i "Manuell override".</p>
+      <p className="text-[10px] text-zinc-500 mt-2">{t("valutaSprak:readOnlyHistoriskeRaderKan")}</p>
     </Card>
   );
 }
@@ -674,7 +675,7 @@ function TeksterTab({ frontId, fronts }: { frontId: string; fronts: FrontLite[] 
           disabled={!form.key || !form.value || upsert.isPending}
           className="col-span-2 px-3 py-1 bg-cyan-700 hover:bg-cyan-600 rounded text-sm disabled:opacity-50"
         >
-          Lagre
+          {t("valutaSprak:lagre")}
         </button>
       </div>
 
@@ -683,7 +684,7 @@ function TeksterTab({ frontId, fronts }: { frontId: string; fronts: FrontLite[] 
       ) : (
         <table className="w-full text-sm" data-testid="table-strings">
           <thead className="text-xs text-zinc-400">
-            <tr><th className="text-left p-1">Nøkkel</th><th className="text-left p-1">Verdi</th><th></th></tr>
+            <tr><th className="text-left p-1">{t("valutaSprak:noekkel")}</th><th className="text-left p-1">Verdi</th><th></th></tr>
           </thead>
           <tbody>
             {(stringsQuery.data ?? []).map(r => (
@@ -697,7 +698,7 @@ function TeksterTab({ frontId, fronts }: { frontId: string; fronts: FrontLite[] 
                     onClick={() => remove.mutate(r.id)}
                     className="text-xs text-red-400 hover:text-red-300"
                   >
-                    Slett
+                    {t("valutaSprak:slett")}
                   </button>
                 </td>
               </tr>

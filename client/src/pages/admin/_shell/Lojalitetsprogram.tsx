@@ -12,6 +12,7 @@ import {
   type LoyaltyTierConfigRow,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("loyal");
 
@@ -144,7 +145,7 @@ function NyttProgramDrawer({ open, onClose, onSaved }: { open: boolean; onClose:
     },
     onError: (err: unknown) => {
       const message = err instanceof Error ? err.message : String(err);
-      toast({ title: "Kunne ikke opprette program", description: message, variant: "destructive" });
+      toast({ title: t("lojalitetsprogram:kunneIkkeOppretteProgram"), description: message, variant: "destructive" });
     },
   });
 
@@ -221,13 +222,13 @@ function NyttProgramDrawer({ open, onClose, onSaved }: { open: boolean; onClose:
             onClick={onClose}
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="btn-cancel-program"
-          >Avbryt</button>
+          >{t("lojalitetsprogram:avbryt")}<//button>
           <button
             type="submit"
             disabled={!canSave}
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
             data-testid="btn-save-program"
-          >{createProgram.isPending ? "Lagrer…" : "Opprett program"}</button>
+          >{createProgram.isPending ? t("lojalitetsprogram:lagrer") : "Opprett program"}</button>
         </div>
       </form>
     </DrawerShell>
@@ -255,12 +256,12 @@ function NyBelonningDrawer({ open, onClose, onSaved, programId }: { open: boolea
       adminModulesApi.createLoyaltyReward({ ...body, kind: "coupon", isActive: true }),
     onSuccess: (saved) => {
       onSaved();
-      toast({ title: "Belønning opprettet", description: saved.name });
+      toast({ title: t("lojalitetsprogram:beloenningOpprettet"), description: saved.name });
       onClose();
     },
     onError: (err: unknown) => {
       const message = err instanceof Error ? err.message : String(err);
-      toast({ title: "Kunne ikke opprette belønning", description: message, variant: "destructive" });
+      toast({ title: t("lojalitetsprogram:kunneIkkeOppretteBeloenning"), description: message, variant: "destructive" });
     },
   });
 
@@ -282,7 +283,7 @@ function NyBelonningDrawer({ open, onClose, onSaved, programId }: { open: boolea
   return (
     <DrawerShell
       titleId="drawer-reward-title"
-      title="Ny belønning"
+      title={t("lojalitetsprogram:nyBeloenning")}
       testId="overlay-reward-drawer"
       closeTestId="btn-close-reward-drawer"
       onClose={onClose}
@@ -291,7 +292,7 @@ function NyBelonningDrawer({ open, onClose, onSaved, programId }: { open: boolea
       {!programId && (
         <div className="space-y-4">
           <StateNote tone="warn" testId="state-no-program">
-            Du må opprette et lojalitetsprogram før du kan legge til belønninger.
+            {t("lojalitetsprogram:duMaaOppretteEtLojalitetsprogram")}
           </StateNote>
           <div className="flex justify-end pt-4 border-t">
             <button
@@ -330,7 +331,7 @@ function NyBelonningDrawer({ open, onClose, onSaved, programId }: { open: boolea
               className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2 tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500"
               data-testid="input-reward-cost"
             />
-            <div className="text-[11px] text-slate-500 mt-1">Sett 0 for belønninger som tildeles automatisk.</div>
+            <div className="text-[11px] text-slate-500 mt-1">{t("lojalitetsprogram:sett0ForBeloenningerSom")}</div>
           </div>
           <div>
             <label htmlFor="reward-value" className="text-[11px] tracking-wider uppercase text-slate-500">Verdi (tekst, valgfri)</label>
@@ -355,13 +356,13 @@ function NyBelonningDrawer({ open, onClose, onSaved, programId }: { open: boolea
               onClick={onClose}
               className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
               data-testid="btn-cancel-reward"
-            >Avbryt</button>
+            >{t("lojalitetsprogram:avbryt")}<//button>
             <button
               type="submit"
               disabled={!canSave}
               className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
               data-testid="btn-save-reward"
-            >{createReward.isPending ? "Lagrer…" : "Opprett belønning"}</button>
+            >{createReward.isPending ? "Lagrer…" : t("lojalitetsprogram:opprettBeloenning")}</button>
           </div>
         </form>
       )}
@@ -435,11 +436,11 @@ export default function Lojalitetsprogram() {
   // men gir nå tydelig toast-tilbakemelding på suksess/feil i stedet for å
   // svelge feil i bakgrunnen.
   const deleteReward = useCallback(async (r: LoyaltyRewardRow) => {
-    if (!window.confirm(`Slette belønningen «${r.name}»?`)) return;
+    if (!window.confirm( t("lojalitetsprogram:sletteBeloenningenRname", { rname: r.name }))) return;
     try {
       await adminModulesApi.deleteLoyaltyReward(r.id);
       refreshAll();
-      toast({ title: "Belønning slettet", description: r.name });
+      toast({ title: t("lojalitetsprogram:beloenningSlettet"), description: r.name });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       toast({ title: "Sletting feilet", description: message, variant: "destructive" });
@@ -447,7 +448,7 @@ export default function Lojalitetsprogram() {
   }, [refreshAll, toast]);
 
   const deleteProgram = useCallback(async (p: LoyaltyProgramRow) => {
-    if (!window.confirm(`Slette programmet «${p.name}» og alle belønningene?`)) return;
+    if (!window.confirm(t("lojalitetsprogram:sletteProgrammetPnameOgAlle", { pname: p.name }))) return;
     try {
       await adminModulesApi.deleteLoyaltyProgram(p.id);
       refreshAll();
@@ -464,7 +465,7 @@ export default function Lojalitetsprogram() {
       activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lojalitetsprogram"]}
       pageTitle="Lojalitetsprogram"
-      pageSubtitle="Royal Tan Club — poeng, nivåer og medlems-fordeler"
+      pageSubtitle={t("lojalitetsprogram:royalTanClubPoengNivaaer")}
       nav={nav} accent={accent}
       headerActions={
         <>
@@ -478,10 +479,10 @@ export default function Lojalitetsprogram() {
             type="button"
             onClick={() => setOpenRewardDrawer(true)}
             disabled={!activeProgramId}
-            title={activeProgramId ? "Opprett ny belønning" : "Opprett et program først"}
+            title={activeProgramId ? t("lojalitetsprogram:opprettNyBeloenning") : t("lojalitetsprogram:opprettEtProgramFoerst")}
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
             data-testid="btn-ny-belonning"
-          >+ Ny belønning</button>
+          >{t("lojalitetsprogram:nyBeloenning2")}</button>
         </>
       }
     >
@@ -494,9 +495,9 @@ export default function Lojalitetsprogram() {
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE MEDLEMMER" value={stats ? String(totalActive) : "—"} sub="alle aktive kunder" delta={stats ? `${stats.blocked} blokkert` : "—"} deltaTone="up" icon="◉" />
-        <KpiCard accent={accent} label="VIP (CHAMPIONS)"  value={stats ? String(stats.champions) : "—"} sub="høyeste RFM-segment" delta={stats && totalActive > 0 ? `${Math.round((stats.champions / totalActive) * 100)} %` : "—"} deltaTone="up" icon="★" />
-        <KpiCard accent={accent} label="GULL (LOYAL)"     value={stats ? String(stats.loyal) : "—"} sub="loyal-segment" delta={stats && totalActive > 0 ? `${Math.round((stats.loyal / totalActive) * 100)} %` : "—"} deltaTone="up" icon="✓" />
-        <KpiCard accent={accent} label="SØLV (AT_RISK)"   value={stats ? String(stats.atRisk) : "—"} sub="trenger oppmerksomhet" delta={stats && totalActive > 0 ? `${Math.round((stats.atRisk / totalActive) * 100)} %` : "—"} deltaTone="down" icon="◈" />
+        <KpiCard accent={accent} label="VIP (CHAMPIONS)"  value={stats ? String(stats.champions) : "—"} sub={t("lojalitetsprogram:hoeyesteRfmSegment")} delta={stats && totalActive > 0 ? `${Math.round((stats.champions / totalActive) * 100)} %` : "—"} deltaTone="up" icon="★" />
+        <KpiCard accent={accent} label="GULL (LOYAL)"     value={stats ? String(stats.loyal) : "—"} sub={t("lojalitetsprogram:loyalSegment")} delta={stats && totalActive > 0 ? `${Math.round((stats.loyal / totalActive) * 100)} %` : "—"} deltaTone="up" icon="✓" />
+        <KpiCard accent={accent} label={t("lojalitetsprogram:soelvAtRisk")} value={stats ? String(stats.atRisk) : "—"} sub={t("lojalitetsprogram:trengOppmerksomhet")} delta={stats && totalActive > 0 ? `${Math.round((stats.atRisk / totalActive) * 100)} %` : "—"} deltaTone="down" icon="◈" />
       </div>
 
       <AiInsightRow
@@ -504,11 +505,11 @@ export default function Lojalitetsprogram() {
           { tone: "advarsel", label: "WIN-BACK",
             text: stats ? `${stats.atRisk} kunder i at_risk — vurder eksklusiv kampanje` : "Henter…",
             sub: "Send «Vi savner deg»-flow med 10 % rabatt.",
-            onClick: goto("kunder"), testId: "ai-loyal-0" },
+            {t("lojalitetsprogram:onClickGotoKunderTestidAi")}
           { tone: "mulighet", label: "VIP-PILOT",
             text: stats ? `${stats.champions} champions kan testes som VIP-pilot` : "Henter…",
-            sub: "Tidlig tilgang + ambassadør-program for høyest verdi-skapere.",
-            onClick: goto("kunder"), testId: "ai-loyal-1" },
+            sub: t("lojalitetsprogram:tidligTilgangAmbassadoerProgramFor"),
+            {t("lojalitetsprogram:onClickGotoKunderTestidAi2")}
           { tone: "mulighet", label: "PROGRAMMER",
             text: programsQ.isSuccess ? `${programs.length} aktive programmer · ${rewards.length} belønninger` : "Henter…",
             sub: "Opprett flere programmer for ulike fronter.", onClick: () => setOpenProgramDrawer(true), testId: "ai-loyal-2" },
@@ -516,7 +517,7 @@ export default function Lojalitetsprogram() {
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Nivåer (RFM-mapping)" subtitle={stats ? `${totalActive} aktive` : "—"} className="col-span-4">
+        <Card title={t("lojalitetsprogram:nivaerRfm")} subtitle={stats ? t("lojalitetsprogram:totalActiveAktive", { totalActive }) : "—"} className="col-span-4">
           {statsQ.isLoading && <StateNote testId="state-niva-loading">Henter…</StateNote>}
           {statsQ.isError && <StateNote testId="state-niva-error" tone="warn">Feil: {(statsQ.error as Error).message}</StateNote>}
           {stats && (
@@ -540,13 +541,13 @@ export default function Lojalitetsprogram() {
         </Card>
 
         <Card title="Topp-medlemmer" subtitle="Sortert etter livstidsverdi" className="col-span-8">
-          {customersQ.isLoading && <StateNote testId="state-cust-loading">Henter kunder…</StateNote>}
+          {customersQ.isLoading && <StateNote testId="state-cust-loading">{t("lojalitetsprogram:henterKunder")}</StateNote>}
           {customersQ.isError && <StateNote testId="state-cust-error" tone="warn">Feil: {(customersQ.error as Error).message}</StateNote>}
-          {customersQ.isSuccess && topp.length === 0 && <StateNote testId="state-cust-empty">Ingen kunder.</StateNote>}
+          {customersQ.isSuccess && topp.length === 0 && <StateNote testId="state-cust-empty">{t("lojalitetsprogram:ingenKunder")}</StateNote>}
           {topp.length > 0 && (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-                <tr><th className="text-left py-2">Medlem</th><th className="text-left">Nivå</th><th className="text-right">Poeng (est)</th><th className="text-right">Livstid</th><th className="text-right">Sist</th><th className="text-left pl-4">Til neste nivå</th><th className="text-right">Handling</th></tr>
+                <tr><th className="text-left py-2">Medlem</th><th className="text-left">{t("lojalitetsprogram:nivaa")}</th><th className="text-right">Poeng (est)</th><th className="text-right">Livstid</th><th className="text-right">Sist</th><th className="text-left pl-4">{t("lojalitetsprogram:tilNesteNivaa")}</th><th className="text-right">Handling</th></tr>
               </thead>
               <tbody>
                 {topp.map((c) => {
@@ -556,7 +557,7 @@ export default function Lojalitetsprogram() {
                   return (
                     <tr key={c.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 focus:outline-none focus:bg-slate-100 transition"
                       onClick={activate} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
-                      role="button" tabIndex={0} aria-label={`Åpne medlems-detaljer for ${m.navn}`} data-testid={`row-medlem-${slug}`}>
+                      role="button" tabIndex={0} aria-label={t("lojalitetsprogram:aapneMedlemsDetaljerFor", { mnavn: m.navn })} data-testid={`row-medlem-${slug}`}>
                       <td className="py-2.5"><div className="flex items-center gap-2"><div className={`w-7 h-7 rounded-full ${accent.bg} text-white text-[10px] grid place-items-center font-semibold`}>{m.initialer}</div><span className="font-medium text-slate-800">{m.navn}</span></div></td>
                       <td><span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${nivaPill[m.niva]}`}>{m.niva}</span></td>
                       <td className="text-right font-semibold tabular-nums">{m.poeng.toLocaleString("nb-NO")}</td>
@@ -580,9 +581,9 @@ export default function Lojalitetsprogram() {
           {programsQ.isError && <StateNote testId="state-prog-error" tone="warn">Feil: {(programsQ.error as Error).message}</StateNote>}
           {programsQ.isSuccess && programs.length === 0 && (
             <div className="py-10 text-center" data-testid="empty-programs">
-              <div className="text-sm text-slate-700 font-medium">Ingen programmer ennå.</div>
-              <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett ditt første lojalitetsprogram for å begynne å belønne kundene.</div>
-              <button onClick={() => setOpenProgramDrawer(true)} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-program">Opprett din første lojalitetsprogram</button>
+              <div className="text-sm text-slate-700 font-medium">{t("lojalitetsprogram:ingenProgrammerEnnaa")}</div>
+              <div className="text-[12px] text-slate-500 mt-1 mb-3">{t("lojalitetsprogram:opprettDittFoersteLojalitetsprogramFor")}</div>
+              <button onClick={() => setOpenProgramDrawer(true)} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-program">{t("lojalitetsprogram:opprettDinFoersteLojalitetsprogram")}</button>
             </div>
           )}
           {programs.length > 0 && (
@@ -593,21 +594,21 @@ export default function Lojalitetsprogram() {
                     <div className="text-sm font-medium text-slate-800">{p.name}</div>
                     <div className="text-[11px] text-slate-500">{p.pointsPerNok} poeng per NOK · {p.isActive ? "Aktivt" : "Pauset"}</div>
                   </div>
-                  <button onClick={() => deleteProgram(p)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-program-${p.id}`}>Slett</button>
+                  <button onClick={() => deleteProgram(p)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-program-${p.id}`}>{t("lojalitetsprogram:slett")}</button>
                 </li>
               ))}
             </ul>
           )}
         </Card>
 
-        <Card title="Belønnings-katalog" subtitle={activeProgramId ? `For ${programs[0]?.name}` : "Velg program"} className="col-span-5"
-          action={<button disabled={!activeProgramId} onClick={() => setOpenRewardDrawer(true)} className={`text-[11px] ${accent.text} font-medium disabled:opacity-50`} data-testid="btn-add-reward-card">+ Ny belønning</button>}>
-          {!activeProgramId && <StateNote testId="state-rew-noprog">Opprett et program først for å legge til belønninger.</StateNote>}
-          {activeProgramId && rewardsQ.isLoading && <StateNote testId="state-rew-loading">Henter belønninger…</StateNote>}
+        <Card title={t("lojalitetsprogram:belonningsKatalog")} subtitle={activeProgramId ? t("lojalitetsprogram:forProgramNavn", { name: programs[0]?.name }) : t("lojalitetsprogram:velgProgram")} className="col-span-5"
+          action={<button disabled={!activeProgramId} onClick={() => setOpenRewardDrawer(true)} className={`text-[11px] ${accent.text} font-medium disabled:opacity-50`} data-testid="btn-add-reward-card">+ {t("lojalitetsprogram:nyBelonning")}</button>}>
+          {!activeProgramId && <StateNote testId="state-rew-noprog">{t("lojalitetsprogram:opprettEtProgramFoerstFor")}</StateNote>}
+          {activeProgramId && rewardsQ.isLoading && <StateNote testId="state-rew-loading">{t("lojalitetsprogram:henterBeloenninger")}</StateNote>}
           {activeProgramId && rewardsQ.isSuccess && rewards.length === 0 && (
             <div className="py-8 text-center" data-testid="empty-rewards">
-              <div className="text-[12px] text-slate-500 mb-3">Ingen belønninger ennå.</div>
-              <button onClick={() => setOpenRewardDrawer(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-empty-create-reward">Opprett din første belønning</button>
+              <div className="text-[12px] text-slate-500 mb-3">{t("lojalitetsprogram:ingenBeloenningerEnnaa")}</div>
+              <button onClick={() => setOpenRewardDrawer(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-empty-create-reward">{t("lojalitetsprogram:opprettDinFoersteBelonning")}</button>
             </div>
           )}
           {rewards.length > 0 && (
@@ -619,7 +620,7 @@ export default function Lojalitetsprogram() {
                     <div className="text-[13px] font-medium text-slate-800">{r.name}</div>
                     <div className="text-[11px] text-slate-500">{r.pointsCost === 0 ? "Auto-tildeles" : `${r.pointsCost} pt`}{r.valueText ? ` · ${r.valueText}` : ""}</div>
                   </div>
-                  <button onClick={() => deleteReward(r)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-reward-${r.id}`}>Slett</button>
+                  <button onClick={() => deleteReward(r)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-reward-${r.id}`}>{t("lojalitetsprogram:slett")}</button>
                 </li>
               ))}
             </ul>
@@ -658,7 +659,7 @@ function TierConfigCard({ programId, accent }: { programId: string | null; accen
   const create = useMutation({
     mutationFn: (body: Record<string, unknown>) => adminModulesApi.createLoyaltyTierConfig({ programId, ...body }),
     onSuccess: () => { toast({ title: "Tier opprettet" }); refresh(); },
-    onError: (e: Error) => toast({ title: "Kunne ikke opprette", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: t("lojalitetsprogram:kunneIkkeOpprette"), description: e.message, variant: "destructive" }),
   });
   const update = useMutation({
     mutationFn: (args: { id: string; body: Record<string, unknown> }) =>
@@ -678,8 +679,8 @@ function TierConfigCard({ programId, accent }: { programId: string | null; accen
 
   if (!programId) {
     return (
-      <Card title="Tier-stige (Bronze → VIP)" subtitle="Velg eller opprett et program først">
-        <StateNote testId="state-tier-noprog">Tier-stigen styrer hvor mange poeng som kreves for hvert nivå og hvilken multiplikator som gjelder for poeng-opptjening på det nivået.</StateNote>
+      <Card title="Tier-stige (Bronze → VIP)" subtitle={t("lojalitetsprogram:velgEllerOpprettEtProgram")}>
+        <StateNote testId="state-tier-noprog">{t("lojalitetsprogram:tierStigenStyrerHvorMange")}</StateNote>
       </Card>
     );
   }
@@ -687,10 +688,10 @@ function TierConfigCard({ programId, accent }: { programId: string | null; accen
   return (
     <Card
       title="Tier-stige (Bronze → VIP)"
-      subtitle={`${tiers.length} nivåer · poeng-terskler og multiplikatorer`}
+      subtitle={t("lojalitetsprogram:tierslengthNivaaerPoengTersklerOg", { tierslength: tiers.length })}
      
     >
-      {tiersQ.isLoading && <StateNote testId="state-tier-loading">Henter nivåer…</StateNote>}
+      {tiersQ.isLoading && <StateNote testId="state-tier-loading">{t("lojalitetsprogram:henterNivaaer")}</StateNote>}
       {tiers.length > 0 && (
         <div className="overflow-x-auto mb-4">
           <table className="min-w-full text-sm">
@@ -714,7 +715,7 @@ function TierConfigCard({ programId, accent }: { programId: string | null; accen
       )}
 
       <div className="border-t border-slate-100 pt-4">
-        <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-2">Nytt nivå</div>
+        <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-2">{t("lojalitetsprogram:nyttNivaa")}</div>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <input
             placeholder="Navn (f.eks. Gold)"
@@ -757,7 +758,7 @@ function TierConfigCard({ programId, accent }: { programId: string | null; accen
             }}
             className={`text-sm ${accent.bg} text-white px-3 py-2 rounded-md disabled:opacity-50`}
             data-testid="button-add-tier"
-          >Legg til nivå</button>
+          >{t("lojalitetsprogram:leggTilNivaa")}</button>
         </div>
         <p className="text-[11px] text-slate-500 mt-2">Multiplikator i basispoeng: 10000 = 1×, 12500 = 1,25×, 15000 = 1,5×.</p>
       </div>
@@ -815,13 +816,13 @@ function TierRow({ tier, onSave, onDelete }: { tier: LoyaltyTierConfigRow; onSav
           onClick={() => onSave({ name, pointsRequired: points, rewardMultiplierBps: mult })}
           className="text-[11px] text-emerald-700 disabled:text-slate-300 hover:underline"
           data-testid={`button-save-tier-${tier.id}`}
-        >Lagre</button>
+        >{t("lojalitetsprogram:lagre")}<//button>
         <button
           type="button"
           onClick={onDelete}
           className="text-[11px] text-rose-600 hover:underline"
           data-testid={`button-delete-tier-${tier.id}`}
-        >Slett</button>
+        >{t("lojalitetsprogram:slett")}<//button>
       </td>
     </tr>
   );

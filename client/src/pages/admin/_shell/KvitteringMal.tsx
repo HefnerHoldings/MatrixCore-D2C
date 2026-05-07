@@ -19,8 +19,8 @@ function readOrdreFromSearch(search: string): string {
   return standardOrdreRecord.id;
 }
 
-function normaliserOrdreId(rå: string): string {
-  return rå.startsWith("#") ? rå : `#${rå}`;
+function normaliserOrdreId(raw: string): string {
+  return raw.startsWith("#") ? raw : `#${raw}`;
 }
 
 function parseBelopTallNok(belop: string): number {

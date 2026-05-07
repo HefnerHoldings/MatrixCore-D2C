@@ -242,13 +242,13 @@ export default function RegnskapsKonnektor() {
                           onClick={() => setEditing(c)}
                           className="text-[11px] px-2 py-1 rounded border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
                           data-testid={`btn-edit-${c.id}`}
-                        >Rediger</button>
+                        >{t("regnskapsKonnektor:rediger")}<//button>
                         <button
                           disabled={busy !== null}
                           onClick={() => void remove(c.id)}
                           className="text-[11px] px-2 py-1 rounded border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-50"
                           data-testid={`btn-remove-${c.id}`}
-                        >Slett</button>
+                        >{t("regnskapsKonnektor:slett")}<//button>
                       </div>
                     </div>
                     <div className="mt-2 text-[11px] text-slate-600 flex gap-3">
@@ -431,7 +431,7 @@ function ConnectorForm({
       <div className="bg-white rounded-lg max-w-lg w-full max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
         <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
           <div>
-            <div className="font-semibold text-slate-800">{mode === "install" ? "Installer" : "Rediger"} konnektor</div>
+            <div className="font-semibold text-slate-800">{mode === "install" ? "Installer" : t("regnskapsKonnektor:rediger")} konnektor</div>
             <div className="text-[12px] text-slate-500">{def?.displayName ?? "Ukjent konnektor"}</div>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700" data-testid="btn-close-modal">×</button>
@@ -493,7 +493,7 @@ function ConnectorForm({
                     className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm"
                     data-testid={`input-config-${field.key}`}
                   >
-                    <option value="">— velg —</option>
+                    <option value="">{t("regnskapsKonnektor:velg")}</option>
                     {field.options.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                   </select>
                   {field.helpText && <div className="text-[11px] text-slate-500 mt-1">{field.helpText}</div>}
@@ -509,7 +509,7 @@ function ConnectorForm({
                   type={field.type === "password" ? "password" : "text"}
                   value={typeof v === "string" ? v : ""}
                   onChange={(e) => setConfigField(field.key, e.target.value)}
-                  placeholder={field.type === "password" && mode === "edit" ? "(uendret — la stå tomt)" : ""}
+                  placeholder={field.type === "password" && mode === "edit" ? t("regnskapsKonnektor:uendretLaStaaTomt") : ""}
                   className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm font-mono"
                   data-testid={`input-config-${field.key}`}
                 />
@@ -543,7 +543,7 @@ function ConnectorForm({
               onChange={(e) => setConfigField("autoAttachInvoicePdf", e.target.checked)}
               data-testid="input-auto-attach-pdf"
             />
-            <span>Last opp faktura-PDF automatisk som vedlegg</span>
+            <span>{t("regnskapsKonnektor:lastOppFakturaPdfAutomatisk")}</span>
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -552,17 +552,17 @@ function ConnectorForm({
               onChange={(e) => setConfigField("autoSync", e.target.checked)}
               data-testid="input-auto-sync"
             />
-            <span>Aktiver daglig auto-synk (betalinger + kunder)</span>
+            <span>{t("regnskapsKonnektor:aktiverDagligAutoSynkBetalinger")}</span>
           </label>
         </div>
         <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
-          <button onClick={onClose} className="text-sm px-3 py-1.5 rounded border border-slate-300 hover:bg-slate-50" data-testid="btn-cancel">Avbryt</button>
+          <button onClick={onClose} className="text-sm px-3 py-1.5 rounded border border-slate-300 hover:bg-slate-50" data-testid="btn-cancel">{t("regnskapsKonnektor:avbryt")}<//button>
           <button
             disabled={busy || !values.displayName.trim()}
             onClick={() => onSubmit(values)}
             className="text-sm px-3 py-1.5 rounded bg-violet-600 text-white disabled:opacity-50"
             data-testid="btn-submit-connector"
-          >{busy ? "..." : mode === "install" ? "Installer" : "Lagre"}</button>
+          >{busy ? "..." : mode === "install" ? "Installer" : t("regnskapsKonnektor:lagre")}</button>
         </div>
       </div>
     </div>

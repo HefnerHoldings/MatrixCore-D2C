@@ -16,7 +16,7 @@ export function WelcomeModal() {
     { icon: featureIcons[0], title: t("shared.welcomeModal.features.dashboard.title", "Dashboard"), desc: t("shared.welcomeModal.features.dashboard.desc", "Oversikt over KPIer, trafikk og konverteringer i sanntid.") },
     { icon: featureIcons[1], title: t("shared.welcomeModal.features.sales.title", "Salg"), desc: t("shared.welcomeModal.features.sales.desc", "Ordrebehandling, kundeoversikt, UTM-attribusjon og svindelsjekk.") },
     { icon: featureIcons[2], title: t("shared.welcomeModal.features.content.title", "Innhold"), desc: t("shared.welcomeModal.features.content.desc", "AI-drevet innholdsproduksjon, SEO-analyse og publiseringskalender.") },
-    { icon: featureIcons[3], title: t("shared.welcomeModal.features.marketing.title", "Markedsføring"), desc: t("shared.welcomeModal.features.marketing.desc", "Kampanjebygging, annonsestudio, A/B-testing og nyhetsbrev.") },
+    { icon: featureIcons[3], title: t("shared.welcomeModal.features.marketing.title", t("welcomeModal:markedsfoering")), desc: t("shared.welcomeModal.features.marketing.desc", "Kampanjebygging, annonsestudio, A/B-testing og nyhetsbrev.") },
     { icon: featureIcons[4], title: t("shared.welcomeModal.features.insights.title", "Innsikt"), desc: t("shared.welcomeModal.features.insights.desc", "Trafikk, SEO/AI-synlighet, innholdsytelse og rapporter.") },
     { icon: featureIcons[5], title: t("shared.welcomeModal.features.system.title", "System"), desc: t("shared.welcomeModal.features.system.desc", "Driftsstatus, innstillinger og brukeradministrasjon.") },
   ];

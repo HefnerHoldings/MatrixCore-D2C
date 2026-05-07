@@ -165,7 +165,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
           </p>
           {summary?.costPerVisitor !== undefined && (
             <p className="text-[11px] text-stone-500 mt-1">
-              {t("content.budget.kpi.perVisitor", "{{amount}} per besøkende", { amount: formatKr(Math.round(summary.costPerVisitor)) })}
+              {t("content.budget.kpi.perVisitor", t("contentBudgetTab:amountPerBesoekende"), { amount: formatKr(Math.round(summary.costPerVisitor)) })}
             </p>
           )}
         </div>

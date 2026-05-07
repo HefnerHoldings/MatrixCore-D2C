@@ -1,6 +1,7 @@
 import { FileText, Sparkles, Type, Camera, Eye } from "lucide-react";
 import { type PreviewPlatform } from "./AdPreviewMockup";
 
+import { useTranslation } from "react-i18next";
 export type Step = 1 | 2 | 3 | 4 | 5;
 
 export interface BriefData {
@@ -124,7 +125,7 @@ export const IMAGE_STYLES = [
 export const PRODUCT_ANGLES = [
   { value: "front", label: "Forfra" },
   { value: "angle", label: "Vinkel" },
-  { value: "closeup", label: "Nærbilde" },
+  { value: "closeup", label: t("kreativtVerkstedTabTypes:naerbilde") },
   { value: "context", label: "I kontekst" },
 ];
 
@@ -161,7 +162,7 @@ export function getAngleEmoji(type: string): string {
   const map: Record<string, string> = {
     "Vitenskaplig": "🔬",
     "Sosial bevis": "👥",
-    "Problem-løsning": "💡",
+    t("kreativtVerkstedTabTypes:problemLoesning"): "💡",
     "Tidspress": "⏰",
     "UGC": "📱",
     "Emosjonell": "❤️",

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Loader2, Fingerprint, ShieldAlert } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface RuleHit {
   rule: string;
   weight: number;
@@ -39,7 +40,7 @@ const RULE_LABELS: Record<string, string> = {
   honeypot_filled: "Honeypot-felt fylt ut",
   webdriver_detected: "Automatisert nettleser",
   submit_too_fast: "Submit gikk for raskt",
-  submit_retry_storm: "Mange submit-forsøk",
+  submit_retry_storm: t("behaviorScoreWhyPopover:mangeSubmitForsoek"),
   many_paste_events: "Lim-inn av data",
   zero_corrections: "Ingen tastefeil",
   linear_mouse_path: "Mistenkelig rett musbevegelse",
@@ -86,7 +87,7 @@ function buildSignals(breakdown: ScoreBreakdown): DisplaySignal[] {
   if (sigIds.length > 0) {
     signals.push({
       key: "signatures",
-      label: `Treff på ${sigIds.length} kjent svindel-signatur${sigIds.length === 1 ? "" : "er"}`,
+      label: t("behaviorScoreWhyPopover:treffPaaSigidsLengthKjent", { sigIdslength1er: sigIds.length === 1 ? "" : "er" }),
       weight: Math.round((breakdown.signatures ?? 0) * w.signatures),
       detail: sigIds.slice(0, 2).map((s) => s.slice(0, 10) + "…").join(", "),
       kind: "signature",
@@ -97,7 +98,7 @@ function buildSignals(breakdown: ScoreBreakdown): DisplaySignal[] {
   if (supervisedScore >= 30) {
     signals.push({
       key: "supervised",
-      label: "ML-modellen flagget mønsteret",
+      label: t("behaviorScoreWhyPopover:mLModellenFlaggetMoensteret"),
       weight: Math.round(supervisedScore * w.supervised),
       detail: `Supervisert score ${supervisedScore}/100`,
       kind: "supervised",
@@ -145,14 +146,14 @@ export function BehaviorScoreWhyPopover({
       const res = await fetch(`/api/admin/behavioral/profiles?${params.toString()}`, {
         credentials: "include",
       });
-      if (!res.ok) throw new Error(`Feil (${res.status})`);
+      if (!res.ok) throw new Error( t("behaviorScoreWhyPopover:feilResstatus", { resstatus: res.status }));
       const json = (await res.json()) as ProfilesResponse;
       const profile = json.profiles?.[0];
       if (!profile) {
         // Ikke cache "ikke funnet" — la neste åpning prøve på nytt i tilfelle
         // profilen ble persistert i mellomtiden (scheduler kjører kontinuerlig).
         setBreakdown(null);
-        setError("Fant ingen adferds-profil for besøkende.");
+        setError(t("behaviorScoreWhyPopover:fantIngenAdferdsProfilFor"));
       } else {
         setBreakdown(profile.last_score_breakdown ?? null);
         setLoadedFor(visitorId);
@@ -225,7 +226,7 @@ export function BehaviorScoreWhyPopover({
 
           {!loading && !error && signals.length > 0 && (
             <div className="text-[11px] text-stone-500 -mt-1">
-              Tall til høyre = poeng-bidrag til composite-scoren.
+              {t("behaviorScoreWhyPopover:tallTilHoeyre")}
             </div>
           )}
 

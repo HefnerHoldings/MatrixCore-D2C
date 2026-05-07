@@ -1,16 +1,17 @@
 import { useState, useEffect } from "react";
 import { OrdreTab } from "@/components/admin/OrdreTab";
 
+import { useTranslation } from "react-i18next";
 type SalgSection = "oversikt" | "ordreliste" | "kunder" | "utm" | "svindel";
 
 const sectionMap: Record<string, SalgSection> = {
-  oversikt: "oversikt",
-  salg: "oversikt",
+  {t("salgSeksjon:oversiktTSalgseksjonOversikt")}
+  {t("salgSeksjon:salgTSalgseksjonOversikt")}
   ordreliste: "ordreliste",
   ordre: "ordreliste",
   orders: "ordreliste",
-  kunder: "kunder",
-  customers: "kunder",
+  kunder: t("salgSeksjon:kunder"),
+  customers: t("salgSeksjon:kunder"),
   utm: "utm",
   attribution: "utm",
   svindel: "svindel",
@@ -18,9 +19,9 @@ const sectionMap: Record<string, SalgSection> = {
 };
 
 const ordreTabSectionMap: Record<SalgSection, string> = {
-  oversikt: "salg",
+  {t("salgSeksjon:oversiktSalg")}
   ordreliste: "ordre",
-  kunder: "kunder",
+  kunder: t("salgSeksjon:kunder"),
   utm: "utm",
   svindel: "svindel",
 };
@@ -33,8 +34,8 @@ interface SalgSeksjonProps {
 
 export function SalgSeksjon({ initialSection, initialSearch, onNavigate }: SalgSeksjonProps) {
   const resolveSection = (s?: string): SalgSection => {
-    if (!s) return "oversikt";
-    return sectionMap[s] ?? "oversikt";
+    {t("salgSeksjon:ifSReturnOversikt")}
+    {t("salgSeksjon:returnSectionmapSTSalgseksjon")}
   };
 
   const [activeSection, setActiveSection] = useState<SalgSection>(resolveSection(initialSection));

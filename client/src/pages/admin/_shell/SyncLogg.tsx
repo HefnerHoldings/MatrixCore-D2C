@@ -9,6 +9,7 @@ import {
   WooSyncLogRow,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
 
 type EventStatus = "ok" | "warn" | "crit";
@@ -150,8 +151,8 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
     : error
       ? "Klarte ikke hente sync-logg fra serveren."
       : combined.length === 0
-        ? "Ingen sync-aktivitet registrert ennå."
-        : `${counts.total} hendelser totalt · ${counts.last24h} siste døgn · ${counts.failed} feilede.`;
+        ? t("syncLogg:ingenSyncAktivitetRegistrertEnnaa")
+        : t("syncLogg:countsTotalHendelserTotaltCounts", { countsfailed: counts.failed });
 
   return (
     <>
@@ -185,14 +186,14 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
           accent={accent}
           label="SISTE 24T"
           value={isLoading ? "…" : String(counts.last24h)}
-          sub="alle kilder samlet"
+          sub={t("syncLogg:alleKilderSamlet")}
           icon="≡"
         />
         <KpiCard
           accent={accent}
           label="FEILEDE"
           value={isLoading ? "…" : String(counts.failed)}
-          sub={statsQ.data ? `${statsQ.data.syncErrors24h} fra integrasjons-stats` : "krever oppfølging"}
+          sub={statsQ.data ? t("syncLogg:fraIntegrasjonsstats", { count: statsQ.data.syncErrors24h }) : t("syncLogg:kreverOppfoelging")}
           deltaTone={counts.failed > 0 ? "down" : "up"}
           icon="!"
         />
@@ -211,7 +212,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
             {
               tone: "kritisk",
               label: "DATAFEIL",
-              text: "Klarte ikke å hente sync-loggen fra serveren.",
+              text: t("syncLogg:klarteIkkeAaHenteSync"),
               sub: String((error as Error).message ?? error),
             },
           ]}
@@ -224,7 +225,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
           isLoading
             ? "Laster …"
             : combined.length === 0
-              ? "Ingen aktivitet — vis her når sync kjører"
+              ? t("syncLogg:ingenAktivitetVisHerNaar")
               : `${filtered.length} av ${combined.length} vises`
         }
         action={
@@ -238,7 +239,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
         }
       >
         <div className="flex flex-wrap items-center gap-3 pb-4 mb-4 border-b border-slate-100">
-          <FilterDropdown label="Kilde" value={`Alle (${new Set(combined.map((c) => c.source)).size})`} testid="filter-kilde" />
+          <FilterDropdown label="Kilde" value={ t("syncLogg:alleNewsetcombinedmapccs", { newSetcombinedmapccs: new Set(combined.map((c) => c.source)).size })} testid="filter-kilde" />
           <FilterDropdown label="Event-type" value="Alle" testid="filter-type" />
           <div className="flex items-center gap-1" data-testid="filter-status-buttons">
             {(["alle", "ok", "warn", "crit"] as const).map((id) => (
@@ -278,8 +279,8 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
         )}
         {!isLoading && !error && combined.length === 0 && (
           <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-synclog">
-            <div className="text-[13px] font-semibold text-slate-700">Ingen sync-aktivitet ennå</div>
-            <div className="text-[12px] text-slate-500 mt-1">Når koblede plattformer synker eller leverer webhooks vil hendelsene logges her.</div>
+            <div className="text-[13px] font-semibold text-slate-700">{t("syncLogg:ingenSyncAktivitetEnnaa")}</div>
+            <div className="text-[12px] text-slate-500 mt-1">{t("syncLogg:naarKobledePlattformerSynkerEller")}</div>
             <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
           </div>
         )}

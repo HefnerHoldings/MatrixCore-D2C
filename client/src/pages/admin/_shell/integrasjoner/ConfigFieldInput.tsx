@@ -1,5 +1,6 @@
 import type { ConnectorField } from "./types";
 
+import { useTranslation } from "react-i18next";
 export function ConfigFieldInput({ field, value, onChange }: {
   field: ConnectorField;
   value: unknown;
@@ -16,7 +17,7 @@ export function ConfigFieldInput({ field, value, onChange }: {
           onChange={(e) => onChange(e.target.value)}
           style={inputStyle}
         >
-          <option value="">— velg —</option>
+          <option value="">{t("configFieldInput:velg")}</option>
           {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       ) : field.type === "boolean" ? (

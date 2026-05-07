@@ -18,6 +18,7 @@ import {
 import type { KeywordSuggestion, Category } from "./ContentPlanTab-types";
 import { intentLabels, getDifficultyColor, getRelevanceBg } from "./ContentPlanTab-types";
 
+import { useTranslation } from "react-i18next";
 type SortKey =
   | "keyword"
   | "searchVolume"
@@ -75,7 +76,7 @@ export function KeywordsSubTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-search-terms"] });
       setShowGenerate(false);
-      toast({ title: "Søkeord generert" });
+      toast({ title: t("contentPlanTabKeywords:soekeordGenerert") });
     },
     onError: (err: Error) => {
       toast({ title: "Feil ved generering", description: err.message, variant: "destructive" });
@@ -90,7 +91,7 @@ export function KeywordsSubTab() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-search-terms"] });
-      toast({ title: "Søkeord godkjent" });
+      toast({ title: t("contentPlanTabKeywords:soekeordGodkjent") });
     },
   });
 
@@ -103,7 +104,7 @@ export function KeywordsSubTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-search-terms"] });
       setEditingId(null);
-      toast({ title: "Søkeord oppdatert" });
+      toast({ title: t("contentPlanTabKeywords:soekeordOppdatert") });
     },
   });
 
@@ -112,7 +113,7 @@ export function KeywordsSubTab() {
       apiRequest(`/api/admin/search-terms/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-search-terms"] });
-      toast({ title: "Søkeord slettet" });
+      toast({ title: t("contentPlanTabKeywords:soekeordSlettet") });
     },
   });
 
@@ -170,7 +171,7 @@ export function KeywordsSubTab() {
   return (
     <div className="bg-white border border-stone-200 p-6" data-testid="panel-keywords">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
-        <h3 className="text-lg font-serif text-[#1C1C1C]">Søkeord</h3>
+        <h3 className="text-lg font-serif text-[#1C1C1C]">{t("contentPlanTabKeywords:soekeord")}</h3>
         <div className="relative">
           <button
             onClick={() => setShowGenerate(!showGenerate)}
@@ -178,7 +179,7 @@ export function KeywordsSubTab() {
             data-testid="button-generate-keywords"
           >
             <Sparkles size={16} />
-            Generer nye søkeord
+            {t("contentPlanTabKeywords:genererNyeSoekeord")}
           </button>
           {showGenerate && (
             <div className="absolute right-0 top-full mt-2 bg-white border border-stone-200 rounded-none p-4 z-20 w-72">
@@ -227,7 +228,7 @@ export function KeywordsSubTab() {
                   className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-none px-3 py-2 text-sm font-medium"
                   data-testid="button-cancel-generate"
                 >
-                  Avbryt
+                  {t("contentPlanTabKeywords:avbryt")}
                 </button>
               </div>
             </div>
@@ -240,7 +241,7 @@ export function KeywordsSubTab() {
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
           <input
             type="text"
-            placeholder="Søk i søkeord..."
+            placeholder={t("contentPlanTabKeywords:soekISoekeord")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full border border-stone-200 rounded-none pl-9 pr-3 py-2 text-sm"
@@ -283,11 +284,11 @@ export function KeywordsSubTab() {
       </div>
 
       {isLoading ? (
-        <div className="text-center py-12 text-stone-500">Laster søkeord...</div>
+        <div className="text-center py-12 text-stone-500">{t("contentPlanTabKeywords:lasterSoekeord")}</div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-12">
           <Search size={32} className="mx-auto text-stone-500 mb-3" />
-          <p className="text-sm text-stone-500">Ingen søkeord funnet</p>
+          <p className="text-sm text-stone-500">{t("contentPlanTabKeywords:ingenSoekeordFunnet")}</p>
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -300,7 +301,7 @@ export function KeywordsSubTab() {
                     className="inline-flex items-center gap-1 hover:text-stone-700"
                     data-testid="sort-keyword"
                   >
-                    Søkeord <SortIcon column="keyword" />
+                    {t("contentPlanTabKeywords:soekeord")} <SortIcon column="keyword" />
                   </button>
                 </th>
                 <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
@@ -461,17 +462,17 @@ export function KeywordsSubTab() {
                             setEditKeyword(kw.keyword);
                           }}
                           className="p-1.5 text-stone-500 hover:bg-stone-100 rounded"
-                          title="Rediger"
+                          title={t("contentPlanTabKeywords:rediger")}
                           data-testid={`button-edit-${kw.id}`}
                         >
                           <Edit size={15} />
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm("Slette dette søkeordet?")) deleteMutation.mutate(kw.id);
+                            if (confirm(t("contentPlanTabKeywords:sletteDetteSoekeordet"))) deleteMutation.mutate(kw.id);
                           }}
                           className="p-1.5 text-stone-500 hover:bg-stone-50 rounded"
-                          title="Slett"
+                          title={t("contentPlanTabKeywords:slett")}
                           data-testid={`button-delete-${kw.id}`}
                         >
                           <Trash2 size={15} />

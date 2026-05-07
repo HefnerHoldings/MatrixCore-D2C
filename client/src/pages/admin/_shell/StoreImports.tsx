@@ -16,6 +16,7 @@ import type {
   StoreImportStatus,
 } from "@shared/schema";
 
+import { useTranslation } from "react-i18next";
 type SortField = "updatedAt" | "status" | "progress" | "frontName" | "sourceUrl" | "createdAt";
 type SortDir = "asc" | "desc";
 interface JobsAllResponse {
@@ -27,9 +28,9 @@ const PAGE_SIZE = 25;
 const accent = ACCENTS.amber;
 
 const STATUS_OPTIONS: { id: "all" | StoreImportStatus; label: string }[] = [
-  { id: "all",       label: "Alle" },
+  { id: "all",       label: t("storeImports:alle") },
   { id: "pending",   label: "Pending" },
-  { id: "running",   label: "Kjører" },
+  { id: "running",   label: t("storeImports:kjoerer") },
   { id: "succeeded", label: "OK" },
   { id: "failed",    label: "Feilet" },
   { id: "cancelled", label: "Avbrutt" },
@@ -44,8 +45,8 @@ const STATUS_TONE: Record<StoreImportStatus, "ok" | "warn" | "crit" | "info" | "
 };
 
 const STATUS_LABEL: Record<StoreImportStatus, string> = {
-  pending: "I kø",
-  running: "Kjører",
+  pending: t("storeImports:iKoe"),
+  running: t("storeImports:kjoerer"),
   succeeded: "OK",
   failed: "Feilet",
   cancelled: "Avbrutt",
@@ -67,7 +68,7 @@ function formatRelative(iso: string | Date | null | undefined): string {
   if (!iso) return "—";
   const d = typeof iso === "string" ? new Date(iso) : iso;
   const ms = Date.now() - d.getTime();
-  if (!Number.isFinite(ms) || ms < 0) return "akkurat nå";
+  if (!Number.isFinite(ms) || ms < 0) return t("storeImports:akkuratNaa");
   const sec = Math.round(ms / 1000);
   if (sec < 60) return `${sec} s siden`;
   const min = Math.floor(sec / 60);
@@ -200,7 +201,7 @@ export default function StoreImports() {
       return r.json() as Promise<StoreImportJob>;
     },
     onSuccess: (job) => {
-      toast({ title: "Importen er lagt i kø på nytt", description: shortFront(job, frontById) });
+      toast({ title: t("storeImports:importenErLagtIKoe"), description: shortFront(job, frontById) });
       qc.invalidateQueries({ queryKey: ["/api/admin/store-import/jobs/all"], exact: false });
     },
     onError: (err) => toast({
@@ -221,7 +222,7 @@ export default function StoreImports() {
       setOpenJob((cur) => (cur && cur.id === job.id ? job : cur));
     },
     onError: (err) => toast({
-      title: "Avbryt feilet",
+      title: t("storeImports:avbrytFeilet"),
       description: err instanceof Error ? err.message : String(err),
       variant: "destructive",
     }),
@@ -233,7 +234,7 @@ export default function StoreImports() {
       productName="Drift-konsoll"
       pageCrumbs={["matrixCORE", "Drift-konsoll", "Butikk-importer"]}
       pageTitle="Butikk-importer"
-      pageSubtitle="Alle pågående og historiske import-jobber på tvers av fronter. Bruk retry/avbryt uten å åpne provisjonerings-wizarden."
+      pageSubtitle={t("storeImports:allePaagaaendeOgHistoriskeImport")}
       nav={matrixcoreNav("store-imports")}
       accent={accent}
       activeHub="matrixcore"
@@ -249,10 +250,10 @@ export default function StoreImports() {
       }
     >
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Kjører nå" className="col-span-3">
+        <Card title={t("storeImports:kjoererNaa")} className="col-span-3">
           <div className="text-3xl font-semibold tabular-nums text-blue-700" data-testid="kpi-running">{counts.running}</div>
         </Card>
-        <Card title="I kø" className="col-span-3">
+        <Card title={t("storeImports:iKoe")} className="col-span-3">
           <div className="text-3xl font-semibold tabular-nums text-amber-700" data-testid="kpi-pending">{counts.pending}</div>
         </Card>
         <Card title="Feilet" className="col-span-3">
@@ -286,7 +287,7 @@ export default function StoreImports() {
             type="search"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Søk på kilde-URL eller front …"
+            placeholder={t("storeImports:soekPaaKildeUrlEller")}
             className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5 w-64"
             data-testid="input-search"
           />
@@ -321,7 +322,7 @@ export default function StoreImports() {
       </div>
 
       <div className="mt-4">
-        <Card title="Import-jobber" subtitle={`${total} jobb(er) totalt etter filter. Viser ${fromIdx}–${toIdx}. Auto-oppdaterer mens noe kjører.`}>
+        <Card title="Import-jobber" subtitle={t("storeImports:totalJobbErTotaltEtter", { total: total, fromIdx: fromIdx, toIdx: toIdx })}>
           <div className="overflow-x-auto -mx-4">
             <table className="w-full text-sm">
               <thead className="text-[11px] tracking-wider text-slate-500 uppercase">
@@ -409,7 +410,7 @@ export default function StoreImports() {
                           className="text-[12px] bg-amber-600 text-white px-2 py-1 rounded hover:bg-amber-700 disabled:opacity-40 mr-2"
                           data-testid={`btn-retry-${job.id}`}
                         >
-                          Prøv på nytt
+                          {t("storeImports:proevPaaNytt")}
                         </button>
                         <button
                           type="button"
@@ -422,7 +423,7 @@ export default function StoreImports() {
                           className="text-[12px] text-rose-700 hover:bg-rose-50 px-2 py-1 rounded disabled:opacity-40"
                           data-testid={`btn-cancel-${job.id}`}
                         >
-                          Avbryt
+                          {t("storeImports:avbryt")}
                         </button>
                       </td>
                     </tr>
@@ -542,7 +543,7 @@ function JobDetailDrawer({
         <div className="p-5 max-h-[70vh] overflow-auto space-y-4">
           <div className="grid grid-cols-2 gap-3 text-[12px]">
             <KV label="Status" value={STATUS_LABEL[job.status as StoreImportStatus] ?? job.status} />
-            <KV label="Forsøk" value={String(job.attempts)} />
+            <KV label={t("storeImports:forsoek")} value={String(job.attempts)} />
             <KV label="Startet" value={formatTime(job.startedAt)} />
             <KV label="Ferdig" value={formatTime(job.finishedAt)} />
             <KV label="Opprettet" value={formatTime(job.createdAt)} />
@@ -598,8 +599,8 @@ function ProgressTable({ progress }: { progress: StoreImportProgress | null | un
   const p = progress ?? null;
   if (!p) return null;
   const rows = [
-    { label: "Produkter", ok: p.productsImported, fail: p.productsFailed },
-    { label: "Kunder", ok: p.customersImported, fail: p.customersFailed },
+    { label: t("storeImports:produkter"), ok: p.productsImported, fail: p.productsFailed },
+    { label: t("storeImports:kunder"), ok: p.customersImported, fail: p.customersFailed },
     { label: "Ordrer", ok: p.ordersImported, fail: p.ordersFailed },
     { label: "Kategorier", ok: p.categoriesImported, fail: p.categoriesFailed },
   ];
@@ -624,9 +625,9 @@ function ProgressTable({ progress }: { progress: StoreImportProgress | null | un
           ))}
           {(p.retriesAttempted ?? 0) > 0 && (
             <tr className="border-t border-slate-200 bg-slate-50">
-              <td className="px-3 py-1.5 text-slate-600">Retry-forsøk</td>
+              <td className="px-3 py-1.5 text-slate-600">{t("storeImports:retryForsoek")}</td>
               <td className="px-3 py-1.5 text-right tabular-nums" colSpan={2}>
-                {p.retriesRecovered ?? 0} berget av {p.retriesAttempted ?? 0} forsøk
+                {t("storeImports:bergetAvForsoek", { recovered: p.retriesRecovered ?? 0, attempted: p.retriesAttempted ?? 0 })}
               </td>
             </tr>
           )}

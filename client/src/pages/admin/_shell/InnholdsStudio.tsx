@@ -37,6 +37,7 @@ import {
   type ContentUpcomingResponse,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
@@ -69,8 +70,8 @@ const dayLabels: Record<string, string> = {
   wed: "Ons",
   thu: "Tor",
   fri: "Fre",
-  sat: "Lør",
-  sun: "Søn",
+  sat: t("innholdsStudio:loer"),
+  sun: t("innholdsStudio:soen"),
 };
 const donutPalette = [
   "bg-violet-500",
@@ -131,10 +132,10 @@ function AutoPublishPill({ jobs }: { jobs: { name: string; lastRunAt: string | n
       <span
         className="text-[10px] flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500"
         data-testid="pill-auto-publish"
-        title="Auto-publish-jobben har ikke kjørt ennå i denne prosessen."
+        title={t("innholdsStudio:autoPublishJobbenHarIkke")}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-        Auto-publish: venter på første kjøring
+        {t("innholdsStudio:autoPublishVenterPaaFoerste")}
       </span>
     );
   }
@@ -147,13 +148,13 @@ function AutoPublishPill({ jobs }: { jobs: { name: string; lastRunAt: string | n
       : "bg-emerald-50 text-emerald-700";
   const dot = isError ? "bg-rose-500" : stale ? "bg-amber-500" : "bg-emerald-500 animate-pulse";
   const label = isError
-    ? `Auto-publish: feil for ${job.ageMinutes ?? 0} min siden`
+    ? t("innholdsStudio:autoPublishFeilForJobageminutes", { jobageMinutes__0: job.ageMinutes ?? 0 })
     : `Auto-publish: ok for ${job.ageMinutes ?? 0} min siden`;
   return (
     <span
       className={`text-[10px] flex items-center gap-1 px-2 py-0.5 rounded-full ${colour}`}
       data-testid="pill-auto-publish"
-      title={job.lastError ?? job.lastResult ?? "Auto-publish-jobben kjøres av scheduleren."}
+      title={job.lastError ?? job.lastResult ?? t("innholdsStudio:autoPublishJobbenKjoeresAv")}
     >
       <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
       {label}
@@ -172,15 +173,15 @@ function AiTodayStripe({
 }) {
   if (items.length === 0) {
     return (
-      <Card title="AI har gjort i dag" subtitle="Siste 24 timer — utførte co-pilot-handlinger">
+      <Card title="AI har gjort i dag" subtitle={t("innholdsStudio:siste24TimerUtfoerteCo")}>
         <StateNote testId="state-ai-today-empty">
-          Ingen AI-handlinger utført siste 24 timer. Co-piloten venter på godkjente forslag.
+          {t("innholdsStudio:ingenAiHandlingerUtfoertSiste")}
         </StateNote>
       </Card>
     );
   }
   return (
-    <Card title="AI har gjort i dag" subtitle={`${items.length} utførte co-pilot-handlinger siste 24 t`}>
+    <Card title="AI har gjort i dag" subtitle={t("innholdsStudio:itemslengthUtfoerteCoPilotHandlinger", { itemslength: items.length })}>
       <ul className="space-y-2" data-testid="list-ai-today">
         {items.map((it) => (
           <li
@@ -210,8 +211,8 @@ function AiTodayStripe({
                 data-testid={`btn-revert-${it.id}`}
               >
                 {pendingRevertId === it.id
-                  ? "Ruller tilbake…"
-                  : `Rull tilbake · ${formatRevertWindow(it.revertWindowRemainingMs)}`}
+                  ? t("innholdsStudio:rullerTilbake")
+                  : t("innholdsStudio:rullTilbakeFormatrevertwindowit", { formatRevertWindowit: formatRevertWindow(it.revertWindowRemainingMs) })}
               </button>
             ) : (
               <StatusPill tone={it.status === "reverted" ? "neutral" : "info"}>
@@ -349,10 +350,10 @@ function Next24Timeline({
         >
           <div>
             <div className="text-sm font-semibold text-violet-800">
-              Stille de neste 24t — vil du fylle køen?
+              {t("innholdsStudio:stilleDeNeste24tVil")}
             </div>
             <div className="text-[12px] text-slate-600 mt-0.5">
-              Ingen planlagte publiseringer eller AI-leveranser. Kjør auto-fyll for å plukke nye temaer
+              {t("innholdsStudio:ingenPlanlagtePubliseringerEllerAi")}
               fra SEO-radar og cluster-gap.
             </div>
           </div>
@@ -363,7 +364,7 @@ function Next24Timeline({
             className={`text-[12px] ${accent.bg} text-white px-3 py-1.5 rounded disabled:opacity-50 shrink-0`}
             data-testid="btn-upcoming-autofill"
           >
-            {pendingAutoFill ? "Starter…" : "⚡ Kjør auto-fyll nå"}
+            {pendingAutoFill ? "Starter…" : t("innholdsStudio:kjoerAutoFyllNaa")}
           </button>
         </div>
       </Card>
@@ -445,7 +446,8 @@ function Next24Timeline({
               : it.eta;
           const tooltip = `${typeLabel}: ${it.title}\n${formatRelative(liveEta)}${
             hasRisk ? `\nMangler: ${it.risks.map(riskLabel).join(", ")}` : ""
-          }${isDraggable ? "\n(Dra for å omplanlegge)" : ""}`;
+          }${isDraggable ? `\n(${t("innholdsStudio:draForAAOmplanlegge")})` : ""}`;
+
           return (
             <button
               key={it.id}
@@ -497,7 +499,7 @@ function Next24Timeline({
         </div>
       )}
       <div className="text-[10px] text-slate-400 mt-1" data-testid="hint-timeline-drag">
-        Tips: Dra en blå/rosa prikk for å omplanlegge publiseringen, eller en grå auto-fyll-prikk for å justere når innholdet skal genereres.
+        {t("innholdsStudio:tipsDraEnBlaaRosa")}
       </div>
 
       {/* Risiko-handlinger */}
@@ -538,7 +540,7 @@ function Next24Timeline({
                           className="text-[10px] px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
                           data-testid={`btn-upcoming-image-${it.id}`}
                         >
-                          {pendingAction === `${aid}:image` ? "…" : "Generer bilde nå"}
+                          {pendingAction === `${aid}:image` ? "…" : t("innholdsStudio:genererBildeNaa")}
                         </button>
                       )}
                       {it.risks.includes("missing_sources") && (
@@ -898,9 +900,9 @@ export default function InnholdsStudio() {
           if (stats && stats.needsReview > 0) {
             items.push({
               tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
-              label: "REVIEW-KØ",
-              text: `${stats.needsReview} elementer venter på review`,
-              sub: "Auto-tildeling kjører hver time. Dekker vakuum mens du sover.",
+              label: t("innholdsStudio:rEVIEWKoe"),
+              text: t("innholdsStudio:statsneedsReviewElementerVenterPaaReview", { statsneedsReview: stats.needsReview }),
+              sub: t("innholdsStudio:autoTildelingKjoererHverTime2"),
               onClick: goto("review"),
               testId: "ai-insight-review",
             });
@@ -911,8 +913,8 @@ export default function InnholdsStudio() {
               label: "SIST PUBLISERT",
               text: stats.lastPublished.title,
               sub: stats.lastPublished.publishedAt
-                ? `Publisert ${formatRelative(stats.lastPublished.publishedAt)} på /${stats.lastPublished.slug}.`
-                : `Publisert på /${stats.lastPublished.slug}.`,
+                ? t("innholdsStudio:publisertFormatrelativeStatsLastpublishedPublished", { statslastPublishedsl: stats.lastPublished.slug })
+                : t("innholdsStudio:publisertPaaStatslastpublishedsl", { statslastPublishedsl: stats.lastPublished.slug }),
               onClick: goto("art"),
               testId: "ai-insight-sist",
             });
@@ -920,11 +922,11 @@ export default function InnholdsStudio() {
           if (stats && stats.queued > 0) {
             const sub = anomaly?.anomaly
               ? `⚠ Eldste element ${formatMinutes(anomaly.oldestAgeMinutes)} gammelt — sjekk pipeline.`
-              : "Pipelines kjører — auto-publish frigjør planlagte utkast.";
+              : t("innholdsStudio:pipelinesKjoererAutoPublishFrigjoer");
             items.push({
               tone: anomaly?.anomaly ? "kritisk" : "mulighet",
-              label: "AI-KØ",
-              text: `${stats.queued} elementer i AI-genereringskø`,
+              label: t("innholdsStudio:aIKoe"),
+              text: t("innholdsStudio:statsqueuedElementerIAiGenereringskoe", { statsqueued: stats.queued }),
               sub,
               onClick: goto("auto"),
               testId: "ai-insight-ai-ko",
@@ -967,8 +969,8 @@ export default function InnholdsStudio() {
         </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-studio-sub">
           {statsQ.isSuccess && stats
-            ? `${stats.totalArticles} artikler totalt — ${stats.published} publisert, ${stats.drafts} utkast, ${stats.needsReview} til review, ${stats.queued} i AI-kø.`
-            : "Henter innholds-statistikk…"}
+            ? t("innholdsStudio:statsTotalArticlesArtiklerTotalt", { totalArticles: stats.totalArticles, published: stats.published, drafts: stats.drafts, needsReview: stats.needsReview, queued: stats.queued })
+            : t("innholdsStudio:henterInnholdsStatistikk")}
         </div>
         {autoFillTodayQ.isSuccess && (
           <div className="mt-2 inline-flex items-center gap-2">
@@ -1042,7 +1044,7 @@ export default function InnholdsStudio() {
           accent={accent}
           label="PUBLISERT"
           value={statsQ.isSuccess && stats ? String(stats.published) : "—"}
-          sub="live på sider"
+          sub={t("innholdsStudio:livePaaSider")}
           icon="✓"
           onClick={goto("kalender")}
           testId="kpi-publisert"
@@ -1051,7 +1053,7 @@ export default function InnholdsStudio() {
           accent={accent}
           label="VENTER REVIEW"
           value={statsQ.isSuccess && stats ? String(stats.needsReview) : "—"}
-          sub="auto-tildeling kjører hver time"
+          sub={t("innholdsStudio:autoTildelingKjoererHverTime")}
           deltaTone={stats && stats.needsReview > 0 ? "down" : "neutral"}
           icon="!"
           onClick={goto("review")}
@@ -1060,12 +1062,12 @@ export default function InnholdsStudio() {
         <div className="relative">
           <KpiCard
             accent={accent}
-            label="I AI-KØ"
+            label={t("innholdsStudio:iAiKoe")}
             value={statsQ.isSuccess && stats ? String(stats.queued) : "—"}
             sub={
               anomaly?.anomaly
                 ? `Eldste ${formatMinutes(anomaly.oldestAgeMinutes)} — sjekk pipeline`
-                : "genereres nå"
+                : t("innholdsStudio:genereresNaa")
             }
             deltaTone={anomaly?.anomaly ? "down" : "neutral"}
             icon="↻"
@@ -1114,7 +1116,7 @@ export default function InnholdsStudio() {
         />
       )}
       {upcomingError && (
-        <ErrorNote testId="state-upcoming-action-error" message={`Handling feilet: ${upcomingError}`} />
+        <ErrorNote testId="state-upcoming-action-error" message={ t("innholdsStudio:handlingFeiletUpcomingerror", { upcomingError: upcomingError })} />
       )}
 
       {/* AI har gjort i dag */}
@@ -1128,12 +1130,12 @@ export default function InnholdsStudio() {
         <AiTodayStripe items={aiActivity} onRevert={(it) => revertMut.mutate(it)} pendingRevertId={pendingRevertId} />
       )}
       {revertError && (
-        <ErrorNote testId="state-revert-error" message={`Tilbakerulling feilet: ${revertError}`} />
+        <ErrorNote testId="state-revert-error" message={ t("innholdsStudio:tilbakerullingFeiletReverterror", { revertError: revertError })} />
       )}
 
       <Card
         title="Innholds-pipeline"
-        subtitle="Status nå — fra databasen"
+        subtitle={t("innholdsStudio:statusNaaFraDatabasen")}
         action={<AutoPublishPill jobs={jobStatusQ.data?.jobs ?? null} />}
       >
         {statsQ.isLoading && <StateNote testId="state-pipeline-loading">Henter pipeline-tall…</StateNote>}
@@ -1146,7 +1148,7 @@ export default function InnholdsStudio() {
         {statsQ.isSuccess && stats && (
           <div className="grid grid-cols-5 gap-2">
             {[
-              { stage: "I AI-kø", n: stats.queued, c: "bg-slate-200", txt: "text-slate-700" },
+              { stage: t("innholdsStudio:iAiKoe2"), n: stats.queued, c: "bg-slate-200", txt: "text-slate-700" },
               { stage: "Utkast", n: stats.drafts, c: accent.soft, txt: accent.text },
               { stage: "Til review", n: stats.needsReview, c: "bg-amber-50", txt: "text-amber-700" },
               {
@@ -1177,7 +1179,7 @@ export default function InnholdsStudio() {
       {/* Tema-hull (topic gap) */}
       <Card
         title="Tema-hull — underdekkede kategorier"
-        subtitle="AI peker på områder med få artikler eller lav trafikk"
+        subtitle={t("innholdsStudio:aIPekerPaaOmraaderMed")}
       >
         {topicGapsQ.isLoading && <StateNote testId="state-gaps-loading">Henter tema-hull…</StateNote>}
         {topicGapsQ.isError && (
@@ -1188,7 +1190,7 @@ export default function InnholdsStudio() {
         )}
         {topicGapsQ.isSuccess && topicGaps.length === 0 && (
           <StateNote testId="state-gaps-empty">
-            Alle kategorier har god dekning og trafikk — ingen åpenbare hull akkurat nå.
+            {t("innholdsStudio:alleKategorierHarGodDekning")}
           </StateNote>
         )}
         {topicGapsQ.isSuccess && topicGaps.length > 0 && (
@@ -1246,7 +1248,7 @@ export default function InnholdsStudio() {
           )}
           {volumeQ.isSuccess && volumeChart.total === 0 && (
             <StateNote testId="state-volume-empty">
-              Ingen historikk ennå — anslår ~5 artikler/mnd basert på publiseringskadens.
+              {t("innholdsStudio:ingenHistorikkEnnaaAnslaar5")}
             </StateNote>
           )}
           {volumeQ.isSuccess && volumeChart.total > 0 && (
@@ -1284,7 +1286,7 @@ export default function InnholdsStudio() {
           )}
           {typesQ.isSuccess && typesData.total === 0 && (
             <StateNote testId="state-types-empty">
-              Ingen kategorisert data ennå — første kategori får 100% andel.
+              {t("innholdsStudio:ingenKategorisertDataEnnaaFoerste")}
             </StateNote>
           )}
           {typesQ.isSuccess && typesData.total > 0 && (
@@ -1335,7 +1337,7 @@ export default function InnholdsStudio() {
         )}
         {reviewQ.isSuccess && reviewArticles.length === 0 && (
           <StateNote testId="state-review-empty">
-            Køen er tom — auto-tildelingen har sannsynligvis fordelt alt. Generer nytt innhold for å fylle på.
+            {t("innholdsStudio:koeenErTomAutoTildelingen")}
           </StateNote>
         )}
         {reviewQ.isSuccess && reviewArticles.length > 0 && (
@@ -1371,7 +1373,7 @@ export default function InnholdsStudio() {
                         <span
                           className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
                           data-testid={`badge-autosuggested-review-${r.id}`}
-                          title={autoEntry?.reason || "Auto-foreslått fra SEO-radar / cluster-gap"}
+                          title={autoEntry?.reason || t("innholdsStudio:autoForeslaattFraSeoRadar")}
                         >
                           {autoLabel}
                         </span>
@@ -1428,7 +1430,7 @@ export default function InnholdsStudio() {
           )}
           {publishedWeekQ.isSuccess && publishedWeekData.total === 0 && (
             <div data-testid="state-week-empty" className="text-[12px] text-slate-500 px-3 py-3 bg-slate-50 border border-slate-100 rounded">
-              Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca.{" "}
+              {t("innholdsStudio:ingenPubliseringerDenneUka")}{" "}
               <span className="font-semibold text-slate-700">
                 {Math.max(1, Math.round((stats?.published ?? 0) / 52))}–{Math.max(2, Math.round((stats?.published ?? 0) / 26))} artikler
               </span>{" "}
@@ -1439,7 +1441,7 @@ export default function InnholdsStudio() {
                 className={`ml-2 text-[11px] ${accent.text} underline`}
                 data-testid="btn-week-empty-cta"
               >
-                Åpne kalender →
+                {t("innholdsStudio:aapneKalender")}
               </button>
             </div>
           )}
@@ -1466,7 +1468,7 @@ export default function InnholdsStudio() {
           className="col-span-2"
           action={
             <button className={`text-[11px] ${accent.text}`} onClick={goto("art")}>
-              Full rapport →
+              {t("innholdsStudio:fullRapport")}
             </button>
           }
         >
@@ -1481,7 +1483,7 @@ export default function InnholdsStudio() {
           )}
           {topPerformersQ.isSuccess && (topPerformersQ.data ?? []).length === 0 && (
             <StateNote testId="state-top-empty">
-              For tidlig å rangere — første publiserte artikkel vil dukke opp her etter ~24 timer trafikk.
+              {t("innholdsStudio:forTidligAaRangereFoerste")}
             </StateNote>
           )}
           {topPerformersQ.isSuccess && (topPerformersQ.data ?? []).length > 0 && (

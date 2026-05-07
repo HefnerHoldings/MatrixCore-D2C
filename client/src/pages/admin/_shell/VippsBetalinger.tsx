@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill } from "./_shell";
 import { useKoblingerNav } from "./useKoblingerNav";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 interface PaymentProviderRow {
@@ -81,7 +82,7 @@ function statusTone(status: string): "ok" | "warn" | "crit" {
 
 function statusLabel(status: string): string {
   switch (status) {
-    case "succeeded": return "● fullført";
+    case "succeeded": return t("vippsBetalinger:fullfoert");
     case "paid": return "● betalt";
     case "refunded": return "↩ refundert";
     case "partially_refunded": return "↩ delvis refundert";
@@ -211,9 +212,9 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
   if (providersQ.error) {
     aiItems.push({ tone: "kritisk", label: "DATAFEIL", text: "Klarte ikke hente Vipps-konfigurasjoner.", sub: String(providersQ.error) });
   } else if (providers.length === 0) {
-    aiItems.push({ tone: "advarsel", label: "INGEN KONFIG", text: "Ingen Vipps-konto er konfigurert.", sub: "Opprett MSN, subscription-key og credentials i Vipps-portal og legg dem inn her." });
+    aiItems.push({ tone: "advarsel", label: t("vippsBetalinger:iNGENKonfig"), text: t("vippsBetalinger:ingenVippsKontoErKonfigurert"), sub: "Opprett MSN, subscription-key og credentials i Vipps-portal og legg dem inn her." });
   } else if (totals.live === 0) {
-    aiItems.push({ tone: "advarsel", label: "KUN TEST", text: "Alle Vipps-kontoer er i testmodus.", sub: "Bytt til live før lansering." });
+    aiItems.push({ tone: "advarsel", label: "KUN TEST", text: t("vippsBetalinger:alleVippsKontoerErI"), sub: t("vippsBetalinger:byttTilLiveFoerLansering") });
   } else {
     aiItems.push({ tone: "mulighet", label: "AKTIV", text: `${totals.live} live-konto${totals.live === 1 ? "" : "er"} tar imot Vipps.`, sub: `${totals.recurring} recurring-charges totalt.` });
   }
@@ -225,8 +226,8 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
     aiItems.push({
       tone: "advarsel",
       label: "VENTER CAPTURE",
-      text: `${totals.trengerHandling} autoriserte Vipps-betaling${totals.trengerHandling === 1 ? "" : "er"} venter på manuell capture.`,
-      sub: "Vipps trekker ikke pengene før admin trykker Capture; autorisasjonen utløper etter 7 dager.",
+      text: t("vippsBetalinger:totalstrengerHandlinAutoriserteVippsBetalingTotals", { totalstrengerHandlin: totals.trengerHandling, totalstrengerHandlin: totals.trengerHandling === 1 ? "" : "er" }),
+      sub: t("vippsBetalinger:vippsTrekkerIkkePengeneFoer"),
       onClick: () => setFilter("trenger_handling"),
       testId: "ai-vipps-needs-action",
     });
@@ -249,7 +250,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
       <div className="grid grid-cols-5 gap-4">
         <KpiCard accent={accent} label="AKTIVE KONTOER" value={String(totals.aktive)} sub={`av ${totals.total} konfigurerte`} icon="◈" />
         <KpiCard accent={accent} label="LIVE-MODUS" value={String(totals.live)} sub={totals.live === 0 ? "kun test" : "tar imot ekte betaling"} icon="$" deltaTone={totals.live > 0 ? "up" : "down"} />
-        <KpiCard accent={accent} label="FULLFØRTE BETAL." value={String(totals.ok)} sub="siste 50 transaksjoner" icon="●" />
+        <KpiCard accent={accent} label={t("vippsBetalinger:fULLFoeRTEBetal")} value={String(totals.ok)} sub="siste 50 transaksjoner" icon="●" />
         <KpiCard accent={accent} label="OMSETNING (NOK)" value={formatNok(totals.totalNok)} sub="netto etter refusjon" icon="↗" />
         <KpiCard
           accent={ACCENTS.amber}
@@ -266,9 +267,9 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
       {aiItems.length > 0 && <AiInsightRow items={aiItems} />}
 
       {showForm && (
-        <Card title={form.id ? "Rediger Vipps-konto" : "Ny Vipps-konto"} className="col-span-12">
+        <Card title={form.id ? t("vippsBetalinger:redigerVippsKonto") : "Ny Vipps-konto"} className="col-span-12">
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Front (la stå tom for fallback)">
+            <Field label={t("vippsBetalinger:frontLaStaaTomFor")}>
               <select
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm"
                 value={form.frontId}
@@ -321,7 +322,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                 data-testid="input-client-id"
               />
             </Field>
-            <Field label={`Client Secret ${form.id ? "— la stå tom for å beholde" : ""}`}>
+            <Field label={`Client Secret ${form.id ? t("vippsBetalinger:laStaaTomForAaBeholde") : ""}`}>
               <input
                 type="password"
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm font-mono"
@@ -331,7 +332,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                 data-testid="input-client-secret"
               />
             </Field>
-            <Field label={`Subscription Key (Ocp-Apim-Subscription-Key) ${form.id ? "— la stå tom for å beholde" : ""}`}>
+            <Field label={`Subscription Key (Ocp-Apim-Subscription-Key) ${form.id ? t("vippsBetalinger:laStaaTomForAaBeholde") : ""}`}>
               <input
                 type="password"
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm font-mono"
@@ -341,7 +342,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                 data-testid="input-subscription-key"
               />
             </Field>
-            <Field label={`Webhook signing secret ${form.id ? "— la stå tom for å beholde" : ""}`}>
+            <Field label={`Webhook signing secret ${form.id ? t("vippsBetalinger:laStaaTomForAaBeholde") : ""}`}>
               <input
                 type="password"
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm font-mono"
@@ -382,14 +383,14 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
               className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
               onClick={() => { setShowForm(false); setForm(EMPTY_FORM); }}
               data-testid="btn-cancel"
-            >AVBRYT</button>
+            >{t("vippsBetalinger:avbryt")}</button>
             <button
               type="button"
               className={`px-3 py-1.5 text-xs ${accent.bg} text-white rounded-md font-mono tracking-wider`}
               onClick={() => upsertM.mutate(form)}
               disabled={upsertM.isPending}
               data-testid="btn-save-provider"
-            >{upsertM.isPending ? "LAGRER…" : "LAGRE"}</button>
+            >{upsertM.isPending ? t("vippsBetalinger:lAGRER") : t("vippsBetalinger:lAGRE")}</button>
           </div>
         </Card>
       )}
@@ -397,14 +398,14 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Vipps-kontoer"
-          subtitle={providers.length === 0 ? "Ingen kontoer konfigurert ennå." : `${providers.length} konto${providers.length === 1 ? "" : "er"}`}
+          subtitle={providers.length === 0 ? t("vippsBetalinger:ingenKontoerKonfigurertEnnaa") : t("vippsBetalinger:providersLengthKontoer", { count: providers.length })}
           className="col-span-12"
         >
           {providersQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster …</div>}
           {!providersQ.isLoading && providers.length === 0 && (
             <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-providers">
               <div className="text-[13px] font-semibold text-slate-700">Ingen Vipps-kontoer</div>
-              <div className="text-[12px] text-slate-500 mt-1">Legg til en konto for å aktivere Vipps i checkout.</div>
+              <div className="text-[12px] text-slate-500 mt-1">{t("vippsBetalinger:leggTilEnKontoFor")}</div>
             </div>
           )}
           {providers.length > 0 && (
@@ -464,7 +465,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                               setShowForm(true);
                             }}
                             data-testid={`btn-edit-${p.id}`}
-                          >Rediger</button>
+                          >{t("vippsBetalinger:rediger")}<//button>
                           <button
                             className="text-[11px] text-rose-600 font-medium hover:underline"
                             onClick={() => {
@@ -473,7 +474,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                               }
                             }}
                             data-testid={`btn-delete-${p.id}`}
-                          >Slett</button>
+                          >{t("vippsBetalinger:slett")}<//button>
                         </td>
                       </tr>
                     );
@@ -486,12 +487,12 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
 
         <Card
           title="Siste transaksjoner"
-          subtitle={paymentsQ.isLoading ? "Laster …" : `${filteredPayments.length} av ${payments.length} betaling${payments.length === 1 ? "" : "er"} — sortert nyest først`}
+          subtitle={paymentsQ.isLoading ? "Laster …" : t("vippsBetalinger:filteredPaymentslengAvPaymentslengthBetalingPaymen", { filteredPaymentsleng: filteredPayments.length, paymentslength: payments.length, paymentslength1__er: payments.length === 1 ? "" : "er" })}
           className="col-span-12"
           action={
             <div className="flex gap-1" role="tablist" aria-label="Transaksjons-filter">
               {([
-                { id: "alle", label: "Alle", count: payments.length },
+                { id: "alle", label: t("vippsBetalinger:alle"), count: payments.length },
                 { id: "trenger_handling", label: "Trenger handling", count: totals.trengerHandling },
               ] as const).map((tab) => {
                 const active = filter === tab.id;
@@ -523,8 +524,8 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
           {paymentsQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster transaksjoner …</div>}
           {!paymentsQ.isLoading && payments.length === 0 && (
             <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-payments">
-              <div className="text-[13px] font-semibold text-slate-700">Ingen Vipps-transaksjoner ennå</div>
-              <div className="text-[12px] text-slate-500 mt-1">Transaksjoner dukker opp her etter første vellykkede Vipps-belastning.</div>
+              <div className="text-[13px] font-semibold text-slate-700">{t("vippsBetalinger:ingenVippsTransaksjonerEnnaa")}</div>
+              <div className="text-[12px] text-slate-500 mt-1">{t("vippsBetalinger:transaksjonerDukkerOppHerEtter")}</div>
             </div>
           )}
           {!paymentsQ.isLoading && payments.length > 0 && filteredPayments.length === 0 && (
@@ -541,7 +542,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                     <th className="text-left py-2 font-medium">Dato</th>
                     <th className="text-left py-2 font-medium">Reference</th>
                     <th className="text-left py-2 font-medium">Ordre / abo</th>
-                    <th className="text-right py-2 font-medium">Beløp</th>
+                    <th className="text-right py-2 font-medium">{t("vippsBetalinger:beloep")}</th>
                     <th className="text-right py-2 font-medium">Refundert</th>
                     <th className="text-left py-2 font-medium">Status</th>
                     <th className="text-left py-2 font-medium">Feil</th>
@@ -567,13 +568,13 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                               type="button"
                               className="px-2.5 py-1 text-[11px] font-mono tracking-wider rounded-md bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
                               onClick={() => {
-                                if (confirm(`Capture ${formatNok(Number(p.amount), p.currency)} fra Vipps nå?`)) {
+                                if (confirm( t("vippsBetalinger:captureFormatnoknumberpamouFraVippsNaa", { formatNokNumberpamou: formatNok(Number(p.amount), p.currency) }))) {
                                   captureM.mutate(p.id);
                                 }
                               }}
                               disabled={captureBusy}
                               data-testid={`btn-capture-${p.id}`}
-                            >{captureBusy ? "CAPTURER…" : "↻ CAPTURE NÅ"}</button>
+                            >{captureBusy ? "CAPTURER…" : t("vippsBetalinger:cAPTURENaa")}</button>
                           ) : (
                             <span className="text-[11px] text-slate-300">—</span>
                           )}

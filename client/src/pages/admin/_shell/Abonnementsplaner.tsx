@@ -24,6 +24,7 @@ import {
   type UpsertSubscriptionPlanInput,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 // Task #966 — Abo-planer er nå en fane i Abonnement-hub-en.
 const nav = nettbutikkNav("abo");
@@ -51,14 +52,14 @@ interface FormState {
 const FREQ_LABEL: Record<string, string> = {
   day: "dag",
   week: "uke",
-  month: "måned",
-  year: "år",
+  month: t("abonnementsplaner:maaned2"),
+  year: t("abonnementsplaner:aar"),
 };
 
 const PRICE_MODES = [
-  { value: "fixed", label: "Fast pris (øre)" },
+  { value: "fixed", label: t("abonnementsplaner:fastPrisOere") },
   { value: "percent_off", label: "% rabatt" },
-  { value: "amount_off", label: "Beløp av (øre)" },
+  { value: "amount_off", label: t("abonnementsplaner:beloepAvOere") },
   { value: "free", label: "Gratis" },
 ];
 
@@ -87,7 +88,7 @@ const EMPTY_FORM: FormState = {
   cycleFrequencyValue: "1",
   quantityPerDelivery: "1",
   phases: [
-    { _key: newKey(), sequence: 1, kind: "intro", cycles: 1, priceMode: "free", value: 0, label: "Gratis prøve" },
+    { _key: newKey(), sequence: 1, kind: "intro", cycles: 1, priceMode: "free", value: 0, label: t("abonnementsplaner:gratisProeve") },
     { _key: newKey(), sequence: 2, kind: "standard", cycles: null, priceMode: "fixed", value: 0, label: "Standardpris" },
   ],
   loyaltyTiers: [],
@@ -158,32 +159,32 @@ function statusTone(status: string): string {
 // ---------- Validation ----------
 
 function validateForm(f: FormState): string | null {
-  if (!f.name.trim()) return "Navn er påkrevd.";
-  if (!f.slug.trim()) return "Slug er påkrevd.";
-  if (!f.productName.trim()) return "Produktnavn er påkrevd.";
-  if (f.phases.length === 0) return "Planen må ha minst én pris-fase.";
+  if (!f.name.trim()) return t("abonnementsplaner:navnErPaakrevd");
+  if (!f.slug.trim()) return t("abonnementsplaner:slugErPaakrevd");
+  if (!f.productName.trim()) return t("abonnementsplaner:produktnavnErPaakrevd");
+  if (f.phases.length === 0) return t("abonnementsplaner:planenMaaHaMinstN");
   const seqSet = new Set<number>();
   for (const p of f.phases) {
-    if (!Number.isFinite(p.sequence) || p.sequence < 1) return "Fase-rekkefølge må være et heltall ≥ 1.";
-    if (seqSet.has(p.sequence)) return `To faser har samme rekkefølge (${p.sequence}). Juster verdiene.`;
+    if (!Number.isFinite(p.sequence) || p.sequence < 1) return t("abonnementsplaner:faseRekkefoelgeMaaVaereEt");
+    if (seqSet.has(p.sequence)) return  t("abonnementsplaner:toFaserHarSammeRekkefoelge", { psequence: p.sequence });
     seqSet.add(p.sequence);
     if (p.priceMode === "percent_off" && (p.value < 0 || p.value > 100)) {
-      return "Prosent-rabatt må være mellom 0 og 100.";
+      return t("abonnementsplaner:prosentRabattMaaVaereMellom");
     }
-    if (p.cycles != null && p.cycles < 1) return "Antall sykluser må være ≥ 1 (eller tomt for ∞).";
+    if (p.cycles != null && p.cycles < 1) return t("abonnementsplaner:antallSykluserMaaVaere1");
   }
   const tierSeq = new Set<number>();
   for (const t of f.loyaltyTiers) {
-    if (!Number.isFinite(t.sequence) || t.sequence < 1) return "Lojalitets-rekkefølge må være ≥ 1.";
-    if (tierSeq.has(t.sequence)) return `To lojalitetsnivåer har samme rekkefølge (${t.sequence}).`;
+    if (!Number.isFinite(t.sequence) || t.sequence < 1) return t("abonnementsplaner:lojalitetsRekkefoelgeMaaVaere1");
+    if (tierSeq.has(t.sequence)) return  t("abonnementsplaner:toLojalitetsnivaaerHarSammeRekkefoelge", { tsequence: t.sequence });
     tierSeq.add(t.sequence);
-    if (t.threshold < 0) return "Minimum-sykluser kan ikke være negativ.";
+    if (t.threshold < 0) return t("abonnementsplaner:minimumSykluserKanIkkeVaere");
     if (t.discountMode === "percent_off" && (t.value < 0 || t.value > 100)) {
-      return "Lojalitets-prosent må være mellom 0 og 100.";
+      return t("abonnementsplaner:lojalitetsProsentMaaVaereMellom");
     }
   }
   const basePrice = Math.round(parseFloat(f.basePriceKr.replace(",", ".") || "0") * 100);
-  if (!Number.isFinite(basePrice) || basePrice < 0) return "Grunnpris må være et positivt tall.";
+  if (!Number.isFinite(basePrice) || basePrice < 0) return t("abonnementsplaner:grunnprisMaaVaereEtPositivt");
   return null;
 }
 
@@ -320,7 +321,7 @@ export default function Abonnementsplaner() {
   const handleSave = () => {
     const error = validateForm(form);
     if (error) {
-      toast({ title: "Kan ikke lagre", description: error, variant: "destructive" });
+      toast({ title: t("abonnementsplaner:kanIkkeLagre"), description: error, variant: "destructive" });
       return;
     }
     const input = formToInput(form, creating ? undefined : selectedId ?? undefined);
@@ -342,7 +343,7 @@ export default function Abonnementsplaner() {
     if (activeCount > 0) {
       toast({
         title: "Kan ikke slette plan",
-        description: `${activeCount} aktive abonnement bruker denne planen. Migrer eller kanseller dem først.`,
+        description: t("abonnementsplaner:activeCountAktiveAbonnementBrukerDenne", { activeCount: activeCount }),
         variant: "destructive",
       });
       return;
@@ -366,7 +367,7 @@ export default function Abonnementsplaner() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Abonnementer", "Abo-planer"]}
       pageTitle="Abonnementsplaner"
-      pageSubtitle="Definer planer, pris-faser og lojalitetsnivåer for interne abonnementer"
+      pageSubtitle={t("abonnementsplaner:definerPlanerPrisFaserOg")}
       nav={nav}
       accent={accent}
       headerActions={
@@ -382,14 +383,14 @@ export default function Abonnementsplaner() {
       <HubTabs activeId="abo-planer" tabs={ABO_HUB_TABS} />
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label="Antall planer" value={String(totalPlans)} accent={accent} testId="kpi-total-plans" />
-        <KpiCard label="Aktive planer" value={String(activePlans)} accent={accent} testId="kpi-active-plans" />
+        <KpiCard label={t("abonnementsplaner:aktivePlaner")} value={String(activePlans)} accent={accent} testId="kpi-active-plans" />
         <KpiCard label="Pris-faser totalt" value={String(totalPhases)} accent={accent} testId="kpi-total-phases" />
-        <KpiCard label="Aktive abonnement" value={String(totalActive)} accent={accent} testId="kpi-total-active-subs" />
+        <KpiCard label={t("abonnementsplaner:aktiveAbonnement")} value={String(totalActive)} accent={accent} testId="kpi-total-active-subs" />
       </div>
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-5">
-          <Card title="Planer" subtitle="Velg en plan for å redigere">
+          <Card title="Planer" subtitle={t("abonnementsplaner:velgEnPlanForAa")}>
             {plansQ.isLoading ? (
               <div className="text-sm text-slate-500" data-testid="text-loading-plans">Laster…</div>
             ) : plans.length === 0 ? (
@@ -397,7 +398,7 @@ export default function Abonnementsplaner() {
                 className="text-sm text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded"
                 data-testid="text-no-plans"
               >
-                Ingen abonnementsplaner enda. Klikk «+ Ny plan» for å opprette den første.
+                {t("abonnementsplaner:ingenAbonnementsplanerEndaKlikkNy")}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -466,7 +467,7 @@ export default function Abonnementsplaner() {
 
         <div className="col-span-7">
           {!creating && !selectedDetail ? (
-            <Card title="Detaljer" subtitle="Velg en plan, eller opprett en ny">
+            <Card title="Detaljer" subtitle={t("abonnementsplaner:velgEnPlanEllerOpprett")}>
               <div className="text-sm text-slate-500" data-testid="text-empty-detail">Ingen plan valgt.</div>
             </Card>
           ) : (
@@ -590,7 +591,7 @@ function PlanEditor({
     <div className="space-y-4">
       <Card
         title={creating ? "Ny plan" : `Rediger plan: ${form.name || "(uten navn)"}`}
-        subtitle={creating ? "Definer grunninfo, pris-faser og lojalitetsnivåer" : `${activeSubscriptionsCount} aktive abonnement bruker denne planen`}
+        subtitle={creating ? t("abonnementsplaner:definerGrunninfoPrisFaserOgLojalitetsnivaaer") : t("abonnementsplaner:activeSubscriptionsCAktiveAbonnementBrukerDenne", { activeSubscriptionsC: activeSubscriptionsCount })}
         action={
           <div className="flex gap-2">
             <button
@@ -609,7 +610,7 @@ function PlanEditor({
               onClick={onSave}
               disabled={isSaving}
             >
-              {isSaving ? "Lagrer…" : creating ? "Opprett plan" : "Lagre endringer"}
+              {isSaving ? t("abonnementsplaner:lagrer") : creating ? "Opprett plan" : t("abonnementsplaner:lagreEndringer")}
             </button>
           </div>
         }
@@ -633,7 +634,7 @@ function PlanEditor({
               data-testid="input-plan-name"
             />
           </Field>
-          <Field label="Slug" required hint="Brukes i URL og API. Kun små bokstaver / tall / bindestrek.">
+          <Field label="Slug" required hint={t("abonnementsplaner:brukesIUrlOgApi")}>
             <input
               type="text"
               className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5 font-mono"
@@ -669,7 +670,7 @@ function PlanEditor({
               data-testid="input-plan-description"
             />
           </Field>
-          <Field label="Grunnpris (kr)" required hint="Lagres som øre i databasen.">
+          <Field label="Grunnpris (kr)" required hint={t("abonnementsplaner:lagresSomOereIDatabasen")}>
             <input
               type="number"
               min={0}
@@ -680,7 +681,7 @@ function PlanEditor({
               data-testid="input-plan-base-price"
             />
           </Field>
-          <Field label="Aktiv" hint="Slå av for å skjule planen for nye abos uten å arkivere den.">
+          <Field label="Aktiv" hint={t("abonnementsplaner:slaaAvForAaSkjule")}>
             <div className="flex items-center gap-3 pt-1">
               <label className="inline-flex items-center cursor-pointer">
                 <input
@@ -714,8 +715,8 @@ function PlanEditor({
             >
               <option value="day">Dag</option>
               <option value="week">Uke</option>
-              <option value="month">Måned</option>
-              <option value="year">År</option>
+              <option value="month">{t("abonnementsplaner:maaned")}</option>
+              <option value="year">{t("abonnementsplaner:aar2")}</option>
             </select>
           </Field>
           <Field label="Frekvens-verdi" hint="Hvor mange enheter mellom hver fornying.">
@@ -746,7 +747,7 @@ function PlanEditor({
       {/* ---------- Pris-faser ---------- */}
       <Card
         title="Pris-faser"
-        subtitle="Sekvensiell prising — første fase brukes på første ordre, så går abonnementet videre nedover listen."
+        subtitle={t("abonnementsplaner:sekvensiellPrisingFoersteFaseBrukes")}
         action={
           <button
             type="button"
@@ -760,7 +761,7 @@ function PlanEditor({
       >
         {sortedPhases.length === 0 ? (
           <div className="text-sm text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded" data-testid="text-no-phases">
-            Ingen faser. Legg til minst én — den siste bør vanligvis være «full pris i alle videre sykluser».
+            {t("abonnementsplaner:ingenFaserLeggTilMinst")}
           </div>
         ) : (
           <div className="space-y-2">
@@ -851,7 +852,7 @@ function PlanEditor({
                       className="text-[12px] text-rose-600 border border-rose-200 rounded px-2 py-1 hover:bg-rose-50"
                       onClick={() => removePhase(p._key)}
                       data-testid={`button-remove-phase-${p._key}`}
-                    >Slett</button>
+                    >{t("abonnementsplaner:slett")}<//button>
                   </div>
                 </div>
                 <div className="grid grid-cols-12 gap-2 mt-2">
@@ -867,7 +868,7 @@ function PlanEditor({
                     />
                   </div>
                   <div className="col-span-3 text-right">
-                    <div className="text-[11px] text-slate-500 mb-0.5">Forhåndsvisning</div>
+                    <div className="text-[11px] text-slate-500 mb-0.5">{t("abonnementsplaner:forhaandsvisning")}</div>
                     <div className="text-xs text-slate-700 italic" data-testid={`text-phase-preview-${p._key}`}>
                       {describePhase(p)}
                     </div>
@@ -881,8 +882,8 @@ function PlanEditor({
 
       {/* ---------- Lojalitetsnivåer ---------- */}
       <Card
-        title="Lojalitetsnivåer"
-        subtitle="Belønner kunder som har holdt seg over tid. Aktiveres når kunden krysser terskelen."
+        title={t("abonnementsplaner:lojalitetsnivaaer")}
+        subtitle={t("abonnementsplaner:beloennerKunderSomHarHoldt")}
         action={
           <button
             type="button"
@@ -890,13 +891,13 @@ function PlanEditor({
             data-testid="button-add-tier"
             onClick={addTier}
           >
-            + Legg til nivå
+            {t("abonnementsplaner:leggTilNivaa")}
           </button>
         }
       >
         {form.loyaltyTiers.length === 0 ? (
           <div className="text-sm text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded" data-testid="text-no-tiers">
-            Ingen lojalitetsnivåer. Helt valgfritt — planen fungerer uten.
+            {t("abonnementsplaner:ingenLojalitetsnivaaerHeltValgfrittPlane")}
           </div>
         ) : (
           <div className="space-y-2">
@@ -926,7 +927,7 @@ function PlanEditor({
                     <input
                       type="text"
                       className="w-full text-sm border border-slate-300 rounded px-2 py-1"
-                      placeholder="Sølv / Gull / VIP"
+                      placeholder={t("abonnementsplaner:soelvGullVip")}
                       value={t.name ?? ""}
                       onChange={(e) => updateTier(t._key, { name: e.target.value })}
                       data-testid={`input-tier-name-${t._key}`}
@@ -942,7 +943,7 @@ function PlanEditor({
                     >
                       <option value="renewals">Antall fornyinger</option>
                       <option value="cycles">Antall sykluser</option>
-                      <option value="months">Måneder</option>
+                      <option value="months">{t("abonnementsplaner:maaneder")}</option>
                     </select>
                   </div>
                   <div className="col-span-2">
@@ -966,8 +967,8 @@ function PlanEditor({
                       data-testid={`select-tier-mode-${t._key}`}
                     >
                       <option value="percent_off">% rabatt</option>
-                      <option value="amount_off">Beløp av (øre)</option>
-                      <option value="fixed">Fast pris (øre)</option>
+                      <option value="amount_off">{t("abonnementsplaner:beloepAvOere")}</option>
+                      <option value="fixed">{t("abonnementsplaner:fastPrisOere")}</option>
                     </select>
                   </div>
                   <div className="col-span-1">
@@ -988,7 +989,7 @@ function PlanEditor({
                       className="text-[12px] text-rose-600 border border-rose-200 rounded px-2 py-1 hover:bg-rose-50"
                       onClick={() => removeTier(t._key)}
                       data-testid={`button-remove-tier-${t._key}`}
-                    >Slett</button>
+                    >{t("abonnementsplaner:slett")}<//button>
                   </div>
                 </div>
               ))}
@@ -1003,7 +1004,7 @@ function PlanEditor({
             <div className="text-sm text-slate-700" data-testid="text-delete-warning">
               {activeSubscriptionsCount > 0 ? (
                 <span className="text-amber-700">
-                  Kan ikke slette — <strong>{activeSubscriptionsCount}</strong> aktive abonnement{activeSubscriptionsCount === 1 ? "" : "er"} bruker denne planen. Migrer eller kanseller dem først.
+                  {t("abonnementsplaner:kanIkkeSlette", { count: activeSubscriptionsCount })}
                 </span>
               ) : (
                 <span>Ingen aktive abonnement bruker planen — den kan trygt slettes.</span>
@@ -1016,7 +1017,7 @@ function PlanEditor({
               disabled={isDeleting || activeSubscriptionsCount > 0}
               data-testid="button-delete-plan"
             >
-              {isDeleting ? "Sletter…" : "Slett plan"}
+              {isDeleting ? t("abonnementsplaner:sletter") : t("abonnementsplaner:slettPlan")}
             </button>
           </div>
         </Card>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 type StepState = "done" | "active" | "todo";
 
 type StepDef = {
@@ -20,11 +21,11 @@ const STEP_DEFS: StepDef[] = [
     title: "Koble Shopify-butikken din",
     description:
       "Vi henter produkter, ordre og kunder direkte fra Shopify. Du finner Admin-API-token under Apps → Develop apps i din Shopify-konto.",
-    nextLabel: "Neste — Importer produkter →",
+    {t("onboardingVeiviser:nextLabelNesteImporterProdukter")}
   },
   {
     id: 2,
-    label: "Importer produkter",
+    label: t("onboardingVeiviser:importerProdukter"),
     glyph: "◯",
     title: "Importer produktene dine",
     description:
@@ -33,9 +34,9 @@ const STEP_DEFS: StepDef[] = [
   },
   {
     id: 3,
-    label: "Sett brand",
+    label: t("onboardingVeiviser:settBrand"),
     glyph: "◯",
-    title: "Velg brand-uttrykk",
+    title: t("onboardingVeiviser:velgBrandUttrykk"),
     description:
       "Last opp logo, velg hovedfarge og typografi. MatrixCORE bruker dette i e-post-maler, kvitteringer og kundeportalen.",
     nextLabel: "Neste — Inviter team →",
@@ -46,8 +47,8 @@ const STEP_DEFS: StepDef[] = [
     glyph: "◯",
     title: "Inviter team-medlemmene dine",
     description:
-      "Legg til kollegaer på e-post og gi dem rolle (admin, kundeservice eller markedsføring). De får invitasjon med engangslenke.",
-    nextLabel: "Fullfør oppsett →",
+      t("onboardingVeiviser:leggTilKollegaerPaaE"),
+    nextLabel: t("onboardingVeiviser:fullfoerOppsett"),
   },
 ];
 
@@ -87,7 +88,7 @@ export default function OnboardingVeiviser() {
       setConn("error");
       toast({
         title: "Mangler felt",
-        description: "Fyll inn både domene og admin-token før du tester.",
+        description: t("onboardingVeiviser:fyllInnBaadeDomeneOg"),
         variant: "destructive",
       });
       return;
@@ -105,8 +106,8 @@ export default function OnboardingVeiviser() {
   const handleNext = () => {
     if (activeStep === 1 && conn !== "ok") {
       toast({
-        title: "Test tilkoblingen først",
-        description: "Vi må verifisere Shopify-tilkoblingen før vi går videre.",
+        title: t("onboardingVeiviser:testTilkoblingenFoerst"),
+        description: t("onboardingVeiviser:viMaaVerifisereShopifyTilkoblingen"),
         variant: "destructive",
       });
       return;
@@ -114,8 +115,8 @@ export default function OnboardingVeiviser() {
     setCompleted((prev) => (prev.includes(activeStep) ? prev : [...prev, activeStep]));
     if (activeStep === STEP_DEFS.length) {
       toast({
-        title: "Onboarding fullført",
-        description: "Du er klar til å bruke MatrixCORE.",
+        title: t("onboardingVeiviser:onboardingFullfoert"),
+        description: t("onboardingVeiviser:duErKlarTilAa"),
       });
       return;
     }
@@ -124,7 +125,7 @@ export default function OnboardingVeiviser() {
 
   const handleBack = () => {
     if (activeStep === 1) {
-      toast({ title: "Du er på første steg" });
+      toast({ title: t("onboardingVeiviser:duErPaaFoersteSteg") });
       return;
     }
     goToStep(activeStep - 1);
@@ -132,7 +133,7 @@ export default function OnboardingVeiviser() {
 
   const handleSkip = () => {
     toast({
-      title: "Hoppet over for nå",
+      title: t("onboardingVeiviser:hoppetOverForNaa"),
       description: "Du kan fortsette oppsettet senere fra MatrixCORE-dashbordet.",
     });
   };
@@ -248,7 +249,7 @@ export default function OnboardingVeiviser() {
                 {conn === "ok" && (
                   <div className="flex items-center gap-2 text-[12px] text-emerald-700" data-testid="status-tilkobling">
                     <span className="w-5 h-5 rounded-full bg-emerald-100 grid place-items-center text-[10px]">✓</span>
-                    <span>Tilkoblet — fant <span className="font-semibold tabular-nums">1 600</span> produkter, <span className="font-semibold tabular-nums">248</span> ordre</span>
+                    <span>{t("onboardingVeiviser:tilkobletFant")}</span>
                   </div>
                 )}
                 {conn === "error" && (
@@ -270,7 +271,7 @@ export default function OnboardingVeiviser() {
           {current.id === 2 && (
             <div className="mt-8 space-y-3 text-sm text-slate-700" data-testid="panel-step-2">
               <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
-                <span>Aktive produkter</span>
+                <span>{t("onboardingVeiviser:aktiveProdukter")}</span>
                 <span className="font-mono tabular-nums font-semibold">1 600</span>
               </div>
               <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
@@ -282,7 +283,7 @@ export default function OnboardingVeiviser() {
                 <span className="font-mono tabular-nums font-semibold">5 980</span>
               </div>
               <p className="text-[12px] text-slate-500 pt-1">
-                Trykk "Neste" for å starte importen. Den fortsetter i bakgrunnen.
+                {t("onboardingVeiviser:trykkNesteForAaStarte")}
               </p>
             </div>
           )}
@@ -320,7 +321,7 @@ export default function OnboardingVeiviser() {
                 data-testid="input-team-epost"
               />
               <p className="text-[12px] text-slate-500">
-                Du kan invitere flere senere fra Innstillinger → Team.
+                {t("onboardingVeiviser:duKanInvitereFlereSenere")}
               </p>
             </div>
           )}
@@ -334,7 +335,7 @@ export default function OnboardingVeiviser() {
               className="text-[12px] text-slate-500 hover:text-slate-800 hover:underline"
               data-testid="link-hopp-over"
             >
-              Hopp over for nå
+              {t("onboardingVeiviser:hoppOverForNaa")}
             </button>
             <div className="flex items-center gap-2">
               <button
@@ -344,7 +345,7 @@ export default function OnboardingVeiviser() {
                 className="text-sm border border-slate-200 rounded-md px-3.5 py-2 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                 data-testid="btn-tilbake"
               >
-                Tilbake
+                {t("onboardingVeiviser:tilbake")}
               </button>
               <button
                 type="button"

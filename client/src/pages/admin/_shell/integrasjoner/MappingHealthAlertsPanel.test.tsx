@@ -23,6 +23,7 @@ import {
 } from "@tanstack/react-query";
 
 import { MappingHealthAlertsPanel } from "./MappingHealthAlertsPanel";
+import { useTranslation } from "react-i18next";
 import {
   api,
   type ConnectorHealthAlert,
@@ -171,7 +172,7 @@ function makeFetchStub(opts?: {
                 ...ACTIVE_ALERT,
                 ackedAt: "2026-05-02T08:00:00.000Z",
                 ackedBy: "drift",
-                ackComment: "Sett på",
+                ackComment: t("mappingHealthAlertsPanel.test:settPaa"),
               },
             ],
           }
@@ -275,7 +276,7 @@ describe("<MappingHealthAlertsPanel /> — alarm-rendering, ack-dialog, PATCH", 
     ).not.toBeInTheDocument();
   });
 
-  it("åpner ack-dialog med connector + sti pre-fylt når 'Kvitter ut' klikkes", async () => {
+  it(t("mappingHealthAlertsPanel.test:aapnerAckDialogMedConnector"), async () => {
     const { fetchMock } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -311,7 +312,7 @@ describe("<MappingHealthAlertsPanel /> — alarm-rendering, ack-dialog, PATCH", 
     // Skriv kommentar og velg "4 timer"-snooze (overstyrer
     // default 24-t).
     fireEvent.change(screen.getByTestId("input-ack-comment"), {
-      target: { value: "Varslet leverandør" },
+      target: { value: t("mappingHealthAlertsPanel.test:varsletLeverandoer") },
     });
     fireEvent.click(screen.getByTestId("button-snooze-4"));
 
@@ -330,7 +331,7 @@ describe("<MappingHealthAlertsPanel /> — alarm-rendering, ack-dialog, PATCH", 
       expect(ackCall).toBeDefined();
       const body = JSON.parse(ackCall!.body!);
       expect(body).toMatchObject({
-        comment: "Varslet leverandør",
+        comment: t("mappingHealthAlertsPanel.test:varsletLeverandoer"),
         snoozeHours: 4,
       });
     });

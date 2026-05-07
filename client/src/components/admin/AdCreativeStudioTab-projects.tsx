@@ -103,7 +103,7 @@ export function ProjectOverview() {
       const assets = projectDetails?.assets || [];
       const assetIds = assets.filter(a => a.fileUrl || a.status === "approved").map(a => a.id);
       if (assetIds.length === 0) {
-        setSaveResult({ projectId, message: "Ingen assets å lagre", type: "error" });
+        setSaveResult({ projectId, message: t("adCreativeStudioTabProjects:ingenAssetsAaLagre"), type: "error" });
         return;
       }
       const result = await apiRequest<{ message: string }>("/api/admin/studio/save-to-campaign", {
@@ -165,7 +165,7 @@ export function ProjectOverview() {
             <p className="text-xl font-bold text-stone-800">{pd.assets.length}</p>
           </div>
           <div className="border border-stone-200 bg-white p-4">
-            <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wide mb-1">Koblede kampanjer</p>
+            <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wide mb-1">{t("adCreativeStudioTabProjects:kobledeKampanjer")}</p>
             <p className="text-xl font-bold text-stone-800">{pd.linkedCampaigns.length}</p>
           </div>
           <div className="border border-stone-200 bg-white p-4">
@@ -176,7 +176,7 @@ export function ProjectOverview() {
 
         {pd.linkedCampaigns.length > 0 && (
           <div className="border border-stone-200 bg-white p-4 mb-4">
-            <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Koblede kampanjer</h4>
+            <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{t("adCreativeStudioTabProjects:kobledeKampanjer")}</h4>
             <div className="space-y-2">
               {pd.linkedCampaigns.map((c: any) => (
                 <div key={c.id} className="flex items-center gap-3 p-2 bg-stone-50 border border-stone-100" data-testid={`linked-campaign-${c.id}`}>
@@ -191,17 +191,17 @@ export function ProjectOverview() {
         )}
 
         <div className="border border-stone-200 bg-white p-4 mb-4">
-          <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Lagre til kampanje</h4>
+          <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{t("adCreativeStudioTabProjects:lagreTilKampanje")}</h4>
           <div className="flex items-end gap-3">
             <div className="flex-1">
-              <label className="block text-[11px] text-stone-500 mb-1">Velg kampanje</label>
+              <label className="block text-[11px] text-stone-500 mb-1">{t("adCreativeStudioTabProjects:velgKampanje")}</label>
               <select
                 value={selectedCampaignId}
                 onChange={(e) => setSelectedCampaignId(e.target.value)}
                 className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
                 data-testid="select-campaign-project"
               >
-                <option value="">Velg kampanje…</option>
+                <option value="">{t("adCreativeStudioTabProjects:velgKampanje2")}</option>
                 {campaigns.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -214,7 +214,7 @@ export function ProjectOverview() {
               data-testid="button-save-project-to-campaign"
             >
               {savingToCampaign === pd.project.id ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-              {savingToCampaign === pd.project.id ? "Lagrer…" : "Lagre alle assets"}
+              {savingToCampaign === pd.project.id ? t("adCreativeStudioTabProjects:lagrer") : t("adCreativeStudioTabProjects:lagreAlleAssets")}
             </button>
           </div>
           {saveResult && saveResult.projectId === pd.project.id && (
@@ -260,8 +260,8 @@ export function ProjectOverview() {
       {projects.length === 0 ? (
         <div className="border border-stone-200 bg-white p-10 text-center">
           <FileText size={36} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm font-medium text-stone-700 mb-1">{t("adCreative.projects.empty", "Ingen prosjekter ennå")}</p>
-          <p className="text-xs text-stone-400">{t("adCreative.projects.emptyHint", "Prosjekter opprettes automatisk når du bruker Studio-modusen.")}</p>
+          <p className="text-sm font-medium text-stone-700 mb-1">{t("adCreative.projects.empty", t("adCreativeStudioTabProjects:ingenProsjekterEnnaa"))}</p>
+          <p className="text-xs text-stone-400">{t("adCreative.projects.emptyHint", t("adCreativeStudioTabProjects:prosjekterOpprettesAutomatiskNaarDu"))}</p>
         </div>
       ) : (
         <div className="space-y-2">

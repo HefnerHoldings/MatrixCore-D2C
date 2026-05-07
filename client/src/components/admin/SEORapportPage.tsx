@@ -14,6 +14,7 @@ import { KeywordTracker } from "./KeywordTracker";
 import { CoreWebVitals } from "./CoreWebVitals";
 import { InternalLinksOverview } from "./InternalLinksOverview";
 
+import { useTranslation } from "react-i18next";
 interface AuditResult {
   overallScore: number;
   grade: string;
@@ -136,8 +137,8 @@ function ChangeIndicator({ value, inverted = false }: { value: number; inverted?
 function OpportunityBadge({ opportunity }: { opportunity: string }) {
   const labels: Record<string, { text: string; className: string }> = {
     low_ctr: { text: "Lav CTR", className: "bg-stone-100 text-stone-600" },
-    push_to_page_1: { text: "Nær side 1", className: "bg-stone-100 text-stone-700" },
-    high_volume_improvable: { text: "Høyt volum", className: "bg-stone-100 text-stone-700" },
+    push_to_page_1: { text: t("sEORapportPage:naerSide1"), className: "bg-stone-100 text-stone-700" },
+    high_volume_improvable: { text: t("sEORapportPage:hoeytVolum"), className: "bg-stone-100 text-stone-700" },
     general: { text: "Mulighet", className: "bg-stone-100 text-stone-600" },
   };
   const l = labels[opportunity] || labels.general;
@@ -280,9 +281,9 @@ export function SEORapportPage() {
         <div>
           <h2 className="text-lg font-semibold text-stone-900 flex items-center gap-2">
             <Search size={20} className="text-stone-600" />
-            SEO Rapport
+            {t("sEORapportPage:sEORapport")}
           </h2>
-          <p className="text-sm text-stone-500 mt-0.5">Komplett oversikt over søkemotorytelse, posisjonering og teknisk helse</p>
+          <p className="text-sm text-stone-500 mt-0.5">{t("sEORapportPage:komplettOversiktOverSoekemotorytelsePosi")}</p>
         </div>
         <div className="flex gap-2">
           {gscStatus?.connected && !needsReauth && (
@@ -359,7 +360,7 @@ export function SEORapportPage() {
           {[
             { label: "Teknisk SEO", score: techScore, count: techChecks.length, fails: techChecks.filter(c => c.status === "fail").length },
             { label: "Innhold", score: contentScore, count: contentChecks.length, fails: contentChecks.filter(c => c.status === "fail").length },
-            { label: "Søkemotor-push", score: pushScore, count: searchPushChecks.length, fails: searchPushChecks.filter(c => c.status === "fail").length },
+            { label: t("sEORapportPage:soekemotorPush"), score: pushScore, count: searchPushChecks.length, fails: searchPushChecks.filter(c => c.status === "fail").length },
           ].map(cat => (
             <div key={cat.label} className="bg-white border border-stone-200 p-4" data-testid={`cat-score-${cat.label}`}>
               <div className="flex items-center justify-between mb-2">
@@ -416,7 +417,7 @@ export function SEORapportPage() {
             <div className="flex items-center gap-2">
               <BarChart3 size={18} className="text-stone-600" />
               <span className="font-medium text-stone-900">Posisjonsfordeling</span>
-              <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length} søkeord</Badge>
+              <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length} {t("sEORapportPage:soekeord")}</Badge>
             </div>
           </div>
           <div className="grid grid-cols-4 gap-px bg-stone-200">
@@ -451,7 +452,7 @@ export function SEORapportPage() {
           >
             <div className="flex items-center gap-2">
               <Search size={18} className="text-stone-600" />
-              <span className="font-medium text-stone-900">Topp søkeord fra GSC</span>
+              <span className="font-medium text-stone-900">{t("sEORapportPage:toppSoekeordFraGsc")}</span>
               <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length}</Badge>
             </div>
             {showKeywords ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
@@ -462,7 +463,7 @@ export function SEORapportPage() {
                 <table className="w-full text-sm" data-testid="table-seo-keywords">
                   <thead>
                     <tr className="border-b border-stone-100 text-xs text-stone-500">
-                      <th className="text-left p-3 font-medium">Søkeord</th>
+                      <th className="text-left p-3 font-medium">{t("sEORapportPage:soekeord")}</th>
                       <th className="text-right p-3 font-medium">Klikk</th>
                       <th className="text-right p-3 font-medium">Visninger</th>
                       <th className="text-right p-3 font-medium">CTR</th>
@@ -524,13 +525,13 @@ export function SEORapportPage() {
           {showQuickWins && (
             <div className="border-t border-stone-100">
               <div className="p-3 text-xs text-stone-500 bg-stone-50 border-b border-stone-100">
-                Søkeord nær side 1 som kan forbedres med innholdsoptimalisering
+                {t("sEORapportPage:soekeordNaerSide1Som")}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm" data-testid="table-seo-quick-wins">
                   <thead>
                     <tr className="border-b border-stone-100 text-xs text-stone-500">
-                      <th className="text-left p-3 font-medium">Søkeord</th>
+                      <th className="text-left p-3 font-medium">{t("sEORapportPage:soekeord")}</th>
                       <th className="text-left p-3 font-medium">Type</th>
                       <th className="text-right p-3 font-medium">Klikk</th>
                       <th className="text-right p-3 font-medium">Visninger</th>
@@ -707,7 +708,7 @@ export function SEORapportPage() {
               { path: "/sitemap-landing.xml", label: "Landingssider", desc: "Kampanje-landingssider" },
               { path: "/sitemap-video.xml", label: "Video", desc: "Videokundehistorier" },
               { path: "/robots.txt", label: "Robots.txt", desc: "Crawler-regler inkl. AI-boter" },
-              { path: "/llms.txt", label: "llms.txt", desc: "Kuratert innholdsguide for AI-søkemotorer" },
+              { path: "/llms.txt", label: "llms.txt", desc: t("sEORapportPage:kuratertInnholdsguideForAiSoekemotorer") },
             ].map(item => (
               <a
                 key={item.path}
@@ -733,7 +734,7 @@ export function SEORapportPage() {
         <div className="bg-white border border-stone-200 p-6 text-center" data-testid="gsc-connect-prompt">
           <Database size={24} className="mx-auto text-stone-300 mb-3" />
           <p className="text-sm font-medium text-stone-700">Google Search Console ikke tilkoblet</p>
-          <p className="text-xs text-stone-500 mt-1">Koble til GSC for å se søkeord, klikk, visninger og posisjonsdata.</p>
+          <p className="text-xs text-stone-500 mt-1">{t("sEORapportPage:kobleTilGscForAa")}</p>
           <Button onClick={handleReconnect} className="mt-3 bg-stone-700 text-white hover:bg-stone-800 text-sm px-4 py-2" data-testid="button-connect-gsc">
             <Link2 size={14} className="mr-2" /> Koble til GSC
           </Button>
@@ -746,7 +747,7 @@ export function SEORapportPage() {
             <AlertCircle size={16} className="text-stone-500 shrink-0" />
             <div className="flex-1">
               <p className="text-sm font-medium text-stone-700">GSC-tilkoblingen er ugyldig</p>
-              <p className="text-xs text-stone-500 mt-0.5">Refresh-tokenet er utløpt. Koble til på nytt for å gjenopprette data.</p>
+              <p className="text-xs text-stone-500 mt-0.5">{t("sEORapportPage:refreshTokenetErUtloeptKoble")}</p>
             </div>
             <Button onClick={handleReconnect} className="bg-stone-600 text-white hover:bg-stone-700 text-sm px-3 py-2" data-testid="button-reauth-gsc">
               <Link2 size={14} className="mr-2" /> Re-koble

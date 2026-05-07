@@ -97,7 +97,7 @@ export default function BankImportMatching() {
       setFeedback({ kind: "ok", msg: `Auto-matchet ${j.matched ?? 0} av ${j.scanned ?? 0} innbetalinger.` });
       await load();
     } catch (e) {
-      setFeedback({ kind: "err", msg: e instanceof Error ? e.message : "Kunne ikke kjøre auto-match" });
+      setFeedback({ kind: "err", msg: e instanceof Error ? e.message : t("bankImportMatching:kunneIkkeKjoereAutoMatch") });
     } finally {
       setRunning(false);
     }
@@ -115,7 +115,7 @@ export default function BankImportMatching() {
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j?.error ?? "Match feilet");
-      setFeedback({ kind: "ok", msg: `Innbetaling matchet mot faktura.` });
+      setFeedback({ kind: "ok", msg: t("bankImportMatching:innbetalingMatchetMotFaktura") });
       setSelected(null);
       setCandidates([]);
       await load();
@@ -146,8 +146,8 @@ export default function BankImportMatching() {
       <HubTabs activeId="regnskap-import" tabs={AVSTEMMING_HUB_TABS} />
       <div className="grid grid-cols-3 gap-4">
         <KpiCard label="Umatchede" value={String(stats.total)} sub="venter manuell match" accent={ACCENTS.violet} testId="kpi-unmatched" />
-        <KpiCard label="Sum" value={formatNok(stats.sumOre / 100)} sub="ukvittert beløp" accent={ACCENTS.blue} testId="kpi-sum" />
-        <KpiCard label="Auto-match" value="kjør" sub="manuell trigger" accent={ACCENTS.emerald} testId="kpi-auto" />
+        <KpiCard label="Sum" value={formatNok(stats.sumOre / 100)} sub={t("bankImportMatching:ukvittertBeloep")} accent={ACCENTS.blue} testId="kpi-sum" />
+        <KpiCard label="Auto-match" value=t("bankImportMatching:kjoer") sub="manuell trigger" accent={ACCENTS.emerald} testId="kpi-auto" />
       </div>
 
       <div className="flex justify-end gap-2 mt-4">
@@ -157,7 +157,7 @@ export default function BankImportMatching() {
           className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50"
           data-testId="button-run-automatch"
         >
-          {running ? "Kjører…" : "Kjør auto-match nå"}
+          {running ? t("bankImportMatching:kjoerer") : t("bankImportMatching:kjoerAutoMatchNaa")}
         </button>
         <button
           onClick={load}
@@ -215,13 +215,13 @@ export default function BankImportMatching() {
         <Card title="Match-kandidater" subtitle={selected ? `for innbetaling ${formatNok((selected.amount ?? 0) / 100)}` : "velg en innbetaling til venstre"}>
           {!selected ? (
             <div className="text-[12px] text-slate-500 py-4" data-testId="state-vente">
-              Klikk en innbetaling for å se åpne fakturaer som kan matches.
+              {t("bankImportMatching:klikkEnInnbetalingForAa")}
             </div>
           ) : candLoading ? (
             <div className="text-[12px] text-slate-500 py-4">Laster kandidater…</div>
           ) : candidates.length === 0 ? (
             <div className="text-[12px] text-slate-500 py-4" data-testId="state-ingen-kandidater">
-              Ingen åpne fakturaer fant samsvar. Sjekk om det er forskuddsbetaling eller bør reverseres.
+              {t("bankImportMatching:ingenAapneFakturaerFantSamsvar")}
             </div>
           ) : (
             <ul className="divide-y divide-slate-100 max-h-[600px] overflow-auto">

@@ -25,6 +25,7 @@ import { AdSpendData, ComparisonStats, platformColor, platformLabel } from "./Ma
 import { WebhookIntegrationPanel, AddSpendForm, DailySpendChart } from "./MarketingTab-sections";
 import { SmartReportingPanel, PlatformFreshnessBar } from "./SmartReportingPanel";
 
+import { useTranslation } from "react-i18next";
 export function MarketingTab() {
   const [days, setDays] = useState(30);
   const [dateRange, setDateRange] = useState<{ from?: Date; to?: Date }>({});
@@ -84,7 +85,7 @@ export function MarketingTab() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-0">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6" data-testid="marketing-period-selector">
         <div>
-          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Markedsføring</h2>
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight">{t("marketingTab:markedsfoering")}</h2>
           <p className="text-xs text-stone-500 mt-0.5">{periodLabel}</p>
           <div className="mt-2">
             <PlatformFreshnessBar />
@@ -105,7 +106,7 @@ export function MarketingTab() {
                 <CalendarIcon className="w-4 h-4 mr-1.5" />
                 {dateRange.from && dateRange.to
                   ? `${format(dateRange.from, "d. MMM", { locale: nb })} – ${format(dateRange.to, "d. MMM", { locale: nb })}`
-                  : "Velg periode"}
+                  : t("marketingTab:velgPeriode")}
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="end">
@@ -251,12 +252,12 @@ export function MarketingTab() {
 
               {adSpend.campaigns.length > 0 && (
                 <div className="pt-8 pb-6 border-b border-stone-200">
-                  <h3 className="text-sm font-semibold text-stone-900 mb-4">Kampanjer</h3>
+                  <h3 className="text-sm font-semibold text-stone-900 mb-4">{t("marketingTab:kampanjer")}</h3>
                   <div className="overflow-x-auto">
                     <table className="w-full text-[12px]">
                       <thead>
                         <tr className="text-stone-500 border-b border-stone-100">
-                          <th className="text-left py-2 font-medium">Kampanje</th>
+                          <th className="text-left py-2 font-medium">{t("marketingTab:kampanje")}</th>
                           <th className="text-left py-2 font-medium">Plattform</th>
                           <th className="text-right py-2 font-medium">Kostnad</th>
                           <th className="text-right py-2 font-medium">Klikk</th>

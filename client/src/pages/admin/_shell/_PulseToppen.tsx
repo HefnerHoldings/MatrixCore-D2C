@@ -22,6 +22,7 @@ import {
 } from "@/hooks/useAdminApi";
 import type { HubKey } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 const GOLD = "#D4AF37";
 
 type Severity = "ok" | "info" | "warn" | "alert" | "neutral";
@@ -48,7 +49,7 @@ function PulseLineGraph({
   if (values.length === 0) {
     return (
       <div className="h-full flex items-center justify-center text-[12px] text-slate-400">
-        Ingen daglige tall ennå.
+        {t("_PulseToppen:ingenDagligeTallEnnaa")}
       </div>
     );
   }
@@ -499,7 +500,7 @@ export default function PulseToppen() {
     ? Math.round(currentTotalRevenue / dailyRevenue.length)
     : null;
   const targetLabel = hasPriorRevenue
-    ? `Fjorårs-snitt: kr ${formatOreAsKr(targetPerDay!)}/dag`
+    ? t("_PulseToppen:fjoraarsSnittKrFormatnoktargetperdaDag", { formatNoktargetPerDa: formatNok(targetPerDay!) })
     : targetPerDay != null
     ? `Snitt 30d: kr ${formatOreAsKr(targetPerDay)}/dag`
     : "";
@@ -566,12 +567,12 @@ export default function PulseToppen() {
                 )}
               </div>
               <p className="text-[11px] text-slate-500">
-                Omsetning per dag · {dailyRevenue.length} dagsbøtter
+                {t("pulseToppen:omsetningPerDag", { count: dailyRevenue.length })}
                 {hasPriorRevenue
                   ? " · sammenlignet med i fjor"
                   : hasPriorDataset
                   ? " · ingen omsetning i samme periode i fjor"
-                  : " · venter på fjorårs-data"}
+                  : t("_PulseToppen:venterPaaFjoraarsData")}
               </p>
             </div>
             <div className="text-right">
@@ -595,8 +596,8 @@ export default function PulseToppen() {
         <div className="col-span-4 bg-white">
           <MiniKPI
             label="AOV (snitt ordreverdi)"
-            value={aov > 0 ? `kr ${formatOreAsKr(Math.round(aov))}` : "—"}
-            sub={totalOrders30 > 0 ? `over ${totalOrders30} ordrer` : "ingen ordrer ennå"}
+            value={aov > 0 ? `kr ${formatNok(Math.round(aov))}` : "—"}
+            sub={totalOrders30 > 0 ? t("pulseToppen:overTotalOrders30Ordrer", { count: totalOrders30 }) : t("pulseToppen:ingenOrdrerEnnaa")}
             drillTo="Rapporter"
             onClick={goNav("rapport", "matrixcore")}
             testId="kpi-aov"
@@ -630,15 +631,15 @@ export default function PulseToppen() {
               drillTo = "Attribusjon";
               onClick = goNav("attr", "marked");
             } else if (!conv) {
-              sub = "henter …";
+              sub={t("_PulseToppen:henter")};
               drillTo = "Attribusjon";
               onClick = goNav("attr", "marked");
             } else if (!ga4Connected) {
-              sub = "GA4 ikke koblet — koble nå";
+              sub = t("_PulseToppen:gA4IkkeKobletKobleNaa");
               drillTo = "GA4-oppsett";
               onClick = goNav("ga4", "koblinger");
             } else if (conv.awaitingFirstSync || conversion == null) {
-              sub = "venter på GA4-sync";
+              sub = t("_PulseToppen:venterPaaGa4Sync");
               drillTo = "GA4-oppsett";
               onClick = goNav("ga4", "koblinger");
             } else {
@@ -689,24 +690,24 @@ export default function PulseToppen() {
             if (repurchase.isError) {
               sub = "kunne ikke hente";
             } else if (!rep) {
-              sub = "henter …";
+              sub={t("_PulseToppen:henter")};
             } else if (rate == null) {
-              sub = "ingen kunder siste 90d";
+              sub={t("_PulseToppen:ingenKunderSiste90d")};
             } else {
               value = `${(rate * 100).toFixed(1)} %`;
-              sub = `${rep.repeatCustomers} av ${rep.totalCustomers} kunder · 90d`;
+              sub =  t("_PulseToppen:reprepeatCustomersAvReptotalcustomersKunder90d", { reprepeatCustomers: rep.repeatCustomers, reptotalCustomers: rep.totalCustomers });
               deltaPct = rep.deltaPct ?? null;
               const prev = rep.previous;
               if (prev) {
                 const prevPctFormatted = prev.repurchaseRate != null
                   ? `${(prev.repurchaseRate * 100).toFixed(1)} %`
                   : "—";
-                previousLabel = `Forrige ${rep.windowDays}d: ${prev.repeatCustomers} av ${prev.totalCustomers} kunder = ${prevPctFormatted}`;
+                previousLabel =  t("_PulseToppen:forrigeRepwindowdaysDPrevrepeatcustomersAv", { repwindowDays: rep.windowDays, prevrepeatCustomers: prev.repeatCustomers, prevtotalCustomers: prev.totalCustomers, prevPctFormatted: prevPctFormatted });
               }
             }
             return (
               <MiniKPI
-                label="Gjenkjøpsandel"
+                label={t("_PulseToppen:gjenkjoepsandel")}
                 value={value}
                 sub={sub}
                 drillTo="Kunder (RFM)"
@@ -737,7 +738,7 @@ export default function PulseToppen() {
       <div className="grid grid-cols-4 gap-2">
         <DriftChip
           label="venter godkjenning"
-          count={pendingReview === 0 ? "Ingen i kø" : `${pendingReview} godkjenning${pendingReview === 1 ? "" : "er"}`}
+          count={pendingReview === 0 ? t("pulseToppen:ingenIKoe") : t("pulseToppen:pendingReviewGodkjenninger", { count: pendingReview })}
           severity={reviewSeverity}
           drillTo="ReviewQueue"
           icon="◷"
@@ -746,7 +747,7 @@ export default function PulseToppen() {
         />
         <DriftChip
           label={runsBurning > 0 ? `${runsBurning} brenner` : "siste 24t"}
-          count={runsTodayCount === 0 ? "Ingen kjøringer" : `${runsTodayCount} kjøring${runsTodayCount === 1 ? "" : "er"} i dag`}
+          count={runsTodayCount === 0 ? t("_PulseToppen:ingenKjoeringer") : t("_PulseToppen:runsTodayCountKjoeringRunstodaycount1erIDag", { runsTodayCount1er: runsTodayCount === 1 ? "" : "er" })}
           severity={runsSeverity}
           drillTo="Autopilot"
           icon="↻"
@@ -755,7 +756,7 @@ export default function PulseToppen() {
         />
         <DriftChip
           label="over budsjett"
-          count={overBudget === 0 ? "Alle innenfor budsjett" : `${overBudget} kampanje${overBudget === 1 ? "" : "r"}`}
+          count={overBudget === 0 ? "Alle innenfor budsjett" : t("_PulseToppen:overBudgetKampanjeOverbudget1R", { overBudget: overBudget, overBudget1__r: overBudget === 1 ? "" : "r" })}
           severity={overBudgetSeverity}
           drillTo="KampanjeHub"
           icon="!"
@@ -763,7 +764,7 @@ export default function PulseToppen() {
           testId="drift-budget"
         />
         <DriftChip
-          label={aiTrend != null ? `siste uke (${aiTrend > 0 ? "+" : ""}${aiTrend.toFixed(1)} %)` : "ikke målt ennå"}
+          label={aiTrend != null ? t("pulseToppen:sisteUkeTrend", { trend: `${aiTrend > 0 ? "+" : ""}${aiTrend.toFixed(1)}` }) : t("pulseToppen:ikkeMaaltEnnaa")}
           count={
             aiVisibility.data?.currentScore != null
               ? `LLM-synlighet ${aiVisibility.data.currentScore.toFixed(0)}`
@@ -830,7 +831,7 @@ function AiPulseStripe({
           <div className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded" style={{ backgroundColor: GOLD }}>
             <span className="text-slate-900 text-xs font-bold">AI</span>
           </div>
-          <span className="text-[12px]">AI-pulsen er ikke tilgjengelig akkurat nå.</span>
+          <span className="text-[12px]">{t("_PulseToppen:aIPulsenErIkkeTilgjengelig")}</span>
         </div>
       </div>
     );
@@ -874,7 +875,7 @@ function AiPulseStripe({
             {insight.llmFallbackUsed && (
               <span
                 className="text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium rounded-sm bg-slate-200 text-slate-600"
-                title="Anbefaling fra regelmotoren — språkmodell ikke tilgjengelig"
+                title={t("_PulseToppen:anbefalingFraRegelmotorenSpraakmodellIkk")}
               >
                 Regelmotor
               </span>
@@ -922,7 +923,7 @@ function AiPulseStripe({
             )}
             {insight.status === "acted" && (
               <span className="text-[11px] text-emerald-700" data-testid="status-ai-pulse-acted">
-                Registrert som handlet på.
+                {t("_PulseToppen:registrertSomHandletPaa")}
               </span>
             )}
             <AiPulseHistoryPopover />
@@ -1014,7 +1015,7 @@ function AiPulseHistoryPopover() {
             )}
             {!isLoading && !isError && items.length === 0 && (
               <div className="px-3 py-4 text-[12px] text-slate-500" data-testid="text-ai-pulse-history-empty">
-                Ingen anbefalinger ennå for dette filteret.
+                {t("_PulseToppen:ingenAnbefalingerEnnaaForDette")}
               </div>
             )}
             {!isLoading && !isError && items.length > 0 && (
@@ -1070,7 +1071,7 @@ function AiPulseHistoryRow({ item }: { item: AiPulseInsightRow }) {
         {item.llmFallbackUsed && (
           <span
             className="text-[10px] px-1 py-px rounded-sm bg-slate-100 text-slate-500"
-            title="Fra regelmotor — språkmodell ikke tilgjengelig"
+            title={t("_PulseToppen:fraRegelmotorSpraakmodellIkkeTilgjengeli")}
             data-testid={`badge-ai-pulse-history-fallback-${item.id}`}
           >
             Regelmotor

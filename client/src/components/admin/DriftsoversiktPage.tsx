@@ -4,6 +4,7 @@ import { useLocation } from "wouter";
 import { ArrowLeft, X, Layers, ShoppingCart, FileText, Megaphone, Activity } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 
+import { useTranslation } from "react-i18next";
 interface SankeyNode {
   id: string;
   label: string;
@@ -68,7 +69,7 @@ export function DriftsoversiktPage() {
         className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800"
         data-testid="button-back-marketing"
       >
-        <ArrowLeft size={14} /> Tilbake til markedsføring
+        <ArrowLeft size={14} /> {t("driftsoversiktPage:tilbakeTilMarkedsforing")}
       </button>
 
       <div className="bg-white border border-stone-200 p-5">
@@ -76,7 +77,7 @@ export function DriftsoversiktPage() {
           <div>
             <h1 className="text-xl font-serif text-stone-900">Driftsoversikt</h1>
             <p className="text-xs text-stone-500 mt-1">
-              Flytdiagram fra landing → kampanje → artikkel → ordre. Klikk en node for detaljer.
+              {t("driftsoversiktPage:flytdiagramFraLandingKampanjeArtikkel")}
             </p>
           </div>
           <select
@@ -94,7 +95,7 @@ export function DriftsoversiktPage() {
         {data && (
           <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
             <Stat icon={<Layers size={12} />} label="Landingssider" value={fmtNum(data.totals.landings)} testId="stat-landings" />
-            <Stat icon={<Megaphone size={12} />} label="Kampanjer" value={fmtNum(data.totals.campaigns)} testId="stat-campaigns" />
+            <Stat icon={<Megaphone size={12} />} label={t("driftsoversiktPage:kampanjer")} value={fmtNum(data.totals.campaigns)} testId="stat-campaigns" />
             <Stat icon={<FileText size={12} />} label="Artikkelvisninger" value={fmtNum(data.totals.totalArticleViews)} testId="stat-article-views" />
             <Stat icon={<ShoppingCart size={12} />} label="Ordre" value={fmtNum(data.totals.totalOrders)} sub={fmtKr(data.totals.totalRevenue)} testId="stat-orders" />
           </div>
@@ -126,22 +127,22 @@ export function DriftsoversiktPage() {
               <ul className="text-[11px] text-stone-600 space-y-2">
                 <li className="flex items-start gap-2">
                   <span className="w-3 h-3 mt-0.5" style={{ background: NODE_COLORS.landing }} />
-                  <div><strong className="text-stone-800">Landing</strong> — første side besøkeren landet på.</div>
+                  <div><strong className="text-stone-800">Landing</strong> {t("driftsoversiktPage:foersteSideBesoekerenLandetPaa")}</div>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="w-3 h-3 mt-0.5" style={{ background: NODE_COLORS.campaign }} />
-                  <div><strong className="text-stone-800">Kampanje</strong> — UTM-kampanjenavnet fra annonsen.</div>
+                  <div><strong className="text-stone-800">{t("driftsoversiktPage:kampanje")}</strong> — UTM-kampanjenavnet fra annonsen.</div>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="w-3 h-3 mt-0.5" style={{ background: NODE_COLORS.article }} />
-                  <div><strong className="text-stone-800">Artikkel</strong> — visning på /artikkel/[slug].</div>
+                  <div><strong className="text-stone-800">Artikkel</strong> {t("driftsoversiktPage:visningPaaArtikkelSlug")}</div>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="w-3 h-3 mt-0.5" style={{ background: NODE_COLORS.order }} />
-                  <div><strong className="text-stone-800">Ordre</strong> — fullførte bestillinger med UTM-attribusjon.</div>
+                  <div><strong className="text-stone-800">Ordre</strong> {t("driftsoversiktPage:fullfoerteBestillingerMedUtmAttribusjon")}</div>
                 </li>
               </ul>
-              <p className="text-[10px] text-stone-400 mt-4">Klikk en boks i diagrammet for å se underliggende rader.</p>
+              <p className="text-[10px] text-stone-400 mt-4">{t("driftsoversiktPage:klikkEnBoksIDiagrammet")}</p>
             </div>
           )}
         </aside>
@@ -390,9 +391,9 @@ function DrilldownPanel({ node, days, onClose, navigate }: { node: SankeyNode; d
 
       {data && node.type === "landing" && (
         <div className="space-y-1">
-          <h4 className="text-[10px] uppercase tracking-wide text-stone-400 mb-1">Kampanjer som driver trafikk</h4>
+          <h4 className="text-[10px] uppercase tracking-wide text-stone-400 mb-1">{t("driftsoversiktPage:kampanjerSomDriverTrafikk")}</h4>
           {(data.rows || []).length === 0 ? (
-            <p className="text-xs text-stone-400">Ingen kampanjer.</p>
+            <p className="text-xs text-stone-400">{t("driftsoversiktPage:ingenKampanjer")}</p>
           ) : (
             data.rows.map((r: any, i: number) => (
               <div key={i} className="flex items-center justify-between py-1.5 border-b border-stone-100 text-[11px]" data-testid={`drill-row-${i}`}>
@@ -449,7 +450,7 @@ function DrilldownPanel({ node, days, onClose, navigate }: { node: SankeyNode; d
             </div>
           )}
           <div>
-            <h4 className="text-[10px] uppercase tracking-wide text-stone-400 mb-1">Henvisende kampanjer</h4>
+            <h4 className="text-[10px] uppercase tracking-wide text-stone-400 mb-1">{t("driftsoversiktPage:henvisendeKampanjer")}</h4>
             {(data.referrers || []).length === 0 ? (
               <p className="text-xs text-stone-400">Ingen.</p>
             ) : (
@@ -466,7 +467,7 @@ function DrilldownPanel({ node, days, onClose, navigate }: { node: SankeyNode; d
 
       {data && node.type === "order" && (
         <div className="space-y-1">
-          <h4 className="text-[10px] uppercase tracking-wide text-stone-400 mb-1">Ordre per kampanje</h4>
+          <h4 className="text-[10px] uppercase tracking-wide text-stone-400 mb-1">{t("driftsoversiktPage:ordrePerKampanje")}</h4>
           {(data.rows || []).map((r: any, i: number) => (
             <div key={i} className="flex items-center justify-between py-1.5 border-b border-stone-100 text-[11px]" data-testid={`drill-order-row-${i}`}>
               <span className="text-stone-700 truncate">{r.utmCampaign || "(uten)"}</span>

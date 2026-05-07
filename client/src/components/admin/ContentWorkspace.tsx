@@ -173,7 +173,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
       {draftArticles.length === 0 ? (
         <div className="border border-stone-200 bg-white px-6 py-12 text-center">
           <p className="text-stone-400 text-sm mb-2">{t("content.workspace.drafts.emptyTitle", "Ingen utkast under arbeid")}</p>
-          <p className="text-xs text-stone-400">{t("content.workspace.drafts.emptyHint", "Bruk Pipeline for å generere innhold med AI, eller skriv en artikkel manuelt.")}</p>
+          <p className="text-xs text-stone-400">{t("content.workspace.drafts.emptyHint", t("contentWorkspace:brukPipelineForAaGenerere"))}</p>
         </div>
       ) : (
         <div className="bg-white border border-stone-200 overflow-x-auto">
@@ -254,7 +254,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
                           <button
                             onClick={() => onReviewArticle(article.id)}
                             className="p-1.5 text-stone-500 hover:text-[#D4AF37] hover:bg-stone-100 transition-colors"
-                            title={t("content.workspace.drafts.actions.review", "Gjennomgå")}
+                            title={t("content.workspace.drafts.actions.review", t("contentWorkspace:gjennomgaa"))}
                             data-testid={`button-review-draft-${article.id}`}
                           >
                             <CheckCircle size={14} />
@@ -271,7 +271,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm(t("content.workspace.drafts.confirmDelete", "Er du sikker på at du vil slette dette utkastet?"))) {
+                            if (confirm(t("content.workspace.drafts.confirmDelete", t("contentWorkspace:erDuSikkerPaaAt")))) {
                               deleteMutation.mutate(article.id);
                             }
                           }}
@@ -327,7 +327,7 @@ export function ContentWorkspace({ onEditArticle, onNewArticle, onReviewArticle 
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-stone-900">
-                  {autopilotStatus?.active ? t("content.workspace.banner.runningTitle", "Autopilot kjører — men mangler oppsett") : t("content.workspace.banner.startTitle", "Start automatisk innholdsproduksjon")}
+                  {autopilotStatus?.active ? t("content.workspace.banner.runningTitle", t("contentWorkspace:autopilotKjoererMenManglerOppsett")) : t("content.workspace.banner.startTitle", "Start automatisk innholdsproduksjon")}
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
                   {autopilotStatus?.active
@@ -342,7 +342,7 @@ export function ContentWorkspace({ onEditArticle, onNewArticle, onReviewArticle 
               data-testid="button-open-wizard"
             >
               <Sparkles size={13} />
-              {autopilotStatus?.active ? t("content.workspace.banner.rerun", "Kjør veiviser på nytt") : t("content.workspace.banner.start", "Start veiviser")}
+              {autopilotStatus?.active ? t("content.workspace.banner.rerun", t("contentWorkspace:kjoerVeiviserPaaNytt")) : t("content.workspace.banner.start", "Start veiviser")}
             </button>
           </div>
         </div>

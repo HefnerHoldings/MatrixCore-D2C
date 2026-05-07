@@ -109,7 +109,7 @@ const STATUS_LABELS: Record<string, string> = {
   draft: "Utkast",
   active: "Aktiv",
   paused: "Pauset",
-  completed: "Fullført",
+  completed: t("kampanjerDashboard:fullfoert"),
   running: "Aktiv",
 };
 
@@ -346,7 +346,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           <Megaphone size={20} className="text-[#D4AF37]" />
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">{t("kampanjeHub.dashboard.title", "Kampanjer")}</h2>
         </div>
-        <p className="text-xs text-stone-500 mb-4">{t("kampanjeHub.dashboard.subtitle", "Annonsekampanjer, målgrupper, A/B-tester og markedsinnsikt samlet i ett dashboard.")}</p>
+        <p className="text-xs text-stone-500 mb-4">{t("kampanjeHub.dashboard.subtitle", t("kampanjerDashboard:annonsekampanjerMaalgrupperABTester"))}</p>
         <div className="flex items-center gap-1 flex-wrap">
           <button
             onClick={() => window.open('/api/admin/export/report-pdf?type=campaigns&period=30', '_blank')}
@@ -376,9 +376,9 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
             { label: "Annonsestudio", icon: <Wand2 size={12} />, view: "annonsestudio" as ExpandedView },
             { label: "Kampanjebygger", icon: <Megaphone size={12} />, view: "kampanjebygger" as ExpandedView },
             { label: "Kampanjeanalyse", icon: <BarChart3 size={12} />, view: "kampanjeanalyse" as ExpandedView },
-            { label: "Målgrupper", icon: <UsersRound size={12} />, view: "malgrupper" as ExpandedView },
+            { label: t("kampanjerDashboard:maalgrupper"), icon: <UsersRound size={12} />, view: "malgrupper" as ExpandedView },
             { label: "A/B-testing", icon: <FlaskConical size={12} />, view: "ab-testing" as ExpandedView },
-            { label: "MarkedsføringsSenter", icon: <Brain size={12} />, view: "senter" as ExpandedView },
+            { label: t("kampanjerDashboard:markedsfoeringsSenter"), icon: <Brain size={12} />, view: "senter" as ExpandedView },
           ].map(link => (
             <button
               key={link.view}
@@ -455,7 +455,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         <div className="mb-4 space-y-2" data-testid="suggested-campaigns-panel">
           <div className="flex items-center gap-2 mb-2">
             <Sparkles size={14} className="text-[#D4AF37]" />
-            <h3 className="text-xs font-bold text-stone-700">Foreslåtte kampanjeutkast</h3>
+            <h3 className="text-xs font-bold text-stone-700">{t("kampanjerDashboard:foreslaatteKampanjeutkast")}</h3>
             <span className="text-[10px] font-medium px-1.5 py-0.5 bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/20" data-testid="badge-suggested-count">
               {suggestedCampaigns.length} forslag
             </span>
@@ -465,7 +465,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-[10px] font-medium px-1.5 py-0.5 bg-[#D4AF37]/20 text-[#C4A030]" data-testid={`badge-suggested-${sc.id}`}>
-                    Foreslått
+                    {t("kampanjerDashboard:foreslaatt")}
                   </span>
                   <span className="text-xs font-medium text-stone-800 truncate" data-testid={`text-suggested-name-${sc.id}`}>{sc.name}</span>
                 </div>
@@ -483,7 +483,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                     className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-stone-600 border border-stone-200 hover:border-stone-300 transition-colors"
                     data-testid={`button-edit-campaign-${sc.id}`}
                   >
-                    Rediger
+                    {t("kampanjerDashboard:rediger")}
                   </button>
                   <button
                     onClick={() => rejectMutation.mutate(sc.id)}
@@ -522,7 +522,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
       />
 
       <DashboardSection
-        title="Aktive kampanjer"
+        title={t("kampanjerDashboard:aktiveKampanjer")}
         description="Annonsekampanjer med forbruk, konverteringer og ROAS"
         icon={<Megaphone size={16} />}
         onExpand={() => onExpand("kampanjebygger")}
@@ -531,7 +531,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         testId="section-active-campaigns"
       >
         {campaigns.length === 0 ? (
-          <p className="text-xs text-stone-400" data-testid="text-no-campaigns">Ingen kampanjer opprettet ennå</p>
+          <p className="text-xs text-stone-400" data-testid="text-no-campaigns">{t("kampanjerDashboard:ingenKampanjerOpprettetEnnaa")}</p>
         ) : (
           <div className="space-y-2">
             {campaigns.slice(0, 5).map(c => {
@@ -550,7 +550,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                     </span>
                     {c.source === "auto_article" && c.status === "draft" && (
                       <span className="text-[9px] font-medium px-1 py-0.5 bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/20" data-testid={`badge-auto-${c.id}`}>
-                        Foreslått
+                        {t("kampanjerDashboard:foreslaatt")}
                       </span>
                     )}
                     <span className="text-xs font-medium text-stone-800 truncate">{c.name}</span>
@@ -569,7 +569,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
       </DashboardSection>
 
       <DashboardSection
-        title="Målgrupper"
+        title={t("kampanjerDashboard:maalgrupper")}
         description="Segmenter for retargeting og lookalike-audiences"
         icon={<UsersRound size={16} />}
         onExpand={() => onExpand("malgrupper")}
@@ -578,7 +578,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         testId="section-audiences"
       >
         {segments.length === 0 ? (
-          <p className="text-xs text-stone-400" data-testid="text-no-segments">Ingen segmenter opprettet ennå</p>
+          <p className="text-xs text-stone-400" data-testid="text-no-segments">{t("kampanjerDashboard:ingenSegmenterOpprettetEnnaa")}</p>
         ) : (
           <div className="space-y-2">
             {segments.slice(0, 5).map(seg => (
@@ -597,7 +597,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
       <DashboardSection
         title="A/B-tester"
-        description="Pågående og fullførte eksperimenter"
+        description=t("kampanjerDashboard:paagaaendeOgFullfoerteEksperimenter")
         icon={<FlaskConical size={16} />}
         onExpand={() => onExpand("ab-testing")}
         badge={runningTests.length}
@@ -605,7 +605,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         testId="section-ab-tests"
       >
         {tests.length === 0 ? (
-          <p className="text-xs text-stone-400" data-testid="text-no-tests">Ingen A/B-tester opprettet ennå</p>
+          <p className="text-xs text-stone-400" data-testid="text-no-tests">{t("kampanjerDashboard:ingenABTesterOpprettet")}</p>
         ) : (
           <div className="space-y-2">
             {tests.slice(0, 5).map(t => (
@@ -641,7 +641,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                 data-testid="button-import-vg-csv"
               >
                 <Upload size={12} />
-                {importCsvMutation.isPending ? "Importerer..." : "Last opp rapport"}
+                {importCsvMutation.isPending ? "Importerer..." : t("kampanjerDashboard:lastOppRapport")}
               </button>
               {csvImportResult && (
                 <span className="flex items-center gap-1 text-[10px] text-[#D4AF37]" data-testid="text-csv-import-success">
@@ -681,11 +681,11 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           ) : (
             <div className="space-y-1.5" data-testid="text-no-vg-data">
               <p className="text-[11px] text-stone-400">
-                Ingen VG-data ennå. Last opp en rapport (CSV) fra admarket.no for å importere kampanjedata.
+                {t("kampanjerDashboard:ingenVgDataEnnaaLast")}
               </p>
               <div className="flex items-start gap-1.5 text-[10px] text-stone-400 bg-stone-50 border border-stone-200 p-2">
                 <FileSpreadsheet size={12} className="text-stone-400 shrink-0 mt-0.5" />
-                <span>CSV-format: Kampanje, Visninger, Klikk, CTR, Forbruk — separert med komma, semikolon eller tab. Norske tall (1.000 / 1 234,50) støttes.</span>
+                <span>{t("kampanjerDashboard:cSVFormatKampanjeVisningerKlikk")}</span>
               </div>
             </div>
           )}
@@ -709,7 +709,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         compact
       >
         <p className="text-xs text-stone-500">
-          Strategireviews, landingssider, eksperimenter og kunnskapsbase samlet i MarkedsføringsSenter.
+          {t("kampanjerDashboard:strategireviewsLandingssiderEksperimente")}
         </p>
       </DashboardSection>
 
@@ -737,7 +737,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                   <textarea
                     value={qlDescription}
                     onChange={e => setQlDescription(e.target.value)}
-                    placeholder="F.eks. Sommerkampanje med fokus på naturlig brunfarge uten sol, målgruppe kvinner 25-45"
+                    placeholder={t("kampanjerDashboard:fEksSommerkampanjeMedFokus")}
                     rows={3}
                     className="w-full border border-stone-200 px-3 py-2 text-sm resize-none focus:outline-none focus:border-[#D4AF37]"
                     data-testid="input-quick-description"
@@ -778,7 +778,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                   ) : (
                     <>
                       <Zap size={14} />
-                      Generer kampanje
+                      {t("kampanjerDashboard:genererKampanje")}
                     </>
                   )}
                 </button>
@@ -829,7 +829,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                     className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-stone-900 text-white hover:bg-stone-700 transition-colors"
                     data-testid="button-ql-go-to-analysis"
                   >
-                    <BarChart3 size={12} /> Gå til kampanjeanalyse
+                    <BarChart3 size={12} /> {t("kampanjerDashboard:gaaTilKampanjeanalyse")}
                   </button>
                   <button
                     onClick={closeQuickLaunch}

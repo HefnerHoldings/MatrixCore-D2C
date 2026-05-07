@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 type Row = { navn: string; storrelse: string; pct: number; ferdig?: boolean };
 const rader: Row[] = [
   { navn: "mockup-1.jpg",     storrelse: "2,4 MB", pct: 78 },
@@ -29,7 +30,7 @@ export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) 
               data-testid="dropzone-filer"
             >
               <div className="text-3xl text-slate-400">⊕</div>
-              <div className="text-sm font-medium text-slate-700 mt-2">Slipp filer her eller klikk for å bla</div>
+              <div className="text-sm font-medium text-slate-700 mt-2">{t("_BulkOpplasterOverlay:slippFilerHerEllerKlikk")}</div>
               <div className="text-[11px] text-slate-500 mt-1">PNG, JPG, WEBP, SVG, MP4 — maks 100 MB / fil</div>
             </div>
 
@@ -51,7 +52,7 @@ export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) 
                       <div className="flex items-center gap-3">
                         <span className={`text-[12px] tabular-nums font-semibold ${r.ferdig ? "text-emerald-600" : "text-slate-700"}`} data-testid={`pct-${i}`}>{r.pct} %</span>
                         {!r.ferdig && (
-                          <button className="text-[11px] text-slate-500 hover:text-slate-800 hover:underline" data-testid={`btn-avbryt-fil-${i}`}>Avbryt</button>
+                          <button className="text-[11px] text-slate-500 hover:text-slate-800 hover:underline" data-testid={ t("_BulkOpplasterOverlay:btnAvbrytFilI", { i: i })}>{t("_BulkOpplasterOverlay:avbryt")}</button>
                         )}
                       </div>
                     </div>
@@ -66,7 +67,7 @@ export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) 
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">{t("_BulkOpplasterOverlay:avbryt")}<//button>
             <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-last-opp-resterende">Last opp resterende</button>
           </div>
         </div>

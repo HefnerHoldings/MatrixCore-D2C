@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 type Toast = {
   tone: "success" | "info" | "warn" | "error";
   icon: string;
@@ -12,12 +13,12 @@ const toasts: Toast[] = [
     icon: "✓",
     title: "Ordre #RT-10847 oppdatert",
     body: "kr 1 890 refundert til kunden via Vipps.",
-    time: "Akkurat nå",
+    time: t("toastStack:akkuratNaa"),
   },
   {
     tone: "info",
     icon: "◐",
-    title: "Sync pågår",
+    title: t("toastStack:syncPaagaar"),
     body: "Shopify-katalog 78 % importert (1 248 / 1 600).",
     time: "1 sek",
   },
@@ -31,7 +32,7 @@ const toasts: Toast[] = [
   {
     tone: "error",
     icon: "!",
-    title: "API-grense nådd",
+    title: t("toastStack:aPIGrenseNaadd"),
     body: "Klarna avviste 2 transaksjoner siste minutt.",
     time: "1 min",
   },

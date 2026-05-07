@@ -8,6 +8,7 @@ import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { HubTabs, OKONOMI_HUB_TABS } from "./HubTabs";
 import { formatNok } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 // Task #1661 — Tvister er nå en fane under "Økonomi-detaljer" i sidebar.
 const nav = nettbutikkNav("okonomi-detaljer");
@@ -63,7 +64,7 @@ function countdown(due: string | null): { label: string; tone: "ok" | "warn" | "
   if (!due) return { label: "—", tone: "none" };
   const ms = new Date(due).getTime() - Date.now();
   if (Number.isNaN(ms)) return { label: due, tone: "none" };
-  if (ms <= 0) return { label: "FRIST UTLØPT", tone: "expired" };
+  if (ms <= 0) return { label: t("tvister:fRISTUtloept"), tone: "expired" };
   const hours = Math.floor(ms / (1000 * 60 * 60));
   const mins = Math.floor((ms % (1000 * 60 * 60)) / (1000 * 60));
   const days = Math.floor(hours / 24);
@@ -199,7 +200,7 @@ export default function Tvister() {
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j?.error ?? "Sync feilet");
-      setFeedback({ kind: "ok", msg: `Sync fullført — ${j.fetched ?? 0} hentet, ${j.written ?? 0} oppdatert.` });
+      setFeedback({ kind: "ok", msg: t("tvister:syncFullfoertJFetched0", { jwritten0: j.written ?? 0 }) });
       await load();
     } catch (e) {
       setFeedback({ kind: "err", msg: e instanceof Error ? e.message : "Sync feilet" });
@@ -220,12 +221,12 @@ export default function Tvister() {
       });
       if (!res.ok) {
         const j = await res.json().catch(() => null);
-        throw new Error(j?.error ?? "Kunne ikke lagre");
+        throw new Error(j?.error ?? t("tvister:kunneIkkeLagre"));
       }
       setFeedback({ kind: "ok", msg: "Bevis-utkast lagret." });
       await load();
     } catch (e) {
-      setFeedback({ kind: "err", msg: e instanceof Error ? e.message : "Kunne ikke lagre" });
+      setFeedback({ kind: "err", msg: e instanceof Error ? e.message : t("tvister:kunneIkkeLagre") });
     } finally {
       setSavingDraft(false);
     }
@@ -276,7 +277,7 @@ export default function Tvister() {
 
   const submitNow = async () => {
     if (!openId) return;
-    if (!confirm("Sende bevis til provider nå? Dette kan ikke angres.")) return;
+    if (!confirm(t("tvister:sendeBevisTilProviderNaa"))) return;
     setSubmitting(true);
     try {
       const res = await fetch(`/api/admin/finance/disputes/${openId}/submit`, {
@@ -339,13 +340,13 @@ export default function Tvister() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Tvister"]}
+      pageCrumbs={["Nettbutikk", t("tvister:oekonomiDetaljer"), "Tvister"]}
       pageTitle="Tviste-innboks"
       pageSubtitle="Disputes fra Stripe/Klarna/Vipps med frist-nedtelling, bevis-utkast og innsending."
       nav={nav}
       accent={accent}
     >
-      <HubTabs activeId="tvister" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
+      <HubTabs activeId="tvister" tabs={OKONOMI_HUB_TABS} ariaLabel=t("tvister:oekonomiDetaljerFaner") />
       <div className="space-y-6">
         <div className="flex flex-wrap items-end gap-3" data-testid="filters-tvister">
           <div>
@@ -385,7 +386,7 @@ export default function Tvister() {
               onChange={(e) => setOpenOnly(e.target.checked)}
               data-testid="checkbox-open-only"
             />
-            Kun åpne
+            {t("tvister:kunAapne")}
           </label>
           <button
             type="button"
@@ -411,13 +412,13 @@ export default function Tvister() {
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard accent={accent} label="Åpne tvister" value={String(totals.openCount)} testId="kpi-open" />
+          <KpiCard accent={accent} label={t("tvister:aapneTvister")} value={String(totals.openCount)} testId="kpi-open" />
           <KpiCard accent={accent} label="Frist <72t" value={String(totals.critCount)} testId="kpi-crit" />
-          <KpiCard accent={accent} label="Beløp i risiko" value={formatNok(totals.totalAmount / 100)} testId="kpi-at-risk" />
+          <KpiCard accent={accent} label={t("tvister:beloepIRisiko")} value={formatNok(totals.totalAmount / 100)} testId="kpi-at-risk" />
           <KpiCard accent={accent} label="Tapt totalt" value={formatNok(totals.lostAmount / 100)} testId="kpi-lost" />
         </div>
 
-        <Card title="Tviste-innboks" subtitle="Klikk en rad for å se detaljer, redigere bevis-utkast og sende til provider.">
+        <Card title="Tviste-innboks" subtitle={t("tvister:klikkEnRadForAa")}>
           {loading ? (
             <div className="text-sm text-slate-400">Laster…</div>
           ) : rows.length === 0 ? (
@@ -431,7 +432,7 @@ export default function Tvister() {
                     <th className="text-left py-2 pr-4">Ekstern ID</th>
                     <th className="text-left py-2 pr-4">Status</th>
                     <th className="text-left py-2 pr-4">Grunn</th>
-                    <th className="text-right py-2 pr-4">Beløp</th>
+                    <th className="text-right py-2 pr-4">{t("tvister:beloep")}</th>
                     <th className="text-left py-2 pr-4">Frist</th>
                     <th className="text-left py-2 pr-4">Tid igjen</th>
                   </tr>
@@ -485,7 +486,7 @@ export default function Tvister() {
                 <div className="mt-1">{providerBadge(open.provider)}</div>
               </div>
               <div>
-                <div className="text-slate-500 uppercase tracking-wider">Beløp</div>
+                <div className="text-slate-500 uppercase tracking-wider">{t("tvister:beloep")}</div>
                 <div className="mt-1 font-mono text-slate-100 text-base">{formatNok(open.amount / 100)} {open.currency}</div>
               </div>
               <div>
@@ -499,7 +500,7 @@ export default function Tvister() {
                 <div className="mt-1">{statusBadge(open.status)}</div>
               </div>
               <div>
-                <div className="text-slate-500 uppercase tracking-wider">Åpnet</div>
+                <div className="text-slate-500 uppercase tracking-wider">{t("tvister:aapnet")}</div>
                 <div className="mt-1 text-slate-300">{fmtDateTime(open.openedAt)}</div>
               </div>
               <div>
@@ -540,7 +541,7 @@ export default function Tvister() {
                   className="px-3 py-1.5 text-xs rounded bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50"
                   data-testid="button-save-draft"
                 >
-                  {savingDraft ? "Lagrer…" : "Lagre utkast"}
+                  {savingDraft ? t("tvister:lagrer") : t("tvister:lagreUtkast")}
                 </button>
               </div>
             </div>
@@ -560,7 +561,7 @@ export default function Tvister() {
                 </label>
               </div>
               {!open.evidenceFiles || open.evidenceFiles.length === 0 ? (
-                <div className="text-xs text-slate-500" data-testid="text-no-files">Ingen filer lastet opp ennå.</div>
+                <div className="text-xs text-slate-500" data-testid="text-no-files">{t("tvister:ingenFilerLastetOppEnnaa")}</div>
               ) : (
                 <ul className="space-y-1">
                   {open.evidenceFiles.map((f) => (
@@ -606,7 +607,7 @@ export default function Tvister() {
                 <div className="flex items-end gap-2 flex-1 min-w-[280px]">
                   <div className="flex-1">
                     <label className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">
-                      Manuelt sendt — notat (påkrevd)
+                      {t("tvister:manueltSendtNotatPaakrevd")}
                     </label>
                     <input
                       type="text"

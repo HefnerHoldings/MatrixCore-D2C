@@ -76,7 +76,7 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       {onBack && (
         <FullScreenHeader
-          title={t("adsManager.title", "Annonsehåndtering")}
+          title={t("adsManager.title", t("adsManagerTab:annonsehaandtering"))}
           icon={<Megaphone size={16} />}
           onBack={onBack}
         />
@@ -94,7 +94,7 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
           )}
           <div>
             <h2 className="text-2xl font-serif text-[#1C1C1C]">
-              {view === "campaigns" && t("adsManager.title", "Annonsehåndtering")}
+              {view === "campaigns" && t("adsManager.title", t("adsManagerTab:annonsehaandtering"))}
               {view === "builder" && (editingCampaignId ? t("adsManager.actions.edit", "Rediger kampanje") : t("adsManager.actions.newCampaign", "Ny kampanje"))}
               {view === "adset-detail" && campaigns.find(c => c.id === selectedCampaignId)?.name}
               {view === "knowledge-base" && t("adsManager.tabs.knowledgeBase", "Kunnskapsbase")}

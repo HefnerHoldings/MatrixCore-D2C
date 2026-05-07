@@ -25,6 +25,7 @@ import {
   StepSummary,
 } from "./ProductionWizard-steps";
 
+import { useTranslation } from "react-i18next";
 export function ProductionWizard({
   open,
   onOpenChange,
@@ -46,7 +47,7 @@ export function ProductionWizard({
     generationHour: 6,
     daysBeforePublish: 3,
     defaultTone: "informativ",
-    defaultAudience: "Norske kvinner 25-55 år",
+    defaultAudience: t("productionWizard:norskeKvinner2555Aar"),
     defaultLength: "medium",
     brandMentionLevel: "subtil",
     styleGuide: "",
@@ -166,7 +167,7 @@ export function ProductionWizard({
       : recs.categories?.performance?.slice(0, 4).map(c => c.name) || [];
     if (topics.length > 0) update("focusTopics", topics.join(", "));
     markWand(0);
-    toast({ title: "AI fylte inn kjerneord", description: `${keywords.length} søkeord og ${topics.length} emner basert på data.` });
+    toast({ title: "AI fylte inn kjerneord", description: t("productionWizard:keywordsLengthSoekeordOgTopicslength", { topicslength: topics.length }) });
   }, [recs, update, markWand, toast]);
 
   const applyScheduleWand = useCallback(() => {
@@ -191,7 +192,7 @@ export function ProductionWizard({
       update("articleTypeDistribution", { guide: 25, listicle: 20, pillar: 25, comparison: 15, faq: 10, news: 5 });
     }
     markWand(2);
-    toast({ title: "AI fylte inn strategi", description: "Tone, lengde, målgruppe og artikkelfordeling satt." });
+    toast({ title: "AI fylte inn strategi", description: t("productionWizard:toneLengdeMaalgruppeOgArtikkelfordeling") });
   }, [recs, update, markWand, toast]);
 
   const applyCategoriesWand = useCallback(() => {
@@ -209,7 +210,7 @@ export function ProductionWizard({
     update("pillarFrequency", recs.automation.recommendedPillarFrequency);
     update("researchFrequency", recs.automation.recommendedResearchFrequency);
     markWand(4);
-    toast({ title: "AI fylte inn automatikk-innstillinger" });
+    toast({ title: t("productionWizard:aIFylteInnAutomatikkInnstillinger") });
   }, [recs, update, markWand, toast]);
 
   const applyAllWands = useCallback(() => {
@@ -218,7 +219,7 @@ export function ProductionWizard({
     applyStrategyWand();
     applyCategoriesWand();
     applyAutomationWand();
-    toast({ title: "AI fylte alle steg", description: "Alle innstillinger er satt basert på data." });
+    toast({ title: "AI fylte alle steg", description: t("productionWizard:alleInnstillingerErSattBasert") });
   }, [applyKeywordsWand, applyScheduleWand, applyStrategyWand, applyCategoriesWand, applyAutomationWand, toast]);
 
   const categoryTotal = useMemo(
@@ -374,7 +375,7 @@ export function ProductionWizard({
                 <div className="text-center">
                   <div className="w-10 h-10 border-2 border-[#D4AF37] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
                   <p className="text-stone-700 text-sm font-medium">Analyserer systemdata...</p>
-                  <p className="text-stone-400 text-xs mt-1">Henter anbefalinger fra analytics, søkeord og konverteringsdata</p>
+                  <p className="text-stone-400 text-xs mt-1">{t("productionWizard:henterAnbefalingerFraAnalyticsSoekeord")}</p>
                 </div>
               </div>
             ) : (
@@ -399,7 +400,7 @@ export function ProductionWizard({
               data-testid="button-wizard-back"
             >
               <ChevronLeft size={14} />
-              Tilbake
+              {t("productionWizard:tilbake")}
             </button>
             <span className="text-[11px] text-stone-400 hidden sm:inline">
               Steg {step + 1} av {STEP_LABELS.length}

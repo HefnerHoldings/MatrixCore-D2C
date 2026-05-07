@@ -18,6 +18,7 @@ import {
 } from "./types";
 import { formatDuration, formatTriggeredAt } from "./formatters";
 
+import { useTranslation } from "react-i18next";
 // Task #1001 — preset-valg for tidsrom-filter på historikken. "all" lar
 // drift se hele backloggen (begrenset av endepunktets max-limit).
 type HistorySinceOption = "24h" | "7d" | "30d" | "all";
@@ -123,7 +124,7 @@ export function ResolvedAlertsHistorySection({
           data-testid="input-history-search"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Søk i sourcePath / targetEvent…"
+          placeholder={t("resolvedAlertsHistorySection:soekISourcepathTargetevent")}
           style={{
             padding: 6, background: "#0a1218", border: "1px solid #1f2d3d",
             color: "#cde3ee", borderRadius: 4, fontSize: 12, minWidth: 220, flex: 1,
@@ -148,7 +149,7 @@ export function ResolvedAlertsHistorySection({
 
       {isError ? (
         <div data-testid="text-mapping-helse-history-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
-          Klarte ikke å hente historikk. Prøver automatisk på nytt.
+          {t("resolvedAlertsHistorySection:klarteIkkeAaHenteHistorikk")}
         </div>
       ) : null}
       {isLoading && !historyQ.data ? (
@@ -166,7 +167,7 @@ export function ResolvedAlertsHistorySection({
         >
           {hasActiveFilters
             ? "Ingen friskmeldte alarmer matcher filteret."
-            : "Ingen friskmeldte alarmer registrert ennå."}
+            : t("resolvedAlertsHistorySection:ingenFriskmeldteAlarmerRegistrertEnnaa")}
         </div>
       ) : null}
       <div style={{ display: "grid", gap: 6 }}>
@@ -187,7 +188,7 @@ export function ResolvedAlertsHistorySection({
               key={h.id}
               data-testid={`row-helse-history-${h.id}`}
               onClick={() => onOpenMapping(h.connectorId, h.mappingId)}
-              title="Klikk for å åpne mapping-regelen for redigering"
+              title={t("resolvedAlertsHistorySection:klikkForAaAapneMapping")}
               style={{
                 textAlign: "left", cursor: "pointer", font: "inherit", color: "#cde3ee",
                 padding: "10px 12px", borderRadius: 4,
@@ -215,7 +216,7 @@ export function ResolvedAlertsHistorySection({
                 <strong data-testid={`text-helse-history-trigger-${h.id}`} style={{ color: "#e0a3a3" }}>
                   {(h.hitRateAtTrigger * 100).toFixed(0)}%
                 </strong>
-                {" "}({h.hitsAtTrigger}/{h.evaluatedAtTrigger}) ved utløsning →{" "}
+                {" t("resolvedAlertsHistorySection:hHitsattriggerHEvaluatedattriggerVed") "}
                 <strong data-testid={`text-helse-history-recovery-${h.id}`} style={{ color: "#a3e0c7" }}>
                   {(h.hitRateAtRecovery * 100).toFixed(0)}%
                 </strong>
@@ -223,7 +224,7 @@ export function ResolvedAlertsHistorySection({
                 {h.isActive === false ? " · regel deaktivert" : ""}
               </div>
               <div style={{ fontSize: 10, opacity: 0.6 }}>
-                Utløst {formatTriggeredAt(h.triggeredAt)} · klikk for å åpne i mapping-editoren →
+                {t("resolvedAlertsHistorySection:utloest")} {formatTriggeredAt(h.triggeredAt)} · {t("resolvedAlertsHistorySection:klikkForAaAapne")}
               </div>
             </button>
           );

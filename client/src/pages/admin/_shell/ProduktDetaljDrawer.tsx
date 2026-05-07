@@ -2,6 +2,7 @@ import { useEscClose, StatusPill, Sparkline } from "./_shell";
 import { getProduktDrawerData } from "./drawerData";
 import { ProductImagesPanel } from "@/components/admin/ProductImagesPanel";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -36,7 +37,7 @@ const standardRecord: ProduktRecord = {
   navn: "Self-Tan Mousse Light",
   sku: "RT-ST-200",
   pris: "kr 489",
-  lager: "På lager",
+  lager: t("produktDetaljDrawer:paaLager"),
   initialer: "ST",
   grad: "from-amber-200 to-amber-500",
 };
@@ -51,7 +52,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
   const r: ProduktRecord = record ?? standardRecord;
   const data = getProduktDrawerData(r);
   const lagerTone: "ok" | "warn" | "crit" =
-    r.lager === "Tom" ? "crit" : r.lager === "Få igjen" ? "warn" : "ok";
+    r.lager === "Tom" ? "crit" : r.lager === t("produktDetaljDrawer:faaIgjen") ? "warn" : "ok";
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-produkt-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-produkt-detalj" />
@@ -75,7 +76,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"
               data-testid="link-apne-full-side"
             >
-              Åpne full side ↗
+              {t("produktDetaljDrawer:aapneFullSide")}
             </a>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
           </div>
@@ -172,7 +173,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
               </div>
             </section>
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Publisert på</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("produktDetaljDrawer:publisertPaa")}</div>
               <div className="rounded-md border border-slate-200 px-2.5 py-2 flex items-center gap-2">
                 {data.plattformer.map((p, i) => (
                   <span key={i} className="flex items-center gap-1.5" data-testid={`plattform-${p.mark.toLowerCase()}`}>
@@ -201,7 +202,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-dupliser">Dupliser</button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rediger-produkt">Rediger ✎</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rediger-produkt">{t("produktDetaljDrawer:redigerPencil")}</button>
           <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
         </div>
       </div>

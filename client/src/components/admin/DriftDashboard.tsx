@@ -26,6 +26,7 @@ import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
 import { JobsPanel } from "@/components/admin/JobsPanel";
 
+import { useTranslation } from "react-i18next";
 interface WooSyncLog {
   id: string;
   syncType: string | null;
@@ -63,9 +64,9 @@ interface DriftDashboardProps {
 
 const syncStatusConfig: Record<string, { label: string; color: string }> = {
   success: { label: "Vellykket", color: "text-stone-700" },
-  completed: { label: "Fullført", color: "text-stone-700" },
+  completed: { label: t("driftDashboard:fullfoert"), color: "text-stone-700" },
   failed: { label: "Feilet", color: "text-stone-600" },
-  running: { label: "Kjører", color: "text-stone-700" },
+  running: { label: t("driftDashboard:kjoerer"), color: "text-stone-700" },
   pending: { label: "Venter", color: "text-stone-600" },
 };
 
@@ -126,9 +127,9 @@ function formatRelative(dateStr: string | null): string {
   const ts = new Date(dateStr).getTime();
   if (!Number.isFinite(ts)) return "ukjent";
   const diffMs = Date.now() - ts;
-  if (diffMs < 0) return "nå";
+  if (diffMs < 0) return t("driftDashboard:naa");
   const min = Math.floor(diffMs / 60_000);
-  if (min < 1) return "nå";
+  if (min < 1) return t("driftDashboard:naa");
   if (min < 60) return `for ${min} min siden`;
   const hours = Math.floor(min / 60);
   if (hours < 24) return `for ${hours} t siden`;
@@ -309,9 +310,9 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
   const anyQueryError = syncQuery.isError || conversionQuery.isError || fraudQuery.isError || lastSuccessfulSyncQuery.isError;
   const systemHasFailure = syncStats.hasData && (failureRate >= failureRateThreshold || syncStats.failed > 0);
   const systemStatus: { label: string; ok: boolean; warn: boolean } = anyQueryError
-    ? { label: "Henter data feilet", ok: false, warn: true }
+    ? { label: t("driftDashboard:henterDataFeilet"), ok: false, warn: true }
     : syncNeverRan
-      ? { label: "Ingen synk kjørt", ok: false, warn: true }
+      ? { label: t("driftDashboard:ingenSynkKjoert"), ok: false, warn: true }
       : syncIsStale
         ? { label: "Synk er forsinket", ok: false, warn: true }
         : systemHasFailure
@@ -379,7 +380,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
           data-testid="banner-drift-error"
         >
           <AlertTriangle size={14} className="text-stone-600" />
-          <span>En eller flere driftspørringer feilet. Tallene kan være ufullstendige.</span>
+          <span>{t("driftDashboard:enEllerFlereDriftspoerringerFeilet")}</span>
         </div>
       )}
 
@@ -536,7 +537,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
                         if (name === "Feilrate") {
                           const p = item?.payload;
                           return [
-                            `${value}% (${p?.failed ?? 0}/${p?.total ?? 0} feil)`,
+  t("driftDashboard:valuePFailed0P", { value: value, p_failed__0: p?.failed ?? 0, p_total__0: p?.total ?? 0 }),
                             "Feilrate",
                           ];
                         }
@@ -640,7 +641,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
                 )}
               </div>
               <div>
-                <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Veldig høy risiko (≥60)</span>
+                <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">{t("driftDashboard:veldigHoeyRisiko60")}</span>
                 <span className={`font-semibold ${fraudStats.veryHighRisk > 0 ? "text-stone-500" : "text-stone-900"}`} data-testid="text-fraud-very-high-risk">
                   {fraudQuery.isLoading ? "…" : fraudStats.veryHighRisk}
                 </span>
@@ -652,14 +653,14 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
             <div className="border border-stone-100 bg-stone-50/50 px-3 py-2 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs">
                 <Eye size={12} className="text-stone-500" />
-                <span className="text-stone-600 font-medium">{fraudStats.held} ordrer venter på manuell gjennomgang</span>
+                <span className="text-stone-600 font-medium">{t("driftDashboard:ordrerVenterPaaGjennomgang", { count: fraudStats.held })}</span>
               </div>
               <button
                 onClick={() => onExpand("svindel")}
                 className="text-[11px] font-medium text-stone-500 hover:text-stone-700 transition-colors"
                 data-testid="btn-review-fraud"
               >
-                Gjennomgå →
+                {t("driftDashboard:gjennomgaa")}
               </button>
             </div>
           )}

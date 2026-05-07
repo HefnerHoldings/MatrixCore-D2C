@@ -5,6 +5,7 @@ import { GripVertical, EyeOff, Radio } from "lucide-react";
 import type { DashboardLayout, DEFAULT_WIDGET_ORDER, WidgetId } from "./DashboardTab-types";
 import { DEFAULT_LAYOUT } from "./DashboardTab-types";
 
+import { useTranslation } from "react-i18next";
 export function arrayMove<T>(arr: T[], from: number, to: number): T[] {
   const copy = [...arr];
   const [item] = copy.splice(from, 1);
@@ -74,7 +75,7 @@ export function DraggableWidget({ id, children, onToggleVisibility, onDragStart,
           onDragStart={() => onDragStart(id)}
           className="p-1 text-stone-300 hover:text-stone-500 cursor-grab active:cursor-grabbing"
           data-testid={`drag-handle-${id}`}
-          title="Dra for å flytte"
+          title={t("dashboardTabWidgets:draForAaFlytte")}
         >
           <GripVertical size={14} />
         </span>

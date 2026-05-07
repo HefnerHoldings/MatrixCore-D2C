@@ -92,7 +92,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
               className="text-xs border border-stone-200 px-2 py-1 focus:outline-none focus:border-[#D4AF37]"
               data-testid="select-filter-campaign"
             >
-              <option value="all">{t("adsManager.urlBuilder.filterAllCampaigns", "Alle kampanjer")}</option>
+              <option value="all">{t("adminUrlBuilder:tAdsmanagerUrlbuilderFilterallcampaignsAlle")}</option>
               {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             <select
@@ -112,7 +112,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
         <div className="bg-stone-50 border border-stone-200 p-8 text-center">
           <Link2 size={32} className="mx-auto text-stone-300 mb-3" />
           <p className="text-stone-500 text-sm">{t("adsManager.urlBuilder.empty", "Ingen sporings-URLer funnet")}</p>
-          <p className="text-stone-400 text-xs mt-1">{t("adsManager.urlBuilder.emptyHelp", "Opprett annonse-varianter i kampanjer for å generere sporings-URLer")}</p>
+          <p className="text-stone-400 text-xs mt-1">{t("adsManager.urlBuilder.emptyHelp", t("adminUrlBuilder:opprettAnnonseVarianterIKampanjer"))}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -168,7 +168,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
               )}
 
               {v.bannerSize && (
-                <p className="text-[10px] text-stone-500 mt-2">{t("adsManager.urlBuilder.bannerSize", "Bannerstørrelse")}: <span className="text-stone-700">{v.bannerSize}</span></p>
+                <p className="text-[10px] text-stone-500 mt-2">{t("adsManager.urlBuilder.bannerSize", t("adminUrlBuilder:bannerstoerrelse"))}: <span className="text-stone-700">{v.bannerSize}</span></p>
               )}
               {v.placementType && (
                 <p className="text-[10px] text-stone-500 mt-1">{t("adsManager.urlBuilder.placement", "Plassering")}: <span className="text-stone-700">{v.placementType}</span></p>

@@ -4,6 +4,7 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Stat
 import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
 import { useFraudHighRisk, useFraudProfiles, useOrders, useOrderStats, formatNok, formatOreAsKr, formatRelative, type FraudOrder, type OrderRow } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("svindel");
 
@@ -54,16 +55,16 @@ function flagsToList(raw: string | null): string[] {
 }
 
 const svindelRegler: { label: string; sub: string; on: boolean }[] = [
-  { label: "Blokker IP fra høy-risiko-land",            sub: "12 land i listen — auto-oppdatert ukentlig",     on: true  },
-  { label: "Krev 3DS over kr 3 000",                    sub: "Sterk autentisering for store beløp",             on: true  },
-  { label: "Match kort-adresse mot leverings-adresse",  sub: "Toleranse: by + postnr må matche",                on: true  },
-  { label: "Maks 3 forsøk per kort/15 min",             sub: "Brute-force-vern på betaling",                    on: true  },
-  { label: "Flagg ny e-post + ny adresse",              sub: "Send til manuell sjekk-kø",                       on: false },
+  { label: t("svindelSenter:blokkerIpFraHoeyRisiko"),            sub: "12 land i listen — auto-oppdatert ukentlig",     on: true  },
+  { label: "Krev 3DS over kr 3 000",                    sub: t("svindelSenter:sterkAutentiseringForStoreBeloep"),             on: true  },
+  { label: "Match kort-adresse mot leverings-adresse",  sub: t("svindelSenter:toleranseByPostnrMaaMatche"),                on: true  },
+  { label: t("svindelSenter:maks3ForsoekPerKort"),             sub: t("svindelSenter:bruteForceVernPaaBetaling"),                    on: true  },
+  { label: t("svindelSenter:flaggNyEPostNy"),              sub: t("svindelSenter:sendTilManuellSjekkKoe"),                       on: false },
   { label: "AI risiko-score over 75 = manuell sjekk",   sub: "Terskel kan justeres per produkt-kategori",       on: true  },
 ];
 
 const vippsBeskyttelse: { label: string; sub: string; on: boolean }[] = [
-  { label: "Sterk autentisering",   sub: "BankID via Vipps for nye kunder",         on: true  },
+  { label: "Sterk autentisering",   sub: t("svindelSenter:bankIDViaVippsForNye"),         on: true  },
   { label: "3DS",                   sub: "Aktivert for alle kort-transaksjoner",    on: true  },
   { label: "Risiko-API",            sub: "Sanntids risiko-score fra Vipps",         on: true  },
   { label: "Refusjon-flagg",        sub: "Auto-flagg ordre fra refusjon-historikk", on: false },
@@ -72,8 +73,8 @@ const vippsBeskyttelse: { label: string; sub: string; on: boolean }[] = [
 const klarnaBeskyttelse: { label: string; sub: string; on: boolean }[] = [
   { label: "Klarna Risk Suite",         sub: "ML-basert svindel-deteksjon",            on: true  },
   { label: "Auto-decline-regler",       sub: "12 aktive regler · 6 fra Royal Tan",     on: true  },
-  { label: "Manual review-kø",          sub: "Ordre med score 60-80 til manuell sjekk", on: true  },
-  { label: "Faktura-svindel-deteksjon", sub: "Identitets-verifisering for faktura",    on: false },
+  { label: t("svindelSenter:manualReviewKoe"),          sub: "Ordre med score 60-80 til manuell sjekk", on: true  },
+  { label: t("svindelSenter:fakturaSvindelDeteksjon"), sub: "Identitets-verifisering for faktura",    on: false },
 ];
 
 function ToggleRow({ label, sub, on, testId }: { label: string; sub: string; on: boolean; testId: string }) {
@@ -149,12 +150,12 @@ export default function SvindelSenter() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel & risiko", "Svindel-senter"]}
       pageTitle="Svindel-senter"
-      pageSubtitle="AI-risiko-scoring av ordre, mønster-deteksjon og chargeback-håndtering"
+      pageSubtitle={t("svindelSenter:aIRisikoScoringAvOrdre")}
       nav={nav}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-rapport">⊕ Eksporter rapport</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-rapport">{t("svindelSenter:eksporterRapport")}</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-regel">+ Ny svindel-regel</button>
         </>
       }
@@ -164,13 +165,13 @@ export default function SvindelSenter() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Svindel-senter</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {fraudQ.isSuccess
-            ? `${fraud.length} høy-risiko-ordre · ${blocked7d} blokkert/feilet siste 7 d · ${profiles.length} aktive risiko-profiler.`
+            ? t("svindelSenter:fraudLengthHoeyRisikoOrdre", { profileslength: profiles.length })
             : "Henter risiko-data…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="HØY-RISIKO-ORDRE" value={fraudQ.isSuccess ? String(fraud.length) : "—"} sub={`score ≥ 50`} delta={`${reviewed} sjekket`} deltaTone="up" icon="◔" />
+        <KpiCard accent={accent} label={t("svindelSenter:hoeyRisikoOrdre")} value={fraudQ.isSuccess ? String(fraud.length) : "—"} sub={t("svindelSenter:scoreOver50")} delta={t("svindelSenter:reviewedSjekket", { count: reviewed })} deltaTone="up" icon="◔" />
         <KpiCard accent={accent} label="BLOKKERT 7d" value={ordersQ.isSuccess ? String(blocked7d) : "—"} sub="cancelled/failed/fraud_held" delta={stats ? `${stats.cancelledOrders} 30d` : "—"} deltaTone="down" icon="!" />
         <KpiCard accent={accent} label="RISIKO-PROFILER" value={profilesQ.isSuccess ? String(profiles.length) : "—"} sub="aktive regler" delta={profiles.length > 0 ? `${profiles.filter((p) => p.isActive).length} aktiv` : "—"} deltaTone="neutral" icon="◇" />
         <KpiCard accent={accent} label="FRAUD_HELD-ORDRE" value={ordersQ.isSuccess ? String(fraudHeldOrders.length) : "—"} sub="venter manuell" delta="utvalg" deltaTone="neutral" icon="$" />
@@ -178,23 +179,23 @@ export default function SvindelSenter() {
 
       <AiInsightRow
         items={[
-          { tone: ipCount.length > 0 ? "kritisk" : "advarsel", label: "IP-MØNSTER",
+          { tone: ipCount.length > 0 ? "kritisk" : "advarsel", label: t("svindelSenter:iPMoenster"),
             text: ipCount.length > 0 ? `${ipCount[0][0]} har ${ipCount[0][1].ordre} høy-risiko-ordre` : "Ingen IP-mønstre detektert i utvalget",
             sub: ipCount.length > 0 ? `Total: ${formatOreAsKr(ipCount[0][1].total)} kr — vurder auto-blokkering.` : "Mønstre vises når flere risiko-ordre deler IP.",
             onClick: goto("ordre"), testId: "ai-svindel-0" },
           { tone: "advarsel", label: "PROFILER",
             text: profilesQ.isSuccess ? `${profiles.length} risiko-profiler i bruk` : "Henter…",
             sub: profilesQ.isError ? `Feil: ${(profilesQ.error as Error).message}` : "Profiler bygger på historikk og oppdateres automatisk.",
-            onClick: goto("rapport"), testId: "ai-svindel-1" },
+            {t("svindelSenter:onClickGotoRapportTestidAi")}
           { tone: fraud.length > 0 ? "mulighet" : "advarsel", label: "MULIGHET",
             text: fraud.length > 0 ? `${fraud.length} høy-risiko-saker venter avklaring` : "Ingen høy-risiko-saker akkurat nå",
-            sub: "Sett en intern SLA på 4 timer for manuell sjekk.",
+            sub: t("svindelSenter:settEnInternSlaPaa"),
             onClick: goto("kunder"), testId: "ai-svindel-2" },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Risiko-kø" subtitle={`${fraud.length} høy-risiko-ordre · sortert etter score`} className="col-span-7">
+        <Card title=t("svindelSenter:risikoKoe") subtitle={t("svindelSenter:fraudlengthHoeyRisikoOrdreSortert", { fraudlength: fraud.length })} className="col-span-7">
           {fraudQ.isLoading && <StateNote testId="state-fraud-loading">Henter risiko-data…</StateNote>}
           {fraudQ.isError && <StateNote testId="state-fraud-error" tone="warn">Feil: {(fraudQ.error as Error).message}</StateNote>}
           {fraudQ.isSuccess && fraud.length === 0 && <StateNote testId="state-fraud-empty">Ingen ordre over score-terskel.</StateNote>}
@@ -205,7 +206,7 @@ export default function SvindelSenter() {
                   <th className="text-left py-2">Ordre</th>
                   <th className="text-left">Tid</th>
                   <th className="text-left">Kunde</th>
-                  <th className="text-right">Beløp</th>
+                  <th className="text-right">{t("svindelSenter:beloep")}</th>
                   <th className="text-left pl-3">Risiko</th>
                   <th className="text-left pl-3">Flagg</th>
                   <th className="text-left pl-3">Status</th>
@@ -252,10 +253,10 @@ export default function SvindelSenter() {
           )}
         </Card>
 
-        <Card title="Mønster-deteksjon" subtitle="Aggregert fra høy-risiko-ordre" className="col-span-5">
+        <Card title={t("svindelSenter:moensterDeteksjon")} subtitle={t("svindelSenter:aggregertFraHoeyRisikoOrdre")} className="col-span-5">
           <div className="space-y-4">
             <div>
-              <div className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-2">Topp byer i risiko-kø</div>
+              <div className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-2">{t("svindelSenter:toppByerIRisikoKoe")}</div>
               {cityCount.length === 0 ? (
                 <StateNote testId="state-city-empty">Ingen by-data tilgjengelig.</StateNote>
               ) : cityCount.map(([city, v], i) => (
@@ -317,7 +318,7 @@ export default function SvindelSenter() {
                 <tr>
                   <th className="text-left py-2">Ordre</th>
                   <th className="text-left">Kunde</th>
-                  <th className="text-right">Beløp</th>
+                  <th className="text-right">{t("svindelSenter:beloep")}</th>
                   <th className="text-left pl-3">Score</th>
                   <th className="text-left pl-3">Tid</th>
                   <th className="text-right">Handling</th>
@@ -351,7 +352,7 @@ export default function SvindelSenter() {
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Vipps & Klarna-integrering" subtitle="Tilgjengelige beskyttelses-funksjoner per leverandør" className="col-span-12">
+        <Card title="Vipps & Klarna-integrering" subtitle={t("svindelSenter:tilgjengeligeBeskyttelsesFunksjonerPerLe")} className="col-span-12">
           <div className="grid grid-cols-2 gap-6">
             <div>
               <div className="flex items-center gap-2 mb-3">
@@ -401,19 +402,19 @@ function TrackingFirewallSection() {
 
   return (
     <div className="grid grid-cols-12 gap-4 mt-4" data-testid="section-tracking-firewall">
-      <Card title="Tracking-firewall · pending kø" subtitle="Ordre med trackingGateStatus = pending — ingen pixels før admin godkjenner" className="col-span-7">
+      <Card title={t("svindelSenter:trackingFirewallPendingKoe")} subtitle={t("svindelSenter:ordreMedTrackinggatestatusPendingIngen")} className="col-span-7">
         <div className="flex gap-2 mb-3">
           {grouped.map(([k, n]) => (
             <span key={k} className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700" data-testid={`pill-tracking-${k}`}>
               {k}: <strong>{n}</strong>
             </span>
           ))}
-          {grouped.length === 0 && <span className="text-[11px] text-slate-400">Ingen ordrer i kø.</span>}
+          {grouped.length === 0 && <span className="text-[11px] text-slate-400">{t("svindelSenter:ingenOrdrerIKoe")}</span>}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]">
             <thead className="text-[10px] uppercase text-slate-500">
-              <tr><th className="text-left py-1">Ordre</th><th className="text-left py-1">Event</th><th className="text-left py-1">Status</th><th className="text-right py-1">Forsøk</th></tr>
+              <tr><th className="text-left py-1">Ordre</th><th className="text-left py-1">Event</th><th className="text-left py-1">Status</th><th className="text-right py-1">{t("svindelSenter:forsoek")}</th></tr>
             </thead>
             <tbody>
               {queue.slice(0, 12).map((q) => (
@@ -431,11 +432,11 @@ function TrackingFirewallSection() {
         </div>
       </Card>
       <Card title="Telefon-svarteliste" subtitle="Numre som blokkeres globalt under checkout" className="col-span-5">
-        <div className="text-[11px] text-slate-500 mb-2" data-testid="text-blacklist-count">{entries.length} aktive oppføringer</div>
+        <div className="text-[11px] text-slate-500 mb-2" data-testid="text-blacklist-count">{t("svindelSenter:aktiveOppfoeringer", { count: entries.length })}</div>
         <div className="overflow-x-auto max-h-[260px]">
           <table className="w-full text-[12px]">
             <thead className="text-[10px] uppercase text-slate-500">
-              <tr><th className="text-left py-1">Telefon</th><th className="text-left py-1">Årsak</th></tr>
+              <tr><th className="text-left py-1">Telefon</th><th className="text-left py-1">{t("svindelSenter:aarsak")}</th></tr>
             </thead>
             <tbody>
               {entries.slice(0, 12).map((e) => (
@@ -444,7 +445,7 @@ function TrackingFirewallSection() {
                   <td className="py-1.5 text-slate-600">{e.reason ?? "—"}</td>
                 </tr>
               ))}
-              {entries.length === 0 && <tr><td colSpan={2} className="py-3 text-slate-400 text-center">Ingen oppføringer.</td></tr>}
+              {entries.length === 0 && <tr><td colSpan={2} className="py-3 text-slate-400 text-center">{t("svindelSenter:ingenOppfoeringer")}</td></tr>}
             </tbody>
           </table>
         </div>

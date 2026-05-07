@@ -3,6 +3,7 @@ import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, 
 import { useAdminNavSelect } from "../navBridge";
 import { useTrackedKeywords, useAiVisibility, useGscTopPages, formatRelative } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
@@ -74,7 +75,7 @@ export default function SeoRadar() {
         tone: ai.scoreTrend >= 0 ? "mulighet" : "advarsel",
         label: "AI-SYNLIGHET",
         text: `Score ${ai.currentScore}/100 — ${ai.scoreTrend >= 0 ? "+" : ""}${ai.scoreTrend} vs forrige uke`,
-        sub: `${ai.keywordsCited} av ${ai.keywordsChecked} søkeord sitert · siterings-rate ${ai.citationRate} %.`,
+        sub: t("seoRadar:aiKeywordscitedAvAiKeywordschecked", { aicitationRate: ai.citationRate }),
         onClick: goto("rapport"),
         testId: "ai-seo-0",
       });
@@ -83,8 +84,8 @@ export default function SeoRadar() {
       items.push({
         tone: "mulighet",
         label: "POS 1–3",
-        text: `${kwStats.top3} søkeord ligger på topp 1–3`,
-        sub: `Snitt-posisjon på sporede søkeord: ${kwStats.avgPos ?? "—"}.`,
+        text: t("seoRadar:kwStatstop3SoekeordLiggerPaaTopp", { kwStatstop3: kwStats.top3 }),
+        sub: t("seoRadar:snittPosisjonPaaSporedeSoekeord", { kwStatsavgPos: kwStats.avgPos ?? "—" }),
         onClick: goto("art"),
         testId: "ai-seo-1",
       });
@@ -110,7 +111,7 @@ export default function SeoRadar() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "SEO-radar"]}
       pageTitle="SEO-radar"
-      pageSubtitle="Sporede søkeord og AI-synlighet — koblet til Search Console og AI-visibility-motoren."
+      pageSubtitle={t("seoRadar:sporedeSoekeordOgAiSynlighet")}
       nav={innholdNav("radar")}
       accent={accent}
       headerActions={
@@ -122,8 +123,8 @@ export default function SeoRadar() {
           >
             ◉ Hvilke keywords konverterer? →
           </button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-seo">↧ Eksporter rapport</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-keyword-research">⌕ Søkeords-analyse</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-seo">{t("seoRadar:eksporterRapport")}</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-keyword-research">{t("seoRadar:soekeordsAnalyse")}</button>
         </>
       }
     >
@@ -131,15 +132,15 @@ export default function SeoRadar() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-seo-heading">SEO-radar</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-seo-sub">
           {kwQ.isSuccess && aiQ.isSuccess
-            ? `${kwStats.total} sporede søkeord · ${kwStats.top3} på topp 1–3 · AI-synlighet ${ai?.currentScore ?? "—"}/100${ai?.lastCheckedAt ? ` · sist sjekket ${formatRelative(ai.lastCheckedAt)}` : ""}.`
+            ? t("seoRadar:kwStatsTotalSporedeSoekeordKwstats", { ailastCheckedAtsists: ai?.lastCheckedAt ? ` · sist sjekket ${formatRelative(ai.lastCheckedAt) }) : ""}.`
             : "Henter SEO-data…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SPORTE SØKEORD" value={kwQ.isSuccess ? String(kwStats.total) : "—"} sub="aktive i overvåking" icon="◎" />
-        <KpiCard accent={accent} label="GJ.SNITT POSISJON" value={kwQ.isSuccess && kwStats.avgPos !== null ? String(kwStats.avgPos) : "—"} sub="alle sporede søkeord" icon="↗" />
-        <KpiCard accent={accent} label="POS 1–3" value={kwQ.isSuccess ? String(kwStats.top3) : "—"} sub="kjerne-søkeord" icon="★" />
+        <KpiCard accent={accent} label={t("seoRadar:sPORTESoekeord")} value={kwQ.isSuccess ? String(kwStats.total) : "—"} sub={t("seoRadar:aktiveIOvervaaking")} icon="◎" />
+        <KpiCard accent={accent} label="GJ.SNITT POSISJON" value={kwQ.isSuccess && kwStats.avgPos !== null ? String(kwStats.avgPos) : "—"} sub={t("seoRadar:alleSporedeSoekeord")} icon="↗" />
+        <KpiCard accent={accent} label="POS 1–3" value={kwQ.isSuccess ? String(kwStats.top3) : "—"} sub={t("seoRadar:kjerneSoekeord")} icon="★" />
         <KpiCard accent={accent} label="AI-SYNLIGHET" value={aiQ.isSuccess && ai?.currentScore !== null && ai?.currentScore !== undefined ? `${ai.currentScore}/100` : "—"} sub={aiQ.isSuccess && ai ? `Siterings-rate ${ai.citationRate} %` : undefined} icon="◇" />
       </div>
 
@@ -152,14 +153,14 @@ export default function SeoRadar() {
           {aiQ.isLoading && <StateNote testId="state-ai-loading">Henter AI-synlighets-historikk…</StateNote>}
           {aiQ.isError && <StateNote testId="state-ai-error">Kunne ikke hente AI-synlighet: {String((aiQ.error as Error).message)}</StateNote>}
           {aiQ.isSuccess && scoreHistory.length === 0 && (
-            <StateNote testId="state-ai-empty">Ingen AI-synlighets-snapshots registrert ennå.</StateNote>
+            <StateNote testId="state-ai-empty">{t("seoRadar:ingenAiSynlighetsSnapshotsRegistrert")}</StateNote>
           )}
           {aiQ.isSuccess && scoreHistory.length > 0 && (
             <LineChart series={scoreHistory} color={accent.hex} labels={scoreLabels} />
           )}
         </Card>
 
-        <Card title="Posisjons-fordeling" subtitle="Sporede søkeord" className="col-span-4">
+        <Card title="Posisjons-fordeling" subtitle={t("seoRadar:sporedeSoekeord")} className="col-span-4">
           {kwQ.isSuccess && kwStats.total > 0 ? (
             <>
               <div className="flex justify-center">
@@ -181,23 +182,23 @@ export default function SeoRadar() {
               </ul>
             </>
           ) : (
-            <StateNote testId="state-fordeling-empty">{kwQ.isSuccess ? "Ingen sporede søkeord ennå." : "Henter fordeling…"}</StateNote>
+            <StateNote testId="state-fordeling-empty">{kwQ.isSuccess ? t("seoRadar:ingenSporedeSoekeordEnnaa") : "Henter fordeling…"}</StateNote>
           )}
         </Card>
 
-        <Card title="Topp-søkeord" subtitle="Sortert etter visninger" className="col-span-7"
+        <Card title={t("seoRadar:toppSoekeord")} subtitle="Sortert etter visninger" className="col-span-7"
           action={kwQ.isSuccess ? <button className={`text-[11px] ${accent.text}`} data-testid="btn-all-keywords">Se alle {kwStats.total} →</button> : null}
         >
-          {kwQ.isLoading && <StateNote testId="state-kw-loading">Henter søkeord…</StateNote>}
-          {kwQ.isError && <StateNote testId="state-kw-error">Kunne ikke hente søkeord: {String((kwQ.error as Error).message)}</StateNote>}
+          {kwQ.isLoading && <StateNote testId="state-kw-loading">{t("seoRadar:henterSoekeord")}</StateNote>}
+          {kwQ.isError && <StateNote testId="state-kw-error">{t("seoRadar:klarteIkkeHenteSoekeord")}: {String((kwQ.error as Error).message)}</StateNote>}
           {kwQ.isSuccess && sortedKw.length === 0 && (
-            <StateNote testId="state-kw-empty">Ingen sporede søkeord i databasen ennå.</StateNote>
+            <StateNote testId="state-kw-empty">{t("seoRadar:ingenSporedeSoekeordIDatabasen")}</StateNote>
           )}
           {kwQ.isSuccess && sortedKw.length > 0 && (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
-                  <th className="text-left py-2">Søkeord</th>
+                  <th className="text-left py-2">{t("seoRadar:soekeord")}</th>
                   <th className="text-right">Posisjon</th>
                   <th className="text-right">Visninger</th>
                   <th className="text-right">Klikk</th>
@@ -240,11 +241,11 @@ export default function SeoRadar() {
           {aiQ.isSuccess && ai && (
             <ul className="text-[12px] space-y-2">
               <li className="flex justify-between border-b border-slate-50 pb-2">
-                <span className="text-slate-600">Søkeord sjekket</span>
+                <span className="text-slate-600">{t("seoRadar:soekeordSjekket")}</span>
                 <span className="tabular-nums font-semibold text-slate-800">{ai.keywordsChecked}</span>
               </li>
               <li className="flex justify-between border-b border-slate-50 pb-2">
-                <span className="text-slate-600">Søkeord sitert</span>
+                <span className="text-slate-600">{t("seoRadar:soekeordSitert")}</span>
                 <span className="tabular-nums font-semibold text-slate-800">{ai.keywordsCited}</span>
               </li>
               <li className="flex justify-between border-b border-slate-50 pb-2">
@@ -268,7 +269,7 @@ export default function SeoRadar() {
         </Card>
 
         <Card
-          title="Konkurrent-overvåking"
+          title={t("seoRadar:konkurrentOvervaaking")}
           subtitle="Topp-konkurrenter sitert i AI-svar"
           className="col-span-12"
         >
@@ -285,7 +286,7 @@ export default function SeoRadar() {
                   <th className="text-right">AI-omtaler</th>
                   <th className="text-right">Snitt AI-pos</th>
                   <th className="text-right">Snitt SERP-pos</th>
-                  <th className="text-right">Søkeord sporet</th>
+                  <th className="text-right">{t("seoRadar:soekeordSporet")}</th>
                   <th className="text-center">Trend</th>
                 </tr>
               </thead>
@@ -314,7 +315,7 @@ export default function SeoRadar() {
           {gscPagesQ.isLoading && <StateNote testId="state-gsc-loading">Henter…</StateNote>}
           {gscPagesQ.isError && <StateNote testId="state-gsc-error">Kunne ikke hente Search Console-data.</StateNote>}
           {gscPagesQ.isSuccess && (gscPagesQ.data?.rows.length ?? 0) === 0 && (
-            <StateNote testId="state-gsc-empty">Ingen GSC-data tilgjengelig ennå. Daglig synk fyller tabellen.</StateNote>
+            <StateNote testId="state-gsc-empty">{t("seoRadar:ingenGscDataTilgjengeligEnnaa")}</StateNote>
           )}
           {gscPagesQ.isSuccess && (gscPagesQ.data?.rows.length ?? 0) > 0 && (
             <table className="w-full text-sm" data-testid="table-gsc-top-pages">
@@ -342,11 +343,11 @@ export default function SeoRadar() {
           )}
         </Card>
 
-        <Card title="Søkeord-resultater" subtitle="Per modell · siste sjekk" className="col-span-12">
+        <Card title={t("seoRadar:soekeordResultater")} subtitle="Per modell · siste sjekk" className="col-span-12">
           {aiQ.isLoading && <StateNote testId="state-kr-loading">Henter…</StateNote>}
-          {aiQ.isError && <StateNote testId="state-kr-error">Kunne ikke hente søkeord-resultater.</StateNote>}
+          {aiQ.isError && <StateNote testId="state-kr-error">{t("seoRadar:kunneIkkeHenteSoekeordResultater")}</StateNote>}
           {aiQ.isSuccess && (ai?.keywordResults?.length ?? 0) === 0 && (
-            <StateNote testId="state-kr-empty">Ingen søkeord-resultater fra siste AI-sjekk.</StateNote>
+            <StateNote testId="state-kr-empty">{t("seoRadar:ingenSoekeordResultaterFraSiste")}</StateNote>
           )}
           {aiQ.isSuccess && ai && ai.keywordResults.length > 0 && (
             <ul className="space-y-2.5">

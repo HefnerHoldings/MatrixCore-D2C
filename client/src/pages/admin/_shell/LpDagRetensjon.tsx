@@ -15,6 +15,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 const RETENTION_MIN = 30;
@@ -82,7 +83,7 @@ export default function LpDagRetensjon() {
       productName="Innhold"
       pageCrumbs={["Innhold", "Innstillinger", "LP-dag-retention"]}
       pageTitle="LP-dag-retention"
-      pageSubtitle="Bestem hvor lenge dag-data for landings-side-segmenter skal tas vare på før den nattlige prune-jobben sletter dem."
+      pageSubtitle={t("lpDagRetensjon:bestemHvorLengeDagData")}
       nav={innholdNav("lp-dag-retensjon")}
       accent={accent}
       activeHub="innhold"
@@ -111,11 +112,11 @@ function RetentionCard() {
     onSuccess: (next) => {
       qc.setQueryData(["admin", "lp-daily-retention"], next);
       qc.invalidateQueries({ queryKey: ["admin", "lp-daily-retention"] });
-      toast({ title: "Lagret", description: `Ny retention: ${next.settings.retentionDays} dager.` });
+      toast({ title: "Lagret", description: t("lpDagRetensjon:nyRetentionNextsettingsretentioDager", { nextsettingsretentio: next.settings.retentionDays }) });
     },
     onError: (err) => {
       toast({
-        title: "Kunne ikke lagre",
+        title: t("lpDagRetensjon:kunneIkkeLagre"),
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -131,7 +132,7 @@ function RetentionCard() {
       qc.invalidateQueries({ queryKey: ["admin", "lp-daily-retention"] });
       if (next.ok && next.result) {
         toast({
-          title: "Prune kjørt",
+          title: t("lpDagRetensjon:pruneKjoert"),
           description: `Slettet ${fmtNum(next.result.deleted)} rad(er) eldre enn ${next.result.cutoffDay}.`,
         });
       } else {
@@ -144,7 +145,7 @@ function RetentionCard() {
     },
     onError: (err) => {
       toast({
-        title: "Kunne ikke kjøre prune",
+        title: t("lpDagRetensjon:kunneIkkeKjoerePrune"),
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -177,13 +178,13 @@ function RetentionCard() {
           <span className="font-mono uppercase tracking-wider text-[10px] px-1.5 py-0.5 rounded bg-rose-200 text-rose-900 mt-0.5">Varsel</span>
           <div>
             <div className="font-semibold">
-              Prune-jobben har ikke fullført på over {staleThresholdHours} timer.
+              {t("lpDagRetensjon:pruneJobbenHarIkkeFullfoertPaaOver", { hours: staleThresholdHours })}
             </div>
             <div className="text-[11px] text-rose-700 mt-0.5" data-testid="text-stale-detail">
               {lastSuccessAt
-                ? `Siste vellykkede kjøring: ${fmtDateTime(lastSuccessAt)}.`
-                : "Ingen vellykkede kjøringer er registrert ennå."}
-              {" "}Sjekk scheduler-helsen, eller bruk «Kjør prune nå» under for å verifisere at jobben fungerer.
+                ? t("lpDagRetensjon:sisteVellykkedeKjoeringFmtdatetimelastsucce", { fmtDateTimelastSucce: fmtDateTime(lastSuccessAt) })
+                : t("lpDagRetensjon:ingenVellykkedeKjoeringerErRegistrert")}
+              {" "}{t("lpDagRetensjon:sjekkSchedulerHelsen")}
             </div>
           </div>
         </div>
@@ -194,7 +195,7 @@ function RetentionCard() {
           className="mb-3 text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2"
           data-testid="banner-readonly"
         >
-          Bare superadmin kan endre retention. Du ser nåværende verdi i lese-modus.
+          {t("lpDagRetensjon:bareSuperadminKanEndreRetention")}
         </div>
       )}
 
@@ -209,7 +210,7 @@ function RetentionCard() {
             className="text-[12px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1"
             data-testid="text-error-retention"
           >
-            Klarte ikke å hente konfig.
+            {t("lpDagRetensjon:klarteIkkeAaHenteKonfig")}
           </div>
         ) : (
           <RetentionEditor
@@ -227,7 +228,7 @@ function RetentionCard() {
 
       <div className="mt-4">
         <Card
-          title="Siste kjøring"
+          title={t("lpDagRetensjon:sisteKjoering")}
           subtitle="Viser status fra siste rad i automation_runs (kind=lp_daily_prune)."
         >
           <LastRunPanel
@@ -290,13 +291,13 @@ function RetentionEditor({
             className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid="btn-save-retention"
           >
-            Lagre
+            {t("lpDagRetensjon:lagre")}
           </button>
         )}
       </div>
       {!validNumber && (
         <span className="text-[11px] text-rose-600" data-testid="text-invalid-retention">
-          Må være et heltall mellom {RETENTION_MIN} og {RETENTION_MAX.toLocaleString("nb-NO")}.
+          {t("lpDagRetensjon:maaVaereEtHeltallMellom", { min: RETENTION_MIN, max: RETENTION_MAX.toLocaleString("nb-NO") })}
         </span>
       )}
     </div>
@@ -318,7 +319,7 @@ function LastRunPanel({
     <div className="flex flex-col gap-3" data-testid="panel-last-run">
       {!lastRun ? (
         <div className="text-[12px] text-slate-500" data-testid="text-no-last-run">
-          Ingen kjøringer registrert ennå.
+          {t("lpDagRetensjon:ingenKjoeringerRegistrertEnnaa")}
         </div>
       ) : (
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12px]">
@@ -352,10 +353,10 @@ function LastRunPanel({
             className="text-[11px] font-mono uppercase tracking-wider px-3 py-1.5 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid="btn-run-now"
           >
-            {isRunning ? "Kjører…" : "Kjør prune nå"}
+            {isRunning ? t("lpDagRetensjon:kjoerer2") : t("lpDagRetensjon:kjoerPruneNaa")}
           </button>
           <span className="ml-2 text-[11px] text-slate-500">
-            Bruker nåværende retention-verdi. Idempotent — sletter bare det som matcher cutoff'en.
+            {t("lpDagRetensjon:brukerNaavaerendeRetentionVerdiIdempoten")}
           </span>
         </div>
       )}
@@ -374,13 +375,13 @@ function Row({ label, testId, children }: { label: string; testId: string; child
 
 function StatusBadge({ status }: { status: LpDailyPruneLastRun["status"] }) {
   if (status === "completed") {
-    return <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 text-[11px]">Fullført</span>;
+    return <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 text-[11px]">{t("lpDagRetensjon:fullfoert")}</span>;
   }
   if (status === "failed") {
     return <span className="text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 text-[11px]">Feilet</span>;
   }
   if (status === "running") {
-    return <span className="text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 text-[11px]">Kjører</span>;
+    return <span className="text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 text-[11px]">{t("lpDagRetensjon:kjoerer")}</span>;
   }
   return <span className="text-slate-500">—</span>;
 }

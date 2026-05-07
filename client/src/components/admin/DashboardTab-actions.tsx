@@ -183,7 +183,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                   <button
                     onClick={() => onReviewArticle ? onReviewArticle(article.id) : onNavigate("articles")}
                     className="p-1.5 text-stone-400 hover:text-stone-500 flex-shrink-0"
-                    title="Åpne artikkel"
+                    title={t("dashboardTabActions:aapneArtikkel")}
                     data-testid={`button-open-article-${article.id}`}
                   >
                     <ArrowUpRight size={12} />
@@ -233,7 +233,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                   <button
                     onClick={() => onNavigate("marketing-center")}
                     className="p-1.5 text-stone-400 hover:text-stone-600 flex-shrink-0"
-                    title="Åpne plan"
+                    title={t("dashboardTabActions:aapnePlan")}
                     data-testid={`button-open-plan-${plan.id}`}
                   >
                     <ArrowUpRight size={12} />

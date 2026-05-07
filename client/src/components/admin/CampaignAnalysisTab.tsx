@@ -13,6 +13,7 @@ import {
 import { CampaignWizard } from "./CampaignAnalysisTab-wizard";
 import { CampaignDetail } from "./CampaignAnalysisTab-detail";
 
+import { useTranslation } from "react-i18next";
 export default function CampaignAnalysisTab({ onBack }: CampaignAnalysisTabProps) {
   const queryClient = useQueryClient();
   const [view, setView] = useState<"list" | "wizard" | "detail">("list");
@@ -92,7 +93,7 @@ function CampaignList({
             <BarChart3 size={18} className="text-[#D4AF37]" />
             Kampanjeanalyse
           </h2>
-          <p className="text-xs text-stone-500 mt-0.5">UTM-tracking, A/B-resultater og delbare rapporter per kampanje</p>
+          <p className="text-xs text-stone-500 mt-0.5">{t("campaignAnalysisTab:uTMTrackingABResultater")}</p>
         </div>
         <button
           onClick={onCreate}
@@ -105,7 +106,7 @@ function CampaignList({
 
       <div className="grid grid-cols-4 gap-px bg-stone-200 border border-stone-200 mb-5">
         {[
-          { label: "Kampanjer", value: String(campaigns.length), icon: <BarChart3 size={14} /> },
+          { label: t("campaignAnalysisTab:kampanjer"), value: String(campaigns.length), icon: <BarChart3 size={14} /> },
           { label: "Konv.", value: String(totalConv), icon: <ShoppingCart size={14} /> },
           { label: "Omsetning", value: totalRev > 0 ? `${totalRev.toLocaleString("nb-NO")} kr` : "–", icon: <TrendingUp size={14} /> },
           { label: "Forbruk", value: totalSpend > 0 ? `${totalSpend.toLocaleString("nb-NO")} kr` : "–", icon: <DollarSign size={14} /> },
@@ -118,18 +119,18 @@ function CampaignList({
       </div>
 
       {isLoading ? (
-        <p className="text-xs text-stone-400">Laster kampanjer...</p>
+        <p className="text-xs text-stone-400">{t("campaignAnalysisTab:lasterKampanjer")}</p>
       ) : campaigns.length === 0 ? (
         <div className="border border-stone-200 bg-white p-10 text-center">
           <BarChart3 size={40} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm font-medium text-stone-700 mb-1">Ingen kampanjer ennå</p>
-          <p className="text-xs text-stone-400 mb-4">Opprett en kampanje for å starte UTM-tracking og A/B-analyse</p>
+          <p className="text-sm font-medium text-stone-700 mb-1">{t("campaignAnalysisTab:ingenKampanjerEnnaa")}</p>
+          <p className="text-xs text-stone-400 mb-4">{t("campaignAnalysisTab:opprettEnKampanjeForAa")}</p>
           <button
             onClick={onCreate}
             className="text-xs px-3 py-2 bg-[#D4AF37] text-[#1C1C1C] font-medium hover:bg-[#C4A030] transition-colors"
             data-testid="button-create-first-campaign"
           >
-            <Plus size={12} className="inline mr-1" />Opprett første kampanje
+            <Plus size={12} className="inline mr-1" />{t("campaignAnalysisTab:opprettFoersteKampanje")}
           </button>
         </div>
       ) : (

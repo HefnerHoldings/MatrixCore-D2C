@@ -23,7 +23,7 @@ export default function Vedlikehold() {
   const steps: Step[] = [
     { glyph: "✓", label: "Database-migrasjon",   tone: "done"   },
     { glyph: "✓", label: "Cache-invalidering",   tone: "done"   },
-    { glyph: "●", label: "Ordre-prosessering",   tone: "active", note: "pågår" },
+    { glyph: "●", label: "Ordre-prosessering",   tone: "active", note: t("vedlikehold:paagaar") },
     { glyph: "◯", label: "Sync-tjenester",       tone: "todo"   },
     { glyph: "◯", label: "Helsesjekk",           tone: "todo"   },
   ];

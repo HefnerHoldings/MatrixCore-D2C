@@ -46,6 +46,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface NavItem {
   id: string;
   label: string;
@@ -95,9 +96,9 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, navigateKey: "dashboard" },
 
   { id: "salg", label: "Salg", icon: ShoppingCart, navigateKey: "salg" },
-  { id: "salg-oversikt", label: "Salg → Oversikt", icon: BarChart3, navigateKey: "salg" },
+  { id: t("globalSearch:salgOversikt"), label: t("globalSearch:salgOversikt2"), icon: BarChart3, navigateKey: "salg" },
   { id: "salg-ordreliste", label: "Salg → Ordreliste", icon: ShoppingCart, navigateKey: "ordre" },
-  { id: "salg-kunder", label: "Salg → Kunder", icon: Users, navigateKey: "kunder" },
+  { id: t("globalSearch:salgKunder"), label: t("globalSearch:salgKunder2"), icon: Users, navigateKey: t("globalSearch:kunder") },
   { id: "salg-utm", label: "Salg → UTM & Attribusjon", icon: Link2, navigateKey: "utm" },
   { id: "salg-svindel", label: "Salg → Svindel", icon: ShieldAlert, navigateKey: "svindel" },
 
@@ -106,58 +107,58 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "innhold-kalender", label: "Innhold → Artikler → Kalender", icon: CalendarDays, navigateKey: "kalender" },
   { id: "innhold-seo", label: "Innhold → Artikler → SEO", icon: Search, navigateKey: "seo" },
   { id: "innhold-sider", label: "Innhold → Artikler → Sider", icon: FileCode2, navigateKey: "sider" },
-  { id: "innhold-autopilot-pipeline", label: "Innhold → Autopilot → Pipeline", icon: Zap, navigateKey: "autopilot-oversikt" },
-  { id: "innhold-autopilot-sokeord", label: "Innhold → Autopilot → Søkeord & Planer", icon: Search, navigateKey: "autopilot-sokeord" },
-  { id: "innhold-autopilot-innstillinger", label: "Innhold → Autopilot → Innstillinger & AI-minne", icon: Settings, navigateKey: "autopilot-innstillinger" },
+  { id: "innhold-autopilot-pipeline", label: "Innhold → Autopilot → Pipeline", icon: Zap, navigateKey: t("globalSearch:autopilotOversikt") },
+  { id: "innhold-autopilot-sokeord", label: t("globalSearch:innholdAutopilotSoekeordPlaner"), icon: Search, navigateKey: "autopilot-sokeord" },
+  { id: t("globalSearch:innholdAutopilotInnstillinger"), label: t("globalSearch:innholdAutopilotInnstillingerAiMinne"), icon: Settings, navigateKey: t("globalSearch:autopilotInnstillinger") },
   { id: "innhold-autopilot-resultater", label: "Innhold → Autopilot → Resultater", icon: BarChart3, navigateKey: "autopilot-resultater" },
   { id: "innhold-autopilot-review", label: "Innhold → Vurderinger → Autopilot Review", icon: Eye, navigateKey: "autopilot-review" },
   { id: "innhold-anmeldelser", label: "Innhold → Vurderinger → Anmeldelser", icon: Star, navigateKey: "anmeldelser" },
 
-  { id: "markedsforing", label: "Markedsføring", icon: Target, navigateKey: "markedsforing" },
-  { id: "markedsforing-oversikt", label: "Markedsføring → Kampanjer → Oversikt", icon: Target, navigateKey: "markedsforing" },
-  { id: "markedsforing-kampanjer", label: "Markedsføring → Kampanjer → Kampanjer", icon: Megaphone, navigateKey: "kampanjer" },
-  { id: "markedsforing-kampanjesider", label: "Markedsføring → Kampanjer → Kampanjesider", icon: FileText, navigateKey: "kampanjesider" },
-  { id: "markedsforing-nyhetsbrev", label: "Markedsføring → Kampanjer → Nyhetsbrev", icon: Mail, navigateKey: "nyhetsbrev" },
-  { id: "markedsforing-ab-testing", label: "Markedsføring → Kampanjer → AB-Testing", icon: BarChart2, navigateKey: "ab-testing" },
-  { id: "markedsforing-malgrupper", label: "Markedsføring → Kampanjer → Målgrupper", icon: Users, navigateKey: "malgrupper" },
-  { id: "markedsforing-kreativt-verksted", label: "Markedsføring → Kreativ → Kreativt Verksted", icon: Palette, navigateKey: "kreativt-verksted" },
-  { id: "markedsforing-ki-research", label: "Markedsføring → Kreativ → Research", icon: Search, navigateKey: "ki-research" },
-  { id: "markedsforing-ki-product-profiles", label: "Markedsføring → Kreativ → Produktprofiler", icon: Target, navigateKey: "ki-product-profiles" },
-  { id: "markedsforing-ki-brandbook", label: "Markedsføring → Kreativ → Brandbook", icon: Palette, navigateKey: "ki-brandbook" },
-  { id: "markedsforing-ki-gallery", label: "Markedsføring → Kreativ → Galleri", icon: Image, navigateKey: "ki-gallery" },
-  { id: "markedsforing-ki-creative-dna", label: "Markedsføring → Kreativ → Kreativ DNA", icon: Sparkles, navigateKey: "ki-creative-dna" },
-  { id: "markedsforing-ki-playbook", label: "Markedsføring → Kreativ → Playbook", icon: Star, navigateKey: "ki-playbook" },
-  { id: "markedsforing-ki-strategy-briefs", label: "Markedsføring → Kreativ → Strategibriefs", icon: Wand2, navigateKey: "ki-strategy-briefs" },
-  { id: "markedsforing-ap-oversikt", label: "Markedsføring → Partnere & Annonser → Oversikt", icon: Handshake, navigateKey: "ap-oversikt" },
-  { id: "markedsforing-ap-partnere-kampanjer", label: "Markedsføring → Partnere & Annonser → Partnere & Kampanjer", icon: Users, navigateKey: "ap-partnere-kampanjer" },
-  { id: "markedsforing-ap-sporingsrapporter", label: "Markedsføring → Partnere & Annonser → Sporingsrapporter", icon: TrendingUp, navigateKey: "ap-sporingsrapporter" },
-  { id: "markedsforing-ap-ai-analyse", label: "Markedsføring → Partnere & Annonser → AI-analyse", icon: Sparkles, navigateKey: "ap-ai-analyse" },
-  { id: "markedsforing-ap-variant-requests", label: "Markedsføring → Partnere & Annonser → Forespørsler", icon: Handshake, navigateKey: "ap-variant-requests" },
-  { id: "markedsforing-pa-demographics", label: "Markedsføring → Ytelse → Demografi", icon: Users, navigateKey: "pa-demographics" },
-  { id: "markedsforing-pa-matrix", label: "Markedsføring → Ytelse → Ytelsesmatrise", icon: BarChart3, navigateKey: "pa-matrix" },
-  { id: "markedsforing-pa-fatigue", label: "Markedsføring → Ytelse → Creative Fatigue", icon: AlertTriangle, navigateKey: "pa-fatigue" },
-  { id: "markedsforing-pa-landing-pages", label: "Markedsføring → Ytelse → Landingssider", icon: Link2, navigateKey: "pa-landing-pages" },
-  { id: "markedsforing-pa-suggestions", label: "Markedsføring → Ytelse → Targeting", icon: Target, navigateKey: "pa-suggestions" },
-  { id: "markedsforing-pa-reports", label: "Markedsføring → Ytelse → AI Rapporter", icon: Sparkles, navigateKey: "pa-reports" },
+  { id: "markedsforing", label: t("globalSearch:markedsfoering"), icon: Target, navigateKey: "markedsforing" },
+  { id: t("globalSearch:markedsforingOversikt"), label: t("globalSearch:markedsfoeringKampanjerOversikt"), icon: Target, navigateKey: "markedsforing" },
+  { id: t("globalSearch:markedsforingKampanjer"), label: t("globalSearch:markedsfoeringKampanjerKampanjer"), icon: Megaphone, navigateKey: t("globalSearch:kampanjer") },
+  { id: "markedsforing-kampanjesider", label: t("globalSearch:markedsfoeringKampanjerKampanjesider"), icon: FileText, navigateKey: "kampanjesider" },
+  { id: "markedsforing-nyhetsbrev", label: t("globalSearch:markedsfoeringKampanjerNyhetsbrev"), icon: Mail, navigateKey: "nyhetsbrev" },
+  { id: "markedsforing-ab-testing", label: t("globalSearch:markedsfoeringKampanjerAbTesting"), icon: BarChart2, navigateKey: "ab-testing" },
+  { id: "markedsforing-malgrupper", label: t("globalSearch:markedsfoeringKampanjerMaalgrupper"), icon: Users, navigateKey: "malgrupper" },
+  { id: "markedsforing-kreativt-verksted", label: t("globalSearch:markedsfoeringKreativKreativtVerksted"), icon: Palette, navigateKey: "kreativt-verksted" },
+  { id: "markedsforing-ki-research", label: t("globalSearch:markedsfoeringKreativResearch"), icon: Search, navigateKey: "ki-research" },
+  { id: "markedsforing-ki-product-profiles", label: t("globalSearch:markedsfoeringKreativProduktprofiler"), icon: Target, navigateKey: "ki-product-profiles" },
+  { id: "markedsforing-ki-brandbook", label: t("globalSearch:markedsfoeringKreativBrandbook"), icon: Palette, navigateKey: "ki-brandbook" },
+  { id: "markedsforing-ki-gallery", label: t("globalSearch:markedsfoeringKreativGalleri"), icon: Image, navigateKey: "ki-gallery" },
+  { id: "markedsforing-ki-creative-dna", label: t("globalSearch:markedsfoeringKreativKreativDna"), icon: Sparkles, navigateKey: "ki-creative-dna" },
+  { id: "markedsforing-ki-playbook", label: t("globalSearch:markedsfoeringKreativPlaybook"), icon: Star, navigateKey: "ki-playbook" },
+  { id: "markedsforing-ki-strategy-briefs", label: t("globalSearch:markedsfoeringKreativStrategibriefs"), icon: Wand2, navigateKey: "ki-strategy-briefs" },
+  { id: t("globalSearch:markedsforingApOversikt"), label: t("globalSearch:markedsfoeringPartnereAnnonserOversikt"), icon: Handshake, navigateKey: t("globalSearch:apOversikt") },
+  { id: t("globalSearch:markedsforingApPartnereKampanjer"), label: t("globalSearch:markedsfoeringPartnereAnnonserPartnereKa"), icon: Users, navigateKey: t("globalSearch:apPartnereKampanjer") },
+  { id: "markedsforing-ap-sporingsrapporter", label: t("globalSearch:markedsfoeringPartnereAnnonserSporingsra"), icon: TrendingUp, navigateKey: "ap-sporingsrapporter" },
+  { id: "markedsforing-ap-ai-analyse", label: t("globalSearch:markedsfoeringPartnereAnnonserAiAnalyse"), icon: Sparkles, navigateKey: "ap-ai-analyse" },
+  { id: "markedsforing-ap-variant-requests", label: t("globalSearch:markedsfoeringPartnereAnnonserForespoers"), icon: Handshake, navigateKey: "ap-variant-requests" },
+  { id: "markedsforing-pa-demographics", label: t("globalSearch:markedsfoeringYtelseDemografi"), icon: Users, navigateKey: "pa-demographics" },
+  { id: "markedsforing-pa-matrix", label: t("globalSearch:markedsfoeringYtelseYtelsesmatrise"), icon: BarChart3, navigateKey: "pa-matrix" },
+  { id: "markedsforing-pa-fatigue", label: t("globalSearch:markedsfoeringYtelseCreativeFatigue"), icon: AlertTriangle, navigateKey: "pa-fatigue" },
+  { id: "markedsforing-pa-landing-pages", label: t("globalSearch:markedsfoeringYtelseLandingssider"), icon: Link2, navigateKey: "pa-landing-pages" },
+  { id: "markedsforing-pa-suggestions", label: t("globalSearch:markedsfoeringYtelseTargeting"), icon: Target, navigateKey: "pa-suggestions" },
+  { id: "markedsforing-pa-reports", label: t("globalSearch:markedsfoeringYtelseAiRapporter"), icon: Sparkles, navigateKey: "pa-reports" },
 
   { id: "innsikt", label: "Innsikt", icon: TrendingUp, navigateKey: "innsikt" },
   { id: "innsikt-trafikk", label: "Innsikt → Trafikk → Trafikk", icon: TrendingUp, navigateKey: "trafikk" },
-  { id: "innsikt-besokere", label: "Innsikt → Trafikk → Besøkere", icon: Users, navigateKey: "besokere" },
+  { id: "innsikt-besokere", label: t("globalSearch:innsiktTrafikkBesoekere"), icon: Users, navigateKey: "besokere" },
   { id: "innsikt-sporing", label: "Innsikt → Trafikk → Sporing", icon: Wifi, navigateKey: "sporing" },
   { id: "innsikt-innholdsytelse", label: "Innsikt → Innhold & SEO → Innholdsytelse", icon: BarChart3, navigateKey: "innholdsytelse" },
-  { id: "innsikt-seo-rapport", label: "Innsikt → Innhold & SEO → SEO Rapport", icon: Search, navigateKey: "seo-rapport" },
-  { id: "innsikt-llm-rapport", label: "Innsikt → Innhold & SEO → LLM Rapport", icon: Bot, navigateKey: "llm-rapport" },
+  { id: t("globalSearch:innsiktSeoRapport"), label: t("globalSearch:innsiktInnholdSeoSeoRapport"), icon: Search, navigateKey: t("globalSearch:seoRapport") },
+  { id: t("globalSearch:innsiktLlmRapport"), label: t("globalSearch:innsiktInnholdSeoLlmRapport"), icon: Bot, navigateKey: t("globalSearch:llmRapport") },
   { id: "innsikt-ai-synlighet", label: "Innsikt → Innhold & SEO → AI-synlighet", icon: Bot, navigateKey: "ai-synlighet" },
-  { id: "innsikt-rapporter", label: "Innsikt → Rapporter → Rapporter", icon: Sparkles, navigateKey: "rapporter" },
+  { id: t("globalSearch:innsiktRapporter"), label: t("globalSearch:innsiktRapporterRapporter"), icon: Sparkles, navigateKey: t("globalSearch:rapporter") },
 
   { id: "system", label: "System", icon: Cpu, navigateKey: "system" },
-  { id: "system-drift", label: "System → Drift & Innstillinger → Drift", icon: Webhook, navigateKey: "drift" },
-  { id: "system-innstillinger", label: "System → Drift & Innstillinger → Innstillinger", icon: Settings, navigateKey: "innstillinger" },
-  { id: "system-portal", label: "System → Brukere & Kommunikasjon → Portal", icon: Users, navigateKey: "portal" },
-  { id: "system-kommunikasjonslogg", label: "System → Brukere & Kommunikasjon → Kommunikasjonslogg", icon: Mail, navigateKey: "kommunikasjonslogg" },
-  { id: "system-epostmaler", label: "System → Brukere & Kommunikasjon → E-postmaler", icon: FileText, navigateKey: "epostmaler" },
-  { id: "system-url-builder", label: "System → Verktøy → URL Builder", icon: Link2, navigateKey: "url-builder" },
-  { id: "system-begreper", label: "System → Verktøy → Begreper", icon: Brain, navigateKey: "begreper" },
+  { id: "system-drift", label: t("globalSearch:systemDriftInnstillingerDrift"), icon: Webhook, navigateKey: "drift" },
+  { id: t("globalSearch:systemInnstillinger"), label: t("globalSearch:systemDriftInnstillingerInnstillinger"), icon: Settings, navigateKey: t("globalSearch:innstillinger") },
+  { id: "system-portal", label: t("globalSearch:systemBrukereKommunikasjonPortal"), icon: Users, navigateKey: "portal" },
+  { id: "system-kommunikasjonslogg", label: t("globalSearch:systemBrukereKommunikasjonKommunikasjonslogg"), icon: Mail, navigateKey: "kommunikasjonslogg" },
+  { id: "system-epostmaler", label: t("globalSearch:systemBrukereKommunikasjonEPostmaler"), icon: FileText, navigateKey: "epostmaler" },
+  { id: "system-url-builder", label: t("globalSearch:systemVerktoeyUrlBuilder"), icon: Link2, navigateKey: "url-builder" },
+  { id: "system-begreper", label: t("globalSearch:systemVerktoeyBegreper"), icon: Brain, navigateKey: "begreper" },
 ];
 
 function getRecentSearches(): string[] {
@@ -362,7 +363,7 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
       <CommandInput
-        placeholder="Søk i seksjoner, ordrer, artikler, kunder..."
+        placeholder={t("globalSearch:soekISeksjonerOrdrerArtikler")}
         value={query}
         onValueChange={setQuery}
         data-testid="input-global-search"
@@ -387,11 +388,11 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
           </CommandGroup>
         )}
         <CommandEmpty>
-          {isSearching ? "Søker..." : "Ingen resultater funnet."}
+          {isSearching ? t("globalSearch:soeker") : "Ingen resultater funnet."}
         </CommandEmpty>
 
         {!query.trim() && recentSearches.length > 0 && (
-          <CommandGroup heading="Nylige søk">
+          <CommandGroup heading=t("globalSearch:nyligeSoek")>
             {recentSearches.map((term) => (
               <CommandItem
                 key={term}

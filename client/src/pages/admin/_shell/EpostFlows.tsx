@@ -6,6 +6,7 @@ import { useOverlayParam } from "./useOverlayParam";
 import { formatNok, useEmailTemplates, useMarketingStats, type EmailTemplateRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 
 const TYPE_LABEL: Record<string, string> = {
@@ -16,11 +17,11 @@ const TYPE_LABEL: Record<string, string> = {
   shipping_notification: "Forsendelse",
   delivery_confirmation: "Levering",
   review_request: "Anmeldelse",
-  birthday: "VIP-fødselsdag",
-  winback: "Vinn-tilbake",
+  birthday: t("epostFlows:vIPFoedselsdag"),
+  winback: t("epostFlows:vinnTilbake"),
   vip: "VIP-segment",
   newsletter: "Nyhetsbrev",
-  marketing: "Markedsføring",
+  marketing: t("epostFlows:markedsfoering"),
 };
 
 function flowSteps(t: EmailTemplateRow): string[] {
@@ -82,7 +83,7 @@ export default function EpostFlows() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "E-post & flows"]}
+      pageCrumbs={[t("epostFlows:markedsfoering"), "E-post & flows"]}
       pageTitle="E-post & flows"
       pageSubtitle="Maler og automatiseringer fra e-post-mal-katalogen"
       nav={markedNav("epost")}
@@ -108,7 +109,7 @@ export default function EpostFlows() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE FLOWS"
+        <KpiCard accent={accent} label={t("epostFlows:aKTIVEFlows")}
           value={isReady ? String(aktiveCount) : isError ? "—" : "…"}
           sub={isReady ? `${flows.length - aktiveCount} pauset` : "henter …"}
           delta={isError ? "feil" : "live"} deltaTone={isError ? "down" : "up"} icon="↻" />
@@ -120,7 +121,7 @@ export default function EpostFlows() {
           value={isReady ? String(new Set(flows.map((t) => t.type)).size) : isError ? "—" : "…"}
           sub="unike kategorier"
           delta={isError ? "feil" : "live"} deltaTone="neutral" icon="◉" />
-        <KpiCard accent={accent} label="AKTIVE FLOWS (STATS)"
+        <KpiCard accent={accent} label={t("epostFlows:aKTIVEFlowsStats")}
           value={stats.isSuccess ? String(stats.data.activeEmailFlows) : stats.isError ? "—" : "…"}
           sub="iflg. marketing-stats"
           delta={stats.isError ? "feil" : "live"} deltaTone="neutral" icon="✉" />
@@ -129,13 +130,13 @@ export default function EpostFlows() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: tilpassedeCount > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassedeCount > 0 ? `${tilpassedeCount} av ${flows.length} maler er tilpasset` : "Ingen maler er tilpasset ennå", sub: tilpassedeCount > 0 ? "Tilpassede maler har historisk høyere åpningsrate." : "Tilpass minst velkomst-serien for å øke engasjement." },
-            { tone: aktiveCount > 0 ? "mulighet" : "kritisk", label: "AKTIVITET", text: aktiveCount > 0 ? `${aktiveCount} maler er aktive og klare for sending` : "Ingen aktive maler — kunder får ingen automatiserte e-poster", sub: stats.isSuccess ? `Marketing-stats rapporterer ${stats.data.activeEmailFlows} aktive flows.` : "Sjekk at flows er aktivert i e-post-tjenesten." },
+            { tone: tilpassedeCount > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassedeCount > 0 ? t("epostFlows:tilpassedeCountAvFlowsLengthMalerErTilpasset", { count: tilpassedeCount, total: flows.length }) : t("epostFlows:ingenMalerErTilpassetEnnaa"), sub: tilpassedeCount > 0 ? t("epostFlows:tilpassedeMalerHarHistorisk") : t("epostFlows:tilpassMinst") },
+            { tone: aktiveCount > 0 ? "mulighet" : "kritisk", label: "AKTIVITET", text: aktiveCount > 0 ? t("epostFlows:aktiveCountMalerErAktive", { count: aktiveCount }) : t("epostFlows:ingenAktiveMalerKunderFaarIngen"), sub: stats.isSuccess ? t("epostFlows:marketingStatsRapporterer", { count: stats.data.activeEmailFlows }) : t("epostFlows:sjekk") },
           ]}
         />
       ) : (
         <div className="text-[12px] text-slate-500" data-testid="text-flows-insights-pending">
-          {isError ? "Insights ikke tilgjengelig — mal-data feilet." : "Insights venter på data …"}
+          {isError ? "Insights ikke tilgjengelig — mal-data feilet." : t("epostFlows:insightsVenterPaaData")}
         </div>
       )}
 
@@ -188,7 +189,7 @@ export default function EpostFlows() {
                       <div className="text-[11px] text-slate-500">Sist endret</div>
                       <div className={`text-sm font-semibold ${accent.text} tabular-nums`}>{t.updatedAt ? new Date(t.updatedAt).toLocaleDateString("nb-NO") : "—"}</div>
                     </div>
-                    <button onClick={(e) => { e.stopPropagation(); setShowForhaandsvisning(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-flow-${i}`}>Rediger →</button>
+                    <button onClick={(e) => { e.stopPropagation(); setShowForhaandsvisning(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-flow-${i}`}>{t("epostFlows:redigerPil")}</button>
                   </li>
                 );
               })}
@@ -262,7 +263,7 @@ export default function EpostFlows() {
             )
           )}
           <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-            Totalt {flows.length} maler — {variableCounts.reduce((s, n) => s + n, 0)} variabler på tvers.
+            {t("epostFlows:totaltFlowsLengthMalerVariablerPaaTvers", { total: flows.length, vars: variableCounts.reduce((s, n) => s + n, 0) })}
           </div>
         </Card>
       </div>

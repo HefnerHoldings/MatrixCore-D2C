@@ -23,10 +23,11 @@ import {
   type AutomationFlowRow, type AutomationRunRow,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 const TRIGGERS = [
-  { value: "manual", label: "Manuell — utløses fra «Kjør nå»" },
+  { value: "manual", label: t("automatiseringsBygger:manuellUtloesesFraKjoerNaa") },
   { value: "order_created", label: "Ordre opprettet" },
   { value: "cart_abandoned", label: "Forlatt handlevogn" },
 ];
@@ -84,7 +85,7 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
       <div className="flex-1 bg-black/40" onClick={onClose} />
       <div className="w-[460px] bg-white shadow-2xl p-6 overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">{editing ? "Rediger automatisering" : "Ny automatisering"}</h2>
+          <h2 className="text-lg font-semibold">{editing ? t("automatiseringsBygger:redigerAutomatisering") : "Ny automatisering"}</h2>
           <button onClick={onClose} className="text-slate-500" data-testid="btn-close-autoflow-drawer">✕</button>
         </div>
         <div className="space-y-4">
@@ -104,10 +105,10 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
           </div>
           <label className="flex items-center gap-3 text-sm text-slate-700">
             <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} data-testid="checkbox-autoflow-active" />
-            Aktivér automatisering (kjøres av scheduler)
+            {t("automatiseringsBygger:aktivRAutomatiseringKjoeresAv")}
           </label>
           <div>
-            <label className="text-[11px] tracking-wider uppercase text-slate-500">Varsel etter feil på rad</label>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">{t("automatiseringsBygger:varselEtterFeilPaaRad")}</label>
             <input
               type="number"
               min={2}
@@ -121,7 +122,7 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
               className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2 disabled:bg-slate-50 disabled:text-slate-400"
               data-testid="input-autoflow-failure-streak-threshold"
             />
-            <div className="text-[11px] text-slate-500 mt-1">Send admin-varsel når flow-en feiler dette antall ganger på rad. Tillatt: 2–20.</div>
+            <div className="text-[11px] text-slate-500 mt-1">{t("automatiseringsBygger:sendAdminVarselNaarFlow")}</div>
             <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
               <input
                 type="checkbox"
@@ -132,12 +133,12 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
               Pause streak-varsling
             </label>
             <div className="text-[11px] text-slate-500 mt-1">
-              Slå på for testflows eller flows med kjent ustabil integrasjon. Selve flowen kjører som vanlig — kun varslene er pauset. Husk å skru på igjen.
+              {t("automatiseringsBygger:slaaPaaForTestflowsEller")}
             </div>
           </div>
           {error && <div className="text-[12px] text-rose-600" data-testid="text-autoflow-error">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{t("automatiseringsBygger:avbryt")}<//button>
             <button
               disabled={!name.trim() || !trigger.trim() || saving}
               onClick={async () => {
@@ -157,7 +158,7 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
               }}
               className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
               data-testid="btn-save-autoflow"
-            >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett automatisering"}</button>
+            >{saving ? t("automatiseringsBygger:lagrer") : editing ? t("automatiseringsBygger:lagre") : "Opprett automatisering"}</button>
           </div>
         </div>
       </div>
@@ -232,10 +233,10 @@ const AREA_HEADER_H = 28;     // høyden på drag-handle-stripen øverst i områ
 // likhet mellom områder blir tydelig (samme farge = samme «tema»).
 const AREA_COLORS: Array<{ value: string; label: string }> = [
   { value: "#06b6d4", label: "Cyan" },
-  { value: "#10b981", label: "Grønn" },
+  { value: "#10b981", label: t("automatiseringsBygger:groenn") },
   { value: "#a855f7", label: "Lilla" },
   { value: "#f59e0b", label: "Gul" },
-  { value: "#ef4444", label: "Rød" },
+  { value: "#ef4444", label: t("automatiseringsBygger:roed") },
   { value: "#64748b", label: "Skifer" },
 ];
 const DEFAULT_AREA_COLOR = AREA_COLORS[0].value;
@@ -267,13 +268,13 @@ const ACTION_PALETTE: Array<{ kind: string; label: string; icon: string; hint: s
   { kind: "log",        label: "Logg / no-op", icon: "≡", hint: "Audit-trail uten side-effekt" },
 ];
 const BRANCH_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
-  { kind: "if", label: "Sjekk (if/else)", icon: "?", hint: "Forgren basert på context-felt" },
+  { kind: "if", label: "Sjekk (if/else)", icon: "?", hint: t("automatiseringsBygger:forgrenBasertPaaContextFelt") },
 ];
 // Task #656 — Vent-noder. Engine pauser flow-en på en delay-node og
 // scheduler-jobben (`processPendingAutomationStepsJob`) plukker opp
 // fortsettelsene når `scheduledAt` har passert. Config: { amount, unit }.
 const DELAY_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
-  { kind: "wait", label: "Vent (timer/dager)", icon: "⏱", hint: "Sov flow-en før neste steg" },
+  { kind: "wait", label: "Vent (timer/dager)", icon: "⏱", hint: t("automatiseringsBygger:sovFlowEnFoerNeste") },
 ];
 const TRIGGER_LABELS: Record<string, string> = {
   manual: "Manuell",
@@ -992,7 +993,7 @@ function normaliseAreas(flow: AutomationFlowRow): CanvasArea[] {
       const color = validColors.has(colorRaw) ? colorRaw : DEFAULT_AREA_COLOR;
       return {
         id: typeof a.id === "string" ? a.id : `area_${i}`,
-        name: typeof a.name === "string" && a.name.trim().length > 0 ? a.name : "Område",
+        name: typeof a.name === "string" && a.name.trim().length > 0 ? a.name : t("automatiseringsBygger:omraade"),
         color,
         x: Math.max(0, snapToGrid(a.x)),
         y: Math.max(0, snapToGrid(a.y)),
@@ -1758,7 +1759,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     const id = newId();
     const next: CanvasArea = {
       id,
-      name: `Område ${areas.length + 1}`,
+      name: t("automatiseringsBygger:omraadeAreaslength1", { areaslength1: areas.length + 1 }),
       color: DEFAULT_AREA_COLOR,
       x: baseX,
       y: baseY,
@@ -2631,7 +2632,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     <div className="fixed inset-0 z-50 bg-slate-100 flex flex-col" data-testid="overlay-flow-editor">
       <div className="bg-white border-b border-slate-200 px-5 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3 min-w-0">
-          <button onClick={onClose} className="text-sm text-slate-600 hover:text-slate-900" data-testid="btn-close-flow-editor">← Tilbake</button>
+          <button onClick={onClose} className="text-sm text-slate-600 hover:text-slate-900" data-testid="btn-close-flow-editor">{t("automatiseringsBygger:tilbake")}</button>
           <span className="text-sm font-semibold text-slate-900 truncate" data-testid="text-flow-editor-name">{flow.name}</span>
           <StatusPill tone={flow.isActive ? "ok" : "neutral"}>{flow.isActive ? "Aktiv" : "Pauset"}</StatusPill>
           <span className="text-[11px] text-slate-500">Trigger: {TRIGGER_LABELS[flow.trigger] ?? flow.trigger}</span>
@@ -2645,10 +2646,10 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             >
               <span>
                 {bumpInfo.kind === "snapped"
-                  ? "Plassen var opptatt — flyttet til nærmeste ledige celle"
+                  ? t("automatiseringsBygger:plassenVarOpptattFlyttetTil")
                   : bumpInfo.kind === "resize-rolledback"
-                    ? "Ny størrelse overlappet en nabo — rullet tilbake"
-                    : "Plassen var opptatt — rullet tilbake"}
+                    ? t("automatiseringsBygger:nyStoerrelseOverlappetEnNabo")
+                    : t("automatiseringsBygger:plassenVarOpptattRulletTilbake")}
               </span>
               {/* Task #691 — Sekundær handling: rull bumpen tilbake til
                   pre-drag-posisjonen uten at admin må huske Ctrl+Z. */}
@@ -2658,7 +2659,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                   onClick={undoBump}
                   className="underline decoration-dotted text-rose-800 hover:text-rose-900"
                   data-testid="btn-flow-bump-undo"
-                  title="Flytt noden tilbake til posisjonen før dragget startet"
+                  title={t("automatiseringsBygger:flyttNodenTilbakeTilPosisjonen")}
                 >
                   Angre flytting
                 </button>
@@ -2676,7 +2677,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
               onClick={() => setTab("runs")}
               className={`text-[11px] px-2.5 py-1 border-l border-slate-200 ${tab === "runs" ? "bg-cyan-50 text-cyan-700 font-medium" : "text-slate-600 hover:bg-slate-50"}`}
               data-testid="tab-flow-runs"
-            >Kjørings-logg ({flowRuns.length})</button>
+            >{t("automatiseringsBygger:kjoeringsLogg")} ({flowRuns.length})</button>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -2695,8 +2696,8 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             disabled={redoStack.length === 0}
             className="text-sm border border-slate-200 text-slate-700 rounded-md px-2.5 py-1.5 hover:bg-slate-50 disabled:opacity-40"
             data-testid="btn-redo-flow"
-            title="Gjør om (Ctrl+Shift+Z)"
-          >↷ Gjør om</button>
+            title={t("automatiseringsBygger:gjoerOmCtrlShiftZ")}
+          >{t("automatiseringsBygger:gjoerOm")}</button>
           <button
             onClick={() => {
               // Task #669 — Snapshot FØR auto-layout flytter alle nodene,
@@ -2710,7 +2711,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             title="Plasser trigger til venstre og handlinger utover via BFS"
           >Auto-layout</button>
           {/* Task #671 — Zoom-kontroller. Tips om mellomromstast/middle-mouse i title. */}
-          <div className="flex items-center border border-slate-200 rounded-md overflow-hidden" title="Hold mellomromstast eller bruk midtre musknapp for å panne">
+          <div className="flex items-center border border-slate-200 rounded-md overflow-hidden" title={t("automatiseringsBygger:holdMellomromstastEllerBrukMidtre")}>
             <button
               onClick={() => zoomTo(zoom - 0.1)}
               disabled={zoom <= ZOOM_MIN + 0.001}
@@ -2732,7 +2733,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
               title="Zoom inn"
             >+</button>
           </div>
-          <button onClick={onRun} disabled={running || nodes.length === 0} className="text-sm border border-cyan-200 text-cyan-700 rounded-md px-3 py-1.5 hover:bg-cyan-50 disabled:opacity-50" data-testid="btn-run-flow-now">{running ? "Kjører…" : "Kjør nå"}</button>
+          <button onClick={onRun} disabled={running || nodes.length === 0} className="text-sm border border-cyan-200 text-cyan-700 rounded-md px-3 py-1.5 hover:bg-cyan-50 disabled:opacity-50" data-testid="btn-run-flow-now">{running ? t("automatiseringsBygger:kjoerer") : t("automatiseringsBygger:kjoerNaa")}</button>
           <button onClick={onSave} disabled={saving || !dirty} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`} data-testid="btn-save-flow-graph">{saving ? "Lagrer…" : "Lagre"}</button>
         </div>
       </div>
@@ -2800,15 +2801,15 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
           {/* Task #694 — Område-palette. Ett "Nytt område" gir en
               lavterskel måte å gruppere noder visuelt. Aktive områder
               vises i listen under for rask navigasjon (klikk = velg). */}
-          <div className="text-[10px] tracking-wider uppercase text-slate-500 pt-2">Områder</div>
+          <div className="text-[10px] tracking-wider uppercase text-slate-500 pt-2">{t("automatiseringsBygger:omraader")}</div>
           <button
             onClick={addArea}
             className="w-full text-left text-[12px] border border-dashed border-slate-300 rounded-md px-2.5 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
             data-testid="btn-add-area"
-            title="Legg til et nytt visuelt område. Dra noder inn i området for å gruppere dem — gruppemedlemmer får en tynn ramme i områdets farge, og blir med når du senere drar selve området."
+            title={t("automatiseringsBygger:leggTilEtNyttVisuelt")}
           >
             <span className="w-5 h-5 grid place-items-center rounded bg-amber-50 text-amber-700 text-[11px]">▭</span>
-            <span className="truncate">+ Nytt område</span>
+            <span className="truncate">{t("automatiseringsBygger:nyttOmraade")}</span>
           </button>
           {areas.length > 0 && (
             <ul className="space-y-1" data-testid="list-flow-areas">
@@ -2831,7 +2832,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             </ul>
           )}
           <div className="text-[10px] text-slate-400 pt-2 border-t border-slate-100">
-            Tips: Klikk «Koble →» på en node, deretter mål-noden for å trekke en kant. Sjekk-noder har egne «Ja»/«Nei»-knapper.
+            {t("automatiseringsBygger:tipsKlikkKoblePaaEn")}
           </div>
         </aside>
 
@@ -2913,7 +2914,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                   <path d={path} fill="none" stroke="transparent" strokeWidth={14} style={{ cursor: "pointer" }}
                     onClick={(ev) => { ev.stopPropagation(); removeEdge(i); }}
                     data-testid={`edge-${e.from}-${e.to}${e.branch ? `-${e.branch}` : ""}`}>
-                    <title>Klikk for å slette kanten</title>
+                    <title>{t("automatiseringsBygger:klikkForAaSletteKanten")}</title>
                   </path>
                 </g>
               );
@@ -3182,7 +3183,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                     borderTopRightRadius: 6,
                   }}
                   data-testid={`flow-area-header-${a.id}`}
-                  title="Dra for å flytte området (med medlemsnoder)"
+                  title={t("automatiseringsBygger:draForAaFlytteOmraadet")}
                 >
                   <span
                     className="inline-block w-2.5 h-2.5 rounded-sm flex-shrink-0"
@@ -3203,7 +3204,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                     borderBottomRightRadius: 6,
                     pointerEvents: "auto",
                   }}
-                  title="Dra for å endre størrelse"
+                  title={t("automatiseringsBygger:draForAaEndreStoerrelse")}
                   data-testid={`flow-area-resize-handle-${a.id}`}
                 />
                 {/* Task #700 — Kant-markører for områder. Identisk regel
@@ -3354,7 +3355,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                 data-resizing={isResizing ? "true" : undefined}
                 data-guide-match={guideTone ?? undefined}
                 data-area-member={memberArea ? memberArea.id : undefined}
-                title={memberArea ? `Medlem av område: ${memberArea.name}` : undefined}
+                title={memberArea ? t("automatiseringsBygger:medlemAvOmraadeMemberareaname", { memberAreaname: memberArea.name }) : undefined}
               >
                 <div className="px-3 py-2 flex items-center gap-2 border-b border-slate-100">
                   <span className="w-6 h-6 grid place-items-center rounded bg-white border border-slate-200 text-slate-700 text-[13px]">{nodeIcon(n)}</span>
@@ -3381,23 +3382,23 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                         onClick={(e) => { e.stopPropagation(); startConnect(n.id, "true"); }}
                         className={`px-1.5 py-0.5 rounded border ${isSource && connect?.branch === "true" ? "border-emerald-500 bg-emerald-50 text-emerald-700" : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"}`}
                         data-testid={`btn-flow-connect-${n.id}-true`}
-                      >{isSource && connect?.branch === "true" ? "Velg mål (Ja)…" : "Ja →"}</button>
+                      >{isSource && connect?.branch === "true" ? t("automatiseringsBygger:velgMaalJa") : "Ja →"}</button>
                       <button
                         onClick={(e) => { e.stopPropagation(); startConnect(n.id, "false"); }}
                         className={`px-1.5 py-0.5 rounded border ${isSource && connect?.branch === "false" ? "border-purple-500 bg-purple-50 text-purple-700" : "border-purple-200 text-purple-700 hover:bg-purple-50"}`}
                         data-testid={`btn-flow-connect-${n.id}-false`}
-                      >{isSource && connect?.branch === "false" ? "Velg mål (Nei)…" : "Nei →"}</button>
+                      >{isSource && connect?.branch === "false" ? t("automatiseringsBygger:velgMaalNei") : "Nei →"}</button>
                     </div>
                   ) : (
                     <button
                       onClick={(e) => { e.stopPropagation(); startConnect(n.id); }}
                       className={`px-1.5 py-0.5 rounded border ${isSource ? "border-amber-400 bg-amber-50 text-amber-700" : "border-slate-200 hover:bg-slate-50"}`}
                       data-testid={`btn-flow-connect-${n.id}`}
-                    >{isSource ? "Velg mål…" : "Koble →"}</button>
+                    >{isSource ? t("automatiseringsBygger:velgMaal") : "Koble →"}</button>
                   )}
                   <div className="flex items-center gap-1">
-                    {wasVisited && <span className="text-emerald-600 font-medium" data-testid={`pill-flow-visited-${n.id}`}>● besøkt</span>}
-                    <button onClick={(e) => { e.stopPropagation(); removeNode(n.id); }} className="text-rose-600 hover:underline" data-testid={`btn-flow-delete-node-${n.id}`}>slett</button>
+                    {wasVisited && <span className="text-emerald-600 font-medium" data-testid={`pill-flow-visited-${n.id}`}>{t("automatiseringsBygger:besoekt")}</span>}
+                    <button onClick={(e) => { e.stopPropagation(); removeNode(n.id); }} className="text-rose-600 hover:underline" data-testid={`btn-flow-delete-node-${n.id}`}>{t("automatiseringsBygger:slett")}</button>
                   </div>
                 </div>
                 {/* Task #689 — Resize-handles for å justere bbox.
@@ -3498,7 +3499,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                       onClick={(e) => e.stopPropagation()}
                       className={`absolute ${handleColor}`}
                       style={style}
-                      title="Dra for å endre størrelse"
+                      title={t("automatiseringsBygger:draForAaEndreStoerrelse")}
                       data-testid={`flow-resize-handle-${n.id}-${d}`}
                     />
                   );
@@ -3512,14 +3513,14 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             <div className="absolute inset-0 grid place-items-center pointer-events-none">
               <div className="text-center text-slate-500" data-testid="empty-flow-canvas">
                 <div className="text-sm font-medium text-slate-700">Tom flow.</div>
-                <div className="text-[12px] mt-1">Velg en trigger eller handling i panelet til venstre for å starte.</div>
+                <div className="text-[12px] mt-1">{t("automatiseringsBygger:velgEnTriggerEllerHandling")}</div>
               </div>
             </div>
           )}
           {/* Pan-hint nede til venstre når mellomromstast holdes inne. */}
           {spaceDown && (
             <div className="absolute bottom-3 left-3 text-[11px] bg-slate-900/85 text-white px-2 py-1 rounded shadow pointer-events-none" data-testid="hint-flow-pan">
-              Pan-modus — drag for å flytte canvas
+              {t("automatiseringsBygger:panModusDragForAa")}
             </div>
           )}
           {/* Task #687 — Mini-kart nede til høyre. Tegner alle noder
@@ -3661,7 +3662,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
             if (!a) return null;
             return (
               <div className="space-y-3" data-testid={`inspector-area-${a.id}`}>
-                <div className="text-[10px] tracking-wider uppercase text-slate-500">Valgt område</div>
+                <div className="text-[10px] tracking-wider uppercase text-slate-500">{t("automatiseringsBygger:valgtOmraade")}</div>
                 <div>
                   <label className="text-[10px] tracking-wider uppercase text-slate-500">Navn</label>
                   <input
@@ -3696,17 +3697,17 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                   </div>
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  Posisjon: <span className="font-mono">{a.x},{a.y}</span> · Størrelse: <span className="font-mono">{a.w}×{a.h}</span>
+                  Posisjon: <span className="font-mono">{a.x},{a.y}</span> {t("automatiseringsBygger:stoerrelse")} <span className="font-mono">{a.w}×{a.h}</span>
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  Områder er kun visuelle grupper — de påvirker ikke kjøringen av flow-en.
+                  {t("automatiseringsBygger:omraaderErKunVisuelleGrupper")}
                 </div>
                 <div className="pt-3 border-t border-slate-100">
                   <button
                     onClick={() => removeArea(a.id)}
                     className="text-[12px] text-rose-600 hover:underline"
                     data-testid="btn-inspector-delete-area"
-                  >Slett område</button>
+                  >{t("automatiseringsBygger:slettOmraade")}</button>
                 </div>
               </div>
             );
@@ -3771,7 +3772,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                     testId="input-node-config-equals"
                   />
                   <div className="text-[11px] text-slate-500">
-                    Bruk «Ja →» / «Nei →» på selve noden for å koble grenene. Tomt felt = alltid Ja.
+                    {t("automatiseringsBygger:brukJaNeiFeltAltidJa")}
                   </div>
                 </>
               )}
@@ -3798,38 +3799,38 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                     </select>
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Flow-en pauser her og fortsetter automatisk når ventetiden er over (sjekkes hvert 5. minutt).
+                    {t("automatiseringsBygger:flowEnPauserHerOg")}
                   </div>
                 </>
               )}
               {selected.type === "trigger" && (
                 <div className="text-[11px] text-slate-500">
-                  Triggertypen er felles med flow-en og endres i innstillinger-panelet (knappen «Innstillinger»).
+                  {t("automatiseringsBygger:triggertypenErFellesMedFlow")}
                 </div>
               )}
 
               <div className="pt-3 border-t border-slate-100">
-                <button onClick={() => removeNode(selected.id)} className="text-[12px] text-rose-600 hover:underline" data-testid="btn-inspector-delete-node">Slett node</button>
+                <button onClick={() => removeNode(selected.id)} className="text-[12px] text-rose-600 hover:underline" data-testid="btn-inspector-delete-node">{t("automatiseringsBygger:slettNode")}</button>
               </div>
             </div>
           )}
 
           {runSummary && (
             <div className="pt-4 border-t border-slate-200" data-testid="panel-flow-run-summary">
-              <div className="text-[10px] tracking-wider uppercase text-slate-500">Siste kjøring</div>
+              <div className="text-[10px] tracking-wider uppercase text-slate-500">{t("automatiseringsBygger:sisteKjoering")}</div>
               <ul className="text-[11px] text-slate-700 mt-2 space-y-1">
                 <li className="flex justify-between"><span>Tid</span><span className="tabular-nums">{fmtDate(runSummary.ts)}</span></li>
                 <li className="flex justify-between"><span>Treff</span><span className="tabular-nums" data-testid="text-flow-run-matched">{runSummary.matched}</span></li>
-                <li className="flex justify-between"><span>Utførte handlinger</span><span className="tabular-nums" data-testid="text-flow-run-executed">{runSummary.executed}</span></li>
+                <li className="flex justify-between"><span>{t("automatiseringsBygger:utfoerteHandlinger")}</span><span className="tabular-nums" data-testid="text-flow-run-executed">{runSummary.executed}</span></li>
                 <li className="flex justify-between"><span>Feil</span><span className={`tabular-nums ${runSummary.failures > 0 ? "text-rose-600 font-semibold" : ""}`} data-testid="text-flow-run-failures">{runSummary.failures}</span></li>
               </ul>
-              <div className="text-[10px] text-slate-500 mt-2">Besøkte noder er markert med grønn ring i canvas.</div>
+              <div className="text-[10px] text-slate-500 mt-2">{t("automatiseringsBygger:besoekteNoderErMarkertMed")}</div>
             </div>
           )}
 
           <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500">
             <div className="font-semibold text-slate-700 mb-1">Stats</div>
-            <div>Noder: {nodes.length} · Kanter: {edges.length} · Områder: {areas.length}</div>
+            <div>{t("automatiseringsBygger:noder")} {nodes.length} · {t("automatiseringsBygger:kanter")} {edges.length} · {t("automatiseringsBygger:omraader")} {areas.length}</div>
           </div>
         </aside>
       </div>
@@ -3889,7 +3890,7 @@ function FlowRunsPanel({
   // parent. "Last flere" øker akkumulert limit med 50 inntil rows.length
   // når totalen som endepunktet rapporterer.
   const filterOptions: Array<{ key: typeof filter; label: string }> = [
-    { key: "all", label: "Alle" },
+    { key: "all", label: t("automatiseringsBygger:alle") },
     { key: "failed", label: "Bare feilede" },
     { key: "last24h", label: "Siste 24 t" },
     { key: "last7d", label: "Siste 7 dager" },
@@ -3899,9 +3900,9 @@ function FlowRunsPanel({
       {/* Liste */}
       <aside className="col-span-4 bg-white border-r border-slate-200 overflow-y-auto" data-testid="panel-flow-runs-list">
         <div className="px-4 py-3 border-b border-slate-100">
-          <div className="text-[10px] tracking-wider uppercase text-slate-500">Kjørings-historikk</div>
+          <div className="text-[10px] tracking-wider uppercase text-slate-500">{t("automatiseringsBygger:kjoeringsHistorikk")}</div>
           <div className="text-[12px] text-slate-700 mt-0.5" data-testid="text-flow-runs-summary">
-            Viser {runs.length} av {total} kjøringer
+            {t("automatiseringsBygger:viserRunsLengthAvTotal", { runsLength: runs.length, total })}
           </div>
           <div className="mt-2 flex flex-wrap gap-1" data-testid="strip-flow-runs-filter">
             {filterOptions.map((opt) => {
@@ -3922,11 +3923,11 @@ function FlowRunsPanel({
             })}
           </div>
         </div>
-        {loading && <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-runs-loading">Henter kjørings-logg…</div>}
-        {isError && <div className="p-4 text-[12px] text-rose-600" data-testid="state-flow-runs-error">Klarte ikke hente kjørings-logg{errorMessage ? `: ${errorMessage}` : "."}</div>}
+        {loading && <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-runs-loading">{t("automatiseringsBygger:henterKjoeringsLogg")}</div>}
+        {isError && <div className="p-4 text-[12px] text-rose-600" data-testid="state-flow-runs-error">{t("automatiseringsBygger:klarteIkkeHenteKjoerinsgLogg")}{errorMessage ? `: ${errorMessage}` : "."}</div>}
         {!loading && !isError && runs.length === 0 && (
           <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-runs-empty">
-            Ingen kjøringer registrert ennå. Klikk «Kjør nå» eller vent på neste scheduler-tick.
+            {t("automatiseringsBygger:ingenKjoeringerRegistrertEnnaaKlikk")}
           </div>
         )}
         {runs.length > 0 && (() => {
@@ -3977,7 +3978,7 @@ function FlowRunsPanel({
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1">
                       Treff: <span className="tabular-nums">{det.matched ?? 0}</span>
-                      {" · "}Utført: <span className="tabular-nums">{executedCount}</span>
+                      {" · "}<span className="tabular-nums">{executedCount}</span>
                       {failures > 0 && <> {" · "}<span className="text-rose-600 font-semibold">Feil: {failures}</span></>}
                       {det.manual && <> {" · "}<span className="text-amber-700">Manuell</span></>}
                     </div>
@@ -3986,7 +3987,7 @@ function FlowRunsPanel({
                         {isStreakStart && (
                           <span
                             className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium"
-                            title={`Streaken er ${activeStreakLength} påfølgende feil totalt`}
+                            title={t("automatiseringsBygger:streakenErActivestreaklengthPaafoelgendeFeil", { activeStreakLength: activeStreakLength })}
                             data-testid={`badge-flow-run-streak-start-${r.id}`}
                           >
                             ● Streak startet her · {activeStreakLength} feil totalt
@@ -3997,7 +3998,7 @@ function FlowRunsPanel({
                             className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium"
                             title={
                               det.streakLength != null && det.streakThreshold != null
-                                ? `Varsel sendt: ${det.streakLength} feil på rad (terskel ${det.streakThreshold})`
+                                ? t("automatiseringsBygger:varselSendtDetStreaklengthFeil", { detstreakThreshold: det.streakThreshold })
                                 : "Streak-varsel sendt til admin"
                             }
                             data-testid={`badge-flow-run-streak-alert-${r.id}`}
@@ -4034,8 +4035,8 @@ function FlowRunsPanel({
         {!selectedRun && !loading && (
           <div className="p-6 text-[12px] text-slate-500" data-testid="state-flow-run-detail-empty">
             {runs.length === 0
-              ? "Ingen kjøringer å vise. Når flow-en kjøres, dukker per-node-resultatet opp her."
-              : "Velg en kjøring i listen for å se per-node-resultat."}
+              ? t("automatiseringsBygger:ingenKjoeringerAaViseNaar")
+              : t("automatiseringsBygger:velgEnKjoeringIListen")}
           </div>
         )}
         {selectedRun && (() => {
@@ -4089,7 +4090,7 @@ function FlowRunsPanel({
               <div className="bg-white border border-slate-200 rounded-lg p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-[10px] tracking-wider uppercase text-slate-500">Kjøring</div>
+                    <div className="text-[10px] tracking-wider uppercase text-slate-500">{t("automatiseringsBygger:kjoering")}</div>
                     <div className="text-[14px] font-semibold text-slate-800 tabular-nums" data-testid="text-flow-run-detail-time">{fmtDate(selectedRun.startedAt)}</div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -4099,7 +4100,7 @@ function FlowRunsPanel({
                 </div>
                 <div className="grid grid-cols-4 gap-3 mt-3 text-[12px]">
                   <div><div className="text-[10px] uppercase text-slate-500">Treff</div><div className="tabular-nums" data-testid="text-flow-run-detail-matched">{det.matched ?? 0}</div></div>
-                  <div><div className="text-[10px] uppercase text-slate-500">Utført</div><div className="tabular-nums" data-testid="text-flow-run-detail-executed">{det.executedCount ?? executed.length}</div></div>
+                  <div><div className="text-[10px] uppercase text-slate-500">{t("automatiseringsBygger:utfoert")}</div><div className="tabular-nums" data-testid="text-flow-run-detail-executed">{det.executedCount ?? executed.length}</div></div>
                   <div><div className="text-[10px] uppercase text-slate-500">Feil</div><div className={`tabular-nums ${(det.failures ?? 0) > 0 ? "text-rose-600 font-semibold" : ""}`} data-testid="text-flow-run-detail-failures">{det.failures ?? 0}</div></div>
                   <div><div className="text-[10px] uppercase text-slate-500">Varighet</div><div className="tabular-nums">{totalDuration != null && totalDuration >= 0 ? `${(totalDuration / 1000).toFixed(2)}s` : "—"}</div></div>
                 </div>
@@ -4114,13 +4115,13 @@ function FlowRunsPanel({
                 <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
                   <div className="text-[12px] font-semibold text-slate-700">Per-node-resultat</div>
                   <div className="text-[11px] text-slate-500">
-                    {executed.length} action(s) utført · {visited.length} noder besøkt
+                    {t("automatiseringsBygger:executedLengthActionsUtfoert", { executedLength: executed.length, visitedLength: visited.length })}
                     {hasAnyEntity && <> · {groups.filter((g) => g.entityId).length} entitet(er)</>}
                   </div>
                 </div>
                 {executed.length === 0 && (
                   <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-run-actions-empty">
-                    Ingen action-noder ble utført i denne kjøringen{(det.matched ?? 0) === 0 ? " — trigger-en hadde ingen treff." : "."}
+                    {t("automatiseringsBygger:ingenActionNoderBleUtfoert")}{(det.matched ?? 0) === 0 ? t("automatiseringsBygger:triggerHaddeIngenTreff") : "."}
                   </div>
                 )}
                 {executed.length > 0 && (
@@ -4165,7 +4166,7 @@ function FlowRunsPanel({
                                   className="text-[11px] rounded px-2 py-0.5 border border-cyan-200 text-cyan-700 hover:bg-cyan-50"
                                   data-testid={`link-flow-run-entity-${gi}`}
                                 >
-                                  {g.entityKind === "order" ? "Åpne ordre" : "Åpne i Kunde-Hub"}
+                                  {g.entityKind === "order" ? t("automatiseringsBygger:aapneOrdre") : t("automatiseringsBygger:aapneIKundeHub")}
                                 </a>
                               )}
                             </div>
@@ -4241,7 +4242,7 @@ function FlowRunsPanel({
                         className="px-4 py-2 text-[11px] bg-amber-50 border-b border-amber-200 text-amber-800"
                         data-testid="text-flow-run-skipped-alert"
                       >
-                        Unormalt høyt antall hoppet over{typeof threshold === "number" ? ` (terskel ${threshold})` : ""}. Varsel sendt til admin.
+                        {t("automatiseringsBygger:unormaltHoeytAntallHoppetOver")}{typeof threshold === "number" ? ` (terskel ${threshold})` : ""}. {t("automatiseringsBygger:varselSendtTilAdmin")}
                       </div>
                     )}
                     <ul className="divide-y divide-slate-100">
@@ -4273,7 +4274,7 @@ function FlowRunsPanel({
                                 className="text-[11px] rounded px-2 py-0.5 border border-slate-200 text-slate-600 hover:bg-slate-50"
                                 data-testid={`link-flow-run-skipped-${i}`}
                               >
-                                {sk.entityKind === "order" ? "Åpne ordre" : "Åpne i Kunde-Hub"}
+                                {sk.entityKind === "order" ? t("automatiseringsBygger:aapneOrdre") : t("automatiseringsBygger:aapneIKundeHub")}
                               </a>
                             )}
                           </li>
@@ -4286,7 +4287,7 @@ function FlowRunsPanel({
 
               {visited.length > 0 && (
                 <div className="bg-white border border-slate-200 rounded-lg">
-                  <div className="px-4 py-2.5 border-b border-slate-100 text-[12px] font-semibold text-slate-700">Besøkt rekkefølge</div>
+                  <div className="px-4 py-2.5 border-b border-slate-100 text-[12px] font-semibold text-slate-700">{t("automatiseringsBygger:besoektRekkefoelge")}</div>
                   <ol className="px-4 py-2.5 text-[11px] text-slate-600 space-y-1 list-decimal list-inside">
                     {visited.map((id, i) => {
                       const node = nodes.find((n) => n.id === id);
@@ -4394,7 +4395,7 @@ export default function AutomatiseringsBygger() {
     try {
       await adminModulesApi.runAutomationFlow(f.id);
     } catch (e) {
-      alert(`Kunne ikke kjøre: ${e instanceof Error ? e.message : String(e)}`);
+      alert( t("automatiseringsBygger:kunneIkkeKjoereEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }));
     } finally {
       setRunning(null);
       refresh();
@@ -4447,7 +4448,7 @@ export default function AutomatiseringsBygger() {
     <NerveShell
       activeHub="matrixcore" brand="Royal Tan" productName="MATRIX"
       pageCrumbs={["MatrixCore", "Automatiserings-bygger"]}
-      pageTitle="Automatiserings-bygger" pageSubtitle="Bygg flows som faktisk kjøres av scheduleren — hver kjøring loggføres."
+      pageTitle="Automatiserings-bygger" pageSubtitle={t("automatiseringsBygger:byggFlowsSomFaktiskKjoeres")}
       nav={matrixcoreNav("auto")} accent={accent}
       headerActions={
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-autoflow">+ Ny automatisering</button>
@@ -4461,12 +4462,12 @@ export default function AutomatiseringsBygger() {
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE FLOWS"  value={flowsQ.isSuccess ? String(activeCount) : "—"} sub={`av ${total} totalt`} icon="↻" />
-        <KpiCard accent={accent} label="KJØRINGER 50"  value={String(runs.length)} sub="siste registrert" icon="≡" />
+        <KpiCard accent={accent} label={t("automatiseringsBygger:kJoeRINGER50")}  value={String(runs.length)} sub="siste registrert" icon="≡" />
         <KpiCard
           accent={accent}
           label="FEILEDE"
           value={String(failedCount)}
-          sub={streakFlowCount > 0 ? `${streakFlowCount} flow${streakFlowCount === 1 ? "" : "s"} med aktiv feil-streak` : "krever undersøkelse"}
+          sub={streakFlowCount > 0 ? t("automatiseringsBygger:streakFlowCountFlowsMedAktivFeilStreak", { streakFlowCount }) : t("automatiseringsBygger:kreverUndersokelse")}
           icon="!"
           onClick={() => { setStreakOnly(true); setPage(1); }}
           testId="kpi-autoflow-failed"
@@ -4478,10 +4479,10 @@ export default function AutomatiseringsBygger() {
         items={[
           { tone: failedCount > 0 ? "advarsel" : "mulighet", label: "RUNTIME",
             text: failedCount > 0 ? `${failedCount} kjøringer har feilet` : "Ingen feilede kjøringer registrert",
-            sub: failedCount > 0 ? "Sjekk feilmelding i kjørings-historikken." : "Engine kjører rent." },
+            sub: failedCount > 0 ? t("automatiseringsBygger:sjekkFeilmeldingIKjoeringsHistorikken") : t("automatiseringsBygger:engineKjoererRent") },
           { tone: "mulighet", label: "OPPSETT",
             text: total === 0 ? "Ingen automatiseringer ennå" : `${total} flows opprettet`,
-            sub: total === 0 ? "Start enkelt: en order_created-flow er ofte mest verdifull." : "Aktivér de mest verdifulle først." },
+            sub: total === 0 ? "Start enkelt: en order_created-flow er ofte mest verdifull." : t("automatiseringsBygger:aktivRDeMestVerdifulle") },
         ]}
       />
 
@@ -4497,11 +4498,11 @@ export default function AutomatiseringsBygger() {
                 ? "bg-amber-100 text-amber-800 border-amber-300"
                 : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}
               data-testid="chip-autoflow-streak-only"
-              title="Vis kun flows med to eller flere feil på rad"
+              title={t("automatiseringsBygger:visKunFlowsMedTo")}
             >
               <span aria-hidden>⚠</span> Kun feil-streak{streakFlowCount > 0 ? ` (${streakFlowCount})` : ""}
             </button>
-            <input type="text" placeholder="Søk flow…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            <input type="text" placeholder={t("automatiseringsBygger:soekFlow")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-autoflow" />
           </div>
         }
@@ -4510,15 +4511,15 @@ export default function AutomatiseringsBygger() {
         {flowsQ.isError && <StateNote testId="state-autoflows-error" tone="warn">Feil: {(flowsQ.error as Error).message}</StateNote>}
         {flowsQ.isSuccess && flows.length === 0 && (
           <div className="py-10 text-center" data-testid="empty-autoflows">
-            <div className="text-sm text-slate-700 font-medium">Ingen automatiseringer ennå.</div>
-            <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett din første flow — den blir plukket opp av scheduleren med en gang den aktiveres.</div>
-            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-autoflow">Opprett din første automatisering</button>
+            <div className="text-sm text-slate-700 font-medium">{t("automatiseringsBygger:ingenAutomatiseringerEnnaa")}</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">{t("automatiseringsBygger:opprettDinFoersteFlowDen")}</div>
+            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-autoflow">{t("automatiseringsBygger:opprettDinFoersteAutomatisering")}</button>
           </div>
         )}
         {flows.length > 0 && streakOnly && visibleFlows.length === 0 && (
           <div className="py-10 text-center" data-testid="empty-autoflows-streak">
             <div className="text-sm text-slate-700 font-medium">Ingen flows med aktiv feil-streak.</div>
-            <div className="text-[12px] text-slate-500 mt-1 mb-3">Alt ser rent ut akkurat nå. Slå av filteret for å se alle flows.</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">{t("automatiseringsBygger:altSerRentUtAkkurat")}</div>
             <button onClick={() => setStreakOnly(false)} className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-clear-streak-filter">Vis alle flows</button>
           </div>
         )}
@@ -4561,7 +4562,7 @@ export default function AutomatiseringsBygger() {
                       {/* Task #1314 — streak-badge. Tellingen kommer fra serveren
                           (samme `computeFailureStreak` som Orb-varselet bruker), så
                           UI og notifikasjon er alltid enige. Klikkbar — åpner flow-
-                          editoren rett på "Kjøringer"-fanen. */}
+                          editoren rett på t("automatiseringsBygger:kjoeringer")-fanen. */}
                       {f.currentFailureStreak >= 2 && (
                         <button
                           type="button"
@@ -4571,26 +4572,26 @@ export default function AutomatiseringsBygger() {
                           }}
                           className="inline-flex items-center gap-1 text-[11px] font-medium rounded-full px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition"
                           data-testid={`badge-autoflow-streak-${i}`}
-                          title="Åpne kjørings-loggen for å se feilene"
+                          title={t("automatiseringsBygger:aapneKjoeringsLoggenForAa")}
                         >
                           <span aria-hidden>⚠</span>
-                          {f.currentFailureStreak} feil på rad
+                          {f.currentFailureStreak} {t("automatiseringsBygger:feilPaaRad")}
                         </button>
                       )}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1" data-testid={`text-autoflow-trigger-${i}`}>
                       Utløser: {f.trigger}{f.description ? ` · ${f.description}` : ""}
-                      {f.lastRunAt && <> · Sist kjørt: {fmtDate(f.lastRunAt)}</>}
+                      {f.lastRunAt && <> · {t("automatiseringsBygger:sistKjoert")} {fmtDate(f.lastRunAt)}</>}
                     </div>
                   </div>
                   <button
                     onClick={() => onRunNow(f)} disabled={running === f.id}
                     className="text-[11px] border border-cyan-200 text-cyan-700 rounded-md px-2.5 py-1 hover:bg-cyan-50 disabled:opacity-50 shrink-0"
                     data-testid={`btn-run-autoflow-${i}`}
-                  >{running === f.id ? "Kjører…" : "Kjør nå"}</button>
-                  <button onClick={() => setEditorFlow(f)} className="text-[11px] border border-cyan-200 text-cyan-700 rounded-md px-2.5 py-1 hover:bg-cyan-50 shrink-0" data-testid={`btn-open-flow-editor-${i}`}>Åpne flow</button>
-                  <button onClick={() => { setEditing(f); setDrawerOpen(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-autoflow-${i}`}>Innstillinger</button>
-                  <button onClick={() => onDelete(f)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-autoflow-${i}`}>Slett</button>
+                  >{running === f.id ? t("automatiseringsBygger:kjoerer") : t("automatiseringsBygger:kjoerNaa")}</button>
+                  <button onClick={() => setEditorFlow(f)} className="text-[11px] border border-cyan-200 text-cyan-700 rounded-md px-2.5 py-1 hover:bg-cyan-50 shrink-0" data-testid={`btn-open-flow-editor-${i}`}>{t("automatiseringsBygger:aapneFlow")}</button>
+                  <button onClick={() => { setEditing(f); setDrawerOpen(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-autoflow-${i}`}>{t("automatiseringsBygger:innstillinger")}</button>
+                  <button onClick={() => onDelete(f)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-autoflow-${i}`}>{t("automatiseringsBygger:slett")}</button>
                 </li>
               );
             })}
@@ -4607,11 +4608,11 @@ export default function AutomatiseringsBygger() {
         )}
       </Card>
 
-      <Card title="Kjøringer — siste 50" subtitle="Alle automation_runs på tvers av admin-modulene">
-        {runsQ.isLoading && <StateNote testId="state-runs-loading">Henter kjørings-historikk…</StateNote>}
-        {runsQ.isError && <StateNote testId="state-runs-error" tone="warn">Klarte ikke hente kjørings-historikk</StateNote>}
+      <Card title={t("automatiseringsBygger:kjoeringerSiste50")} subtitle={t("automatiseringsBygger:alleAutomationRunsPaaTvers")}>
+        {runsQ.isLoading && <StateNote testId="state-runs-loading">{t("automatiseringsBygger:henterKjoeringsHistorikk")}</StateNote>}
+        {runsQ.isError && <StateNote testId="state-runs-error" tone="warn">{t("automatiseringsBygger:klarteIkkeHenteKjoeringsHistorikk")}</StateNote>}
         {runsQ.isSuccess && runs.length === 0 && (
-          <StateNote testId="state-runs-empty">Ingen kjøringer registrert ennå. Aktiver en flow eller vent på neste scheduler-tick.</StateNote>
+          <StateNote testId="state-runs-empty">{t("automatiseringsBygger:ingenKjoeringerRegistrertEnnaaAktiver")}</StateNote>
         )}
         {runs.length > 0 && (
           <div className="overflow-x-auto">

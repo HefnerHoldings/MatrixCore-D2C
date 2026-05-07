@@ -8,6 +8,7 @@ import {
   Eye, Sparkles, ChevronDown, ChevronUp,
 } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface DashboardData {
   currentScore: number | null;
   scoreTrend: number;
@@ -208,7 +209,7 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
               <Bot size={20} className="text-stone-600" />
               AI-synlighet
             </h2>
-            <p className="text-sm text-stone-500 mt-0.5">Søkesynlighetsovervåkning på tvers av AI-modeller og tradisjonelle søk</p>
+            <p className="text-sm text-stone-500 mt-0.5">{t("aiVisibilityDashboard:soekesynlighetsovervaakningPaaTversAvAi")}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -224,9 +225,9 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
             data-testid="button-run-visibility-check"
           >
             {runMutation.isPending ? (
-              <><Loader2 size={14} className="animate-spin mr-2" />Kjører...</>
+              <><Loader2 size={14} className="animate-spin mr-2" />{t("aiVisibilityDashboard:kjoerer")}</>
             ) : (
-              <><RefreshCw size={14} className="mr-2" />Kjør full sjekk</>
+              <><RefreshCw size={14} className="mr-2" />{t("aiVisibilityDashboard:kjoerFullSjekk")}</>
             )}
           </button>
         </div>
@@ -235,8 +236,8 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
       {!hasData ? (
         <div className="bg-white border border-stone-200 p-12 text-center">
           <Bot size={40} className="mx-auto text-stone-300 mb-4" />
-          <p className="text-stone-600 font-medium">Ingen AI-synlighetsdata ennå</p>
-          <p className="text-sm text-stone-500 mt-2">Kjør en full sjekk for å se hvordan Royal Tan synligheten er på tvers av AI-modeller</p>
+          <p className="text-stone-600 font-medium">{t("aiVisibilityDashboard:ingenAiSynlighetsdataEnnaa")}</p>
+          <p className="text-sm text-stone-500 mt-2">{t("aiVisibilityDashboard:kjoerEnFullSjekkFor")}</p>
           <button
             onClick={() => runMutation.mutate()}
             disabled={runMutation.isPending}
@@ -244,7 +245,7 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
             data-testid="button-run-first-check"
           >
             {runMutation.isPending ? <Loader2 size={14} className="animate-spin mr-2" /> : <Search size={14} className="mr-2" />}
-            Kjør første sjekk
+            {t("aiVisibilityDashboard:kjoerFoersteSjekk")}
           </button>
         </div>
       ) : (
@@ -446,7 +447,7 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
                         <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">AI-nevnelser</th>
                         <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">Snitt AI-pos</th>
                         <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">Snitt SERP-pos</th>
-                        <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">Søkeord</th>
+                        <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">{t("aiVisibilityDashboard:soekeord")}</th>
                         <th className="text-center px-3 py-3 text-xs uppercase tracking-wider font-medium text-stone-500">Trend</th>
                       </tr>
                     </thead>
@@ -546,7 +547,7 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
                             mention.sentiment === "negative" ? "border-red-200 text-red-600 bg-red-50" :
                             "border-stone-200 text-stone-500"
                           }`}>
-                            {mention.sentiment === "positive" ? "Positiv" : mention.sentiment === "negative" ? "Negativ" : "Nøytral"}
+                            {mention.sentiment === "positive" ? "Positiv" : mention.sentiment === "negative" ? "Negativ" : t("aiVisibilityDashboard:noeytral")}
                           </span>
                         </div>
                         {mention.snippet && (
@@ -554,9 +555,9 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
                         )}
                         <div className="flex items-center gap-3 mt-1.5">
                           <span className="text-[10px] text-stone-400">{mention.domain}</span>
-                          <span className="text-[10px] text-stone-400">Søk: &ldquo;{mention.brandVariant}&rdquo;</span>
+                          <span className="text-[10px] text-stone-400">{t("aiVisibilityDashboard:soek")}: &ldquo;{mention.brandVariant}&rdquo;</span>
                           <a href={mention.url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-stone-400 hover:text-stone-600 inline-flex items-center gap-0.5">
-                            <ExternalLink size={9} /> Åpne
+                            <ExternalLink size={9} /> {t("aiVisibilityDashboard:aapne")}
                           </a>
                         </div>
                       </div>
@@ -594,7 +595,7 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
                   </div>
                 ) : (
                   <div className="text-center py-4">
-                    <p className="text-xs text-stone-500 mb-3">Ingen oppsummering generert ennå</p>
+                    <p className="text-xs text-stone-500 mb-3">{t("aiVisibilityDashboard:ingenOppsummeringGenerertEnnaa")}</p>
                     <button
                       onClick={() => summaryMutation.mutate()}
                       disabled={summaryMutation.isPending}

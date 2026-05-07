@@ -55,7 +55,7 @@ type KoblingerSlug =
 type KoblingerPane = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
 
 const SLUG_PANE: Record<KoblingerSlug, KoblingerPane> = {
-  oversikt: "oversikt",
+  {t("koblingerHub:oversiktTKoblingerhubOversikt")}
   butikker: "kilder",
   landings: "kilder",
   kanaler: "kilder",
@@ -63,7 +63,7 @@ const SLUG_PANE: Record<KoblingerSlug, KoblingerPane> = {
   webhooks: "webhooks",
   apinokler: "apinokler",
   synclog: "synclog",
-  "koblinger-helse-feil": "oversikt",
+  "koblinger-helse-feil": t("koblingerHub:oversikt"),
 };
 
 const SLUG_ORDER: readonly KoblingerSlug[] = [
@@ -79,20 +79,20 @@ const SLUG_ORDER: readonly KoblingerSlug[] = [
 ];
 
 const SLUG_LABEL: Record<KoblingerSlug, string> = {
-  oversikt: "Oversikt",
+  {t("koblingerHub:oversiktTKoblingerhubOversikt2")}
   butikker: "Butikker",
   landings: "Landingssider",
   kanaler: "Kanaler",
   import: "CSV-import",
   webhooks: "Webhooks",
-  apinokler: "API-nøkler",
+  apinokler: t("koblingerHub:aPINoekler"),
   synclog: "Sync-logg",
   "koblinger-helse-feil": "Helse-feil",
 };
 
 const SLUG_TITLES: Record<KoblingerSlug, { crumb: string; title: string; subtitle: string }> = {
   oversikt: {
-    crumb: "Oversikt",
+    crumb: t("koblingerHub:oversikt2"),
     title: "Koblinger",
     subtitle: "Alle kilder, infrastruktur og landingssider — sanntid",
   },
@@ -109,12 +109,12 @@ const SLUG_TITLES: Record<KoblingerSlug, { crumb: string; title: string; subtitl
   kanaler: {
     crumb: "Kanaler",
     title: "Kanaler",
-    subtitle: "Markedsførings-kanaler og kontoer",
+    subtitle: t("koblingerHub:markedsfoeringsKanalerOgKontoer"),
   },
   import: {
     crumb: "CSV-import",
     title: "CSV-import",
-    subtitle: "Importér butikker, kunder og produkter",
+    subtitle: t("koblingerHub:importRButikkerKunderOg"),
   },
   webhooks: {
     crumb: "Webhooks",
@@ -122,9 +122,9 @@ const SLUG_TITLES: Record<KoblingerSlug, { crumb: string; title: string; subtitl
     subtitle: "Sanntids-hendelser fra koblede plattformer — leveringer, latens og feil",
   },
   apinokler: {
-    crumb: "API-nøkler",
-    title: "API-nøkler",
-    subtitle: "Tilkoblinger, skopes, bruksvolum og rotasjon på tvers av plattformer",
+    crumb: t("koblingerHub:aPINoekler"),
+    title: t("koblingerHub:aPINoekler"),
+    subtitle: t("koblingerHub:tilkoblingerSkopesBruksvolumOgRotasjon"),
   },
   synclog: {
     crumb: "Sync-logg",
@@ -182,7 +182,7 @@ function HealthDot({ tone, title }: { tone: "ok" | "warn" | "crit" | "unknown"; 
 }
 
 function formatHealthTooltip(row: SourceHealthSummaryRow | undefined): string {
-  if (!row) return "Ingen helse-sjekk registrert ennå";
+  if (!row) return t("koblingerHub:ingenHelseSjekkRegistrertEnnaa");
   const when = row.lastRunAt ? new Date(row.lastRunAt).toLocaleString("nb-NO") : "ukjent tid";
   const note = row.note ? ` — ${row.note}` : "";
   return `Sist sjekk: ${when}${note}`;
@@ -244,9 +244,9 @@ function MarkedPlatformView({ source }: { source: string }) {
 // holder vi på den fulle slug-verdien.
 function slugFromPath(path: string): KoblingerSlug {
   const match = path.match(/^\/admin\/koblinger\/([^/?#]+)/);
-  if (!match) return "oversikt";
+  {t("koblingerHub:ifMatchReturnOversikt")}
   const slug = match[1];
-  return isKoblingerSlug(slug) ? slug : "oversikt";
+  {t("koblingerHub:returnIskoblingerslugSlugSlugT")}
 }
 
 function slugUrl(slug: KoblingerSlug): string {
@@ -468,7 +468,7 @@ function KoblingerTabBar({
 type CombinedSource = {
   id: string;
   name: string;
-  type: "Butikk" | "Landingsside" | "Markedsføring";
+  type: "Butikk" | "Landingsside" | t("koblingerHub:markedsfoering");
   platform: string;
   domain: string;
   status: "ok" | "warn" | "crit" | "info";
@@ -524,11 +524,11 @@ function buildCombinedSources(
     const errs = c.consecutiveErrors ?? 0;
     const status: CombinedSource["status"] = errs >= 3 ? "crit" : errs > 0 ? "warn" : "ok";
     const statusLabel =
-      errs >= 3 ? `! ${errs} feil på rad` : errs > 0 ? "▲ tregt" : "● live";
+      errs >= 3 ? t("koblingerHub:feilPaaRad", { count: errs }) : errs > 0 ? "▲ tregt" : "● live";
     out.push({
       id: `conn-${c.id}`,
       name: `${c.platform}-kobling`,
-      type: "Markedsføring",
+      type: t("koblingerHub:markedsfoering"),
       platform: c.platform,
       domain: c.platform.toLowerCase(),
       status,
@@ -616,15 +616,15 @@ function OversiktPane() {
     aiItems.push({
       tone: "kritisk",
       label: "DATAFEIL",
-      text: "Klarte ikke å hente koblings-status fra serveren.",
+      text: t("koblingerHub:klarteIkkeAaHenteKoblings"),
       sub: String((error as Error).message ?? error),
     });
   } else if (!isLoading && sources.length === 0) {
     aiItems.push({
       tone: "advarsel",
-      label: "INGEN KOBLINGER",
-      text: "Ingen kilder, landingssider eller markedsførings-koblinger er konfigurert.",
-      sub: "Legg til en butikk eller landingsside for å komme i gang.",
+      label: t("koblingerHub:iNGENKoblinger"),
+      text: t("koblingerHub:ingenKilderLandingssiderEllerMarkedsfoer"),
+      sub: t("koblingerHub:leggTilEnButikkEller"),
     });
   } else {
     const trege = sources.filter((s) => s.status === "warn").length;
@@ -632,16 +632,16 @@ function OversiktPane() {
     if (healthCriticalCount > 0) {
       aiItems.push({
         tone: "kritisk",
-        label: "HELSE-FEIL",
+        label: t("koblingerHub:hELSEFeil"),
         text: `${healthCriticalCount} kilde${healthCriticalCount === 1 ? "" : "r"} har siste auto-sjekk i status «kritisk».`,
-        sub: "Bakgrunnsjobben skriver ny rad hver 10. min — kjør «Test kobling nå» for umiddelbar verifisering.",
+        sub: t("koblingerHub:bakgrunnsjobbenSkriverNyRadHver"),
       });
     }
     if (nede > 0) {
       aiItems.push({
         tone: "kritisk",
         label: "OPPMERKSOM",
-        text: `${nede} kilde${nede === 1 ? "" : "r"} er nede eller har 3+ feil på rad.`,
+        text: t("koblingerHub:nedeKildeNede1REr", { nede: nede, nede1__r: nede === 1 ? "" : "r" }),
         sub: "Sjekk feilrapport for detaljer.",
       });
     }
@@ -650,22 +650,22 @@ function OversiktPane() {
         tone: "advarsel",
         label: "ADVARSEL",
         text: `${trege} kilde${trege === 1 ? "" : "r"} svarer tregt.`,
-        sub: "Inspiser sync-logg for å finne årsaken.",
+        sub: t("koblingerHub:inspiserSyncLoggForAa"),
       });
     }
     if (statsQ.data && statsQ.data.syncErrors24h > 0) {
       aiItems.push({
         tone: "advarsel",
-        label: "SYNC-FEIL",
-        text: `${statsQ.data.syncErrors24h} sync-feil siste 24 timer.`,
-        sub: "Se sync-loggen for å spille av eller markere som løst.",
+        label: t("koblingerHub:sYNCFeil"),
+        text: t("koblingerHub:statsQdatasyncErrorsSyncFeilSiste24", { statsQdatasyncErrors: statsQ.data.syncErrors24h }),
+        sub: t("koblingerHub:seSyncLoggenForAa"),
       });
     }
     if (aiItems.length === 0) {
       aiItems.push({
         tone: "mulighet",
-        label: "ALT GRØNT",
-        text: "Alle koblinger leverer normalt.",
+        label: t("koblingerHub:aLTGroent"),
+        text: t("koblingerHub:alleKoblingerLevererNormalt"),
         sub: "Ingen aktive sync-feil eller treghet registrert.",
       });
     }
@@ -677,7 +677,7 @@ function OversiktPane() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard
           accent={accent}
-          label="AKTIVE KOBLINGER"
+          label={t("koblingerHub:aKTIVEKoblinger")}
           value={isLoading ? "…" : String(counts.aktive)}
           sub={`av ${counts.totalt} registrerte`}
           icon="⊕"
@@ -691,7 +691,7 @@ function OversiktPane() {
         />
         <KpiCard
           accent={accent}
-          label="SYNC-FEIL 24T"
+          label={t("koblingerHub:sYNCFeil24t")}
           value={statsQ.isLoading ? "…" : statsQ.data ? String(statsQ.data.syncErrors24h) : "—"}
           sub={statsQ.data?.lastSync?.startedAt ? `sist sync ${formatRelative(statsQ.data.lastSync.startedAt)}` : "ingen sync registrert"}
           deltaTone={statsQ.data && statsQ.data.syncErrors24h > 0 ? "down" : "up"}
@@ -715,8 +715,8 @@ function OversiktPane() {
             isLoading
               ? "Laster …"
               : sources.length === 0
-                ? "Ingen kilder registrert ennå"
-                : `${sources.length} kilder — sortert alfabetisk`
+                ? t("koblingerHub:ingenKilderRegistrertEnnaa")
+                : t("koblingerHub:sourceslengthKilderSortertAlfabetisk", { sourceslength: sources.length })
           }
           className="col-span-2"
           action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-se-logg">SE LOGG →</button>}
@@ -735,7 +735,7 @@ function OversiktPane() {
           {!isLoading && !error && sources.length === 0 && (
             <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-koblinger">
               <div className="text-[13px] font-semibold text-slate-700">Ingen koblinger registrert</div>
-              <div className="text-[12px] text-slate-500 mt-1">Når du legger til butikker, landingssider eller markedsførings-kontoer dukker de opp her.</div>
+              <div className="text-[12px] text-slate-500 mt-1">{t("koblingerHub:naarDuLeggerTilButikker")}</div>
               <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
             </div>
           )}
@@ -801,7 +801,7 @@ function OversiktPane() {
                               data-testid={`btn-test-now-${k.id}`}
                               title={tooltip}
                             >
-                              {testingId === k.id ? "TESTER…" : "⟳ TEST NÅ"}
+                              {testingId === k.id ? "TESTER…" : t("koblingerHub:tESTNaa")}
                             </button>
                           ) : (
                             <span className="text-[10px] text-slate-400 font-mono" title="Helsesjekk gjelder kun butikker og kanaler">—</span>
@@ -835,14 +835,14 @@ function OversiktPane() {
               >
                 <div className="text-[10px] tracking-[0.2em] uppercase font-mono opacity-90">VEI B</div>
                 <div className="text-base font-semibold mt-0.5">+ Bygg ny landingsside</div>
-                <div className="text-[11px] opacity-90 mt-0.5">Velg mal · AI fyller innhold · publiser</div>
+                <div className="text-[11px] opacity-90 mt-0.5">{t("koblingerHub:velgMalAiFyllerInnhold")}</div>
               </button>
             </div>
           </Card>
         </div>
       </div>
 
-      <Card title="Støttede plattformer" subtitle="Klar-til-bruk integrasjoner — flere på vei">
+      <Card title={t("koblingerHub:stoettedePlattformer")} subtitle={t("koblingerHub:klarTilBrukIntegrasjonerFlere")}>
         <div className="grid grid-cols-8 gap-3">
           {platformLogos.map((p) => (
             <div key={p.name} className="flex flex-col items-center text-center p-3 rounded-md border border-slate-200 hover:border-slate-300 hover:shadow-sm transition cursor-pointer">
@@ -880,7 +880,7 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
   const sources = useMemo(() => {
     if (filter === "butikker") return allSources.filter((s) => s.type === "Butikk");
     if (filter === "landings") return allSources.filter((s) => s.type === "Landingsside");
-    if (filter === "kanaler") return allSources.filter((s) => s.type === "Markedsføring");
+    if (filter === "kanaler") return allSources.filter((s) => s.type === t("koblingerHub:markedsfoering"));
     if (filter === "import") return [];
     return allSources;
   }, [allSources, filter]);
@@ -911,8 +911,8 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="BUTIKKER" value={isLoading ? "…" : String(counts.butikker)} sub="fra /api/admin/sites" icon="$" />
         <KpiCard accent={accent} label="LANDINGSSIDER" value={isLoading ? "…" : String(counts.landings)} sub="fra /api/campaign-pages" icon="▦" />
-        <KpiCard accent={accent} label="KANALER" value={isLoading ? "…" : String(counts.kanaler)} sub="markedsførings-koblinger" icon="≡" />
-        <KpiCard accent={accent} label="CSV-IMPORT" value="—" sub="ingen importør registrert" icon="→" />
+        <KpiCard accent={accent} label="KANALER" value={isLoading ? "…" : String(counts.kanaler)} sub={t("koblingerHub:markedsfoeringsKoblinger")} icon="≡" />
+        <KpiCard accent={accent} label="CSV-IMPORT" value="—" sub={t("koblingerHub:ingenImportoerRegistrert")} icon="→" />
       </div>
 
       <div className="rounded-md border border-amber-200 bg-amber-50 p-3" data-testid="banner-csv-import">
@@ -921,7 +921,7 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
           <div className="flex-1">
             <div className="text-[12px] font-semibold text-amber-900">CSV-import er ikke aktivert</div>
             <div className="text-[11px] text-amber-800 mt-0.5">
-              Det finnes ingen CSV-importør i nåværende build. Når en planlegger eller manuell import legges til vil status og logg vises her.
+              {t("koblingerHub:detFinnesIngenCsvImportoer")}
             </div>
             <div className="text-[10px] font-mono tracking-wider text-amber-700 mt-1">IKKE AKTIVERT</div>
           </div>
@@ -944,10 +944,10 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
           isLoading
             ? "Laster …"
             : filter === "import"
-              ? "CSV-importør er ikke aktivert i denne builden"
+              ? t("koblingerHub:cSVImportoerErIkkeAktivert")
               : sources.length === 0
                 ? "Ingen kilder registrert"
-                : `${sources.length} kilder — én katalog, én ordre-kø`
+                : t("koblingerHub:sourceslengthKilderNKatalogN", { sourceslength: sources.length })
         }
       >
         {isLoading && (
@@ -963,8 +963,8 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
         )}
         {!isLoading && !error && sources.length === 0 && (
           <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-kilder">
-            <div className="text-[13px] font-semibold text-slate-700">Ingen kilder registrert ennå</div>
-            <div className="text-[12px] text-slate-500 mt-1">Legg til en butikk, landingsside eller markedsførings-konto.</div>
+            <div className="text-[13px] font-semibold text-slate-700">{t("koblingerHub:ingenKilderRegistrertEnnaa")}</div>
+            <div className="text-[12px] text-slate-500 mt-1">{t("koblingerHub:leggTilEnButikkLandingsside")}</div>
             <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
           </div>
         )}

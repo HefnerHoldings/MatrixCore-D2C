@@ -22,7 +22,7 @@ export default function KampanjeHubPage() {
           className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800 mb-4"
           data-testid="button-back-marketing"
         >
-          <ArrowLeft size={14} /> {t("kampanjeHub.page.backToMarketing", "Tilbake til markedsføring")}
+          <ArrowLeft size={14} /> {t("kampanjeHub.page.backToMarketing", t("kampanjeHubPage:tilbakeTilMarkedsfoering"))}
         </button>
         <p className="text-sm text-red-600">{t("kampanjeHub.page.missingId", "Mangler kampanje-ID i URL-en.")}</p>
       </div>

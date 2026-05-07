@@ -4,6 +4,7 @@ import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } fr
 import { useAdminSites, type AdminSiteRow, formatDateNb } from "@/hooks/useAdminApi";
 import { ErrorBanner, LoadingPanel, AdminEmptyState, describeError } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 const tabs = ["Oversikt", "Org-profil", "Faktura & abo", "Domener & lokaler", "Audit-logg", "AI-policies", "Team & roller"];
@@ -33,9 +34,9 @@ export default function DomenerLokaler() {
   if (rows.length > 0 && aktive === 0) {
     aiInsights.push({
       tone: "advarsel",
-      label: "INGEN AKTIVE",
-      text: "Ingen sider er aktive",
-      sub: "Aktiver minst én side for å håndtere ekstern trafikk.",
+      label: t("domenerLokaler:iNGENAktive"),
+      text: t("domenerLokaler:ingenSiderErAktive"),
+      sub: t("domenerLokaler:aktiverMinstNSideFor"),
     });
   }
   if (rows.length > 0 && medDomene < rows.length) {
@@ -43,7 +44,7 @@ export default function DomenerLokaler() {
       tone: "mulighet",
       label: "MANGLER URL",
       text: `${rows.length - medDomene} side(r) mangler base-URL`,
-      sub: "Sett base-URL for å aktivere oppslag mot ekstern trafikk.",
+      sub: t("domenerLokaler:settBaseUrlForAa"),
     });
   }
   if (rows.length > 0 && medType < rows.length) {
@@ -51,7 +52,7 @@ export default function DomenerLokaler() {
       tone: "mulighet",
       label: "SIDE-TYPE",
       text: `${rows.length - medType} side(r) mangler side-type`,
-      sub: "Velg side-type (nettbutikk, landingsside, blogg) for bedre rapportering.",
+      sub: t("domenerLokaler:velgSideTypeNettbutikkLandingsside"),
     });
   }
 
@@ -62,7 +63,7 @@ export default function DomenerLokaler() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Domener & lokaler"]}
       pageTitle="Domener & lokaler"
-      pageSubtitle="Sider, base-URLer og typer på tvers av markeder"
+      pageSubtitle={t("domenerLokaler:siderBaseUrlerOgTyper")}
       nav={matrixcoreNav("dom-lok")}
       accent={accent}
       headerActions={
@@ -86,7 +87,7 @@ export default function DomenerLokaler() {
         <div className="text-sm text-slate-500 mt-0.5">
           {sites.isLoading
             ? "Laster sider …"
-            : `${rows.length} sider · ${aktive} aktive · ${medDomene} med URL · ${medType} med type`}
+            : t("domenerLokaler:rowslengthSiderAktiveAktiveMeddomene", { rowslength: rows.length, aktive: aktive, medDomene: medDomene, medType: medType })}
         </div>
       </div>
 
@@ -107,7 +108,7 @@ export default function DomenerLokaler() {
         </div>
       </div>
 
-      {sites.isLoading && <LoadingPanel label="Laster sider …" />}
+      {sites.isLoading && <LoadingPanel label={t("domenerLokaler:lasterSider")} />}
 
       {!sites.isLoading && rows.length === 0 && !sites.error && (
         <AdminEmptyState testIdPrefix="state-empty-sites" />
@@ -165,7 +166,7 @@ export default function DomenerLokaler() {
                     <td><StatusPill tone={statusTone(s.isActive)}>{statusLabel(s.isActive)}</StatusPill></td>
                     <td className="text-[11px] text-slate-500 font-mono">{formatDateNb(s.createdAt)}</td>
                     <td className="text-right">
-                      <button className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-site-config-${s.id}`}>Innstillinger →</button>
+                      <button className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-site-config-${s.id}`}>{t("domenerLokaler:innstillinger")}</button>
                     </td>
                   </tr>
                 ))}

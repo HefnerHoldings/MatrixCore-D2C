@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react";
 import { Copy, Check } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 export type Platform = "vg_native" | "facebook" | "google_display" | "tiktok" | "instagram";
 
 export interface PlatformCopyField {
@@ -30,7 +31,7 @@ const PLATFORM_CONFIGS: Record<Platform, { label: string; fields: Omit<PlatformC
   facebook: {
     label: "Facebook",
     fields: [
-      { key: "primaryText", label: "Primærtekst", maxLength: 125, multiline: true },
+      { key: "primaryText", label: t("platformCopyEditor:primaertekst"), maxLength: 125, multiline: true },
       { key: "headline", label: "Overskrift", maxLength: 40 },
       { key: "description", label: "Beskrivelse", maxLength: 30 },
     ],
@@ -53,7 +54,7 @@ const PLATFORM_CONFIGS: Record<Platform, { label: string; fields: Omit<PlatformC
   instagram: {
     label: "Instagram",
     fields: [
-      { key: "primaryText", label: "Primærtekst", maxLength: 125, multiline: true },
+      { key: "primaryText", label: t("platformCopyEditor:primaertekst"), maxLength: 125, multiline: true },
       { key: "description", label: "Hashtags", maxLength: 100 },
     ],
   },

@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties } from "react";
 
+import { useTranslation } from "react-i18next";
 export function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -43,7 +44,7 @@ export function JsonTreeNode({
       <span
         data-testid={`tree-leaf-${path}`}
         onClick={() => onSelect(path)}
-        title={`Velg ${path}`}
+        title={t("jsonTreeNode:velgPath", { path: path })}
         style={baseRowStyle}
       >
         <span style={{ color: typeof value === "string" ? "#a0d0a0" : typeof value === "number" ? "#d0c080" : "#c0a0d0" }}>
@@ -68,7 +69,7 @@ export function JsonTreeNode({
             data-testid={`tree-wildcard-${path}`}
             onClick={(e) => { e.stopPropagation(); onSelect(`${path}[*]`); }}
             style={{ marginLeft: 6, padding: "1px 4px", fontSize: 10, background: selectedPath === `${path}[*]` ? "#1a3a4a" : "#142028", border: "1px solid #2d4a5e", borderRadius: 3, cursor: "pointer", color: "#9bd0e0" }}
-            title={`Bruk ${path}[*] (alle elementer)`}
+            title={t("jsonTreeNode:brukPathAlleElementer", { path: path })}
           >
             [*]
           </span>
@@ -111,7 +112,7 @@ export function JsonTreeNode({
                   data-testid={`tree-key-${childPath}`}
                   onClick={(e) => { e.stopPropagation(); onSelect(childPath); }}
                   style={{ color: "#9bd0e0", cursor: "pointer", padding: "1px 2px", borderRadius: 2, background: selectedPath === childPath ? "#1a3a4a" : "transparent" }}
-                  title={`Velg ${childPath}`}
+                  title={t("jsonTreeNode:velgChildpath", { childPath: childPath })}
                 >
                   {k}
                 </span>

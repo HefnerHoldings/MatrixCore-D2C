@@ -66,7 +66,6 @@ const sectionMap: Record<string, AutopilotSection> = {
   results: "resultater",
 };
 
-
 interface AutopilotSeksjonProps {
   initialSection?: string;
   onEditArticle?: (article: Record<string, unknown>) => void;

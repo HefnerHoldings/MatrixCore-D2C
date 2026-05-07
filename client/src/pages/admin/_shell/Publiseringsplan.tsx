@@ -3,6 +3,7 @@ import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } fr
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 import { useContentPlans, useContentPlanDetail, formatRelative, type ContentPlanItem } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
   matrixcore: "cyan",
   nettbutikk: "blue",
@@ -29,7 +30,7 @@ const trackStyle: Record<string, { bg: string; text: string; label: string }> = 
   pillar:   { bg: "bg-violet-100", text: "text-violet-700", label: "Pilar" },
   cluster:  { bg: "bg-pink-100",   text: "text-pink-700",   label: "Cluster" },
   evergreen: { bg: "bg-cyan-100",  text: "text-cyan-700",   label: "Evergreen" },
-  campaign: { bg: "bg-amber-100",  text: "text-amber-700",  label: "Kampanje" },
+  campaign: { bg: "bg-amber-100",  text: "text-amber-700",  label: t("publiseringsplan:kampanje") },
   default:  { bg: "bg-slate-100",  text: "text-slate-600",  label: "Annet" },
 };
 
@@ -51,7 +52,7 @@ function statusInfo(s: string): { tone: "ok" | "warn" | "crit" | "info" | "neutr
   }
 }
 
-const ukedager = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
+const ukedager = ["Man", "Tir", "Ons", "Tor", "Fre", t("publiseringsplan:loer"), t("publiseringsplan:soen")];
 
 function buildCalendarGrid(year: number, month: number, items: ContentPlanItem[]) {
   // month is 1-12. Find first day of month.
@@ -174,8 +175,8 @@ export default function Publiseringsplan() {
       arr.push({
         tone: "advarsel",
         label: "FORSINKELSER",
-        text: `${stats.overdue} planlagte oppføringer har passert publiseringstid uten å være publisert`,
-        sub: "Vurder å re-planlegge eller avpublisere disse for å holde kalenderen ren.",
+        text: t("publiseringsplan:statsoverduePlanlagteOppfoeringerHarPassert", { statsoverdue: stats.overdue }),
+        sub: t("publiseringsplan:vurderAaRePlanleggeEller"),
         testId: "ai-plan-0",
       });
     }
@@ -183,7 +184,7 @@ export default function Publiseringsplan() {
       arr.push({
         tone: "mulighet",
         label: "NESTE 7 DAGER",
-        text: `${stats.plannedNext7} oppføringer planlagt for de neste 7 dagene`,
+        text: t("publiseringsplan:statsplannedNext7OppfoeringerPlanlagtForDe", { statsplannedNext7: stats.plannedNext7 }),
         sub: `Plan: ${currentPlan?.notes ?? "Ingen notater for denne måneden."}`,
         testId: "ai-plan-1",
       });
@@ -204,7 +205,7 @@ export default function Publiseringsplan() {
       headerActions={
         <>
           <div className="inline-flex rounded-md border border-slate-200 overflow-hidden text-[12px]">
-            <button className={`px-3 py-1.5 ${accent.bg} text-white`} data-testid="btn-view-month">Måned</button>
+            <button className={`px-3 py-1.5 ${accent.bg} text-white`} data-testid="btn-view-month">{t("publiseringsplan:maaned")}</button>
             <button className="px-3 py-1.5 bg-white text-slate-600 hover:bg-slate-50" data-testid="btn-view-week">Uke</button>
           </div>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-schedule-content">+ Planlegg innhold</button>
@@ -217,18 +218,18 @@ export default function Publiseringsplan() {
         </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-plan-sub">
           {planQ.isSuccess
-            ? `${stats.total} oppføringer i planen · ${stats.plannedNext7} planlagt neste 7 dager${currentPlan?.status ? ` · status: ${currentPlan.status}` : ""}.`
+            ? t("publiseringsplan:statsTotalOppfoeringerIPlanen", { currentPlanstatussta: currentPlan?.status ? ` · status: ${currentPlan.status }) : ""}.`
             : plansQ.isSuccess && !currentPlan
-              ? "Ingen innholds-plan opprettet ennå."
+              ? t("publiseringsplan:ingenInnholdsPlanOpprettetEnnaa")
               : "Henter innholds-plan…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="PLANLAGT 7d" value={planQ.isSuccess ? String(stats.plannedNext7) : "—"} sub="kommende oppføringer" icon="▤" />
+        <KpiCard accent={accent} label="PLANLAGT 7d" value={planQ.isSuccess ? String(stats.plannedNext7) : "—"} sub={t("publiseringsplan:kommendeOppfoeringer")} icon="▤" />
         <KpiCard accent={accent} label="PUBLISERT 7d" value={planQ.isSuccess ? String(stats.publishedLast7) : "—"} sub="siste uke" icon="✓" />
         <KpiCard accent={accent} label="FORSINKEDE" value={planQ.isSuccess ? String(stats.overdue) : "—"} sub="over publiseringstid" deltaTone={stats.overdue > 0 ? "down" : "neutral"} icon="!" />
-        <KpiCard accent={accent} label="TOTALT I PLANEN" value={planQ.isSuccess ? String(stats.total) : "—"} sub="alle oppføringer" icon="◎" />
+        <KpiCard accent={accent} label="TOTALT I PLANEN" value={planQ.isSuccess ? String(stats.total) : "—"} sub={t("publiseringsplan:alleOppfoeringer")} icon="◎" />
       </div>
 
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
@@ -236,7 +237,7 @@ export default function Publiseringsplan() {
       <div className="grid grid-cols-12 gap-4">
       <Card
         title={`Kalender — ${NB_MONTHS[displayMonth - 1]} ${displayYear}`}
-        subtitle="Måneds-visning · klikk dato for å planlegge"
+        subtitle={t("publiseringsplan:maanedsVisningKlikkDatoFor")}
         className="col-span-12"
         action={
           <div className="flex items-center gap-3 text-[11px] text-slate-500">
@@ -249,7 +250,7 @@ export default function Publiseringsplan() {
         {plansQ.isLoading && <StateNote testId="state-plan-loading">Henter innholds-planer…</StateNote>}
         {plansQ.isError && <StateNote testId="state-plan-error">Kunne ikke hente planer: {String((plansQ.error as Error).message)}</StateNote>}
         {plansQ.isSuccess && !currentPlan && (
-          <StateNote testId="state-plan-empty">Ingen innholds-plan opprettet ennå.</StateNote>
+          <StateNote testId="state-plan-empty">{t("publiseringsplan:ingenInnholdsPlanOpprettetEnnaa")}</StateNote>
         )}
         {planQ.isError && <StateNote testId="state-plan-detail-error">Kunne ikke hente plan-detaljer.</StateNote>}
         {currentPlan && (
@@ -297,7 +298,7 @@ export default function Publiseringsplan() {
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Kommende publiseringer"
-          subtitle="Neste oppføringer fra planen"
+          subtitle={t("publiseringsplan:nesteOppfoeringerFraPlanen")}
           className="col-span-6"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-upcoming">Se alle →</button>}
         >
@@ -337,7 +338,7 @@ export default function Publiseringsplan() {
 
         <Card
           title="Kapasitet per uke"
-          subtitle="Neste 4 uker — planlagt vs ledig (mål 16/uke)"
+          subtitle={t("publiseringsplan:neste4UkerPlanlagtVs")}
           className="col-span-6"
           action={
             <div className="flex gap-3 text-[11px] text-slate-500">
@@ -393,7 +394,7 @@ export default function Publiseringsplan() {
                 <div className="font-semibold text-slate-800 mt-0.5">{currentPlan.approvedAt ? formatRelative(currentPlan.approvedAt) : "Ikke godkjent"}</div>
               </div>
               <div>
-                <div className="text-[10px] tracking-wider uppercase text-slate-500">Måned</div>
+                <div className="text-[10px] tracking-wider uppercase text-slate-500">{t("publiseringsplan:maaned")}</div>
                 <div className="font-semibold text-slate-800 mt-0.5">{NB_MONTHS[displayMonth - 1]} {displayYear}</div>
               </div>
             </div>

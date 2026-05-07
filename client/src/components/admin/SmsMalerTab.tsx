@@ -182,7 +182,7 @@ export function SmsMalerTab() {
       <section className="col-span-12 lg:col-span-8 xl:col-span-9">
         {!selectedType && (
           <div className="border border-dashed border-stone-200 rounded-lg p-12 text-center text-stone-400" data-testid="state-no-sms-template-selected">
-            {t("smsFlow.empty.selectHint", "Velg en SMS-mal til venstre for å redigere teksten.")}
+            {t("smsFlow.empty.selectHint", t("smsMalerTab:velgEnSmsMalTil"))}
           </div>
         )}
 
@@ -233,7 +233,7 @@ export function SmsMalerTab() {
                     onChange={(e) => setEditBody(e.target.value)}
                     rows={6}
                     className="mt-1 w-full text-sm border border-stone-200 rounded-md px-3 py-2 font-mono"
-                    placeholder={t("smsFlow.placeholders.body", "Skriv SMS-teksten her. Bruk {{variabel}} for å sette inn dynamiske verdier.")}
+                    placeholder={t("smsFlow.placeholders.body", t("smsMalerTab:skrivSmsTekstenHerBruk"))}
                     data-testid="textarea-sms-body"
                   />
                   <div className="mt-1 flex items-center justify-between text-[11px] text-stone-500">
@@ -251,7 +251,7 @@ export function SmsMalerTab() {
                 {previewQ.data && (
                   <div>
                     <label className="text-[11px] tracking-wider uppercase text-stone-500 flex items-center gap-1">
-                      <Eye className="w-3 h-3" /> {t("smsFlow.previewLabel", "Forhåndsvisning (med eksempeldata)")}
+                      <Eye className="w-3 h-3" /> {t("smsFlow.previewLabel", t("smsMalerTab:forhaandsvisningMedEksempeldata"))}
                     </label>
                     <div className="mt-1 p-3 border border-stone-200 rounded-md bg-stone-50 text-sm text-stone-800 whitespace-pre-wrap" data-testid="text-sms-preview">
                       {previewQ.data.body}
@@ -295,7 +295,7 @@ export function SmsMalerTab() {
                           onClick={() => setEditBody((b) => b + `{{${v}}}`)}
                           className="w-full text-left text-xs font-mono px-2 py-1 rounded border border-stone-200 bg-white hover:bg-stone-100"
                           data-testid={`btn-insert-sms-variable-${v}`}
-                          title={t("smsFlow.clickToInsert", "Klikk for å sette inn")}
+                          title={t("smsFlow.clickToInsert", t("smsMalerTab:klikkForAaSetteInn"))}
                         >
                           {`{{${v}}}`}
                         </button>
@@ -303,7 +303,7 @@ export function SmsMalerTab() {
                     ))}
                   </ul>
                   <p className="mt-3 text-[11px] text-stone-500">
-                    {t("smsFlow.variablesNote", "Variabler erstattes automatisk når SMS-en sendes. Ukjente variabler vises som-er.")}
+                    {t("smsFlow.variablesNote", t("smsMalerTab:variablerErstattesAutomatiskNaarSms"))}
                   </p>
                 </div>
               </aside>

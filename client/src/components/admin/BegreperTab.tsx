@@ -12,6 +12,7 @@ import {
   FUNNEL_STEP_LABELS,
 } from "@shared/admin-labels";
 
+import { useTranslation } from "react-i18next";
 interface Term {
   id: string;
   term: string;
@@ -28,7 +29,7 @@ const TERMS: Term[] = [
     category: "Salg",
     definition:
       "En registrert ordre i admin uavhengig av betalingsstatus. Inkluderer mottatte, til vurdering, betalte, sendte, leverte, kansellerte og refunderte.",
-    example: "Tabellen 'orders' viser alle bestillinger.",
+    example: t("begreperTab:tabellenOrdersViserAlleBestillinger"),
   },
   {
     id: "salg",
@@ -36,7 +37,7 @@ const TERMS: Term[] = [
     category: "Salg",
     definition:
       "En bestilling som er bekreftet betalt (status Betalt, Sendt eller Levert). Det er bare salg som teller mot omsetning.",
-    example: "Når WooCommerce returnerer status 'processing', blir bestillingen til et salg.",
+    example: t("begreperTab:naarWoocommerceReturnererStatusProcessin"),
   },
   {
     id: "sporet-konvertering",
@@ -103,8 +104,8 @@ const TERMS: Term[] = [
     definition: METRIC_DEFINITIONS.salgAntall,
   },
   {
-    id: "bestillinger-antall",
-    term: "Antall bestillinger",
+    id: t("begreperTab:bestillingerAntall"),
+    term: t("begreperTab:antallBestillinger"),
     category: "KPI",
     definition: METRIC_DEFINITIONS.bestillingerAntall,
   },
@@ -184,7 +185,7 @@ const TERMS: Term[] = [
     id: `pending-${key}`,
     term: `Pending conversion: ${label}`,
     category: "Tracking-status",
-    definition: `Status for sporete konverteringer som venter på Meta CAPI / Google EC.`,
+    definition: t("begreperTab:statusForSporeteKonverteringerSom"),
     example: `Database-verdi: ${key}`,
   })),
   // Funnel-steg
@@ -192,7 +193,7 @@ const TERMS: Term[] = [
     id: `funnel-${key}`,
     term: `Funnel-steg: ${label}`,
     category: "Funnel",
-    definition: `Brukerhendelse i konverteringstrakten. Sendes som funnel_event.`,
+    definition: t("begreperTab:brukerhendelseIKonverteringstraktenSendesSom"),
     example: `Database-verdi: ${key}`,
   })),
 ];
@@ -265,7 +266,7 @@ export function BegreperTab() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Søk i begreper..."
+            placeholder={t("begreperTab:soekIBegreper")}
             className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-stone-200 focus:outline-none focus:border-[#D4AF37] rounded"
             data-testid="input-search-begreper"
           />
@@ -292,7 +293,7 @@ export function BegreperTab() {
       <div className="space-y-6">
         {grouped.length === 0 && (
           <div className="text-center py-12 text-sm text-stone-400" data-testid="text-empty-results">
-            Ingen begreper matcher søket.
+            {t("begreperTab:ingenBegreperMatcherSoeket")}
           </div>
         )}
         {grouped.map(([category, terms]) => (

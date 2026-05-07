@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { useTranslation } from "react-i18next";
 export interface InboxSignalInfoData {
   id: string;
   type: string;
@@ -54,7 +55,7 @@ export function InboxSignalInfoButton({ signal }: { signal: InboxSignalInfoData 
     <div ref={wrapRef} className="relative inline-block">
       <button
         type="button"
-        aria-label="Vis kilde-info"
+        aria-label={t("inboxSignalInfo:visKildeInfo")}
         title="Vis kilde-info"
         onClick={(e) => {
           e.stopPropagation();
@@ -96,7 +97,7 @@ export function InboxSignalInfoButton({ signal }: { signal: InboxSignalInfoData 
                 className="ml-2 inline-block text-[11px] font-mono text-blue-600 hover:underline"
                 data-testid={`link-signal-suggestion-${signal.id}`}
               >
-                Åpne forslag →
+                {t("inboxSignalInfo:aapneForslag")}
               </a>
             </div>
           ) : (

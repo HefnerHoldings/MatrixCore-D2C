@@ -27,8 +27,8 @@ export function CampaignListView({ campaigns, onSelect }: { campaigns: Campaign[
     return (
       <div className="bg-white border border-stone-200 p-12 text-center">
         <Megaphone size={48} className="mx-auto text-stone-300 mb-4" />
-        <h3 className="text-lg font-medium text-[#1C1C1C] mb-2">{t("adsManager.views.empty.title", "Ingen kampanjer ennå")}</h3>
-        <p className="text-sm text-stone-500 mb-4">{t("adsManager.views.empty.help", "Opprett din første kampanje — bruk AI-chatten for å bygge annonser raskt, eller fyll ut skjemaet manuelt.")}</p>
+        <h3 className="text-lg font-medium text-[#1C1C1C] mb-2">{t("adsManager.views.empty.title", t("adsManagerTabViews:ingenKampanjerEnnaa"))}</h3>
+        <p className="text-sm text-stone-500 mb-4">{t("adsManager.views.empty.help", t("adsManagerTabViews:opprettDinFoersteKampanjeBruk"))}</p>
       </div>
     );
   }
@@ -114,7 +114,7 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
   const roas = campaign.totalSpend > 0 ? (campaign.totalRevenue / campaign.totalSpend).toFixed(1) : "0";
 
   const copyAllForFacebook = (variant: Variant) => {
-    const text = `--- ${t("adsManager.builder.variantTitle", "Variant {{label}}", { label: variant.variantLabel })} ---\n\n${t("adsManager.views.detail.primaryText", "Primærtekst")}:\n${variant.primaryText}\n\n${t("adsManager.views.detail.headline", "Overskrift")}:\n${variant.headline}\n\n${t("adsManager.views.detail.description", "Beskrivelse")}:\n${variant.description}\n\n${t("adsManager.views.detail.cta", "CTA")}: ${CTA_OPTIONS.find(c => c.value === variant.callToAction)?.label || variant.callToAction}\n\n${t("adsManager.views.detail.trackingUrl", "Sporingslenke")}:\n${variant.trackingUrl}`;
+    const text = t("adsManagerTabViews:tAdsmanagerBuilderVarianttitleVariant", { varianttrackingUrl: variant.trackingUrl });
     navigator.clipboard.writeText(text);
   };
 
@@ -154,13 +154,13 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
 
       {targeting && (
         <div className="bg-white border border-stone-200 p-5">
-          <h3 className="text-sm font-semibold text-[#1C1C1C] mb-3 flex items-center gap-2"><Users size={14} className="text-[#D4AF37]" /> {t("adsManager.views.detail.audience", "Målgruppe")}</h3>
+          <h3 className="text-sm font-semibold text-[#1C1C1C] mb-3 flex items-center gap-2"><Users size={14} className="text-[#D4AF37]" /> {t("adsManager.views.detail.audience", t("adsManagerTabViews:maalgruppe"))}</h3>
           <div className="grid grid-cols-2 gap-4 text-sm">
             {(targeting.ageMin || targeting.ageMax) && (
-              <div><span className="text-stone-500 text-xs">{t("adsManager.views.detail.age", "Alder:")}</span> <span className="text-[#1C1C1C]">{targeting.ageMin || 18}–{targeting.ageMax || 65} {t("adsManager.views.detail.years", "år")}</span></div>
+              <div><span className="text-stone-500 text-xs">{t("adsManager.views.detail.age", "Alder:")}</span> <span className="text-[#1C1C1C]">{targeting.ageMin || 18}–{targeting.ageMax || 65} {t("adsManager.views.detail.years", t("adsManagerTabViews:aar"))}</span></div>
             )}
             {targeting.gender && (
-              <div><span className="text-stone-500 text-xs">{t("adsManager.views.detail.gender", "Kjønn:")}</span> <span className="text-[#1C1C1C]">{targeting.gender === "female" ? t("adsManager.views.detail.female", "Kvinner") : targeting.gender === "male" ? t("adsManager.views.detail.male", "Menn") : t("adsManager.views.detail.all", "Alle")}</span></div>
+              <div><span className="text-stone-500 text-xs">{t("adsManager.views.detail.gender", t("adsManagerTabViews:kjoenn"))}</span> <span className="text-[#1C1C1C]">{targeting.gender === "female" ? t("adsManager.views.detail.female", "Kvinner") : targeting.gender === "male" ? t("adsManager.views.detail.male", "Menn") : t("adsManager.views.detail.all", "Alle")}</span></div>
             )}
             {targeting.locations && targeting.locations.length > 0 && (
               <div className="col-span-2">
@@ -182,7 +182,7 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
         <h3 className="text-sm font-semibold text-[#1C1C1C]">{t("adsManager.views.detail.variants", "Varianter ({{count}})", { count: variants.length })}</h3>
         {variants.length === 0 ? (
           <div className="bg-white border border-stone-200 p-8 text-center">
-            <p className="text-sm text-stone-500">{t("adsManager.views.detail.noVariants", "Ingen varianter registrert ennå.")}</p>
+            <p className="text-sm text-stone-500">{t("adsManager.views.detail.noVariants", t("adsManagerTabViews:ingenVarianterRegistrertEnnaa"))}</p>
           </div>
         ) : (
           variants.map(variant => (
@@ -203,7 +203,7 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
               <div className="space-y-3">
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">{t("adsManager.views.detail.primaryText", "Primærtekst")}</span>
+                    <span className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">{t("adsManager.views.detail.primaryText", t("adsManagerTabViews:primaertekst"))}</span>
                     <CopyButton text={variant.primaryText} label="primary" />
                   </div>
                   <p className="text-sm text-[#1C1C1C] mt-0.5 leading-relaxed">{variant.primaryText || "–"}</p>
@@ -311,7 +311,7 @@ export function KnowledgeBaseView() {
               </div>
             ))}
           </div>
-        ) : <p className="text-sm text-stone-500">{t("adsManager.views.kb.noData", "Ingen data ennå.")}</p>}
+        ) : <p className="text-sm text-stone-500">{t("adsManager.views.kb.noData", t("adsManagerTabViews:ingenDataEnnaa"))}</p>}
       </div>
 
       <div className="bg-white border border-stone-200 p-5">
@@ -339,7 +339,7 @@ export function KnowledgeBaseView() {
               </tbody>
             </table>
           </div>
-        ) : <p className="text-sm text-stone-500">{t("adsManager.views.kb.noVariantData", "Ingen varianter med data ennå.")}</p>}
+        ) : <p className="text-sm text-stone-500">{t("adsManager.views.kb.noVariantData", t("adsManagerTabViews:ingenVarianterMedDataEnnaa"))}</p>}
       </div>
 
       <div className="bg-white border border-stone-200 p-5">
@@ -347,7 +347,7 @@ export function KnowledgeBaseView() {
           <h3 className="text-sm font-semibold text-[#1C1C1C]">{t("adsManager.views.kb.aiAnalysis", "AI-analyse & Anbefalinger")}</h3>
           <button onClick={runAnalysis} disabled={isAnalyzing || topVariants.length === 0} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-none hover:bg-[#C4A030] font-medium disabled:opacity-50" data-testid="button-run-analysis">
             <Brain size={14} className={isAnalyzing ? "animate-spin" : ""} />
-            {isAnalyzing ? t("adsManager.views.kb.analyzing", "Analyserer...") : t("adsManager.views.kb.runAnalysis", "Kjør analyse")}
+            {isAnalyzing ? t("adsManager.views.kb.analyzing", "Analyserer...") : t("adsManager.views.kb.runAnalysis", t("adsManagerTabViews:kjoerAnalyse"))}
           </button>
         </div>
         {aiAnalysis ? (
@@ -370,7 +370,7 @@ export function KnowledgeBaseView() {
               </div>
             )}
           </div>
-        ) : <p className="text-sm text-stone-500">{t("adsManager.views.kb.clickRun", "Klikk «Kjør analyse» for AI-baserte anbefalinger.")}</p>}
+        ) : <p className="text-sm text-stone-500">{t("adsManager.views.kb.clickRun", t("adsManagerTabViews:klikkKjoerAnalyseForAi"))}</p>}
       </div>
     </div>
   );

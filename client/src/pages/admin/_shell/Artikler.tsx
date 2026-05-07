@@ -6,6 +6,7 @@ import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEdito
 import { useOverlayParam } from "./useOverlayParam";
 import { useArticles, useContentStats, useContentAutoFillRecent, formatRelative, type ArticleSummary } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 type ArtikkelFilter = "alle" | "produkt" | "ko" | "review";
@@ -39,8 +40,8 @@ const FILTER_META: Record<ArtikkelFilter, {
   ko: {
     navId: "produksjon",
     pageCrumb: "Produksjon",
-    pageTitle: "Generering-kø",
-    pageSubtitle: "AI-utkast i produksjon — venter på syntese, fakta-sjekk eller review.",
+    pageTitle: t("artikler:genereringKoe"),
+    pageSubtitle: t("artikler:aIUtkastIProduksjonVenter"),
     defaultChip: 2,
     statusFilter: ["draft"],
   },
@@ -48,7 +49,7 @@ const FILTER_META: Record<ArtikkelFilter, {
     navId: "produksjon",
     pageCrumb: "Produksjon",
     pageTitle: "Til review",
-    pageSubtitle: "AI-utkast som krever menneskelig godkjenning før publisering.",
+    pageSubtitle: t("artikler:aIUtkastSomKreverMenneskelig"),
     defaultChip: 3,
     statusFilter: ["review", "in_review"],
   },
@@ -89,7 +90,7 @@ function authorInitials(a: ArticleSummary): { init: string; navn: string; isAi: 
   const isAi = a.aiQualityScore !== null && a.aiQualityScore !== undefined;
   if (a.authorId) {
     const initials = a.authorId.slice(0, 2).toUpperCase();
-    return { init: initials, navn: meta || "Redaktør", isAi: false };
+    return { init: initials, navn: meta || t("artikler:redaktoer"), isAi: false };
   }
   return { init: "AI", navn: "AI-utkast", isAi: true };
 }
@@ -122,7 +123,7 @@ export default function Artikler() {
     if (!stats) return ["Alle (—)", "Publisert (—)", "Utkast (—)", "Til review (—)", "AI-generert (—)"];
     const ai = allArticles.filter((a) => a.aiQualityScore !== null && a.aiQualityScore !== undefined).length;
     return [
-      `Alle (${stats.totalArticles})`,
+  t("artikler:alleStatstotalarticles", { statstotalArticles: stats.totalArticles }),
       `Publisert (${stats.published})`,
       `Utkast (${stats.drafts})`,
       `Til review (${stats.needsReview})`,
@@ -133,7 +134,7 @@ export default function Artikler() {
   const navItems = useMemo(() => innholdNav(meta.navId), [meta.navId]);
 
   const resolveArtikkel = useCallback((id: string): ArtikkelRecord | null => {
-    if (id === "ny-artikkel") return { id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" };
+    if (id === "ny-artikkel") return { id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: t("artikler:nyRedaktoer"), status: "Utkast" };
     const a = allArticles.find((x) => x.id === id);
     if (!a) return null;
     const status = statusInfo(a.status);
@@ -156,9 +157,9 @@ export default function Artikler() {
     if (stats && stats.needsReview > 0) {
       items.push({
         tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
-        label: "REVIEW-KØ",
-        text: `${stats.needsReview} artikler venter på review`,
-        sub: "Tildel for å unngå SLA-brudd.",
+        label: t("artikler:rEVIEWKoe"),
+        text: t("artikler:statsneedsReviewArtiklerVenterPaaReview", { statsneedsReview: stats.needsReview }),
+        sub: t("artikler:tildelForAaUnngaaSla"),
         onClick: goto("review"),
         testId: "ai-artikler-0",
       });
@@ -166,8 +167,8 @@ export default function Artikler() {
     if (stats && stats.queued > 0) {
       items.push({
         tone: "mulighet",
-        label: "AI-KØ",
-        text: `${stats.queued} artikler genereres nå`,
+        label: t("artikler:aIKoe"),
+        text: t("artikler:statsqueuedArtiklerGenereresNaa", { statsqueued: stats.queued }),
         sub: "Sjekk Innholds-automatikk for status og estimater.",
         onClick: goto("auto"),
         testId: "ai-artikler-1",
@@ -190,7 +191,7 @@ export default function Artikler() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-articles">↧ Eksporter liste</button>
-          <button onClick={() => setValgtArtikkel({ id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" }, "ny-artikkel")} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-article">+ Ny artikkel</button>
+          <button onClick={() => setValgtArtikkel({ id: "ny-artikkel", tittel: t("artikler:nyArtikkelUtenTittel"), forfatter: t("artikler:nyRedaktoer"), status: "Utkast" }, "ny-artikkel")} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-article">+ {t("artikler:nyArtikkel")}</button>
         </>
       }
     >
@@ -219,14 +220,14 @@ export default function Artikler() {
       <div className="grid grid-cols-12 gap-4">
       <Card
         title={meta.pageTitle}
-        subtitle={`Viser ${visibleRows.length} av ${allArticles.length} — sortert etter sist endret`}
+        subtitle={t("artikler:viserVisiblerowslengthAvAllarticleslengthSortert", { visibleRowslength: visibleRows.length, allArticleslength: allArticles.length })}
         className="col-span-12"
         action={
           <div className="flex items-center gap-2">
             <div className="relative">
               <input
                 type="text"
-                placeholder="Søk i tittel, forfatter…"
+                placeholder={t("artikler:soekITittelForfatter")}
                 className="text-[12px] border border-slate-200 rounded-md pl-7 pr-3 py-1.5 w-56 focus:outline-none focus:ring-1 focus:ring-violet-500"
                 data-testid="input-search-articles"
               />
@@ -239,7 +240,7 @@ export default function Artikler() {
               <option>Sist endret</option>
               <option>Visninger</option>
               <option>Konvertering</option>
-              <option>Tittel A–Å</option>
+              <option>{t("artikler:tittelAAa")}</option>
             </select>
           </div>
         }
@@ -259,7 +260,7 @@ export default function Artikler() {
         {articlesQ.isLoading && <StateNote testId="state-articles-loading">Henter artikler…</StateNote>}
         {articlesQ.isError && <StateNote testId="state-articles-error">Kunne ikke hente artikler: {String((articlesQ.error as Error).message)}</StateNote>}
         {articlesQ.isSuccess && allArticles.length === 0 && (
-          <StateNote testId="state-articles-empty">Ingen artikler i databasen ennå.</StateNote>
+          <StateNote testId="state-articles-empty">{t("artikler:ingenArtiklerIDatabasenEnnaa")}</StateNote>
         )}
         {articlesQ.isSuccess && allArticles.length > 0 && (
           <table className="w-full text-sm">
@@ -304,7 +305,7 @@ export default function Artikler() {
                           <span
                             className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
                             data-testid={`badge-autosuggested-${r.id}`}
-                            title={entry.reason || "Auto-foreslått fra SEO-radar / cluster-gap"}
+                            title={entry.reason || t("artikler:autoForeslaattFraSeoRadar")}
                           >
                             {label}
                           </span>

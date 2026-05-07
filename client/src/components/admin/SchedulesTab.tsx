@@ -31,6 +31,7 @@ import {
 import { apiRequest, formatDateTime } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 interface ContentSchedule {
   id: string;
   name: string;
@@ -71,7 +72,7 @@ interface ScheduleRun {
 
 const modeLabels: Record<string, string> = {
   scheduled: "Planlagt",
-  manual: "Kjør nå",
+  manual: t("schedulesTab:kjoerNaa"),
   single: "Enkel",
   weekly: "Uke",
 };
@@ -82,7 +83,7 @@ interface Category {
   slug: string;
 }
 
-const freqLabels: Record<string, string> = { daily: "Daglig", weekly: "Ukentlig", monthly: "Månedlig" };
+const freqLabels: Record<string, string> = { daily: "Daglig", weekly: "Ukentlig", monthly: t("schedulesTab:maanedlig") };
 const lengthLabels: Record<string, string> = { short: "Kort", medium: "Medium", long: "Lang" };
 
 export function SchedulesTab() {
@@ -209,7 +210,7 @@ export function SchedulesTab() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold text-stone-900">Planlagt innholdsproduksjon</h2>
-          <p className="text-stone-500 text-sm mt-1">Automatisk AI-generering av artikler basert på tidsplaner</p>
+          <p className="text-stone-500 text-sm mt-1">{t("schedulesTab:automatiskAiGenereringAvArtikler")}</p>
         </div>
         <Button
           onClick={() => { resetForm(); setShowCreateForm(true); }}
@@ -224,7 +225,7 @@ export function SchedulesTab() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="schedule-run-stats">
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <BarChart3 size={10} /> Totalt kjørt
+            <BarChart3 size={10} /> {t("schedulesTab:totaltKjoert")}
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{runStats.total}</p>
         </div>
@@ -244,7 +245,7 @@ export function SchedulesTab() {
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <RefreshCw size={10} /> Aktive nå
+            <RefreshCw size={10} /> {t("schedulesTab:aktiveNaa")}
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{runStats.running}</p>
         </div>
@@ -253,7 +254,7 @@ export function SchedulesTab() {
       {(showCreateForm || editingSchedule) && (
         <div className="border border-stone-200 bg-white p-6 mb-6">
           <h3 className="font-medium text-stone-900 mb-4">
-            {editingSchedule ? "Rediger plan" : "Opprett ny plan"}
+            {editingSchedule ? t("schedulesTab:redigerPlan") : "Opprett ny plan"}
           </h3>
           <div className="grid md:grid-cols-2 gap-4">
             <div>
@@ -267,18 +268,18 @@ export function SchedulesTab() {
                 <SelectContent>
                   <SelectItem value="daily">Daglig</SelectItem>
                   <SelectItem value="weekly">Ukentlig</SelectItem>
-                  <SelectItem value="monthly">Månedlig</SelectItem>
+                  <SelectItem value="monthly">{t("schedulesTab:maanedlig")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-stone-600 mb-1.5">Søkeord (kommaseparert)</label>
+              <label className="block text-sm font-medium text-stone-600 mb-1.5">{t("schedulesTab:soekeordKommaseparert")}</label>
               <Textarea value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="betakaroten fordeler, hudpleie sol, naturlig brunfarge" rows={2} className="rounded-none border-stone-200" data-testid="input-schedule-keywords" />
-              <p className="text-[11px] text-stone-500 mt-1">Systemet velger tilfeldig fra disse søkeordene for hver artikkel</p>
+              <p className="text-[11px] text-stone-500 mt-1">{t("schedulesTab:systemetVelgerTilfeldigFraDisse")}</p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-stone-600 mb-1.5">Målgruppe</label>
-              <Input value={targetAudience} onChange={(e) => setTargetAudience(e.target.value)} placeholder="f.eks. kvinner 25-45 år" className="rounded-none border-stone-200" data-testid="input-schedule-audience" />
+              <label className="block text-sm font-medium text-stone-600 mb-1.5">{t("schedulesTab:maalgruppe")}</label>
+              <Input value={targetAudience} onChange={(e) => setTargetAudience(e.target.value)} placeholder={t("schedulesTab:fEksKvinner2545")} className="rounded-none border-stone-200" data-testid="input-schedule-audience" />
             </div>
             <div>
               <label className="block text-sm font-medium text-stone-600 mb-1.5">Tone</label>
@@ -296,7 +297,7 @@ export function SchedulesTab() {
               </Select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-stone-600 mb-1.5">Maks artikler per kjøring</label>
+              <label className="block text-sm font-medium text-stone-600 mb-1.5">{t("schedulesTab:maksArtiklerPerKjoering")}</label>
               <Input type="number" value={maxArticlesPerRun} onChange={(e) => setMaxArticlesPerRun(parseInt(e.target.value) || 1)} min={1} max={5} className="rounded-none border-stone-200" data-testid="input-schedule-max-articles" />
             </div>
             <div className="flex items-center gap-6">
@@ -312,10 +313,10 @@ export function SchedulesTab() {
           </div>
           <div className="flex gap-3 mt-6">
             <Button onClick={handleSubmit} disabled={!name.trim()} className="bg-stone-900 hover:bg-stone-800 text-white rounded-none" data-testid="button-save-schedule">
-              {editingSchedule ? "Lagre endringer" : "Opprett plan"}
+              {editingSchedule ? t("schedulesTab:lagreEndringer") : "Opprett plan"}
             </Button>
             <Button variant="outline" className="rounded-none border-stone-200" onClick={() => { resetForm(); setEditingSchedule(null); }} data-testid="button-cancel-schedule">
-              Avbryt
+              {t("schedulesTab:avbryt")}
             </Button>
           </div>
         </div>
@@ -327,7 +328,7 @@ export function SchedulesTab() {
         <div className="text-center py-16 border border-stone-200 bg-white">
           <Calendar size={40} className="mx-auto text-stone-500 mb-3" />
           <h3 className="font-medium text-stone-700 mb-1">Ingen planer opprettet</h3>
-          <p className="text-sm text-stone-500">Opprett en plan for å automatisere innholdsproduksjon</p>
+          <p className="text-sm text-stone-500">{t("schedulesTab:opprettEnPlanForAa")}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -394,7 +395,7 @@ export function SchedulesTab() {
                       className="rounded-none h-8 px-2 border-stone-200"
                       onClick={() => runNowMutation.mutate(schedule.id)}
                       disabled={runNowMutation.isPending}
-                      title="Kjør nå"
+                      title={t("schedulesTab:kjoerNaa")}
                       data-testid={`button-run-${schedule.id}`}
                     >
                       {runNowMutation.isPending ? <RefreshCw size={14} className="animate-spin" /> : <Zap size={14} />}
@@ -423,16 +424,16 @@ export function SchedulesTab() {
                 {isExpanded && (
                   <div className="border-t border-stone-200 px-4 pb-4">
                     <div className="py-3">
-                      <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Kjørehistorikk</p>
+                      <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">{t("schedulesTab:kjoerehistorikk")}</p>
                       {scheduleRuns.length === 0 ? (
-                        <p className="text-sm text-stone-500 italic">Ingen kjøringer ennå</p>
+                        <p className="text-sm text-stone-500 italic">{t("schedulesTab:ingenKjoeringerEnnaa")}</p>
                       ) : (
                         <div className="space-y-1.5">
                           {scheduleRuns.slice(0, 15).map(run => (
                             <RunItem key={run.id} run={run} />
                           ))}
                           {scheduleRuns.length > 15 && (
-                            <p className="text-xs text-stone-500 pt-1">+ {scheduleRuns.length - 15} eldre kjøringer</p>
+                            <p className="text-xs text-stone-500 pt-1">+ {scheduleRuns.length - 15} {t("schedulesTab:eldreKjoeringer")}</p>
                           )}
                         </div>
                       )}
@@ -449,7 +450,7 @@ export function SchedulesTab() {
         <div className="mt-8 border border-stone-200 bg-white p-5">
           <h3 className="text-sm font-medium text-stone-700 mb-4 flex items-center gap-2">
             <Clock size={15} className="text-stone-500" />
-            Siste kjøringer (alle planer)
+            {t("schedulesTab:sisteKjoeringerAllePlaner")}
           </h3>
           <div className="space-y-1.5">
             {runs.slice(0, 20).map(run => {
@@ -487,7 +488,7 @@ function RunItem({ run, scheduleName }: { run: ScheduleRun; scheduleName?: strin
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm font-medium text-stone-800">{run.keyword || "Ukjent søkeord"}</span>
+          <span className="text-sm font-medium text-stone-800">{run.keyword || t("schedulesTab:ukjentSoekeord")}</span>
           {run.mode && (
             <span className="text-[10px] text-stone-600 bg-stone-100 px-1.5 py-0.5" data-testid={`badge-mode-${run.id}`}>
               {modeLabels[run.mode] ?? run.mode}

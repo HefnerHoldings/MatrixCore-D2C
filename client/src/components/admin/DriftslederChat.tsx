@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { Activity, X, Minimize2, Send, Check, XCircle, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 
+import { useTranslation } from "react-i18next";
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -238,7 +239,7 @@ export function DriftslederChat() {
             <Activity size={32} className="text-stone-300 mx-auto mb-3" />
             <p className="text-sm text-stone-500 mb-1">Driftsleder</p>
             <p className="text-xs text-stone-400 max-w-[280px] mx-auto">
-              Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg.
+              {t("driftslederChat:spoerMegOmInnholdsplanleggingStrategi")}
             </p>
           </div>
         )}

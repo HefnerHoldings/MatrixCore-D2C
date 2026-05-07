@@ -24,6 +24,7 @@ import {
   formatTimestampNb,
 } from "./formatters";
 
+import { useTranslation } from "react-i18next";
 const RECURRING_DAY_PRESETS: Array<{ label: string; days: number }> = [
   { label: "24t", days: 1 },
   { label: "7 dager", days: 7 },
@@ -234,11 +235,11 @@ export function RecurringAlertsSection({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <div style={{ fontSize: 11, opacity: 0.7 }}>
             {includeAcked ? (
-              <>Mapping-regler rangert etter antall hendelser i perioden — inkluderer både
-                friskmeldte alarmer og aktive ack&rsquo;ede alarmer som drift har kvittert ut.</>
+              <>{t("recurringAlertsSection:mappingReglerMedAcked")}</>
+
             ) : (
-              <>Mapping-regler rangert etter antall friskmeldte alarmer i perioden — bruk listen til å
-                finne regler som alarmerer gjentatte ganger.</>
+              <>{t("recurringAlertsSection:mappingReglerUtenAcked")}</>
+
             )}
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -299,7 +300,7 @@ export function RecurringAlertsSection({
               disabled={items.length === 0 || isLoading}
               onClick={() => downloadRecurringCsv(items, installedById, days, includeAcked)}
               title={items.length === 0
-                ? "Ingen rader å eksportere i valgt vindu"
+                ? t("recurringAlertsSection:ingenRaderAaEksportereI")
                 : `Last ned topp ${items.length} mapping${items.length === 1 ? "" : "er"} som CSV${includeAcked ? " (inkluderer kvitterte)" : ""}`}
               style={{
                 padding: "3px 10px", fontSize: 11, borderRadius: 3,
@@ -315,7 +316,7 @@ export function RecurringAlertsSection({
 
         {isError ? (
           <div data-testid="text-mapping-helse-recurring-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
-            Klarte ikke å hente topp-listen. Prøver automatisk på nytt.
+            {t("recurringAlertsSection:klarteIkkeAaHenteTopp")}
           </div>
         ) : null}
         {isLoading && !recurringQ.data ? (
@@ -358,7 +359,7 @@ export function RecurringAlertsSection({
                 key={`${r.connectorId}:${r.mappingId}`}
                 data-testid={`row-helse-recurring-${r.mappingId}`}
                 onClick={() => onOpenMapping(r.connectorId, r.mappingId)}
-                title="Klikk for å åpne mapping-regelen for redigering"
+                title={t("recurringAlertsSection:klikkForAaAapneMapping")}
                 style={{
                   textAlign: "left", cursor: "pointer", font: "inherit", color: "#cde3ee",
                   padding: "10px 12px", borderRadius: 4,
@@ -416,7 +417,7 @@ export function RecurringAlertsSection({
                   {r.isActive === false ? " · regel deaktivert" : ""}
                 </div>
                 <div style={{ fontSize: 10, opacity: 0.6 }}>
-                  Klikk for å åpne i mapping-editoren →
+                  {t("recurringAlertsSection:klikkForAaAapneI")}
                 </div>
               </button>
             );

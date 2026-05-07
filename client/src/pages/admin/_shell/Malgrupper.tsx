@@ -5,6 +5,7 @@ import { SegmentByggerOverlay } from "./SegmentBygger";
 import { useOverlayParam } from "./useOverlayParam";
 import { useCustomerStats, useCustomers, type CustomerStats } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 
 interface RfmDef {
@@ -17,8 +18,8 @@ interface RfmDef {
 }
 
 const RFM_GRUPPER: RfmDef[] = [
-  { id: "champions", navn: "Champions",         regel: "RFM = champions (recency + frequency + monetary høy)",         beskr: "Nylig + ofte + høyt beløp", farge: "bg-emerald-500", pickFromStats: (s) => s.champions },
-  { id: "loyal",     navn: "Lojale kunder",     regel: "RFM = loyal (gjentatte kjøp, middels beløp)",                   beskr: "Ofte + middels beløp",      farge: "bg-pink-500",    pickFromStats: (s) => s.loyal },
+  { id: "champions", navn: "Champions",         regel: t("malgrupper:rFMChampionsRecencyFrequencyMonetary"),         beskr: t("malgrupper:nyligOfteHoeytBeloep"), farge: "bg-emerald-500", pickFromStats: (s) => s.champions },
+  { id: "loyal",     navn: t("malgrupper:lojaleKunder"),     regel: t("malgrupper:rFMLoyalGjentatteKjoepMiddels"),                   beskr: t("malgrupper:ofteMiddelsBeloep"),      farge: "bg-pink-500",    pickFromStats: (s) => s.loyal },
   { id: "atRisk",    navn: "I fare",            regel: "RFM = at-risk (lav recency, ikke nylig)",                       beskr: "Lav frekvens, ikke nylig",  farge: "bg-orange-500",  pickFromStats: (s) => s.atRisk },
   { id: "blocked",   navn: "Blokkerte / fraud", regel: "Blokkert eller fraud-score over terskel",                       beskr: "Sperret konto",             farge: "bg-rose-500",    pickFromStats: (s) => s.blocked },
 ];
@@ -70,27 +71,26 @@ export default function Malgrupper() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Målgrupper"]}
-      pageTitle="Målgrupper"
-      pageSubtitle={isReady ? `${segmenter.length} RFM-segmenter fra kunde-stats — ${totals.total.toLocaleString("nb-NO")} kunder` : "RFM-baserte målgrupper"}
+      pageCrumbs={[t("malgrupper:markedsfoering"), t("malgrupper:maalgrupper")]}
+      pageTitle={t("malgrupper:maalgrupper")}
+      pageSubtitle={isReady ? t("malgrupper:segmenterLengthRfmSegmenterFraKundeStats", { count: segmenter.length, total: totals.total.toLocaleString("nb-NO") }) : t("malgrupper:rfmBaserteMaalgrupper")}
       nav={markedNav("malg")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-sync-all">↻ Sync alle nå</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-sync-all">{t("malgrupper:syncAlleNaa")}</button>
           <button onClick={() => setVisBygger(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-segment">+ Nytt segment</button>
         </>
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Målgrupper og segmentering</div>
+        <div className="text-[22px] font-semibold text-slate-900">{t("malgrupper:maalgrupperOgSegmentering")}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-malg-summary">
           {isLoading && "Laster kunde-stats …"}
           {isError && "Kunne ikke hente kunde-stats."}
           {isReady && (
             <>
-              {totals.total.toLocaleString("nb-NO")} kunder fordelt på {segmenter.length} RFM-segmenter ·
-              {totals.champions} champions · {totals.loyal} lojale.
+              {t("malgrupper:totalsKunderFordeltPaSegmenter", { total: totals.total.toLocaleString("nb-NO"), count: segmenter.length, champions: totals.champions, loyal: totals.loyal })}
             </>
           )}
         </div>
@@ -99,7 +99,7 @@ export default function Malgrupper() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="SEGMENTER (RFM)"
           value={isReady ? String(segmenter.length) : isError ? "—" : "…"}
-          sub="basert på kunde-stats"
+          sub={t("malgrupper:basertPaaKundeStats")}
           delta={isError ? "feil" : "live"} deltaTone={isError ? "down" : "up"} icon="◐" />
         <KpiCard accent={accent} label="CHAMPIONS"
           value={isReady ? totals.champions.toLocaleString("nb-NO") : isError ? "—" : "…"}
@@ -118,13 +118,13 @@ export default function Malgrupper() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: totals.atRisk > 0 ? "advarsel" : "mulighet", label: "I FARE", text: `${totals.atRisk} kunder er i RFM-segmentet «i fare»`, sub: totals.atRisk > 0 ? "Vurder vinn-tilbake-flow eller rabatt-kampanje for å reaktivere." : "Ingen kunder identifisert som i risiko nå." },
-            { tone: totals.blocked > 0 ? "kritisk" : "mulighet", label: "BLOKKERT", text: `${totals.blocked} kunder er blokkert eller flagget som fraud`, sub: totals.blocked > 0 ? "Disse må holdes utenfor markedsføring-flows og lookalike-modeller." : "Ingen blokkerte kunder i basen." },
+            { tone: totals.atRisk > 0 ? "advarsel" : "mulighet", label: "I FARE", text: t("malgrupper:totalsatRiskKunderErIRfm", { totalsatRisk: totals.atRisk }), sub: totals.atRisk > 0 ? t("malgrupper:vurderVinnTilbakeFlow") : t("malgrupper:ingenKunderIRisiko") },
+            { tone: totals.blocked > 0 ? "kritisk" : "mulighet", label: "BLOKKERT", text: t("malgrupper:totalsblockedKunderErBlokkertEller", { totalsblocked: totals.blocked }), sub: totals.blocked > 0 ? t("malgrupper:maaHoldesUtenfor") : t("malgrupper:ingenBlokkerte") },
           ]}
         />
       ) : (
         <div className="text-[12px] text-slate-500" data-testid="text-malg-insights-pending">
-          {isError ? "Insights ikke tilgjengelig — kunde-stats feilet." : "Insights venter på data …"}
+          {isError ? "Insights ikke tilgjengelig — kunde-stats feilet." : t("malgrupper:insightsVenterPaaData")}
         </div>
       )}
 
@@ -139,7 +139,7 @@ export default function Malgrupper() {
           {isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-segments-error">Kunne ikke hente kunde-stats.</div>}
           {isReady && (
             segmenter.length === 0 ? (
-              <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-segments-empty">Ingen RFM-segmenter med kunder ennå.</div>
+              <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-segments-empty">{t("malgrupper:ingenRfmSegmenterMedKunder")}</div>
             ) : (
               <table className="w-full text-sm">
                 <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
@@ -192,7 +192,7 @@ export default function Malgrupper() {
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-new-lal">+ Ny modell</button>}
         >
           <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-[12px] text-amber-800" data-testid="text-lookalike-disclaimer">
-            <div className="font-semibold mb-1">Ikke koblet ennå</div>
+            <div className="font-semibold mb-1">{t("malgrupper:ikkeKobletEnnaa")}</div>
             Lookalike-modeller hentes fra Meta- og Google-annonsekontoer som ikke er synket inn i MATRIX-backend. Funksjonen aktiveres i en senere fase — bygges i N7-flyttingen.
           </div>
         </Card>
@@ -207,7 +207,7 @@ export default function Malgrupper() {
         {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
         {isReady && (
           totals.total === 0 ? (
-            <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-rfm-empty">Ingen kunder registrert ennå.</div>
+            <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-rfm-empty">{t("malgrupper:ingenKunderRegistrertEnnaa")}</div>
           ) : (
             <div className="grid grid-cols-12 gap-6 items-center">
               <div className="col-span-4 flex justify-center">

@@ -13,6 +13,7 @@ import {
 } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 // Task #392 — Dedikert GA4-oppkoblingsflate. Status, OAuth-start,
 // property-velger, manuell sync, frakobling og sync-historikk samlet
 // på én side under Koblinger-hub.
@@ -59,7 +60,7 @@ export default function Ga4Konfig() {
     const err = params.get("gsc_error");
     if (!ok && !err) return;
     if (ok) {
-      setAuthNotice("Google-konto koblet til. Velg en GA4-property under for å fullføre oppsettet.");
+      setAuthNotice(t("ga4Konfig:googleKontoKobletTilVelg"));
       setAuthError(null);
       statusQ.refetch();
     } else if (err) {
@@ -150,12 +151,12 @@ export default function Ga4Konfig() {
             style={{ background: accent.hex }}
             data-testid="btn-ga4-koble-google"
           >
-            {authBusy ? "ÅPNER GOOGLE …" : status?.connected ? "✓ BYTT KONTO" : "+ KOBLE TIL GOOGLE"}
+            {authBusy ? t("ga4Konfig:aaPNERGoogle") : status?.connected ? "✓ BYTT KONTO" : "+ KOBLE TIL GOOGLE"}
           </button>
         </>
       }
     >
-      {isLoading && <LoadingPanel label="Henter GA4-status …" />}
+      {isLoading && <LoadingPanel label={t("ga4Konfig:henterGa4Status")} />}
       {error && (
         <ErrorBanner
           title="Kunne ikke hente GA4-status"
@@ -185,7 +186,7 @@ export default function Ga4Konfig() {
               role="status"
               data-testid="ga4-auth-notice"
             >
-              <div className="font-semibold">✓ Tilkobling fullført</div>
+              <div className="font-semibold">{t("ga4Konfig:tilkoblingFullfoert")}</div>
               <div className="text-[12px] mt-1">{authNotice}</div>
             </div>
           )}
@@ -329,7 +330,7 @@ function ConnectionCard({
             style={{ background: accent.hex }}
             data-testid="btn-ga4-connect-card"
           >
-            {connectBusy ? "ÅPNER GOOGLE …" : status.connected ? "↺ KOBLE TIL ANNEN KONTO" : "+ KOBLE TIL GOOGLE"}
+            {connectBusy ? t("ga4Konfig:aaPNERGoogle") : status.connected ? "↺ KOBLE TIL ANNEN KONTO" : "+ KOBLE TIL GOOGLE"}
           </button>
 
           {status.connected && (
@@ -345,7 +346,7 @@ function ConnectionCard({
                 </button>
               ) : (
                 <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-rose-800 text-[12px] space-y-2" data-testid="ga4-disconnect-confirm">
-                  <div className="font-semibold">Bekreft frakobling</div>
+                  <div className="font-semibold">{t("ga4Konfig:bekreftFrakobling")}</div>
                   <div className="text-[11px]">Property og sync-konfig fjernes. Tokens for Google Search Console beholdes (samme OAuth-flyt).</div>
                   <div className="flex gap-2">
                     <button
@@ -363,7 +364,7 @@ function ConnectionCard({
                       className="flex-1 px-3 py-1.5 text-[11px] border border-rose-300 rounded font-mono tracking-wider"
                       data-testid="btn-ga4-disconnect-cancel"
                     >
-                      AVBRYT
+                      {t("ga4Konfig:aVBRYT")}
                     </button>
                   </div>
                 </div>
@@ -406,10 +407,10 @@ function PropertyCard({
   const valueIsKnown = useMemo(() => properties.some((p) => p.propertyId === value), [properties, value]);
 
   return (
-    <Card title="GA4 property" subtitle="Velg hvilken property som skal levere data">
+    <Card title="GA4 property" subtitle={t("ga4Konfig:velgHvilkenPropertySomSkal")}>
       {!status.hasAnalyticsScope && (
         <div className="text-[12px] text-slate-500" data-testid="ga4-property-no-scope">
-          Koble til Google først for å hente properties.
+          {t("ga4Konfig:kobleTilGoogleFoerstFor")}
         </div>
       )}
 
@@ -426,7 +427,7 @@ function PropertyCard({
                 className="mt-1 text-[11px] underline"
                 data-testid="btn-ga4-property-retry"
               >
-                Prøv igjen
+                {t("ga4Konfig:proevIgjen")}
               </button>
             </div>
           )}
@@ -446,7 +447,7 @@ function PropertyCard({
                 className="w-full text-[12px] border border-slate-300 rounded-md px-2 py-1.5 bg-white"
                 data-testid="select-ga4-property"
               >
-                <option value="">— Velg property —</option>
+                <option value="">{t("ga4Konfig:velgProperty")}</option>
                 {properties.map((p) => (
                   <option key={p.propertyId} value={p.propertyId}>
                     {p.displayName} ({p.propertyId})
@@ -469,7 +470,7 @@ function PropertyCard({
                   ? "LAGRER …"
                   : value === selectedId && selectedId
                     ? "✓ AKTIV"
-                    : "LAGRE VALG"}
+                    : t("ga4Konfig:lAGREValg")}
               </button>
 
               {selectError && (
@@ -504,11 +505,11 @@ function SyncCard({
 }) {
   const ready = status.connected && !!status.propertyId;
   return (
-    <Card title="Manuell sync" subtitle="Hent data for siste døgn nå">
+    <Card title="Manuell sync" subtitle={t("ga4Konfig:hentDataForSisteDoegn")}>
       <div className="space-y-3 text-[12px]">
         <div className="text-slate-600">
-          Daglig sync kjører automatisk i scheduler. Bruk knappen for å hente
-          <strong className="ml-1">i går</strong> manuelt — for eksempel etter
+          {t("ga4Konfig:dagligSyncKjoererAutomatiskI")}
+          <strong className="ml-1">{t("ga4Konfig:iGaar")}</strong> manuelt — for eksempel etter
           property-bytte.
         </div>
         <button
@@ -519,7 +520,7 @@ function SyncCard({
           style={{ background: accent.hex }}
           data-testid="btn-ga4-sync-card"
         >
-          {syncBusy ? "⟳ SYNKER …" : "⟳ KJØR SYNC NÅ"}
+          {syncBusy ? "⟳ SYNKER …" : t("ga4Konfig:kJoeRSyncNaa")}
         </button>
 
         {syncResult && (
@@ -532,7 +533,7 @@ function SyncCard({
             data-testid="ga4-sync-result"
           >
             <div className="font-semibold">
-              {(syncResult.errors?.length ?? 0) > 0 ? "Sync fullførte med feil" : "Sync ok"}
+              {(syncResult.errors?.length ?? 0) > 0 ? t("ga4Konfig:syncFullfoerteMedFeil") : "Sync ok"}
             </div>
             <div className="font-mono mt-0.5">{syncResult.synced ?? 0} ny rad{syncResult.synced === 1 ? "" : "er"}</div>
             {syncResult.errors?.map((e, i) => (
@@ -571,7 +572,7 @@ function SyncHistoryCard({
     >
       {!connected && (
         <div className="text-[12px] text-slate-500" data-testid="ga4-history-empty">
-          Ingen sync-historikk — koble til GA4 og velg en property først.
+          {t("ga4Konfig:ingenSyncHistorikkKobleTil")}
         </div>
       )}
 
@@ -586,7 +587,7 @@ function SyncHistoryCard({
           <div className="font-semibold">Klarte ikke hente sync-historikk</div>
           <div className="font-mono">{error}</div>
           <button type="button" onClick={onRetry} className="mt-1 underline" data-testid="btn-ga4-history-retry">
-            Prøv igjen
+            {t("ga4Konfig:proevIgjen")}
           </button>
         </div>
       )}

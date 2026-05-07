@@ -11,6 +11,7 @@ import { HubTabs, ABO_HUB_TABS } from "./HubTabs";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
+import { useTranslation } from "react-i18next";
 interface CustomerOption {
   id: string;
   firstName: string | null;
@@ -168,7 +169,7 @@ function Autocomplete<T extends { id: string }>(props: AutocompleteProps<T>) {
         >
           {isLoading && (
             <div className="px-3 py-2 text-[12px] text-slate-500" data-testid={`${testIdPrefix}-loading`}>
-              Søker …
+              {t("rebestillingsInvitasjoner:soeker")}
             </div>
           )}
           {!isLoading && results.length === 0 && (
@@ -265,7 +266,7 @@ function statusLabel(status: Status): string {
   switch (status) {
     case "active": return "Aktiv";
     case "used": return "Brukt";
-    case "expired": return "Utløpt";
+    case "expired": return t("rebestillingsInvitasjoner:utloept");
   }
 }
 
@@ -381,7 +382,7 @@ export default function RebestillingsInvitasjoner() {
 
   function handleManualSend() {
     if (!selectedCustomer || !selectedProduct) {
-      showFeedback("Velg både kunde og produkt.", "err");
+      showFeedback(t("rebestillingsInvitasjoner:velgBaadeKundeOgProdukt"), "err");
       return;
     }
     const customer = selectedCustomer;
@@ -414,16 +415,16 @@ export default function RebestillingsInvitasjoner() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Abonnementer", "Re-bestillings-invitasjoner"]}
       pageTitle="Re-bestillings-invitasjoner"
-      pageSubtitle="Oversikt over én-klikk-rebestillingslenker. Send manuelt når kunder ringer inn."
+      pageSubtitle={t("rebestillingsInvitasjoner:oversiktOverNKlikkRebestillingslenker")}
       nav={nav}
       accent={accent}
     >
       <HubTabs activeId="rebestillings-invitasjoner" tabs={ABO_HUB_TABS} />
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
         <KpiCard accent={accent} label="Totalt" value={String(summary.total)} testId="kpi-total" />
-        <KpiCard accent={accent} label="Aktive" value={String(summary.active)} testId="kpi-active" />
+        <KpiCard accent={accent} label={t("rebestillingsInvitasjoner:aktive")} value={String(summary.active)} testId="kpi-active" />
         <KpiCard accent={accent} label="Brukt" value={String(summary.used)} testId="kpi-used" />
-        <KpiCard accent={accent} label="Utløpt" value={String(summary.expired)} testId="kpi-expired" />
+        <KpiCard accent={accent} label={t("rebestillingsInvitasjoner:utloept")} value={String(summary.expired)} testId="kpi-expired" />
         <KpiCard
           accent={accent}
           label="Konvertering"
@@ -483,7 +484,7 @@ export default function RebestillingsInvitasjoner() {
                 setSelected={setSelectedCustomer}
                 results={customerSearch.data ?? []}
                 isLoading={customerSearch.isFetching}
-                placeholder="Søk på navn, e-post eller telefon"
+                placeholder={t("rebestillingsInvitasjoner:soekPaaNavnEPost")}
                 renderLabel={customerLabel}
                 renderSub={customerSubLabel}
                 testIdPrefix="customer"
@@ -522,7 +523,7 @@ export default function RebestillingsInvitasjoner() {
                 setSelected={setSelectedProduct}
                 results={productSearch.data ?? []}
                 isLoading={productSearch.isFetching}
-                placeholder="Søk på navn eller slug"
+                placeholder={t("rebestillingsInvitasjoner:soekPaaNavnEllerSlug")}
                 renderLabel={(p) => p.name}
                 renderSub={(p) => p.slug}
                 testIdPrefix="product"
@@ -574,7 +575,7 @@ export default function RebestillingsInvitasjoner() {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Søk på kunde, e-post, telefon eller produkt"
+          placeholder={t("rebestillingsInvitasjoner:soekPaaKundeEPost")}
           className="px-3 py-1.5 text-sm border rounded w-72"
           data-testid="input-search"
         />
@@ -587,7 +588,7 @@ export default function RebestillingsInvitasjoner() {
           <option value="all">Alle statuser</option>
           <option value="active">Aktiv</option>
           <option value="used">Brukt</option>
-          <option value="expired">Utløpt</option>
+          <option value="expired">{t("rebestillingsInvitasjoner:utloept")}</option>
           <option value="used_without_order">Brukt uten ordre</option>
         </select>
         {(search || statusFilter !== "all") && (
@@ -636,7 +637,7 @@ export default function RebestillingsInvitasjoner() {
                   <th className="py-2 px-3">Produkt</th>
                   <th className="py-2 px-3">Intervall</th>
                   <th className="py-2 px-3">Opprettet</th>
-                  <th className="py-2 px-3">Utløp</th>
+                  <th className="py-2 px-3">{t("rebestillingsInvitasjoner:utloep")}</th>
                   <th className="py-2 px-3">Brukt</th>
                   <th className="py-2 px-3">Ordre</th>
                   <th className="py-2 px-3">Status</th>
@@ -687,7 +688,7 @@ export default function RebestillingsInvitasjoner() {
                       ) : r.usedWithoutOrder ? (
                         <span
                           className="inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 cursor-help"
-                          title="Backfill-heuristikken fant ingen ordre for denne brukte invitasjonen. Dette gjelder typisk eldre rader (før 1:1-FK-koblingen ble innført) der ordren kan være slettet, har annet kildemerke, eller ble opprettet utenfor det forventede tidsvinduet. Nyere invitasjoner kobles 1:1 samtidig som ordren opprettes."
+                          title={t("rebestillingsInvitasjoner:backfillHeuristikkenFantIngenOrdre")}
                           data-testid={`text-no-order-${r.id}`}
                         >
                           <span aria-hidden="true">⚠</span>
@@ -713,7 +714,7 @@ export default function RebestillingsInvitasjoner() {
                         className="text-[12px] px-2 py-1 border rounded hover:bg-slate-50 disabled:opacity-50"
                         data-testid={`button-resend-${r.id}`}
                       >
-                        Send på nytt
+                        {t("rebestillingsInvitasjoner:sendPaaNytt")}
                       </button>
                     </td>
                   </tr>

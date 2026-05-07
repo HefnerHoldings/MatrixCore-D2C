@@ -55,7 +55,7 @@ function methodBadge(item: RefundListItem): { label: string; tone: MethodTone } 
   if (p.provider === "klarna") {
     if (p.bnplMethod === "klarna_pay_later") return { label: "Klarna senere", tone: "klarna" };
     if (p.bnplMethod === "klarna_pay_over_time") return { label: "Klarna del opp", tone: "klarna" };
-    if (p.bnplMethod === "klarna_pay_now") return { label: "Klarna nå", tone: "klarna" };
+    if (p.bnplMethod === "klarna_pay_now") return { label: t("refusjoner:klarnaNaa"), tone: "klarna" };
     return { label: "Klarna", tone: "klarna" };
   }
   if (p.provider === "stripe") return { label: "Stripe", tone: "stripe" };
@@ -88,7 +88,7 @@ type MethodChip = {
 const METHOD_CHIPS: MethodChip[] = [
   { key: "vipps",                label: "Vipps",          provider: "vipps" },
   { key: "vipps_senere",         label: "Vipps Senere",   bnplMethod: "vipps_senere" },
-  { key: "klarna_pay_now",       label: "Klarna nå",      bnplMethod: "klarna_pay_now" },
+  { key: "klarna_pay_now",       label: t("refusjoner:klarnaNaa"),      bnplMethod: "klarna_pay_now" },
   { key: "klarna_pay_later",     label: "Klarna senere",  bnplMethod: "klarna_pay_later" },
   { key: "klarna_pay_over_time", label: "Klarna del opp", bnplMethod: "klarna_pay_over_time" },
   { key: "stripe",               label: "Stripe",         provider: "stripe" },
@@ -265,7 +265,7 @@ export default function Refusjoner() {
           { tone: openCount > 0 ? "advarsel" : "ok", label: t("refunds.insight.openLabel"),
             text: t("refunds.insight.openText", { count: openCount }),
             sub: openCount > 0 ? t("refunds.insight.openSubAction") : t("refunds.insight.openSubOk"),
-            onClick: goto("rapport"), testId: "ai-ref-0" },
+            {t("refusjoner:onClickGotoRapportTestidAi")}
           { tone: stats && stats.byReason.fraudulent?.count ? "kritisk" : "advarsel", label: t("refunds.insight.fraudLabel"),
             text: stats?.byReason.fraudulent?.count ? t("refunds.insight.fraudText", { count: stats.byReason.fraudulent.count }) : t("refunds.insight.fraudNone"),
             sub: t("refunds.insight.fraudSub"),
@@ -443,7 +443,7 @@ export default function Refusjoner() {
                               belop: `kr ${formatNok(Number(r.amountOre || 0) / 100)}`,
                             }, r.id)}
                             className={`text-[11px] ${accent.text} font-medium hover:underline`}
-                            data-testid={`btn-vis-${r.id}`}
+                            data-testid={ t("refusjoner:btnVisRid", { rid: r.id })}
                           >
                             {t("refunds.actions.show")}
                           </button>

@@ -13,6 +13,7 @@ import {
 import type { ContentPlanItem, BulkPlanSlot, Category } from "./ContentPlanTab-types";
 import { intentLabels } from "./ContentPlanTab-types";
 
+import { useTranslation } from "react-i18next";
 interface BulkPlanModalProps {
   onClose: () => void;
 }
@@ -44,7 +45,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
       if (!res.ok) throw new Error(data.error || "Ukjent feil");
       setBulkPreviewSlots(data.slots || []);
     } catch (err: any) {
-      toast({ title: "Feil ved forhåndsvisning", description: err.message, variant: "destructive" });
+      toast({ title: t("contentPlanTabDialogs:feilVedForhaandsvisning"), description: err.message, variant: "destructive" });
     } finally {
       setBulkPreviewLoading(false);
     }
@@ -117,7 +118,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
               data-testid="button-bulk-preview"
             >
               {bulkPreviewLoading ? <RefreshCw size={14} className="animate-spin" /> : <Eye size={14} />}
-              {bulkPreviewLoading ? "Genererer plan..." : "Forhåndsvis plan"}
+              {bulkPreviewLoading ? "Genererer plan..." : t("contentPlanTabDialogs:forhaandsvisPlan")}
             </button>
             {bulkPreviewLoading && (
               <p className="text-xs text-stone-500 self-center">AI planlegger alle slots — dette tar 30–60 sekunder...</p>
@@ -158,7 +159,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                         )}
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0">
-                        {slot.estimatedVolume && <span className="text-xs text-stone-500">{slot.estimatedVolume.toLocaleString("nb-NO")} søk/mnd</span>}
+                        {slot.estimatedVolume && <span className="text-xs text-stone-500">{slot.estimatedVolume.toLocaleString("nb-NO")} {t("contentPlanTabDialogs:soekPerMaaned")}</span>}
                         {bulkExpandedSlot === slot.date ? <ChevronUp size={14} className="text-stone-400" /> : <ChevronDown size={14} className="text-stone-400" />}
                       </div>
                     </button>
@@ -214,7 +215,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                 data-testid="button-bulk-save"
               >
                 {bulkSaving ? <RefreshCw size={14} className="animate-spin" /> : <Calendar size={14} />}
-                {bulkSaving ? "Lagrer plan..." : `Lagre ${bulkPreviewSlots.length} artikkelslots`}
+                {bulkSaving ? "Lagrer plan..." : t("contentPlanTabDialogs:lagreBulkpreviewslotslengArtikkelslots", { bulkPreviewSlotsleng: bulkPreviewSlots.length })}
               </button>
               <button
                 onClick={() => setBulkPreviewSlots(null)}
@@ -231,7 +232,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
               className="px-4 py-2.5 text-sm font-medium text-stone-600 border border-stone-300 hover:bg-stone-50 transition-colors"
               data-testid="button-bulk-cancel"
             >
-              Avbryt
+              {t("contentPlanTabDialogs:avbryt")}
             </button>
           )}
         </div>
@@ -260,7 +261,7 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" data-testid="dialog-edit-item">
       <div className="bg-white border border-stone-200 w-full max-w-md p-6">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-serif text-[#1C1C1C]">Rediger element</h3>
+          <h3 className="text-lg font-serif text-[#1C1C1C]">{t("contentPlanTabDialogs:redigerElement")}</h3>
           <button
             onClick={onClose}
             className="text-stone-500 hover:text-stone-600"
@@ -271,7 +272,7 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
         </div>
         <div className="space-y-4">
           <div>
-            <label className="text-sm font-medium text-stone-700 block mb-1">Søkeord</label>
+            <label className="text-sm font-medium text-stone-700 block mb-1">{t("contentPlanTabDialogs:soekeord")}</label>
             <input
               type="text"
               value={editForm.searchPhrase}
@@ -330,14 +331,14 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
             data-testid="button-save-edit-item"
           >
             {isSaving && <RefreshCw size={14} className="animate-spin" />}
-            Lagre
+            {t("contentPlanTabDialogs:lagre")}
           </button>
           <button
             onClick={onClose}
             className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-none px-4 py-2 text-sm font-medium"
             data-testid="button-cancel-edit-item"
           >
-            Avbryt
+            {t("contentPlanTabDialogs:avbryt")}
           </button>
         </div>
       </div>

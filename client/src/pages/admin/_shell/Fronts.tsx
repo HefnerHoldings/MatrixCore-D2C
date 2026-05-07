@@ -9,6 +9,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { FrontUsageHistoryChart } from "@/components/admin/FrontUsageHistoryChart";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 interface FrontRow {
@@ -59,8 +60,8 @@ interface PaymentMethodLite { id: string; code: string; label: string; isActive:
 
 const CHECKOUT_TYPES: Array<{ v: string; label: string; desc: string }> = [
   { v: "standard", label: "Standard checkout", desc: "Full kassen med alle steg." },
-  { v: "express",  label: "Ekspress",          desc: "1-klikk for gjenkjente kunder." },
-  { v: "embedded", label: "Innebygd",          desc: "Iframe/widget på landingsside." },
+  { v: "express",  label: "Ekspress",          desc: t("fronts:1KlikkForGjenkjenteKunder") },
+  { v: "embedded", label: "Innebygd",          desc: t("fronts:iframeWidgetPaaLandingsside") },
 ];
 
 interface FrontFormState {
@@ -305,12 +306,12 @@ export default function Fronts() {
             className="text-sm border border-slate-300 text-slate-700 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="btn-create-front-flat"
           >
-            Hurtig-opprett
+            {t("fronts:hurtigOpprett")}
           </button>
         </div>
       }
     >
-      {fronts.isLoading && <LoadingPanel label="Laster fronter …" />}
+      {fronts.isLoading && <LoadingPanel label={t("fronts:lasterFronter")} />}
       {fronts.error && <ErrorBanner title="Kunne ikke hente fronter" detail={describeError(fronts.error)} onRetry={() => fronts.refetch()} />}
 
       {usageFrontId && (
@@ -386,10 +387,10 @@ export default function Fronts() {
                           : dns.status === "mismatch" ? "DNS mismatch"
                           : "DNS venter";
                         const title =
-                          dns.status === "ok" ? "Auto-DNS er på plass. Klikk for å åpne wizarden."
-                          : dns.status === "failed" ? "Auto-DNS feilet. Klikk for å åpne wizarden og re-trigge."
-                          : dns.status === "mismatch" ? "Auto-DNS-record peker feil. Klikk for å åpne wizarden og re-trigge."
-                          : "Auto-DNS er ikke fullført ennå. Klikk for å åpne wizarden.";
+                          dns.status === "ok" ? t("fronts:autoDnsErPaaPlass")
+                          : dns.status === "failed" ? t("fronts:autoDnsFeiletKlikkFor")
+                          : dns.status === "mismatch" ? t("fronts:autoDnsRecordPekerFeil")
+                          : t("fronts:autoDnsErIkkeFullfoert");
                         return (
                           <button
                             type="button"
@@ -448,7 +449,7 @@ export default function Fronts() {
                         className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
                         data-testid={`btn-edit-${f.id}`}
                       >
-                        Rediger
+                        {t("fronts:rediger")}
                       </button>
                       {!f.isDefault && (
                         <>
@@ -468,7 +469,7 @@ export default function Fronts() {
                             className="text-[11px] border border-red-200 text-red-700 rounded px-2 py-1 hover:bg-red-50"
                             data-testid={`btn-delete-${f.id}`}
                           >
-                            Slett
+                            {t("fronts:slett")}
                           </button>
                         </>
                       )}
@@ -515,7 +516,7 @@ function FrontEditorModal(props: EditorProps) {
       <div className="bg-white rounded-lg max-w-3xl w-full shadow-xl my-8" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-slate-100">
           <h2 className="text-base font-semibold text-slate-900" data-testid="text-editor-title">
-            {isNew ? "Opprett ny front" : "Rediger front"}
+            {isNew ? "Opprett ny front" : t("fronts:redigerFront")}
           </h2>
           <button type="button" onClick={onCancel} className="text-slate-400 hover:text-slate-700" data-testid="btn-close-editor">✕</button>
         </div>
@@ -536,7 +537,7 @@ function FrontEditorModal(props: EditorProps) {
                   className="mt-1 w-full rounded border border-slate-200 px-2 py-1 text-sm font-mono" data-testid="input-front-slug" />
               </label>
               <label className="text-[12px] text-slate-600">
-                Primærdomene
+                {t("fronts:primaerdomene")}
                 <input value={form.domain} onChange={(e) => setForm((f) => ({ ...f, domain: e.target.value }))}
                   placeholder="butikk.example.com"
                   className="mt-1 w-full rounded border border-slate-200 px-2 py-1 text-sm" data-testid="input-front-domain" />
@@ -555,7 +556,7 @@ function FrontEditorModal(props: EditorProps) {
             <h3 className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Branding</h3>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-[12px] text-slate-600">
-                Primærfarge
+                {t("fronts:primaerfarge")}
                 <div className="flex items-center gap-2 mt-1">
                   <input type="color" value={form.primaryColor} onChange={(e) => setForm((f) => ({ ...f, primaryColor: e.target.value }))}
                     className="h-9 w-14 rounded border border-slate-200" data-testid="input-front-color" />
@@ -576,7 +577,7 @@ function FrontEditorModal(props: EditorProps) {
               <div className="flex items-center justify-between mb-2">
                 <div>
                   <div className="text-[12px] font-medium text-slate-700">Portal-shell</div>
-                  <div className="text-[11px] text-slate-500">Bakgrunns-, kort-, tekst- og border-farger i partner-portalen. La feltene stå tomme for å bruke default-mørk.</div>
+                  <div className="text-[11px] text-slate-500">{t("fronts:bakgrunnsKortTekstOgBorder")}</div>
                 </div>
                 <div className="flex gap-1">
                   <button
@@ -593,7 +594,7 @@ function FrontEditorModal(props: EditorProps) {
                     className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
                     data-testid="btn-shell-preset-dark"
                   >
-                    Mørk
+                    {t("fronts:moerk")}
                   </button>
                   <button
                     type="button"
@@ -621,7 +622,7 @@ function FrontEditorModal(props: EditorProps) {
                     className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
                     data-testid="btn-shell-preset-clear"
                   >
-                    Tøm
+                    {t("fronts:toem")}
                   </button>
                 </div>
               </div>
@@ -698,7 +699,7 @@ function FrontEditorModal(props: EditorProps) {
                 onChange={(v) => setForm((f) => ({ ...f, emailSenderProfileId: v }))} testId="select-front-email" />
               <ProfileSelect label="SMS-avsender" value={form.smsSenderProfileId} options={[]}
                 onChange={(v) => setForm((f) => ({ ...f, smsSenderProfileId: v }))} testId="select-front-sms"
-                emptyHint="Ingen SMS-avsendere konfigurert ennå." />
+                emptyHint=t("fronts:ingenSmsAvsendereKonfigurertEnnaa") />
             </div>
           </section>
 
@@ -709,7 +710,7 @@ function FrontEditorModal(props: EditorProps) {
               <div className="text-[12px] text-slate-600 mb-1">Tillatte betalingsmetoder (tom liste = arver default)</div>
               {paymentMethods.length === 0 ? (
                 <div className="text-[12px] text-slate-500 italic" data-testid="state-no-payment-methods">
-                  Ingen betalingsmetoder registrert ennå.
+                  {t("fronts:ingenBetalingsmetoderRegistrertEnnaa")}
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2" data-testid="checkbox-payment-methods">
@@ -757,11 +758,11 @@ function FrontEditorModal(props: EditorProps) {
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button type="button" onClick={onCancel}
               className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="btn-cancel-editor">
-              Avbryt
+              {t("fronts:avbryt")}
             </button>
             <button type="submit" disabled={saving}
               className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`} data-testid="btn-submit-editor">
-              {saving ? "Lagrer …" : (isNew ? "Opprett front" : "Lagre endringer")}
+              {saving ? t("fronts:lagrer") : (isNew ? "Opprett front" : t("fronts:lagreEndringer"))}
             </button>
           </div>
         </form>
@@ -805,7 +806,7 @@ function ShellColorField(props: {
         />
       </div>
       {!valid && (
-        <div className="text-[10px] text-red-600 mt-1">Forventer hex på formen #RRGGBB</div>
+        <div className="text-[10px] text-red-600 mt-1">{t("fronts:forventerHexPaaFormenRrggbb")}</div>
       )}
     </label>
   );
@@ -835,7 +836,7 @@ function ShellPreview(props: {
   const portalName = props.name.trim() || "Partner-portal";
   return (
     <div className="mt-3" data-testid="preview-shell">
-      <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Forhåndsvisning</div>
+      <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-1">{t("fronts:forhaandsvisning")}</div>
       <div
         className="rounded-lg border border-slate-200 overflow-hidden"
         style={{ background: bg, color: text }}
@@ -894,7 +895,7 @@ function ShellPreview(props: {
             data-testid="preview-shell-deep"
           >
             <div className="flex items-center justify-between">
-              <div className="text-[11px] font-semibold">Kampanje-resultater</div>
+              <div className="text-[11px] font-semibold">{t("fronts:kampanjeResultater")}</div>
               <div
                 className="text-[9px] px-1.5 py-0.5 rounded"
                 style={{ background: accent, color: "#fff" }}
@@ -923,7 +924,7 @@ function ShellPreview(props: {
                 className="text-[10px] px-2 py-1 rounded font-medium"
                 style={{ background: accent, color: "#fff" }}
               >
-                Ny kampanje
+                {t("fronts:nyKampanje")}
               </div>
               <div
                 className="text-[10px] px-2 py-1 rounded"
@@ -997,7 +998,7 @@ function FrontUsageModal(props: { frontId: string; frontName?: string; frontSlug
         <div className="flex items-center justify-between p-4 border-b border-slate-100">
           <div>
             <h2 className="text-base font-semibold text-slate-900" data-testid="text-usage-title">
-              12-måneders forbruk
+              {t("fronts:12MaanedersForbruk")}
             </h2>
             {props.frontName && (
               <div className="text-[12px] text-slate-500 mt-0.5">{props.frontName}</div>
@@ -1015,8 +1016,8 @@ function FrontUsageModal(props: { frontId: string; frontName?: string; frontSlug
         <div className="p-4">
           <FrontUsageHistoryChart frontId={props.frontId} frontName={props.frontName} frontSlug={props.frontSlug} months={12} />
           <div className="text-[10px] text-slate-400 mt-3 leading-relaxed">
-            Kvote-linjen er nåværende plan-grense; røde stolper er måneder hvor forbruket gikk over kvoten.
-            Historiske perioder kan ha vært på andre planer — markeringen er en nåtids-referanse for vurdering av planen.
+            {t("fronts:kvoteLinjenErNaavaerendePlan")}
+            {t("fronts:historiskePerioderKanHaVaert")}
           </div>
         </div>
       </div>

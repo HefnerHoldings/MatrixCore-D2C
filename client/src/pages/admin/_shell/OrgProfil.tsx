@@ -13,6 +13,7 @@ import {
 } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 const tabs = ["Oversikt", "Org-profil", "Faktura & abo", "Domener & lokaler", "Audit-logg", "AI-policies", "Team & roller"];
@@ -141,7 +142,7 @@ function AutoFillCard({
     setSuggestions(null);
     const cleaned = orgInput.replace(/\s+/g, "");
     if (!/^\d{9}$/.test(cleaned)) {
-      setError("Org.nr må være 9 siffer");
+      setError(t("orgProfil:orgNrMaaVaere9"));
       return;
     }
     brregMut.mutate({ orgNumber: cleaned }, {
@@ -153,7 +154,7 @@ function AutoFillCard({
           res.meta.konkurs ? "KONKURS" : null,
           res.meta.underAvvikling ? "UNDER AVVIKLING" : null,
         ].filter(Boolean).join(" · ");
-        setSuggestionResult(res.fields, `Brønnøysund · ${res.fields.companyName ?? cleaned}${meta ? ` — ${meta}` : ""}`);
+        setSuggestionResult(res.fields, t("orgProfil:broennoeysundResFieldsCompanynameCleaned", { metameta: meta ? ` — ${meta }) : ""}`);
       },
       onError: (err) => setError(err instanceof Error ? err.message : String(err)),
     });
@@ -192,7 +193,7 @@ function AutoFillCard({
       return;
     }
     onApply(patch);
-    toast({ title: `${Object.keys(patch).length} felt fylt inn`, description: "Husk å lagre endringene." });
+    toast({ title: t("orgProfil:feltFyltInn", { count: Object.keys(patch).length }), description: t("orgProfil:huskAaLagre") });
     setSuggestions(null);
     setSelected(new Set());
   };
@@ -200,7 +201,7 @@ function AutoFillCard({
   const isLoading = brregMut.isPending || scanMut.isPending;
 
   return (
-    <Card title="Auto-fyll org-profil" subtitle="Hent fra Brønnøysund eller skann nettsiden">
+    <Card title="Auto-fyll org-profil" subtitle={t("orgProfil:hentFraBroennoeysundEllerSkann")}>
       <div className="flex gap-2 mb-4">
         <button
           type="button"
@@ -208,7 +209,7 @@ function AutoFillCard({
           className={`text-[12px] px-3 py-1.5 rounded-md border transition ${tab === "brreg" ? "bg-cyan-50 border-cyan-300 text-cyan-700 font-semibold" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
           data-testid="tab-autofill-brreg"
         >
-          Brønnøysund (org.nr)
+          {t("orgProfil:broennoeysundOrgNr")}
         </button>
         <button
           type="button"
@@ -328,7 +329,7 @@ function AutoFillCard({
                   className="text-[12px] text-slate-600 px-3 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50"
                   data-testid="btn-autofill-all"
                 >
-                  Velg alle
+                  {t("orgProfil:velgAlle")}
                 </button>
                 <button
                   type="button"
@@ -451,7 +452,7 @@ export default function OrgProfil() {
   const aiInsights: { tone: "kritisk" | "advarsel" | "mulighet"; label: string; text: string; sub: string }[] = [];
   if (data) {
     if (!data.logoUrl) {
-      aiInsights.push({ tone: "advarsel", label: "MANGLER LOGO", text: "Org-logo er ikke satt", sub: "Last opp 512×512 PNG/SVG for korrekt visning i fakturaer og kvitteringer." });
+      aiInsights.push({ tone: "advarsel", label: "MANGLER LOGO", text: "Org-logo er ikke satt", sub: t("orgProfil:lastOpp512512Png") });
     }
     const missingSocials = SOCIALS.filter((s) => !data[s.key]);
     if (missingSocials.length > 0) {
@@ -466,7 +467,7 @@ export default function OrgProfil() {
       aiInsights.push({ tone: "advarsel", label: "SEO", text: "Mangler standard SEO-beskrivelse", sub: "Brukes som fallback for sider uten egen meta-beskrivelse." });
     }
     if (!data.orgNumber) {
-      aiInsights.push({ tone: "advarsel", label: "MANGLER ORG.NR", text: "Org.nr er ikke registrert", sub: "Kreves for fakturaer og offentlig kontakt-info." });
+      aiInsights.push({ tone: "advarsel", label: "MANGLER ORG.NR", text: "Org.nr er ikke registrert", sub: t("orgProfil:krevesForFakturaerOgOffentlig") });
     }
   }
 
@@ -491,7 +492,7 @@ export default function OrgProfil() {
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid="btn-cancel"
           >
-            Avbryt
+            {t("orgProfil:avbryt")}
           </button>
           <button
             type="button"
@@ -500,7 +501,7 @@ export default function OrgProfil() {
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
             data-testid="btn-save-org"
           >
-            {updateMut.isPending ? "Lagrer …" : "Lagre endringer"}
+            {updateMut.isPending ? t("orgProfil:lagrer") : t("orgProfil:lagreEndringer")}
           </button>
         </>
       }
@@ -534,7 +535,7 @@ export default function OrgProfil() {
         </div>
       </div>
 
-      {settings.isLoading && <LoadingPanel label="Laster org-profil …" />}
+      {settings.isLoading && <LoadingPanel label={t("orgProfil:lasterOrgProfil")} />}
 
       {data && (
         <>
@@ -622,7 +623,7 @@ export default function OrgProfil() {
               </div>
             </Card>
 
-            <Card title="Brand-kit" subtitle="Forhåndsvisning av merkevaren" className="col-span-5">
+            <Card title="Brand-kit" subtitle={t("orgProfil:forhaandsvisningAvMerkevaren")} className="col-span-5">
               <div className="space-y-5">
                 <div className="bg-slate-50 rounded-md p-5 grid place-items-center">
                   {data.logoUrl ? (

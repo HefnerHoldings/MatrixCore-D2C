@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface PatternResult {
   pattern: string;
   score: number;
@@ -130,7 +131,7 @@ export function IntelligenceDashboard() {
             Creative Intelligence
           </h2>
           <p className="text-sm text-stone-500 mt-1">
-            Analyse, læringsloop og playbook-oppdateringer
+            {t("intelligenceDashboard:analyseLaeringsloopOgPlaybookOppdatering")}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -140,7 +141,7 @@ export function IntelligenceDashboard() {
             onChange={(e) => setSelectedCampaignId(e.target.value)}
             data-testid="select-campaign-analysis"
           >
-            <option value="">Velg kampanje...</option>
+            <option value="">{t("intelligenceDashboard:velgKampanje")}</option>
             {campaigns?.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
@@ -156,7 +157,7 @@ export function IntelligenceDashboard() {
             ) : (
               <Play className="w-3.5 h-3.5" />
             )}
-            Kjør Analyse
+            {t("intelligenceDashboard:kjoerAnalyse")}
           </button>
         </div>
       </div>
@@ -165,9 +166,9 @@ export function IntelligenceDashboard() {
         <div className="border border-stone-200 bg-stone-50 p-4" data-testid="analysis-summary">
           <p className="text-sm text-stone-700">{analysis.summary}</p>
           <div className="flex gap-6 mt-3 text-xs text-stone-500">
-            <span>{analysis.variantsAnalyzed} varianter analysert</span>
-            <span>{analysis.winningPatterns.length} vinnende mønstre</span>
-            <span>{analysis.losingPatterns.length} tapende mønstre</span>
+            <span>{t("intelligenceDashboard:varianterAnalysert", { count: analysis.variantsAnalyzed })}</span>
+            <span>{t("intelligenceDashboard:vinnendeMonster", { count: analysis.winningPatterns.length })}</span>
+            <span>{t("intelligenceDashboard:tapendeMonster", { count: analysis.losingPatterns.length })}</span>
             <span>{playbooks.length} playbooks</span>
           </div>
         </div>
@@ -175,17 +176,17 @@ export function IntelligenceDashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <PatternCard
-          title="Vinnende mønstre"
+          title={t("intelligenceDashboard:vinnendeMoenstre")}
           icon={<TrendingUp className="w-4 h-4 text-[#D4AF37]" />}
           patterns={analysis?.winningPatterns || []}
-          emptyText="Ingen vinnende mønstre funnet ennå"
+          emptyText=t("intelligenceDashboard:ingenVinnendeMoenstreFunnetEnnaa")
           colorClass="text-stone-700 bg-stone-50"
         />
         <PatternCard
-          title="Tapende mønstre"
+          title={t("intelligenceDashboard:tapendeMoenstre")}
           icon={<TrendingDown className="w-4 h-4 text-stone-500" />}
           patterns={analysis?.losingPatterns || []}
-          emptyText="Ingen tapende mønstre oppdaget"
+          emptyText=t("intelligenceDashboard:ingenTapendeMoenstreOppdaget")
           colorClass="text-stone-600 bg-stone-50"
         />
       </div>
@@ -201,7 +202,7 @@ export function IntelligenceDashboard() {
             data={analysis.ctaPerformance}
           />
           <PerformanceTable
-            title="Visuelt mønster"
+            title={t("intelligenceDashboard:visueltMoenster")}
             data={analysis.visualPatternPerformance}
           />
         </div>
@@ -211,7 +212,7 @@ export function IntelligenceDashboard() {
         <div className="border border-stone-200 p-4" data-testid="next-test-recommendations">
           <h3 className="text-sm font-semibold text-stone-800 flex items-center gap-2 mb-3">
             <Lightbulb className="w-4 h-4 text-stone-400" />
-            Neste tester å kjøre
+            {t("intelligenceDashboard:nesteTesterAaKjoere")}
           </h3>
           <div className="space-y-2">
             {analysis.nextTestRecommendations.map((rec, i) => (
@@ -455,17 +456,17 @@ function PriorityBadge({ priority }: { priority: string }) {
   return (
     <span className={`flex items-center gap-1 text-xs px-2 py-0.5 ${styles[priority] || styles.low}`}>
       {icons[priority] || icons.low}
-      {priority === "high" ? "Høy" : priority === "medium" ? "Middels" : "Lav"}
+      {priority === "high" ? t("intelligenceDashboard:hoey") : priority === "medium" ? "Middels" : "Lav"}
     </span>
   );
 }
 
 function StatusBadge({ status }: { status: string }) {
   if (status === "completed") {
-    return <span className="text-[#D4AF37] text-xs flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Fullført</span>;
+    return <span className="text-[#D4AF37] text-xs flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {t("intelligenceDashboard:fullfoert")}</span>;
   }
   if (status === "running") {
-    return <span className="text-stone-600 text-xs flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Kjører</span>;
+    return <span className="text-stone-600 text-xs flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> {t("intelligenceDashboard:kjoerer")}</span>;
   }
   if (status === "failed") {
     return <span className="text-stone-500 text-xs flex items-center gap-1"><AlertTriangle className="w-3 h-3" /> Feilet</span>;

@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -30,7 +31,7 @@ const standardRecord: AiPolicyRecord = {
   id: "artikkel-generering",
   bruksomrade: "Artikkel-generering",
   modell: "Claude Sonnet 4.5",
-  begrensninger: ["Maks 3 000 tokens/forespørsel", "Krever menneske-godkjenning over 1 500 ord"],
+  begrensninger: [t("aiPolicyDetaljDrawer:maks3000TokensForespoersel"), "Krever menneske-godkjenning over 1 500 ord"],
 };
 
 export function AiPolicyDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: AiPolicyRecord }) {
@@ -50,7 +51,7 @@ export function AiPolicyDetaljDrawerOverlay({ onClose, record }: { onClose: () =
 
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Bruksområde</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("aiPolicyDetaljDrawer:bruksomraade")}</div>
             <span className="text-[12px] px-2.5 py-1 rounded bg-violet-50 text-violet-700 border border-violet-100 font-medium">{r.bruksomrade}</span>
           </section>
 
@@ -71,7 +72,7 @@ export function AiPolicyDetaljDrawerOverlay({ onClose, record }: { onClose: () =
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-test-policy-drawer">↗ Test policy</button>
-          <button className="text-sm bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700" data-testid="btn-rediger-policy">Rediger</button>
+          <button className="text-sm bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700" data-testid="btn-rediger-policy">{t("aiPolicyDetaljDrawer:rediger")}<//button>
         </div>
       </div>
     </div>

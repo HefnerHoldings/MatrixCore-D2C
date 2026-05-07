@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -34,7 +35,7 @@ export type AutomatiseringRegelRecord = {
 
 const standardRecord: AutomatiseringRegelRecord = {
   id: "0",
-  navn: "Send SMS når ordre står over 4 timer",
+  navn: t("automatiseringRegelDrawer:sendSmsNaarOrdreStaar"),
   trigger: "Ordre i Behandles ≥ 4 t",
   betingelse: "har telefonnr",
   handling: "Send SMS via Twilio",
@@ -56,7 +57,7 @@ export function AutomatiseringRegelDrawerOverlay({ onClose, record }: { onClose:
           <div className="min-w-0 pr-3">
             <div className="text-base font-semibold text-slate-900" data-testid="text-regel-navn">{r.navn}</div>
             <div className="text-[12px] text-slate-500 mt-1">
-              {r.on ? <span className="text-emerald-600">På</span> : <span className="text-slate-400">Av</span>} · sist kjørt <span className="font-mono">{r.sist}</span>
+              {r.on ? <span className="text-emerald-600">{t("automatiseringRegelDrawer:paa")}</span> : <span className="text-slate-400t("automatiseringRegelDrawer:avSpanSistKjoertSpan")font-mono">{r.sist}</span>
             </div>
           </div>
           <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
@@ -85,7 +86,7 @@ export function AutomatiseringRegelDrawerOverlay({ onClose, record }: { onClose:
 
           <section className="grid grid-cols-3 gap-4">
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Kjør. 7d</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("automatiseringRegelDrawer:kjoer7d")}</div>
               <div className="text-[20px] font-semibold text-slate-900 tabular-nums" data-testid="text-regel-kjor">{r.kjor7d}</div>
             </div>
             <div>
@@ -100,8 +101,8 @@ export function AutomatiseringRegelDrawerOverlay({ onClose, record }: { onClose:
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-test-regel">Test kjøring</button>
-          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-rediger-regel">Rediger</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-test-regel">{t("automatiseringRegelDrawer:testKjoering")}</button>
+          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-rediger-regel">{t("automatiseringRegelDrawer:rediger")}<//button>
         </div>
       </div>
     </div>

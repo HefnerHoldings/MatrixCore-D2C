@@ -13,6 +13,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, X, Send, Image as ImageIcon, Tag, Type, AlertTriangle, RefreshCw, Pause, Play, Zap } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 // Task #1527 — Auto-pause auto-sync når editor er midt i en lang lagrings-
 // serie. Vi piggybacker på den eksisterende polling-detekteringen av
 // `lastAutoRepushedAt`-endringer (en endring = én lagring som ble auto-
@@ -98,10 +99,10 @@ interface CloneSummary {
 const FIELD_LABELS: Record<string, string> = {
   // Artikler
   excerpt: "ingress",
-  content: "brødtekst",
+  content: t("crossFrontPublishDialog:broedtekst"),
   metaTitle: "meta-tittel",
   metaDescription: "meta-beskrivelse",
-  keywords: "nøkkelord",
+  keywords: t("crossFrontPublishDialog:noekkelord"),
   categoryId: "kategori",
   featuredImageAlt: "bilde-alt",
   ctaHeadline: "CTA-overskrift",
@@ -121,18 +122,18 @@ const FIELD_LABELS: Record<string, string> = {
   citations: "kilder",
   articleInternalLinks: "interne lenker",
   articleExternalLinks: "eksterne lenker",
-  searchPhrase: "søkefrase",
+  searchPhrase: t("crossFrontPublishDialog:soekefrase"),
   // Kampanjer
-  objective: "mål",
+  objective: t("crossFrontPublishDialog:maal"),
   platform: "plattform",
-  targetAudience: "målgruppe",
+  targetAudience: t("crossFrontPublishDialog:maalgruppe"),
   budget: "budsjett",
   budgetType: "budsjett-type",
   startDate: "startdato",
   endDate: "sluttdato",
   notes: "notater",
-  goalType: "måltype",
-  goalValue: "målverdi",
+  goalType: t("crossFrontPublishDialog:maaltype"),
+  goalValue: t("crossFrontPublishDialog:maalverdi"),
   utmSource: "UTM source",
   utmMedium: "UTM medium",
   pricingModel: "prismodell",
@@ -197,7 +198,7 @@ function formatAutoRepushTimestamp(iso: string): string {
   if (Number.isNaN(t)) return iso;
   const diffMs = Date.now() - t;
   const sec = Math.round(diffMs / 1000);
-  if (sec < 10) return "nå";
+  if (sec < 10) return t("crossFrontPublishDialog:naa");
   if (sec < 60) return `${sec} sek siden`;
   const min = Math.round(sec / 60);
   if (min < 60) return `${min} min siden`;
@@ -215,7 +216,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.error || errBody.message || `Feil (${res.status})`);
+    throw new Error(errBody.error || errBody.message ||  t("crossFrontPublishDialog:feilResstatus", { resstatus: res.status }));
   }
   return res.json() as Promise<T>;
 }
@@ -362,8 +363,8 @@ export function CrossFrontPublishDialog(props: Props) {
             </h2>
             <p className="text-[11px] text-stone-500 mt-0.5">
               {entityType === "article"
-                ? "Velg fronter og overstyr tittel, slug og hovedbilde per front."
-                : "Velg fronter og overstyr navn per front."}
+                ? t("crossFrontPublishDialog:velgFronterOgOverstyrTittel")
+                : t("crossFrontPublishDialog:velgFronterOgOverstyrNavn")}
             </p>
           </div>
           <button
@@ -473,7 +474,7 @@ export function CrossFrontPublishDialog(props: Props) {
                           ...prev,
                           [front.id]: { ...prev[front.id], featuredImageUrl: e.target.value },
                         }))}
-                        placeholder="La stå tom for å arve fra kilde"
+                        placeholder={t("crossFrontPublishDialog:laStaaTomForAa")}
                         className="w-full mt-1 border border-stone-200 px-2 py-1 text-xs"
                         data-testid={`input-featured-image-${front.id}`}
                       />
@@ -553,7 +554,7 @@ export function CrossFrontPublishDialog(props: Props) {
           <div className="text-[11px] text-stone-500">
             {selectedCount > 0
               ? `${selectedCount} front${selectedCount === 1 ? "" : "er"} valgt`
-              : "Velg minst én front"}
+              : t("crossFrontPublishDialog:velgMinstNFront")}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -561,7 +562,7 @@ export function CrossFrontPublishDialog(props: Props) {
               className="text-xs px-3 py-1.5 border border-stone-300 hover:border-stone-500"
               data-testid="button-cancel"
             >
-              Avbryt
+              {t("crossFrontPublishDialog:avbryt")}
             </button>
             <button
               onClick={() => publishMutation.mutate()}
@@ -746,7 +747,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
       logAutoPauseEvent("auto_pause_auto_triggered", { burstCount, burstSpanMs });
       toast({
         title: "Auto-sync pauset automatisk",
-        description: `Du har lagret ${burstCount} ganger på kort tid. Slås på igjen etter ${Math.round(AUTO_PAUSE_EXPIRY_MS / 60000)} min uten nye lagringer.`,
+        description: t("crossFrontPublishDialog:duHarLagretBurstcountGanger", { MathroundAUTO_PAUSE_: Math.round(AUTO_PAUSE_EXPIRY_MS / 60000) }),
       });
       saveBurstRef.current = [];
     } else {
@@ -778,7 +779,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
       pauseMutation.mutate(false);
       toast({
         title: "Auto-sync gjenopptatt",
-        description: `Ingen nye lagringer på ${Math.round(AUTO_PAUSE_EXPIRY_MS / 60000)} min — auto-sync er slått på igjen.`,
+        description: t("crossFrontPublishDialog:ingenNyeLagringerPaaMathroundauto", { MathroundAUTO_PAUSE_: Math.round(AUTO_PAUSE_EXPIRY_MS / 60000) }),
       });
     }, AUTO_PAUSE_EXPIRY_MS);
     return () => window.clearTimeout(timer);
@@ -802,7 +803,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     },
     onSuccess: (res) => {
       const n = res.updatedIds.length;
-      toast({ title: "Re-pusher fullført", description: `${n} kop${n === 1 ? "i" : "ier"} oppdatert` });
+      toast({ title: t("crossFrontPublishDialog:rePusherFullfoert"), description: t("crossFrontPublishDialog:kopierOppdatert", { n }) });
       qc.invalidateQueries({ queryKey: [clonesUrl] });
     },
     onError: (err: Error) => {
@@ -833,8 +834,8 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
         toast({
           title: res.autoRepushPaused ? "Auto-sync pauset" : "Auto-sync gjenopptatt",
           description: res.autoRepushPaused
-            ? "Lagringer på kilden forplantes ikke til kopier før du slår på igjen"
-            : "Lagringer på kilden vil igjen pushes til kopier med auto-sync",
+            ? t("crossFrontPublishDialog:lagringerPaaKildenForplantesIkke")
+            : t("crossFrontPublishDialog:lagringerPaaKildenVilIgjen"),
         });
       }
       qc.invalidateQueries({ queryKey: [clonesUrl] });
@@ -861,10 +862,10 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     },
     onSuccess: (res) => {
       toast({
-        title: res.autoRepush ? "Auto-sync slått på" : "Auto-sync slått av",
+        title: res.autoRepush ? t("crossFrontPublishDialog:autoSyncSlaattPaa") : t("crossFrontPublishDialog:autoSyncSlaattAv"),
         description: res.autoRepush
-          ? "Kopien oppdateres automatisk når kilden lagres"
-          : "Kopien må re-pushes manuelt",
+          ? t("crossFrontPublishDialog:kopienOppdateresAutomatiskNaarKilden")
+          : t("crossFrontPublishDialog:kopienMaaRePushesManuelt"),
       });
       qc.invalidateQueries({ queryKey: [clonesUrl] });
     },
@@ -896,7 +897,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
           <div className="flex-1">
             <div className="font-semibold">Auto-sync er pauset</div>
             <div className="text-amber-800">
-              Lagringer på denne kilden forplantes ikke til kopier før du slår på igjen.
+              {t("crossFrontPublishDialog:lagringerPaaDenneKildenForplantes")}
             </div>
           </div>
           <button
@@ -912,7 +913,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
             data-testid="button-resume-auto-sync"
           >
             {pauseMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Play size={10} />}
-            Slå på igjen
+            {t("crossFrontPublishDialog:slaaPaaIgjen")}
           </button>
         </div>
       )}
@@ -924,7 +925,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
         >
           <span className="text-[9px] uppercase tracking-wider font-semibold mt-0.5">Synket fra</span>
           <span className="flex-1">
-            {entityType === "article" ? "artikkel" : "kampanje"} på{" "}
+            {entityType === "article" ? "artikkel" : "kampanjet("crossFrontPublishDialog:paa") "}
             <strong>{frontNameById.get(source.frontId ?? "") ?? "ukjent front"}</strong>
           </span>
         </div>
@@ -967,7 +968,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
                     <span className="truncate flex-1">{frontNameById.get(c.frontId ?? "") ?? "ukjent front"}</span>
                     <label
                       className="flex items-center gap-1 text-[10px] text-stone-500 cursor-pointer select-none whitespace-nowrap"
-                      title="Push automatisk til denne kopien når kilden lagres"
+                      title={t("crossFrontPublishDialog:pushAutomatiskTilDenneKopien")}
                     >
                       <input
                         type="checkbox"
@@ -988,7 +989,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
                       <AlertTriangle size={10} className="mt-0.5 flex-shrink-0" />
                       <span>
                         Endret lokalt siden forrige push — auto-sync hopper over.
-                        Bruk «Re-push» for å overstyre.
+                        {t("crossFrontPublishDialog:brukRePushForAa")}
                       </span>
                     </div>
                   )}
@@ -1055,7 +1056,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
               disabled={pauseMutation.isPending}
               className="w-full text-xs px-2.5 py-1.5 border border-stone-300 text-stone-700 hover:border-stone-500 disabled:opacity-60 flex items-center justify-center gap-1.5"
               data-testid="button-pause-auto-sync"
-              title="Stopp auto-sync til alle kopier midlertidig — bruk dette når du jobber med en større omskrivning"
+              title={t("crossFrontPublishDialog:stoppAutoSyncTilAlle")}
             >
               {pauseMutation.isPending ? <Loader2 size={11} className="animate-spin" /> : <Pause size={11} />}
               Pause auto-sync
@@ -1074,9 +1075,9 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
               <div className="flex items-start gap-1.5">
                 <Zap size={12} className="mt-0.5 flex-shrink-0 text-sky-700" />
                 <div className="flex-1">
-                  <div className="font-semibold text-sky-900">Du lagrer ofte akkurat nå</div>
+                  <div className="font-semibold text-sky-900">{t("crossFrontPublishDialog:duLagrerOfteAkkuratNaa")}</div>
                   <div className="text-stone-700">
-                    Vil du pause auto-sync mens du jobber? Den slås på igjen automatisk
+                    {t("crossFrontPublishDialog:vilDuPauseAutoSync")}
                     etter {Math.round(AUTO_PAUSE_EXPIRY_MS / 60000)} min uten lagringer.
                   </div>
                 </div>
@@ -1108,7 +1109,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
                   className="text-[10px] uppercase tracking-wider px-2 py-1 border border-stone-300 text-stone-700 hover:border-stone-500"
                   data-testid="button-dismiss-auto-pause-prompt"
                 >
-                  Ikke nå
+                  {t("crossFrontPublishDialog:ikkeNaa")}
                 </button>
               </div>
             </div>
@@ -1117,7 +1118,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
           {showPauseControls && (
             <label
               className="flex items-center gap-1.5 text-[10px] text-stone-500 cursor-pointer select-none mt-0.5"
-              title="Når på: pauses auto-sync automatisk uten å spørre når du lagrer ofte"
+              title={t("crossFrontPublishDialog:naarPaaPausesAutoSync")}
             >
               <input
                 type="checkbox"

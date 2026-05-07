@@ -7,6 +7,7 @@ import { Sparkles, Plus, Search, CheckCircle, Trash2, TrendingUp, TrendingDown, 
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 interface KeywordSuggestion {
   id: string;
   keyword: string;
@@ -110,7 +111,7 @@ export function KeywordsTab() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["keywords"] });
-      toast({ title: "Søkeord godkjent" });
+      toast({ title: t("keywordsTab:soekeordGodkjent") });
     },
   });
 
@@ -120,7 +121,7 @@ export function KeywordsTab() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["keywords"] });
-      toast({ title: "Søkeord avvist" });
+      toast({ title: t("keywordsTab:soekeordAvvist") });
     },
   });
 
@@ -133,7 +134,7 @@ export function KeywordsTab() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["keywords"] });
-      toast({ title: "Alle søkeord godkjent" });
+      toast({ title: t("keywordsTab:alleSoekeordGodkjent") });
     },
   });
 
@@ -164,7 +165,7 @@ export function KeywordsTab() {
       setGeneratedKeywords(data);
     } catch (error: any) {
       toast({
-        title: error.message || "Kunne ikke generere søkeord",
+        title: error.message || t("keywordsTab:kunneIkkeGenerereSoekeord"),
         variant: "destructive",
       });
     } finally {
@@ -202,7 +203,7 @@ export function KeywordsTab() {
       animate={{ opacity: 1 }}
     >
       <div className="flex items-center justify-between mb-8">
-        <h2 className="text-2xl font-serif text-[#1C1C1C]">Søkeordforslag</h2>
+        <h2 className="text-2xl font-serif text-[#1C1C1C]">{t("keywordsTab:soekeordforslag")}</h2>
         <div className="flex items-center gap-2">
           <Button
             variant={activeView === "keywords" ? "default" : "outline"}
@@ -211,7 +212,7 @@ export function KeywordsTab() {
             data-testid="button-view-keywords"
           >
             <Sparkles size={16} className="mr-1" />
-            Søkeord
+            {t("keywordsTab:soekeord")}
           </Button>
           <Button
             variant={activeView === "rankings" ? "default" : "outline"}
@@ -240,7 +241,7 @@ export function KeywordsTab() {
               data-testid="button-check-rankings-now"
             >
               <RefreshCw size={14} className={`mr-1 ${triggerRankCheckMutation.isPending ? "animate-spin" : ""}`} />
-              Sjekk nå
+              {t("keywordsTab:sjekkNaa")}
             </Button>
           </div>
 
@@ -277,14 +278,14 @@ export function KeywordsTab() {
             ) : sortedRankings.length === 0 ? (
               <div className="p-8 text-center text-stone-500">
                 <BarChart3 size={32} className="mx-auto mb-3 text-stone-300" />
-                <p>Ingen rangeringsdata ennå.</p>
-                <p className="text-sm mt-1">Kjør en rank-sjekk for å hente SERP-posisjoner.</p>
+                <p>{t("keywordsTab:ingenRangeringsdataEnnaa")}</p>
+                <p className="text-sm mt-1">{t("keywordsTab:kjoerEnRankSjekkFor")}</p>
               </div>
             ) : (
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-stone-200 bg-stone-50">
-                    <th className="text-left p-3 font-medium text-stone-600">Søkeord</th>
+                    <th className="text-left p-3 font-medium text-stone-600">{t("keywordsTab:soekeord")}</th>
                     <th className="text-center p-3 font-medium text-stone-600">Posisjon</th>
                     <th className="text-center p-3 font-medium text-stone-600">Endring</th>
                     <th className="text-center p-3 font-medium text-stone-600">Beste</th>
@@ -350,7 +351,7 @@ export function KeywordsTab() {
             <div className="bg-white border border-stone-200 p-6">
               <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
                 <Sparkles size={18} className="text-[#D4AF37]" />
-                AI Søkeordgenerering
+                {t("keywordsTab:aISoekeordgenerering")}
               </h3>
               
               <div className="space-y-4">
@@ -365,7 +366,7 @@ export function KeywordsTab() {
                     data-testid="input-keyword-topic"
                   />
                   <p className="text-xs text-stone-500 mt-1">
-                    AI vil generere 15 relaterte søkeordforslag
+                    {t("keywordsTab:aIVilGenerere15Relaterte")}
                   </p>
                 </div>
 
@@ -383,7 +384,7 @@ export function KeywordsTab() {
                   ) : (
                     <>
                       <Sparkles size={18} />
-                      Generer søkeord
+                      {t("keywordsTab:genererSoekeord")}
                     </>
                   )}
                 </Button>
@@ -401,7 +402,7 @@ export function KeywordsTab() {
                       className="bg-[#C4A030] hover:bg-stone-700 text-white"
                       data-testid="button-save-all-keywords"
                     >
-                      Lagre alle
+                      {t("keywordsTab:lagreAlle")}
                     </Button>
                   </div>
                   
@@ -415,7 +416,7 @@ export function KeywordsTab() {
                         <button
                           onClick={() => handleSaveKeyword(kw)}
                           className="p-0.5 text-[#D4AF37] hover:text-[#D4AF37] transition-colors"
-                          title="Lagre søkeord"
+                          title={t("keywordsTab:lagreSoekeord")}
                           data-testid={`button-save-keyword-${index}`}
                         >
                           <Plus size={14} />
@@ -429,7 +430,7 @@ export function KeywordsTab() {
 
             <div className="bg-white border border-stone-200 p-6">
               <h3 className="font-medium text-[#1C1C1C] mb-4">
-                Populære emneområder for Royal Tan
+                {t("keywordsTab:populaereEmneomraaderForRoyalTan")}
               </h3>
               
               <div className="space-y-3">
@@ -437,9 +438,9 @@ export function KeywordsTab() {
                   { topic: "betakaroten hud", description: "Hudpleie og betakaroten" },
                   { topic: "solbrun uten sol", description: "Naturlig brunfarge" },
                   { topic: "vitamin A kosttilskudd", description: "Kosttilskudd og vitaminer" },
-                  { topic: "sommerhud forberedelse", description: "Sesongrelaterte søk" },
+                  { topic: "sommerhud forberedelse", description: t("keywordsTab:sesongrelaterteSoek") },
                   { topic: "antioksidanter hud", description: "Vitenskap og forskning" },
-                  { topic: "karotenoider mat", description: "Kosthold og ernæring" },
+                  { topic: "karotenoider mat", description: t("keywordsTab:kostholdOgErnaering") },
                 ].map((item, index) => (
                   <button
                     key={index}
@@ -463,7 +464,7 @@ export function KeywordsTab() {
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
                   <ShieldCheck size={18} className="text-stone-500" />
-                  Venter på godkjenning ({pendingKeywords.length})
+                  {t("keywordsTab:venterPaaGodkjenning", { count: pendingKeywords.length })}
                 </h3>
                 <Button
                   size="sm"
@@ -478,7 +479,7 @@ export function KeywordsTab() {
                 </Button>
               </div>
               <p className="text-xs text-stone-600 mb-3">
-                Research-søkeord oppdaget av AI. Godkjenn for bruk i innholdsplan, eller avvis.
+                {t("keywordsTab:researchSoekeordOppdagetAvAi")}
               </p>
               <div className="space-y-2 max-h-[300px] overflow-y-auto">
                 {pendingKeywords.map(kw => (
@@ -490,7 +491,7 @@ export function KeywordsTab() {
                     <div className="flex items-center gap-3">
                       <span className="text-[#1C1C1C] font-medium">{kw.keyword}</span>
                       {kw.searchVolume && (
-                        <span className="text-xs text-stone-500">{kw.searchVolume.toLocaleString("nb-NO")} søk/mnd</span>
+                        <span className="text-xs text-stone-500">{kw.searchVolume.toLocaleString("nb-NO")} {t("keywordsTab:soekPerMaaned")}</span>
                       )}
                       {kw.difficulty !== null && (
                         <span className={`text-xs px-2 py-0.5 ${
@@ -522,7 +523,7 @@ export function KeywordsTab() {
                       <button
                         onClick={() => deleteKeywordMutation.mutate(kw.id)}
                         className="p-1.5 text-stone-400 hover:text-stone-500 transition-colors"
-                        title="Slett"
+                        title={t("keywordsTab:slett")}
                         data-testid={`button-delete-pending-${kw.id}`}
                       >
                         <Trash2 size={14} />
@@ -538,7 +539,7 @@ export function KeywordsTab() {
             <div className="bg-white border border-stone-200 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-medium text-[#1C1C1C]">
-                  Godkjente søkeord ({approvedKeywords.length})
+                  {t("keywordsTab:godkjenteSoekeord", { count: approvedKeywords.length })}
                 </h3>
                 <span className="text-xs text-stone-500">Tilgjengelig for autopilot</span>
               </div>
@@ -557,7 +558,7 @@ export function KeywordsTab() {
                         <ThumbsUp size={14} className="text-[#D4AF37]" />
                         <span className="text-[#1C1C1C]">{kw.keyword}</span>
                         {kw.searchVolume && (
-                          <span className="text-xs text-stone-500">{kw.searchVolume.toLocaleString("nb-NO")} søk/mnd</span>
+                          <span className="text-xs text-stone-500">{kw.searchVolume.toLocaleString("nb-NO")} {t("keywordsTab:soekPerMaaned")}</span>
                         )}
                       </div>
                       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -572,7 +573,7 @@ export function KeywordsTab() {
                         <button
                           onClick={() => deleteKeywordMutation.mutate(kw.id)}
                           className="p-1.5 text-stone-500 hover:text-stone-500 transition-colors"
-                          title="Slett"
+                          title={t("keywordsTab:slett")}
                           data-testid={`button-delete-keyword-${kw.id}`}
                         >
                           <Trash2 size={16} />
@@ -583,14 +584,14 @@ export function KeywordsTab() {
                 </div>
               ) : (
                 <p className="text-stone-500 text-sm">
-                  Ingen godkjente søkeord ennå. Godkjenn forslag fra research-motoren ovenfor.
+                  {t("keywordsTab:ingenGodkjenteSoekeordEnnaaGodkjenn")}
                 </p>
               )}
             </div>
 
             <div className="bg-white border border-stone-200 p-6">
               <h3 className="font-medium text-[#1C1C1C] mb-4">
-                Brukte søkeord ({usedKeywords.length})
+                {t("keywordsTab:brukteSoekeord", { count: usedKeywords.length })}
               </h3>
               
               {usedKeywords.length > 0 ? (
@@ -621,7 +622,7 @@ export function KeywordsTab() {
                 </div>
               ) : (
                 <p className="text-stone-500 text-sm">
-                  Ingen søkeord er markert som brukt ennå.
+                  {t("keywordsTab:ingenSoekeordErMarkertSom")}
                 </p>
               )}
             </div>

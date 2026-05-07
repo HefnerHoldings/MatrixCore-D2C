@@ -379,7 +379,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                   {t("emailFlow.title", "E-postmaler")}
                 </h2>
                 <p className="text-sm text-stone-500">
-                  {t("emailFlow.templatesIntro", "{{count}} ferdige e-poster i Royal Tan-stil. Klikk for å redigere.", { count: templates.length })}
+                  {t("emailFlow.templatesIntro", t("epostMalerTab:countFerdigeEPosterI"), { count: templates.length })}
                 </p>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -469,7 +469,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                     }`}
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    {t("emailFlow.actions.preview", "Forhåndsvis")}
+                    {t("emailFlow.actions.preview", t("epostMalerTab:forhaandsvis"))}
                   </button>
                 </div>
 
@@ -518,7 +518,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                   <button
                     key={v}
                     onClick={() => insertVariable(v)}
-                    title={viewMode === "visual" ? t("emailFlow.tooltips.clickToCopy", "Klikk for å kopiere — lim inn i tekstblokk") : t("emailFlow.tooltips.insertVariable", "Sett inn variabel")}
+                    title={viewMode === "visual" ? t("emailFlow.tooltips.clickToCopy", t("epostMalerTab:klikkForAaKopiereLim")) : t("emailFlow.tooltips.insertVariable", "Sett inn variabel")}
                     className="px-2 py-0.5 text-[11px] bg-stone-100 border border-stone-200 text-stone-600 hover:bg-stone-200 transition-colors font-mono"
                   >
                     {`{{${v}}}`}
@@ -541,7 +541,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
               />
               <span
                 className="text-[11px] text-stone-500 ml-2"
-                title={t("emailFlow.tooltips.currency", "Visnings-valuta og locale brukes til å bygge {{vars}} dynamisk i preview og test-send.", { vars: "{{...Formatted}}-vars" })}
+                title={t("emailFlow.tooltips.currency", t("epostMalerTab:visningsValutaOgLocaleBrukes"), { vars: "{{...Formatted}}-vars" })}
               >
                 {t("emailFlow.currencyLabel", "Valuta:")}
               </span>
@@ -634,7 +634,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                         <p className="font-medium text-stone-600 mb-1">{t("emailFlow.htmlTips.title", "Tips for HTML-redigering")}</p>
                         <ul className="space-y-0.5">
                           <li>{t("emailFlow.htmlTips.inlineCss", "Bruk inline CSS — eksterne stilark fungerer ikke i e-postklienter")}</li>
-                          <li>{t("emailFlow.htmlTips.testBeforeSave", "Test alltid før du lagrer — bruk \"Send\" øverst")}</li>
+                          <li>{t("emailFlow.htmlTips.testBeforeSave", t("epostMalerTab:testAlltidFoerDuLagrer"))}</li>
                           <li>{t("emailFlow.htmlTips.variables", "Variabler som {{example}} fylles inn automatisk ved sending", { example: "{{firstName}}" })}</li>
                           <li>{t("emailFlow.htmlTips.switchToVisual", "Bytt til \"Visuell\" for drag-and-drop redigering")}</li>
                         </ul>
@@ -654,7 +654,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                     <iframe
                       ref={iframeRef}
                       data-testid="preview-iframe"
-                      title={t("emailFlow.previewIframeTitle", "E-postforhåndsvisning")}
+                      title={t("emailFlow.previewIframeTitle", t("epostMalerTab:ePostforhaandsvisning"))}
                       className="w-full border-0"
                       style={{ minHeight: 600 }}
                       sandbox="allow-same-origin"
@@ -725,7 +725,7 @@ function buildPreviewDoc(html: string, noPreviewText: string): string {
 function TemplateCard({ template, onClick }: TemplateCardProps) {
   const { t } = useTranslation();
   const interpolatedSubject = interpolateSample(template.subject || "");
-  const srcDoc = buildPreviewDoc(template.htmlContent, t("emailFlow.noPreview", "Ingen forhåndsvisning"));
+  const srcDoc = buildPreviewDoc(template.htmlContent, t("emailFlow.noPreview", t("epostMalerTab:ingenForhaandsvisning")));
 
   // Render full ~700px email at half-scale to fit the card.
   const SCALE = 0.5;

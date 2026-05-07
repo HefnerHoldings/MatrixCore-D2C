@@ -7,6 +7,7 @@ import { SEORapportPage } from "@/components/admin/SEORapportPage";
 import { LLMRapportPage } from "@/components/admin/LLMRapportPage";
 import { Loader2 } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 const AiVisibilityDashboard = lazy(() => import("@/components/admin/AiVisibilityDashboard"));
 
 type AnalyseSection = "trafikk" | "innholdsytelse" | "seo-rapport" | "llm-rapport" | "ai-synlighet" | "besokere" | "sporing" | "anmeldelser" | "rapporter";
@@ -20,10 +21,10 @@ const sectionMap: Record<string, AnalyseSection> = {
   innholdsytelse: "innholdsytelse",
   ytelse: "innholdsytelse",
   "content-analytics": "innholdsytelse",
-  "seo-rapport": "seo-rapport",
-  "seo-report": "seo-rapport",
-  "llm-rapport": "llm-rapport",
-  "llm-report": "llm-rapport",
+  t("analyseSeksjon:seoRapport"): t("analyseSeksjon:seoRapport"),
+  "seo-report": t("analyseSeksjon:seoRapport"),
+  t("analyseSeksjon:llmRapport"): t("analyseSeksjon:llmRapport"),
+  "llm-report": t("analyseSeksjon:llmRapport"),
   "ai-synlighet": "ai-synlighet",
   "ai-visibility": "ai-synlighet",
   besokere: "besokere",
@@ -32,8 +33,8 @@ const sectionMap: Record<string, AnalyseSection> = {
   tracking: "sporing",
   anmeldelser: "anmeldelser",
   reviews: "anmeldelser",
-  rapporter: "rapporter",
-  reports: "rapporter",
+  {t("analyseSeksjon:rapporterTAnalyseseksjonRapporter")}
+  {t("analyseSeksjon:reportsTAnalyseseksjonRapporter")}
 };
 
 interface AnalyseSeksjonProps {

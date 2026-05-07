@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ArrowUpRight, ArrowDownRight, Minus, Check, Copy
 } from "lucide-react";
@@ -6,9 +7,9 @@ import {
 export type AdsPartnersSection = "oversikt" | "partnere-kampanjer" | "url-builder" | "sporingsrapporter" | "ai-analyse" | "variant-requests";
 
 export const sectionMap: Record<string, AdsPartnersSection> = {
-  oversikt: "oversikt",
-  "partnere-kampanjer": "partnere-kampanjer",
-  partnere: "partnere-kampanjer",
+  {t("adsPartnersSeksjonTypes:oversiktTAdspartnersseksjontypesOversikt")}
+  {t("adsPartnersSeksjonTypes:tAdspartnersseksjontypesPartnerekampanje")}
+  partnere: t("adsPartnersSeksjonTypes:partnereKampanjer"),
   "url-builder": "url-builder",
   sporingsrapporter: "sporingsrapporter",
   "ai-analyse": "ai-analyse",

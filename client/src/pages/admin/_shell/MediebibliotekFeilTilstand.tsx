@@ -1,5 +1,6 @@
 import { NerveShell, ACCENTS, innholdNav } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 
@@ -37,7 +38,7 @@ export default function MediebibliotekFeilTilstand() {
                 </div>
               </div>
               <div className="flex gap-2 mt-5">
-                <button className="text-sm bg-rose-600 text-white rounded-md px-4 py-2 hover:bg-rose-700" data-testid="btn-prov-paa-nytt">Prøv på nytt ↻</button>
+                <button className="text-sm bg-rose-600 text-white rounded-md px-4 py-2 hover:bg-rose-700" data-testid="btn-prov-paa-nytt">{t("mediebibliotekFeilTilstand:proevPaaNytt")}</button>
                 <button className="text-sm border border-rose-300 text-rose-800 rounded-md px-4 py-2 hover:bg-rose-100" data-testid="btn-kontakt-support">Kontakt support ✉</button>
               </div>
             </div>

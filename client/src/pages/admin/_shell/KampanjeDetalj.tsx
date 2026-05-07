@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { formatNok, useAdCampaign, useAdCampaigns, useAdCreatives, useAdVariants, type AdCampaign, type AdCreative } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 
 const PLACEHOLDER_GRADIENTS = [
@@ -116,20 +117,20 @@ export default function KampanjeDetalj() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Kampanjer", kortTittel]}
+      pageCrumbs={[t("kampanjeDetalj:markedsfoering"), "Kampanjer", kortTittel]}
       pageTitle={tittel}
-      pageSubtitle={isReadyMain ? `Kampanje på ${kanal} — ${formatDato(campaign?.startDate ?? null)}` : isLoadingMain ? "Laster kampanje …" : isErrorMain ? "Kampanje-data feilet" : "Ingen kampanje funnet"}
+      pageSubtitle={isReadyMain ? t("kampanjeDetalj:kampanjePaaKanalFormatdatocampaignst", { formatDatocampaignst: formatDato(campaign?.startDate ?? null) }) : isLoadingMain ? "Laster kampanje …" : isErrorMain ? "Kampanje-data feilet" : "Ingen kampanje funnet"}
       nav={markedNav("kamp")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-pause-campaign">▢ Pause kampanje</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-pause-campaign">{t("kampanjeDetalj:pauseKampanje")}</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-scale-campaign">↗ Skalér +50%</button>
         </>
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Kampanje-prestasjon</div>
+        <div className="text-[22px] font-semibold text-slate-900">{t("kampanjeDetalj:kampanjePrestasjon")}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-camp-summary">
           {isLoadingMain && "Henter kampanje-data …"}
           {isErrorMain && "Kunne ikke hente kampanje-data."}
@@ -165,12 +166,12 @@ export default function KampanjeDetalj() {
         <AiInsightRow
           items={[
             { tone: variantList[0] && (Number(variantList[0].roas.replace(/[^0-9.]/g, "")) || 0) >= 3 ? "mulighet" : "advarsel", label: "ANBEFALING", text: variantList[0] ? `«${variantList[0].n}» har ${variantList[0].roas} ROAS` : "Ingen varianter med ROAS-data", sub: variantList[0] ? `${formatNok(variantList[0].revenue)} kr inntekt fra kr ${formatNok(variantList[0].spend)} spend.` : "Sjekk konverteringssporing.", testId: "ai-insight-anbefaling" },
-            { tone: variantList.some((v) => v.status === "crit") ? "advarsel" : "mulighet", label: variantList.some((v) => v.status === "crit") ? "ADVARSEL" : "INFO", text: variantList.some((v) => v.status === "crit") ? `${variantList.filter((v) => v.status === "crit").length} varianter har ROAS under 1,5x` : "Alle varianter holder over 1,5x ROAS", sub: variantList.some((v) => v.status === "crit") ? "Vurder å pause eller bytte ut underpresenterende kreative." : "Fortsett å overvåke daglig spend mot budsjett.", testId: "ai-insight-advarsel" },
+            { tone: variantList.some((v) => v.status === "crit") ? "advarsel" : "mulighet", label: variantList.some((v) => v.status === "crit") ? "ADVARSEL" : "INFO", text: variantList.some((v) => v.status === "crit") ? t("kampanjeDetalj:varianterHarRoasUnder", { count: variantList.filter((v) => v.status === "crit").length }) : t("kampanjeDetalj:alleVarianterHolderRoas"), sub: variantList.some((v) => v.status === "crit") ? t("kampanjeDetalj:vurderAaPause") : t("kampanjeDetalj:fortsettAaOvervaake"), testId: "ai-insight-advarsel" },
           ]}
         />
       ) : (
         <div className="text-[12px] text-slate-500" data-testid="text-camp-insights-pending">
-          {isErrorMain || variants.isError || creatives.isError ? "Insights ikke tilgjengelig — backend-data feilet." : "Insights venter på data …"}
+          {isErrorMain || variants.isError || creatives.isError ? "Insights ikke tilgjengelig — backend-data feilet." : t("kampanjeDetalj:insightsVenterPaaData")}
         </div>
       )}
 
@@ -187,7 +188,7 @@ export default function KampanjeDetalj() {
           }
         >
           {!campaign && isLoadingMain && <div className="text-[12px] text-slate-500 py-12 text-center">Henter …</div>}
-          {!campaign && !isLoadingMain && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-graph-error">Ingen kampanje funnet for ID.</div>}
+          {!campaign && !isLoadingMain && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-graph-error">{t("kampanjeDetalj:ingenKampanjeFunnetForId")}</div>}
           {campaign && (
             <div className="space-y-3">
               <div>
@@ -203,7 +204,7 @@ export default function KampanjeDetalj() {
         </Card>
 
         <div className="col-span-4 space-y-4">
-          <Card title="Kampanje-info">
+          <Card title={t("kampanjeDetalj:kampanjeInfo")}>
             {!campaign ? (
               <div className="text-[12px] text-slate-500" data-testid="text-info-pending">
                 {isLoadingMain ? "Laster …" : "Ingen data."}
@@ -211,7 +212,7 @@ export default function KampanjeDetalj() {
             ) : (
               <ul className="text-[12px] space-y-2.5">
                 <li className="flex justify-between"><span className="text-slate-500">Kanal</span><span className="font-medium text-slate-800">{kanal}</span></li>
-                <li className="flex justify-between"><span className="text-slate-500">Mål</span><span className="font-medium text-slate-800">{campaign.objective ?? "—"}</span></li>
+                <li className="flex justify-between"><span className="text-slate-500">{t("kampanjeDetalj:maal")}</span><span className="font-medium text-slate-800">{campaign.objective ?? "—"}</span></li>
                 <li className="flex justify-between"><span className="text-slate-500">Type</span><span className="font-medium text-slate-800">{campaign.campaignType ?? "—"}</span></li>
                 <li className="flex justify-between"><span className="text-slate-500">Oppstart</span><span className="font-medium text-slate-800">{formatDato(campaign.startDate)}</span></li>
                 <li className="flex justify-between"><span className="text-slate-500">Slutt</span><span className="font-medium text-slate-800">{formatDato(campaign.endDate)}</span></li>
@@ -299,7 +300,7 @@ export default function KampanjeDetalj() {
           {variants.isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
           {variants.isSuccess && (
             malgruppeRoas.length === 0 || malgruppeRoas.every((n) => n === 0) ? (
-              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-roas-empty">Ingen ROAS-data ennå.</div>
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-roas-empty">{t("kampanjeDetalj:ingenRoasDataEnnaa")}</div>
             ) : (
               <>
                 <Bars data={malgruppeRoas} color={accent.hex} labels={malgruppeLabels} height={160} highlight={0} />

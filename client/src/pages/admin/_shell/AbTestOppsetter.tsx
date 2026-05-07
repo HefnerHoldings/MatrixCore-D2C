@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 import { useExperiments, formatRelative, type MarketingExperiment } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
@@ -12,8 +13,8 @@ function StateNote({ children, testId }: { children: React.ReactNode; testId: st
 
 function statusLabel(status: string): string {
   switch (status) {
-    case "running": return "Kjører";
-    case "active": return "Kjører";
+    case "running": return t("abTestOppsetter:kjoerer");
+    case "active": return t("abTestOppsetter:kjoerer");
     case "completed": return "Avsluttet";
     case "concluded": return "Avsluttet";
     case "paused": return "Pauset";
@@ -43,8 +44,8 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-4xl border border-slate-200 pointer-events-auto" data-testid="modal-abtest-oppsetter">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
-              <div className="text-base font-semibold text-slate-900">Opprett A/B-test</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Mål to varianter mot hverandre — vinn med data, ikke magefølelse.</div>
+              <div className="text-base font-semibold text-slate-900">{t("abTestOppsetter:opprettABTest")}</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">{t("abTestOppsetter:maalToVarianterMotHverandre")}</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>
@@ -64,7 +65,7 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
                 <label className="text-[11px] tracking-wider text-slate-500 uppercase">Beskrivelse</label>
                 <input
                   type="text"
-                  defaultValue="Sammenligne to velkomst-rabatter for nye kunder"
+                  defaultValue={t("abTestOppsetter:sammenligneToVelkomstRabatterFor")}
                   className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
                   data-testid="input-beskrivelse"
                 />
@@ -74,7 +75,7 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
               <label className="text-[11px] tracking-wider text-slate-500 uppercase">Hypotese</label>
               <textarea
                 rows={2}
-                defaultValue="En tydelig produkt-fremhevet CTA med -20 % vil øke konverteringsraten med minst 15 % sammenlignet med generisk «Kjøp nå»."
+                defaultValue=t("abTestOppsetter:enTydeligProduktFremhevetCta")
                 className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
                 data-testid="input-hypotese"
               />
@@ -90,7 +91,7 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
                   <div className="h-10 bg-white border border-slate-200 rounded mb-2" />
                   <div className="text-[10px] text-slate-400">Self-Tan Mousse Light</div>
                   <div className="text-sm font-semibold text-slate-800 mt-0.5 tabular-nums">kr 690</div>
-                  <button className="mt-2 bg-slate-900 text-white text-[12px] rounded-md px-4 py-1.5 w-full" data-testid="btn-cta-variant-a">Kjøp nå</button>
+                  <button className="mt-2 bg-slate-900 text-white text-[12px] rounded-md px-4 py-1.5 w-full" data-testid="btn-cta-variant-a">{t("abTestOppsetter:kjoepNaa")}</button>
                 </div>
               </div>
               <div className="border-2 border-emerald-300 rounded-lg p-3 bg-emerald-50/30" data-testid="card-variant-b">
@@ -102,7 +103,7 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
                   <div className="h-10 bg-amber-100 border border-amber-200 rounded mb-2" />
                   <div className="text-[10px] text-slate-400">Self-Tan Mousse Light</div>
                   <div className="text-sm font-semibold text-slate-800 mt-0.5 tabular-nums">kr 552 <span className="text-[10px] text-slate-400 line-through">kr 690</span></div>
-                  <button className="mt-2 bg-emerald-600 text-white text-[12px] rounded-md px-4 py-1.5 w-full" data-testid="btn-cta-variant-b">Få første flaske → -20 %</button>
+                  <button className="mt-2 bg-emerald-600 text-white text-[12px] rounded-md px-4 py-1.5 w-full" data-testid="btn-cta-variant-b">{t("abTestOppsetter:faaFoersteFlaske20")}</button>
                 </div>
               </div>
             </div>
@@ -117,11 +118,11 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
 
             <div className="grid grid-cols-4 gap-3">
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Måling</label>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{t("abTestOppsetter:maaling")}</label>
                 <select className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-maling" defaultValue="Konverteringsrate">
                   <option>Konverteringsrate</option>
                   <option>Snittordre</option>
-                  <option>Inntekt per besøk</option>
+                  <option>{t("abTestOppsetter:inntektPerBesoek")}</option>
                 </select>
               </div>
               <div>
@@ -129,7 +130,7 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
                 <input type="text" defaultValue="1 200 sesjoner per variant" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-utvalg" />
               </div>
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Kjøretid</label>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{t("abTestOppsetter:kjoeretid")}</label>
                 <input type="text" defaultValue="14 dager" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-kjoretid" />
               </div>
               <div>
@@ -140,7 +141,7 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">{t("abTestOppsetter:avbryt")}<//button>
             <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5" data-testid="btn-start-test">Start test ●</button>
           </div>
         </div>
@@ -174,7 +175,7 @@ export default function AbTestOppsetter() {
         pageCrumbs={["Innhold & SEO", "A/B-test-oppsetter"]}
         pageTitle="A/B-test-oppsetter"
         pageSubtitle={expQ.isSuccess
-          ? `${stats.running} eksperimenter kjører · ${stats.completed} avsluttet · ${stats.planned} planlagt`
+          ? t("abTestOppsetter:statsRunningEksperimenterKjoererStats", { statsplanned: stats.planned })
           : "Henter eksperimenter…"}
         nav={innholdNav("abtest")}
         accent={accent}
@@ -184,20 +185,20 @@ export default function AbTestOppsetter() {
       >
         <div>
           <div className="text-[22px] font-semibold text-slate-900">Test varianter mot hverandre</div>
-          <div className="text-sm text-slate-500 mt-0.5">Velg et eksperiment fra listen, eller start et nytt — vinn med data, ikke magefølelse.</div>
+          <div className="text-sm text-slate-500 mt-0.5">{t("abTestOppsetter:velgEtEksperimentFraListen")}</div>
         </div>
 
         <div className="grid grid-cols-4 gap-4">
-          <KpiCard accent={accent} label="AKTIVE EKSPERIMENTER" value={expQ.isSuccess ? String(stats.running) : "—"} sub="kjører nå" icon="◐" />
-          <KpiCard accent={accent} label="AVSLUTTET" value={expQ.isSuccess ? String(stats.completed) : "—"} sub="totalt" icon="✓" />
-          <KpiCard accent={accent} label="SNITT KJØRETID" value={expQ.isSuccess && stats.avgDays !== null ? `${stats.avgDays} d` : "—"} sub="for aktive eksperimenter" icon="↻" />
-          <KpiCard accent={accent} label="PLANLAGT" value={expQ.isSuccess ? String(stats.planned) : "—"} sub="venter på start" icon="◎" />
+          <KpiCard accent={accent} label={t("abTestOppsetter:aKTIVEEksperimenter")} value={expQ.isSuccess ? String(stats.running) : "—"} sub={t("abTestOppsetter:kjoererNaa")} icon="◐" />
+          <KpiCard accent={accent} label="AVSLUTTET" value={expQ.isSuccess ? String(stats.completed) : "—"} sub={t("abTestOppsetter:totalt")} icon="✓" />
+          <KpiCard accent={accent} label={t("abTestOppsetter:snittKjoretid")} value={expQ.isSuccess && stats.avgDays !== null ? `${stats.avgDays} d` : "—"} sub={t("abTestOppsetter:forAktiveEksperimenter")} icon="↻" />
+          <KpiCard accent={accent} label="PLANLAGT" value={expQ.isSuccess ? String(stats.planned) : "—"} sub={t("abTestOppsetter:venterPaaStart")} icon="◎" />
         </div>
 
         {expQ.isSuccess && stats.running === 0 && stats.completed === 0 && (
           <AiInsightRow
             items={[
-              { tone: "mulighet", label: "INGEN EKSPERIMENTER", text: "Du har ingen aktive A/B-eksperimenter ennå.", sub: "Start ditt første eksperiment for å validere kampanje-hypoteser med ekte data.", onClick: () => setShowOverlay(true), testId: "ai-abtest-empty" },
+              { tone: "mulighet", label: t("abTestOppsetter:iNGENEksperimenter"), text: t("abTestOppsetter:duHarIngenAktiveA"), sub: t("abTestOppsetter:startDittFoersteEksperimentFor"), onClick: () => setShowOverlay(true), testId: "ai-abtest-empty" },
             ]}
           />
         )}
@@ -210,7 +211,7 @@ export default function AbTestOppsetter() {
           {expQ.isLoading && <StateNote testId="state-abtest-loading">Henter eksperimenter…</StateNote>}
           {expQ.isError && <StateNote testId="state-abtest-error">Kunne ikke hente eksperimenter: {String((expQ.error as Error).message)}</StateNote>}
           {expQ.isSuccess && all.length === 0 && (
-            <StateNote testId="state-abtest-empty">Ingen eksperimenter i databasen ennå.</StateNote>
+            <StateNote testId="state-abtest-empty">{t("abTestOppsetter:ingenEksperimenterIDatabasenEnnaa")}</StateNote>
           )}
           {expQ.isSuccess && all.length > 0 && (
             <table className="w-full text-sm">
@@ -220,7 +221,7 @@ export default function AbTestOppsetter() {
                   <th className="text-left">Produkt</th>
                   <th className="text-left">Status</th>
                   <th className="text-right">Dager</th>
-                  <th className="text-left">Mål</th>
+                  <th className="text-left">{t("abTestOppsetter:maal")}</th>
                   <th className="text-right">Sist endret</th>
                 </tr>
               </thead>
@@ -237,7 +238,7 @@ export default function AbTestOppsetter() {
                       </td>
                       <td className="text-right tabular-nums text-slate-600" data-testid={`text-abtest-dager-${t.id}`}>{daysRunning(t)}</td>
                       <td className="text-[12px] text-slate-700" data-testid={`text-abtest-mal-${t.id}`}>
-                        {t.goalMetric ? <><span className="font-medium">{t.goalMetric}</span>{t.goalTarget !== null ? <span className="text-slate-500"> · mål {t.goalTarget}</span> : null}</> : "—"}
+                        {t.goalMetric ? <><span className="font-medium">{t.goalMetric}</span>{t.goalTarget !== null ? <span className="text-slate-500t("abTestOppsetter:maalTGoaltargetSpanNull")—"}
                       </td>
                       <td className="text-right tabular-nums text-slate-500 text-[11px]">{formatRelative(t.updatedAt)}</td>
                     </tr>

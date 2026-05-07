@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ChevronLeft, ChevronRight, Search, Filter, Clock, User, FileText, ShoppingCart, Settings, Tag, Trash2, PenLine, Eye, Upload, ToggleLeft } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 interface AuditLog {
   id: string;
   adminUser: string;
@@ -39,12 +40,12 @@ const ENTITY_LABELS: Record<string, string> = {
   category: "Kategori",
   user: "Bruker",
   order: "Ordre",
-  settings: "Innstillinger",
+  settings: t("auditLogTab:innstillinger"),
   template: "Mal",
   redirect: "Redirect",
   media: "Media",
   webhook: "Webhook",
-  api_key: "API-nøkkel",
+  api_key: t("auditLogTab:aPINoekkel"),
   site: "Side",
 };
 
@@ -133,7 +134,7 @@ export function AuditLogTab() {
             <SelectItem value="category">Kategori</SelectItem>
             <SelectItem value="user">Bruker</SelectItem>
             <SelectItem value="order">Ordre</SelectItem>
-            <SelectItem value="settings">Innstillinger</SelectItem>
+            <SelectItem value="settings">{t("auditLogTab:innstillinger")}</SelectItem>
           </SelectContent>
         </Select>
       </div>

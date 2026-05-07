@@ -18,6 +18,7 @@ import {
 } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 
 // Task #1146 — Speiler MAX_ATTEMPTS i server/jobs/retry-policy.ts.
@@ -25,8 +26,8 @@ const accent = ACCENTS.pink;
 const MAX_RETRY_ATTEMPTS = 3;
 
 const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "", label: "Alle statuser" },
-  { value: "queued", label: "I kø" },
+  { value: "", label: t("epostOutbox:alleStatuser") },
+  { value: "queued", label: t("epostOutbox:iKoe2") },
   { value: "sent", label: "Sendt" },
   { value: "bouncing", label: "Bouncer" },
   { value: "failed", label: "Feilet" },
@@ -36,9 +37,9 @@ const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
 ];
 
 const TYPE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "", label: "Alle typer" },
+  { value: "", label: t("epostOutbox:alleTyper") },
   { value: "transactional", label: "Transaksjonell" },
-  { value: "marketing", label: "Markedsføring" },
+  { value: "marketing", label: t("epostOutbox:markedsfoering") },
   { value: "newsletter", label: "Nyhetsbrev" },
   { value: "system", label: "System" },
 ];
@@ -53,7 +54,7 @@ const WINDOW_OPTIONS: Array<{ value: "1h" | "24h" | "7d" | "30d"; label: string 
 function statusTone(status: string): { tone: "ok" | "warn" | "crit" | "info" | "neutral"; label: string } {
   switch (status) {
     case "sent":     return { tone: "ok", label: "Sendt" };
-    case "queued":   return { tone: "info", label: "I kø" };
+    case "queued":   return { tone: "info", label: t("epostOutbox:iKoe2") };
     case "bouncing": return { tone: "warn", label: "Bouncer" };
     case "failed":   return { tone: "crit", label: "Feilet" };
     case "delivered":return { tone: "ok", label: "Levert" };
@@ -137,7 +138,7 @@ export default function EpostOutbox() {
     setBulkResult(null);
     const target = (statusFilter === "bouncing" ? "bouncing" : "failed") as "failed" | "bouncing";
     const res = await bulkRetry.mutateAsync({ status: target, channel: "email", limit: 100 });
-    setBulkResult(`${res.succeeded}/${res.attempted} sendt på nytt (${res.failed} feilet).`);
+    setBulkResult( t("epostOutbox:resSucceededResAttemptedSendt", { resfailed: res.failed }));
   };
 
   // Task #1150 — Re-trigg alle "gitt opp"-rader i ett kall (resetter
@@ -150,13 +151,13 @@ export default function EpostOutbox() {
     // hundrevis av e-poster ved et feilklikk eller bredt filter.
     const willRequeue = Math.min(total, 200);
     if (willRequeue === 0) {
-      setBulkResult("Ingen permanent-feilede rader å re-trigge.");
+      setBulkResult(t("epostOutbox:ingenPermanentFeiledeRaderAa"));
       return;
     }
     const ok = window.confirm(
       `Re-trigge ${willRequeue} permanent-feilet${willRequeue === 1 ? " rad" : "e rader"}?\n\n` +
         `retryCount nullstilles til 0 og status settes til queued. ` +
-        `Outbox-flush-jobben plukker dem opp ved neste kjøring og forsøker å sende dem på nytt.`,
+  t("epostOutbox:outboxFlushJobbenPlukkerDem"),
     );
     if (!ok) return;
     setBulkResult(null);
@@ -164,8 +165,8 @@ export default function EpostOutbox() {
     const res = await bulkRequeue.mutateAsync({ channel: "email", type: typed, limit: 200 });
     setBulkResult(
       res.updated === 0
-        ? "Ingen permanent-feilede rader å re-trigge."
-        : `${res.updated} rad${res.updated === 1 ? "" : "er"} re-trigget — outbox-flush plukker dem opp ved neste kjøring.`,
+        ? t("epostOutbox:ingenPermanentFeiledeRaderAa")
+        : t("epostOutbox:resupdatedRadResupdated1ErRe", { resupdated: res.updated, resupdated1__er: res.updated === 1 ? "" : "er" }),
     );
   };
 
@@ -174,9 +175,9 @@ export default function EpostOutbox() {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Utboks"]}
+      pageCrumbs={[t("epostOutbox:markedsfoering"), "Utboks"]}
       pageTitle="E-post-utboks"
-      pageSubtitle="Live kø, bouncer og feilede e-poster — med retry og bulk-retry"
+      pageSubtitle={t("epostOutbox:liveKoeBouncerOgFeilede")}
       nav={markedNav("utboks")}
       accent={accent}
       headerActions={
@@ -196,10 +197,10 @@ export default function EpostOutbox() {
               onClick={onBulkRequeue}
               disabled={bulkRequeue.isPending}
               className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
-              title="Resett retryCount=0 og status=queued for alle synlige permanent-feilede rader (maks 200). Outbox-flush-jobben plukker dem opp ved neste kjøring."
+              title={t("epostOutbox:resettRetrycount0OgStatus")}
               data-testid="btn-bulk-requeue"
             >
-              {bulkRequeue.isPending ? "Re-trigger …" : "↻ Prøv igjen alle"}
+              {bulkRequeue.isPending ? "Re-trigger …" : t("epostOutbox:proevIgjenAlle")}
             </button>
           ) : (
             <button
@@ -217,7 +218,7 @@ export default function EpostOutbox() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard
           accent={accent}
-          label="I KØ"
+          label={t("epostOutbox:iKoe")}
           value={stats.isSuccess ? String(stats.data.queued) : stats.isError ? "—" : "…"}
           sub={`status=queued (${statsWindow})`}
           icon="◷"
@@ -227,7 +228,7 @@ export default function EpostOutbox() {
         />
         <KpiCard
           accent={accent}
-          label="SENDT"
+          label={t("epostOutbox:sENDT")}
           value={stats.isSuccess ? String(stats.data.sent) : stats.isError ? "—" : "…"}
           sub={stats.isSuccess ? `snitt levering ${fmtDuration(stats.data.avgDeliveryMs)}` : "henter …"}
           icon="✓"
@@ -247,7 +248,7 @@ export default function EpostOutbox() {
         />
         <KpiCard
           accent={accent}
-          label="FEILET"
+          label={t("epostOutbox:fEILET")}
           value={stats.isSuccess ? String(stats.data.failed) : stats.isError ? "—" : "…"}
           sub="status=failed"
           icon="✕"
@@ -270,7 +271,7 @@ export default function EpostOutbox() {
           på email_events + email_outbox. Hentes fra Resend webhook. */}
       <Card
         title="Engasjement per mal — siste 30d"
-        subtitle="Åpne- og klikkrate per template-kind (basert på Resend events)"
+        subtitle={t("epostOutbox:aapneOgKlikkratePerTemplate")}
       >
         {engagement.isLoading ? (
           <div className="text-sm text-slate-500" data-testid="text-engagement-loading">Henter engasjements-data …</div>
@@ -278,7 +279,7 @@ export default function EpostOutbox() {
           <div className="text-sm text-rose-600" data-testid="text-engagement-error">Klarte ikke hente engasjements-data</div>
         ) : (engagement.data?.rows.length ?? 0) === 0 ? (
           <div className="text-sm text-slate-500" data-testid="text-engagement-empty">
-            Ingen engasjements-data ennå. Konfigurer Resend webhook for å aktivere åpne-/klikk-sporing.
+            {t("epostOutbox:ingenEngasjementsDataEnnaaKonfigurer")}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -288,10 +289,10 @@ export default function EpostOutbox() {
                   <th className="text-left py-1.5 pr-3">Mal</th>
                   <th className="text-right py-1.5 pr-3">Sendt</th>
                   <th className="text-right py-1.5 pr-3">Levert</th>
-                  <th className="text-right py-1.5 pr-3">Åpnet</th>
+                  <th className="text-right py-1.5 pr-3">{t("epostOutbox:aapnet")}</th>
                   <th className="text-right py-1.5 pr-3">Klikket</th>
                   <th className="text-right py-1.5 pr-3">Bouncer</th>
-                  <th className="text-right py-1.5 pr-3">Åpne-rate</th>
+                  <th className="text-right py-1.5 pr-3">{t("epostOutbox:aapneRate")}</th>
                   <th className="text-right py-1.5">Klikk-rate</th>
                 </tr>
               </thead>
@@ -327,7 +328,7 @@ export default function EpostOutbox() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Søk e-post / emne …"
+              placeholder={t("epostOutbox:soekEPostEmne")}
               className="text-[12px] border border-slate-200 rounded-md px-2 py-1"
               data-testid="input-search"
             />
@@ -376,7 +377,7 @@ export default function EpostOutbox() {
                   <th className="py-2 pr-3 font-medium">Emne</th>
                   <th className="py-2 pr-3 font-medium">Type</th>
                   <th className="py-2 pr-3 font-medium">Status</th>
-                  <th className="py-2 pr-3 font-medium text-right">Forsøk</th>
+                  <th className="py-2 pr-3 font-medium text-right">{t("epostOutbox:forsoek")}</th>
                   <th className="py-2 pr-3 font-medium">Opprettet</th>
                   <th className="py-2 pr-3 font-medium">Sendt</th>
                   <th className="py-2 pr-3 font-medium text-right">Handling</th>
@@ -420,10 +421,10 @@ export default function EpostOutbox() {
                           {isFinalFailed && (
                             <span
                               className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                              title={`Gitt opp etter ${retryCount} forsøk — flush-jobben har sluttet å prøve. Bruk "Prøv igjen" for å re-trigge.`}
+                              title={t("epostOutbox:gittOppEtterRetrycountForsoek", { retryCount: retryCount })}
                               data-testid={`badge-final-failed-${row.id}`}
                             >
-                              ⛔ Gitt opp etter {retryCount} forsøk
+                              ⛔ {t("epostOutbox:gittOppEtterForsoek", { count: retryCount })}
                             </span>
                           )}
                         </div>
@@ -443,10 +444,10 @@ export default function EpostOutbox() {
                             onClick={() => onRequeue(row)}
                             disabled={isThisRequeueing}
                             className={`text-[11px] border border-rose-300 text-rose-700 bg-rose-50 rounded-md px-2 py-1 hover:bg-rose-100 disabled:opacity-50`}
-                            title="Resett retryCount og legg raden tilbake i flush-køen"
+                            title={t("epostOutbox:resettRetrycountOgLeggRaden")}
                             data-testid={`btn-requeue-${row.id}`}
                           >
-                            {isThisRequeueing ? "Re-trigger …" : "↻ Prøv igjen"}
+                            {isThisRequeueing ? "Re-trigger …" : t("epostOutbox:proevIgjen")}
                           </button>
                         ) : (
                           <button
@@ -455,7 +456,7 @@ export default function EpostOutbox() {
                             className={`text-[11px] border border-slate-200 rounded-md px-2 py-1 ${canRetry ? "hover:bg-white" : "opacity-40 cursor-not-allowed"}`}
                             data-testid={`btn-retry-${row.id}`}
                           >
-                            {isThisRetrying ? "Sender …" : "↻ Send på nytt"}
+                            {isThisRetrying ? "Sender …" : t("epostOutbox:sendPaaNytt")}
                           </button>
                         )}
                       </td>

@@ -14,6 +14,7 @@ import { Plus, Edit, Trash2, Save, ExternalLink, CheckCircle, X, RefreshCw } fro
 import { apiRequest, formatDateShort } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 interface Redirect {
   id: string;
   fromPath: string;
@@ -89,7 +90,7 @@ export function RedirectsTab() {
 
   const handleSubmit = () => {
     if (!fromPath || !toPath) {
-      toast({ title: "Feil", description: "Begge URL-felt må fylles ut", variant: "destructive" });
+      toast({ title: "Feil", description: t("redirectsTab:beggeUrlFeltMaaFylles"), variant: "destructive" });
       return;
     }
 
@@ -125,7 +126,7 @@ export function RedirectsTab() {
         <div>
           <h2 className="text-2xl font-serif text-[#1C1C1C]">URL Redirects</h2>
           <p className="text-stone-500 text-sm mt-1">
-            Administrer 301/302 redirects for å bevare SEO-verdi ved URL-endringer
+            {t("redirectsTab:administrer301302RedirectsFor")}
           </p>
         </div>
         <Button
@@ -144,7 +145,7 @@ export function RedirectsTab() {
       {(showCreateForm || editingRedirect) && (
         <div className="bg-white border border-stone-200 p-6 mb-8">
           <h3 className="font-medium text-[#1C1C1C] mb-4">
-            {editingRedirect ? "Rediger redirect" : "Opprett ny redirect"}
+            {editingRedirect ? t("redirectsTab:redigerRedirect") : "Opprett ny redirect"}
           </h3>
           
           <div className="grid md:grid-cols-2 gap-4">
@@ -208,7 +209,7 @@ export function RedirectsTab() {
               {editingRedirect ? "Oppdater" : "Opprett"}
             </Button>
             <Button variant="outline" onClick={resetForm}>
-              Avbryt
+              {t("redirectsTab:avbryt")}
             </Button>
           </div>
         </div>
@@ -225,7 +226,7 @@ export function RedirectsTab() {
               </span>
             </div>
             <p className="text-sm text-stone-500 mb-4">
-              Opprettet automatisk når slug endres på publisert innhold
+              {t("redirectsTab:opprettetAutomatiskNaarSlugEndres")}
             </p>
             
             <div className="overflow-x-auto">
@@ -269,7 +270,7 @@ export function RedirectsTab() {
                           <button
                             onClick={() => startEditing(redirect)}
                             className="text-stone-500 hover:text-[#D4AF37]"
-                            title="Rediger"
+                            title={t("redirectsTab:rediger")}
                             data-testid={`button-edit-redirect-auto-${redirect.id}`}
                           >
                             <Edit size={16} />
@@ -281,7 +282,7 @@ export function RedirectsTab() {
                               }
                             }}
                             className="text-stone-500 hover:text-stone-500"
-                            title="Slett"
+                            title={t("redirectsTab:slett")}
                             data-testid={`button-delete-redirect-auto-${redirect.id}`}
                           >
                             <Trash2 size={16} />
@@ -311,7 +312,7 @@ export function RedirectsTab() {
             <div className="text-center py-8 text-stone-500">
               <ExternalLink size={32} className="mx-auto mb-2 opacity-50" />
               <p>Ingen manuelle redirects opprettet</p>
-              <p className="text-sm mt-1">Klikk "Ny redirect" for å opprette en</p>
+              <p className="text-sm mt-1">{t("redirectsTab:klikkNyRedirectForAa")}</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -355,7 +356,7 @@ export function RedirectsTab() {
                           <button
                             onClick={() => startEditing(redirect)}
                             className="text-stone-500 hover:text-[#D4AF37]"
-                            title="Rediger"
+                            title={t("redirectsTab:rediger")}
                             data-testid={`button-edit-redirect-${redirect.id}`}
                           >
                             <Edit size={16} />
@@ -367,7 +368,7 @@ export function RedirectsTab() {
                               }
                             }}
                             className="text-stone-500 hover:text-stone-500"
-                            title="Slett"
+                            title={t("redirectsTab:slett")}
                             data-testid={`button-delete-redirect-${redirect.id}`}
                           >
                             <Trash2 size={16} />

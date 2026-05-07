@@ -7,6 +7,7 @@ import {
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { STATUS_COLORS } from "./AdsManagerTab-types";
 
+import { useTranslation } from "react-i18next";
 export function CopyButton({ text, label }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = useCallback(() => {
@@ -29,7 +30,7 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
 export function StatusBadge({ status }: { status: string }) {
   const labels: Record<string, string> = {
     draft: "Utkast", active: "Aktiv", paused: "Pauset",
-    completed: "Fullført", archived: "Arkivert", winner: "Vinner", loser: "Taper",
+    completed: t("adsManagerTabHelpers:fullfoert"), archived: "Arkivert", winner: "Vinner", loser: "Taper",
   };
   return (
     <span className={`px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[status] || "bg-stone-100 text-stone-600"}`}>

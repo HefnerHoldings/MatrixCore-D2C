@@ -4,11 +4,12 @@
 // eller monitor-tjenesten friskmelder den).
 import { useState } from "react";
 
+import { useTranslation } from "react-i18next";
 const SNOOZE_PRESETS: Array<{ label: string; hours: number | null }> = [
   { label: "4 timer", hours: 4 },
   { label: "24 timer", hours: 24 },
   { label: "7 dager", hours: 24 * 7 },
-  { label: "Ingen tidsfrist", hours: null },
+  { label: t("ackDialog:ingenTidsfrist"), hours: null },
 ];
 
 export function AckDialog({
@@ -58,7 +59,7 @@ export function AckDialog({
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             rows={3}
-            placeholder="F.eks. Varslet leverandør, venter på svar"
+            placeholder={t("ackDialog:fEksVarsletLeverandoerVenter")}
             style={{
               padding: 8, borderRadius: 3, background: "#0a1218",
               color: "#cde3ee", border: "1px solid #1f2d3d", fontSize: 12,
@@ -90,7 +91,7 @@ export function AckDialog({
         </div>
         {error ? (
           <div data-testid="text-ack-error" style={{ fontSize: 11, color: "#e0a3a3" }}>
-            Klarte ikke å lagre: {error}
+            {t("ackDialog:klarteIkkeAaLagre")}: {error}
           </div>
         ) : null}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -104,7 +105,7 @@ export function AckDialog({
               border: "1px solid #2d4a5e", background: "transparent", color: "#cde3ee",
               cursor: isPending ? "wait" : "pointer",
             }}
-          >Avbryt</button>
+          >{t("ackDialog:avbryt")}<//button>
           <button
             type="button"
             data-testid="button-ack-submit"

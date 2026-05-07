@@ -101,7 +101,7 @@ function NyPOSkjema({ warehouses, onClose, onCreated }: { warehouses: Warehouse[
 
   const submit = async () => {
     setError(null);
-    if (!supplierName.trim()) { setError("Leverandør-navn kreves"); return; }
+    if (!supplierName.trim()) { setError(t("innkjopsordrer:leverandoerNavnKreves")); return; }
     const cleanLines = lines.filter((l) => l.sku.trim() && l.productName.trim() && l.quantity > 0);
     if (cleanLines.length === 0) { setError("Minst én linje kreves"); return; }
     try {
@@ -133,13 +133,13 @@ function NyPOSkjema({ warehouses, onClose, onCreated }: { warehouses: Warehouse[
     <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-start justify-center pt-12 overflow-auto" data-testid="overlay-ny-po">
       <div className="bg-white border border-slate-200 w-full max-w-3xl p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <div className="text-lg font-semibold">Ny innkjøpsordre</div>
+          <div className="text-lg font-semibold">{t("innkjopsordrer:nyInnkjoepsordre")}</div>
           <button className="text-slate-400 hover:text-slate-700" onClick={onClose} data-testid="btn-lukk-ny-po">×</button>
         </div>
         {error && <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2" data-testid="text-feil-ny-po">{error}</div>}
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm">
-            <div className="text-slate-500 mb-1">Leverandør *</div>
+            <div className="text-slate-500 mb-1">{t("innkjopsordrer:leverandoer")}</div>
             <input className="w-full border border-slate-200 px-2 py-1.5" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} data-testid="input-supplier-name" />
           </label>
           <label className="block text-sm">
@@ -185,8 +185,8 @@ function NyPOSkjema({ warehouses, onClose, onCreated }: { warehouses: Warehouse[
         <div className="flex items-center justify-between pt-3 border-t border-slate-100">
           <div className="text-sm font-medium" data-testid="text-total-ny-po">Totalt: {formatKr(total)}</div>
           <div className="flex gap-2">
-            <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-ny-po">Avbryt</button>
-            <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-opprett-po">Opprett PO</button>
+            <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-ny-po">{t("innkjopsordrer:avbryt")}<//button>
+            <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-opprett-po">{t("innkjopsordrer:opprettPo")}</button>
           </div>
         </div>
       </div>
@@ -209,7 +209,7 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
       .map((l) => ({ lineId: l.id, sku: l.sku, quantity: Number(quantities[l.id] ?? 0) }))
       .filter((l) => l.quantity > 0);
     if (lines.length === 0) {
-      setError("Ingen mengder å motta");
+      setError(t("innkjopsordrer:ingenMengderAaMotta"));
       return;
     }
     try {
@@ -237,7 +237,7 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
         {error && <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2">{error}</div>}
         <table className="w-full text-sm">
           <thead className="text-[10px] tracking-wider text-slate-500 uppercase">
-            <tr><th className="text-left">SKU</th><th className="text-left">Produkt</th><th className="text-right">Bestilt</th><th className="text-right">Mottatt</th><th className="text-right">Mottar nå</th></tr>
+            <tr><th className="text-left">SKU</th><th className="text-left">Produkt</th><th className="text-right">Bestilt</th><th className="text-right">Mottatt</th><th className="text-right">{t("innkjopsordrer:mottarNaa")}</th></tr>
           </thead>
           <tbody>
             {po.lines.map((l) => (
@@ -263,8 +263,8 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
           <textarea className="w-full border border-slate-200 px-2 py-1.5" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="textarea-mottak-notes" />
         </label>
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-          <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-mottak">Avbryt</button>
-          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-bekreft-mottak">Bekreft mottak</button>
+          <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-mottak">{t("innkjopsordrer:avbryt")}<//button>
+          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-bekreft-mottak">{t("innkjopsordrer:bekreftMottak")}</button>
         </div>
       </div>
     </div>
@@ -362,7 +362,7 @@ export default function Innkjopsordrer() {
         activeHub="nettbutikk"
         brand="Royal Tan"
         productName="MATRIX"
-        pageCrumbs={["Nettbutikk", "Lager", "Innkjøps-ordrer"]}
+        pageCrumbs={["Nettbutikk", "Lager", t("innkjopsordrer:innkjoepsOrdrer")]}
         pageTitle={t("inventory.purchaseOrders.title")}
         pageSubtitle={t("inventory.purchaseOrders.subtitle")}
         nav={nav}
@@ -372,18 +372,18 @@ export default function Innkjopsordrer() {
             className={`text-sm ${accent.bg} text-white px-3 py-1.5`}
             onClick={() => setShowNew(true)}
             data-testid="btn-ny-po"
-          >+ Ny innkjøpsordre</button>
+          >{t("innkjopsordrer:nyInnkjoepsordre2")}</button>
         }
       >
         <HubTabs activeId="innkjop" tabs={LAGER_HUB_TABS} />
         <div className="grid grid-cols-4 gap-4">
-          <KpiCard accent={accent} label="TOTALT" value={String(counts.total)} sub="alle ordrer" delta="" deltaTone="neutral" icon="⊞" />
-          <KpiCard accent={accent} label="UTKAST" value={String(counts.draft)} sub="ikke sendt" delta={counts.draft > 0 ? "krever oppfølging" : "ingen"} deltaTone="neutral" icon="✎" />
-          <KpiCard accent={accent} label="VENTER" value={String(counts.pending)} sub="sendt / delvis mottatt" delta="" deltaTone="neutral" icon="↻" />
-          <KpiCard accent={accent} label="MOTTATT" value={String(counts.received)} sub="fullført" delta="" deltaTone="up" icon="✓" />
+          <KpiCard accent={accent} label="TOTALT" value={String(counts.total)} sub={t("innkjopsordrer:alleOrdrer")} delta="" deltaTone="neutral" icon="⊞" />
+          <KpiCard accent={accent} label="UTKAST" value={String(counts.draft)} sub={t("innkjopsordrer:ikkeSendt")} delta={counts.draft > 0 ? t("innkjopsordrer:kreverOppfoelging") : "ingen"} deltaTone="neutral" icon="✎" />
+          <KpiCard accent={accent} label="VENTER" value={String(counts.pending)} sub={t("innkjopsordrer:sendtDelvisMottatt")} delta="" deltaTone="neutral" icon="↻" />
+          <KpiCard accent={accent} label="MOTTATT" value={String(counts.received)} sub={t("innkjopsordrer:fullfoert")} delta="" deltaTone="up" icon="✓" />
         </div>
 
-        <Card title="Alle innkjøpsordrer" subtitle={orders.length ? `${orders.length} ordrer` : "Ingen ordrer ennå"} className="col-span-12">
+        <Card title={t("innkjopsordrer:alleInnkjopsordrer")} subtitle={orders.length ? t("innkjopsordrer:ordersLengthOrdrer", { count: orders.length }) : t("innkjopsordrer:ingenOrdrerEnnaa")} className="col-span-12">
           {frontOptions.length > 0 && (
             <div className="flex items-center gap-2 px-3 pt-1 pb-3 text-xs text-slate-500">
               <span>Front:</span>
@@ -410,7 +410,7 @@ export default function Innkjopsordrer() {
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
                   <th className="text-left py-2">PO-nr</th>
-                  <th className="text-left">Leverandør</th>
+                  <th className="text-left">{t("innkjopsordrer:leverandoer2")}</th>
                   <th className="text-left">Front</th>
                   <th className="text-left">Status</th>
                   <th className="text-right">Linjer</th>
@@ -435,7 +435,7 @@ export default function Innkjopsordrer() {
                         {o.status === "draft" && (
                           <>
                             <button className={`${accent.text} hover:underline`} onClick={() => sendMut.mutate(o.id)} data-testid={`btn-send-${o.poNumber}`}>Send</button>
-                            <button className="text-rose-600 hover:underline" onClick={() => cancelMut.mutate(o.id)} data-testid={`btn-avbryt-${o.poNumber}`}>Avbryt</button>
+                            <button className="text-rose-600 hover:underline" onClick={() => cancelMut.mutate(o.id)} data-testid={ t("innkjopsordrer:btnAvbrytOponumber", { opoNumber: o.poNumber })}>{t("innkjopsordrer:avbryt")}</button>
                           </>
                         )}
                         {(o.status === "sent" || o.status === "partially_received") && (

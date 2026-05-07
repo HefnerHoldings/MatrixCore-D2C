@@ -28,6 +28,7 @@ import {
 } from "./ProductionWizard-types";
 import { StepHeader, RecommendationCard, SummaryCard } from "./ProductionWizard-helpers";
 
+import { useTranslation } from "react-i18next";
 export function StepCategories({
   state,
   recs,
@@ -91,14 +92,14 @@ export function StepCategories({
                 <span className="text-xs font-medium text-stone-600">Totalt</span>
                 <span className={`text-sm font-bold ${categoryTotal === 100 ? "text-stone-800" : "text-[#B8965A]"}`}>
                   {categoryTotal}%
-                  {categoryTotal !== 100 && <span className="text-[10px] font-normal text-stone-400 ml-1">(bør være 100%)</span>}
+                  {categoryTotal !== 100 && <span className="text-[10px] font-normal text-stone-400 ml-1">{t("productionWizardSteps2:boerVaere100")}</span>}
                 </span>
               </div>
             </div>
           ) : (
             <div className="text-sm text-stone-500 py-10 text-center border border-dashed border-stone-200">
               <Layers size={24} className="mx-auto text-stone-300 mb-2" />
-              Ingen kategorier funnet. Opprett kategorier i Oppsett-fanen først.
+              {t("productionWizardSteps2:ingenKategorierFunnetOpprettKategorier")}
             </div>
           )}
         </div>
@@ -125,7 +126,7 @@ export function StepCategories({
           )}
 
           {recs && recs.categories.performance.length > 0 && (
-            <RecommendationCard title="Kategori-oversikt" icon={BarChart3}>
+            <RecommendationCard title={t("productionWizardSteps2:kategoriOversikt")} icon={BarChart3}>
               <div className="space-y-1.5">
                 {recs.categories.performance.map(c => (
                   <div key={c.id} className="flex items-center justify-between text-xs">
@@ -149,7 +150,7 @@ export function StepCategories({
                   .map(c => (
                     <p key={c.id} className="text-xs text-stone-500 flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 bg-[#D4AF37]" />
-                      {c.name} — ingen artikler ennå
+                      {c.name} — {t("productionWizardSteps2:ingenArtiklerEnnaa")}
                     </p>
                   ))}
               </div>
@@ -185,7 +186,7 @@ export function StepAutomation({
               {
                 key: "autoGenerateProposals" as const,
                 label: "Automatisk forslagsgenerering",
-                desc: "AI lager artikkelforslag basert på kjerneord og strategi",
+                desc: t("productionWizardSteps2:aILagerArtikkelforslagBasertPaa"),
                 value: state.autoGenerateProposals,
               },
               {
@@ -197,7 +198,7 @@ export function StepAutomation({
               {
                 key: "researchEnabled" as const,
                 label: "Research-modus",
-                desc: "AI oppdager nye nøkkelord-muligheter automatisk",
+                desc: t("productionWizardSteps2:aIOppdagerNyeNoekkelordMuligheter"),
                 value: state.researchEnabled,
               },
             ].map((toggle) => (
@@ -257,12 +258,12 @@ export function StepAutomation({
           <div className="border border-stone-200 p-3 bg-stone-50/40 space-y-3">
             <div>
               <div className="text-xs font-semibold text-stone-700 mb-0.5">Kvalitets-varsel (daglig jobb)</div>
-              <p className="text-[11px] text-stone-500">Når andelen røde novelty-rapporter eller suksessraten på auto-regen krysser disse tersklene, sender systemet et varsel.</p>
+              <p className="text-[11px] text-stone-500">{t("productionWizardSteps2:naarAndelenRoedeNoveltyRapporter")}</p>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-medium text-stone-600">Rød-andel terskel</label>
+                <label className="text-[11px] font-medium text-stone-600">{t("productionWizardSteps2:roedAndelTerskel")}</label>
                 <span className="text-[11px] tabular-nums text-stone-700">
                   {(state.noveltyRedAlertPct * 100).toFixed(0)}%
                 </span>
@@ -276,7 +277,7 @@ export function StepAutomation({
                 className="w-full accent-[#D4AF37]"
                 data-testid="slider-novelty-red-alert-pct"
               />
-              <p className="text-[10px] text-stone-400 mt-0.5">Varsel når mer enn så stor andel av novelty-rapporter er røde i siste 7 dager.</p>
+              <p className="text-[10px] text-stone-400 mt-0.5">{t("productionWizardSteps2:varselNaarMerEnnSaa")}</p>
             </div>
 
             <div>
@@ -295,7 +296,7 @@ export function StepAutomation({
                 className="w-full accent-[#D4AF37]"
                 data-testid="slider-auto-regen-success-floor"
               />
-              <p className="text-[10px] text-stone-400 mt-0.5">Varsel når suksessraten på auto-regen faller under denne terskelen.</p>
+              <p className="text-[10px] text-stone-400 mt-0.5">{t("productionWizardSteps2:varselNaarSuksessratenPaaAuto")}</p>
             </div>
 
             <div>
@@ -340,8 +341,8 @@ export function StepAutomation({
             <RecommendationCard title="AI-anbefalinger" icon={Sparkles}>
               <div className="text-xs space-y-2">
                 {[
-                  { label: "Auto-publisering", value: recs.automation.recommendAutoPublish, yes: "Anbefalt", no: "Ikke anbefalt ennå" },
-                  { label: "Research", value: recs.automation.recommendResearch, yes: "Anbefalt", no: "Ikke nødvendig" },
+                  { label: "Auto-publisering", value: recs.automation.recommendAutoPublish, yes: "Anbefalt", no: t("productionWizardSteps2:ikkeAnbefaltEnnaa") },
+                  { label: "Research", value: recs.automation.recommendResearch, yes: "Anbefalt", no: t("productionWizardSteps2:ikkeNoedvendig") },
                 ].map((item, i) => (
                   <div key={i} className="flex items-center justify-between">
                     <span className="text-stone-500">{item.label}</span>
@@ -375,7 +376,7 @@ export function StepAutomation({
                   <p className="text-stone-500">God kvalitet — auto-publisering er trygt.</p>
                 )}
                 {recs.automation.avgRecentSeoScore > 0 && recs.automation.avgRecentSeoScore < 70 && (
-                  <p className="text-[#B8965A]">Kvaliteten bør forbedres før auto-publisering.</p>
+                  <p className="text-[#B8965A]">{t("productionWizardSteps2:kvalitetenBoerForbedresFoerAuto")}</p>
                 )}
                 {recs.automation.missingRequirements.length > 0 && (
                   <div className="mt-1 p-2 bg-stone-50 border border-stone-200">
@@ -410,7 +411,7 @@ export function StepSummary({
       <div className="flex items-start justify-between">
         <div>
           <h3 className="text-base font-bold text-stone-900">Oppsummering</h3>
-          <p className="text-sm text-stone-500 mt-0.5">Gjennomgå innstillingene dine før aktivering</p>
+          <p className="text-sm text-stone-500 mt-0.5">{t("productionWizardSteps2:gjennomgaaInnstillingeneDineFoerAktiveri")}</p>
         </div>
         {allComplete && (
           <span className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-[#D4AF37]/10 text-[#B8965A] border border-[#D4AF37]/20">
@@ -454,7 +455,7 @@ export function StepSummary({
             <span className="px-1.5 py-0.5 bg-stone-100 border border-stone-200 text-stone-700">{state.defaultLength}</span>
             <span className="px-1.5 py-0.5 bg-stone-100 border border-stone-200 text-stone-700">{state.brandMentionLevel}</span>
           </div>
-          <p className="text-[11px] text-stone-400 mt-1.5">Målgruppe: {state.defaultAudience}</p>
+          <p className="text-[11px] text-stone-400 mt-1.5">{t("productionWizardSteps2:maalgruppe")}: {state.defaultAudience}</p>
           {Object.keys(state.articleTypeDistribution).length > 0 && (
             <div className="flex flex-wrap gap-1 text-[10px] mt-1.5">
               {Object.entries(state.articleTypeDistribution)
@@ -493,7 +494,7 @@ export function StepSummary({
                     ? "bg-[#D4AF37]/10 border-[#D4AF37]/30 text-[#B8965A]"
                     : "bg-stone-50 border-stone-200 text-stone-400"
                 }`}>
-                  {toggle.active ? "●" : "○"} {toggle.label}: {toggle.active ? "PÅ" : "AV"}
+                  {toggle.active ? "●" : "○"} {toggle.label}: {toggle.active ? t("productionWizardSteps2:paa") : "AV"}
                 </span>
               ))}
               <span className="px-2 py-1 border border-stone-200 bg-stone-50 text-stone-600">
@@ -504,7 +505,7 @@ export function StepSummary({
               </span>
               {/* Task #665 — vis kvalitets-varsel-tersklene i oppsummeringen. */}
               <span className="px-2 py-1 border border-stone-200 bg-stone-50 text-stone-600" data-testid="summary-novelty-red-alert-pct">
-                Rød-varsel: {(state.noveltyRedAlertPct * 100).toFixed(0)}%
+                {t("productionWizardSteps2:rodVarsel")}: {(state.noveltyRedAlertPct * 100).toFixed(0)}%
               </span>
               <span className="px-2 py-1 border border-stone-200 bg-stone-50 text-stone-600" data-testid="summary-auto-regen-success-floor">
                 Auto-regen min: {(state.autoRegenSuccessFloor * 100).toFixed(0)}%

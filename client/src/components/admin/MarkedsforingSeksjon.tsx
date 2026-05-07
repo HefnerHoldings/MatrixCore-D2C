@@ -9,8 +9,9 @@ import PerformanceAnalyticsTab from "@/components/admin/PerformanceAnalyticsTab"
 import { KampanjeHub } from "@/components/admin/KampanjeHub";
 import { DriftsoversiktPage } from "@/components/admin/DriftsoversiktPage";
 
+import { useTranslation } from "react-i18next";
 type MarkedsforingSection =
-  | "oversikt"
+  {t("markedsforingSeksjon:oversikt2")}
   | "kampanjer"
   | "kreativt-verksted"
   | "ab-testing"
@@ -39,13 +40,13 @@ type MarkedsforingSection =
   | "pa-reports";
 
 const sectionMap: Record<string, MarkedsforingSection> = {
-  oversikt: "oversikt",
-  marketing: "oversikt",
-  markedsforing: "oversikt",
-  kampanjer: "kampanjer",
-  kampanjebygger: "kampanjer",
-  "marketing-center": "kampanjer",
-  senter: "kampanjer",
+  {t("markedsforingSeksjon:oversiktTMarkedsforingseksjonOversikt")}
+  {t("markedsforingSeksjon:marketingTMarkedsforingseksjonOversikt")}
+  markedsforing: t("markedsforingSeksjon:oversikt"),
+  kampanjer: t("markedsforingSeksjon:kampanjer"),
+  kampanjebygger: t("markedsforingSeksjon:kampanjer"),
+  "marketing-center": t("markedsforingSeksjon:kampanjer"),
+  senter: t("markedsforingSeksjon:kampanjer"),
   "ads-manager": "kreativt-verksted",
   annonsestudio: "kreativt-verksted",
   "kreativt-verksted": "kreativt-verksted",
@@ -82,11 +83,11 @@ const sectionMap: Record<string, MarkedsforingSection> = {
   "ki-strategy-briefs": "ki-strategy-briefs",
 
   // AP sections
-  partnere: "ap-partnere-kampanjer",
-  "ads-partners": "ap-oversikt",
-  "ap-oversikt": "ap-oversikt",
-  "partnere-kampanjer": "ap-partnere-kampanjer",
-  "ap-partnere-kampanjer": "ap-partnere-kampanjer",
+  partnere: t("markedsforingSeksjon:apPartnereKampanjer"),
+  "ads-partners": t("markedsforingSeksjon:apOversikt"),
+  t("markedsforingSeksjon:apOversikt"): t("markedsforingSeksjon:apOversikt"),
+  "partnere-kampanjer": t("markedsforingSeksjon:apPartnereKampanjer"),
+  t("markedsforingSeksjon:apPartnereKampanjer"): t("markedsforingSeksjon:apPartnereKampanjer"),
   sporingsrapporter: "ap-sporingsrapporter",
   "ap-sporingsrapporter": "ap-sporingsrapporter",
   "ai-analyse": "ap-ai-analyse",
@@ -126,8 +127,8 @@ const kiSectionMap: Partial<Record<MarkedsforingSection, string>> = {
 };
 
 const apSectionMap: Partial<Record<MarkedsforingSection, string>> = {
-  "ap-oversikt": "oversikt",
-  "ap-partnere-kampanjer": "partnere-kampanjer",
+  "ap-oversikt": t("markedsforingSeksjon:oversikt"),
+  "ap-partnere-kampanjer": t("markedsforingSeksjon:partnereKampanjer"),
   "ap-sporingsrapporter": "sporingsrapporter",
   "ap-ai-analyse": "ai-analyse",
   "ap-variant-requests": "variant-requests",
@@ -152,10 +153,10 @@ interface MarkedsforingSeksjonProps {
 
 export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBriefData, campaignHubId, showDrift }: MarkedsforingSeksjonProps) {
   const resolveSection = (s?: string): MarkedsforingSection => {
-    if (campaignHubId) return "kampanje-hub";
+    {t("markedsforingSeksjon:ifCampaignhubidReturnKampanjeHub")}
     if (showDrift) return "drift";
-    if (!s) return "oversikt";
-    return sectionMap[s] ?? "oversikt";
+    {t("markedsforingSeksjon:ifSReturnOversikt")}
+    {t("markedsforingSeksjon:returnSectionmapSTMarkedsforingseksjon")}
   };
 
   const [activeSection, setActiveSection] = useState<MarkedsforingSection>(resolveSection(initialSection));

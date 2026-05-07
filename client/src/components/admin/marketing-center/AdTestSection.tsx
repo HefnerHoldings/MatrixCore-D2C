@@ -24,6 +24,7 @@ import {
 import type { CrossMatrixData, AdCreativeData, TargetSuggestion, ExperimentListItem } from "./types";
 import { fmt, crColor, platformColor, platformIcon } from "./utils";
 
+import { useTranslation } from "react-i18next";
 export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
   // Task #361 — annonse-eksperiment-data leses fra experiment_results og
   // ad_spend, som ikke fanger admin-browsing. Vi godtar prop for konsistens.
@@ -147,7 +148,7 @@ export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { d
           ) : selectedExperiment === "all" ? (
             <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded" data-testid="info-select-experiment">
               <Target size={24} className="text-stone-400 mx-auto mb-3" />
-              <p className="text-sm font-medium text-stone-700">Velg et eksperiment for å se kryssmatrise</p>
+              <p className="text-sm font-medium text-stone-700">{t("adTestSection:velgEtEksperimentForAa")}</p>
               <p className="text-xs text-stone-500 mt-1">Kryssmatrisen viser landingssider × annonsetyper med konverteringsdata</p>
             </div>
           ) : matrixData?.matrix && matrixData.matrix.length > 0 ? (
@@ -175,7 +176,7 @@ export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { d
                     <tr className="border-b border-stone-200 text-stone-500">
                       <th className="text-left py-3 px-3 font-medium">Landingsside</th>
                       <th className="text-left py-3 px-3 font-medium">Annonsetype</th>
-                      <th className="text-right py-3 px-3 font-medium">Besøk</th>
+                      <th className="text-right py-3 px-3 font-medium">{t("adTestSection:besoek")}</th>
                       <th className="text-right py-3 px-3 font-medium">Konv.</th>
                       <th className="text-right py-3 px-3 font-medium">CR</th>
                       <th className="text-right py-3 px-3 font-medium">Kostnad</th>
@@ -266,8 +267,8 @@ export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { d
           ) : (
             <div className="text-center py-12" data-testid="empty-matrix">
               <Target size={24} className="text-stone-400 mx-auto mb-3" />
-              <p className="text-sm text-stone-600 font-medium">Ingen data for dette eksperimentet ennå</p>
-              <p className="text-xs text-stone-500 mt-1">Resultater vil vises her når eksperimentet samler data</p>
+              <p className="text-sm text-stone-600 font-medium">{t("adTestSection:ingenDataForDetteEksperimentet")}</p>
+              <p className="text-xs text-stone-500 mt-1">{t("adTestSection:resultaterVilVisesHerNaar")}</p>
             </div>
           )}
         </div>
@@ -339,8 +340,8 @@ export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { d
           ) : (
             <div className="text-center py-12" data-testid="empty-creatives">
               <Megaphone size={24} className="text-stone-400 mx-auto mb-3" />
-              <p className="text-sm text-stone-600 font-medium">Ingen annonsedata ennå</p>
-              <p className="text-xs text-stone-500 mt-1">Data vises her når annonsekampanjer registrerer klikk og konverteringer</p>
+              <p className="text-sm text-stone-600 font-medium">{t("adTestSection:ingenAnnonsedataEnnaa")}</p>
+              <p className="text-xs text-stone-500 mt-1">{t("adTestSection:dataVisesHerNaarAnnonsekampanjer")}</p>
             </div>
           )}
         </div>
@@ -411,7 +412,7 @@ export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { d
                   <div>
                     <p className="text-xs font-medium text-stone-700">Targeting-forslag er hypoteser</p>
                     <p className="text-[11px] text-stone-600 mt-0.5">
-                      Forslagene over er basert på historiske data og vises som informasjon. Endringer i targeting og budsjett styres via MatrixCORE.
+                      {t("adTestSection:forslageneOverErBasertPaa")}
                     </p>
                   </div>
                 </div>
@@ -421,10 +422,10 @@ export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { d
                 const anomalies: { platform: string; issue: string; severity: "warning" | "critical" }[] = [];
                 for (const s of targetData.suggestions) {
                   if (s.cpa > 500 && s.conversions > 0) {
-                    anomalies.push({ platform: s.platform, issue: `Høy CPA (${formatKr(s.cpa)}) — bør optimaliseres`, severity: "warning" });
+                    anomalies.push({ platform: s.platform, issue: t("adTestSection:hoeyCpaFormatkrscpaBoerOptimaliseres", { formatKrscpa: formatKr(s.cpa) }), severity: "warning" });
                   }
                   if (s.ctr < 0.5 && s.impressions > 1000) {
-                    anomalies.push({ platform: s.platform, issue: `Svært lav CTR (${s.ctr}%) — kreativene engasjerer ikke`, severity: "critical" });
+                    anomalies.push({ platform: s.platform, issue: t("adTestSection:svaertLavCtrSctrKreativene", { sctr: s.ctr }), severity: "critical" });
                   }
                   if (s.spend > 0 && s.conversions === 0) {
                     anomalies.push({ platform: s.platform, issue: `${formatKr(s.spend)} brukt uten konverteringer`, severity: "critical" });
@@ -458,8 +459,8 @@ export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { d
           ) : (
             <div className="text-center py-12" data-testid="empty-targeting">
               <Globe size={24} className="text-stone-400 mx-auto mb-3" />
-              <p className="text-sm text-stone-600 font-medium">Ingen plattformdata ennå</p>
-              <p className="text-xs text-stone-500 mt-1">Targeting-forslag vises her når annonsedata fra Meta, Google eller TikTok er tilgjengelig</p>
+              <p className="text-sm text-stone-600 font-medium">{t("adTestSection:ingenPlattformdataEnnaa")}</p>
+              <p className="text-xs text-stone-500 mt-1">{t("adTestSection:targetingForslagVisesHerNaar")}</p>
             </div>
           )}
         </div>

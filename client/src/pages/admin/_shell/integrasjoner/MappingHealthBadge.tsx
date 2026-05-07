@@ -5,6 +5,7 @@
 import type { CSSProperties } from "react";
 import type { MappingHealthRow } from "./types";
 
+import { useTranslation } from "react-i18next";
 export function MappingHealthBadge({
   mappingId,
   health,
@@ -42,7 +43,7 @@ export function MappingHealthBadge({
       <span
         data-testid={`text-mapping-health-${mappingId}`}
         style={{ ...baseStyle, color: "#9bb0c0", borderColor: "#2d3d4f", background: "#101820" }}
-        title="Ingen webhooks med matchende event-type i utvalget — ikke nok data til å vurdere drift-helse."
+        title={t("mappingHealthBadge:ingenWebhooksMedMatchendeEvent")}
       >
         ingen data
       </span>
@@ -58,20 +59,20 @@ export function MappingHealthBadge({
   const tooltipParts: string[] = [
     `${health.hits} av ${health.evaluated} webhooks ga en verdi (${pct}%).`,
   ];
-  if (isWarn) tooltipParts.push("⚠ Under 50% — sjekk om sourcePath er ute av synk med leverandørens payload.");
+  if (isWarn) tooltipParts.push(t("mappingHealthBadge:under50SjekkOmSourcepath"));
   if (health.failureExample) {
     const fe = health.failureExample;
     tooltipParts.push("");
-    tooltipParts.push(`Eksempel på webhook som feilet (${fe.createdAt}):`);
+    tooltipParts.push( t("mappingHealthBadge:eksempelPaaWebhookSomFeilet", { fecreatedAt: fe.createdAt }));
     if (fe.eventType) tooltipParts.push(`  event-type: ${fe.eventType}`);
     tooltipParts.push(
       fe.reason === "error"
-        ? `  feil: ${fe.errorMessage ?? "ukjent"}`
+        ? t("mappingHealthBadge:feilFeerrormessageUkje", { feerrorMessage__ukje: fe.errorMessage ?? "ukjent" })
         : "  regelen returnerte undefined for denne payloaden",
     );
     tooltipParts.push(`  payload: ${fe.payloadPreview}`);
     tooltipParts.push("");
-    tooltipParts.push("Klikk for å åpne full payload-debugger.");
+    tooltipParts.push(t("mappingHealthBadge:klikkForAaAapneFull"));
   }
 
   const inboxId = health.failureExample?.inboxId;

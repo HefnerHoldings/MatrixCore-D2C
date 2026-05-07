@@ -107,7 +107,7 @@ export function StudioToolbar({
               disabled={historyIndex >= contentHistoryLength - 1}
               className="text-white hover:bg-white/10 h-8 w-8 p-0"
               data-testid="button-redo"
-              title={t("articleStudio.toolbar.redo", "Gjør om")}
+              title={t("articleStudio.toolbar.redo", t("articleStudioToolbar:gjoerOm"))}
             >
               <Redo size={14} />
             </Button>
@@ -169,7 +169,7 @@ export function StudioToolbar({
               if (status === "published" || articleId) {
                 window.open(`/${slug}`, "_blank");
               } else {
-                toast({ title: t("articleStudio.toolbar.previewUnavailable", "Ikke tilgjengelig"), description: t("articleStudio.toolbar.previewSaveFirst", "Lagre artikkelen først for å forhåndsvise.") });
+                toast({ title: t("articleStudio.toolbar.previewUnavailable", "Ikke tilgjengelig"), description: t("articleStudio.toolbar.previewSaveFirst", t("articleStudioToolbar:lagreArtikkelenFoerstForAa")) });
               }
             }}
             data-testid="button-preview"

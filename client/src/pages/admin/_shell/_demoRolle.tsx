@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useTranslation } from "react-i18next";
 export type DemoRolle = "admin" | "bruker";
 
 const FULL_KEY = "rt-hub-mockup:v1:demo:rolle";
@@ -77,14 +78,14 @@ export function DemoRolleToggle({ navaerendeBruker }: { navaerendeBruker: string
         <div
           role="tablist"
           className="ml-1 flex items-center bg-slate-100 rounded-full p-0.5"
-          aria-label="Velg demo-rolle"
+          aria-label={t("_demoRolle:velgDemoRolle")}
         >
           <button
             type="button"
             role="tab"
             aria-selected={erAdmin}
             onClick={() => setRolle("admin")}
-            title="Admin ser Rediger og Slett på alle notater."
+            title={t("_demoRolle:adminSerRedigerOgSlett")}
             className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors ${
               erAdmin
                 ? "bg-slate-900 text-white shadow"
@@ -116,7 +117,7 @@ export function DemoRolleToggle({ navaerendeBruker }: { navaerendeBruker: string
         data-testid="text-demo-rolle-hjelp"
       >
         {erAdmin
-          ? "Admin: Rediger og Slett vises på alle rader."
+          ? t("_demoRolle:adminRedigerOgSlettVises")
           : `Vanlig bruker: kun «${navaerendeBruker}» sine egne notater kan redigeres.`}
       </div>
     </div>
@@ -137,7 +138,7 @@ export function LaastForklaring({
       data-testid={testid}
     >
       <span aria-hidden>!</span>
-      <span>Låst — skrevet av {forfatter}</span>
+      <span>{t("_demoRolle:laastSkrevet")} {forfatter}</span>
     </div>
   );
 }

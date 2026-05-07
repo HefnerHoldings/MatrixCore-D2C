@@ -3,6 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link2, AlertTriangle, ArrowRight, ArrowDown, Sparkles, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 
+import { useTranslation } from "react-i18next";
 interface LinkStat {
   id: string;
   title: string;
@@ -46,7 +47,7 @@ function SuggestButton({ articleId }: { articleId: string }) {
         data-testid={`button-suggest-links-${articleId}`}
       >
         {suggestMutation.isPending ? <RefreshCw size={10} className="animate-spin" /> : <Sparkles size={10} />}
-        Foreslå
+        {t("internalLinksOverview:foreslaa")}
       </button>
       {suggestMutation.isError && (
         <p className="text-xs text-stone-500 mt-1">{(suggestMutation.error as Error)?.message || "Feil"}</p>
@@ -133,7 +134,7 @@ export function InternalLinksOverview() {
         </div>
         <div className="bg-white p-3 text-center">
           <div className="text-xl font-bold text-stone-900" data-testid="text-avg-outgoing">{data.averageOutgoing}</div>
-          <div className="text-xs text-stone-500">Snitt utgående</div>
+          <div className="text-xs text-stone-500">{t("internalLinksOverview:snittUtgaaende")}</div>
         </div>
         <div className="bg-white p-3 text-center">
           <div className="text-xl font-bold text-stone-900" data-testid="text-avg-incoming">{data.averageIncoming}</div>
@@ -162,7 +163,7 @@ export function InternalLinksOverview() {
         <div className="border border-stone-200 bg-stone-50">
           <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
             <ArrowRight size={14} className="text-stone-500" />
-            <span className="text-sm font-medium text-stone-600">Ingen utgående lenker ({data.noOutgoingLinks.length})</span>
+            <span className="text-sm font-medium text-stone-600">{t("internalLinksOverview:ingenUtgaaendeLenker")} ({data.noOutgoingLinks.length})</span>
           </div>
           <div className="divide-y divide-amber-100">
             {data.noOutgoingLinks.slice(0, 8).map(page => (
@@ -179,7 +180,7 @@ export function InternalLinksOverview() {
         <div className="border border-stone-200 bg-stone-50">
           <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
             <ArrowDown size={14} className="text-stone-500" />
-            <span className="text-sm font-medium text-stone-600">Færrest innkommende lenker (topp 10)</span>
+            <span className="text-sm font-medium text-stone-600">{t("internalLinksOverview:faerrestInnkommendeLenkerTopp10")}</span>
           </div>
           <div className="divide-y divide-orange-100">
             {data.fewestIncoming.map(page => (
@@ -193,7 +194,7 @@ export function InternalLinksOverview() {
         <div className="border border-stone-200 bg-stone-50">
           <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
             <ArrowRight size={14} className="text-stone-500" />
-            <span className="text-sm font-medium text-stone-600">Få utgående lenker ({data.lowOutgoingLinks.length})</span>
+            <span className="text-sm font-medium text-stone-600">{t("internalLinksOverview:faaUtgaaendeLenker")} ({data.lowOutgoingLinks.length})</span>
           </div>
           <div className="divide-y divide-yellow-100">
             {data.lowOutgoingLinks.slice(0, 8).map(page => (

@@ -104,7 +104,7 @@ export function PeriodSelector({
     { key: "last_30", label: t("shared.periodSelector.last30", "30 dager") },
     { key: "this_month", label: t("shared.periodSelector.thisMonth", "Denne mnd") },
     { key: "this_quarter", label: t("shared.periodSelector.thisQuarter", "Kvartalet") },
-    { key: "this_year", label: t("shared.periodSelector.thisYear", "I år") },
+    { key: "this_year", label: t("shared.periodSelector.thisYear", t("periodSelector:iAar")) },
   ];
 
   const compareOptions: { key: CompareMode; label: string }[] = [

@@ -26,7 +26,7 @@ const STATUS_LABELS: Record<string, string> = {
   active: "Aktiv",
   running: "Aktiv",
   paused: "Pauset",
-  completed: "Fullført",
+  completed: t("kampanjeHub:fullfoert"),
   archived: "Arkivert",
 };
 
@@ -44,7 +44,7 @@ const TABS = [
   { id: "landingssider", label: "Landingssider", icon: FileText },
   { id: "artikler", label: "Tilknyttede artikler", icon: LinkIcon },
   { id: "ab-tester", label: "A/B-tester", icon: FlaskConical },
-  { id: "malgrupper", label: "Målgrupper", icon: UsersRound },
+  { id: "malgrupper", label: t("kampanjeHub:maalgrupper"), icon: UsersRound },
   { id: "ytelse", label: "Ytelse-tidsserie", icon: LineChart },
 ] as const;
 
@@ -117,7 +117,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
       qc.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
       if (res?.id) navigate(`/admin/markedsforing/kampanjer/${res.id}`);
     },
-    onError: () => toast({ title: tr("kampanjeHub.header.duplicateNotSupported", "Duplisering støttes ikke ennå"), variant: "destructive" }),
+    onError: () => toast({ title: tr("kampanjeHub.header.duplicateNotSupported", t("kampanjeHub:dupliseringStoettesIkkeEnnaa")), variant: "destructive" }),
   });
 
   if (isLoading) {
@@ -136,7 +136,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
           className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800 mb-4"
           data-testid="button-back-marketing"
         >
-          <ArrowLeft size={14} /> {tr("kampanjeHub.page.backToMarketing", "Tilbake til markedsføring")}
+          <ArrowLeft size={14} /> {tr("kampanjeHub.page.backToMarketing", t("kampanjeHub:tilbakeTilMarkedsfoering"))}
         </button>
         <p className="text-sm text-red-600">{tr("kampanjeHub.page.loadError", "Kunne ikke hente kampanjen.")}</p>
       </div>
@@ -332,7 +332,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
           />
 
           <div className="bg-white border border-stone-200 p-4">
-            <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3">{tr("kampanjeHub.tools.title", "Verktøy")}</h3>
+            <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3">{tr("kampanjeHub.tools.title", t("kampanjeHub:verktoey"))}</h3>
             <div className="space-y-1.5">
               <ToolButton icon={<Plus size={12} />} label={tr("kampanjeHub.tools.newAdVariant", "Ny annonsevariant")} onClick={() => navigate(`/admin/markedsforing?section=kreativt-verksted&campaignId=${campaignId}`)} testId="tool-new-variant" />
               <ToolButton icon={<FileText size={12} />} label={tr("kampanjeHub.tools.newLandingPage", "Ny landingsside")} onClick={() => navigate(`/admin/markedsforing?section=kampanjesider&campaignId=${campaignId}`)} testId="tool-new-lp" />
@@ -360,16 +360,16 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
             </h3>
             <ul className="text-[11px] text-stone-600 space-y-1.5">
               {kpis.roas > 0 && kpis.roas < 1 && (
-                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> ROAS er under 1x. Vurder å pause svake varianter.</li>
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> {t("kampanjeHub:rOASErUnder1xVurder")}</li>
               )}
               {kpis.cpa > 0 && c.goalType === "conversions" && c.goalValue && kpis.cpa > c.goalValue && (
-                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> CPA over mål ({fmtKr(c.goalValue)}).</li>
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> {t("kampanjeHub:cpaOverMaal", { goal: fmtKr(c.goalValue) })}</li>
               )}
               {(data.variants?.length || 0) === 0 && (
-                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> Ingen aktive annonsevarianter ennå.</li>
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> {t("kampanjeHub:ingenAktiveAnnonsevarianterEnnaa")}</li>
               )}
               {(data.articles?.length || 0) === 0 && (
-                <li className="flex items-start gap-1.5"><LinkIcon size={11} className="text-stone-400 shrink-0 mt-0.5" /> Ingen artikler tilknyttet — koble innhold for SEO-løft.</li>
+                <li className="flex items-start gap-1.5"><LinkIcon size={11} className="text-stone-400 shrink-0 mt-0.5" /> {t("kampanjeHub:ingenArtiklerTilknyttetKobleInnhold")}</li>
               )}
               {kpis.budgetUsedPct !== null && kpis.budgetUsedPct > 90 && (
                 <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> Over 90% av budsjettet brukt.</li>
@@ -378,7 +378,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
                 <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-stone-400 shrink-0 mt-0.5" /> Ingen visninger registrert i perioden.</li>
               )}
               {kpis.roas >= 2 && (
-                <li className="flex items-start gap-1.5"><TrendingUp size={11} className="text-emerald-600 shrink-0 mt-0.5" /> Solid ROAS — vurder budsjettøkning.</li>
+                <li className="flex items-start gap-1.5"><TrendingUp size={11} className="text-emerald-600 shrink-0 mt-0.5" /> {t("kampanjeHub:solidRoasVurderBudsjettoekning")}</li>
               )}
             </ul>
           </div>
@@ -471,7 +471,7 @@ function FrontHistoryPanel({
       </h3>
       {history.length === 0 ? (
         <p className="text-[11px] text-stone-500" data-testid="text-front-history-empty">
-          Ingen front-bytter registrert ennå.
+          {t("kampanjeHub:ingenFrontBytterRegistrertEnnaa")}
         </p>
       ) : (
         <ul className="space-y-2.5">
@@ -521,7 +521,7 @@ function AnnonserTab({ data }: { data: any }) {
   const variants = data.variants || [];
   const sets = data.adSets || [];
   if (variants.length === 0 && sets.length === 0) {
-    return <p className="text-xs text-stone-400" data-testid="text-no-ads">Ingen annonser ennå.</p>;
+    return <p className="text-xs text-stone-400" data-testid="text-no-ads">{t("kampanjeHub:ingenAnnonserEnnaa")}</p>;
   }
   return (
     <div className="space-y-4">
@@ -545,7 +545,7 @@ function AnnonserTab({ data }: { data: any }) {
       <div>
         <h4 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-2">Varianter ({variants.length})</h4>
         {variants.length === 0 ? (
-          <p className="text-xs text-stone-400">Ingen varianter ennå.</p>
+          <p className="text-xs text-stone-400">{t("kampanjeHub:ingenVarianterEnnaa")}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-[11px]" data-testid="table-variants">
@@ -651,7 +651,7 @@ function ArtiklerTab({ campaignId, articles, onAddClick }: { campaignId: string;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-[11px] text-stone-500">Artikler som driver trafikk eller støtter kampanjen.</p>
+        <p className="text-[11px] text-stone-500">{t("kampanjeHub:artiklerSomDriverTrafikkEller")}</p>
         <button
           onClick={onAddClick}
           className="flex items-center gap-1.5 border border-stone-200 hover:border-stone-400 px-3 py-1.5 text-xs"
@@ -668,7 +668,7 @@ function ArtiklerTab({ campaignId, articles, onAddClick }: { campaignId: string;
             <div key={a.id} className="flex items-center justify-between py-2 border-b border-stone-100 last:border-0 text-xs" data-testid={`row-article-${a.id}`}>
               <div className="flex items-center gap-2 min-w-0">
                 {a.linkType === "primary" && (
-                  <span className="text-[9px] font-medium px-1 py-0.5 bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/20">PRIMÆR</span>
+                  <span className="text-[9px] font-medium px-1 py-0.5 bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/20">{t("kampanjeHub:pRIMaeR")}</span>
                 )}
                 <div className="min-w-0">
                   <div className="font-medium text-stone-800 truncate">{a.title}</div>
@@ -734,7 +734,7 @@ function LinkArticlePanel({ campaignId, existingIds, onClose }: { campaignId: st
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose} data-testid="modal-link-article">
       <div className="bg-white border border-stone-200 max-w-lg w-full max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-stone-200">
-          <h3 className="text-sm font-medium text-stone-900">Lenke artikkel til kampanje</h3>
+          <h3 className="text-sm font-medium text-stone-900">{t("kampanjeHub:lenkeArtikkelTilKampanje")}</h3>
           <button onClick={onClose} className="text-stone-400 hover:text-stone-700" data-testid="button-close-link-modal">
             <X size={14} />
           </button>
@@ -742,7 +742,7 @@ function LinkArticlePanel({ campaignId, existingIds, onClose }: { campaignId: st
         <div className="p-4 border-b border-stone-200">
           <input
             type="text"
-            placeholder="Søk artikler…"
+            placeholder={t("kampanjeHub:soekArtikler")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full border border-stone-200 px-3 py-1.5 text-xs"
@@ -796,7 +796,7 @@ function AbTesterTab({ data }: { data: any }) {
 function MalgrupperTab({ data }: { data: any }) {
   const ta: any = data.campaign?.targetAudience || null;
   if (!ta) {
-    return <p className="text-xs text-stone-400" data-testid="text-no-audience">Ingen målgruppe definert.</p>;
+    return <p className="text-xs text-stone-400" data-testid="text-no-audience">{t("kampanjeHub:ingenMaalgruppeDefinert")}</p>;
   }
   const entries = Object.entries(ta);
   return (

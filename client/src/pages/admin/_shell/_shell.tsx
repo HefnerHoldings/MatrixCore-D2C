@@ -188,7 +188,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       label: "nav.sections.overview",
       items: [
         { id: "puls",     label: "nav.items.dashboard", icon: <span>⌂</span>, active: isActive("puls"), dot: true },
-        { id: "rapport",  label: "nav.items.reports",   icon: <span>≡</span>, active: isActive("rapport") },
+        { id: t("_shell:rapport"),  label: "nav.items.reports",   icon: <span>≡</span>, active: isActive("rapport") },
       ],
     },
     {
@@ -224,7 +224,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     {
       label: "nav.sections.customers",
       items: [
-        { id: "kunder",   label: "nav.items.customers",       icon: <span>◉</span>, active: isActive("kunder") },
+        { id: t("_shell:kunder"),   label: "nav.items.customers",       icon: <span>◉</span>, active: isActive("kunder") },
         { id: "seg",      label: "nav.items.segments",        icon: <span>◐</span>, active: isActive("seg") },
         { id: "loyal",    label: "nav.items.loyaltyProgram",  icon: <span>★</span>, active: isActive("loyal") },
       ],
@@ -246,7 +246,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       // rader siden de brukes ofte. URL-ene består — sidemeny-radene er bare
       // fjernet.
       items: [
-        { id: "fakturaer", label: "nav.items.invoices",       icon: <span>¶</span>, active: isActive("fakturaer") },
+        { id: t("_shell:fakturaer"), label: "nav.items.invoices",       icon: <span>¶</span>, active: isActive("fakturaer") },
         { id: "regnskap",  label: "nav.items.accounting",     icon: <span>∑</span>, active: isActive("regnskap") },
         { id: "okonomi-detaljer", label: "nav.items.financeDetails", icon: <span>⇌</span>, active: isActive("okonomi-detaljer") },
       ],
@@ -276,7 +276,7 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
       label: "nav.sections.overview",
       items: [
         { id: "studio",   label: "nav.items.contentStudio", icon: <span>◧</span>, active: isActive("studio"), dot: isActive("studio") },
-        { id: "rapport",  label: "nav.items.reports",       icon: <span>≡</span>, active: isActive("rapport") },
+        { id: t("_shell:rapport"),  label: "nav.items.reports",       icon: <span>≡</span>, active: isActive("rapport") },
       ],
     },
     {
@@ -362,7 +362,7 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         // "hvilken kanal driver salg?" — denne fokuserer på SEO-artikler
         // og AI-plattformer, attribusjons-siden på utm/kampanje-kilder.
         { id: "trafikk-konvertering", label: "nav.items.seoLlmConversion", icon: <span>◉</span>, active: isActive("trafikk-konvertering") },
-        { id: "rapport",  label: "nav.items.reports",           icon: <span>▤</span>, active: isActive("rapport") },
+        { id: t("_shell:rapport"),  label: "nav.items.reports",           icon: <span>▤</span>, active: isActive("rapport") },
       ],
     },
     {
@@ -411,7 +411,7 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
           id: "tilfredshet",
           label: "nav.items.satisfaction",
           icon: <span>★</span>,
-          active: isActive("tilfredshet") || isActive("tilfredshets-rapport"),
+          {t("_shell:activeIsactiveTilfredshetIsactiveTilfred")}
         },
         {
           id: "undersokelser",
@@ -445,7 +445,7 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
     {
       label: "nav.sections.overview",
       items: [
-        { id: "oversikt",  label: "nav.items.overview", icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
+        { id: t("_shell:oversikt"),  label: "nav.items.overview", icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
       ],
     },
     {
@@ -542,8 +542,8 @@ function SetupBanner() {
     <div className="px-8 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-3 text-[13px] text-amber-900" data-testid="banner-setup">
       <span aria-hidden>⚠</span>
       <span className="font-medium">Setup ufullstendig</span>
-      <span className="text-amber-800">{health.requiredOutstanding} påkrevd(e) steg gjenstår ({health.totalDone}/{health.totalSteps} ferdig).</span>
-      <a href="/admin/matrixcore/setup" className="ml-auto underline font-medium" data-testid="link-banner-setup">Gå til setup-wizard →</a>
+      <span className="text-amber-800">{t("_shell:stegGjenstaar", { outstanding: health.requiredOutstanding, done: health.totalDone, total: health.totalSteps })}</span>
+      <a href="/admin/matrixcore/setup" className="ml-auto underline font-medium" data-testid="link-banner-setup">{t("_shell:gaaTilSetupWizard")}</a>
       <button
         type="button"
         onClick={() => { sessionStorage.setItem("setup-banner-dismissed", "1"); setDismissed(true); }}
@@ -589,7 +589,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "auto",     label: "nav.items.automation", icon: <span>↻</span>, active: groupActive(AUTOMATISERING_IDS) },
         { id: "ai",       label: "nav.items.aiCenter",   icon: <span>◇</span>, active: groupActive(AI_SENTER_IDS) },
-        { id: "rapport",  label: "nav.items.reports",    icon: <span>≡</span>, active: groupActive(RAPPORTER_IDS) },
+        { id: t("_shell:rapport"),  label: "nav.items.reports",    icon: <span>≡</span>, active: groupActive(RAPPORTER_IDS) },
       ],
     },
     {
@@ -618,7 +618,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         // Task #1660 — Funksjons-bryter samles til én side med scope-
         // toggle (alle / per front).
         { id: "funksjoner",            label: "nav.items.features",        icon: <span>⊟</span>, active: groupActive(FUNKSJONER_IDS) },
-        { id: "designer-oversikt",     label: "nav.items.designerOverview", icon: <span>▦</span>, active: isActive("designer-oversikt") },
+        { id: t("_shell:designerOversikt"),     label: "nav.items.designerOverview", icon: <span>▦</span>, active: isActive("designer-oversikt") },
         { id: "storefront-deploy",     label: "nav.items.storefrontDeploy",  icon: <span>⇆</span>, active: isActive("storefront-deploy") },
         { id: "design-slot-innhold",   label: "nav.items.designSlotContent", icon: <span>✎</span>, active: isActive("design-slot-innhold") },
       ],
@@ -681,7 +681,7 @@ export const HUBS: { key: HubKey; label: string; color: string }[] = [
   { key: "matrixcore", label: "MatrixCore",     color: "#94A3B8" },
   { key: "nettbutikk", label: "Nettbutikk",     color: "#3B82F6" },
   { key: "innhold",    label: "Innhold & SEO",  color: "#8B5CF6" },
-  { key: "marked",     label: "Markedsføring",  color: "#EC4899" },
+  { key: "marked",     label: t("_shell:markedsfoering"),  color: "#EC4899" },
   { key: "koblinger",  label: "Koblinger",      color: "#10B981" },
 ];
 
@@ -727,7 +727,7 @@ const WORKSPACES: Property[] = [
   { key: "lp-vip-klubb",     kind: "landing", initials: "VIP", name: "VIP-klubb innmelding",     org: "Royal Tan",     role: "Daglig leder",       members: "3 brukere",  color: "#10B981", defaultEnv: "PROD",    domain: "royaltan.no/vip",              platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "innmeldinger i dag", metricValue: "18",         status: "live"  },
   { key: "lp-ng-black-week", kind: "landing", initials: "BW",  name: "Black Week — Nordic Glow", org: "Nordic Glow",   role: "Admin",              members: "2 brukere",  color: "#6366F1", defaultEnv: "STAGING", domain: "nordicglow.se/black-week",     platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "lanseres",         metricValue: "om 3 dager",  status: "draft" },
   // Merkevareside
-  { key: "brand-royal-tan",  kind: "brand",   initials: "RT",  name: "Royal Tan — om-side",      org: "Royal Tan AS",  role: "Daglig leder",       members: "4 brukere",  color: "#A855F7", defaultEnv: "PROD",    domain: "om.royaltan.no",               platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "besøk i dag",      metricValue: "1 248",       status: "live"  },
+  { key: "brand-royal-tan",  kind: "brand",   initials: "RT",  name: "Royal Tan — om-side",      org: "Royal Tan AS",  role: "Daglig leder",       members: "4 brukere",  color: "#A855F7", defaultEnv: "PROD",    domain: "om.royaltan.no",               platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: t("_shell:besoekIDag"),      metricValue: "1 248",       status: "live"  },
 ];
 
 const KIND_LABEL: Record<PropertyKind, string> = {
@@ -785,9 +785,9 @@ type EnvKey = "prod" | "staging" | "dev";
 // `null` her — `mergedEnvs` i komponenten erstatter feltet med ekte verdi
 // fra endepunktet, eller "—" mens dataen laster.
 const ENV_META: { key: EnvKey; label: string; desc: string; color: string; warn?: string }[] = [
-  { key: "prod",    label: "PROD",    desc: "Live · 8 kilder synket nå",                 color: "#10b981" },
-  { key: "staging", label: "STAGING", desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: "Trygg sandkasse — endringer påvirker ikke kunder" },
-  { key: "dev",     label: "DEV",     desc: "Utviklingsmiljø · syntetiske data",         color: "#3b82f6", warn: "Kun for utviklere — ingen ekte ordre eller kunder" },
+  { key: "prod",    label: "PROD",    desc: t("_shell:live8KilderSynketNaa"),                 color: "#10b981" },
+  { key: "staging", label: "STAGING", desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: t("_shell:tryggSandkasseEndringerPaavirkerIkke") },
+  { key: "dev",     label: "DEV",     desc: t("_shell:utviklingsmiljoeSyntetiskeData"),         color: "#3b82f6", warn: t("_shell:kunForUtviklereIngenEkte") },
 ];
 type EnvEntry = (typeof ENV_META)[number] & { host: string; hostLoading: boolean };
 
@@ -796,9 +796,9 @@ const SOURCES: { key: string; label: string; sub: string; status: SourceStatus; 
   { key: "shopify",  label: "Shopify",       sub: "Hovedbutikk · 234 ordre i dag",         status: "live", mark: "S", markBg: "#95BF47" },
   { key: "woo",      label: "WooCommerce",   sub: "Eldre butikk · 12 ordre i dag",         status: "live", mark: "W", markBg: "#7F54B3" },
   { key: "klaviyo",  label: "Klaviyo",       sub: "E-post + flows · synket 2 t siden",     status: "ok",   mark: "K", markBg: "#FF6900" },
-  { key: "meta",     label: "Meta Ads",      sub: "Facebook + Instagram · 4 kampanjer",    status: "live", mark: "M", markBg: "#0668E1" },
-  { key: "google",   label: "Google Ads",    sub: "Search + PMax · 6 kampanjer",           status: "live", mark: "G", markBg: "#4285F4" },
-  { key: "tiktok",   label: "TikTok Ads",    sub: "3 kampanjer · ROAS 5.8x",               status: "warn", mark: "T", markBg: "#000000" },
+  { key: "meta",     label: "Meta Ads",      sub: t("_shell:facebookInstagram4Kampanjer"),    status: "live", mark: "M", markBg: "#0668E1" },
+  { key: "google",   label: "Google Ads",    sub: t("_shell:searchPmax6Kampanjer"),           status: "live", mark: "G", markBg: "#4285F4" },
+  { key: "tiktok",   label: "TikTok Ads",    sub: t("_shell:3KampanjerRoas58x"),               status: "warn", mark: "T", markBg: "#000000" },
   { key: "resend",   label: "Resend (e-post)", sub: "Transaksjons-e-post · 1 248 sendt",   status: "ok",   mark: "R", markBg: "#000000" },
   { key: "twilio",   label: "Twilio (SMS)",  sub: "OTP + varsler · 432 sendt",             status: "ok",   mark: "T", markBg: "#F22F46" },
 ];
@@ -833,7 +833,7 @@ const ROUTE_LABELS_PALETTE: Record<string, string> = {
   "/admin": "Hjemskjerm",
   "/admin/nettbutikk": "Nettbutikk",
   "/admin/innhold": "Innhold & SEO",
-  "/admin/marked": "Markedsføring",
+  "/admin/marked": t("_shell:markedsfoering"),
   "/admin/koblinger": "Koblinger",
 };
 // Task #1181 — Sortable wrapper for favoritt-rader i shell-paletten. Bruker en
@@ -886,14 +886,14 @@ const STATIC_PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
     { id: "h-mc", label: "MatrixCore",     sub: "Sentralt panel · alle hubs",         hub: "matrixcore", kind: "page" },
     { id: "h-nb", label: "Nettbutikk",     sub: "Hovedoversikt · 485k i dag",         hub: "nettbutikk", kind: "page" },
     { id: "h-in", label: "Innhold & SEO",  sub: "Generering · publisering",            hub: "innhold",    kind: "page" },
-    { id: "h-ma", label: "Markedsføring",  sub: "Aktive kampanjer · 14",               hub: "marked",     kind: "page" },
+    { id: "h-ma", label: t("_shell:markedsfoering"),  sub: t("_shell:aktiveKampanjer14"),               hub: "marked",     kind: "page" },
     { id: "h-ko", label: "Koblinger",      sub: "8 kilder · alle synker",              hub: "koblinger",  kind: "page" },
   ]},
   { group: "Handlinger", items: [
-    { id: "a-ordre",     label: "Ny ordre",          sub: "Manuell registrering",       shortcut: "⌘N", kind: "action" },
+    { id: "a-ordre",     label: t("_shell:nyOrdre"),          sub: "Manuell registrering",       shortcut: "⌘N", kind: "action" },
     { id: "a-artikkel",  label: "Generer artikkel",  sub: "AI-flyt fra prompt",          shortcut: "⌘G", kind: "action" },
-    { id: "a-kampanje",  label: "Lansér kampanje",   sub: "Velg kanal + budsjett",       shortcut: "⌘L", kind: "action" },
-    { id: "a-kobling",   label: "Koble ny kilde",    sub: "Shopify, Klaviyo, Meta…",     shortcut: "⌘+", kind: "action" },
+    { id: "a-kampanje",  label: t("_shell:lansRKampanje"),   sub: t("_shell:velgKanalBudsjett"),       shortcut: "⌘L", kind: "action" },
+    { id: "a-kobling",   label: t("_shell:kobleNyKilde"),    sub: "Shopify, Klaviyo, Meta…",     shortcut: "⌘+", kind: "action" },
   ]},
   // Task #1665 — Drift-verktøy fjernet fra MatrixCore-sidemenyen i task #1660
   // får en egen oppdagbar gruppe i ⌘K. Hver oppføring deep-linker rett til
@@ -1118,7 +1118,7 @@ export function NerveShell({
   });
   const FRONT_ROLE_LABEL: Record<string, string> = {
     owner: "Eier",
-    editor: "Redaktør",
+    editor: t("_shell:redaktoer"),
     viewer: "Leser",
     custom: "Tilpasset",
   };
@@ -1242,7 +1242,7 @@ export function NerveShell({
       toast({
         variant: "destructive",
         title: "For stort bilde",
-        description: "Bildet overstiger grensen på 2 MB. Velg et mindre bilde og prøv igjen.",
+        description: t("_shell:bildetOverstigerGrensenPaa2"),
       });
       return;
     }
@@ -1425,8 +1425,8 @@ export function NerveShell({
       if (!ok) {
         setLocalFavOrder(previous);
         toast({
-          title: "Kunne ikke lagre rekkefølgen",
-          description: "Favorittene ble rullet tilbake. Prøv igjen.",
+          title: t("_shell:kunneIkkeLagreRekkefoelgen"),
+          description: t("_shell:favoritteneBleRulletTilbakeProev"),
           variant: "destructive",
         });
         return;
@@ -1460,7 +1460,7 @@ export function NerveShell({
       const subscriptions = paletteSearchHits?.subscriptions ?? [];
       const signals = paletteSearchHits?.signals ?? [];
       customers.slice(0, 5).forEach((c) =>
-        out.push({ groupLabel: "Kunder", item: customerToPaletteItem(c) }),
+        out.push({ groupLabel: t("_shell:kunder2"), item: customerToPaletteItem(c) }),
       );
       orders.slice(0, 5).forEach((o) =>
         out.push({ groupLabel: "Ordrer", item: orderToPaletteItem(o) }),
@@ -1513,7 +1513,7 @@ export function NerveShell({
       .slice(0, 8)
       .forEach((path, i) => {
         out.push({
-          groupLabel: "Nylig besøkt",
+          groupLabel: t("_shell:nyligBesoekt"),
           item: {
             id: `recent-${i}-${path}`,
             label: labelForAdminRoute(path),
@@ -1667,7 +1667,7 @@ export function NerveShell({
             data-testid="btn-workspace"
             aria-haspopup="menu"
             aria-expanded={workspaceOpen}
-            aria-label={`Bytt side eller butikk — nå: ${workspace.name} (${workspace.domain})`}
+            aria-label={t("_shell:byttSideEllerButikkNaa", { workspacename: workspace.name })}
           >
             <div className="relative shrink-0 ml-0.5">
               <div
@@ -1730,7 +1730,7 @@ export function NerveShell({
                     type="text"
                     value={workspaceQuery}
                     onChange={(e) => setWorkspaceQuery(e.target.value)}
-                    placeholder="Søk på navn eller domene…"
+                    placeholder={t("_shell:soekPaaNavnEllerDomene")}
                     className="w-full pl-7 pr-2 py-1.5 text-[11px] rounded font-mono bg-white/[0.04] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:bg-white/[0.07]"
                     style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}
                     data-testid="input-workspace-search"
@@ -1742,7 +1742,7 @@ export function NerveShell({
               {/* Filter tabs — kind */}
               <div className="flex items-center gap-1 px-2 py-2 border-b border-white/5 overflow-x-auto">
                 {([
-                  { k: "all" as const,     label: "Alle",          n: effectiveWorkspaces.length },
+                  { k: "all" as const,     label: t("_shell:alle"),          n: effectiveWorkspaces.length },
                   { k: "shop" as const,    label: "Nettbutikker",  n: kindCounts.shop },
                   { k: "landing" as const, label: "Landingssider", n: kindCounts.landing },
                   { k: "brand" as const,   label: "Merkevare",     n: kindCounts.brand },
@@ -1950,7 +1950,7 @@ export function NerveShell({
                   className="px-2.5 py-1.5 rounded text-[10px] font-mono tracking-wider uppercase text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition"
                   data-testid="btn-workspace-manage"
                 >
-                  Administrer
+                  {t("_shell:administrer")}
                 </button>
               </div>
             </div>
@@ -2052,7 +2052,7 @@ export function NerveShell({
               data-testid="btn-env-switcher"
               aria-haspopup="menu"
               aria-expanded={envOpen}
-              aria-label={`Bytt miljø — nå: ${env.label}`}
+              aria-label={t("_shell:byttMiljoeNaa", { envlabel: env.label })}
             >
               <span className="relative flex w-1.5 h-1.5">
                 <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: env.color }} />
@@ -2076,8 +2076,8 @@ export function NerveShell({
                 data-testid="menu-env"
               >
                 <div className="px-4 py-3 border-b border-white/5">
-                  <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">Miljø</div>
-                  <div className="text-[12px] text-zinc-200 mt-0.5">Bytt aktivt miljø</div>
+                  <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">{t("_shell:miljoe")}</div>
+                  <div className="text-[12px] text-zinc-200 mt-0.5">{t("_shell:byttAktivtMiljoe")}</div>
                 </div>
                 <div className="py-1.5">
                   {mergedEnvs.map((e) => {
@@ -2141,7 +2141,7 @@ export function NerveShell({
               data-testid="btn-source-filter"
               aria-haspopup="menu"
               aria-expanded={sourcesOpen}
-              aria-label="Filtrer på kilde"
+              aria-label={t("_shell:filtrerPaaKilde")}
             >
               <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M3 4h10M5 8h6M7 12h2" />
@@ -2190,7 +2190,7 @@ export function NerveShell({
                       type="text"
                       value={sourceQuery}
                       onChange={(e) => setSourceQuery(e.target.value)}
-                      placeholder="Søk kilder…"
+                      placeholder={t("_shell:soekKilder")}
                       className="w-full pl-7 pr-2 py-1.5 text-[11px] rounded font-mono bg-white/[0.04] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:bg-white/[0.07]"
                       style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}
                       data-testid="input-source-search"
@@ -2258,7 +2258,7 @@ export function NerveShell({
                       className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
                       data-testid="btn-sources-all"
                     >
-                      Velg alle
+                      {t("_shell:velgAlle")}
                     </button>
                     <button
                       type="button"
@@ -2266,7 +2266,7 @@ export function NerveShell({
                       className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
                       data-testid="btn-sources-none"
                     >
-                      Tøm
+                      {t("_shell:toem")}
                     </button>
                   </div>
                   <button
@@ -2414,7 +2414,7 @@ export function NerveShell({
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title={`${live.errorReason ?? "Klarte ikke hente live-teller"}. Tallet kan være utdatert — sjekk backend/DB.`}
+                              title={t("_shell:liveerrorReasonKlartTalletKanVaereUtdatert", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
                               role="img"
                               aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"
@@ -2762,12 +2762,12 @@ export function NerveShell({
                     setPaletteOpen(true);
                   }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-md transition"
-                  title="Åpne kommando-paletten filtrert på drift-verktøy"
-                  aria-label="Åpne drift-verktøy"
+                  title={t("_shell:aapneKommandoPalettenFiltrertPaa")}
+                  aria-label={t("_shell:aapneDriftVerktoey")}
                   data-testid="btn-open-drift-tools"
                 >
                   <span aria-hidden="true">⚙</span>
-                  <span>Drift-verktøy</span>
+                  <span>{t("_shell:driftVerktoey")}</span>
                 </button>
               )}
               {headerActions}
@@ -2809,12 +2809,12 @@ export function NerveShell({
                 type="text"
                 value={paletteQuery}
                 onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIdx(0); }}
-                placeholder="Søk i kunder, ordrer, artikler …"
+                placeholder={t("_shell:soekIKunderOrdrerArtikler")}
                 className="flex-1 bg-transparent text-[14px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none font-mono"
                 data-testid="input-palette-query"
               />
               {paletteSearch.isFetching && paletteDebounced.length >= 2 && (
-                <span className="text-[9px] font-mono text-zinc-500" data-testid="status-palette-loading">søker…</span>
+                <span className="text-[9px] font-mono text-zinc-500" data-testid="status-palette-loading">{t("_shell:soeker")}</span>
               )}
               <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.06] rounded px-1.5 py-0.5 leading-none" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)" }}>esc</kbd>
             </div>
@@ -2823,7 +2823,7 @@ export function NerveShell({
               {flatPalette.length === 0 && (
                 <div className="px-4 py-8 text-center" data-testid="empty-palette-no-results">
                   <div className="text-[12px] text-zinc-400">Ingen treff for «{paletteQuery}»</div>
-                  <div className="text-[10px] text-zinc-600 mt-1 font-mono">Prøv: «kampanje», «kunde», «ny ordre»</div>
+                  <div className="text-[10px] text-zinc-600 mt-1 font-mono">{t("_shell:proevKampanjeKundeNyOrdre")}</div>
                 </div>
               )}
               {(() => {
@@ -2957,8 +2957,8 @@ export function NerveShell({
                                     <button
                                       type="button"
                                       className="text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing px-2 select-none touch-none"
-                                      aria-label="Dra for å endre rekkefølge"
-                                      title="Dra for å endre rekkefølge"
+                                      aria-label={t("_shell:draForAaEndreRekkefoelge")}
+                                      title={t("_shell:draForAaEndreRekkefoelge")}
                                       data-testid={`drag-handle-shell-fav-${sortableId}`}
                                       {...handleProps.attributes}
                                       {...handleProps.listeners}
@@ -2981,7 +2981,7 @@ export function NerveShell({
             <div className="border-t border-white/5 px-4 py-2.5 flex items-center justify-between text-[10px] font-mono text-zinc-500 tracking-wider">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↑↓</kbd> naviger</span>
-                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↵</kbd> velg</span>
+                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↵</kbd> {t("_shell:velg")}</span>
                 <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>esc</kbd> lukk</span>
               </div>
               <span className="tracking-[0.2em] text-zinc-600">matrixCORE</span>
@@ -3360,16 +3360,16 @@ function scheduleIntervalMs(schedule?: string | null): number | null {
   if (s === "hour" || s === "hourly" || s === "time") return 60 * 60 * 1000;
   if (s === "daily" || s === "daglig") return 24 * 60 * 60 * 1000;
   if (s === "weekly" || s === "ukentlig") return 7 * 24 * 60 * 60 * 1000;
-  if (s === "monthly" || s === "manedlig" || s === "månedlig") return 30 * 24 * 60 * 60 * 1000;
+  if (s === "monthly" || s === "manedlig" || s === t("_shell:maanedlig")) return 30 * 24 * 60 * 60 * 1000;
   return null;
 }
 export function runStatusPill(input: RunPillInput): RunPillData | null {
   const { isActive, lastStatus, lastFinishedAt, schedule } = input;
   if (!lastStatus) {
     if (!isActive) return null;
-    return { tone: "warn", label: "Aldri kjørt" };
+    return { tone: "warn", label: t("_shell:aldriKjoert") };
   }
-  if (lastStatus === "running") return { tone: "warn", label: "Kjører nå" };
+  if (lastStatus === "running") return { tone: "warn", label: t("_shell:kjoererNaa") };
   if (lastStatus === "failed") return { tone: "crit", label: "Sist feilet" };
   if (lastStatus === "skipped") return { tone: "neutral", label: "Sist hoppet over" };
   if (lastStatus === "completed") {

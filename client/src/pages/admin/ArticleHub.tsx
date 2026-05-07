@@ -262,7 +262,7 @@ export default function ArticleHub() {
                     onClick={() => setLocation(`/admin/blueprint/${blueprint.contentPlanItemId}`)}
                     className="inline-flex items-center gap-1 uppercase tracking-wider text-[10px] text-amber-700 hover:text-amber-900"
                     data-testid="link-used-blueprint"
-                    title={t("articleHub.openBlueprint", "Åpne blueprintet som ble brukt")}
+                    title={t("articleHub.openBlueprint", t("articleHub:aapneBlueprintetSomBleBrukt"))}
                   >
                     <Sparkles size={10} />
                     {t("articleHub.usedBlueprint", "Brukt blueprint")}
@@ -271,7 +271,7 @@ export default function ArticleHub() {
                 )}
                 {blueprintSiblings.length > 0 && (
                   <span className="uppercase tracking-wider text-stone-500" data-testid="text-blueprint-siblings-count">
-                    {t("articleHub.siblingVariant", { count: blueprintSiblings.length, defaultValue: `${blueprintSiblings.length} søsken-variant${blueprintSiblings.length === 1 ? "" : "er"}` })}
+                    {t("articleHub.siblingVariant", { count: blueprintSiblings.length, defaultValue: t("articleHub:blueprintSiblingsLengthSoeskenVariantBlueprintsibl", { blueprintSiblingslen: blueprintSiblings.length === 1 ? "" : "er" }) })}
                   </span>
                 )}
               </div>
@@ -312,7 +312,7 @@ export default function ArticleHub() {
                   className="bg-transparent text-[10px] border-l border-stone-200 pl-2 ml-1 max-w-[180px] truncate focus:outline-none cursor-pointer"
                   data-testid="select-cluster-pillar"
                 >
-                  <option value="">{t("articleHub.cluster.selectPillar", "Velg pillar…")}</option>
+                  <option value="">{t("articleHub:tArticlehubClusterSelectpillarVelg")}</option>
                   {hub.availableClusters.filter(c => c.pillarArticleId).map(c => (
                     <option key={c.id} value={c.pillarArticleId!}>{c.name}</option>
                   ))}

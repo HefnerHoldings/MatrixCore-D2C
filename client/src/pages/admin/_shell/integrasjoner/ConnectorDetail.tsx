@@ -16,6 +16,7 @@ import { formatJson } from "./formatters";
 import { ConfigFieldInput } from "./ConfigFieldInput";
 import { MappingEditor } from "./MappingEditor";
 
+import { useTranslation } from "react-i18next";
 export function ConnectorDetail({ connector, schema }: { connector: InstalledConnector; schema: AvailableConnector }) {
   const qc = useQueryClient();
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -150,7 +151,7 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
             onClick={() => saveConfigM.mutate()}
             disabled={saveConfigM.isPending}
             style={{ marginTop: 8, padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
-          >Lagre konfig</button>
+          >{t("connectorDetail:lagreKonfig")}</button>
         </div>
 
         {/* Secrets */}
@@ -176,7 +177,7 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
                     if (v) saveSecretM.mutate({ key: f.key, value: v }, { onSuccess: () => setSecretDrafts((d) => ({ ...d, [f.key]: "" })) });
                   }}
                   style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
-                >Lagre</button>
+                >{t("connectorDetail:lagre")}<//button>
               </div>
             );
           })}
@@ -407,7 +408,7 @@ function ConnectorInboxSection({
                         <div>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
                             <div style={{ fontSize: 11, opacity: 0.6 }}>
-                              Rå payload {it.externalEventId ? `(external_event_id: ${it.externalEventId})` : ""}
+                              {t("connectorDetail:raaPayload")} {it.externalEventId ? `(external_event_id: ${it.externalEventId})` : ""}
                             </div>
                             <button
                               type="button"
@@ -460,7 +461,7 @@ function ConnectorInboxSection({
           hasActiveFilter ? (
             <span data-testid="text-connector-inbox-no-match" style={{ opacity: 0.6 }}>Ingen rader matcher valgte filter.</span>
           ) : (
-            <span data-testid="text-connector-inbox-empty" style={{ opacity: 0.6 }}>Ingen mottatte events ennå.</span>
+            <span data-testid="text-connector-inbox-empty" style={{ opacity: 0.6 }}>{t("connectorDetail:ingenMottatteEventsEnnaa")}</span>
           )
         ) : null}
         {hasNextPage ? (

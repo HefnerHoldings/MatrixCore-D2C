@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Card, ACCENTS } from "./_shell";
 import { Button } from "@/components/ui/button";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
 
 interface FunnelTotals {
@@ -138,7 +139,7 @@ export default function QuizTrakt() {
         <div>
           <h1 className="text-lg font-semibold">Quiz-trakt</h1>
           <p className="text-[12px] text-stone-500">
-            Konverterings-rapport for auto-utstedte rabatt-koder fra produkt-quiz.
+            {t("quizTrakt:konverteringsRapportForAutoUtstedte")}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -174,10 +175,10 @@ export default function QuizTrakt() {
       </div>
 
       {featureOff && (
-        <Card title="Funnel-feature er av" subtitle="Skru på «Quiz-konverterings-trakt» under Funksjoner for å samle data" accent={ACCENTS.amber}>
+        <Card title="Funnel-feature er av" subtitle={t("quizTrakt:skruPaaQuizKonverteringsTrakt")} accent={ACCENTS.amber}>
           <p data-testid="text-quiz-trakt-feature-off" className="text-[12px] text-stone-600">
-            Rapporten er tom fordi <code>quiz_conversion_funnel</code>-featuren ikke er på for denne fronten.
-            Aktiver den under Innstillinger → Funksjoner og legg til en regel med rabatt i quiz-konfigurasjonen.
+            {t("quizTrakt:rapportenErTomFordi")} <code>quiz_conversion_funnel</code>{t("quizTrakt:featurenIkkeErPaa")}
+            {t("quizTrakt:aktiverDenUnderInnstillingerFunksjoner")}
           </p>
         </Card>
       )}
@@ -189,27 +190,27 @@ export default function QuizTrakt() {
       )}
 
       {!featureOff && (
-        <Card title="Trakt-totaler" subtitle="Hele perioden, alle quizer på fronten" accent={accent}>
+        <Card title="Trakt-totaler" subtitle={t("quizTrakt:helePeriodenAlleQuizerPaa")} accent={accent}>
           {loading ? (
             <p className="text-[12px] text-stone-500" data-testid="text-quiz-trakt-loading">Laster …</p>
           ) : data ? (
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3" data-testid="block-quiz-trakt-totals">
               <Stat label="Startet quiz" value={String(data.totals.starters)} testId="stat-starters" />
-              <Stat label="Fullført m/ regel" value={String(data.totals.completions)} testId="stat-completions" />
+              <Stat label={t("quizTrakt:fullfoertMRegel")} value={String(data.totals.completions)} testId="stat-completions" />
               <Stat label="Tilbud utstedt" value={String(data.totals.issued)} testId="stat-issued" />
-              <Stat label="E-post sendt" value={String(data.totals.sent)} testId="stat-sent" />
-              <Stat label="Påminnet" value={String(data.totals.reminded)} testId="stat-reminded" />
-              <Stat label="Kjøpt" value={String(data.totals.redeemed)} testId="stat-redeemed" />
+              <Stat label={t("quizTrakt:ePostSendt")} value={String(data.totals.sent)} testId="stat-sent" />
+              <Stat label={t("quizTrakt:paaminnet")} value={String(data.totals.reminded)} testId="stat-reminded" />
+              <Stat label={t("quizTrakt:kjoept")} value={String(data.totals.redeemed)} testId="stat-redeemed" />
               <Stat label="Omsetning" value={formatKr(data.totals.revenueOre)} testId="stat-revenue" />
             </div>
           ) : null}
           {data && (
             <div className="mt-3 grid grid-cols-2 gap-3 text-[12px] text-stone-600">
               <div data-testid="stat-conv-from-issued">
-                Konvertering fra utstedt → kjøp: <strong>{formatPercent(data.totals.conversionRateFromIssued)}</strong>
+                {t("quizTrakt:konverteringFraUtstedtKjoep")}: <strong>{formatPercent(data.totals.conversionRateFromIssued)}</strong>
               </div>
               <div data-testid="stat-conv-from-completion">
-                Konvertering fra fullført → kjøp: <strong>{formatPercent(data.totals.conversionRateFromCompletion)}</strong>
+                {t("quizTrakt:konverteringFraFullfoertKjoep")}: <strong>{formatPercent(data.totals.conversionRateFromCompletion)}</strong>
               </div>
             </div>
           )}
@@ -225,13 +226,13 @@ export default function QuizTrakt() {
                   <tr className="text-left border-b">
                     <th className="py-1">Quiz</th>
                     <th className="py-1">Startet</th>
-                    <th className="py-1">Fullført</th>
+                    <th className="py-1">{t("quizTrakt:fullfoert")}</th>
                     <th className="py-1">Utstedt</th>
                     <th className="py-1">Sendt</th>
-                    <th className="py-1">Påminnet</th>
-                    <th className="py-1">Kjøpt</th>
+                    <th className="py-1">{t("quizTrakt:paaminnet")}</th>
+                    <th className="py-1">{t("quizTrakt:kjoept")}</th>
                     <th className="py-1">Omsetning</th>
-                    <th className="py-1">Rate (utst→kjøp)</th>
+                    <th className="py-1">{t("quizTrakt:rateUtstKjoep")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -253,7 +254,7 @@ export default function QuizTrakt() {
             </div>
           ) : (
             <p className="text-[12px] text-stone-500" data-testid="text-quiz-trakt-empty">
-              Ingen tilbud utstedt i perioden ennå.
+              {t("quizTrakt:ingenTilbudUtstedtIPerioden")}
             </p>
           )}
         </Card>
@@ -272,7 +273,7 @@ export default function QuizTrakt() {
                   <th className="py-1">Quiz</th>
                   <th className="py-1">Variant</th>
                   <th className="py-1">Tilbud</th>
-                  <th className="py-1">Kjøpt</th>
+                  <th className="py-1">{t("quizTrakt:kjoept")}</th>
                   <th className="py-1">Konv.</th>
                   <th className="py-1">Omsetning</th>
                   <th className="py-1">vs. baseline</th>
@@ -320,7 +321,7 @@ export default function QuizTrakt() {
       )}
 
       {!featureOff && data && data.topAnswerCombos.length > 0 && (
-        <Card title="Topp svar-kombinasjoner" subtitle="Hvilke svar konverterer best til kjøp" accent={accent}>
+        <Card title="Topp svar-kombinasjoner" subtitle={t("quizTrakt:hvilkeSvarKonvertererBestTil")} accent={accent}>
           <div className="overflow-x-auto">
             <table className="w-full text-[12px]" data-testid="table-quiz-trakt-combos">
               <thead>
@@ -328,7 +329,7 @@ export default function QuizTrakt() {
                   <th className="py-1">Quiz</th>
                   <th className="py-1">Svar-kombinasjon</th>
                   <th className="py-1">Tilbud</th>
-                  <th className="py-1">Kjøpt</th>
+                  <th className="py-1">{t("quizTrakt:kjoept")}</th>
                   <th className="py-1">Rate</th>
                 </tr>
               </thead>
@@ -349,7 +350,7 @@ export default function QuizTrakt() {
       )}
 
       {!featureOff && (
-        <Card title="Siste 50 tilbud" subtitle="Nyeste først" accent={accent}>
+        <Card title="Siste 50 tilbud" subtitle={t("quizTrakt:nyesteFoerst")} accent={accent}>
           {data && data.recent.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-[11px]" data-testid="table-quiz-trakt-recent">
@@ -366,11 +367,11 @@ export default function QuizTrakt() {
                     <th className="py-1">Samtykke</th>
                     <th className="py-1">E-post status</th>
                     <th className="py-1">SMS status</th>
-                    <th className="py-1">Påminnet (e-post)</th>
-                    <th className="py-1">Påminnet (SMS)</th>
-                    <th className="py-1">Kjøpt</th>
+                    <th className="py-1">{t("quizTrakt:paaminnetEPost")}</th>
+                    <th className="py-1">{t("quizTrakt:paaminnetSms")}</th>
+                    <th className="py-1">{t("quizTrakt:kjoept")}</th>
                     <th className="py-1">Omsetning</th>
-                    <th className="py-1">Utløper</th>
+                    <th className="py-1">{t("quizTrakt:utloeper")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -400,7 +401,7 @@ export default function QuizTrakt() {
               </table>
             </div>
           ) : (
-            <p className="text-[12px] text-stone-500">Ingen tilbud å vise.</p>
+            <p className="text-[12px] text-stone-500">{t("quizTrakt:ingenTilbudAaVise")}</p>
           )}
         </Card>
       )}

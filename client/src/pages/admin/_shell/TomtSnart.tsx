@@ -4,6 +4,7 @@ import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { fetchJson } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 // Task #1661 — Tomt-snart-prognose er nå en fane på Lager-flaten. Sidebar
 // markerer "Lager"-raden, og HubTabs viser fane-rekka med aktiv "tomt-snart".
@@ -60,7 +61,7 @@ function statusLabel(status: string): string {
     case "sent": return "Sendt";
     case "skipped": return "Hoppet over";
     case "used": return "Brukt";
-    case "expired": return "Utløpt";
+    case "expired": return t("tomtSnart:utloept");
     default: return status;
   }
 }
@@ -126,7 +127,7 @@ function PredictionTable({ rows, onAction }: {
                 onClick={() => onAction(r.id, "send")}
                 data-testid={`button-send-now-${r.id}`}
               >
-                Send nå
+                {t("tomtSnart:sendNaa")}
               </button>
               <button
                 type="button"
@@ -188,7 +189,7 @@ export default function TomtSnart() {
       setTimeout(() => setFeedback(null), 3000);
     },
     onError: (err) => {
-      setFeedback(`Feil: ${err instanceof Error ? err.message : String(err)}`);
+      setFeedback( t("tomtSnart:feilErrinstanceoferrorE", { errinstanceofError_e: err instanceof Error ? err.message : String(err) }));
       setTimeout(() => setFeedback(null), 5000);
     },
   });
@@ -215,15 +216,15 @@ export default function TomtSnart() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lager", "Tomt-snart-prognose"]}
       pageTitle="Tomt-snart-prognose"
-      pageSubtitle="Proaktive påminnelser med ferdig handlekurv-lenke før kunden går tom."
+      pageSubtitle={t("tomtSnart:proaktivePaaminnelserMedFerdigHandlekurv")}
       nav={nav}
       accent={accent}
     >
       <HubTabs activeId="tomt-snart" tabs={LAGER_HUB_TABS} />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-        <KpiCard accent={accent} label="Totalt i kø" value={String(summary.total)} testId="kpi-total" />
+        <KpiCard accent={accent} label={t("tomtSnart:totaltIKoe")} value={String(summary.total)} testId="kpi-total" />
         <KpiCard accent={accent} label="0–7 dager" value={String(summary.due)} testId="kpi-due" />
-        <KpiCard accent={accent} label="Sendt" value={String(summary.sent)} testId="kpi-sent" />
+        <KpiCard accent={accent} label={t("tomtSnart:sendt")} value={String(summary.sent)} testId="kpi-sent" />
         <KpiCard accent={accent} label="Brukt" value={String(summary.used)} testId="kpi-used" />
       </div>
 
@@ -232,7 +233,7 @@ export default function TomtSnart() {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Søk på kunde eller produkt"
+          placeholder={t("tomtSnart:soekPaaKundeEllerProdukt")}
           className="px-3 py-1.5 text-sm border rounded w-64"
           data-testid="input-search"
         />
@@ -259,7 +260,7 @@ export default function TomtSnart() {
           <option value="sent">Sendt</option>
           <option value="skipped">Hoppet over</option>
           <option value="used">Brukt</option>
-          <option value="expired">Utløpt</option>
+          <option value="expired">{t("tomtSnart:utloept")}</option>
         </select>
         {(search || windowFilter !== "all" || statusFilter !== "all") && (
           <button

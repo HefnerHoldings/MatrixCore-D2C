@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { useAuditLogs, type AuditLogEntry } from "@/hooks/useAdminApi";
 import { LoadingPanel, ErrorBanner, describeError } from "./_states";
 
+import { useTranslation } from "react-i18next";
 type EventTone = "ok" | "info" | "warn" | "edit" | "sync" | "refund" | "mail" | "settings" | "login" | "tag" | "test";
 
 type Event = {
@@ -115,7 +116,7 @@ export default function AktivitetsPeek() {
           <div className="flex items-center justify-between">
             <div>
               <div className="text-base font-semibold text-slate-900">Siste aktivitet</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Sanntids-strøm fra alle hubs</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">{t("aktivitetsPeek:sanntidsStroemFraAlleHubs")}</div>
             </div>
             <button
               className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100"
@@ -137,7 +138,7 @@ export default function AktivitetsPeek() {
               <span>—</span>
               <span>Ordre</span>
               <span>—</span>
-              <span>Kunder</span>
+              <span>{t("aktivitetsPeek:kunder")}</span>
               <span>—</span>
               <span>Innhold</span>
               <span>—</span>
@@ -148,7 +149,7 @@ export default function AktivitetsPeek() {
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {auditQuery.isLoading ? (
-            <LoadingPanel label="Laster aktivitet …" />
+            <LoadingPanel label={t("aktivitetsPeek:lasterAktivitet")} />
           ) : auditQuery.isError ? (
             <ErrorBanner
               title="Kunne ikke laste aktivitet"

@@ -22,6 +22,7 @@ import {
   platformColor,
 } from "./MarketingTab-types";
 
+import { useTranslation } from "react-i18next";
 export function PlatformStatusSection({ connections }: { connections: PlatformConnection[] }) {
   const platforms = ["meta", "google", "tiktok", "snapchat"];
 
@@ -87,17 +88,17 @@ export function SetupGuideSection({
     {
       platform: "meta",
       steps: [
-        "Opprett en gratis konto på make.com",
+        t("marketingTabHelpers:opprettEnGratisKontoPaa"),
         "Opprett et nytt scenario og legg til modulen \"Facebook Ads Campaign Management\"",
         "Velg handlingen \"Get Campaign Insights\"",
-        "Logg inn med din Facebook-konto når Make ber om det (Make håndterer OAuth-tilgang automatisk)",
+        t("marketingTabHelpers:loggInnMedDinFacebook"),
         "Velg din annonsekonto og sett perioden til \"yesterday\"",
         "Legg til en ny modul: \"HTTP\" → \"Make a request\"",
         "Sett metode til POST og lim inn webhook-URL-en din",
-        "Under Headers, legg til: Authorization: Bearer <din-api-nøkkel>",
+        t("marketingTabHelpers:underHeadersLeggTilAuthorization"),
         "Under Body, velg JSON og map feltene fra Facebook-modulen (se eksempel-payload)",
         "Sett tidsplan til daglig, f.eks. kl. 02:00",
-        "Aktiver scenarioet og kjør en test",
+        t("marketingTabHelpers:aktiverScenarioetOgKjoerEn"),
       ],
       payload: {
         platform: "meta",
@@ -114,14 +115,14 @@ export function SetupGuideSection({
     {
       platform: "google",
       steps: [
-        "Opprett en gratis konto på make.com",
+        t("marketingTabHelpers:opprettEnGratisKontoPaa"),
         "Opprett et nytt scenario og legg til modulen \"Google Ads\"",
         "Velg handlingen \"Search\" eller \"Get Campaign Performance\"",
-        "Logg inn med din Google-konto (Make håndterer OAuth-tilgang)",
-        "Velg din Google Ads-konto og ønsket datoperiode",
+        t("marketingTabHelpers:loggInnMedDinGoogle"),
+        t("marketingTabHelpers:velgDinGoogleAdsKonto"),
         "Legg til en ny modul: \"HTTP\" → \"Make a request\"",
         "Sett metode til POST og lim inn webhook-URL-en din",
-        "Under Headers, legg til: Authorization: Bearer <din-api-nøkkel>",
+        t("marketingTabHelpers:underHeadersLeggTilAuthorization"),
         "Under Body, velg JSON og map feltene (se eksempel-payload)",
         "Sett tidsplan til daglig og aktiver",
       ],
@@ -139,13 +140,13 @@ export function SetupGuideSection({
     {
       platform: "tiktok",
       steps: [
-        "Opprett en gratis konto på make.com",
+        t("marketingTabHelpers:opprettEnGratisKontoPaa"),
         "Legg til modulen \"TikTok Ads\" i et nytt scenario",
         "Velg \"Get Campaign Report\" handlingen",
         "Logg inn med din TikTok-annonseringskonto",
-        "Konfigurer datoperiode og metriker du ønsker",
+        t("marketingTabHelpers:konfigurerDatoperiodeOgMetrikerDu"),
         "Legg til HTTP-modul som sender data til webhook-URL-en",
-        "Map feltene fra TikTok-modulen til vårt format",
+        t("marketingTabHelpers:mapFelteneFraTiktokModulen"),
         "Sett tidsplan og aktiver",
       ],
       payload: {
@@ -162,12 +163,12 @@ export function SetupGuideSection({
     {
       platform: "snapchat",
       steps: [
-        "Opprett en gratis konto på make.com",
+        t("marketingTabHelpers:opprettEnGratisKontoPaa"),
         "Legg til modulen \"Snapchat Ads\" i et nytt scenario",
         "Velg rapporthandling og logg inn med din Snapchat-konto",
-        "Konfigurer periode og velg ønskede metriker",
-        "Legg til HTTP-modul med webhook-URL og API-nøkkel",
-        "Map feltene til vårt format og sett daglig tidsplan",
+        t("marketingTabHelpers:konfigurerPeriodeOgVelgOenskede"),
+        t("marketingTabHelpers:leggTilHttpModulMed"),
+        t("marketingTabHelpers:mapFelteneTilVaartFormat"),
       ],
       payload: {
         platform: "snapchat",
@@ -188,8 +189,8 @@ export function SetupGuideSection({
         <div>
           <p className="text-xs font-medium text-stone-800">Slik fungerer automatisk import</p>
           <p className="text-[11px] text-stone-700 mt-0.5">
-            Bruk Make.com (gratis, 1000 operasjoner/mnd) til å koble annonseplattformer.
-            Make.com håndterer innlogging og henter data automatisk — du trenger ingen utviklerkonto.
+            {t("marketingTabHelpers:brukMakeComGratis1000")}
+            {t("marketingTabHelpers:makeComHaandtererInnloggingOg")}
             Data sendes til din webhook-URL og vises her i dashboardet.
           </p>
         </div>
@@ -273,7 +274,7 @@ export function SetupGuideSection({
 
       <div className="p-3 bg-stone-50 border border-stone-200">
         <p className="text-[11px] text-stone-500">
-          <strong>Batch-import:</strong> Du kan sende flere kampanjer samtidig ved å wrappe dem i et entries-array:
+          <strong>{t("marketingTabHelpers:batchImport")}:</strong> {t("marketingTabHelpers:batchImportBeskrivelse")}
         </p>
         <pre className="bg-stone-900 text-stone-100 p-2 mt-2 text-[10px] font-mono overflow-x-auto">
 {`{
@@ -293,8 +294,8 @@ export function SyncLogSection({ logs }: { logs: SyncLogEntry[] }) {
     return (
       <div className="text-center py-8">
         <Clock className="w-8 h-8 text-stone-500 mx-auto mb-2" />
-        <p className="text-xs text-stone-500">Ingen sync-hendelser ennå</p>
-        <p className="text-[10px] text-stone-500 mt-1">Data vises her når du begynner å importere fra Make.com</p>
+        <p className="text-xs text-stone-500">{t("marketingTabHelpers:ingenSyncHendelserEnnaa")}</p>
+        <p className="text-[10px] text-stone-500 mt-1">{t("marketingTabHelpers:dataVisesHerNaarDu")}</p>
       </div>
     );
   }

@@ -12,6 +12,7 @@ import {
   useResetGiftCardReminderSettings,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rabatt");
 
@@ -79,7 +80,7 @@ export default function GavekortPaminnelser() {
   const thresholds = useMemo(() => parseThresholds(thresholdsInput), [thresholdsInput]);
   const isOverridden = !!settingsQ.data?.row;
   const variables = settingsQ.data?.variables ?? [
-    "kortKode", "saldo", "utløpsdato", "dagerIgjen", "mottakerNavn",
+    "kortKode", "saldo", t("gavekortPaminnelser:utloepsdato"), "dagerIgjen", "mottakerNavn",
   ];
 
   const previewVars: Record<string, string> = {
@@ -90,15 +91,15 @@ export default function GavekortPaminnelser() {
   const onSave = () => {
     setError(null);
     if (thresholds.length === 0) {
-      setError("Du må angi minst én terskel (positive heltall, kommaseparert).");
+      setError(t("gavekortPaminnelser:duMaaAngiMinstN"));
       return;
     }
     if (!subject.trim()) {
-      setError("Emnefelt kan ikke være tomt.");
+      setError(t("gavekortPaminnelser:emnefeltKanIkkeVaereTomt"));
       return;
     }
     if (!bodyHtml.trim() || !bodyText.trim()) {
-      setError("Både HTML-versjon og tekst-versjon må være utfylt.");
+      setError(t("gavekortPaminnelser:baadeHtmlVersjonOgTekst"));
       return;
     }
     saveMut.mutate({
@@ -118,9 +119,9 @@ export default function GavekortPaminnelser() {
     <NerveShell
       brand="Nettbutikk"
       productName="Nettbutikk"
-      pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Påminnelser"]}
-      pageTitle="Gavekort-påminnelser"
-      pageSubtitle="Eier-styrt tekst og terskler for utløps-varsler per front"
+      pageCrumbs={["Nettbutikk", "Rabatter & gavekort", t("gavekortPaminnelser:paaminnelser")]}
+      pageTitle={t("gavekortPaminnelser:gavekortPaaminnelser")}
+      pageSubtitle={t("gavekortPaminnelser:eierStyrtTekstOgTerskler")}
       nav={nav}
       accent={accent}
       activeHub="nettbutikk"
@@ -132,7 +133,7 @@ export default function GavekortPaminnelser() {
           title="Status"
           subtitle={isOverridden
             ? "Denne fronten har en egen overstyring — endringer her er kun for denne fronten."
-            : "Bruker standard-konfigurasjon (30 og 7 dager). Lagre for å aktivere overstyring."}
+            : t("gavekortPaminnelser:brukerStandardKonfigurasjon30Og")}
         >
           <div className="flex items-center gap-3 text-[12px]">
             <span
@@ -156,7 +157,7 @@ export default function GavekortPaminnelser() {
 
         <Card
           title="Terskler"
-          subtitle="Antall dager før utløp som skal trigge en påminnelse. Skriv som kommaseparert liste, f.eks. «30, 7, 1»."
+          subtitle={t("gavekortPaminnelser:antallDagerFoerUtloepSom")}
         >
           <input
             type="text"
@@ -168,14 +169,14 @@ export default function GavekortPaminnelser() {
           />
           <div className="mt-2 text-[11px] text-slate-500" data-testid="text-thresholds-parsed">
             {thresholds.length === 0
-              ? "Ingen gyldige terskler — påminnelser vil ikke sendes for denne fronten."
-              : `Aktive: ${thresholds.sort((a, b) => b - a).join(", ")} dager før utløp`}
+              ? t("gavekortPaminnelser:ingenGyldigeTersklerPaaminnelserVil")
+              : t("gavekortPaminnelser:aktiveThresholdssortabbajoDagerFoerUtloep", { thresholdssortabbajo: thresholds.sort((a, b) => b - a).join(", ") })}
           </div>
         </Card>
 
         <Card
           title="Variabler du kan bruke"
-          subtitle="Plassholdere i emnefelt og brødtekst byttes ut ved utsending."
+          subtitle={t("gavekortPaminnelser:plassholdereIEmnefeltOgBroedtekst")}
         >
           <div className="flex flex-wrap gap-2 text-[11px]">
             {variables.map((v) => (
@@ -204,8 +205,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title="Brødtekst — HTML"
-          subtitle="Vises i e-poster med HTML-støtte. Bruk variabler i klammeparenteser."
+          title={t("gavekortPaminnelser:broedtekstHtml")}
+          subtitle={t("gavekortPaminnelser:visesIEPosterMed")}
         >
           <textarea
             value={bodyHtml}
@@ -217,8 +218,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title="Brødtekst — ren tekst"
-          subtitle="Brukes som fallback i klienter uten HTML-støtte."
+          title={t("gavekortPaminnelser:broedtekstRenTekst")}
+          subtitle={t("gavekortPaminnelser:brukesSomFallbackIKlienter")}
         >
           <textarea
             value={bodyText}
@@ -230,8 +231,8 @@ export default function GavekortPaminnelser() {
         </Card>
 
         <Card
-          title="Forhåndsvisning"
-          subtitle="Live-rendering av template med eksempel-data. Endre dagerIgjen for å se ulike scenarier."
+          title={t("gavekortPaminnelser:forhaandsvisning")}
+          subtitle={t("gavekortPaminnelser:liveRenderingAvTemplateMed")}
         >
           <label className="text-[11px] text-slate-600 flex items-center gap-2 mb-3">
             dagerIgjen:
@@ -253,7 +254,7 @@ export default function GavekortPaminnelser() {
                 event-handlere kjører i admin-konteksten. Variabel-verdier
                 escapes via renderPreviewHtml før de settes inn. */}
             <iframe
-              title="forhåndsvisning av e-post"
+              title={t("gavekortPaminnelser:forhaandsvisningAvEPost")}
               sandbox=""
               srcDoc={`<!doctype html><meta charset="utf-8"><base target="_blank"><body style="margin:0;padding:12px;font:13px system-ui,sans-serif;background:#fff;color:#0f172a">${renderPreviewHtml(bodyHtml, previewVars)}</body>`}
               className="w-full h-72 bg-white"
@@ -291,7 +292,7 @@ export default function GavekortPaminnelser() {
             className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2 disabled:opacity-50`}
             data-testid="button-save-settings"
           >
-            {saveMut.isPending ? "Lagrer…" : isOverridden ? "Lagre endringer" : "Aktiver overstyring"}
+            {saveMut.isPending ? t("gavekortPaminnelser:lagrer") : isOverridden ? t("gavekortPaminnelser:lagreEndringer") : "Aktiver overstyring"}
           </button>
         </div>
       </div>

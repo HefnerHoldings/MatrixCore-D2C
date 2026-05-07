@@ -10,6 +10,7 @@ import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
+import { useTranslation } from "react-i18next";
 const CHANNEL_COLORS: Record<string, string> = {
   "Google Ads": "#4285F4",
   "Meta / Instagram": "#1877F2",
@@ -142,7 +143,7 @@ const SUB_NAV_ITEMS = [
   { key: "ordre", label: "Ordre", icon: <ShoppingCart size={14} /> },
   { key: "utm", label: "UTM & Attribusjon", icon: <Link2 size={14} /> },
   { key: "svindel", label: "Svindel", icon: <ShieldAlert size={14} /> },
-  { key: "kunder", label: "Kunder", icon: <Users size={14} /> },
+  { key: t("ordreTab:kunder"), label: t("ordreTab:kunder2"), icon: <Users size={14} /> },
 ];
 
 interface OrdreTabProps {
@@ -182,7 +183,7 @@ export function OrdreTab({ initialSearch, initialSection, onNavigate, hideSubNav
           <div className="flex items-center justify-between flex-wrap gap-4">
             <div>
               <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="heading-sales">Salg</h2>
-              <p className="text-sm text-stone-500 mt-1">Salgsresultater og brukermønstre</p>
+              <p className="text-sm text-stone-500 mt-1">{t("ordreTab:salgsresultaterOgBrukermoenstre")}</p>
             </div>
           </div>
 
@@ -206,7 +207,7 @@ export function OrdreTab({ initialSearch, initialSection, onNavigate, hideSubNav
         <div className="space-y-6">
           <div>
             <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="heading-orders">Ordreoversikt</h2>
-            <p className="text-sm text-stone-500 mt-1">Alle ordrer med søk, filtrering og detaljer</p>
+            <p className="text-sm text-stone-500 mt-1">{t("ordreTab:alleOrdrerMedSoekFiltrering")}</p>
           </div>
 
           <PeriodSelector

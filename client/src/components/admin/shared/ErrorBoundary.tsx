@@ -2,6 +2,7 @@ import { Component, type ReactNode, type ErrorInfo } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import i18n from "@/i18n";
 
+import { useTranslation } from "react-i18next";
 interface ErrorBoundaryProps {
   children: ReactNode;
   fallbackTitle?: string;
@@ -53,7 +54,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             data-testid="button-error-reset"
           >
             <RefreshCw size={12} />
-            {i18n.t("common.tryAgain", "Prøv igjen")}
+            {i18n.t("common.tryAgain", t("errorBoundary:proevIgjen"))}
           </button>
         </div>
       );

@@ -21,6 +21,7 @@ import { RecurringAlertsSection } from "./RecurringAlertsSection";
 import { ResolvedAlertsHistorySection } from "./ResolvedAlertsHistorySection";
 import { WeeklyReportSettingsCard } from "./WeeklyReportSettingsCard";
 
+import { useTranslation } from "react-i18next";
 export function MappingHealthAlertsPanel({
   installedById,
   healthSummaryQ,
@@ -175,14 +176,14 @@ export function MappingHealthAlertsPanel({
                 border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee",
                 cursor: runM.isPending ? "wait" : "pointer",
               }}
-            >{runM.isPending ? "Kjører helse-sjekk…" : "Kjør helse-sjekk nå"}</button>
+            >{runM.isPending ? t("mappingHealthAlertsPanel:kjoererHelseSjekk") : t("mappingHealthAlertsPanel:kjoerHelseSjekkNaa")}</button>
           </div>
 
           {config ? (
             <div data-testid="text-monitor-config" style={{ fontSize: 11, opacity: 0.7 }}>
               Terskel: {(config.threshold * 100).toFixed(0)}% · friskmeldes ved ≥{" "}
               {((config.threshold + config.recoveryBuffer) * 100).toFixed(0)}% · krever minst{" "}
-              {config.minEvaluated} evaluerte webhooks før alarm vurderes.
+              {config.minEvaluated} {t("mappingHealthAlertsPanel:evaluertWebhooksFoerAlarmVurderes")}
             </div>
           ) : null}
 
@@ -198,7 +199,7 @@ export function MappingHealthAlertsPanel({
             >
               {lastRun.ok && lastRun.summary ? (
                 <>
-                  ✓ Helse-sjekk fullført {formatTriggeredAt(lastRun.at)}: skannet{" "}
+                  ✓ {t("mappingHealthAlertsPanel:helseSjekkFullfoert")} {formatTriggeredAt(lastRun.at)}: {t("mappingHealthAlertsPanel:skannet")}{" "}
                   <strong>{lastRun.summary.scannedConnectors}</strong> connectors og{" "}
                   <strong>{lastRun.summary.scannedMappings}</strong> mappinger.{" "}
                   <strong>{lastRun.summary.newAlerts}</strong> ny{lastRun.summary.newAlerts === 1 ? "" : "e"} alarm{lastRun.summary.newAlerts === 1 ? "" : "er"},{" "}
@@ -239,7 +240,7 @@ export function MappingHealthAlertsPanel({
         </div>
         {anyError ? (
           <div data-testid="text-mapping-helse-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
-            Klarte ikke å hente alarmer. Prøver automatisk på nytt.
+            {t("mappingHealthAlertsPanel:klarteIkkeAaHenteAlarmer")}
           </div>
         ) : null}
         {hasAuthoritativeEmpty ? (
@@ -248,8 +249,8 @@ export function MappingHealthAlertsPanel({
             style={{ padding: 12, fontSize: 12, opacity: 0.7, textAlign: "center" }}
           >
             {showAcked
-              ? "Ingen alarmer å vise — verken aktive eller kvitterte."
-              : "Ingenting å rapportere — alle mappinger er friske."}
+              ? t("mappingHealthAlertsPanel:ingenAlarmerAaViseVerken")
+              : t("mappingHealthAlertsPanel:ingentingAaRapportereAlleMappinger")}
           </div>
         ) : null}
         <div style={{ display: "grid", gap: 6 }}>
@@ -288,7 +289,7 @@ export function MappingHealthAlertsPanel({
                     ) : null}
                   </span>
                   <span style={{ fontSize: 11, opacity: 0.7 }}>
-                    Utløst {formatTriggeredAt(a.triggeredAt)}
+                    {t("mappingHealthAlertsPanel:utloest")} {formatTriggeredAt(a.triggeredAt)}
                   </span>
                 </div>
                 <div style={{ fontSize: 12, fontFamily: "monospace" }}>
@@ -321,7 +322,7 @@ export function MappingHealthAlertsPanel({
                       >{a.ackedByName ?? a.ackedBy ?? "ukjent"}</code>{" "}
                       {formatTriggeredAt(a.ackedAt!)}
                       {snoozeActive ? <> · skjult til {formatTriggeredAt(a.snoozeUntil!)}</> : null}
-                      {a.ackedAt && !snoozeActive && a.snoozeUntil ? <> · snooze utløpt</> : null}
+                      {a.ackedAt && !snoozeActive && a.snoozeUntil ? <> {t("mappingHealthAlertsPanel:snoozeUtloept")}</> : null}
                     </div>
                     {a.ackComment ? (
                       <div data-testid={`text-ack-comment-${a.mappingId}`} style={{ opacity: 0.85, fontStyle: "italic" }}>
@@ -340,7 +341,7 @@ export function MappingHealthAlertsPanel({
                       border: "1px solid #2d4a5e", background: "#0e1620", color: "#cde3ee",
                       cursor: "pointer",
                     }}
-                  >Åpne mapping-editor →</button>
+                  >{t("mappingHealthAlertsPanel:aapneMappingEditor")}</button>
                   {isAcked ? (
                     <button
                       type="button"

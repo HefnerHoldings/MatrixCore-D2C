@@ -14,6 +14,7 @@ import { useDraggableOrb } from "./OrbWidget-draggable";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { useOrbRealtime } from "./OrbWidget-realtime";
 import { OrbStyles, OrbChatPanel, OrbMinimizedBar, OrbButton } from "./OrbWidget-panel";
+import { useTranslation } from "react-i18next";
 import {
   AI_PROMPT_FOR_COMMAND,
   HELP_TEXT,
@@ -212,7 +213,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     const hour = new Date().getHours();
     if (hour < 12) return "God morgen! Jeg er Orb — din AI-assistent. Hva kan jeg hjelpe deg med i dag?";
     if (hour < 17) return "God ettermiddag! Jeg er Orb. Hva trenger du hjelp med?";
-    return "God kveld! Jeg er Orb. Hva kan jeg gjøre for deg?";
+    return t("orbWidget:godKveldJegErOrb");
   }
 
   useEffect(() => {
@@ -288,7 +289,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     },
     onError: () => {
       setOrbState("idle");
-      setMessages(prev => [...prev, { role: "assistant", content: "Beklager, noe gikk galt. Prøv igjen." }]);
+      setMessages(prev => [...prev, { role: "assistant", content: t("orbWidget:beklagerNoeGikkGaltProev") }]);
     },
   });
 
@@ -671,7 +672,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
     if (def.category === "navigation" && def.navTab) {
       onNavigate?.(def.navTab);
-      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: `Navigerer til ${def.label.replace(/^Gå til /, "")}.` }]);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: t("orbWidget:navigererTil", { label: def.label.replace(/^Gå til /, "") }) }]);
       return true;
     }
 
@@ -699,7 +700,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     }
     if (def.cmd === "/dndoff") {
       setDnd(null);
-      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: "Ikke forstyrr er slått av." }]);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: t("orbWidget:ikkeForstyrrErSlaattAv") }]);
       return true;
     }
 

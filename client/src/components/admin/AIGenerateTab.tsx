@@ -15,6 +15,7 @@ import { Sparkles, FileText, CheckCircle } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
+import { useTranslation } from "react-i18next";
 interface KeywordSuggestion {
   id: string;
   keyword: string;
@@ -126,7 +127,7 @@ export function AIGenerateTab() {
 
       <div className="grid lg:grid-cols-2 gap-8">
         <div className="bg-white border border-stone-200 p-6">
-          <h3 className="font-medium text-[#1C1C1C] mb-4">Innstillinger</h3>
+          <h3 className="font-medium text-[#1C1C1C] mb-4">{t("aIGenerateTab:innstillinger")}</h3>
 
           <div className="space-y-4">
             {(() => {
@@ -137,10 +138,10 @@ export function AIGenerateTab() {
               return (
                 <div>
                   <label className="block text-sm font-medium text-stone-700 mb-1">
-                    Lagrede søkeord
+                    {t("aIGenerateTab:lagredeSoekeord")}
                   </label>
                   <p className="text-xs text-stone-500 mb-3">
-                    {hasKeywords ? "Klikk for å bruke" : "Ingen lagrede søkeord – legg til i Søkeord-fanen"}
+                    {hasKeywords ? t("aIGenerateTab:klikkForAaBruke") : t("aIGenerateTab:ingenLagredeSoekeordLeggTil")}
                   </p>
                   {hasKeywords && (
                     <div className="space-y-3">
@@ -194,7 +195,7 @@ export function AIGenerateTab() {
 
             <div>
               <label className="block text-sm font-medium text-stone-700 mb-2">
-                Hovedsøkeord *
+                {t("aIGenerateTab:hovedsoekeord")}
               </label>
               <Input
                 value={keyword}
@@ -244,7 +245,7 @@ export function AIGenerateTab() {
         {generatedArticle && (
           <div className="bg-white border border-stone-200 p-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-medium text-[#1C1C1C]">Forhåndsvisning</h3>
+              <h3 className="font-medium text-[#1C1C1C]">{t("aIGenerateTab:forhaandsvisning")}</h3>
               <div className="flex gap-2">
                 <Button
                   onClick={() => handleSaveGeneratedArticle("draft")}
@@ -254,7 +255,7 @@ export function AIGenerateTab() {
                   data-testid="button-save-draft"
                 >
                   <FileText size={14} />
-                  Lagre som utkast
+                  {t("aIGenerateTab:lagreSomUtkast")}
                 </Button>
                 <Button
                   onClick={() => handleSaveGeneratedArticle("published")}
@@ -263,7 +264,7 @@ export function AIGenerateTab() {
                   data-testid="button-publish-now"
                 >
                   <CheckCircle size={14} />
-                  Publiser nå
+                  {t("aIGenerateTab:publiserNaa")}
                 </Button>
               </div>
             </div>
@@ -290,7 +291,7 @@ export function AIGenerateTab() {
               </div>
 
               <div>
-                <label className="text-xs text-stone-500 uppercase">Innhold (forhåndsvisning)</label>
+                <label className="text-xs text-stone-500 uppercase">{t("aIGenerateTab:innholdForhaandsvisning")}</label>
                 <div
                   className="prose prose-sm max-w-none mt-2 max-h-64 overflow-y-auto border border-stone-200 rounded-none p-4"
                   dangerouslySetInnerHTML={{ __html: sanitizeHtml(generatedArticle.content.slice(0, 1500) + "...") }}

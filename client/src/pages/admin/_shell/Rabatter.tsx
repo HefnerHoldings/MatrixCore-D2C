@@ -7,6 +7,7 @@ import { RabattKodeDetaljDrawerOverlay } from "./RabattKodeDetaljDrawer";
 import { useDiscountCodes, useOrderStats, type DiscountCodeRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rabatt");
 
@@ -25,7 +26,7 @@ const TYPE_CHIP: Record<DiscountCodeRow["discountType"], string> = {
 function statusFor(r: DiscountCodeRow): { label: string; tone: string; bg: string } {
   const now = Date.now();
   if (!r.isActive) return { label: "Pauset", tone: "text-amber-700", bg: "bg-amber-50" };
-  if (r.expiresAt && new Date(r.expiresAt).getTime() < now) return { label: "Utløpt", tone: "text-slate-500", bg: "bg-slate-100" };
+  if (r.expiresAt && new Date(r.expiresAt).getTime() < now) return { label: t("rabatter:utloept"), tone: "text-slate-500", bg: "bg-slate-100" };
   if (r.startsAt && new Date(r.startsAt).getTime() > now) return { label: "Planlagt", tone: "text-blue-700", bg: "bg-blue-50" };
   return { label: "Aktiv", tone: "text-emerald-700", bg: "bg-emerald-50" };
 }
@@ -82,7 +83,7 @@ export default function Rabatter() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Rabatt-koder"]}
       pageTitle="Rabatt-koder"
-      pageSubtitle="Administrer rabatt-koder, mål konverterings-løft og overvåk misbruk"
+      pageSubtitle={t("rabatter:administrerRabattKoderMaalKonverterings")}
       nav={nav}
       accent={accent}
       headerActions={
@@ -96,26 +97,26 @@ export default function Rabatter() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Rabatt-koder</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-rabatt-summary">
-          {codesQuery.isLoading ? "Henter rabatt-koder …" : `${codes.length} koder · ${aktiveAntall} aktive · ${totalBruk} totale innløsninger`}
+          {codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter:codeslengthKoderAktiveantallAktiveTotalbruk", { codeslength: codes.length, aktiveAntall: aktiveAntall, totalBruk: totalBruk })}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE KODER"          value={String(aktiveAntall)} sub={`av ${codes.length} totalt`} delta={codesQuery.isLoading ? "henter…" : "live"} deltaTone="neutral" icon="%" />
-        <KpiCard accent={accent} label="ORDRE 30d"             value={stats ? String(stats.totalOrders) : "—"} sub="basis for måling" delta={stats ? `${stats.completedOrders} fullført` : "henter…"} deltaTone="up" icon="◎" />
+        <KpiCard accent={accent} label="AKTIVE KODER"          value={String(aktiveAntall)} sub={t("rabatter:avCodesLengthTotalt", { total: codes.length })} delta={codesQuery.isLoading ? "henter…" : "live"} deltaTone="neutral" icon="%" />
+        <KpiCard accent={accent} label="ORDRE 30d"             value={stats ? String(stats.totalOrders) : "—"} sub={t("rabatter:basisForMaaling")} delta={stats ? t("rabatter:completedFullfoert", { count: stats.completedOrders }) : t("rabatter:henter")} deltaTone="up" icon="◎" />
         <KpiCard accent={accent} label="OMSETNING 30d"         value={stats ? `${Math.round(stats.totalRevenue / 1000)}k` : "—"} sub="NOK · alle ordre" delta="ref-tall" deltaTone="neutral" icon="$" />
-        <KpiCard accent={accent} label="INNLØSNINGER"          value={String(totalBruk)} sub="alle koder · all-time" delta="rå-tall" deltaTone="neutral" icon="↗" />
+        <KpiCard accent={accent} label={t("rabatter:iNNLoeSNINGER")}          value={String(totalBruk)} sub={t("rabatter:alleKoderAllTime")} delta=t("rabatter:raaTall") deltaTone="neutral" icon="↗" />
       </div>
 
       <AiInsightRow
         items={[
           { tone: "advarsel", label: "STATUS",
-            text: codesQuery.isLoading ? "Henter rabatt-koder …" : `${aktiveAntall} aktive koder klare for kampanje`,
-            sub: "Bruk «+ Ny kode» for å sette opp en ny kupong.",
+            text: codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter:aktiveAntallAktiveKoderKlareFor", { aktiveAntall: aktiveAntall }),
+            sub: t("rabatter:brukNyKodeForAa"),
             onClick: () => setVisSkaper(true), testId: "ai-rabatt-0" },
           { tone: "mulighet", label: "POTENSIAL",
             text: stats ? `${stats.totalOrders} ordre / 30d kan måles for kampanje-effekt` : "Henter ordre …",
-            sub: "Knytt rabatt-bruk til ordre for å fordele AOV-løft per kode.",
+            sub: t("rabatter:knyttRabattBrukTilOrdre"),
             onClick: goto("rapport"), testId: "ai-rabatt-1" },
         ]}
       />
@@ -175,7 +176,7 @@ export default function Rabatter() {
                           onClick={() => setValgtId(c.id)}
                           className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700"
                           data-testid={`btn-rabatt-aapne-${c.id}`}
-                        >Åpne →</button>
+                        >{t("rabatter:aapne")}</button>
                       </div>
                     </td>
                   </tr>

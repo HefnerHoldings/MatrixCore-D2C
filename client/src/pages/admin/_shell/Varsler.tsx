@@ -8,6 +8,7 @@ import {
   type AdminNotification,
 } from "@/hooks/useAdminApi";
 
+import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 type Severity = "crit" | "warn" | "info" | "neutral";
@@ -155,8 +156,8 @@ export default function Varsler() {
           value={unread.isLoading ? "…" : String(unread.data?.count ?? counts.unread)}
           sub="ulest i innboks" icon="◔" />
         <KpiCard accent={accent} label="KRITISKE" value={notifications.isLoading ? "…" : String(counts.crit)} sub="krever handling" deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="ADVARSLER" value={notifications.isLoading ? "…" : String(counts.warn)} sub="bør gjennomgås" icon="◎" />
-        <KpiCard accent={accent} label="TOTALT" value={notifications.isLoading ? "…" : String(counts.total)} sub="alle nivåer" icon="≡" />
+        <KpiCard accent={accent} label="ADVARSLER" value={notifications.isLoading ? "…" : String(counts.warn)} sub={t("varsler:boerGjennomgaas")} icon="◎" />
+        <KpiCard accent={accent} label="TOTALT" value={notifications.isLoading ? "…" : String(counts.total)} sub={t("varsler:alleNivaaer")} icon="≡" />
       </div>
 
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
@@ -165,7 +166,7 @@ export default function Varsler() {
         <Card title="Innboks" subtitle="Sortert etter tid" className="col-span-8"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-show-all-notifications">Se all varsel-historikk →</button>}
         >
-          {notifications.isLoading && <LoadingPanel label="Laster varsler …" />}
+          {notifications.isLoading && <LoadingPanel label={t("varsler:lasterVarsler")} />}
           {!notifications.isLoading && filtered.length === 0 && (
             <AdminEmptyState />
           )}
@@ -208,7 +209,7 @@ export default function Varsler() {
               <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Per kilde</div>
               <div className="space-y-1.5">
                 {sources.length === 0 && (
-                  <div className="text-[11px] text-slate-400">Ingen kilder å filtrere på.</div>
+                  <div className="text-[11px] text-slate-400">{t("varsler:ingenKilderAaFiltrerePaa")}</div>
                 )}
                 {sources.map((s) => (
                   <label key={s} className="flex items-center gap-2 text-slate-700" data-testid={`filter-source-${s}`}>

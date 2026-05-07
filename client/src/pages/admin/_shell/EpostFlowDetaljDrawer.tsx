@@ -1,5 +1,6 @@
 import { useEscClose } from "./_shell";
 
+import { useTranslation } from "react-i18next";
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -77,7 +78,7 @@ export function EpostFlowDetaljDrawerOverlay({ onClose, record }: { onClose: () 
 
           <section className="grid grid-cols-2 gap-4">
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">I flow nå</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("epostFlowDetaljDrawer:iFlowNaa")}</div>
               <div className="text-[22px] font-semibold text-slate-900 tabular-nums" data-testid="text-flow-antall">{r.antall.toLocaleString("no-NO")}</div>
             </div>
             <div>
@@ -89,7 +90,7 @@ export function EpostFlowDetaljDrawerOverlay({ onClose, record }: { onClose: () 
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-pause-flow">Pause</button>
-          <button className="text-sm bg-pink-600 text-white rounded-md px-3 py-1.5 hover:bg-pink-700" data-testid="btn-rediger-flow">Rediger flow</button>
+          <button className="text-sm bg-pink-600 text-white rounded-md px-3 py-1.5 hover:bg-pink-700" data-testid="btn-rediger-flow">{t("epostFlowDetaljDrawer:redigerFlow")}</button>
         </div>
       </div>
     </div>
