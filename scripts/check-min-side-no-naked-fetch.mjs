@@ -23,6 +23,11 @@ const ROOT = new URL("..", import.meta.url).pathname;
 // som med rette bruker direkte fetch (f.eks. survey-flyt).
 const FILES = [
   "artifacts/storefront-royal-tan/src/pages/MinSide.tsx",
+  // Task #1686 — Bestill-siden gjør også `/api/customer-portal/*`-kall
+  // (login-sjekk + lojalitets-preview), og må derfor være underlagt
+  // samme guard slik at en ny utvikler ikke glemmer `credentials` eller
+  // tenant-headeren og bryter cross-subdomene-sesjonen i checkout.
+  "artifacts/storefront-royal-tan/src/pages/Bestill.tsx",
   "artifacts/storefront-template/src/pages/Portal.tsx",
   "artifacts/storefront-template/src/pages/min-side/ordre/Tidslinje.tsx",
 ];

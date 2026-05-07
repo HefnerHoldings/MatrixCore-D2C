@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
+import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
 import type { Product, CheckoutSubmitRequest } from "@matrixcore/storefront-sdk";
 import { PhoneVerificationPanel, type VerifiedResult } from "@/components/PhoneVerificationPanel";
 
@@ -32,9 +33,12 @@ const EMPTY_CUSTOMER: CustomerForm = {
 };
 
 // Task #758 — kunde-portal-rutene (login + lojalitets-preview) ligger
-// på admin-host-en, ikke på storefront-en. Bruker samme env-base som
-// MinSide for å treffe riktig host i begge dev/prod.
-const ADMIN_BASE = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_MATRIXCORE_BASE_URL ?? "";
+// på admin-host-en, ikke på storefront-en.
+// Task #1686 — alle kunde-portal-kall fra checkout går nå gjennom
+// `portalFetch`/`portalFetchRaw` (samme wrapper som MinSide bruker
+// fra Task #1560), slik at `credentials: "include"` og tenant-
+// headeren `x-front-slug` settes konsekvent. Lint-guarden
+// `scripts/check-min-side-no-naked-fetch.mjs` håndhever dette.
 
 interface PortalMe {
   customer: { id: string; email?: string | null };
@@ -141,15 +145,10 @@ export default function Bestill() {
   // anonyme kunder kan trykke på).
   useEffect(() => {
     let cancelled = false;
-    fetch(`${ADMIN_BASE}/api/customer-portal/me`, { credentials: "include" })
-      .then(async (r) => {
+    portalFetch<PortalMe>("/api/customer-portal/me")
+      .then((body) => {
         if (cancelled) return;
-        if (r.status === 401 || !r.ok) {
-          setMe(null);
-        } else {
-          const body = (await r.json().catch(() => null)) as PortalMe | null;
-          setMe(body?.customer ?? null);
-        }
+        setMe(body?.customer ?? null);
       })
       .catch(() => { if (!cancelled) setMe(null); })
       .finally(() => { if (!cancelled) setMeChecked(true); });
@@ -176,10 +175,8 @@ export default function Bestill() {
     const seq = ++previewSeqRef.current;
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`${ADMIN_BASE}/api/customer-portal/loyalty/preview-redemption`, {
+        const res = await portalFetchRaw("/api/customer-portal/loyalty/preview-redemption", {
           method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ orderTotalOre: baseTotalMinor, points: redeemPoints }),
         });
         if (seq !== previewSeqRef.current) return;
