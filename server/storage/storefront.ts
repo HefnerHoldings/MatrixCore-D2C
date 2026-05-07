@@ -93,9 +93,16 @@ interface RawJoinRow {
   monthlyPrice: number | null;
 }
 
+// Task #930 — galleriet eksponerer media-typen og en valgfri poster-URL
+// (brukt for video-thumbnail / spin360-default-frame). `kind`-default er
+// "image" så eldre rader uten `media_kind` oppfører seg som før.
+export type ProductMediaKind = "image" | "video" | "spin360";
+
 interface ProductImageMeta {
   url: string;
   alt: string | null;
+  kind: ProductMediaKind;
+  posterUrl: string | null;
 }
 
 // Henter alle produkt-bilder gruppert per produkt-id, sortert med
@@ -120,6 +127,8 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
         alt: productImages.alt,
         isPrimary: productImages.isPrimary,
         sortOrder: productImages.sortOrder,
+        mediaKind: productImages.mediaKind,
+        posterUrl: productImages.posterUrl,
         createdAt: productImages.createdAt,
       })
       .from(productImages)
@@ -132,7 +141,10 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
       );
     for (const row of rows) {
       const list = result.get(row.productId);
-      const meta: ProductImageMeta = { url: row.url, alt: row.alt };
+      // Task #930 — propager media-type og poster-URL til galleriet.
+      const kind: ProductMediaKind =
+        row.mediaKind === "video" || row.mediaKind === "spin360" ? row.mediaKind : "image";
+      const meta: ProductImageMeta = { url: row.url, alt: row.alt, kind, posterUrl: row.posterUrl ?? null };
       if (list) {
         list.push(meta);
       } else {
@@ -373,6 +385,16 @@ function mapRow(
   }
 
   const primary = gallery[0] ?? null;
+  // Task #930 — `imageUrl` peker på et statisk bilde for legacy-klienter
+  // som ikke kjenner `gallery[].kind`. Hvis primær-mediumet er video
+  // eller 360°-rigg, foretrekker vi `posterUrl` slik at fall-back-vyer
+  // viser et meningsfullt thumbnail i stedet for å peke på en video-fil.
+  const primaryImageUrl =
+    primary == null
+      ? null
+      : primary.kind === "image"
+        ? primary.url
+        : (primary.posterUrl ?? null);
   return {
     id: row.id,
     slug: row.slug,
@@ -382,7 +404,7 @@ function mapRow(
     priceMinor,
     comparePriceMinor,
     inStock,
-    imageUrl: primary?.url ?? null,
+    imageUrl: primaryImageUrl,
     imageAlt: primary?.alt ?? null,
     gallery,
     rating,
@@ -492,10 +514,16 @@ export interface ProductImageRecord {
   alt: string | null;
   isPrimary: boolean;
   sortOrder: number;
+  // Task #930 — `kind` styrer rendering-modus i fronten (image/video/360°).
+  kind: ProductMediaKind;
+  posterUrl: string | null;
   createdAt: string;
 }
 
 function mapImageRecord(row: typeof productImages.$inferSelect): ProductImageRecord {
+  // Task #930 — eksponer media-type og poster-URL til admin-CRUD-svaret.
+  const kind: ProductMediaKind =
+    row.mediaKind === "video" || row.mediaKind === "spin360" ? row.mediaKind : "image";
   return {
     id: row.id,
     productId: row.productId,
@@ -503,6 +531,8 @@ function mapImageRecord(row: typeof productImages.$inferSelect): ProductImageRec
     alt: row.alt,
     isPrimary: row.isPrimary,
     sortOrder: row.sortOrder,
+    kind,
+    posterUrl: row.posterUrl ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -528,8 +558,13 @@ export async function addProductImage(input: {
   alt?: string | null;
   isPrimary?: boolean;
   sortOrder?: number;
+  // Task #930 — media-type og valgfri poster-URL.
+  kind?: ProductMediaKind;
+  posterUrl?: string | null;
 }): Promise<ProductImageRecord> {
   const wantsPrimary = !!input.isPrimary;
+  const kind: ProductMediaKind =
+    input.kind === "video" || input.kind === "spin360" ? input.kind : "image";
   const record = await db.transaction(async (tx) => {
     // Eksplisitt primær-flagg degraderer alle eksisterende bilder først.
     if (wantsPrimary) {
@@ -545,6 +580,8 @@ export async function addProductImage(input: {
         alt: input.alt ?? null,
         isPrimary: wantsPrimary,
         sortOrder: input.sortOrder ?? 0,
+        mediaKind: kind,
+        posterUrl: input.posterUrl ?? null,
       })
       .returning();
     // Hvis ingen primær finnes etter innsetting (typisk: første bildet,

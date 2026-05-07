@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type TouchEvent as ReactTouchEvent,
+} from "react";
 import { useRoute, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
@@ -396,38 +403,31 @@ function ProductGallery({
 
   return (
     <div data-testid={`product-gallery-${product.slug}`}>
-      <button
-        ref={mainBtnRef}
-        type="button"
-        onClick={openLightbox}
-        data-testid={`button-open-lightbox-${product.slug}`}
-        aria-label={`Åpne større visning av ${active.alt ?? product.name}`}
-        style={{
-          display: "block",
-          padding: 0,
-          margin: 0,
-          border: 0,
-          background: "transparent",
-          width: "100%",
-          maxWidth: 640,
-          cursor: "zoom-in",
-          borderRadius: 8,
-          overflow: "hidden",
-        }}
-      >
-        <img
-          src={active.url}
-          alt={active.alt ?? product.name}
-          data-testid={`img-product-${product.slug}`}
+      {(active.kind ?? "image") === "image" ? (
+        <button
+          ref={mainBtnRef}
+          type="button"
+          onClick={openLightbox}
+          data-testid={`button-open-lightbox-${product.slug}`}
+          aria-label={`Åpne større visning av ${active.alt ?? product.name}`}
           style={{
             display: "block",
+            padding: 0,
+            margin: 0,
+            border: 0,
+            background: "transparent",
             width: "100%",
-            height: "auto",
+            maxWidth: 640,
+            cursor: "zoom-in",
             borderRadius: 8,
-            objectFit: "cover",
+            overflow: "hidden",
           }}
-        />
-      </button>
+        >
+          <GalleryStage item={active} productSlug={product.slug} productName={product.name} />
+        </button>
+      ) : (
+        <GalleryStage item={active} productSlug={product.slug} productName={product.name} />
+      )}
       {fallbackImage.length > 1 && (
         <div
           data-testid={`thumbs-product-${product.slug}`}
@@ -440,18 +440,22 @@ function ProductGallery({
         >
           {fallbackImage.map((img, idx) => {
             const isActive = idx === safeIdx;
+            const kind = img.kind ?? "image";
+            const thumbSrc = img.posterUrl ?? (kind === "image" ? img.url : "");
             return (
               <button
                 key={`${img.url}-${idx}`}
                 type="button"
                 onClick={() => onSelectIdx(idx)}
                 data-testid={`button-thumb-${product.slug}-${idx}`}
-                aria-label={`Vis bilde ${idx + 1} av ${fallbackImage.length}`}
+                data-kind={kind}
+                aria-label={`Vis ${kind === "video" ? "video" : kind === "spin360" ? "360°-visning" : "bilde"} ${idx + 1} av ${fallbackImage.length}`}
                 aria-pressed={isActive}
                 style={{
+                  position: "relative",
                   padding: 0,
                   border: isActive ? "2px solid #0f172a" : "2px solid transparent",
-                  background: "transparent",
+                  background: thumbSrc ? "transparent" : "#0f172a",
                   borderRadius: 6,
                   cursor: "pointer",
                   width: 64,
@@ -460,16 +464,56 @@ function ProductGallery({
                   outline: "none",
                 }}
               >
-                <img
-                  src={img.url}
-                  alt={img.alt ?? `${product.name} – bilde ${idx + 1}`}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                  }}
-                />
+                {thumbSrc ? (
+                  <img
+                    src={thumbSrc}
+                    alt={img.alt ?? `${product.name} – ${kind} ${idx + 1}`}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                    }}
+                  />
+                ) : null}
+                {kind === "video" && (
+                  <span
+                    aria-hidden="true"
+                    data-testid={`badge-video-${product.slug}-${idx}`}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      display: "grid",
+                      placeItems: "center",
+                      background: "rgba(0,0,0,0.35)",
+                      color: "white",
+                      fontSize: 22,
+                      lineHeight: 1,
+                    }}
+                  >
+                    ▶
+                  </span>
+                )}
+                {kind === "spin360" && (
+                  <span
+                    aria-hidden="true"
+                    data-testid={`badge-spin360-${product.slug}-${idx}`}
+                    style={{
+                      position: "absolute",
+                      right: 4,
+                      bottom: 4,
+                      padding: "1px 6px",
+                      borderRadius: 999,
+                      background: "rgba(15,23,42,0.85)",
+                      color: "white",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      letterSpacing: "0.04em",
+                    }}
+                  >
+                    360°
+                  </span>
+                )}
               </button>
             );
           })}
@@ -880,6 +924,200 @@ function PurchaseTypeAndAddToCart({
       >
         {isSubscription ? "Abonner og legg i kurv" : "Legg i kurv"}
       </button>
+    </div>
+  );
+}
+
+// Task #930 — viser hovedmediet (bilde, video eller 360°-spinn).
+// Video spilles inline med browser-kontroller; 360° rendres som en
+// sprite-strip som drag-roteres horisontalt (peker- og touch-events).
+function GalleryStage({
+  item,
+  productSlug,
+  productName,
+}: {
+  item: { url: string; alt: string | null; kind?: "image" | "video" | "spin360"; posterUrl?: string | null };
+  productSlug: string;
+  productName: string;
+}) {
+  const kind = item.kind ?? "image";
+  const stageStyle: React.CSSProperties = {
+    display: "block",
+    width: "100%",
+    maxWidth: 640,
+    height: "auto",
+    borderRadius: 8,
+    objectFit: "cover",
+  };
+  if (kind === "video") {
+    return (
+      <video
+        key={item.url}
+        src={item.url}
+        poster={item.posterUrl ?? undefined}
+        controls
+        playsInline
+        preload="metadata"
+        data-testid={`video-product-${productSlug}`}
+        aria-label={item.alt ?? `${productName} – video`}
+        style={stageStyle}
+      />
+    );
+  }
+  if (kind === "spin360") {
+    return (
+      <Spin360
+        key={item.url}
+        src={item.url}
+        poster={item.posterUrl ?? null}
+        alt={item.alt ?? `${productName} – 360°`}
+        productSlug={productSlug}
+      />
+    );
+  }
+  return (
+    <img
+      src={item.url}
+      alt={item.alt ?? productName}
+      data-testid={`img-product-${productSlug}`}
+      style={stageStyle}
+    />
+  );
+}
+
+// 360°-spinn implementert som en wide sprite-strip: bildet er bredere
+// enn containeren, og vi forskyver `translateX` etter pekerens
+// horisontale bevegelse. Ingen ekstra avhengigheter — det holder for et
+// produkt-galleri og er i tråd med eksisterende inline-styling.
+function Spin360({
+  src,
+  poster,
+  alt,
+  productSlug,
+}: {
+  src: string;
+  poster: string | null;
+  alt: string;
+  productSlug: string;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [naturalWidth, setNaturalWidth] = useState<number | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [offset, setOffset] = useState<number>(0);
+  const dragRef = useRef<{ active: boolean; startX: number; startOffset: number; pointerId: number | null }>({
+    active: false,
+    startX: 0,
+    startOffset: 0,
+    pointerId: null,
+  });
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const update = () => {
+      if (containerRef.current) setContainerWidth(containerRef.current.clientWidth);
+    };
+    update();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    if (ro && containerRef.current) ro.observe(containerRef.current);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      if (ro) ro.disconnect();
+    };
+  }, []);
+
+  // Wrap offset modulo (naturalWidth - containerWidth) for sømløs spin.
+  const wrap = useCallback(
+    (next: number): number => {
+      if (!naturalWidth || naturalWidth <= containerWidth) return 0;
+      const range = naturalWidth - containerWidth;
+      // Modulo som håndterer negative tall.
+      return ((next % range) + range) % range;
+    },
+    [naturalWidth, containerWidth],
+  );
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!containerRef.current) return;
+    dragRef.current = {
+      active: true,
+      startX: event.clientX,
+      startOffset: offset,
+      pointerId: event.pointerId,
+    };
+    containerRef.current.setPointerCapture(event.pointerId);
+  };
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    const dx = event.clientX - dragRef.current.startX;
+    setOffset(wrap(dragRef.current.startOffset + dx));
+  };
+  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    if (containerRef.current && dragRef.current.pointerId != null) {
+      try {
+        containerRef.current.releasePointerCapture(dragRef.current.pointerId);
+      } catch {
+        /* allerede sluppet */
+      }
+    }
+    dragRef.current.active = false;
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid={`spin360-product-${productSlug}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      style={{
+        position: "relative",
+        width: "100%",
+        maxWidth: 640,
+        aspectRatio: "1 / 1",
+        overflow: "hidden",
+        borderRadius: 8,
+        background: poster ? `center/cover no-repeat url(${JSON.stringify(poster)})` : "#f1f5f9",
+        cursor: "grab",
+        touchAction: "none",
+        userSelect: "none",
+      }}
+      role="img"
+      aria-label={alt}
+    >
+      <img
+        src={src}
+        alt={alt}
+        draggable={false}
+        onLoad={(e) => setNaturalWidth(e.currentTarget.naturalWidth)}
+        style={{
+          display: "block",
+          height: "100%",
+          width: "auto",
+          maxWidth: "none",
+          transform: `translateX(${-offset}px)`,
+          pointerEvents: "none",
+        }}
+      />
+      <span
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          left: 8,
+          bottom: 8,
+          padding: "2px 8px",
+          borderRadius: 999,
+          background: "rgba(15,23,42,0.85)",
+          color: "white",
+          fontSize: 11,
+          fontWeight: 700,
+          letterSpacing: "0.04em",
+        }}
+      >
+        Dra for å rotere · 360°
+      </span>
     </div>
   );
 }

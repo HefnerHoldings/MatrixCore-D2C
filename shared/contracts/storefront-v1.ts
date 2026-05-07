@@ -64,9 +64,20 @@ export type ErrorResponse = z.infer<typeof errorResponse>;
 // bilder — det gjør at klienter som ikke kjenner til galleriet
 // fortsatt ser samme hovedbilde som før. Default `[]` så eldre
 // klienter og test-stubber som ikke setter feltet validerer.
+// Task #930 — galleriet kan inneholde tre typer media:
+//   * `image`  — vanlig statisk produktbilde (default for eldre rader)
+//   * `video`  — kort produktvideo (mp4/webm). `posterUrl` brukes som
+//                thumbnail før avspilling.
+//   * `spin360` — 360°-rigg. `url` peker på en sprite/sequence-ressurs
+//                 (vi rendrer den som en drag-roterbar sekvens i fronten);
+//                 `posterUrl` brukes som thumbnail i strip-en.
+// `posterUrl` er valgfritt for `image`. Default `image` holder eldre
+// klienter bakoverkompatible.
 export const productGalleryImage = z.object({
   url: z.string().url(),
   alt: z.string().nullable(),
+  kind: z.enum(["image", "video", "spin360"]).default("image"),
+  posterUrl: z.string().url().nullable().optional(),
 });
 export type ProductGalleryImage = z.infer<typeof productGalleryImage>;
 

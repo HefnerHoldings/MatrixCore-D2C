@@ -779,8 +779,11 @@ export function registerStorefrontV1Routes(app: Express): void {
           .map((img) => ({
             url: toAbsoluteImageUrl(img.url, req),
             alt: img.alt ?? null,
+            // Task #930 — propager media-type og poster-URL til kontrakten.
+            kind: img.kind,
+            posterUrl: img.posterUrl ? toAbsoluteImageUrl(img.posterUrl, req) : null,
           }))
-          .filter((img): img is { url: string; alt: string | null } => img.url !== null),
+          .filter((img): img is { url: string; alt: string | null; kind: typeof img.kind; posterUrl: string | null } => img.url !== null),
         inStock: p.inStock,
         rating: p.rating ?? null,
       }));
@@ -817,8 +820,11 @@ export function registerStorefrontV1Routes(app: Express): void {
           .map((img) => ({
             url: toAbsoluteImageUrl(img.url, req),
             alt: img.alt ?? null,
+            // Task #930 — propager media-type og poster-URL til kontrakten.
+            kind: img.kind,
+            posterUrl: img.posterUrl ? toAbsoluteImageUrl(img.posterUrl, req) : null,
           }))
-          .filter((img): img is { url: string; alt: string | null } => img.url !== null),
+          .filter((img): img is { url: string; alt: string | null; kind: typeof img.kind; posterUrl: string | null } => img.url !== null),
         inStock: product.inStock,
         // Task #622 — per-produkt stjerne-aggregat (godkjente anmeldelser).
         rating: product.rating ?? null,

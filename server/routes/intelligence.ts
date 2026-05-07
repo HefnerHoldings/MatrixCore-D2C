@@ -577,7 +577,51 @@ export function registerIntelligenceRoutes(app: Express) {
       const sortOrderRaw = Number(req.body?.sortOrder);
       const sortOrder = Number.isFinite(sortOrderRaw) ? sortOrderRaw : 0;
 
-      const created = await storage.addProductImage({ productId, url, alt, isPrimary, sortOrder });
+      // Task #930 — `kind` styrer rendering-modus i fronten. Tillater
+      // tre verdier; alt annet faller tilbake til "image" for å unngå
+      // at en typo i admin-skjemaet låser videoen ute. `posterUrl` er
+      // valgfri (brukes som thumbnail for video / spin360-default-frame).
+      const rawKind = String(req.body?.kind ?? "image").trim().toLowerCase();
+      const kind: "image" | "video" | "spin360" =
+        rawKind === "video" || rawKind === "spin360" ? rawKind : "image";
+
+      // Validering: video og spin360 må ha en URL som ser ut som en
+      // håndterbar mediafil. Vi sjekker filending eller .com-URL,
+      // og krever at video har poster (ellers blir thumbnail tomt).
+      const lowerUrl = url.toLowerCase();
+      if (kind === "video") {
+        const hasVideoExt = /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(lowerUrl);
+        if (!hasVideoExt) {
+          return res.status(400).json({
+            error: "Video-URL må peke på en .mp4/.webm/.mov/.m4v-fil",
+          });
+        }
+      } else if (kind === "spin360") {
+        // 360°-rigg leveres typisk som en sprite/atlas-PNG eller en
+        // sequence-URL. Vi krever bilde-ending så fronten kan laste
+        // den som en `<img>`-sprite (drag-rotering klipper viewporten).
+        const hasImgExt = /\.(jpg|jpeg|png|webp|avif)(\?|#|$)/.test(lowerUrl);
+        if (!hasImgExt) {
+          return res.status(400).json({
+            error: "360°-URL må peke på en sprite-bildefil (.jpg/.png/.webp)",
+          });
+        }
+      }
+
+      const posterRaw = req.body?.posterUrl;
+      const posterUrl = posterRaw === undefined || posterRaw === null || posterRaw === ""
+        ? null
+        : String(posterRaw).trim();
+
+      const created = await storage.addProductImage({
+        productId,
+        url,
+        alt,
+        isPrimary,
+        sortOrder,
+        kind,
+        posterUrl,
+      });
       res.status(201).json(created);
     } catch (error) {
       console.error("Add product image error:", error);

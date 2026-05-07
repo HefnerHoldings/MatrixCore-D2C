@@ -39,6 +39,10 @@ export type Product = typeof products.$inferSelect;
 // en absolutt http(s)-URL eller en /objects/-bane fra Replit Object
 // Storage (admin laster opp via `/api/admin/ads/upload-image`-rutaen
 // som returnerer en /objects/-bane).
+// Task #930 — `mediaKind` skiller mellom statiske bilder, video-klipp og
+// 360°-spinn. `posterUrl` brukes til thumbnail/poster (video første-bilde
+// eller spin360-default-frame). Eldre rader uten `media_kind` regnes som
+// `image` via DEFAULT — alle gamle radene er allerede statiske bilder.
 export const productImages = pgTable("product_images", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
@@ -46,6 +50,8 @@ export const productImages = pgTable("product_images", {
   alt: text("alt"),
   isPrimary: boolean("is_primary").default(false).notNull(),
   sortOrder: integer("sort_order").default(0).notNull(),
+  mediaKind: text("media_kind").default("image").notNull(),
+  posterUrl: text("poster_url"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("product_images_product_idx").on(table.productId),
