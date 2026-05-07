@@ -879,10 +879,42 @@ export function registerInventoryV2Routes(app: Express) {
   // Purchase orders
   // -------------------------------------------------------------------------
 
-  app.get("/api/admin/purchase-orders", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/purchase-orders", requireAdmin, async (req, res) => {
     try {
       await ensureInventoryExtTables();
-      const orders = await db.select().from(purchaseOrders).orderBy(desc(purchaseOrders.createdAt)).limit(200);
+      // Task #1558 — Joiner inn front-info via warehouses → fronts slik at
+      // super-admin ser hvilken partner-front hver PO tilhører direkte i
+      // listen. Partner-admins (sessionFrontId satt) ser kun PO på sine egne
+      // lagre — i tråd med scope-logikken på øvrige inventory-endepunkter.
+      const sessionFrontId = currentSessionFrontId(req);
+      const baseSelect = db.select({
+        id: purchaseOrders.id,
+        poNumber: purchaseOrders.poNumber,
+        supplierName: purchaseOrders.supplierName,
+        supplierEmail: purchaseOrders.supplierEmail,
+        supplierContact: purchaseOrders.supplierContact,
+        warehouseId: purchaseOrders.warehouseId,
+        status: purchaseOrders.status,
+        expectedDelivery: purchaseOrders.expectedDelivery,
+        sentAt: purchaseOrders.sentAt,
+        closedAt: purchaseOrders.closedAt,
+        totalOre: purchaseOrders.totalOre,
+        currency: purchaseOrders.currency,
+        notes: purchaseOrders.notes,
+        createdBy: purchaseOrders.createdBy,
+        createdAt: purchaseOrders.createdAt,
+        updatedAt: purchaseOrders.updatedAt,
+        frontId: warehouses.frontId,
+        frontName: fronts.name,
+      })
+        .from(purchaseOrders)
+        .leftJoin(warehouses, eq(warehouses.id, purchaseOrders.warehouseId))
+        .leftJoin(fronts, eq(fronts.id, warehouses.frontId));
+      const orders = sessionFrontId
+        ? await baseSelect.where(eq(warehouses.frontId, sessionFrontId))
+            .orderBy(desc(purchaseOrders.createdAt))
+            .limit(200)
+        : await baseSelect.orderBy(desc(purchaseOrders.createdAt)).limit(200);
       const ids = orders.map((o) => o.id);
       const lines = ids.length
         ? await db.select().from(purchaseOrderLines).where(inArray(purchaseOrderLines.purchaseOrderId, ids))
