@@ -4,6 +4,7 @@
 // avvis / notat).
 
 import { useMemo, useState } from "react";
+import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { NerveShell, matrixcoreNav, KpiCard, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { queryClient } from "@/lib/queryClient";
@@ -123,6 +124,7 @@ export default function GdprSaker() {
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="gdpr" tabs={ORG_HUB_TABS} />
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="UBEHANDLEDE" value={String(pending.length)} sub="venter på behandling" delta={`${requests.length} totalt`} deltaTone="neutral" icon="⏳" />
         <KpiCard accent={accent} label="OVER SLA" value={String(overdue.length)} sub="30-dagers frist passert" delta={overdue.length > 0 ? "kritisk" : "ok"} deltaTone={overdue.length > 0 ? "down" : "up"} icon="!" />

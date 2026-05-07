@@ -8,6 +8,10 @@ export interface AdminMe {
   role: string;
   roleLabel: string;
   frontId: string | null;
+  // Task #1668 — Brukerens foretrukne admin-UI-språk ("nb" | "en").
+  // null/undefined = ikke satt; klienten faller tilbake til localStorage
+  // og deretter til default ("nb").
+  preferredLocale?: string | null;
 }
 
 const STALE_MS = 30 * 1000;

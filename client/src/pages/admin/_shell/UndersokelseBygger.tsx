@@ -29,6 +29,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { NerveShell, ACCENTS, markedNav, StatusPill } from "./_shell";
+import { HubTabs, UNDERSOKELSER_HUB_TABS } from "./HubTabs";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -138,7 +139,8 @@ function SurveysList(): JSX.Element {
   const [title, setTitle] = useState("");
 
   return (
-    <NerveShell hub="marked" title="Undersøkelser" subtitle="Visuell node-graf-bygger med signerte engangs-lenker." accent={accent} navSections={markedNav("undersokelser")} activePageId="undersokelser">
+    <NerveShell hub="marked" title="Undersøkelser — Bygger" subtitle="Visuell node-graf-bygger med signerte engangs-lenker." accent={accent} navSections={markedNav("undersokelser")} activePageId="undersokelser">
+      <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
       <div className="border border-stone-200 bg-white p-4 mb-4">
         <div className="text-[13px] font-medium mb-2">Ny undersøkelse</div>
         <div className="flex items-end gap-2">
@@ -328,10 +330,20 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
   });
 
   if (detail.isLoading) {
-    return <NerveShell hub="marked" title="Undersøkelse" accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger"><LoadingPanel label="Laster…" /></NerveShell>;
+    return (
+      <NerveShell hub="marked" title="Undersøkelser — Bygger" accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger">
+        <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
+        <LoadingPanel label="Laster…" />
+      </NerveShell>
+    );
   }
   if (detail.error || !detail.data) {
-    return <NerveShell hub="marked" title="Undersøkelse" accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger"><ErrorBanner detail={describeError(detail.error)} onRetry={() => detail.refetch()} /></NerveShell>;
+    return (
+      <NerveShell hub="marked" title="Undersøkelser — Bygger" accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger">
+        <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
+        <ErrorBanner detail={describeError(detail.error)} onRetry={() => detail.refetch()} />
+      </NerveShell>
+    );
   }
   const survey = detail.data.survey;
   const selected = nodes.find((n) => n.id === selectedId);
@@ -346,6 +358,7 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
       navSections={markedNav("undersokelse-bygger")}
       activePageId="undersokelse-bygger"
     >
+      <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
       <div className="flex items-center justify-between border border-stone-200 bg-white px-3 py-2 mb-3">
         <div className="text-[13px]">{survey.title}</div>
         <div className="flex items-center gap-2">

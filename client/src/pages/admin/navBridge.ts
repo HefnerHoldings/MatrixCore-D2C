@@ -152,6 +152,18 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     avstemming: { kind: "hubPage", hub: "nettbutikk", page: "avstemming" },
     tvister: { kind: "hubPage", hub: "nettbutikk", page: "tvister" },
     "mva-land": { kind: "hubPage", hub: "nettbutikk", page: "mva-land" },
+    // Task #1661 — Dyp-lenkings-aliaser for under-faner. Sidebar-radene er
+    // fjernet (eller konsolidert under Økonomi-detaljer/Lager/Abonnementer),
+    // men URL-ene består og bridge-mappingen brukes når andre flater
+    // (HubTabs, drawers, palette-snarveier) navigerer direkte til en fane.
+    bnpl: { kind: "hubPage", hub: "nettbutikk", page: "bnpl" },
+    "tomt-snart": { kind: "hubPage", hub: "nettbutikk", page: "tomt-snart" },
+    "rebestillings-invitasjoner": { kind: "hubPage", hub: "nettbutikk", page: "rebestillings-invitasjoner" },
+    // Task #1661 — Konsolidert ØKONOMI-flate. Sidebar-raden
+    // "Økonomi-detaljer" peker til Avstemming som default-fane; faner i
+    // OKONOMI_HUB_TABS bytter til søsken-sidene (Tvister, Inkasso, MVA per
+    // land, Delbetaling og senere) som beholder sine egne URL-er.
+    "okonomi-detaljer": { kind: "hubPage", hub: "nettbutikk", page: "avstemming" },
   },
   innhold: {
     studio: { kind: "hub", hub: "innhold" },
@@ -163,9 +175,12 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     // I innhold-hub betyr `prod` produkt-TEKSTER (Artikler filtrert på type=produkt).
     prod: { kind: "hubPage", hub: "innhold", page: "prod", params: { filter: "produkt" } },
     media: { kind: "hubPage", hub: "innhold", page: "media" },
-    // I innhold-hub betyr `ko` generering-KØ (Artikler filtrert på status=ko).
+    // Task #1662 — Sidebar-rad "Produksjon" åpner Artikler på Kø-fanen.
+    // Review-fanen nås via fane-baren inne på siden (eller direkte
+    // /admin/innhold/review). De gamle id-ene `ko` og `review` beholdes
+    // som dyp-lenkings-aliaser fra eldre URL-er og fra interne snarveier.
+    produksjon: { kind: "hubPage", hub: "innhold", page: "ko", params: { filter: "ko" } },
     ko: { kind: "hubPage", hub: "innhold", page: "ko", params: { filter: "ko" } },
-    // I innhold-hub betyr `review` til-review-køen (Artikler filtrert på status=review).
     review: { kind: "hubPage", hub: "innhold", page: "review", params: { filter: "review" } },
     auto: { kind: "hubPage", hub: "innhold", page: "auto" },
     radar: { kind: "hubPage", hub: "innhold", page: "radar" },
@@ -204,6 +219,17 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     kryss: { kind: "hubPage", hub: "marked", page: "kryss" },
     utboks: { kind: "hubPage", hub: "marked", page: "utboks" },
     affiliates: { kind: "hubPage", hub: "marked", page: "affiliates" },
+    // Task #1663 — Markedsføring → Innsikt-rydding. Sidebar-en under
+    // INNSIKT er konsolidert til 2 menyvalg ("Tilfredshet" og
+    // "Undersøkelser") og PARTNER + LIVE er slått sammen til én seksjon.
+    // Bridge-mappingene under peker hver sidebar-id til den kanoniske
+    // standard-fanen (Oppsett for Tilfredshet, Bygger for Undersøkelser).
+    // De gamle slug-ene (`tilfredshets-rapport`, `und-status`,
+    // `godkjennings-ko`) består som hub-pages og fanger fane-clicks via
+    // `<Link>` i HubTabs uten å gå gjennom navBridge.
+    tilfredshet: { kind: "hubPage", hub: "marked", page: "tilfredshet" },
+    undersokelser: { kind: "hubPage", hub: "marked", page: "undersokelser" },
+    live: { kind: "hubPage", hub: "marked", page: "live" },
   },
   koblinger: {
     // Hver entry her speiler en id som faktisk emittes fra koblinger-sidebaren
@@ -235,9 +261,14 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     // /admin/koblinger/betalinger/replay rendrer WebhookReplay.
     "betalinger/replay": { kind: "hubPage", hub: "koblinger", page: "betalinger/replay" },
     // Task #730 — sidebar-lenker som tidligere ikke navigerte.
-    // Regnskaps-system-konnektor (Task #228) og betalingsleverandør-sider
-    // (Task #226/#229) er standalone-sider, ikke embedded tabs i KoblingerHub.
+    // Regnskaps-system-konnektor (Task #228) er standalone-side.
     regnskap: { kind: "hubPage", hub: "koblinger", page: "regnskap" },
+    // Task #1664 — Samlet Betalinger-side (4 faner). Sidebar-raden emitter
+    // id `betalinger` som lander på Stripe-fanen (default). De gamle id-ene
+    // stripe/vipps/klarna/betalinger/replay er beholdt nedenfor som dyp-
+    // lenkings-aliaser slik at notifikasjoner og eksterne lenker fortsatt
+    // åpner riktig fane direkte.
+    betalinger: { kind: "hubPage", hub: "koblinger", page: "betalinger" },
     stripe: { kind: "hubPage", hub: "koblinger", page: "stripe" },
     vipps: { kind: "hubPage", hub: "koblinger", page: "vipps" },
     klarna: { kind: "hubPage", hub: "koblinger", page: "klarna" },
@@ -295,12 +326,27 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     "regnskap-import",
     "fraud-profiles", "fraud-signatures",
     "innkjop", "pris-import",
+    // Task #1661 — Faner under Lager / Abonnementer / Økonomi-detaljer.
+    // Sidebar-radene er fjernet (eller erstattet med felles "Økonomi-
+    // detaljer"-rad), men URL-ene består og bridge-mappingen brukes når
+    // andre flater (HubTabs, drawers, palette-snarveier) navigerer direkte
+    // til en under-fane.
+    "tomt-snart",
+    "rebestillings-invitasjoner",
+    "avstemming", "tvister", "inkasso", "mva-land", "bnpl",
   ],
   innhold: [
     // `ai` (AI-assistent / Innholds-AI) emittes ikke fra `innholdNav`
     // lenger etter at AI-flatene ble samlet i MatrixCore. Bridge-mappingen
     // beholdes som dyp-lenkings-alias for /admin/innhold/ai.
     "ai",
+    // Task #1662 — `ko` og `review` er slått sammen til sidebar-rad
+    // `produksjon` (med faner Kø/Review inne på siden). De gamle id-ene
+    // emittes ikke lenger fra `innholdNav`, men bridge-mappingen beholdes
+    // som dyp-lenkings-alias fra eldre URL-er, AI-insight-snarveier i
+    // Artikler-siden (`goto("review")`) og bookmarks.
+    "ko",
+    "review",
   ],
   marked: [
     // Plattform-snarveier til KoblingerHub. `meta`/`google`/`tiktok`
@@ -309,7 +355,16 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     // til riktig kobling med kontekst-paramene `hub=marked&source=…`.
     "meta", "google", "tiktok",
   ],
-  koblinger: [],
+  koblinger: [
+    // Task #1664 — Etter samlingen av Stripe/Vipps/Klarna/Webhook-replay
+    // til én "Betalinger"-rad emittes ikke disse id-ene fra sidebaren
+    // lenger. Bridge-mappingen beholdes som dyp-lenkings-aliaser slik at
+    // varsel-/dashbord-snarveier som ber om en bestemt fane fortsatt
+    // navigerer riktig (URL-en `/admin/koblinger/{stripe|vipps|klarna|
+    // betalinger/replay}` resolverer til Betalinger-wrapperen som velger
+    // fane fra pathname).
+    "stripe", "vipps", "klarna", "betalinger/replay",
+  ],
 };
 
 function lookupNavTarget(id: string, currentNerveHub?: NerveHubKey): NavTarget | undefined {

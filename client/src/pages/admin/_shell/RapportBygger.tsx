@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { HubTabs, RAPPORTER_HUB_TABS } from "./HubTabs";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStatusPill } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
@@ -1211,6 +1212,7 @@ export default function RapportBygger() {
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-schedule">+ Ny planlagt rapport</button>
       }
     >
+      <HubTabs activeId="rapport" tabs={RAPPORTER_HUB_TABS} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Salg per kanal — siste 30 dager</div>
         <div className="text-sm text-slate-500 mt-0.5">

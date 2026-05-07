@@ -5,6 +5,7 @@
 // standard NerveShell + felles Merkevare-banner og krysslenker. Ingen
 // dataendringer — leser fortsatt `/api/creative-intelligence/creative-dna`.
 import { CreativeDnaSection } from "@/components/admin/KreativIntelligensTab";
+import { HubTabs, AI_SENTER_HUB_TABS } from "./HubTabs";
 import { ACCENTS, NerveShell, matrixcoreNav } from "./_shell";
 import { MerkevareInfoBanner, MerkevareCrossLinks } from "./_MerkevareKontekst";
 import { GenererteAnnonserPanel } from "./_GenererteAnnonserPanel";
@@ -23,6 +24,7 @@ export default function AnnonseDna() {
       nav={matrixcoreNav("annonse-dna")}
       accent={accent}
     >
+      <HubTabs activeId="annonse-dna" tabs={AI_SENTER_HUB_TABS} />
       <div className="bg-stone-50 -m-6 p-6 min-h-full" data-testid="container-annonse-dna">
         <MerkevareInfoBanner />
         <div className="bg-white border border-stone-200 p-6">

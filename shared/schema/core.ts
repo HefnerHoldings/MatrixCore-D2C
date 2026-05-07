@@ -15,6 +15,10 @@ export const users = pgTable("users", {
   // (typisk superadmin). Brukes til å hindre kryss-front-tilgang på
   // faktura-, betalings- og ordre-endepunkter.
   frontId: varchar("front_id"),
+  // Task #1668 — Per-admin foretrukket UI-språk for admin-grensesnittet
+  // (storefront og kundeportal har egne språkpipelines og påvirkes ikke).
+  // ISO 639-1: "nb" (norsk bokmål, default) eller "en" (engelsk).
+  preferredLocale: varchar("preferred_locale", { length: 8 }),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

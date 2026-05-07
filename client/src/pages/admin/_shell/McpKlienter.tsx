@@ -2,6 +2,7 @@
 // klienter bundet til én front, justere scopes/rate-limit/allowlist,
 // og lese audit-loggen. Alle endepunktene under /api/admin/mcp/*.
 import { useEffect, useMemo, useState } from "react";
+import { HubTabs, AI_SENTER_HUB_TABS } from "./HubTabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, KpiCard, NerveShell, matrixcoreNav, useEscClose } from "./_shell";
 import { apiRequest } from "@/lib/queryClient";
@@ -981,6 +982,7 @@ export default function McpKlienter() {
       nav={matrixcoreNav("mcp-klienter")}
       accent={accent}
     >
+      <HubTabs activeId="mcp-klienter" tabs={AI_SENTER_HUB_TABS} />
       <McpKlienterPanel />
     </NerveShell>
   );

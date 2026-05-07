@@ -37,6 +37,12 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useToast } from "@/hooks/use-toast";
+// Task #1668 — Admin i18n: språkbytter i utility-baren + oversettelser
+// for de mest synlige strengene (søk-placeholder, system-status,
+// hjelp/varsler/bruker-aria). Resten av nav-etikettene migreres
+// inkrementelt i oppfølgings-tasks.
+import { useTranslation } from "react-i18next";
+import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
@@ -118,7 +124,7 @@ export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "kobli
 // ikke står her, blir det ignorert.
 const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   nettbutikk: ["ordre", "abo", "svindel", "lager", "anm"],
-  innhold: ["art", "review"],
+  innhold: ["art", "produksjon"],
   marked: ["kamp", "ann", "utboks", "studio-ko"],
   // Task #705 — Koblinger-sidebar er ryddet til kun ekte unike sider +
   // én "Oversikt"-lenke. Helse-feil-snarveien er rullet inn i Oversikt-
@@ -137,6 +143,11 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
 // backend-key (f.eks. "Oversikt"-lenken viser helse-feil-tellen).
 const SIDEBAR_BADGE_KEY_REMAP: Partial<Record<HubKey, Record<string, string>>> = {
   koblinger: { oversikt: "koblinger-helse-feil" },
+  // Task #1662 — "Generering-kø" og "Til review" er slått sammen til én
+  // sidebar-rad "Produksjon" (med faner Kø/Review inne på siden). Backend
+  // teller fortsatt review-køen separat, så vi mapper sidebar-id
+  // `produksjon` til count-key `review`.
+  innhold: { produksjon: "review" },
 };
 
 // Task #799 — Hvilke nav-items er knyttet til /api/admin/badge-counts
@@ -147,14 +158,18 @@ const SIDEBAR_BADGE_KEY_REMAP: Partial<Record<HubKey, Record<string, string>>> =
 const BADGE_COUNTS_SIDEBAR_IDS: ReadonlySet<string> = new Set([
   "ordre",      // badge-counts.orders
   "svindel",    // badge-counts.fraud
-  "review",     // badge-counts.pendingReviews
+  "review",     // badge-counts.pendingReviews (svindel-hub)
   "art",        // badge-counts.pendingReviews (innhold-hub)
+  // Task #1662 — sidebar-rad "Produksjon" erstatter de gamle
+  // "Generering-kø" + "Til review"-radene under Innhold.
+  "produksjon",
 ]);
 const ACTION_ITEMS_SIDEBAR_IDS: ReadonlySet<string> = new Set([
   "ordre",
   "svindel",
   "review",
   "art",
+  "produksjon",
 ]);
 
 /**
@@ -170,14 +185,14 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
   const isActive = (id: string) => id === activeId;
   return [
     {
-      label: "OVERSIKT",
+      label: "nav.sections.overview",
       items: [
-        { id: "puls",     label: "Dashboard",          icon: <span>⌂</span>, active: isActive("puls"), dot: true },
-        { id: "rapport",  label: "Rapporter",          icon: <span>≡</span>, active: isActive("rapport") },
+        { id: "puls",     label: "nav.items.dashboard", icon: <span>⌂</span>, active: isActive("puls"), dot: true },
+        { id: "rapport",  label: "nav.items.reports",   icon: <span>≡</span>, active: isActive("rapport") },
       ],
     },
     {
-      label: "SALG",
+      label: "nav.sections.sales",
       // Task #966 — IA-rydding (Fase 1+2):
       // - Refusjoner, gavekort-saldo og abo-kampanjer/-planer er flyttet inn
       //   som faner i Ordre/Rabatter/Abonnementer-hubs.
@@ -185,58 +200,55 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       //   Signaturer (tidligere RISIKO-seksjon) til "Svindel & risiko".
       // Selve sidene/URL-ene består.
       items: [
-        { id: "ordre",    label: "Ordre",                icon: <span>$</span>, active: isActive("ordre") },
-        { id: "tilbud",   label: "Tilbud / Drafts",      icon: <span>✎</span>, active: isActive("tilbud") },
-        { id: "prislister", label: "Prislister (B2B)",   icon: <span>≡</span>, active: isActive("prislister") },
-        { id: "abo",      label: "Abonnementer",         icon: <span>↻</span>, active: isActive("abo") },
-        { id: "svindel",  label: "Svindel & risiko",     icon: <span>◔</span>, active: isActive("svindel") },
-        { id: "rabatt",   label: "Rabatter & gavekort",  icon: <span>%</span>, active: isActive("rabatt") },
+        { id: "ordre",    label: "nav.items.orders",                icon: <span>$</span>, active: isActive("ordre") },
+        { id: "tilbud",   label: "nav.items.offersDrafts",          icon: <span>✎</span>, active: isActive("tilbud") },
+        { id: "prislister", label: "nav.items.priceListsB2B",       icon: <span>≡</span>, active: isActive("prislister") },
+        { id: "abo",      label: "nav.items.subscriptions",         icon: <span>↻</span>, active: isActive("abo") },
+        { id: "svindel",  label: "nav.items.fraudAndRisk",          icon: <span>◔</span>, active: isActive("svindel") },
+        { id: "rabatt",   label: "nav.items.discountsAndGiftCards", icon: <span>%</span>, active: isActive("rabatt") },
       ],
     },
     {
-      label: "KATALOG",
+      label: "nav.sections.catalog",
       // Task #966 Fase 2 — Lager + Innkjøps-ordrer + Pris-import samlet til
       // én "Lager"-rad. Bundles & kit forblir (produkt-konstruksjon).
       items: [
-        { id: "prod",     label: "Produkter",          icon: <span>▣</span>, active: isActive("prod") },
-        { id: "lager",    label: "Lager",              icon: <span>▦</span>, active: isActive("lager") },
-        { id: "bundles",  label: "Bundles & kit",      icon: <span>◇</span>, active: isActive("bundles") },
-        { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, active: isActive("anm") },
+        { id: "prod",     label: "nav.items.products",        icon: <span>▣</span>, active: isActive("prod") },
+        { id: "lager",    label: "nav.items.warehouse",       icon: <span>▦</span>, active: isActive("lager") },
+        { id: "bundles",  label: "nav.items.bundlesAndKits",  icon: <span>◇</span>, active: isActive("bundles") },
+        { id: "anm",      label: "nav.items.reviews",         icon: <span>★</span>, active: isActive("anm") },
         // Task #937 — Søke-analyse: topp-spørringer + CTR fra Sok-siden.
-        { id: "sokeanalyse", label: "Søke-analyse",    icon: <span>⌕</span>, active: isActive("sokeanalyse") },
+        { id: "sokeanalyse", label: "nav.items.searchAnalytics", icon: <span>⌕</span>, active: isActive("sokeanalyse") },
       ],
     },
     {
-      label: "KUNDER",
+      label: "nav.sections.customers",
       items: [
-        { id: "kunder",   label: "Kunder",             icon: <span>◉</span>, active: isActive("kunder") },
-        { id: "seg",      label: "Segmenter",          icon: <span>◐</span>, active: isActive("seg") },
-        { id: "loyal",    label: "Lojalitetsprogram",  icon: <span>★</span>, active: isActive("loyal") },
+        { id: "kunder",   label: "nav.items.customers",       icon: <span>◉</span>, active: isActive("kunder") },
+        { id: "seg",      label: "nav.items.segments",        icon: <span>◐</span>, active: isActive("seg") },
+        { id: "loyal",    label: "nav.items.loyaltyProgram",  icon: <span>★</span>, active: isActive("loyal") },
       ],
     },
     {
-      label: "SERVICE",
+      label: "nav.sections.service",
+      // Task #1661 — Tomt-snart-prognose flyttet til Lager-fanen, Re-bestillings-
+      // invitasjoner flyttet til Abonnementer-fanen. Sidebar-rad fjernet.
       items: [
-        { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, active: isActive("innboks") },
-        { id: "rma",      label: "Returer",              icon: <span>↶</span>, active: isActive("rma") },
-        { id: "tomt-snart", label: "Tomt-snart-prognose", icon: <span>⏳</span>, active: isActive("tomt-snart") },
-        // Task #808 — Admin-oversikt over re-bestillings-invitasjoner (én-klikk-lenker).
-        { id: "rebestillings-invitasjoner", label: "Re-bestillings-invitasjoner", icon: <span>↻</span>, active: isActive("rebestillings-invitasjoner") },
+        { id: "innboks",  label: "nav.items.serviceInbox",    icon: <span>✉</span>, active: isActive("innboks") },
+        { id: "rma",      label: "nav.items.returns",         icon: <span>↶</span>, active: isActive("rma") },
       ],
     },
     {
-      label: "ØKONOMI",
-      // Task #966 Fase 2 — Bank-matching + PSP-avstemming samlet til
-      // én "Avstemming"-rad. Standard-fane = PSP-avstemming.
+      label: "nav.sections.economy",
+      // Task #1661 — Avstemming, Tvister, Inkasso, MVA per land og Delbetaling
+      // og senere er konsolidert til faner under én "Økonomi-detaljer"-side
+      // (OKONOMI_HUB_TABS i HubTabs.tsx). Fakturaer + Regnskap forblir egne
+      // rader siden de brukes ofte. URL-ene består — sidemeny-radene er bare
+      // fjernet.
       items: [
-        { id: "fakturaer", label: "Fakturaer",  icon: <span>¶</span>, active: isActive("fakturaer") },
-        { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
-        { id: "avstemming", label: "Avstemming", icon: <span>⇌</span>, active: isActive("avstemming") },
-        { id: "tvister",    label: "Tvister",        icon: <span>⚖</span>, active: isActive("tvister") },
-        { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
-        { id: "mva-land",  label: "MVA per land", icon: <span>◌</span>, active: isActive("mva-land") },
-        // Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere.
-        { id: "bnpl",      label: "Delbetaling og senere", icon: <span>≑</span>, active: isActive("bnpl") },
+        { id: "fakturaer", label: "nav.items.invoices",       icon: <span>¶</span>, active: isActive("fakturaer") },
+        { id: "regnskap",  label: "nav.items.accounting",     icon: <span>∑</span>, active: isActive("regnskap") },
+        { id: "okonomi-detaljer", label: "nav.items.financeDetails", icon: <span>⇌</span>, active: isActive("okonomi-detaljer") },
       ],
     },
     // Task #966 Fase 2 — RISIKO-seksjonen er fjernet. Review-kø, Adferds-
@@ -261,75 +273,72 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
   const isActive = matcher(active);
   return [
     {
-      label: "OVERSIKT",
+      label: "nav.sections.overview",
       items: [
-        { id: "studio",   label: "Innholds-studio",     icon: <span>◧</span>, active: isActive("studio"), dot: isActive("studio") },
-        { id: "rapport",  label: "Rapporter",           icon: <span>≡</span>, active: isActive("rapport") },
+        { id: "studio",   label: "nav.items.contentStudio", icon: <span>◧</span>, active: isActive("studio"), dot: isActive("studio") },
+        { id: "rapport",  label: "nav.items.reports",       icon: <span>≡</span>, active: isActive("rapport") },
       ],
     },
     {
-      label: "INNHOLD",
+      label: "nav.sections.content",
       items: [
-        { id: "art",      label: "Artikler",            icon: <span>≡</span>, active: isActive("art") },
-        { id: "sider",    label: "Sider",               icon: <span>▤</span>, active: isActive("sider") },
-        { id: "lp",       label: "Landingsside-bygger", icon: <span>▦</span>, active: isActive("lp") },
+        { id: "art",      label: "nav.items.articles",           icon: <span>≡</span>, active: isActive("art") },
+        { id: "sider",    label: "nav.items.pages",              icon: <span>▤</span>, active: isActive("sider") },
+        { id: "lp",       label: "nav.items.landingPageBuilder", icon: <span>▦</span>, active: isActive("lp") },
         // Task #482 — Tema- og blokk-system per front
-        { id: "tema",     label: "Tema",                icon: <span>◐</span>, active: isActive("tema") },
-        { id: "blokker",  label: "Blokk-bibliotek",     icon: <span>◫</span>, active: isActive("blokker") },
-        // Task #776 — sentralt blokk-galleri (preview-ruter fra mockup-sandkassen).
-        // ID bevisst forskjellig fra matrixcore-hubbens "designer-oversikt"
-        // (Task #774) for å unngå nav-id-kollisjon på tvers av hubber.
-        { id: "blokk-galleri", label: "Blokk-galleri", icon: <span>◳</span>, active: isActive("blokk-galleri") },
-        { id: "prod",     label: "Produkt-tekster",     icon: <span>▣</span>, active: isActive("prod") },
-        { id: "media",    label: "Mediebibliotek",      icon: <span>◧</span>, active: isActive("media") },
+        { id: "tema",     label: "nav.items.theme",              icon: <span>◐</span>, active: isActive("tema") },
+        // Task #1662 — "Blokk-bibliotek" (data-drevne blokk-varianter) og
+        // "Blokk-galleri" (mockup-preview-ruter) er slått sammen til én
+        // "Blokker"-rad i sidebaren med faner Bibliotek / Galleri inne på
+        // siden. URL-ene `/admin/innhold/blokker` og
+        // `/admin/innhold/blokk-galleri` virker fortsatt.
+        { id: "blokker",  label: "nav.items.blocks",       icon: <span>◫</span>, active: isActive("blokker") || isActive("blokk-galleri") },
+        { id: "prod",     label: "nav.items.productCopy",  icon: <span>▣</span>, active: isActive("prod") },
+        { id: "media",    label: "nav.items.mediaLibrary", icon: <span>◧</span>, active: isActive("media") },
       ],
     },
     {
-      label: "AI-PRODUKSJON",
+      label: "nav.sections.aiProduction",
       items: [
-        { id: "ko",       label: "Generering-kø",       icon: <span>↻</span>, active: isActive("ko") },
-        { id: "review",   label: "Til review",          icon: <span>!</span>, active: isActive("review") },
-        { id: "auto",     label: "Innholds-automatikk", icon: <span>↻</span>, active: isActive("auto") },
+        // Task #1662 — "Generering-kø" og "Til review" er slått sammen til
+        // én "Produksjon"-rad med faner (Kø / Review) inne på siden.
+        // URL-ene `/admin/innhold/ko` og `/admin/innhold/review` virker
+        // fortsatt og åpner samme side på riktig fane.
+        { id: "produksjon", label: "nav.items.productionQueue",  icon: <span>↻</span>, active: isActive("produksjon") || isActive("ko") || isActive("review") },
+        { id: "auto",     label: "nav.items.contentAutomation",  icon: <span>↻</span>, active: isActive("auto") },
         // Task #639 — Aggregert kvalitets-dashboard for novelty + widget.
-        { id: "kvalitet", label: "Kvalitets-dashboard", icon: <span>◎</span>, active: isActive("kvalitet") },
+        { id: "kvalitet", label: "nav.items.qualityDashboard",   icon: <span>◎</span>, active: isActive("kvalitet") },
       ],
     },
     {
-      label: "SEO",
+      label: "nav.sections.seo",
       items: [
-        { id: "radar",    label: "SEO-radar",           icon: <span>◎</span>, active: isActive("radar") },
-        { id: "kalender", label: "Publiseringsplan",    icon: <span>▤</span>, active: isActive("kalender") },
+        { id: "radar",    label: "nav.items.seoRadar",       icon: <span>◎</span>, active: isActive("radar") },
+        { id: "kalender", label: "nav.items.publishingPlan", icon: <span>▤</span>, active: isActive("kalender") },
       ],
     },
     {
-      label: "A/B-TESTING",
+      label: "nav.sections.abTesting",
       items: [
-        { id: "abtest",   label: "A/B-test-oppsetter",  icon: <span>◐</span>, active: isActive("abtest") },
+        { id: "abtest",   label: "nav.items.abTestSetup",    icon: <span>◐</span>, active: isActive("abtest") },
       ],
     },
     {
-      label: "PERSONVERN",
+      // Task #1662 — Tidligere PERSONVERN, OVERSETTELSER og INNSTILLINGER
+      // hadde kun ett menyvalg hver. Slått sammen til én INNSTILLINGER-
+      // seksjon med fire menyvalg for å redusere visuell støy i sidebaren.
+      label: "nav.sections.settings",
       items: [
         // Task #449 — CMP-redaktør for cookie-banner og samtykke-kategorier.
-        { id: "cmp",      label: "Cookie-banner",       icon: <span>◔</span>, active: isActive("cmp") },
-      ],
-    },
-    {
-      label: "OVERSETTELSER",
-      items: [
+        { id: "cmp",      label: "nav.items.cookieBanner",   icon: <span>◔</span>, active: isActive("cmp") },
         // Task #882 — admin-redaktør for storefront-i18n-strenger.
-        { id: "sprak",    label: "Språk-tekster",       icon: <span>⌨</span>, active: isActive("sprak") },
-      ],
-    },
-    {
-      label: "INNSTILLINGER",
-      items: [
+        { id: "sprak",    label: "nav.items.languageStrings", icon: <span>⌨</span>, active: isActive("sprak") },
         // Task #1554 — Superadmin-flate for "for lite data"-terskelen i
         // LandingsBygger-signifikansen (global + per-front).
-        { id: "signifikans-terskler", label: "Signifikans-terskler", icon: <span>Σ</span>, active: isActive("signifikans-terskler") },
+        { id: "signifikans-terskler", label: "nav.items.significanceThresholds", icon: <span>Σ</span>, active: isActive("signifikans-terskler") },
         // Task #1592 — Admin-flate for retention-konfig til den nattlige
         // `lp_daily_prune`-jobben (hvor lenge LP-dag-data bevares).
-        { id: "lp-dag-retensjon", label: "LP-dag-retention", icon: <span>⏳</span>, active: isActive("lp-dag-retensjon") },
+        { id: "lp-dag-retensjon", label: "nav.items.lpDailyRetention", icon: <span>⏳</span>, active: isActive("lp-dag-retensjon") },
       ],
     },
   ];
@@ -344,73 +353,76 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
   const isActive = matcher(active);
   return [
     {
-      label: "OVERSIKT",
+      label: "nav.sections.overview",
       items: [
-        { id: "plass",    label: "Markedsplassen",         icon: <span>⌂</span>, active: isActive("plass"), dot: isActive("plass") },
-        { id: "attr",     label: "Attribusjon",            icon: <span>≡</span>, active: isActive("attr") },
+        { id: "plass",    label: "nav.items.marketplace",       icon: <span>⌂</span>, active: isActive("plass"), dot: isActive("plass") },
+        { id: "attr",     label: "nav.items.attribution",       icon: <span>≡</span>, active: isActive("attr") },
         // Task #1160 — SEO & LLM trafikk-til-konvertering. Bor i samme
         // OVERSIKT-seksjon som Attribusjon siden begge svarer på
         // "hvilken kanal driver salg?" — denne fokuserer på SEO-artikler
         // og AI-plattformer, attribusjons-siden på utm/kampanje-kilder.
-        { id: "trafikk-konvertering", label: "SEO & LLM-konvertering", icon: <span>◉</span>, active: isActive("trafikk-konvertering") },
-        { id: "rapport",  label: "Rapporter",              icon: <span>▤</span>, active: isActive("rapport") },
+        { id: "trafikk-konvertering", label: "nav.items.seoLlmConversion", icon: <span>◉</span>, active: isActive("trafikk-konvertering") },
+        { id: "rapport",  label: "nav.items.reports",           icon: <span>▤</span>, active: isActive("rapport") },
       ],
     },
     {
-      label: "KAMPANJER",
+      label: "nav.sections.campaigns",
       items: [
-        { id: "kamp",     label: "Kampanjer",              icon: <span>◎</span>, active: isActive("kamp") },
-        { id: "ann",      label: "Annonser",               icon: <span>★</span>, active: isActive("ann") },
-        { id: "malg",     label: "Målgrupper",             icon: <span>◐</span>, active: isActive("malg") },
-        { id: "studio",   label: "Ad-creative-studio",     icon: <span>✎</span>, active: isActive("studio") },
-        { id: "studio-ko", label: "Render-kø",             icon: <span>↻</span>, active: isActive("studio-ko") },
-        { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span>, active: isActive("kalender") },
+        { id: "kamp",     label: "nav.items.campaigns",         icon: <span>◎</span>, active: isActive("kamp") },
+        { id: "ann",      label: "nav.items.ads",               icon: <span>★</span>, active: isActive("ann") },
+        { id: "malg",     label: "nav.items.audiences",         icon: <span>◐</span>, active: isActive("malg") },
+        { id: "studio",   label: "nav.items.adCreativeStudio",  icon: <span>✎</span>, active: isActive("studio") },
+        { id: "studio-ko", label: "nav.items.renderQueue",      icon: <span>↻</span>, active: isActive("studio-ko") },
+        { id: "kalender", label: "nav.items.marketingCalendar", icon: <span>▣</span>, active: isActive("kalender") },
       ],
     },
     {
-      label: "MELDINGER",
+      label: "nav.sections.messages",
       items: [
-        { id: "epost",    label: "E-post-flows",           icon: <span>✉</span>, active: isActive("epost") },
-        { id: "sms",      label: "SMS-flows",              icon: <span>◇</span>, active: isActive("sms") },
-        { id: "push",     label: "Push-flows",             icon: <span>✦</span>, active: isActive("push") },
-        { id: "kryss",    label: "Kryss-kanal",            icon: <span>⇄</span>, active: isActive("kryss") },
-        { id: "utboks",   label: "Utboks",                 icon: <span>⇆</span>, active: isActive("utboks") },
-        { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
+        { id: "epost",    label: "nav.items.emailFlows",        icon: <span>✉</span>, active: isActive("epost") },
+        { id: "sms",      label: "nav.items.smsFlows",          icon: <span>◇</span>, active: isActive("sms") },
+        { id: "push",     label: "nav.items.pushFlows",         icon: <span>✦</span>, active: isActive("push") },
+        { id: "kryss",    label: "nav.items.crossChannel",      icon: <span>⇄</span>, active: isActive("kryss") },
+        { id: "utboks",   label: "nav.items.outbox",            icon: <span>⇆</span>, active: isActive("utboks") },
+        { id: "mal",      label: "nav.items.templateLibrary",   icon: <span>▤</span>, active: isActive("mal") },
       ],
     },
     {
-      // Task #453 — affiliate-portalen lever som en del av marked-huben
-      // siden den deler partner/utm-attribuering med kampanje-flyten.
-      label: "PARTNER",
+      // Task #1663 — "Partner & Live" samler tidligere PARTNER + LIVE
+      // (én item hver) i én seksjon. Affiliate-portalen (Task #453) deler
+      // partner/utm-attribuering med kampanje-flyten; Live-shopping
+      // (Task #820) deler kampanje- og rabattkode-flyten.
+      label: "nav.sections.partnerAndLive",
       items: [
-        { id: "affiliates", label: "Affiliates",           icon: <span>$</span>, active: isActive("affiliates") },
+        { id: "affiliates", label: "nav.items.affiliates",      icon: <span>$</span>, active: isActive("affiliates") },
+        { id: "live",       label: "nav.items.liveShopping",    icon: <span>◉</span>, active: isActive("live") },
       ],
     },
     {
-      // Task #820 — Live-shopping med ett-klikks-kjøp lever som en
-      // selvstendig modul under marked-huben fordi den deler kampanje-
-      // og rabattkode-flyten.
-      label: "LIVE",
+      // Task #1663 — "Innsikt" konsolidert til 2 menyvalg. "Tilfredshet"
+      // pakker Oppsett (TilfredshetsUndersokelse) + Rapport
+      // (TilfredshetsRapport) som faner. "Undersøkelser" pakker Bygger
+      // (UndersokelseBygger) + Status (UndersokelseStatus) + Godkjennings-
+      // kø (GodkjenningsKo) som faner. URL-ene består — fanene bytter
+      // bare aktiv side innen samme arbeidsflate.
+      label: "nav.sections.insight",
       items: [
-        { id: "live",     label: "Live-shopping",          icon: <span>◉</span>, active: isActive("live") },
-      ],
-    },
-    {
-      // Undersøkelse-bygger og storefront-renderer.
-      label: "INNSIKT",
-      items: [
-        { id: "undersokelser",       label: "Undersøkelser",           icon: <span>✎</span>, active: isActive("undersokelser") || isActive("undersokelse-bygger") },
-        // Task #852 — status og resultat for tilfredshets-undersøkelser
-        // (per-uke invitasjoner, påminnelser, svar, før/etter-fordeling).
-        { id: "und-status",          label: "Undersøkelses-status",    icon: <span>▤</span>, active: isActive("und-status") },
-        // Godkjennings-kø for åpne survey-tilbud (UGC + intervju).
-        { id: "godkjennings-ko",     label: "Godkjennings-kø",         icon: <span>◫</span>, active: isActive("godkjennings-ko") },
-        // Task #851 — Tilfredshets-undersøkelse 2026 — aggregert
-        // dashbord med NPS, snitt per kategori, fritekst-sentiment-feed
-        // og tilbuds-konvertering (300 / 500 / 5000 kr).
-        { id: "tilfredshet",         label: "Tilfredshets-undersøkelse 2026", icon: <span>★</span>, active: isActive("tilfredshet") },
-        // Task #846 — Tilfredshets-rapport (per-undersøkelse KPI/sentiment/A/B + eksport).
-        { id: "tilfredshets-rapport", label: "Tilfredshets-rapport",   icon: <span>★</span>, active: isActive("tilfredshets-rapport") },
+        {
+          id: "tilfredshet",
+          label: "nav.items.satisfaction",
+          icon: <span>★</span>,
+          active: isActive("tilfredshet") || isActive("tilfredshets-rapport"),
+        },
+        {
+          id: "undersokelser",
+          label: "nav.items.surveys",
+          icon: <span>✎</span>,
+          active:
+            isActive("undersokelser") ||
+            isActive("undersokelse-bygger") ||
+            isActive("und-status") ||
+            isActive("godkjennings-ko"),
+        },
       ],
     },
   ];
@@ -431,47 +443,57 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
   // navigasjonen lover ikke lenger åtte separate sider.
   return [
     {
-      label: "OVERSIKT",
+      label: "nav.sections.overview",
       items: [
-        { id: "oversikt",  label: "Oversikt",           icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
+        { id: "oversikt",  label: "nav.items.overview", icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
       ],
     },
     {
-      label: "INFRASTRUKTUR",
+      label: "nav.sections.infrastructure",
+      // Task #1664 — IA-rydding av Koblinger-sidemenyen:
+      //  * "Stripe", "Vipps", "Klarna" og "Webhook-replay" er samlet til én
+      //    "Betalinger"-rad med faner inne på selve siden.
+      //  * "Tjenester" og "Integrasjoner" er bevisst beholdt som to ulike
+      //    flater — de har overlappende navn, men distinkt rolle:
+      //      - Tjenester = lese-oversikt over status på eksterne credentials
+      //        (Twilio, Resend, OpenAI, Anthropic, Stripe, Vipps, Klarna m.fl.)
+      //        med "Test tilkobling"-knapp pr. tjeneste.
+      //      - Integrasjoner = installer/konfigurer connectors fra connector-
+      //        fundamentet (Task #481) + webhook-mappinger + innboks.
+      //    For å gjøre forskjellen tydelig i menyen får hver et menytekst-
+      //    suffiks ("Status" vs "Connectors") slik at admin ikke trenger å
+      //    klikke seg inn for å skjønne hvilken side som gjør hva.
       items: [
-        { id: "tjenester", label: "Tjenester",          icon: <span>◉</span>,  active: isActive("tjenester") },
+        { id: "tjenester", label: "nav.items.servicesStatus",  icon: <span>◉</span>,  active: isActive("tjenester") },
         // Task #704 — "Skru på tracking"-veiviser. Samler Meta CAPI, GA4,
         // VAPID og PostNord/Bring på én flate så admin slipper å gjette
         // hvilken miljøvariabel som mangler.
-        { id: "tracking-veiviser", label: "Tracking-veiviser", icon: <span>⊙</span>, active: isActive("tracking-veiviser") },
+        { id: "tracking-veiviser", label: "nav.items.trackingWizard", icon: <span>⊙</span>, active: isActive("tracking-veiviser") },
         // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property-velger,
         // sync-historikk og frakobling) under Koblinger-hub.
-        { id: "ga4",       label: "GA4-kobling",        icon: <span>📈</span>, active: isActive("ga4") },
-        { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
-        { id: "regnskap",  label: "Regnskaps-system",   icon: <span>∑</span>,  active: isActive("regnskap") },
-        { id: "stripe",    label: "Betalinger · Stripe", icon: <span>$</span>, active: isActive("betalinger") || isActive("stripe") },
-        { id: "vipps",     label: "Betalinger · Vipps",  icon: <span>V</span>, active: isActive("vipps") },
-        { id: "klarna",    label: "Betalinger · Klarna", icon: <span>K</span>, active: isActive("klarna") },
-        // Task #260 — Webhook-replay-side. Slug-en `betalinger/replay`
-        // mappes til `WebhookReplay` i HUB_ROUTES og resolverer via
-        // 3-segments-ruten /admin/koblinger/betalinger/replay.
-        { id: "betalinger/replay", label: "Webhook-replay", icon: <span>↺</span>, active: isActive("betalinger/replay") },
+        { id: "ga4",       label: "nav.items.ga4Connection",   icon: <span>📈</span>, active: isActive("ga4") },
+        { id: "tracking",  label: "nav.items.trackingSnippets", icon: <span>⊙</span>, active: isActive("tracking") },
+        { id: "regnskap",  label: "nav.items.accountingSystem", icon: <span>∑</span>, active: isActive("regnskap") },
+        // Task #1664 — Samlet Betalinger-rad (faner: Stripe/Vipps/Klarna/
+        // Webhook-replay). URL-ene `/admin/koblinger/{stripe|vipps|klarna|
+        // betalinger/replay}` virker fortsatt og åpner riktig fane.
+        { id: "betalinger", label: "nav.items.payments",       icon: <span>$</span>,  active: isActive("betalinger") || isActive("stripe") || isActive("vipps") || isActive("klarna") || isActive("betalinger/replay") },
         // Task #391 — admin-UI for behavioral-engine-tenants (Invoyo,
         // matrixCORE, kommende partnere). Nøkkelrotasjon + scoring-konfig.
-        { id: "engine-tenants", label: "Engine-tenants", icon: <span>⚙</span>, active: isActive("engine-tenants") },
+        { id: "engine-tenants", label: "nav.items.engineTenants", icon: <span>⚙</span>, active: isActive("engine-tenants") },
         // Task #481 — universelt connector-fundament: SecretStore + webhook-
         // ingestor + visuell mapping-editor + form-generert konfig pr. provider.
-        { id: "integrasjoner", label: "Integrasjoner", icon: <span>⚛</span>, active: isActive("integrasjoner") },
+        { id: "integrasjoner", label: "nav.items.integrationsConnectors", icon: <span>⚛</span>, active: isActive("integrasjoner") },
       ],
     },
     {
-      label: "SYNK & FEIL",
+      label: "nav.sections.syncAndErrors",
       items: [
-        { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  active: isActive("feil") },
+        { id: "feil",      label: "nav.items.errorReport",     icon: <span>!</span>,  active: isActive("feil") },
         // Task #1536 — Innsiktsdashbord for auto-pause-prompten i
         // CrossFrontSyncIndicator (frekvens, accept/dismiss-rate, snitt
         // burst-størrelse) + tuning av terskler uten redeploy.
-        { id: "auto-pause-innsikt", label: "Cross-front auto-pause", icon: <span>⏸</span>, active: isActive("auto-pause-innsikt") },
+        { id: "auto-pause-innsikt", label: "nav.items.crossFrontAutoPause", icon: <span>⏸</span>, active: isActive("auto-pause-innsikt") },
       ],
     },
   ];
@@ -530,123 +552,78 @@ function SetupBanner() {
   );
 }
 
+// Task #1660 — IDs som etter konsolideringen lever som faner på en delt
+// "huvud"-side. F.eks. når brukeren er på /admin/matrixcore/workflows
+// skal sidebaren markere "Automatisering"-raden (id `auto`) som aktiv.
+const AUTOMATISERING_IDS = new Set(["auto", "autobygger", "workflows", "workflows-bygger", "workflows-kjoringer"]);
+const AI_SENTER_IDS = new Set(["ai", "ai-stemme", "ai-pol", "ai-prompts", "mcp-klienter", "annonse-dna"]);
+const RAPPORTER_IDS = new Set(["rapport", "regnskap-rapport", "nattrapporter", "inntekts-prognose"]);
+const ORG_IDS = new Set(["org-profil", "dom-lok", "sso", "team", "fakt-abo", "audit", "tilgang-logg", "gdpr"]);
+const FUNKSJONER_IDS = new Set(["funksjoner", "funksjoner-per-front"]);
+
 export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
   const isActive = matcher(active);
+  // Hjelper: marker "huvud"-raden som aktiv når brukeren er på en hvilken
+  // som helst av de underliggende sidene som nå lever som faner.
+  const groupActive = (ids: Set<string>) => Array.from(ids).some((id) => isActive(id));
   return [
+    // Task #1660 — IA-rydding fra 40+ → ~12 sidemeny-valg. Drift-verktøy
+    // (Cache, Backup, Jobber, Feature flags, Status & hendelser, Innboks-
+    // makroer, Kunnskapsbase, Butikk-importer, Checkout-migrasjon,
+    // Hjemskjerm-oppsett, SMS-maler) er flyttet ut av sidemenyen og
+    // tilgjengelig via ⌘K-paletten / direkte URL. Alle eksisterende ruter
+    // virker fortsatt.
     {
-      label: "OVERSIKT",
+      label: "nav.sections.overview",
       items: [
-        { id: "start",     label: "Start",               icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
-        { id: "hjemskjerm-oppsett", label: "Hjemskjerm-oppsett", icon: <span>◫</span>, active: isActive("hjemskjerm-oppsett") },
-        { id: "sok",       label: "Global søk",          icon: <span>⌕</span>, active: isActive("sok") },
-        { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, active: isActive("varsler") },
-        { id: "aktivitet", label: "Aktivitets-strøm",    icon: <span>≡</span>, active: isActive("aktivitet") },
-        { id: "driftsko",  label: "Driftskø",            icon: <span>◫</span>, active: isActive("driftsko") },
-        { id: "checkout-migrasjon", label: "Checkout-migrasjon", icon: <span>⇄</span>, active: isActive("checkout-migrasjon") },
+        { id: "start",     label: "nav.items.start",          icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
+        { id: "aktivitet", label: "nav.items.activityStream", icon: <span>≡</span>, active: isActive("aktivitet") },
+        { id: "driftsko",  label: "nav.items.opsQueue",       icon: <span>◫</span>, active: isActive("driftsko") },
       ],
     },
     {
-      label: "VERKTØY",
+      label: "nav.sections.work",
       items: [
-        { id: "ai",                label: "AI-assistent",        icon: <span>◇</span>, active: isActive("ai") },
-        { id: "rapport",           label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
-        { id: "regnskap-rapport",  label: "Regnskaps-rapporter", icon: <span>∑</span>, active: isActive("regnskap-rapport") },
-        { id: "auto",              label: "Automatiseringer",    icon: <span>↻</span>, active: isActive("auto") },
-        // Task #636 — Visuell flow-bygger som faktisk kjører (egen
-        // sub-side i tillegg til "Automatiseringer" som er reglene).
-        { id: "autobygger",        label: "Automatiserings-bygger", icon: <span>◇</span>, active: isActive("autobygger") },
-        { id: "workflows",         label: "Workflows",           icon: <span>⌘</span>, active: isActive("workflows") || isActive("workflows-bygger") || isActive("workflows-kjoringer") },
+        { id: "auto",     label: "nav.items.automation", icon: <span>↻</span>, active: groupActive(AUTOMATISERING_IDS) },
+        { id: "ai",       label: "nav.items.aiCenter",   icon: <span>◇</span>, active: groupActive(AI_SENTER_IDS) },
+        { id: "rapport",  label: "nav.items.reports",    icon: <span>≡</span>, active: groupActive(RAPPORTER_IDS) },
       ],
     },
     {
-      label: "ORGANISASJON",
+      label: "nav.sections.brand",
       items: [
-        { id: "org-profil", label: "Org-profil",          icon: <span>◉</span>, active: isActive("org-profil") },
-        { id: "dom-lok",    label: "Domener & lokaler",   icon: <span>⌂</span>, active: isActive("dom-lok") },
-        { id: "fakt-abo",   label: "Faktura & abonnement", icon: <span>$</span>, active: isActive("fakt-abo") },
-        { id: "sso",        label: "SSO & MFA",           icon: <span>✓</span>, active: isActive("sso") },
-        { id: "team",       label: "Team & roller",       icon: <span>◐</span>, active: isActive("team") },
-        // Task #607 — Network-admin og Plattform-fakturering flyttet hit fra
-        // MULTI-FRONT, og gjemt bak superadmin-rolle-sjekk i NerveShell.
-        { id: "network",               label: "Network-admin",        icon: <span>◑</span>, active: isActive("network"), requiresSuperAdmin: true },
-        { id: "plattform-fakturering", label: "Plattform-fakturering", icon: <span>$</span>, active: isActive("plattform-fakturering"), requiresSuperAdmin: true },
+        { id: "brandbook", label: "nav.items.brandbook", icon: <span>◈</span>, active: isActive("brandbook") },
       ],
     },
     {
-      // Task #609 — Samlet "Merkevare-kontekst"-seksjon. Tre flater som
-      // styrer all AI-genering: Brandbook (visuell + verbal merkevare),
-      // AI-stemme (Kaptein system-prompt-overrides) og Annonse-DNA
-      // (kreativ-DNA-katalog som driver ad-generering).
-      label: "MERKEVARE",
+      label: "nav.sections.organization",
       items: [
-        { id: "brandbook",   label: "Brandbook",     icon: <span>◈</span>, active: isActive("brandbook") },
-        { id: "ai-stemme",   label: "AI-stemme",     icon: <span>◇</span>, active: isActive("ai-stemme") },
-        { id: "annonse-dna", label: "Annonse-DNA",   icon: <span>※</span>, active: isActive("annonse-dna") },
+        { id: "org-profil", label: "nav.items.orgSettings", icon: <span>◉</span>, active: groupActive(ORG_IDS) },
+        // Task #607 — Network-admin og Plattform-fakturering er gjemt bak
+        // superadmin-rolle-sjekk i NerveShell, så de vises kun for
+        // superadmin og teller ikke for vanlig admin.
+        { id: "network",               label: "nav.items.networkAdmin",    icon: <span>◑</span>, active: isActive("network"), requiresSuperAdmin: true },
+        { id: "plattform-fakturering", label: "nav.items.platformBilling", icon: <span>$</span>, active: isActive("plattform-fakturering"), requiresSuperAdmin: true },
       ],
     },
     {
-      label: "SIKKERHET",
+      label: "nav.sections.multiFront",
       items: [
-        { id: "ai-pol",    label: "AI-policies",         icon: <span>◇</span>, active: isActive("ai-pol") },
-        // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
-        { id: "ai-prompts", label: "AI-prompts",         icon: <span>✎</span>, active: isActive("ai-prompts") },
-        { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
-        // Task #797 — Strukturert tilgangs-logg (avviste forsøk + sensitive ops).
-        { id: "tilgang-logg", label: "Tilgangs-logg",     icon: <span>⛨</span>, active: isActive("tilgang-logg") },
-        // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
-        { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },
-        // Task #752 — Agentic-handel via MCP (eksperiment). Admin
-        // onboarder eksterne AI-klienter og ser audit-logg for /mcp.
-        { id: "mcp-klienter", label: "MCP-klienter (AI)", icon: <span>◇</span>, active: isActive("mcp-klienter") },
+        { id: "setup",                 label: "nav.items.setupWizard",     icon: <span>◐</span>, active: isActive("setup") },
+        { id: "fronts",                label: "nav.items.fronts",          icon: <span>◧</span>, active: isActive("fronts") },
+        { id: "temaer",                label: "nav.items.themes",          icon: <span>◑</span>, active: isActive("temaer") },
+        // Task #1660 — Funksjons-bryter samles til én side med scope-
+        // toggle (alle / per front).
+        { id: "funksjoner",            label: "nav.items.features",        icon: <span>⊟</span>, active: groupActive(FUNKSJONER_IDS) },
+        { id: "designer-oversikt",     label: "nav.items.designerOverview", icon: <span>▦</span>, active: isActive("designer-oversikt") },
+        { id: "storefront-deploy",     label: "nav.items.storefrontDeploy",  icon: <span>⇆</span>, active: isActive("storefront-deploy") },
+        { id: "design-slot-innhold",   label: "nav.items.designSlotContent", icon: <span>✎</span>, active: isActive("design-slot-innhold") },
       ],
     },
     {
-      label: "DRIFT-KONSOLL",
+      label: "nav.sections.account",
       items: [
-        { id: "feature-flags",     label: "Feature flags",     icon: <span>◐</span>, active: isActive("feature-flags") },
-        { id: "status-incidenter", label: "Status & hendelser", icon: <span>◉</span>, active: isActive("status-incidenter") },
-        { id: "jobber",            label: "Jobber",             icon: <span>↻</span>, active: isActive("jobber") },
-        // Task #1090 — Felles oversikt over butikk-import-jobber.
-        { id: "store-imports",     label: "Butikk-importer",    icon: <span>⇪</span>, active: isActive("store-imports"), requiresSuperAdmin: true },
-        // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
-        { id: "nattrapporter",     label: "Natt-rapporter",     icon: <span>☾</span>, active: isActive("nattrapporter") },
-        // Task #823 — Inntekts-prognose 30/60/90 dager.
-        { id: "inntekts-prognose", label: "Inntekts-prognose",  icon: <span>📈</span>, active: isActive("inntekts-prognose") },
-        { id: "backup",            label: "Backup",             icon: <span>▤</span>, active: isActive("backup") },
-        // Task #1060 — In-memory cache-statistikk (rating-aggregat).
-        { id: "cache-stats",       label: "Cache-statistikk",   icon: <span>◬</span>, active: isActive("cache-stats") },
-        { id: "innboks-makroer",   label: "Innboks-makroer/SLA", icon: <span>≡</span>, active: isActive("innboks-makroer") },
-        { id: "kunnskapsbase",     label: "Kunnskapsbase",      icon: <span>✎</span>, active: isActive("kunnskapsbase") },
-      ],
-    },
-    {
-      label: "MULTI-FRONT",
-      items: [
-        { id: "setup",                 label: "Setup-wizard",         icon: <span>◐</span>, active: isActive("setup") },
-        { id: "fronts",                label: "Fronter",              icon: <span>◧</span>, active: isActive("fronts") },
-        // Task #638 — Temaer-flate: Hello-Front-mal, kontrakt-sjekk per front,
-        // og "Tøm demo-data" for trygg overgang fra demo til produksjon.
-        { id: "temaer",                label: "Temaer",               icon: <span>◑</span>, active: isActive("temaer") },
-        { id: "funksjoner-per-front",  label: "Funksjoner per front", icon: <span>⊞</span>, active: isActive("funksjoner-per-front") },
-        // Task #783 — Funksjons-bryter 2.0: enhetlig (storefront + admin) side med tre faner.
-        { id: "funksjoner",            label: "Funksjoner (alle)",    icon: <span>⊟</span>, active: isActive("funksjoner") },
-        // Task #774 — Designer-Oversikt: hvor langt design-arbeidet
-        // har kommet per front, med direkte mockup-sandbox-lenker.
-        { id: "designer-oversikt",     label: "Designer-Oversikt",    icon: <span>▦</span>, active: isActive("designer-oversikt") },
-        // Task #575 — Endre storefront-prosessens admin-URL fra UI uten SSH.
-        { id: "storefront-deploy",     label: "Storefront-deploy",    icon: <span>⇆</span>, active: isActive("storefront-deploy") },
-        // Task #780 — Per-front innhold for hver design-slot.
-        { id: "design-slot-innhold",   label: "Design-slot-innhold",  icon: <span>✎</span>, active: isActive("design-slot-innhold") },
-        // Task #607 — Network-admin og Plattform-fakturering er flyttet til
-        // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
-      ],
-    },
-    {
-      label: "KONTO",
-      items: [
-        { id: "innst",     label: "Innstillinger",       icon: <span>⚙</span>, active: isActive("innst") },
-        // Task #633 — Admin-redaktør for SMS-mal-overstyringer (mirror av e-postmaler).
-        { id: "sms-maler", label: "SMS-maler",           icon: <span>✉</span>, active: isActive("sms-maler") },
+        { id: "innst", label: "nav.items.settings", icon: <span>⚙</span>, active: isActive("innst") },
       ],
     },
   ];
@@ -961,6 +938,7 @@ export function NerveShell({
   const ctxUser = useNerveAdminUser();
   const user = userOverride !== undefined ? userOverride : ctxUser;
   const { toast } = useToast();
+  const { t } = useTranslation();
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
   // Task #783 / #1071 — Leser `/api/admin/feature-toggles/effective` via
@@ -2350,7 +2328,7 @@ export function NerveShell({
             if (visibleItems.length === 0) return null;
             return (
             <div key={section.label} className="mb-5">
-              <div className="px-5 text-[9px] tracking-[0.3em] text-zinc-600 mb-2 font-mono">{section.label}</div>
+              <div className="px-5 text-[9px] tracking-[0.3em] text-zinc-600 mb-2 font-mono">{section.label.startsWith("nav.") ? t(section.label) : section.label}</div>
               <ul className="px-2.5 space-y-0.5">
                 {visibleItems.map((it) => (
                   <li key={it.id}>
@@ -2358,7 +2336,7 @@ export function NerveShell({
                       data-testid={`nav-${it.id}`}
                       type="button"
                       onClick={onNavSelect ? () => onNavSelect(it.id, activeHub) : undefined}
-                      title={it.notConfigured ? (it.notConfiguredHint ?? "Ikke konfigurert ennå — klikk for å sette opp") : undefined}
+                      title={it.notConfigured ? (it.notConfiguredHint ?? t("nav.badges.notConfiguredTitle")) : undefined}
                       className={`group relative w-full flex items-center gap-3 px-3 py-2 rounded-md text-[13px] transition-all ${
                         it.active
                           ? "text-white"
@@ -2392,14 +2370,14 @@ export function NerveShell({
                       >
                         {it.icon}
                       </span>
-                      <span className="flex-1 text-left tracking-tight">{it.label}</span>
+                      <span className="flex-1 text-left tracking-tight">{it.label.startsWith("nav.") ? t(it.label) : it.label}</span>
                       {it.notConfigured && !it.active && (
                         <span
                           data-testid={`badge-not-configured-${it.id}`}
                           className="text-[8px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm font-mono"
                           style={{ background: "rgba(255,255,255,0.04)", color: "rgb(113 113 122)", border: "1px solid rgba(255,255,255,0.06)" }}
                         >
-                          ikke konfigurert
+                          {t("nav.badges.notConfigured")}
                         </span>
                       )}
                       {(() => {
@@ -2506,7 +2484,7 @@ export function NerveShell({
           type="button"
           className="relative w-full text-left px-3 py-3 border-t border-white/5 flex items-center gap-2.5 transition hover:bg-white/[0.04] focus:bg-white/[0.05] focus:outline-none"
           data-testid="btn-user-chip"
-          aria-label={user ? `Bruker: ${user.name} — ${user.roleLabel}` : "Laster bruker"}
+          aria-label={user ? `${t("common.user")}: ${user.name} — ${user.roleLabel}` : t("common.loadingUser")}
           aria-busy={user ? undefined : true}
         >
           <div className="relative shrink-0">
@@ -2566,7 +2544,7 @@ export function NerveShell({
                 <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
                 <span className="relative w-1.5 h-1.5 rounded-full bg-emerald-400" />
               </span>
-              SYSTEM ONLINE
+              {t("common.system.online")}
             </div>
             <div className="text-zinc-600 font-mono" data-testid="text-system-version">{buildVersionLabel}</div>
           </div>
@@ -2624,7 +2602,7 @@ export function NerveShell({
 
             <div className="relative group hidden md:block">
               <input
-                placeholder="Søk i systemet…"
+                placeholder={t("common.searchPlaceholder")}
                 className="pl-7 pr-12 py-1 text-[12px] bg-white/80 border border-slate-200 rounded-md w-56 font-mono placeholder:text-slate-400 focus:outline-none focus:bg-white transition-all"
                 style={{ boxShadow: "inset 0 1px 2px rgba(0,0,0,0.03)" }}
                 onFocus={(e) => { e.currentTarget.style.boxShadow = `inset 0 1px 2px rgba(0,0,0,0.03), 0 0 0 3px ${accent.hex}20, 0 0 0 1px ${accent.hex}80`; }}
@@ -2640,8 +2618,14 @@ export function NerveShell({
               className="relative w-7 h-7 grid place-items-center rounded-md text-slate-500 hover:text-slate-800 hover:bg-white transition border border-transparent hover:border-slate-200 font-mono text-sm"
               data-testid="btn-help"
               onClick={() => setHjelpAapen(true)}
-              aria-label="Åpne hjelp og rundtur"
+              aria-label={t("common.openHelp")}
             >?</button>
+
+            {/* Task #1668 — Språkbytter (NO/EN). Skriver til localStorage
+                og lagrer i admin-profilen så valget følger med på nye
+                enheter. Ingen full reload — alle synlige i18n-strenger
+                oppdateres in-place. */}
+            <LanguageSwitcher />
 
             <div className="relative">
               <button
@@ -2655,8 +2639,8 @@ export function NerveShell({
                 onClick={() => setNotifOpen((v) => !v)}
                 aria-label={
                   notifCount > 0
-                    ? `Varsler (${notifCount} uleste)`
-                    : "Varsler"
+                    ? t("common.notificationsCount", { count: notifCount })
+                    : t("common.notifications")
                 }
                 aria-haspopup="dialog"
                 aria-expanded={notifOpen}

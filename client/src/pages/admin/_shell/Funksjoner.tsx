@@ -11,6 +11,7 @@
 // Sidemenyen (`_shell.tsx`) leser samme `/api/admin/feature-toggles/effective`-
 // endepunkt og skjuler hub-/side-elementer som er av for innlogget bruker.
 import { useMemo, useState } from "react";
+import { HubTabs, FUNKSJONER_HUB_TABS } from "./HubTabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ACCENTS,
@@ -102,6 +103,7 @@ export default function Funksjoner() {
       accent={accent}
       activeHub="matrixcore"
     >
+      <HubTabs activeId="funksjoner" tabs={FUNKSJONER_HUB_TABS} />
       <TabStrip active={tab} onChange={setTab} />
       {tab === "admin" && <AdminTab />}
       {tab === "profiler" && <ProfilerTab />}

@@ -12,6 +12,7 @@
 // Tilgang: admin med frontId (partner) ser bare egen front; superadmin
 // ser alt. Tilgangskontroll håndheves serverside.
 import { useEffect, useMemo, useState } from "react";
+import { HubTabs, RAPPORTER_HUB_TABS } from "./HubTabs";
 import { useQuery } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -196,6 +197,7 @@ export default function NattRapporter() {
       accent={accent}
       activeHub="matrixcore"
     >
+      <HubTabs activeId="nattrapporter" tabs={RAPPORTER_HUB_TABS} />
       <div className="grid grid-cols-12 gap-4">
         <Card title="Rapporter i visning" className="col-span-3">
           <div className="text-3xl font-semibold tabular-nums" data-testid="kpi-total">{rows.length}</div>

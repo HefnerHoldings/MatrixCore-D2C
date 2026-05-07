@@ -5,10 +5,12 @@
 
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, OKONOMI_HUB_TABS } from "./HubTabs";
 import { formatNok } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("tvister");
+// Task #1661 — Tvister er nå en fane under "Økonomi-detaljer" i sidebar.
+const nav = nettbutikkNav("okonomi-detaljer");
 
 type Provider = "stripe" | "klarna" | "vipps";
 
@@ -337,12 +339,13 @@ export default function Tvister() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Tvister"]}
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Tvister"]}
       pageTitle="Tviste-innboks"
       pageSubtitle="Disputes fra Stripe/Klarna/Vipps med frist-nedtelling, bevis-utkast og innsending."
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="tvister" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <div className="space-y-6">
         <div className="flex flex-wrap items-end gap-3" data-testid="filters-tvister">
           <div>

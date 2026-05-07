@@ -13,6 +13,7 @@
 // ignorerer disse feltene. Etter "Kjør nå" leser vi siste run-detaljer
 // og fargelegger noder som faktisk ble besøkt.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { HubTabs, AUTOMATISERING_HUB_TABS } from "./HubTabs";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav, runStatusPill,
@@ -4428,6 +4429,7 @@ export default function AutomatiseringsBygger() {
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-autoflow">+ Ny automatisering</button>
       }
     >
+      <HubTabs activeId="autobygger" tabs={AUTOMATISERING_HUB_TABS} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Automatiseringer</div>
         <div className="text-sm text-slate-500 mt-0.5">{total} {total === 1 ? "flow" : "flows"} totalt · {activeCount} aktive</div>

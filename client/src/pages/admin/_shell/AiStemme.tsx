@@ -9,6 +9,7 @@
 // klienten viser bare en preview av "composedPrompt" som server returnerer
 // så admin kan se nøyaktig hva som havner i OpenAI-kallet.
 import { useEffect, useState } from "react";
+import { HubTabs, AI_SENTER_HUB_TABS } from "./HubTabs";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Save, Mic, AlertCircle, RotateCcw, History, Undo2 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
@@ -464,6 +465,7 @@ export default function AiStemme() {
       nav={matrixcoreNav("ai-stemme")}
       accent={accent}
     >
+      <HubTabs activeId="ai-stemme" tabs={AI_SENTER_HUB_TABS} />
       <div className="bg-stone-50 -m-6 p-6 min-h-full" data-testid="container-ai-stemme">
         <MerkevareInfoBanner />
         <div

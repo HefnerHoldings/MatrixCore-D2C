@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { useAdminSites, type AdminSiteRow, formatDateNb } from "@/hooks/useAdminApi";
 import { ErrorBanner, LoadingPanel, AdminEmptyState, describeError } from "./_states";
@@ -71,6 +72,7 @@ export default function DomenerLokaler() {
         </>
       }
     >
+      <HubTabs activeId="dom-lok" tabs={ORG_HUB_TABS} />
       {sites.error && (
         <ErrorBanner
           title="Kunne ikke hente sider"

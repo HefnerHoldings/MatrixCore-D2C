@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { fetchJson } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("tomt-snart");
+// Task #1661 — Tomt-snart-prognose er nå en fane på Lager-flaten. Sidebar
+// markerer "Lager"-raden, og HubTabs viser fane-rekka med aktiv "tomt-snart".
+const nav = nettbutikkNav("lager");
 
 interface PredictionRow {
   id: string;
@@ -210,12 +213,13 @@ export default function TomtSnart() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Tomt-snart-prognose"]}
+      pageCrumbs={["Nettbutikk", "Lager", "Tomt-snart-prognose"]}
       pageTitle="Tomt-snart-prognose"
       pageSubtitle="Proaktive påminnelser med ferdig handlekurv-lenke før kunden går tom."
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="tomt-snart" tabs={LAGER_HUB_TABS} />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
         <KpiCard accent={accent} label="Totalt i kø" value={String(summary.total)} testId="kpi-total" />
         <KpiCard accent={accent} label="0–7 dager" value={String(summary.due)} testId="kpi-due" />

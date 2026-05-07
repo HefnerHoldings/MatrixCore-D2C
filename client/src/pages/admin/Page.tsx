@@ -295,9 +295,39 @@ export default function AdminPage() {
   );
 }
 
+/**
+ * Task #1663 — Når Markedsføring → Innsikt ble konsolidert til 2
+ * fane-baserte arbeidsflater ("Tilfredshet" m/2 faner, "Undersøkelser"
+ * m/3 faner) skal legacy `/admin/p/<component>`-URL-er for de berørte
+ * komponentene redirecte til den kanoniske `/admin/marked/<slug>`-URL-en
+ * slik at brukeren lander på den nye tab-baserte UI-en og adresselinjen
+ * speiler IA-en. Hver komponent peker på sin egen slug (ikke fane-hubens
+ * default-fane) slik at deep-links bevarer kontekst.
+ */
+const LEGACY_COMPONENT_REDIRECTS: Record<string, string> = {
+  TilfredshetsUndersokelse: "/admin/marked/tilfredshet",
+  TilfredshetsRapport: "/admin/marked/tilfredshets-rapport",
+  UndersokelseBygger: "/admin/marked/undersokelser",
+  UndersokelseStatus: "/admin/marked/und-status",
+  GodkjenningsKo: "/admin/marked/godkjennings-ko",
+};
+
 function AdminPageBody() {
   const [, params] = useRoute<{ component: string }>("/admin/p/:component");
+  const [, setLocation] = useLocation();
   const name = params?.component ?? null;
+  const base = name ? LEGACY_COMPONENT_REDIRECTS[name] : undefined;
+  // Bevar querystring (f.eks. `?id=<surveyId>` til UndersokelseBygger-editoren)
+  // slik at gamle deep-links ikke mister kontekst etter konsolideringen.
+  const redirectTo = useMemo(() => {
+    if (!base) return undefined;
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    return search ? `${base}${search}` : base;
+  }, [base]);
+  useEffect(() => {
+    if (redirectTo) setLocation(redirectTo, { replace: true });
+  }, [redirectTo, setLocation]);
+  if (redirectTo) return null;
   return <AdminPageRenderer componentName={name} />;
 }
 

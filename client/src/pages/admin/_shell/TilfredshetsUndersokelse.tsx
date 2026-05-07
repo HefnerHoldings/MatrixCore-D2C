@@ -14,6 +14,7 @@ import {
   StatusPill,
   markedNav,
 } from "./_shell";
+import { HubTabs, TILFREDSHET_HUB_TABS } from "./HubTabs";
 
 const accent = ACCENTS.pink ?? Object.values(ACCENTS)[0];
 
@@ -233,8 +234,8 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Innsikt", "Tilfredshets-undersøkelse 2026"]}
-      pageTitle="Tilfredshets-undersøkelse 2026"
+      pageCrumbs={["Markedsføring", "Innsikt", "Tilfredshet", "Oppsett"]}
+      pageTitle="Tilfredshet — Oppsett"
       pageSubtitle="NPS, snitt-rating per kategori, fritekst-feed og konvertering på 300 / 500 / 5000 kr-tilbudene."
       nav={markedNav("tilfredshet")}
       accent={accent}
@@ -250,6 +251,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
         </button>
       }
     >
+      <HubTabs activeId="tilfredshet" tabs={TILFREDSHET_HUB_TABS} />
       <div className="bg-white border border-slate-200 rounded-lg p-4 mb-4 flex items-center gap-3">
         <label className="text-[12px] text-slate-600">Velg undersøkelse</label>
         <select

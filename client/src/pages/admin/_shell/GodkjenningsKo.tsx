@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, markedNav, type NerveAccent } from "./_shell";
+import { HubTabs, UNDERSOKELSER_HUB_TABS } from "./HubTabs";
 
 const ACCENT: NerveAccent = ACCENTS.pink ?? Object.values(ACCENTS)[0];
 
@@ -334,7 +335,8 @@ export default function GodkjenningsKo(): JSX.Element {
   const allChecked = !!detail && detail.row.checkQuality && detail.row.checkRepresentable && detail.row.checkRelevant;
 
   return (
-    <NerveShell title="Godkjennings-kø" subtitle="Survey-tilbud — UGC + intervju + negativ-svar" accent={ACCENT} nav={markedNav("godkjennings-ko")}>
+    <NerveShell title="Undersøkelser — Godkjennings-kø" subtitle="Survey-tilbud — UGC + intervju + negativ-svar" accent={ACCENT} nav={markedNav("godkjennings-ko")}>
+      <HubTabs activeId="godkjennings-ko" tabs={UNDERSOKELSER_HUB_TABS} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 16 }}>
         <KpiCard label="I kø (pending)" value={String(rows.filter((r) => r.status === "pending").length)} accent={ACCENT} />
         <KpiCard label="Over SLA (>7 d)" value={String(overSla)} accent={ACCENT} tone={overSla > 0 ? "warn" : "ok"} />

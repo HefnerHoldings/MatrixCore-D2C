@@ -3,9 +3,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, OKONOMI_HUB_TABS } from "./HubTabs";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("mva-land");
+// Task #1661 — MVA per land er nå en fane under "Økonomi-detaljer" i sidebar.
+const nav = nettbutikkNav("okonomi-detaljer");
 
 interface CountryRate {
   countryCode: string;
@@ -145,7 +147,17 @@ export default function MvaLand() {
   };
 
   return (
-    <NerveShell activeHub="nettbutikk" sidebar={nav} title="MVA per land" subtitle="EU-OSS / IOSS-oppsett (Task #451)">
+    <NerveShell
+      activeHub="nettbutikk"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "MVA per land"]}
+      pageTitle="MVA per land"
+      pageSubtitle="EU-OSS / IOSS-oppsett (Task #451)"
+      nav={nav}
+      accent={accent}
+    >
+      <HubTabs activeId="mva-land" tabs={OKONOMI_HUB_TABS} ariaLabel="Økonomi-detaljer-faner" />
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label="Antall land" value={String(rows.length)} accent={accent} testId="kpi-country-count" />
         <KpiCard label="EU-land" value={String(stats.eu)} accent={accent} testId="kpi-eu-count" />

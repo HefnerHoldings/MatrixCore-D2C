@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, ABO_HUB_TABS } from "./HubTabs";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
@@ -194,7 +195,10 @@ function Autocomplete<T extends { id: string }>(props: AutocompleteProps<T>) {
 }
 
 const accent = ACCENTS.cyan;
-const nav = nettbutikkNav("rebestillings-invitasjoner");
+// Task #1661 — Re-bestillings-invitasjoner er nå en fane på Abonnementer-
+// flaten. Sidebar markerer "Abonnementer"-raden, og HubTabs viser fane-rekka
+// med aktiv "rebestillings-invitasjoner".
+const nav = nettbutikkNav("abo");
 
 type Status = "active" | "used" | "expired";
 
@@ -408,12 +412,13 @@ export default function RebestillingsInvitasjoner() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Re-bestillings-invitasjoner"]}
+      pageCrumbs={["Nettbutikk", "Abonnementer", "Re-bestillings-invitasjoner"]}
       pageTitle="Re-bestillings-invitasjoner"
       pageSubtitle="Oversikt over én-klikk-rebestillingslenker. Send manuelt når kunder ringer inn."
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="rebestillings-invitasjoner" tabs={ABO_HUB_TABS} />
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
         <KpiCard accent={accent} label="Totalt" value={String(summary.total)} testId="kpi-total" />
         <KpiCard accent={accent} label="Aktive" value={String(summary.active)} testId="kpi-active" />

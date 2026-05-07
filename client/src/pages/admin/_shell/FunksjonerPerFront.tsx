@@ -43,6 +43,7 @@
 // der valgt front er av men minst én annen front er på, slik at admin
 // kan rulle ut etterslepet uten å sammenligne kolonner manuelt.
 import { useEffect, useMemo, useState } from "react";
+import { HubTabs, FUNKSJONER_HUB_TABS } from "./HubTabs";
 import { Link } from "wouter";
 import {
   useQuery,
@@ -674,6 +675,7 @@ export default function FunksjonerPerFront() {
         </button>
       }
     >
+      <HubTabs activeId="funksjoner-per-front" tabs={FUNKSJONER_HUB_TABS} />
       {/* Task #702 — Veiviser-intro. Forklarer hva siden faktisk gjør så
           admin slipper å lese kommentarer i koden eller lete i wiki-en. */}
       <div className="mb-4">

@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react";
+import { HubTabs, AI_SENTER_HUB_TABS } from "./HubTabs";
 import { NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, matrixcoreNav, StatusPill } from "./_shell";
 import { AiPolicyDetaljDrawerOverlay, AiPolicyRecord } from "./AiPolicyDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -126,6 +127,7 @@ export default function AiPolicies() {
           </>
         }
       >
+      <HubTabs activeId="ai-pol" tabs={AI_SENTER_HUB_TABS} />
         {errs.length > 0 && (
           <ErrorBanner
             title="Kunne ikke hente AI-status"

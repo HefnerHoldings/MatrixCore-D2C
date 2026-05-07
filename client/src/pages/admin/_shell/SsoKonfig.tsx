@@ -1,4 +1,5 @@
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
+import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { MockDataDisclaimer } from "./_states";
 
 const accent = ACCENTS.cyan;
@@ -32,6 +33,7 @@ export default function SsoKonfig() {
         <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-vis-dokumentasjon">▤ Dokumentasjon</button>
       }
     >
+      <HubTabs activeId="sso" tabs={ORG_HUB_TABS} />
       <MockDataDisclaimer accent={accent}>
         SSO-konfigurasjon (IdP, SAML-attributter, sikkerhets-innstillinger) er eksempel-data — det finnes ikke en SSO-modul i denne backenden ennå.
       </MockDataDisclaimer>
