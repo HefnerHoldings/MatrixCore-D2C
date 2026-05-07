@@ -412,7 +412,7 @@ async function runDailyTasks(): Promise<void> {
     const { processVitaPuraSurveyReminders } = await import("./vita-pura-survey-reminder");
     // Task #885 — varsler support proaktivt når en negativ-svar-sak
     // (support_followup) går over 7-dagers-SLA. Idempotent per kø-rad.
-    const { processSupportFollowupSlaAlerts } = await import("./support-followup-sla-alerts");
+    const { processSupportFollowupSlaAlerts, processSupportFollowupSlaEscalations } = await import("./support-followup-sla-alerts");
     // Task #848 — påminnelser 30 og 7 dager før gavekort utløper.
     // Idempotent per (kort, terskel) via metadata.expiryReminders-markør.
     const { processGiftCardExpiryReminders } = await import("./gift-card-expiry-reminders");
@@ -476,6 +476,8 @@ async function runDailyTasks(): Promise<void> {
       processVitaPuraSurveyTrigger(),
       processVitaPuraSurveyReminders(),
       processSupportFollowupSlaAlerts(),
+      // Task #1388 — eskaler SLA-mailer som ingen har klikket innen X t.
+      processSupportFollowupSlaEscalations(),
       processGiftCardExpiryReminders(),
       syncEcbRates(),
       expireGiftCardsTask,
@@ -510,6 +512,7 @@ async function runDailyTasks(): Promise<void> {
       "VitaPuraSurveyTrigger",
       "VitaPuraSurveyReminder",
       "SupportFollowupSlaAlerts",
+      "SupportFollowupSlaEscalations",
       "GiftCardExpiryReminders",
       "EcbRateSync",
       "GiftCardExpiry",

@@ -15,10 +15,10 @@
 // første 200 over-SLA-radene "stjeler" kvoten i hvert pass slik at
 // nyere overdue rader aldri blir varslet.
 
-import { and, asc, eq, lt, not, exists, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, not, exists, sql } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
-import { surveyApprovalQueue } from "@shared/schema";
+import { surveyApprovalQueue, surveyApprovalAudit, communicationLogs } from "@shared/schema";
 import { adminNotifications } from "@shared/schema";
 
 const TAG = "SupportSlaAlerts";
@@ -318,9 +318,242 @@ export async function processSupportFollowupSlaAlerts(
   return result;
 }
 
+// =====================================================================
+// Task #1388 — Eskaler SLA-mailen når ingen i support-teamet har klikket
+// CTA-en innen `SUPPORT_SLA_ESCALATION_HOURS` timer (default 24 t).
+// Re-sender e-posten og fyrer i tillegg en SMS-fallback til
+// `SUPPORT_PHONE` hvis den er konfigurert. Idempotent via
+// `escalated_at`-kolonnen.
+// =====================================================================
+
+const DEFAULT_ESCALATION_HOURS = 24;
+
+export interface SupportSlaEscalationResult {
+  /** Antall rader som var kandidat for eskalering i dette passet
+   *  (pending support_followup over SLA, mailen sendt for ≥X timer
+   *  siden, ingen klikk, ikke eskalert ennå). */
+  candidates: number;
+  /** Antall rader vi faktisk markerte som eskalert. */
+  escalated: number;
+  /** Antall vellykkede re-send-mailer (én pr. mottaker). */
+  resendsSent: number;
+  /** Antall vellykkede SMS-fallbacks. */
+  smsSent: number;
+  /** Antall rader som feilet under eskaleringen. */
+  failed: number;
+}
+
+function resolveSupportSmsRecipients(): string[] {
+  const raw = (process.env.SUPPORT_PHONE || "").trim();
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(
+      (s, i, arr) =>
+        s.length > 0 &&
+        arr.findIndex((x) => x === s) === i,
+    );
+}
+
+function resolveEscalationHours(): number {
+  const raw = process.env.SUPPORT_SLA_ESCALATION_HOURS;
+  if (!raw) return DEFAULT_ESCALATION_HOURS;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_ESCALATION_HOURS;
+}
+
+interface EscalationCandidate {
+  id: string;
+  frontId: string;
+  slaDueAt: Date;
+  createdAt: Date;
+  firstSentAt: Date;
+}
+
+async function fetchEscalationCandidates(
+  now: Date,
+  cutoff: Date,
+): Promise<EscalationCandidate[]> {
+  // Vi krever:
+  //  - rad er pending support_followup
+  //  - ingen klikk registrert
+  //  - ikke allerede eskalert
+  //  - første utsending av SLA-brudd-mailen var FØR `cutoff`
+  // Første utsending finnes som en communication_logs-rad med
+  // type=support_sla_breach og relatedEntityType=survey_approval_queue.
+  const rows = await db
+    .select({
+      id: surveyApprovalQueue.id,
+      frontId: surveyApprovalQueue.frontId,
+      slaDueAt: surveyApprovalQueue.slaDueAt,
+      createdAt: surveyApprovalQueue.createdAt,
+      firstSentAt: sql<Date>`(
+        SELECT MIN(${communicationLogs.createdAt})
+          FROM ${communicationLogs}
+         WHERE ${communicationLogs.relatedEntityType} = 'survey_approval_queue'
+           AND ${communicationLogs.relatedEntityId} = ${surveyApprovalQueue.id}
+           AND ${communicationLogs.type} = 'support_sla_breach'
+      )`.as("first_sent_at"),
+    })
+    .from(surveyApprovalQueue)
+    .where(
+      and(
+        eq(surveyApprovalQueue.kind, "support_followup"),
+        eq(surveyApprovalQueue.status, "pending"),
+        lt(surveyApprovalQueue.slaDueAt, now),
+        isNull(surveyApprovalQueue.firstClickedAt),
+        isNull(surveyApprovalQueue.escalatedAt),
+      ),
+    )
+    .orderBy(asc(surveyApprovalQueue.slaDueAt))
+    .limit(BATCH_SIZE);
+
+  return rows
+    .filter((r) => r.firstSentAt && new Date(r.firstSentAt).getTime() <= cutoff.getTime())
+    .map((r) => ({
+      id: r.id,
+      frontId: r.frontId,
+      slaDueAt: new Date(r.slaDueAt),
+      createdAt: new Date(r.createdAt),
+      firstSentAt: new Date(r.firstSentAt as unknown as string | Date),
+    }));
+}
+
+export async function processSupportFollowupSlaEscalations(
+  now: Date = new Date(),
+): Promise<SupportSlaEscalationResult> {
+  const result: SupportSlaEscalationResult = {
+    candidates: 0,
+    escalated: 0,
+    resendsSent: 0,
+    smsSent: 0,
+    failed: 0,
+  };
+
+  try {
+    const hours = resolveEscalationHours();
+    const cutoff = new Date(now.getTime() - hours * 60 * 60 * 1000);
+    const candidates = await fetchEscalationCandidates(now, cutoff);
+    if (candidates.length === 0) return result;
+    result.candidates = candidates.length;
+
+    const supportRecipients = resolveSupportRecipients();
+    const smsRecipients = resolveSupportSmsRecipients();
+    const sendGenericEmail = supportRecipients.length > 0
+      ? (await import("../email")).sendGenericEmail
+      : null;
+    const sendGenericSms = smsRecipients.length > 0
+      ? (await import("../sms")).sendGenericSms
+      : null;
+
+    for (const cand of candidates) {
+      try {
+        const { title, message } = describeOverdue(
+          {
+            id: cand.id,
+            frontId: cand.frontId,
+            slaDueAt: cand.slaDueAt,
+            createdAt: cand.createdAt,
+          },
+          now,
+        );
+        const url = buildSupportSlaEmailUrl(cand.id);
+
+        if (sendGenericEmail && supportRecipients.length > 0) {
+          const html = buildSupportSlaEmailHtml({
+            title: `[ESKALERT] ${title}`,
+            message: `Ingen i support-teamet har åpnet/klikket den opprinnelige varsel-mailen på ${hours} timer. ${message}`,
+            url,
+          });
+          await Promise.all(
+            supportRecipients.map(async (to) => {
+              try {
+                const send = await sendGenericEmail({
+                  to,
+                  subject: `[Support-SLA · ESKALERT] ${title}`,
+                  html,
+                  type: "support_sla_breach_escalation",
+                  relatedEntityType: "survey_approval_queue",
+                  relatedEntityId: cand.id,
+                  metadata: { queueId: cand.id, frontId: cand.frontId, escalation: true },
+                });
+                if (send.ok) result.resendsSent += 1;
+                else logger.warn(TAG, "Eskalert e-post feilet", { queueId: cand.id, to, error: send.error });
+              } catch (mailErr) {
+                logger.error(TAG, "Eskalert e-post kastet", { queueId: cand.id, to, error: String(mailErr) });
+              }
+            }),
+          );
+        }
+
+        if (sendGenericSms && smsRecipients.length > 0) {
+          const smsBody = `MatrixCORE Support-SLA ESKALERT: ${title}. Ingen klikk på varsel-mail på ${hours} t. Åpne: ${url}`;
+          await Promise.all(
+            smsRecipients.map(async (to) => {
+              try {
+                const send = await sendGenericSms({
+                  to,
+                  body: smsBody,
+                  type: "support_sla_breach_escalation",
+                  relatedEntityType: "survey_approval_queue",
+                  relatedEntityId: cand.id,
+                });
+                if (send.ok) result.smsSent += 1;
+                else logger.warn(TAG, "Eskalert SMS feilet", { queueId: cand.id, to, error: send.error });
+              } catch (smsErr) {
+                logger.error(TAG, "Eskalert SMS kastet", { queueId: cand.id, to, error: String(smsErr) });
+              }
+            }),
+          );
+        }
+
+        await db
+          .update(surveyApprovalQueue)
+          .set({ escalatedAt: now, updatedAt: now })
+          .where(eq(surveyApprovalQueue.id, cand.id));
+
+        try {
+          await db.insert(surveyApprovalAudit).values({
+            queueId: cand.id,
+            actorId: null,
+            actorName: "scheduler",
+            action: "sla_mail_escalated",
+            details: {
+              hoursWithoutClick: hours,
+              resendRecipients: supportRecipients,
+              smsRecipients,
+              firstSentAt: cand.firstSentAt.toISOString(),
+            },
+          });
+        } catch { /* audit best-effort */ }
+
+        result.escalated += 1;
+      } catch (err) {
+        result.failed += 1;
+        logger.error(TAG, "Eskalering feilet", { queueId: cand.id, error: String(err) });
+      }
+    }
+
+    if (result.escalated > 0 || result.failed > 0) {
+      logger.info(
+        TAG,
+        `SLA-eskalering: candidates=${result.candidates} escalated=${result.escalated} resends=${result.resendsSent} sms=${result.smsSent} failed=${result.failed}`,
+      );
+    }
+  } catch (err) {
+    logger.error(TAG, "Eskaleringsjobb feilet", { error: String(err) });
+  }
+
+  return result;
+}
+
 // Eksporteres for tester som ønsker å sjekke fetch-spørringen og
 // tekst-bygging uten å gå via `processSupport...`.
 export const __testHelpers = {
   fetchOverdueBatch,
   describeOverdue,
+  fetchEscalationCandidates,
+  resolveEscalationHours,
+  resolveSupportSmsRecipients,
 };

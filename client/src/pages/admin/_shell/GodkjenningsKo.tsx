@@ -28,6 +28,13 @@ interface QueueRow {
   slaDueAt: string;
   decidedAt: string | null;
   createdAt: string;
+  // Task #1388 — SLA-mail-engagement.
+  firstOpenedAt?: string | null;
+  firstOpenedBy?: string | null;
+  firstClickedAt?: string | null;
+  firstClickedBy?: string | null;
+  assignee?: string | null;
+  escalatedAt?: string | null;
 }
 
 interface CommunicationLogRow {
@@ -401,6 +408,27 @@ export default function GodkjenningsKo(): JSX.Element {
                 <div style={{ fontSize: "0.78rem", color: "#666", marginTop: 4 }}>
                   {ageDays(r.createdAt)} d gammel · SLA {formatDate(r.slaDueAt)}
                 </div>
+                {/* Task #1388 — vis hvem som tok saken (klikket SLA-mailen)
+                    eller om eskalering er sendt. Kun for support-fanen. */}
+                {r.kind === "support_followup" && (r.assignee || r.escalatedAt || r.firstOpenedAt) && (
+                  <div style={{ fontSize: "0.74rem", color: "#444", marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap" }} data-testid={`row-engagement-${r.id}`}>
+                    {r.assignee && (
+                      <span style={{ background: "#dbeafe", color: "#1e40af", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-assignee-${r.id}`}>
+                        Tatt av {r.assignee}
+                      </span>
+                    )}
+                    {!r.assignee && r.firstOpenedAt && (
+                      <span style={{ background: "#fef3c7", color: "#92400e", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-opened-${r.id}`}>
+                        Åpnet, ikke klikket
+                      </span>
+                    )}
+                    {r.escalatedAt && (
+                      <span style={{ background: "#fee2e2", color: "#991b1b", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-escalated-${r.id}`}>
+                        Eskalert
+                      </span>
+                    )}
+                  </div>
+                )}
               </button>
             ))}
           </div>
@@ -472,6 +500,39 @@ export default function GodkjenningsKo(): JSX.Element {
                         {s}
                       </button>
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Task #1388 — SLA-mail-engagement-panel. Viser hvem som
+                  åpnet/klikket varselmailen og om saken er eskalert. */}
+              {detail.row.kind === "support_followup" && (detail.row.firstOpenedAt || detail.row.firstClickedAt || detail.row.assignee || detail.row.escalatedAt) && (
+                <div
+                  style={{ marginBottom: 12, padding: 10, background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 6 }}
+                  data-testid="panel-sla-engagement"
+                >
+                  <div style={{ fontWeight: 600, marginBottom: 6 }}>SLA-mail-status</div>
+                  <div style={{ fontSize: "0.85rem", display: "grid", gap: 4 }}>
+                    <div data-testid="text-sla-opened">
+                      Åpnet: {detail.row.firstOpenedAt
+                        ? <><strong>{detail.row.firstOpenedBy ?? "ukjent mottaker"}</strong> · {formatDate(detail.row.firstOpenedAt)}</>
+                        : <em>ingen åpning registrert</em>}
+                    </div>
+                    <div data-testid="text-sla-clicked">
+                      Klikket CTA: {detail.row.firstClickedAt
+                        ? <><strong>{detail.row.firstClickedBy ?? "ukjent mottaker"}</strong> · {formatDate(detail.row.firstClickedAt)}</>
+                        : <em>ingen klikk registrert</em>}
+                    </div>
+                    <div data-testid="text-sla-assignee">
+                      Tildelt: {detail.row.assignee
+                        ? <strong>{detail.row.assignee}</strong>
+                        : <em>ingen — første klikker overtar saken automatisk</em>}
+                    </div>
+                    {detail.row.escalatedAt && (
+                      <div style={{ color: "#991b1b" }} data-testid="text-sla-escalated">
+                        Eskalert: {formatDate(detail.row.escalatedAt)} (re-send + SMS-fallback til support).
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
