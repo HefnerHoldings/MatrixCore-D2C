@@ -4147,6 +4147,17 @@ export interface OrderDetailPayment { metode: string; ref: string }
 export interface OrderDetailAddress { gate: string; postnr: string; by: string; frakt: string }
 export interface OrderDetailContact { epost: string; tlf: string }
 
+export interface OrderDetailRateAtDate {
+  base: string;
+  quote: string;
+  rate: string;
+  effectiveDate: string;
+  source: string;
+  rateId: string;
+  orderDate: string;
+  isExactDate: boolean;
+}
+
 export interface OrderDetail {
   id: string;
   orderNumber: string | null;
@@ -4156,6 +4167,8 @@ export interface OrderDetail {
   betaling: OrderDetailPayment;
   adresse: OrderDetailAddress;
   kontakt: OrderDetailContact;
+  /** Task #1438 — kurs aktiv på ordrens createdAt (orderCurrency → displayCurrency). */
+  kursPaaOrdreDato?: OrderDetailRateAtDate | null;
   source: "db";
 }
 

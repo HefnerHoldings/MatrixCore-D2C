@@ -7,7 +7,7 @@
 //      ECB-kurser nå".
 //   3. Tekster — admin-redigerbare i18n-strings per (front, locale, key).
 //      `frontId = global` lar admin endre felles fallback.
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, matrixcoreNav } from "./_shell";
 import { LoadingPanel, ErrorBanner, describeError } from "./_states";
@@ -395,12 +395,30 @@ function KurserTab() {
 function KursHistorikk() {
   const today = new Date().toISOString().slice(0, 10);
   const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  // Task #1438 — Deep-link fra ordre-detaljen: ?base=&quote=&from=&to=&highlight=
+  // Pre-fyller filter slik at den aktuelle raden faktisk dukker opp i tabellen,
+  // og highlighter raden med en bakgrunns-pulse + scroll-into-view.
+  const initialParams = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const sp = new URLSearchParams(window.location.search);
+    const has = sp.has("base") || sp.has("quote") || sp.has("from") || sp.has("to") || sp.has("highlight");
+    if (!has) return null;
+    return {
+      base: sp.get("base") ?? "",
+      quote: sp.get("quote") ?? "",
+      from: sp.get("from") ?? "",
+      to: sp.get("to") ?? "",
+      highlight: sp.get("highlight") ?? "",
+    };
+  }, []);
   const [filter, setFilter] = useState<{ base: string; quote: string; from: string; to: string }>({
-    base: "",
-    quote: "",
-    from: monthAgo,
-    to: today,
+    base: initialParams?.base ?? "",
+    quote: initialParams?.quote ?? "",
+    from: initialParams?.from || monthAgo,
+    to: initialParams?.to || today,
   });
+  const highlightId = initialParams?.highlight ?? "";
+  const highlightRef = useRef<HTMLTableRowElement | null>(null);
 
   const params = useMemo(() => {
     const sp = new URLSearchParams();
@@ -418,6 +436,19 @@ function KursHistorikk() {
   });
 
   const csvHref = `/api/admin/i18n/rates/history?${params}&format=csv`;
+
+  // Scroll/highlight til riktig rad så snart historikken er lastet og
+  // raden er synlig i tabellen.
+  useEffect(() => {
+    if (!highlightId) return;
+    if (!historyQuery.data) return;
+    const found = historyQuery.data.some(r => r.id === highlightId);
+    if (!found) return;
+    const t = setTimeout(() => {
+      highlightRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 50);
+    return () => clearTimeout(t);
+  }, [highlightId, historyQuery.data]);
 
   return (
     <Card title="Historikk (revisjon)">
@@ -491,7 +522,13 @@ function KursHistorikk() {
             </thead>
             <tbody>
               {(historyQuery.data ?? []).map(r => (
-                <tr key={r.id} className="border-t border-zinc-800" data-testid={`row-history-${r.id}`}>
+                <tr
+                  key={r.id}
+                  id={`rate-${r.id}`}
+                  ref={r.id === highlightId ? highlightRef : undefined}
+                  className={`border-t border-zinc-800 ${r.id === highlightId ? "bg-cyan-900/40 ring-1 ring-cyan-500" : ""}`}
+                  data-testid={`row-history-${r.id}`}
+                >
                   <td className="p-1 font-mono text-xs">{r.effectiveDate}</td>
                   <td className="p-1">{r.baseCurrency} → {r.quoteCurrency}</td>
                   <td className="p-1 text-right font-mono">{Number(r.rate).toFixed(6)}</td>

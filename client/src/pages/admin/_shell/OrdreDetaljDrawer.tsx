@@ -672,6 +672,45 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                     </span>
                   </div>
                 )}
+                {/* Task #1438 — kurs aktiv på ordrens createdAt for orderCurrency → displayCurrency. */}
+                {erEkteData && detailQ.data?.kursPaaOrdreDato && (() => {
+                  const k = detailQ.data!.kursPaaOrdreDato!;
+                  const histParams = new URLSearchParams({
+                    base: k.base,
+                    quote: k.quote,
+                    from: k.effectiveDate,
+                    to: k.effectiveDate,
+                    highlight: k.rateId,
+                  }).toString();
+                  return (
+                    <div className="mt-1" data-testid="row-kurs-paa-ordre-dato">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Kurs på ordre-dato</span>
+                        <span className="text-[12px] text-slate-700 tabular-nums" data-testid="text-kurs-paa-ordre-dato">
+                          1 {k.base} = {Number(k.rate).toFixed(4)} {k.quote}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[11px] text-slate-500">
+                        <span>
+                          {k.isExactDate
+                            ? `${k.effectiveDate} · ${k.source}`
+                            : (
+                              <span data-testid="text-kurs-fallback-notis">
+                                Ingen kurs registrert {k.orderDate} — bruker nærmeste tidligere ({k.effectiveDate} · {k.source})
+                              </span>
+                            )}
+                        </span>
+                        <Link
+                          to={`/admin/matrixcore/valuta-sprak?${histParams}#rate-${k.rateId}`}
+                          className="text-[11px] text-cyan-700 hover:underline"
+                          data-testid="link-kurs-historikk"
+                        >
+                          Vis i historikk
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-between mt-1"><span className="text-slate-500">Ref.</span><span className="font-mono text-[12px] text-slate-700" data-testid="text-betalingsref">{detalj.betaling.ref}</span></div>
                 <div className="flex justify-between mt-1 pt-1 border-t border-slate-100">
                   <span className="text-slate-500">Margin</span>

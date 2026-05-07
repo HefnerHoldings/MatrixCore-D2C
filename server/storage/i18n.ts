@@ -98,6 +98,26 @@ export async function getNewestRateFetchedAt(): Promise<Date | null> {
   return row?.fetchedAt ?? null;
 }
 
+// Task #1438 — Slå opp kursen som var aktiv på en gitt dato for et
+// (base, quote)-par. Returnerer raden med eksakt match på effective_date,
+// eller — hvis ingen — den nyeste tidligere raden. `null` hvis paret aldri
+// har hatt en registrert kurs. `date` er på YYYY-MM-DD-format.
+export async function getRateAtDate(
+  base: string,
+  quote: string,
+  date: string,
+): Promise<CurrencyRate | null> {
+  const [row] = await db.select().from(currencyRates)
+    .where(and(
+      eq(currencyRates.baseCurrency, base),
+      eq(currencyRates.quoteCurrency, quote),
+      lte(currencyRates.effectiveDate, date),
+    ))
+    .orderBy(desc(currencyRates.effectiveDate), desc(currencyRates.fetchedAt))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function listLatestRates(base?: string): Promise<CurrencyRate[]> {
   // Henter siste rad per (base, quote). Bruker DISTINCT ON for ytelse.
   const where = base ? sql`WHERE base_currency = ${base}` : sql``;

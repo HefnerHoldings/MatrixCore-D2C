@@ -922,6 +922,54 @@ export function registerIntelligenceRoutes(app: Express) {
         tlf: order.phone,
       };
 
+      // Task #1438 — Slå opp valutakursen som var aktiv da ordren ble
+      // bokført (orderCurrency → displayCurrency på orders.created_at).
+      // Hvis displayCurrency mangler eller er lik orderCurrency, har vi
+      // ingen konvertering å vise. Hvis ingen kurs finnes for datoen,
+      // bruker vi nærmeste tidligere kurs og markerer det som ikke-eksakt.
+      let kursPaaOrdreDato: {
+        base: string;
+        quote: string;
+        rate: string;
+        effectiveDate: string;
+        source: string;
+        rateId: string;
+        orderDate: string;
+        isExactDate: boolean;
+      } | null = null;
+      const orderCurrency = (order.currency ?? "").toUpperCase();
+      const displayCurrency = (order.displayCurrency ?? "").toUpperCase();
+      if (
+        order.createdAt &&
+        orderCurrency &&
+        displayCurrency &&
+        orderCurrency !== displayCurrency
+      ) {
+        try {
+          const i18nStorage = await import("../storage/i18n");
+          const orderDate = order.createdAt.toISOString().slice(0, 10);
+          const rateRow = await i18nStorage.getRateAtDate(
+            orderCurrency,
+            displayCurrency,
+            orderDate,
+          );
+          if (rateRow) {
+            kursPaaOrdreDato = {
+              base: rateRow.baseCurrency,
+              quote: rateRow.quoteCurrency,
+              rate: rateRow.rate,
+              effectiveDate: rateRow.effectiveDate,
+              source: rateRow.source,
+              rateId: rateRow.id,
+              orderDate,
+              isExactDate: rateRow.effectiveDate === orderDate,
+            };
+          }
+        } catch (e) {
+          console.warn("Kunne ikke slå opp kurs for ordre:", e);
+        }
+      }
+
       res.json({
         id: order.id,
         orderNumber: order.wooOrderId ?? null,
@@ -931,6 +979,7 @@ export function registerIntelligenceRoutes(app: Express) {
         betaling,
         adresse,
         kontakt,
+        kursPaaOrdreDato,
         source: "db" as const,
       });
     } catch (error) {
