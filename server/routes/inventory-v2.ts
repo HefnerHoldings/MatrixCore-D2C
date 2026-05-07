@@ -223,12 +223,34 @@ export function registerInventoryV2Routes(app: Express) {
       // Task #736 — Partner-admins (frontId i session) ser kun sine egne
       // lagre. Super-admin (frontId=null) ser alle, slik admin-flaten alltid
       // har gjort.
+      // Task #979 — Joiner inn `frontName` (LEFT JOIN på fronts) slik at
+      // super-admin kan se på et øyekast hvilken partner-front hvert lager
+      // hører til. Partner-admins får også feltet, men det er alltid deres
+      // egen front (eller null).
       const sessionFrontId = currentSessionFrontId(req);
-      const baseQuery = db.select().from(warehouses);
+      const baseSelect = db.select({
+        id: warehouses.id,
+        code: warehouses.code,
+        name: warehouses.name,
+        type: warehouses.type,
+        address: warehouses.address,
+        city: warehouses.city,
+        zipCode: warehouses.zipCode,
+        country: warehouses.country,
+        isDefault: warehouses.isDefault,
+        isActive: warehouses.isActive,
+        notes: warehouses.notes,
+        frontId: warehouses.frontId,
+        createdAt: warehouses.createdAt,
+        updatedAt: warehouses.updatedAt,
+        frontName: fronts.name,
+      })
+        .from(warehouses)
+        .leftJoin(fronts, eq(fronts.id, warehouses.frontId));
       const rows = sessionFrontId
-        ? await baseQuery.where(eq(warehouses.frontId, sessionFrontId))
+        ? await baseSelect.where(eq(warehouses.frontId, sessionFrontId))
             .orderBy(desc(warehouses.isDefault), warehouses.name)
-        : await baseQuery.orderBy(desc(warehouses.isDefault), warehouses.name);
+        : await baseSelect.orderBy(desc(warehouses.isDefault), warehouses.name);
       res.json({ warehouses: rows });
     } catch (err) {
       logger.error(TAG, "list warehouses failed", { err: String(err) });
@@ -357,7 +379,27 @@ export function registerInventoryV2Routes(app: Express) {
       // lavt-lager-tabellen ikke avslører beholdning på andre partneres
       // lagre.
       const sessionFrontId = currentSessionFrontId(req);
-      const whBase = db.select().from(warehouses);
+      // Task #979 — Inkluder `frontName` (LEFT JOIN) så Lokasjoner-tabellen
+      // i admin kan vise partner-front pr. lager direkte.
+      const whBase = db.select({
+        id: warehouses.id,
+        code: warehouses.code,
+        name: warehouses.name,
+        type: warehouses.type,
+        address: warehouses.address,
+        city: warehouses.city,
+        zipCode: warehouses.zipCode,
+        country: warehouses.country,
+        isDefault: warehouses.isDefault,
+        isActive: warehouses.isActive,
+        notes: warehouses.notes,
+        frontId: warehouses.frontId,
+        createdAt: warehouses.createdAt,
+        updatedAt: warehouses.updatedAt,
+        frontName: fronts.name,
+      })
+        .from(warehouses)
+        .leftJoin(fronts, eq(fronts.id, warehouses.frontId));
       const wh = sessionFrontId
         ? await whBase.where(eq(warehouses.frontId, sessionFrontId))
             .orderBy(desc(warehouses.isDefault), warehouses.name)

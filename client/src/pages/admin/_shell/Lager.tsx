@@ -9,7 +9,7 @@ import { AdminEmptyState } from "./_states";
 
 // Task #450 — multi-warehouse matrise + transfer-wizard.
 // Task #727 — `frontId` (kobling til en partner-front; null = arves til default).
-interface WarehouseRow { id: string; code: string; name: string; isDefault: boolean; isActive: boolean; frontId: string | null }
+interface WarehouseRow { id: string; code: string; name: string; isDefault: boolean; isActive: boolean; frontId: string | null; frontName: string | null }
 interface InvCell { warehouseId: string; warehouseCode: string; quantity: number; reserved: number }
 interface InvRow { sku: string; productName: string; totalStock: number; priceOre: number | null; threshold: number; perWarehouse: InvCell[] }
 interface MatrixResponse { warehouses: WarehouseRow[]; rows: InvRow[] }
@@ -196,6 +196,28 @@ export default function Lager() {
   });
   const matrix = matrixQ.data;
   const warehousesForOverlay = matrix?.warehouses ?? [];
+
+  // Task #979 — Filter/sort på front i Lokasjoner-tabellen, slik at
+  // super-admin raskt kan revidere hvilken partner-front et lager hører til.
+  const [frontFilter, setFrontFilter] = useState<string>("");
+  const [frontSortDir, setFrontSortDir] = useState<"asc" | "desc">("asc");
+  const visibleWarehouses = useMemo(() => {
+    const wh = matrix?.warehouses ?? [];
+    const filtered = frontFilter
+      ? wh.filter((w) => (frontFilter === "__none__" ? !w.frontId : w.frontId === frontFilter))
+      : wh;
+    const sorted = [...filtered].sort((a, b) => {
+      const an = (a.frontName ?? "").toLocaleLowerCase("no");
+      const bn = (b.frontName ?? "").toLocaleLowerCase("no");
+      if (an === bn) return a.name.localeCompare(b.name, "no");
+      // Tomt felt skal alltid sorteres sist (uavhengig av retning) for å
+      // unngå at "ingen front"-rader skygger for de tilordnede.
+      if (!an) return 1;
+      if (!bn) return -1;
+      return frontSortDir === "asc" ? an.localeCompare(bn, "no") : bn.localeCompare(an, "no");
+    });
+    return sorted;
+  }, [matrix, frontFilter, frontSortDir]);
 
   const all: ProductRow[] = productsQ.data || [];
   const stats = statsQ.data;
@@ -398,59 +420,109 @@ export default function Lager() {
         {matrixQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-locations-loading">Henter lokasjoner…</div>}
         {matrix && matrix.warehouses.length === 0 && <AdminEmptyState />}
         {matrix && matrix.warehouses.length > 0 && (
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Kode</th>
-                <th className="text-left">Navn</th>
-                <th className="text-left">Status</th>
-                <th className="text-left">Front</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matrix.warehouses.map((w) => {
-                const linkedFront = w.frontId ? frontById.get(w.frontId) : null;
-                return (
-                  <tr key={w.id} className="border-b border-slate-50" data-testid={`row-warehouse-${w.code}`}>
-                    <td className="py-2 font-mono text-xs">{w.code}</td>
-                    <td className="font-medium text-slate-800">
-                      {w.name}
-                      {w.isDefault && <span className="ml-2 text-[10px] uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5">default</span>}
-                    </td>
-                    <td>
-                      <StatusPill tone={w.isActive ? "ok" : "neutral"}>{w.isActive ? "Aktiv" : "Inaktiv"}</StatusPill>
-                    </td>
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <select
-                          className="border border-slate-200 px-2 py-1 text-sm min-w-[180px] disabled:opacity-50"
-                          value={w.frontId ?? ""}
-                          disabled={frontsQ.isLoading || (setFrontMut.isPending && setFrontMut.variables?.warehouseId === w.id)}
-                          onChange={(e) => {
-                            const next = e.target.value || null;
-                            setFrontMut.mutate({ warehouseId: w.id, frontId: next });
-                          }}
-                          data-testid={`select-warehouse-front-${w.code}`}
-                        >
-                          <option value="">— Default-front (arves) —</option>
-                          {(frontsQ.data ?? []).map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.name}{f.isDefault ? " (default)" : ""}{f.isActive === false ? " — inaktiv" : ""}
-                            </option>
-                          ))}
-                        </select>
-                        {linkedFront && (
-                          <span className="text-[11px] text-slate-500" data-testid={`text-warehouse-front-${w.code}`}>
-                            → {linkedFront.slug}
-                          </span>
+          <>
+            {/* Task #979 — Filter på front + sort-knapp så super-admin
+                raskt kan finne lagre tilhørende en bestemt partner. */}
+            <div className="flex items-center gap-3 mb-3 text-sm">
+              <label className="flex items-center gap-2">
+                <span className="text-slate-500">Filtrer på front:</span>
+                <select
+                  className="border border-slate-200 px-2 py-1"
+                  value={frontFilter}
+                  onChange={(e) => setFrontFilter(e.target.value)}
+                  data-testid="select-warehouses-filter-front"
+                >
+                  <option value="">Alle fronter</option>
+                  <option value="__none__">— Uten front —</option>
+                  {(frontsQ.data ?? []).map((f) => (
+                    <option key={f.id} value={f.id}>{f.name}</option>
+                  ))}
+                </select>
+              </label>
+              {frontFilter && (
+                <button
+                  type="button"
+                  className="text-[11px] text-slate-500 hover:text-slate-800 underline"
+                  onClick={() => setFrontFilter("")}
+                  data-testid="btn-warehouses-filter-clear"
+                >Nullstill</button>
+              )}
+              <span className="text-[11px] text-slate-400 ml-auto" data-testid="text-warehouses-count">
+                {visibleWarehouses.length} av {matrix.warehouses.length}
+              </span>
+            </div>
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Kode</th>
+                  <th className="text-left">Navn</th>
+                  <th className="text-left">Status</th>
+                  <th className="text-left">
+                    <button
+                      type="button"
+                      className="uppercase tracking-wider hover:text-slate-800 inline-flex items-center gap-1"
+                      onClick={() => setFrontSortDir((d) => (d === "asc" ? "desc" : "asc"))}
+                      data-testid="btn-sort-warehouses-front"
+                      title="Sorter etter front-navn"
+                    >
+                      Front <span aria-hidden>{frontSortDir === "asc" ? "▲" : "▼"}</span>
+                    </button>
+                  </th>
+                  <th className="text-left">Tilordning</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleWarehouses.map((w) => {
+                  const linkedFront = w.frontId ? frontById.get(w.frontId) : null;
+                  return (
+                    <tr key={w.id} className="border-b border-slate-50" data-testid={`row-warehouse-${w.code}`}>
+                      <td className="py-2 font-mono text-xs">{w.code}</td>
+                      <td className="font-medium text-slate-800">
+                        {w.name}
+                        {w.isDefault && <span className="ml-2 text-[10px] uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5">default</span>}
+                      </td>
+                      <td>
+                        <StatusPill tone={w.isActive ? "ok" : "neutral"}>{w.isActive ? "Aktiv" : "Inaktiv"}</StatusPill>
+                      </td>
+                      <td data-testid={`cell-warehouse-frontname-${w.code}`}>
+                        {w.frontName ? (
+                          <span className="text-slate-800">{w.frontName}</span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">— ingen —</span>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <select
+                            className="border border-slate-200 px-2 py-1 text-sm min-w-[180px] disabled:opacity-50"
+                            value={w.frontId ?? ""}
+                            disabled={frontsQ.isLoading || (setFrontMut.isPending && setFrontMut.variables?.warehouseId === w.id)}
+                            onChange={(e) => {
+                              const next = e.target.value || null;
+                              setFrontMut.mutate({ warehouseId: w.id, frontId: next });
+                            }}
+                            data-testid={`select-warehouse-front-${w.code}`}
+                          >
+                            <option value="">— Default-front (arves) —</option>
+                            {(frontsQ.data ?? []).map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.name}{f.isDefault ? " (default)" : ""}{f.isActive === false ? " — inaktiv" : ""}
+                              </option>
+                            ))}
+                          </select>
+                          {linkedFront && (
+                            <span className="text-[11px] text-slate-500" data-testid={`text-warehouse-front-${w.code}`}>
+                              → {linkedFront.slug}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </>
         )}
         {setFrontMut.isError && (
           <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 mt-2" data-testid="error-warehouse-front">
