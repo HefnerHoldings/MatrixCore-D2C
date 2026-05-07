@@ -73,11 +73,17 @@ export type ErrorResponse = z.infer<typeof errorResponse>;
 //                 `posterUrl` brukes som thumbnail i strip-en.
 // `posterUrl` er valgfritt for `image`. Default `image` holder eldre
 // klienter bakoverkompatible.
+// Task #1432 — `frameCount` er et valgfritt felt for `spin360`-media:
+// antall jevne frames i sprite-stripen. Når satt kan klienten snappe
+// til nærmeste frame (jevnere rotasjon, ingen kant-hopp). Når feltet
+// mangler utleder klienten frame-størrelsen fra `naturalWidth/naturalHeight`
+// (kvadratiske frames antas), så eldre rader fortsatt fungerer.
 export const productGalleryImage = z.object({
   url: z.string().url(),
   alt: z.string().nullable(),
   kind: z.enum(["image", "video", "spin360"]).default("image"),
   posterUrl: z.string().url().nullable().optional(),
+  frameCount: z.number().int().positive().max(360).nullable().optional(),
 });
 export type ProductGalleryImage = z.infer<typeof productGalleryImage>;
 

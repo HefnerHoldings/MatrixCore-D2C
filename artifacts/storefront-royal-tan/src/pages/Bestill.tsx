@@ -488,6 +488,7 @@ function ProductGallery({
           poster={active.posterUrl ?? null}
           alt={active.alt ?? `${product.name} – 360°`}
           productSlug={product.slug}
+          frameCount={active.frameCount ?? null}
         />
       ) : (
         <button
@@ -921,30 +922,46 @@ function ProductLightbox({
   );
 }
 
-// Task #930 — 360°-spinn rendres som en wide sprite-strip; pekeren
-// roterer modellen ved å dra horisontalt. Samme implementasjon som i
-// `storefront-template/src/pages/Product.tsx` — ingen ekstra avhengighet.
+// Task #1432 — frame-basert 360°-spinn (samme implementasjon som i
+// `storefront-template/src/pages/Product.tsx`): kontrakten kan bære
+// `frameCount`, ellers utleder vi det fra `naturalWidth/naturalHeight`
+// (kvadratiske frames). Strip-en skaleres slik at én frame fyller
+// containeren, og translateX hopper til nærmeste frame — det fjerner
+// kant-hopp og gir jevn snap. Når komponenten kommer i view spilles
+// det av en kort auto-spin (én runde) inntil brukeren tar over.
 function Spin360({
   src,
   poster,
   alt,
   productSlug,
+  frameCount,
 }: {
   src: string;
   poster: string | null;
   alt: string;
   productSlug: string;
+  frameCount?: number | null;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [naturalWidth, setNaturalWidth] = useState<number | null>(null);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState<number>(0);
-  const [offset, setOffset] = useState<number>(0);
-  const dragRef = useRef<{ active: boolean; startX: number; startOffset: number; pointerId: number | null }>({
-    active: false,
-    startX: 0,
-    startOffset: 0,
-    pointerId: null,
-  });
+  const [frameIndex, setFrameIndex] = useState<number>(0);
+  const [userInteracted, setUserInteracted] = useState<boolean>(false);
+  const [inView, setInView] = useState<boolean>(false);
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startFrame: number;
+    pointerId: number | null;
+  }>({ active: false, startX: 0, startFrame: 0, pointerId: null });
+
+  const effectiveFrameCount = (() => {
+    if (frameCount && frameCount > 0) return frameCount;
+    if (natural && natural.h > 0) {
+      return Math.max(1, Math.round(natural.w / natural.h));
+    }
+    return 1;
+  })();
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -961,29 +978,58 @@ function Spin360({
     };
   }, []);
 
-  const wrap = useCallback(
-    (next: number): number => {
-      if (!naturalWidth || naturalWidth <= containerWidth) return 0;
-      const range = naturalWidth - containerWidth;
-      return ((next % range) + range) % range;
+  useEffect(() => {
+    if (!containerRef.current || typeof IntersectionObserver === "undefined") return;
+    const el = containerRef.current;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) setInView(entry.isIntersecting);
+      },
+      { threshold: 0.4 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (userInteracted || !inView || effectiveFrameCount <= 1) return;
+    let framesLeft = effectiveFrameCount;
+    const id = window.setInterval(() => {
+      setFrameIndex((prev) => (prev + 1) % effectiveFrameCount);
+      framesLeft -= 1;
+      if (framesLeft <= 0) window.clearInterval(id);
+    }, 80);
+    return () => window.clearInterval(id);
+  }, [inView, userInteracted, effectiveFrameCount]);
+
+  const wrapFrame = useCallback(
+    (n: number) => {
+      const c = effectiveFrameCount;
+      if (c <= 1) return 0;
+      return ((Math.round(n) % c) + c) % c;
     },
-    [naturalWidth, containerWidth],
+    [effectiveFrameCount],
   );
+
+  const pixelsPerFrame =
+    containerWidth > 0 && effectiveFrameCount > 1 ? containerWidth / effectiveFrameCount : 0;
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!containerRef.current) return;
+    setUserInteracted(true);
     dragRef.current = {
       active: true,
       startX: event.clientX,
-      startOffset: offset,
+      startFrame: frameIndex,
       pointerId: event.pointerId,
     };
     containerRef.current.setPointerCapture(event.pointerId);
   };
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
+    if (!dragRef.current.active || pixelsPerFrame <= 0) return;
     const dx = event.clientX - dragRef.current.startX;
-    setOffset(wrap(dragRef.current.startOffset + dx));
+    const delta = dx / pixelsPerFrame;
+    setFrameIndex(wrapFrame(dragRef.current.startFrame + delta));
   };
   const endDrag = () => {
     if (!dragRef.current.active) return;
@@ -996,6 +1042,9 @@ function Spin360({
     }
     dragRef.current.active = false;
   };
+
+  const stripWidth = containerWidth * effectiveFrameCount;
+  const translateX = -wrapFrame(frameIndex) * containerWidth;
 
   return (
     <div
@@ -1019,18 +1068,23 @@ function Spin360({
       }}
       role="img"
       aria-label={alt}
+      data-frame-count={effectiveFrameCount}
+      data-frame-index={wrapFrame(frameIndex)}
     >
       <img
         src={src}
         alt={alt}
         draggable={false}
-        onLoad={(e) => setNaturalWidth(e.currentTarget.naturalWidth)}
+        onLoad={(e) =>
+          setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
+        }
         style={{
           display: "block",
           height: "100%",
-          width: "auto",
+          width: stripWidth > 0 ? `${stripWidth}px` : "auto",
           maxWidth: "none",
-          transform: `translateX(${-offset}px)`,
+          transform: `translate3d(${translateX}px, 0, 0)`,
+          transition: dragRef.current.active ? "none" : "transform 90ms linear",
           pointerEvents: "none",
         }}
       />
