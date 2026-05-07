@@ -44,7 +44,7 @@ export interface InvoicePdfInput {
   dueDays?: number | null;
   // Task #895 — visningsvalutaen kunden så i kassen. Når denne er satt
   // og forskjellig fra fakturaens regnskapsvaluta (`invoice.currency`),
-  // rendres et tillegg «(≈ €X)» ved siden av sluttsummen + på
+  // rendres et tillegg «(ca. €X)» ved siden av sluttsummen + på
   // betalingsblokken. Den autoritative NOK-raden beholdes uendret av
   // hensyn til norsk regnskaps­lovgivning.
   displayCurrency?: string | null;
@@ -59,7 +59,7 @@ function fmtNok(ore: number): string {
   });
 }
 
-// Task #895 — render «≈ €39,90» i visningsvalutaen, eller tom streng
+// Task #895 — render «(ca. €39,90)» i visningsvalutaen, eller tom streng
 // hvis vi mangler kurs eller display = base. Brukes som suffix etter
 // «kr X» på sluttsum + betalingslinje.
 function fmtDisplayParens(
@@ -72,9 +72,12 @@ function fmtDisplayParens(
   return inner ? ` (${inner})` : "";
 }
 
-// Task #934 — render kun «≈ €39,90» (uten parens), brukes på linjenivå
+// Task #934 — render kun «ca. €39,90» (uten parens), brukes på linjenivå
 // i tabellen og MVA-spes der vi vil ha NOK-tallet på én rad og
 // visningsvalutaen på rad to under, for å holde kolonnebredden.
+// Task #991 — bruker «ca.» i stedet for «≈» fordi pdfkit sin innebygde
+// Helvetica bruker WinAnsi-encoding som ikke har U+2248, og symbolet
+// rendres som «"H» i de fleste PDF-visere.
 function fmtDisplayOnly(
   ore: number,
   baseCurrency: string,
@@ -91,7 +94,7 @@ function fmtDisplayOnly(
     rates,
   });
   if (displayFmt === baseFmt) return ""; // konvertering feilet / mangler kurs
-  return `≈ ${displayFmt}`;
+  return `ca. ${displayFmt}`;
 }
 
 function fmtDate(d: Date): string {
