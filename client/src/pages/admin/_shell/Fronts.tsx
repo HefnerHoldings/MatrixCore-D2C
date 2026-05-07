@@ -294,6 +294,7 @@ export default function Fronts() {
         <FrontUsageModal
           frontId={usageFrontId}
           frontName={fronts.data?.find((f) => f.id === usageFrontId)?.name}
+          frontSlug={fronts.data?.find((f) => f.id === usageFrontId)?.slug}
           onClose={() => setUsageFrontId(null)}
         />
       )}
@@ -923,7 +924,7 @@ function ProfileSelect(props: {
   );
 }
 
-function FrontUsageModal(props: { frontId: string; frontName?: string; onClose: () => void }) {
+function FrontUsageModal(props: { frontId: string; frontName?: string; frontSlug?: string; onClose: () => void }) {
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm grid place-items-center p-6 overflow-y-auto"
@@ -950,7 +951,7 @@ function FrontUsageModal(props: { frontId: string; frontName?: string; onClose: 
           </button>
         </div>
         <div className="p-4">
-          <FrontUsageHistoryChart frontId={props.frontId} frontName={props.frontName} months={12} />
+          <FrontUsageHistoryChart frontId={props.frontId} frontName={props.frontName} frontSlug={props.frontSlug} months={12} />
           <div className="text-[10px] text-slate-400 mt-3 leading-relaxed">
             Kvote-linjen er nåværende plan-grense; røde stolper er måneder hvor forbruket gikk over kvoten.
             Historiske perioder kan ha vært på andre planer — markeringen er en nåtids-referanse for vurdering av planen.

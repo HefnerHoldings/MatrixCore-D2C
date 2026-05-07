@@ -41,8 +41,30 @@ function fmtPeriod(period: string): string {
 interface Props {
   frontId: string;
   frontName?: string;
+  frontSlug?: string;
   months?: number;
   variant?: "light" | "dark";
+}
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ø/g, "o")
+    .replace(/æ/g, "ae")
+    .replace(/å/g, "a")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    || "front";
+}
+
+function csvEscape(value: string | number): string {
+  const s = String(value);
+  if (/[",\n;]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
 }
 
 interface ThemeTokens {
@@ -136,7 +158,7 @@ const THEMES: Record<"light" | "dark", ThemeTokens> = {
   },
 };
 
-export function FrontUsageHistoryChart({ frontId, frontName, months = 12, variant = "light" }: Props) {
+export function FrontUsageHistoryChart({ frontId, frontName, frontSlug, months = 12, variant = "light" }: Props) {
   const history = useFrontUsageHistory(frontId, months);
   const sub = useFrontSubscription(frontId);
   const [metric, setMetric] = useState<TenantUsageMetric>("orders");
@@ -158,6 +180,43 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12, varian
     () => series.filter((s) => quota > 0 && s.value > quota).length,
     [series, quota],
   );
+
+  const allHistory = history.data?.history;
+  const periods = useMemo(() => {
+    if (!allHistory) return [] as string[];
+    const set = new Set<string>();
+    for (const m of METRIC_ORDER) {
+      for (const p of allHistory[m] ?? []) set.add(p.period);
+    }
+    return Array.from(set).sort();
+  }, [allHistory]);
+
+  function handleDownloadCsv() {
+    if (!allHistory || periods.length === 0) return;
+    const header = ["periode", ...METRIC_ORDER.map((m) => labels?.[m] ?? m)];
+    const rows: string[] = [header.map(csvEscape).join(",")];
+    for (const period of periods) {
+      const cells: (string | number)[] = [period];
+      for (const m of METRIC_ORDER) {
+        const point = (allHistory[m] ?? []).find((p) => p.period === period);
+        cells.push(point?.value ?? 0);
+      }
+      rows.push(cells.map(csvEscape).join(","));
+    }
+    const csv = rows.join("\n") + "\n";
+    const baseSlug = frontSlug ?? (frontName ? slugify(frontName) : frontId);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const filename = `forbruk-${baseSlug}-${stamp}.csv`;
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
 
   const totals = useMemo(() => {
     if (series.length === 0) return { sum: 0, avg: 0, max: 0 };
@@ -194,7 +253,7 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12, varian
       )}
       <div className="flex flex-wrap items-center gap-2">
         <div className={t.metricLabel}>Metric</div>
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1 flex-1">
           {METRIC_ORDER.map((m) => {
             const active = m === metric;
             return (
@@ -212,6 +271,16 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12, varian
             );
           })}
         </div>
+        <button
+          type="button"
+          onClick={handleDownloadCsv}
+          disabled={periods.length === 0}
+          className={`text-[11px] px-2.5 py-1 rounded border transition disabled:opacity-40 disabled:cursor-not-allowed ${t.metricBtnIdle}`}
+          data-testid="btn-download-usage-csv"
+          title="Last ned 12-måneders forbruk som CSV"
+        >
+          ↓ Last ned CSV
+        </button>
       </div>
 
       <div className="grid grid-cols-3 gap-2 text-[11px]" data-testid="grid-usage-summary">
